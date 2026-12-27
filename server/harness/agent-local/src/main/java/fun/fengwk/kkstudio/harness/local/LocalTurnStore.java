@@ -16,6 +16,9 @@ public interface LocalTurnStore {
   /** Turns without a recorded end Entry. */
   List<Turn> openTurns(UUID threadId);
 
+  /** First live run projecting an open, unstopped step, in openTurns order. */
+  Optional<UUID> activeStepRunId(UUID threadId);
+
   void insert(Turn turn);
 
   void authorize(UUID id, UUID daemonInstanceId, UUID routeGeneration);

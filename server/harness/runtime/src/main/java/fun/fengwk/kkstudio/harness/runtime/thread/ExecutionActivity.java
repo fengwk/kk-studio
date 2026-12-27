@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.thread;
 
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -73,10 +74,21 @@ public record ExecutionActivity(
       HarnessStore.Transaction tx, ThreadState thread, DriverRegistry drivers) {
     EntryCurrentState state = tx.entries().loadCurrent(thread.headEntryId());
     var queued = tx.commands().listQueued(thread.id());
+    var context = new ThreadContextProbe(drivers).probe(tx, thread, state);
+    return read(tx, thread, drivers, state, queued, context);
+  }
+
+  /** 复用同一快照内已读取并分类的事实。 */
+  public static ExecutionActivity read(
+      HarnessStore.Transaction tx,
+      ThreadState thread,
+      DriverRegistry drivers,
+      EntryCurrentState state,
+      List<ThreadCommand> queued,
+      ThreadContext context) {
     var driver = TurnDrivers.driver(state, thread.id(), drivers);
     var live = driver == null ? null : liveExecution(tx, thread, driver);
-    ThreadLiveState flow =
-        ThreadContext.liveStateOf(new ThreadContextProbe(drivers).probe(tx, thread, state));
+    ThreadLiveState flow = ThreadContext.liveStateOf(context);
     boolean active =
         switch (flow) {
           case DRIVER_ACTIVE, DRIVER_RESPONSE_PENDING, TOOL_ACTIVE, TOOL_TERMINAL_PENDING -> true;

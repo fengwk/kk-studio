@@ -62,10 +62,10 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.detail").value("thread missing"));
   }
 
-  /** 权限失败和快照属于同一可锁行事务；拒绝后不读取 Runtime 或投影。 */
+  /** 权限失败和快照属于同一只读快照；拒绝后不读取 Runtime 或投影。 */
   @Test
-  void deniesSnapshotInsideWritableReadCommittedBeforeLoadingData() throws Exception {
-    doThrow(HarnessVisibility.notFound()).when(visibility).lockThread(PRINCIPAL, id(1));
+  void deniesSnapshotInsideReadOnlyRepeatableReadBeforeLoadingData() throws Exception {
+    doThrow(HarnessVisibility.notFound()).when(visibility).requireThread(PRINCIPAL, id(1));
 
     mockMvc.perform(get("/api/harness/threads/" + idText(1))).andExpect(status().isNotFound());
 
@@ -75,10 +75,10 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
         .getTransaction(
             argThat(
                 definition ->
-                    !definition.isReadOnly()
+                    definition.isReadOnly()
                         && definition.getIsolationLevel()
-                            == TransactionDefinition.ISOLATION_READ_COMMITTED));
-    order.verify(visibility).lockThread(PRINCIPAL, id(1));
+                            == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    order.verify(visibility).requireThread(PRINCIPAL, id(1));
     order.verify(transactionManager).rollback(any());
     verifyNoInteractions(runtime, usageCostProjectionService);
   }

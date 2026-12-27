@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * 一致性加锁下的一个 Thread 的不可变投影：durable {@link ThreadState}、当前 Entry 状态、本次读取的 {@link EntrySlice}、已入队
+ * 同一已提交快照下的一个 Thread 的不可变投影：durable {@link ThreadState}、当前 Entry 状态、本次读取的 {@link EntrySlice}、已入队
  * Commands，以及 Driver 的中立 generation 诊断、当前 live tool siblings 与按 invocation ID 关联的 durable task Join
  * 子 Thread。
  *

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.testing;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -142,6 +143,12 @@ public final class FakeAgentDriver implements AgentDriver {
       CompactionPreparation preparation,
       String preparationJson) {
     return turnResolution.get();
+  }
+
+  @Override
+  public Optional<GenerationAttempt> generationAttempt(
+      DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
+    return Optional.empty();
   }
 
   @Override

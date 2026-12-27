@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -304,6 +305,12 @@ class PostgresqlThreadDeletionLifecycleTest {
         CompactionPreparation preparation,
         String preparationJson) {
       throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public Optional<GenerationAttempt> generationAttempt(
+        DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
+      return Optional.empty();
     }
 
     @Override

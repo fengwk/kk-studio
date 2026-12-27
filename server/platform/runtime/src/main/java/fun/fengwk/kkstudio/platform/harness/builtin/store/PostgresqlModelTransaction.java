@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.store;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -96,6 +97,27 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
             id);
     invocation.ifPresent(ignored -> tx.lockResource(lockKey));
     return invocation;
+  }
+
+  @Override
+  public Optional<GenerationAttempt> generationAttempt(
+      UUID threadId, UUID turnStartEntryId, UUID headEntryId) {
+    tx.checkOpen();
+    return tx.queryOne(
+        """
+        select id, attempt, status, failed_attempts <> '[]'::jsonb as has_failures
+        from builtin_model_invocation
+        where thread_id = ? and turn_start_entry_id = ? and request_head_entry_id = ? and result_entry_id is null
+        """,
+        (rs, row) ->
+            new GenerationAttempt(
+                rs.getObject("id", UUID.class),
+                rs.getInt("attempt"),
+                ModelInvocationStatus.valueOf(rs.getString("status"))
+                    .generationStatus(rs.getBoolean("has_failures"))),
+        threadId,
+        turnStartEntryId,
+        headEntryId);
   }
 
   @Override

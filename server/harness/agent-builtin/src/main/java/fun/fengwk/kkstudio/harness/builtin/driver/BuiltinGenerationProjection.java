@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.builtin.driver;
 
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
-import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
@@ -37,7 +36,7 @@ final class BuiltinGenerationProjection {
         model.id(),
         model.turnStartEntryId(),
         model.requestHeadEntryId(),
-        status(model),
+        model.status().generationStatus(!model.failedAttempts().isEmpty()),
         model.attempt(),
         checkpoint == null ? 0L : checkpoint.sequence(),
         outputContents(checkpoint),
@@ -49,19 +48,6 @@ final class BuiltinGenerationProjection {
         model.createdAt(),
         model.updatedAt(),
         failures);
-  }
-
-  private static GenerationStatus status(ModelInvocation model) {
-    return switch (model.status()) {
-      case READY -> model.failedAttempts().isEmpty()
-          ? GenerationStatus.READY
-          : GenerationStatus.WAITING_RETRY;
-      case RUNNING -> GenerationStatus.RUNNING;
-      case SUCCEEDED -> GenerationStatus.SUCCEEDED;
-      case FAILED -> GenerationStatus.FAILED;
-      case CANCELLED -> GenerationStatus.CANCELLED;
-      case UNKNOWN -> GenerationStatus.BLOCKED;
-    };
   }
 
   private static List<AgentMessageContent> outputContents(StreamCheckpoint checkpoint) {

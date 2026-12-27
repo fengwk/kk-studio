@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.spi.driver;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -131,7 +132,11 @@ public interface AgentDriver {
     return OptionalInt.empty();
   }
 
-  /** 只读取当前 open Turn 的 Driver 状态，不取得 Driver 私有行锁。调用方须已锁定 Thread； 返回值仅用于读取投影，不授予执行或变更权限。 */
+  /** 追帧准入：只投影本 Thread 自有 open Turn 在当前 head 上的尝试，不加载输出内容。 */
+  Optional<GenerationAttempt> generationAttempt(
+      DriverStorage storage, ThreadState thread, UUID turnStartEntryId);
+
+  /** 只读取当前 open Turn 的 Driver 状态，不取得 Driver 私有行锁。调用方须使用一致性快照或已锁定 Thread； 返回值仅用于读取投影，不授予执行或变更权限。 */
   LockedDriverState readState(DriverStorage storage, ThreadState thread, EntryCurrentState state);
 
   /** 锁定当前 open Turn 的 Driver 状态，供执行和变更使用。没有状态时返回 {@link DriverActivity#NONE} 的实现。 */

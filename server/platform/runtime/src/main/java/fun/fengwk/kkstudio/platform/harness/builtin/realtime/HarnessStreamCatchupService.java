@@ -5,7 +5,6 @@ import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -79,7 +78,7 @@ public final class HarnessStreamCatchupService {
         admissionTransactions.execute(
             status -> {
               visibility.lockThread(principal, threadId);
-              GenerationProjection generation = runtime.getThreadSnapshot(threadId).generation();
+              var generation = runtime.generationAttempt(threadId).orElse(null);
               return generation != null
                   && invocationId.equals(generation.generationId())
                   && attempt == generation.attempt()

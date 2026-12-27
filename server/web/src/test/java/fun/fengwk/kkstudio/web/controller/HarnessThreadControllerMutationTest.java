@@ -87,7 +87,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
 
     verify(runtime).requireThreadTurnIdentity(id(1), id(500));
     verify(runtime, never()).setTurnYolo(id(1), id(500), PRINCIPAL.userId(), true);
-    verify(runtime, never()).getThreadSnapshot(id(1));
+    verify(runtime, never()).getCurrentThreadSnapshot(id(1));
   }
 
   /** 意图：非字符串/非规范版本与非 canonical UUID 在调用 Runtime 前以 400 拒绝。 */
@@ -147,7 +147,8 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
   void yoloUpdatesPolicyAndReturnsCurrentThread() throws Exception {
     when(runtime.setTurnYolo(id(1), id(500), PRINCIPAL.userId(), true))
         .thenReturn(HarnessRuntimeTestFixtures.thread(id(1)));
-    when(runtime.getThreadSnapshot(id(1))).thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
+    when(runtime.getCurrentThreadSnapshot(id(1)))
+        .thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
 
     mockMvc
         .perform(
@@ -166,7 +167,8 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
   void idleYoloUsesTurnStartAuthorizationBeforeChangingPolicy() throws Exception {
     var thread = HarnessRuntimeTestFixtures.thread(id(1));
     when(runtime.setThreadYolo(id(1), PRINCIPAL.userId(), true)).thenReturn(thread);
-    when(runtime.getThreadSnapshot(id(1))).thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
+    when(runtime.getCurrentThreadSnapshot(id(1)))
+        .thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
 
     mockMvc
         .perform(
@@ -309,7 +311,8 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                                 1L,
                                 id(50),
                                 new UserMessageCommandPayload(AgentMessage.user("hello"))))))));
-    when(runtime.getThreadSnapshot(id(1))).thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
+    when(runtime.getCurrentThreadSnapshot(id(1)))
+        .thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
     mockMvc
         .perform(
             post("/api/harness/threads/" + idText(1) + "/stop")

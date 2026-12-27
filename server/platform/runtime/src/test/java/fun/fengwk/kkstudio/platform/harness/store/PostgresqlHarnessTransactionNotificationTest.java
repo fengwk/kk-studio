@@ -296,6 +296,12 @@ class PostgresqlHarnessTransactionNotificationTest {
     long versionBefore =
         store.transaction(tx -> tx.threads().find(chain.threadId()).orElseThrow().version());
     StreamCheckpoint checkpoint = new StreamCheckpoint(1, 1L, "partial", null);
+    var before = runtime.getCurrentThreadSnapshot(chain.threadId());
+    assertEquals(0L, before.generation().sequence());
+    var attempt = runtime.generationAttempt(chain.threadId()).orElseThrow();
+    assertEquals(modelId, attempt.generationId());
+    assertEquals(1, attempt.attempt());
+    assertEquals(before.generation().status(), attempt.status());
 
     try (InvalidationListener listener = InvalidationListener.openThreadSnapshots(dataSource)) {
       assertThrows(
@@ -317,6 +323,10 @@ class PostgresqlHarnessTransactionNotificationTest {
             return null;
           });
       listener.expectExactly(snapshotNotification(chain.threadId()));
+      var after = runtime.getThreadSnapshot(chain.threadId(), before.thread().headEntryId());
+      assertEquals(before.thread(), after.thread());
+      assertTrue(after.entrySlice().entries().isEmpty());
+      assertEquals(1L, after.generation().sequence());
       assertEquals(
           versionBefore,
           store

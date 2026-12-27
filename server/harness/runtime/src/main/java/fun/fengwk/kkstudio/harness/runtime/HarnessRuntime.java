@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -42,7 +43,9 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -53,6 +56,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -750,9 +754,7 @@ public final class HarnessRuntime implements JobOperations {
    * 在单个短 transaction 内读取一次完整的 Thread snapshot（Thread -&gt; queued Commands -&gt; applicable Driver
    * 状态 -&gt; Tool siblings），跨 transaction 永不混合状态。
    *
-   * <p>只锁目标 Thread 与该 Thread 当前适用的 Commands/Driver 私有行/Tool 行，不取执行树锁；Thread 行锁串行化该 Thread
-   * 的全部写入，Entry 不可变，因此同事务行锁已足以保证快照一致性，无需阻塞祖先或兄弟。当前状态与完整历史在同一事务读取。Driver generation checkpoint 可能在
-   * Thread version 不变时推进；本方法仍返回事务内最新 checkpoint，调用方不得把 version 当作完整快照 ETag。
+   * <p>只读一致性快照允许返回并发提交前的完整旧态。checkpoint 可以独立推进，不能以 Thread version 缓存快照。
    */
   public ThreadSnapshot getThreadSnapshot(UUID threadId) {
     return getThreadSnapshot(threadId, null);
@@ -762,7 +764,7 @@ public final class HarnessRuntime implements JobOperations {
    * 在一个事务中读取同一 Thread 的多份快照；每份按对应位置的游标裁剪 Entry，其他状态共用同一读取投影。
    *
    * <p>结果与 {@code afterEntryIds} 等长且顺序一致。元素为 null 时返回完整历史；head 游标返回空增量并保留当前状态；未知或非祖先游标回退为完整历史。
-   * 空游标列表返回空列表。锁序与 {@link #getThreadSnapshot(UUID)} 相同。
+   * 空游标列表返回空列表。
    */
   public List<ThreadSnapshot> getThreadSnapshots(UUID threadId, List<UUID> afterEntryIds) {
     Objects.requireNonNull(threadId, "threadId");
@@ -771,38 +773,55 @@ public final class HarnessRuntime implements JobOperations {
     if (cursors.isEmpty()) {
       return List.of();
     }
-    return store.transaction(
-        tx -> {
-          ThreadState thread =
-              tx.threads()
-                  .lock(threadId)
-                  .orElseThrow(
-                      () ->
-                          DomainException.notFound(
-                              "thread", "thread " + threadId + " does not exist"));
-          return snapshotReader.readAll(tx, thread, cursors);
-        });
+    return store.readSnapshot(
+        tx -> snapshotReader.readAll(tx, snapshotThread(tx, threadId), cursors));
   }
 
-  /**
-   * 读取当前完整状态，并按 {@code afterEntryId} 返回历史切片。
-   *
-   * <p>游标为 null 时是完整历史。游标是祖先时只返回其后的 Entry，游标即 head 时列表为空且当前 checkpoint 仍是最新值。未知或不在链上的游标由 {@code
-   * loadSlice} 返回完整历史且 base 为 null。锁序与 {@link #getThreadSnapshot(UUID)} 相同。
-   */
+  /** 返回指定游标后的历史，null 或非祖先游标返回完整历史。 */
   public ThreadSnapshot getThreadSnapshot(UUID threadId, UUID afterEntryId) {
+    return getThreadSnapshots(threadId, Collections.singletonList(afterEntryId)).getFirst();
+  }
+
+  /** 追帧是准入操作：在可见性锁之后锁定 Thread，按自有 open Turn 和当前 head 核对尝试。 */
+  public Optional<GenerationAttempt> generationAttempt(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.transaction(
         tx -> {
-          ThreadState thread =
+          var thread =
               tx.threads()
                   .lock(threadId)
                   .orElseThrow(
                       () ->
                           DomainException.notFound(
                               "thread", "thread " + threadId + " does not exist"));
-          return snapshotReader.read(tx, thread, afterEntryId);
+          var state = tx.entries().loadCurrent(thread.headEntryId());
+          var open = state.openTurnStartEntry();
+          if (open == null) {
+            return Optional.empty();
+          }
+          var driver = TurnDrivers.driver(state, threadId, driverRegistry);
+          return driver == null
+              ? Optional.empty()
+              : driver.generationAttempt(
+                  DriverCommits.storageOf(tx, driver.id()), thread, open.id());
         });
+  }
+
+  /** 控制命令回读：仅投影当前状态，不返回历史。 */
+  public ThreadSnapshot getCurrentThreadSnapshot(UUID threadId) {
+    Objects.requireNonNull(threadId, "threadId");
+    return store.readSnapshot(
+        tx -> {
+          var thread = snapshotThread(tx, threadId);
+          return snapshotReader.readAll(tx, thread, List.of(thread.headEntryId())).getFirst();
+        });
+  }
+
+  private static ThreadState snapshotThread(HarnessStore.Transaction tx, UUID threadId) {
+    return tx.threads()
+        .find(threadId)
+        .orElseThrow(
+            () -> DomainException.notFound("thread", "thread " + threadId + " does not exist"));
   }
 
   /** Reads an immutable prefix, rejecting an Entry from a different Session before loading it. */

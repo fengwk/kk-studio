@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.builtin.store.testing;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -49,6 +50,21 @@ final class InMemoryBuiltinModelStore implements BuiltinStore {
   @Override
   public Optional<ModelInvocation> lockModelInvocation(UUID id) {
     return lock(id);
+  }
+
+  @Override
+  public Optional<GenerationAttempt> generationAttempt(
+      UUID threadId, UUID turnStartEntryId, UUID headEntryId) {
+    return findModelInvocationByTurn(threadId, turnStartEntryId)
+        .filter(
+            model ->
+                model.requestHeadEntryId().equals(headEntryId) && model.resultEntryId() == null)
+        .map(
+            model ->
+                new GenerationAttempt(
+                    model.id(),
+                    model.attempt(),
+                    model.status().generationStatus(!model.failedAttempts().isEmpty())));
   }
 
   @Override

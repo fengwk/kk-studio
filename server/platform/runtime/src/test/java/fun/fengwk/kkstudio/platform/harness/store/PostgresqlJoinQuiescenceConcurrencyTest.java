@@ -64,6 +64,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -72,9 +73,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /**
@@ -499,27 +498,36 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       // 确定窗口：C 已在其事务内执行了 updateJoin（match），但尚未 insertCommands/提交。
       assertTrue(matched.await(10, TimeUnit.SECONDS));
 
-      // 读取父 Thread B 必须等待结算子 C 持有的 B 行锁：以 pg_locks 未授予锁为真实证据。
-      CountDownLatch observerStarted = new CountDownLatch(1);
-      Future<ThreadSnapshot> observerFuture =
-          executor.submit(
-              () -> {
-                observerStarted.countDown();
-                return runtime.getThreadSnapshot(tree.threadB());
-              });
-      assertTrue(observerStarted.await(10, TimeUnit.SECONDS));
-      awaitTrue(
-          () -> waitingLockCount() >= 1,
-          "observer snapshot must block on the parent row the settling child holds");
-      assertThrows(
-          TimeoutException.class,
-          () -> observerFuture.get(150, TimeUnit.MILLISECONDS),
-          "observer must not observe C settled without the atomic parent enqueue");
-      assertFalse(childFuture.isDone(), "child settlement transaction must still be in flight");
-
-      release.countDown();
+      // 结算尚未提交时，单、多游标均不等待 B 的写锁，只能看见完整旧态。
+      ThreadSnapshot before;
+      try {
+        before =
+            executor
+                .submit(() -> runtime.getThreadSnapshot(tree.threadB()))
+                .get(5, TimeUnit.SECONDS);
+        assertEquals(ThreadRuntimeStatus.WAITING, before.runtimeStatus());
+        assertTrue(before.queuedCommands().isEmpty());
+        var cursors = Arrays.asList(null, before.thread().headEntryId());
+        var old =
+            executor
+                .submit(() -> runtime.getThreadSnapshots(tree.threadB(), cursors))
+                .get(5, TimeUnit.SECONDS);
+        assertEquals(before, old.getFirst());
+        assertTrue(old.getLast().entrySlice().entries().isEmpty());
+        assertEquals(before.runtimeStatus(), old.getLast().runtimeStatus());
+        assertTrue(old.getLast().queuedCommands().isEmpty());
+        assertFalse(childFuture.isDone(), "child settlement transaction must still be in flight");
+      } finally {
+        release.countDown();
+      }
       assertEquals(ThreadProcessResult.COMPLETED, childFuture.get(10, TimeUnit.SECONDS));
-      ThreadSnapshot observed = observerFuture.get(10, TimeUnit.SECONDS);
+      var after =
+          runtime.getThreadSnapshots(
+              tree.threadB(), Arrays.asList(null, before.thread().headEntryId()));
+      ThreadSnapshot observed = runtime.getThreadSnapshot(tree.threadB());
+      assertEquals(observed, after.getFirst());
+      assertEquals(observed.runtimeStatus(), after.getLast().runtimeStatus());
+      assertEquals(observed.queuedCommands(), after.getLast().queuedCommands());
       assertEquals(ThreadRuntimeStatus.RUNNING, observed.runtimeStatus());
       assertEquals(1, observed.queuedCommands().size());
       assertEquals(
@@ -645,12 +653,6 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
         .orElseThrow();
   }
 
-  private int waitingLockCount() {
-    Integer count =
-        jdbc.queryForObject("select count(*) from pg_locks where not granted", Integer.class);
-    return count == null ? 0 : count;
-  }
-
   private List<ThreadCommand> commandsOf(UUID threadId) {
     return store.transaction(tx -> loadCommandsByThread(tx, threadId));
   }
@@ -694,21 +696,5 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           .append(", ");
     }
     return text.append(']').toString();
-  }
-
-  private static void awaitTrue(BooleanSupplier condition, String message) {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-    while (System.nanoTime() < deadline) {
-      if (condition.getAsBoolean()) {
-        return;
-      }
-      try {
-        Thread.sleep(20);
-      } catch (InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
-        throw new IllegalStateException("interrupted while waiting for: " + message, interrupted);
-      }
-    }
-    throw new AssertionError("timed out waiting for: " + message);
   }
 }

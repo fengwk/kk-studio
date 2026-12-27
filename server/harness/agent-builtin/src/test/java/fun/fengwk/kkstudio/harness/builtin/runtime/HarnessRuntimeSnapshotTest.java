@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -33,6 +34,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -266,16 +268,24 @@ class HarnessRuntimeSnapshotTest {
    * 表达而不是降级为业务上下文（测试用反射代理制造该状态）。
    */
   @Test
-  void sharedContextHelperRaisesIseWhenFoundModelCannotBeLocked() {
+  void snapshotDoesNotNeedModelLockButStopRequiresIt() {
     InMemoryBuiltinHarnessStore delegate = new InMemoryBuiltinHarnessStore();
     HarnessRuntimeTestSupport.ModelBaseline baseline = seedRunningModel(delegate);
     HarnessRuntime sabotagedRuntime =
         HarnessRuntimeTestSupport.runtime(
             sabotagedStoreLockingNoModel(delegate), Clock.fixed(T5, ZoneOffset.UTC));
+    var current = sabotagedRuntime.getCurrentThreadSnapshot(baseline.threadId());
+    assertTrue(current.entrySlice().entries().isEmpty());
+    assertEquals(baseline.modelId(), current.generation().generationId());
+    var attempt = sabotagedRuntime.generationAttempt(baseline.threadId()).orElseThrow();
+    assertEquals(current.generation().generationId(), attempt.generationId());
+    assertEquals(current.generation().attempt(), attempt.attempt());
+    assertEquals(current.generation().status(), attempt.status());
+    var stop =
+        TurnControlCommands.stop(
+            sabotagedRuntime, new StopCommand(baseline.threadId(), TestIds.id(1), 0));
     IllegalStateException error =
-        assertThrows(
-            IllegalStateException.class,
-            () -> sabotagedRuntime.getThreadSnapshot(baseline.threadId()));
+        assertThrows(IllegalStateException.class, () -> sabotagedRuntime.stopTurn(stop));
     assertTrue(error.getMessage().contains("could not be locked"));
   }
 

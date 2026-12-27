@@ -183,14 +183,8 @@ public class HarnessThreadService {
 
   private record LocalModelsQuery(TurnIdentity.Placement placement, String runtime) {}
 
-  private ThreadSnapshot readSnapshot(StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
-    return withVisibleThread(
-        actor,
-        threadId,
-        () ->
-            afterEntryId == null
-                ? runtime.getThreadSnapshot(threadId)
-                : runtime.getThreadSnapshot(threadId, afterEntryId));
+  private ThreadSnapshot readCurrent(StudioPrincipal actor, UUID threadId) {
+    return withVisibleThread(actor, threadId, () -> runtime.getCurrentThreadSnapshot(threadId));
   }
 
   public List<HarnessThreadTreeNodeDTO> getTree(StudioPrincipal actor, UUID threadId) {
@@ -288,7 +282,7 @@ public class HarnessThreadService {
    */
   public List<HarnessThreadSnapshotDTO> getSnapshots(UUID threadId, List<UUID> afterEntryIds) {
     List<SnapshotWithLocal> snapshots =
-        lockingTransactions.execute(
+        reads.execute(
             status -> {
               var captured = runtime.getThreadSnapshots(threadId, afterEntryIds);
               if (captured.isEmpty()) {
@@ -377,7 +371,7 @@ public class HarnessThreadService {
                         target.threadId(), actor.userId(), active.turnId(), active));
               });
     }
-    ThreadSnapshot currentSnapshot = readSnapshot(actor, result.thread().id(), null);
+    ThreadSnapshot currentSnapshot = readCurrent(actor, result.thread().id());
     var dto =
         HarnessRuntimeResponseMapper.toCompactResultDto(
             result, currentSnapshot, lookup(currentSnapshot));
@@ -412,7 +406,7 @@ public class HarnessThreadService {
               runtime.requireThreadTurnIdentity(threadId, turnId),
               () -> runtime.setTurnYolo(threadId, turnId, actor.userId(), command.enabled()));
     }
-    ThreadSnapshot snapshot = readSnapshot(actor, updated.id(), null);
+    ThreadSnapshot snapshot = readCurrent(actor, updated.id());
     return withAgentEnvironment(
         HarnessRuntimeResponseMapper.toThreadDto(snapshot, lookup(snapshot)));
   }
@@ -431,7 +425,7 @@ public class HarnessThreadService {
               turnAuthorization.lockActiveForStop(actor.userId(), command.threadId(), target);
               return runtime.stopTurn(command);
             });
-    ThreadSnapshot postStop = readSnapshot(actor, result.thread().id(), null);
+    ThreadSnapshot postStop = readCurrent(actor, result.thread().id());
     var dto = HarnessRuntimeResponseMapper.toStopResultDto(result, postStop, lookup(postStop));
     withAgentEnvironment(dto.getThread());
     return dto;
@@ -446,11 +440,10 @@ public class HarnessThreadService {
         });
   }
 
-  // Runtime's live snapshot takes row locks under READ COMMITTED.
   private <T> T withVisibleThread(StudioPrincipal actor, UUID threadId, Supplier<T> action) {
-    return lockingTransactions.execute(
+    return reads.execute(
         status -> {
-          visibility.lockThread(actor, threadId);
+          visibility.requireThread(actor, threadId);
           return action.get();
         });
   }

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.port.store;
 
+import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
+
 /** 一次 Model invocation 的 durable 业务状态。 */
 public enum ModelInvocationStatus {
   /** 模型调用已创建就绪，等待分派执行。 */
@@ -19,6 +21,17 @@ public enum ModelInvocationStatus {
 
   /** 模型调用结果无法安全确定，收敛至不确定终态。 */
   UNKNOWN;
+
+  public GenerationStatus generationStatus(boolean hasFailures) {
+    return switch (this) {
+      case READY -> !hasFailures ? GenerationStatus.READY : GenerationStatus.WAITING_RETRY;
+      case RUNNING -> GenerationStatus.RUNNING;
+      case SUCCEEDED -> GenerationStatus.SUCCEEDED;
+      case FAILED -> GenerationStatus.FAILED;
+      case CANCELLED -> GenerationStatus.CANCELLED;
+      case UNKNOWN -> GenerationStatus.BLOCKED;
+    };
+  }
 
   /** 该状态是否为 terminal 状态。 */
   public boolean isTerminal() {

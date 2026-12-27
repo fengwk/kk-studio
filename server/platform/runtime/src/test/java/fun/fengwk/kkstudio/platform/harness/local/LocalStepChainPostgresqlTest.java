@@ -169,7 +169,13 @@ class LocalStepChainPostgresqlTest {
         var snapshot = runtime.getThreadSnapshot(seed.threadId());
         assertNotNull(snapshot);
         statuses.add(snapshot.runtimeStatus());
-        if (snapshot.generation() != null) {
+        var attempt = runtime.generationAttempt(seed.threadId());
+        if (snapshot.generation() == null) {
+          assertTrue(attempt.isEmpty());
+        } else {
+          assertEquals(snapshot.generation().generationId(), attempt.orElseThrow().generationId());
+          assertEquals(snapshot.generation().attempt(), attempt.orElseThrow().attempt());
+          assertEquals(snapshot.generation().status(), attempt.orElseThrow().status());
           var output =
               HarnessRuntimeResponseMapper.toSnapshotDto(
                       snapshot, Map.of(), HarnessResponseCatalog.Lookup.empty())

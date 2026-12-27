@@ -1,11 +1,16 @@
 package fun.fengwk.kkstudio.harness.builtin.port.store;
 
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
+
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /** Builtin 模型私表的事务内视图，不开启事务，也不提供公共存储操作。 */
 public interface BuiltinStore {
+
+  Optional<GenerationAttempt> generationAttempt(
+      UUID threadId, UUID turnStartEntryId, UUID headEntryId);
 
   Optional<ModelInvocation> findModelInvocation(UUID id);
 

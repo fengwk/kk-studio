@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -54,6 +55,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -79,8 +81,7 @@ class HarnessStreamCatchupServiceTest {
   private NotificationBus notificationBus;
   private HarnessVisibility visibility;
   private boolean inAdmissionTransaction;
-  private ThreadSnapshot snapshot;
-  private GenerationProjection generation;
+  private GenerationAttempt generation;
   private HarnessStreamCatchupNotificationCodec codec;
   private HarnessStreamCatchupService service;
 
@@ -99,16 +100,14 @@ class HarnessStreamCatchupServiceTest {
             })
         .when(visibility)
         .lockThread(PRINCIPAL, THREAD);
-    snapshot = mock(ThreadSnapshot.class);
-    generation = mock(GenerationProjection.class);
+    generation = mock(GenerationAttempt.class);
     codec = new HarnessStreamCatchupNotificationCodec();
-    when(runtime.getThreadSnapshot(THREAD))
+    when(runtime.generationAttempt(THREAD))
         .thenAnswer(
             ignored -> {
               assertTrue(inAdmissionTransaction);
-              return snapshot;
+              return Optional.ofNullable(generation);
             });
-    when(snapshot.generation()).thenReturn(generation);
     when(generation.generationId()).thenReturn(INVOCATION);
     when(generation.attempt()).thenReturn(ATTEMPT);
     when(generation.status()).thenReturn(GenerationStatus.RUNNING);
@@ -151,7 +150,7 @@ class HarnessStreamCatchupServiceTest {
     assertThrows(
         DomainException.class, () -> service.catchUp(PRINCIPAL, THREAD, INVOCATION, ATTEMPT));
 
-    verify(runtime, never()).getThreadSnapshot(THREAD);
+    verify(runtime, never()).generationAttempt(THREAD);
     verifyNoInteractions(modelProcessor, clusterNodePresence, notificationBus);
   }
 
@@ -266,7 +265,7 @@ class HarnessStreamCatchupServiceTest {
 
   @Test
   void noModelContextIsBestEffortNoOp() {
-    when(snapshot.generation()).thenReturn(null);
+    generation = null;
 
     service.catchUp(PRINCIPAL, THREAD, INVOCATION, ATTEMPT);
 
@@ -301,7 +300,7 @@ class HarnessStreamCatchupServiceTest {
     service.onNotification(payload);
 
     verify(modelProcessor).requestCheckpoint(INVOCATION, ATTEMPT);
-    verify(runtime, never()).getThreadSnapshot(any());
+    verify(runtime, never()).generationAttempt(any());
     verifyNoInteractions(clusterNodePresence);
     verifyNoInteractions(notificationBus);
   }

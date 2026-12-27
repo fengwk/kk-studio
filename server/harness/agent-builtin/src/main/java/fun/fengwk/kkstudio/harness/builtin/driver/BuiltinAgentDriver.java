@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -41,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 
@@ -191,6 +193,14 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   static SystemPayload systemChange(ThreadState thread, EntryPath path, ModelRequestSpec spec) {
     return BuiltinSystemContext.change(thread, path, spec);
+  }
+
+  @Override
+  public Optional<GenerationAttempt> generationAttempt(
+      DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
+    return storage
+        .privateStorage(BuiltinStore.class)
+        .generationAttempt(thread.id(), turnStartEntryId, thread.headEntryId());
   }
 
   @Override

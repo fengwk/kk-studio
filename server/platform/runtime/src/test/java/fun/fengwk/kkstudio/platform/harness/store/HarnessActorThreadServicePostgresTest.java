@@ -8,6 +8,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -24,6 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -68,6 +70,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 class HarnessActorThreadServicePostgresTest {
@@ -82,6 +86,7 @@ class HarnessActorThreadServicePostgresTest {
   private JdbcClient jdbc;
   private HarnessRuntime runtime;
   private HarnessActorThreadService service;
+  private HarnessVisibility visibility;
   private TransactionTemplate reads;
   private int nextSpacePosition;
 
@@ -99,9 +104,8 @@ class HarnessActorThreadServicePostgresTest {
     insertUserAndSpace();
     var spaces = databaseRelations();
     var access = new SpaceAccess(spaces, null, jdbc, null, null);
-    service =
-        new HarnessActorThreadService(
-            runtime, placement, new HarnessVisibility(access, placement), spaces);
+    visibility = new HarnessVisibility(access, placement);
+    service = new HarnessActorThreadService(runtime, placement, visibility, spaces);
     reads = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
     reads.setReadOnly(true);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -173,6 +177,56 @@ class HarnessActorThreadServicePostgresTest {
         .param("id", root.id())
         .update();
     assertEquals("Fix login · try again", list().getFirst().getName());
+  }
+
+  @Test
+  void visibilityAndSnapshotShareOneCutAcrossRevocationAndDeletion() {
+    var principal = new StudioPrincipal(actor, StudioRole.USER);
+    var retained = newRoot(1);
+    var deleted = newRoot(2);
+    try (var writer = Executors.newSingleThreadExecutor()) {
+      reads.executeWithoutResult(
+          status -> {
+            visibility.requireThread(principal, retained.id());
+            visibility.requireThread(principal, deleted.id());
+            var committed =
+                writer.submit(
+                    () -> {
+                      assertEquals(
+                          1,
+                          jdbc.sql(
+                                  "delete from chat_space_member where space_id = :space and user_id = :actor")
+                              .param("space", spaceId)
+                              .param("actor", actor)
+                              .update());
+                      runtime.deleteSessions(
+                          List.of(deleted.sessionId()),
+                          ids ->
+                              jdbc.sql("delete from chat_space_session where session_id = :id")
+                                  .param("id", deleted.sessionId())
+                                  .update(),
+                          ids -> {});
+                    });
+            try {
+              committed.get(5, TimeUnit.SECONDS);
+            } catch (Exception failure) {
+              throw new AssertionError(failure);
+            }
+            visibility.requireThread(principal, retained.id());
+            assertEquals(retained, runtime.getCurrentThreadSnapshot(retained.id()).thread());
+            assertEquals(
+                deleted.headEntryId(),
+                runtime.getThreadSnapshot(deleted.id()).entrySlice().entries().getLast().id());
+          });
+    }
+    reads.executeWithoutResult(
+        status -> {
+          assertThrows(
+              DomainException.class, () -> visibility.requireThread(principal, retained.id()));
+          assertThrows(
+              DomainException.class, () -> visibility.requireThread(principal, deleted.id()));
+        });
+    assertThrows(DomainException.class, () -> runtime.getThreadSnapshot(deleted.id()));
   }
 
   /** Persisted membership authorizes the real title and revoking it hides the Status row. */

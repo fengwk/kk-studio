@@ -10,10 +10,10 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextProbe;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +21,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Thread snapshot 的装配：在调用方已锁定 Thread 行的同一事务内读取 queued Commands、Driver 私有状态、Tool siblings 与 收敛事实。
+ * Thread snapshot 的装配：在同一只读快照内读取 queued Commands、Driver 私有状态、Tool siblings 与 收敛事实。
  *
  * <p>只读：不获取执行树锁、不推进 version。Driver generation checkpoint 可能在 Thread version 不变时推进，因此调用方不得把 version
  * 当作完整快照 ETag。
@@ -34,21 +34,17 @@ final class ThreadSnapshotReader {
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
   }
 
-  /** 已锁定 Thread 的当前状态与指定历史切片；{@code afterEntryId} 为 null 时是完整历史。 */
-  ThreadSnapshot read(HarnessStore.Transaction tx, ThreadState thread, UUID afterEntryId) {
-    return readAll(tx, thread, Collections.singletonList(afterEntryId)).getFirst();
-  }
-
   /** 同一事务内共享当前状态投影，仅按请求游标分别裁剪 Entry。 */
   List<ThreadSnapshot> readAll(
       HarnessStore.Transaction tx, ThreadState thread, List<UUID> afterEntryIds) {
-    List<ThreadCommand> queued = tx.commands().loadQueued(thread.id());
-    LockedThreadContext locked = ThreadContextLock.load(tx, thread, driverRegistry);
-    GenerationProjection generation = generationOf(locked.context());
+    List<ThreadCommand> queued = tx.commands().listQueued(thread.id());
+    var state = tx.entries().loadCurrent(thread.headEntryId());
+    var context = new ThreadContextProbe(driverRegistry).probe(tx, thread, state);
+    GenerationProjection generation = generationOf(context);
     requireGenerationOnPath(tx, thread, generation);
-    List<ToolInvocation> toolSiblings = toolSiblingsOf(locked.context());
+    List<ToolInvocation> toolSiblings = toolSiblingsOf(context);
     var stops = tx.stops().loadByThread(thread.id());
-    var activity = ExecutionActivity.read(tx, thread, driverRegistry);
+    var activity = ExecutionActivity.read(tx, thread, driverRegistry, state, queued, context);
     var jobs = LiveJobs.read(tx, thread, activity);
     var unconfirmedExecutions =
         tx.exits().loadUnconfirmed(thread.id()).stream()
@@ -60,11 +56,15 @@ final class ThreadSnapshotReader {
     for (UUID afterEntryId : afterEntryIds) {
       EntrySlice slice =
           slicesByCursor.computeIfAbsent(
-              afterEntryId, cursor -> tx.entries().loadSlice(thread.headEntryId(), cursor));
+              afterEntryId,
+              cursor ->
+                  thread.headEntryId().equals(cursor)
+                      ? new EntrySlice(cursor, List.of())
+                      : tx.entries().loadSlice(thread.headEntryId(), cursor));
       snapshots.add(
           new ThreadSnapshot(
               thread,
-              locked.entryState(),
+              state,
               slice,
               queued,
               generation,

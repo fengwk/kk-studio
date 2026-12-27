@@ -99,6 +99,21 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
+  public Optional<UUID> activeStepRunId(UUID threadId) {
+    tx.checkOpen();
+    return tx.queryOne(
+        """
+        select id from local_turn_execution
+        where thread_id = ? and terminal_status is null
+          and journal ->> 'stop' is distinct from 'true'
+          and jsonb_typeof(journal #> '{checkpoint,openStep}') = 'object'
+        order by id limit 1
+        """,
+        (rs, row) -> rs.getObject("id", UUID.class),
+        threadId);
+  }
+
+  @Override
   public void insert(Turn turn) {
     tx.checkOpen();
     Objects.requireNonNull(turn, "turn");

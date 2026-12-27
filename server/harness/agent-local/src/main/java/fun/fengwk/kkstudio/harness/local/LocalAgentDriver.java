@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReas
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
@@ -591,6 +592,15 @@ public final class LocalAgentDriver implements AgentDriver {
     } catch (RuntimeException malformed) {
       throw new IllegalStateException("Invalid frozen Local turn plan", malformed);
     }
+  }
+
+  @Override
+  public Optional<GenerationAttempt> generationAttempt(
+      DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
+    var state = storage.privateStorage(LocalTurnStore.class);
+    return state
+        .activeStepRunId(thread.id())
+        .map(id -> new GenerationAttempt(id, 1, GenerationStatus.RUNNING));
   }
 
   @Override
