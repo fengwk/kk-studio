@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestSearchFIFOWithoutWriter(t *testing.T) {
@@ -44,6 +45,30 @@ func TestSearchFIFOWithoutWriter(t *testing.T) {
 	}))
 	if leases != 1 || releases != 1 {
 		t.Fatalf("leases=%d releases=%d", leases, releases)
+	}
+}
+
+func TestExcludeSymlinkToFIFOIsNonblocking(t *testing.T) {
+	root := t.TempDir()
+	makeSearchTestGitDir(t, filepath.Join(root, ".git"))
+	fifo := filepath.Join(t.TempDir(), "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exclude := filepath.Join(root, ".git", "info", "exclude")
+	_ = os.Remove(exclude)
+	if err := os.Symlink(fifo, exclude); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "visible.txt"), []byte("target\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	out, err := FindContext(ctx, root, "*.txt", 10)
+	if err != nil || time.Since(start) > time.Second || len(out.Results) != 1 || out.Results[0] != "visible.txt" {
+		t.Fatalf("exclude FIFO symlink blocked or failed: out=%+v err=%v elapsed=%v", out, err, time.Since(start))
 	}
 }
 

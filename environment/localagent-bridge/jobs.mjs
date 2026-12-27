@@ -29,14 +29,13 @@ export class Jobs {
   // Finalization and stop commands follow first appearance, including after restart.
   get live() { return [...this.active.values()].sort((a, b) => this.order.get(a.jobId) - this.order.get(b.jobId)); }
   isTerminal(id) { return this.terminal.has(id) || this.expired.get(id) === 'terminal'; }
-  // Identity metadata pressure must never abort an otherwise healthy session: deduplicate
-  // evicted terminal IDs, drop non-restart updates for evicted foreground facts, and recycle
-  // the oldest expiry marker when a fresh identity arrives at the total budget.
-  admit(id, restart = false) {
+  // Explicit restarts and background promotion of evicted foreground tasks re-admit without throwing;
+  // other late events for expired IDs are ignored and new IDs recycle the oldest expiry marker.
+  admit(id, restart = false, background = false) {
     if (this.disposed || !validId(id)) return false;
     const expiredKind = this.expired.get(id);
     if (expiredKind) {
-      if (expiredKind === 'terminal' || !restart) return false;
+      if (!restart && !(background && expiredKind === 'foreground')) return false;
       this.expired.delete(id);
       return true;
     }
@@ -56,9 +55,7 @@ export class Jobs {
       const oldest = map.keys().next().value;
       map.delete(oldest);
       this.order.delete(oldest);
-      this.expired.delete(oldest);
       this.expired.set(oldest, map === this.terminal ? 'terminal' : 'foreground');
-      if (this.expired.size > identityLimit) this.expired.delete(this.expired.keys().next().value);
     }
   }
   clearPending(id) {
@@ -121,9 +118,10 @@ export class Jobs {
     if (!e.kind.startsWith('task_')) return;
     const restart = e.kind === 'task_started' || e.kind === 'task_updated' && ['pending', 'running', 'paused'].includes(e.status);
     const id = e.taskId;
-    if (!this.admit(id, restart)) return;
+    const wasExpired = this.expired.has(id);
+    if (!this.admit(id, restart, e.background === true)) return;
     const fields = {};
-    if (!this.active.has(id) && !this.terminal.has(id)) {
+    if (!this.active.has(id) && !this.terminal.has(id) && !(wasExpired && restart)) {
       const fact = this.foreground.get(id) ?? {};
       if (e.taskType !== undefined) fact.kind = /agent/i.test(e.taskType) ? 'SUBAGENT' : /shell|bash/i.test(e.taskType) ? 'SHELL' : 'OTHER';
       if (e.description !== undefined) fact.title = boundedTitle(e.description);

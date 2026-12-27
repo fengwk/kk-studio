@@ -59,7 +59,7 @@
 
 - OAR `task_*` 事件中 `background` 非 `true` 或 `ambient` 为 `true` 且尚未跟踪的任务先进入晋升元数据缓存（`foreground`），每项只存类型、标题、调用 ID、模型名与后台/ambient 标记，不存正文；满 **1024** 项按最近写入顺序淘汰最旧项并记入 `expired`（标记 `foreground`）。晋升后台时复用该缓存并移出 `foreground`。
 - 终态任务从存活表（`active`）移入终态缓存（`terminal`），满 **1024** 项同样淘汰最旧项并在 `expired` 标记 `terminal`。已知终态和已淘汰终态的非重开更新、pi 结果与活动快照一律忽略。会话支持 `stopTask` 时，对这些终态 ID 的 `stop_job` 在结清对应暂存预览后直接返回 `accepted`，不重发原生 `stopTask`。
-- 对已记入 `expired` 且标记为 `terminal` 的 ID，所有后续事件（含重开事件）均忽略；对标记为 `foreground` 的 ID，非重开事件忽略，重开事件（`task_started` 或状态为 `pending`/`running`/`paused` 的 `task_updated`）删除该过期标记并按当前事件字段重新接纳跟踪。身份总数已达 65536 时接纳新 ID 先淘汰最老的 `expired` 标记腾位（仅当 `active + foreground + terminal` 自身已满 65536 且无可淘汰标记时忽略新身份）；以上身份与容量边界均不抛错、不触发 `observer_failed`，不中断会话，已有 ID 的更新和存活任务定稿照常完成。会话内 `expired` 标记本身也最多 **65536** 条，超出时同样按写入顺序淘汰最老项。
+- 已记入 `expired` 的 ID 收到显式重开事件（`task_started` 或状态为 `pending`/`running`/`paused` 的 `task_updated`），或已淘汰 `foreground` ID 收到 `background: true` 时，删除淘汰标记并重新接纳为存活任务（重开后完成正常产生一次回执，不恢复已淘汰的旧标题等元数据）；其余迟到事件忽略。身份总数达 65536 时新身份淘汰最老 `expired` 标记腾位（无可淘汰标记时忽略新身份）；边界处理均不抛错、不触发 `observer_failed`、不中断会话，已有 ID 的更新与定稿照常完成。
 - 存活任务按任务身份首次出现的顺序排列（终态后重开保留首次出现时的顺序）。会话结束先结清全部暂存终态预览（不触发回执），再按该顺序把剩余存活任务定稿为 `CANCELLED`（结束原因为 `aborted`）或 `UNKNOWN`（其余结束原因，均不触发回执），然后清空任务缓存与定时器、关闭步骤并发出 `ended`。
 
 ## 授权、调用与恢复
@@ -125,7 +125,7 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 `fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径样本，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时（`TIMED_OUT`）或触发遍历与忽略文件预算（`BUDGET_EXCEEDED`）保留已收集结果并标记不完整，超大检索输出直接流式落盘至受管 Temp。
 
-- **特殊文件与 FIFO**：搜索根经符号链接解析后必须是目录或普通文件，否则返回 `INVALID_ARGUMENT`（错误消息 `path is not a regular file`，事实为未执行）。目录遍历中匹配 glob 且未被忽略的非普通文件（FIFO、套接字、设备等）不打开、不进入匹配结果，计入 `Not searched` 的 `unreadable` 计数与样本；`.gitignore`、`info/exclude`、`.git` 指针与 `commondir` 读取前均检查普通文件并在打开后按句柄复核。Unix 打开文件和目录使用 `O_RDONLY|O_NONBLOCK|O_NOCTTY|O_NOFOLLOW`（目录另加 `O_DIRECTORY`），打开后句柄非普通文件立即关闭并报 `ErrNotRegular`，不会阻塞等待 FIFO 写端，也不会在发现后把文件或目录换成符号链接时跟随到检索根之外；`.gitignore` 等元数据预检使用 `Lstat` 拒绝符号链接。
+- **特殊文件与 FIFO**：搜索根经符号链接解析后必须是目录或普通文件，否则返回 `INVALID_ARGUMENT`（错误消息 `path is not a regular file`，事实为未执行）。目录遍历中匹配 glob 且未被忽略的非普通文件（FIFO、套接字、设备等）不打开、不进入匹配结果，计入 `Not searched` 的 `unreadable` 计数与样本；`.gitignore`、`info/exclude`、`.git` 指针与 `commondir` 读取前均检查普通文件并在打开后按句柄复核。Unix 打开文件和目录使用 `O_RDONLY|O_NONBLOCK|O_NOCTTY|O_NOFOLLOW`（目录另加 `O_DIRECTORY`），打开后句柄非普通文件立即关闭并报 `ErrNotRegular`，不会阻塞等待 FIFO 写端，也不会在发现后把文件或目录换成符号链接时跟随到检索根之外。`.gitignore` 与 git 一致不跟随符号链接（`Lstat` 预检拒绝）；`info/exclude`、`.git` 指针与 `commondir` 与 git 一致跟随符号链接，先以 `EvalSymlinks` 解析目标再按上述普通文件、非阻塞和大小上限检查读取。
 - 发现后被替换为 FIFO 等特殊情况：目录搜索在扫描打开失败时跳过并计入 `unreadable`（`grep` 与 `find` 的发现阶段非普通条目同样计入 `unreadable`）；直接指定单文件的 `grep` 遇到 `ErrNotRegular` 返回上述 `INVALID_ARGUMENT`。若此时调用上下文已取消，优先返回 `CANCELLED`（`context.Canceled`）；超时按 `TIMED_OUT` 保留结果。已获取的文件读租约在成功和失败路径均释放。
 - **多行 `grep`**：CRLF 先归一为 LF 后在单文件 ≤64 MiB 解码缓冲上用 RE2 一次枚举最多 `limit` 个正则匹配（`limit=0` 不限），不拼接后缀重复搜索。CR、LF、CRLF 均为换行（CRLF 为一个换行），按行去重输出（同一行或已覆盖行区间不重复输出），行尾匹配摘要偏移按 UTF-8 边界截取。匹配枚举前后、每个匹配前及单匹配逐行展开过程中检查 `s.ctx` 取消：`context.Canceled` 立即返回错误、不交付部分结果；`context.DeadlineExceeded` 停止扫描并返回已收集结果及超时/不完整标记。
 

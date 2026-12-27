@@ -382,6 +382,19 @@ func readBoundedFile(path string, maxBytes int64) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, ErrNotRegular
 	}
+	return readOpenedBoundedFile(path, maxBytes)
+}
+
+// Git follows info/exclude, gitdir pointers and commondir symlinks, but not .gitignore symlinks.
+func readLinkedBoundedFile(path string, maxBytes int64) ([]byte, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	return readBoundedFile(resolved, maxBytes)
+}
+
+func readOpenedBoundedFile(path string, maxBytes int64) ([]byte, error) {
 	f, info, err := openRegular(path)
 	if err != nil {
 		return nil, err
@@ -505,7 +518,7 @@ func findGitDir(root string) string {
 	if !info.Mode().IsRegular() {
 		return ""
 	}
-	b, err := readBoundedFile(marker, maxGitPointerFileBytes)
+	b, err := readLinkedBoundedFile(marker, maxGitPointerFileBytes)
 	if err != nil {
 		return ""
 	}
@@ -531,7 +544,7 @@ func validGitDir(gitDir string) bool {
 	commonDir := gitDir
 	commonFile := filepath.Join(gitDir, "commondir")
 	if _, err := os.Lstat(commonFile); err == nil {
-		b, err := readBoundedFile(commonFile, maxGitPointerFileBytes)
+		b, err := readLinkedBoundedFile(commonFile, maxGitPointerFileBytes)
 		if err != nil {
 			return false
 		}
@@ -579,7 +592,7 @@ func newIgnoreMatcherAtChecked(baseRoot, directory string) (*ignoreMatcher, erro
 	}
 	if gitDir := findGitDir(baseRoot); gitDir != "" {
 		common := gitDir
-		if b, err := readBoundedFile(filepath.Join(gitDir, "commondir"), maxGitPointerFileBytes); err == nil {
+		if b, err := readLinkedBoundedFile(filepath.Join(gitDir, "commondir"), maxGitPointerFileBytes); err == nil {
 			value := strings.TrimSpace(string(b))
 			if value != "" {
 				if !filepath.IsAbs(value) {
@@ -590,7 +603,7 @@ func newIgnoreMatcherAtChecked(baseRoot, directory string) (*ignoreMatcher, erro
 		}
 		for _, dir := range []string{common, gitDir} {
 			excludePath := filepath.Join(dir, "info", "exclude")
-			b, err := readBoundedFile(excludePath, maxGitIgnoreFileBytes)
+			b, err := readLinkedBoundedFile(excludePath, maxGitIgnoreFileBytes)
 			if errors.Is(err, errMetadataTooLarge) {
 				return nil, &budgetExceededError{reason: fmt.Sprintf("ignore file %s exceeds the %d MiB size limit", filepath.ToSlash(excludePath), maxGitIgnoreFileBytes/(1<<20))}
 			}

@@ -131,9 +131,8 @@ test('expired and over-budget identities never abort a long session, and end set
   emit({ kind: 'task_started', taskId: 'pending', background: true });
   emit({ kind: 'task_updated', taskId: 'pending', status: 'completed' });
   for (let i = 0; i <= 1024; i++) emit({ kind: 'task_started', taskId: `f${i}`, background: false });
-  // Non-restart event for evicted foreground metadata and explicit promotion are both non-fatal.
+  // Background-only patch for an evicted foreground task re-admits it without aborting.
   emit({ kind: 'task_updated', taskId: 'f0', background: true });
-  emit({ kind: 'task_updated', taskId: 'f0', status: 'running', background: true });
   // Cross the 65536 total identity budget with fresh foreground task IDs.
   for (let i = 0; i < 66000; i++) emit({ kind: 'task_started', taskId: `churn-${i}`, background: false });
   emit({ kind: 'task_started', taskId: 'after-budget', background: true });
@@ -152,6 +151,35 @@ test('expired and over-budget identities never abort a long session, and end set
   const sequenced = frames.filter(f => f.type !== 'result');
   assert.equal(sequenced.at(-1).type, 'ended');
   assert.equal(sequenced.at(-1).outcome.kind, 'aborted');
+  assert.equal(session.disposed, 1);
+  assert.equal(harness.exitCode, 0);
+});
+
+test('background-only promotion of evicted foreground task enters waiting and finalizes on task_ended', { timeout: 5000 }, async () => {
+  const timers = new Set();
+  const ready = Promise.withResolvers();
+  const session = makeStubSession({ async prompt() { ready.resolve(); return { kind: 'accepted' }; } });
+  const harness = await runServeInProcess(async () => session, {
+    setTimer(fn) { const entry = { fn }; timers.add(entry); return entry; },
+    clearTimer(entry) { timers.delete(entry); },
+  });
+  harness.input.write(`${JSON.stringify({ type: 'start', id: 1, streamEpoch: 'promote-expired', plan: { runtime: 'claude', input: 'hi' } })}\n`);
+  await ready.promise;
+  const emit = fields => session.emitEvent({ sessionId: session.id, ...fields });
+  for (let i = 0; i <= 1024; i++) emit({ kind: 'task_started', taskId: `f${i}`, background: false });
+  emit({ kind: 'task_updated', taskId: 'f0', background: true });
+  emit({ kind: 'turn_ended', outcome: { kind: 'completed' } });
+  assert(harness.frames().some(f => f.type === 'waiting' && f.jobs === 1));
+  assert(!harness.frames().some(f => f.type === 'ended'));
+  assert.equal(session.disposed, 0);
+
+  emit({ kind: 'task_ended', taskId: 'f0', status: 'completed', summary: 'done' });
+  assert.equal(harness.frames().filter(f => f.type === 'job' && f.job.jobId === 'f0' && f.job.status === 'COMPLETED').length, 1);
+  for (const entry of [...timers]) entry.fn();
+  await harness.waitDone;
+  const ended = harness.frames().filter(f => f.type === 'ended');
+  assert.equal(ended.length, 1);
+  assert.equal(ended[0].outcome.kind, 'completed');
   assert.equal(session.disposed, 1);
   assert.equal(harness.exitCode, 0);
 });

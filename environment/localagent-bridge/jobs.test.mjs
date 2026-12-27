@@ -68,9 +68,9 @@ test('foreground churn retains only bounded promotion metadata and reserves live
   assert.equal(jobs.foreground.size, 1024);
   assert.equal(jobs.expired.size, 65535 - 1024);
   assert.deepEqual(jobs.foreground.get('f65534'), { background: false });
-  // Expired foreground metadata and the 65536 identity budget drop stale events instead of
-  // throwing out of the observer and aborting the user's session.
-  jobs.event({ kind: 'task_updated', taskId: 'f0', background: true });
+  // Non-promoting late updates for evicted foreground metadata are ignored without throwing,
+  // while new identities recycle the oldest expiry marker at the 65536 budget.
+  jobs.event({ kind: 'task_updated', taskId: 'f0', description: 'late' });
   assert.equal(jobs.active.has('f0'), false);
   assert.doesNotThrow(() => jobs.update('overflow', {}));
   assert.equal(jobs.active.has('overflow'), true);
@@ -106,8 +106,8 @@ test('terminal eviction never replays late native results or snapshots and never
   jobs.native({ type: 'entry_appended', entry: { customType: 'pi-base-job-result', details: { jobs: [{ id: 'j0', outcome: 'completed' }] } } });
   jobs.snapshot({ method: 'setStatus', statusKey: 'pi-base:jobs', statusText: JSON.stringify({ v: 1, jobs: [{ id: 'j0', kind: 'shell', status: 'running' }] }) });
   jobs.preview('j0', { status: 'FAILED' });
-  // Late explicit-looking starts for an evicted terminal identity are deduplicated without throwing.
-  event('task_started', { taskId: 'j0' });
+  // Non-restart late updates for an evicted terminal identity are ignored without throwing.
+  event('task_updated', { taskId: 'j0', description: 'late' });
   assert.equal(frames.length, 4097);
   assert.equal(receipts.length, 4096);
   assert.equal(timers.size, 1);
@@ -144,6 +144,29 @@ test('terminal preview expires and stop or exit honors the native outcome', () =
     assert.equal(timers.size, 0);
   }
 });
+test('evicted foreground background promotion and evicted terminal restart complete with one receipt', () => {
+  const receipts = [], frames = [];
+  const jobs = new Jobs((_, frame) => frames.push(frame.job), { onReceipt: id => receipts.push(id) });
+  for (let i = 0; i <= 1024; i++) jobs.event({ kind: 'task_started', taskId: `f${i}`, background: false });
+  assert.equal(jobs.expired.get('f0'), 'foreground');
+  // OAR is_backgrounded patch carries only background:true without status.
+  jobs.event({ kind: 'task_updated', taskId: 'f0', background: true });
+  assert.equal(jobs.active.get('f0')?.status, 'RUNNING');
+  jobs.event({ kind: 'task_ended', taskId: 'f0', status: 'completed', summary: 'done' });
+  jobs.event({ kind: 'task_ended', taskId: 'f0', status: 'completed', summary: 'duplicate' });
+  assert.deepEqual(receipts, ['f0']);
+  assert.equal(frames.filter(f => f.jobId === 'f0' && f.status === 'COMPLETED').length, 1);
+
+  jobs.update('t', { status: 'COMPLETED' });
+  for (let i = 0; i <= 1024; i++) jobs.update(`term-${i}`, { status: 'CANCELLED' });
+  assert.equal(jobs.expired.get('t'), 'terminal');
+  jobs.event({ kind: 'task_updated', taskId: 't', status: 'running' });
+  assert.equal(jobs.active.get('t')?.status, 'RUNNING');
+  jobs.event({ kind: 'task_ended', taskId: 't', status: 'completed', summary: 'second' });
+  assert.equal(receipts.filter(id => id === 't').length, 2);
+  assert.equal(frames.filter(f => f.jobId === 't' && f.status === 'COMPLETED').length, 2);
+});
+
 test('pi duplicate routes and native stopped after cancellation cannot emit again', () => {
   const { jobs, frames, receipts, event } = tracked();
   const details = { jobs: [{ id: 'a', outcome: 'completed', report: 'done' }] };
