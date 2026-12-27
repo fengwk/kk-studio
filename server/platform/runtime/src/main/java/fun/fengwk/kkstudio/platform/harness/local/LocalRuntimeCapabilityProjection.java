@@ -15,7 +15,8 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO;
 
 /**
- * Called while the Thread snapshot's row lock is still held; no network probe on reads.
+ * Called inside the same lock-free REPEATABLE READ transaction as the Thread snapshot read; no row
+ * locks and no network probes on reads.
  *
  * <p>A native session binding outlives a switch to another Driver, so it is only projected while
  * the current or most recent own Turn runs on Local.

@@ -1,6 +1,10 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.resolvedTurnStartPayload;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.toolResultPayload;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -13,29 +17,45 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 class HarnessRuntimeForkTest {
@@ -446,5 +466,296 @@ class HarnessRuntimeForkTest {
                     TestIds.id(901),
                     "branch"));
     assertEquals(HarnessConflictReason.THREAD_NAME_CONFLICT.name(), duplicateName.reason());
+  }
+
+  /**
+   * 测试意图：同一条历史混合多次摘要压缩、原生压缩、取消的压缩回合、回合间通知与 SETTINGS、带工具结果的回合后， 在压缩之后的不同切点 Fork 及再次 Fork 时，跨 Entry
+   * 引用全部指向新会话内的新 Entry，有效模型上下文与来源一致。
+   */
+  @Test
+  void forkClosureSurvivesMixedCompactionsReferencesAndSecondFork() {
+    UUID sourceSession = TestIds.id(2000);
+    UUID owner = TestIds.id(2001);
+    UUID rootId = TestIds.id(2002);
+    List<UUID> forkCuts = new ArrayList<>();
+    store.transaction(
+        tx -> {
+          tx.sessions().insert(HarnessRuntimeTestSupport.session(sourceSession));
+          tx.entries().insert(HarnessRuntimeTestSupport.rootEntry(rootId, sourceSession));
+          List<Entry> path = new ArrayList<>(List.of(tx.entries().find(rootId).orElseThrow()));
+          BranchSettings settings = HarnessRuntimeTestSupport.settings();
+
+          // Turn A 带工具调用与工具结果，稍后成为第一次摘要压缩的 cutEntryId 所属回合。
+          UUID startA = appendTurnStart(tx, path, settings, owner, null, sourceSession);
+          append(tx, path, sourceSession, userMessagePayload());
+          UUID assistantA = append(tx, path, sourceSession, assistantPayload("call-a"));
+          append(
+              tx,
+              path,
+              sourceSession,
+              toolResultPayload(UUID.randomUUID(), assistantA, 0, "call-a"));
+          UUID endA =
+              appendEnd(tx, path, sourceSession, startA, TurnEndOutcome.COMPLETED, false, null);
+
+          append(tx, path, sourceSession, budgetNotification(owner, 1));
+          append(tx, path, sourceSession, new SettingsPayload(settings, owner));
+
+          UUID startB = appendTurnStart(tx, path, settings, owner, null, sourceSession);
+          append(tx, path, sourceSession, userMessagePayload());
+          UUID assistantB = append(tx, path, sourceSession, assistantPayload("call-b"));
+          append(
+              tx,
+              path,
+              sourceSession,
+              toolResultPayload(UUID.randomUUID(), assistantB, 0, "call-b"));
+          appendEnd(tx, path, sourceSession, startB, TurnEndOutcome.COMPLETED, false, null);
+
+          // 第一次摘要压缩 C1：切点为 A 的 TURN_END。
+          UUID c1Start =
+              appendTurnStart(
+                  tx,
+                  path,
+                  settings,
+                  owner,
+                  CompactionStart.pending(CompactionTrigger.THRESHOLD, endA),
+                  sourceSession);
+          append(tx, path, sourceSession, new CompactionPayload("summary one", null));
+          UUID c1End =
+              appendEnd(tx, path, sourceSession, c1Start, TurnEndOutcome.COMPLETED, true, null);
+          forkCuts.add(c1End);
+
+          // 原生压缩回合夹在两次摘要压缩之间，必须整段不进入 Fork。
+          UUID nativeStart =
+              appendTurnStart(
+                  tx, path, settings, owner, CompactionStart.nativeRequest(), sourceSession);
+          append(
+              tx, path, sourceSession, new NativeCompactionPayload("manual", 100L, 50L, 50L, 10L));
+          appendEnd(tx, path, sourceSession, nativeStart, TurnEndOutcome.COMPLETED, false, null);
+
+          UUID startC = appendTurnStart(tx, path, settings, owner, null, sourceSession);
+          append(tx, path, sourceSession, userMessagePayload());
+          UUID assistantC = append(tx, path, sourceSession, assistantPayload("call-c"));
+          append(
+              tx,
+              path,
+              sourceSession,
+              toolResultPayload(UUID.randomUUID(), assistantC, 0, "call-c"));
+          UUID endC =
+              appendEnd(tx, path, sourceSession, startC, TurnEndOutcome.COMPLETED, false, null);
+          forkCuts.add(endC);
+
+          // 被取消的摘要压缩回合：有 cutEntryId 但无 CompactionPayload，不应成为摘要来源。
+          UUID cancelledStart =
+              appendTurnStart(
+                  tx,
+                  path,
+                  settings,
+                  owner,
+                  CompactionStart.pending(CompactionTrigger.USER_REQUEST, endC),
+                  sourceSession);
+          appendEnd(
+              tx,
+              path,
+              sourceSession,
+              cancelledStart,
+              TurnEndOutcome.CANCELLED,
+              false,
+              TurnEndReason.CANCELLED);
+
+          append(tx, path, sourceSession, budgetNotification(owner, 2));
+
+          // 第二次摘要压缩 C2：切点落在 C1 的 TURN_END（或其后回合末端，由路径切点决定）。
+          UUID c2Start =
+              appendTurnStart(
+                  tx,
+                  path,
+                  settings,
+                  owner,
+                  CompactionStart.pending(CompactionTrigger.USER_REQUEST, endC),
+                  sourceSession);
+          append(tx, path, sourceSession, new CompactionPayload("summary two", null));
+          appendEnd(tx, path, sourceSession, c2Start, TurnEndOutcome.COMPLETED, false, null);
+
+          UUID startD = appendTurnStart(tx, path, settings, owner, null, sourceSession);
+          append(tx, path, sourceSession, userMessagePayload());
+          UUID assistantD = append(tx, path, sourceSession, assistantPayload("call-d"));
+          append(
+              tx,
+              path,
+              sourceSession,
+              toolResultPayload(UUID.randomUUID(), assistantD, 0, "call-d"));
+          UUID endD =
+              appendEnd(tx, path, sourceSession, startD, TurnEndOutcome.COMPLETED, false, null);
+          forkCuts.add(endD);
+          return null;
+        });
+
+    for (int index = 0; index < forkCuts.size(); index++) {
+      final UUID cutId = forkCuts.get(index);
+      EntryPath source = store.transaction(tx -> tx.entries().loadPath(cutId));
+      EntryPath firstFork = copyToNewSession(source, 5000 + index * 10);
+      assertForkMatchesSource(source, firstFork, sourceIdsOf(source));
+
+      // 对 Fork 出的新 Thread 再按同一 head 切点做一次 Fork。
+      EntryPath secondFork = copyToNewSession(firstFork, 5001 + index * 10);
+      assertForkMatchesSource(firstFork, secondFork, sourceIdsOf(source));
+    }
+  }
+
+  private EntryPath copyToNewSession(EntryPath sourceCutPath, int idSeed) {
+    return store.transaction(
+        tx -> {
+          UUID targetSession = TestIds.id(idSeed);
+          UUID targetRoot = TestIds.id(idSeed + 1);
+          tx.sessions().insert(HarnessRuntimeTestSupport.session(targetSession));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      targetRoot,
+                      targetSession,
+                      null,
+                      new RootPayload(VisibleHistory.sharedSettings(sourceCutPath.baseSettings())),
+                      T0));
+          List<Entry> copied =
+              SessionForkCopy.copyEffectiveContext(
+                  tx, targetSession, targetRoot, sourceCutPath, T0);
+          assertFalse(copied.isEmpty());
+          UUID headId = copied.getLast().id();
+          return tx.entries().loadPath(headId);
+        });
+  }
+
+  private static void assertForkMatchesSource(
+      EntryPath source, EntryPath fork, Set<UUID> priorGenerationSourceIds) {
+    List<Entry> entries = fork.entries();
+    UUID targetSession = fork.root().sessionId();
+    assertFalse(targetSession.equals(source.root().sessionId()));
+
+    Map<UUID, Entry> byId = new HashMap<>();
+    for (Entry entry : entries) {
+      assertEquals(targetSession, entry.sessionId());
+      assertFalse(priorGenerationSourceIds.contains(entry.id()));
+      assertNull(byId.put(entry.id(), entry));
+    }
+    assertEquals(1, entries.stream().filter(e -> e.payload().type().isRoot()).count());
+
+    for (Entry entry : entries) {
+      EntryPayload payload = entry.payload();
+      assertFalse(payload instanceof NativeCompactionPayload);
+      if (payload instanceof TurnEndPayload end) {
+        assertCopiedRef(end.turnStartEntryId(), byId, targetSession, source);
+      }
+      if (payload instanceof TurnStartPayload start) {
+        assertNull(start.identity());
+        if (start.compaction() != null) {
+          assertEquals(CompactionMode.SUMMARY, start.compaction().mode());
+          assertCopiedRef(start.compaction().cutEntryId(), byId, targetSession, source);
+        }
+      }
+      if (payload instanceof MessagePayload message && message.toolResultMetadata() != null) {
+        ToolResultMetadata metadata = message.toolResultMetadata();
+        assertCopiedRef(metadata.assistantEntryId(), byId, targetSession, source);
+      }
+    }
+    assertEquals(visibleContextAfterLatestCut(source), visibleContextAfterLatestCut(fork));
+  }
+
+  private static void assertCopiedRef(
+      UUID ref, Map<UUID, Entry> byId, UUID targetSession, EntryPath source) {
+    Entry target = byId.get(ref);
+    assertNotNullEntry(target, ref, source);
+    assertEquals(targetSession, target.sessionId());
+  }
+
+  private static void assertNotNullEntry(Entry target, UUID ref, EntryPath source) {
+    if (target == null || source.entries().stream().anyMatch(e -> e.id().equals(ref))) {
+      throw new AssertionError("reference points outside new fork entries: " + ref);
+    }
+  }
+
+  private static Set<UUID> sourceIdsOf(EntryPath path) {
+    Set<UUID> ids = new HashSet<>();
+    for (Entry entry : path.entries()) {
+      ids.add(entry.id());
+    }
+    return ids;
+  }
+
+  private static List<Object> visibleContextAfterLatestCut(EntryPath path) {
+    List<Entry> entries = path.entries();
+    var latest = CompactionTurns.latestComplete(path);
+    int cutIndex =
+        latest.map(turn -> indexOfEntry(entries, turn.freezing().cutEntryId())).orElse(0);
+    List<Object> context = new ArrayList<>();
+    context.add(latest.map(turn -> turn.result().summaryText()).orElse(null));
+    boolean inCompaction = false;
+    for (int i = cutIndex; i < entries.size(); i++) {
+      EntryPayload payload = entries.get(i).payload();
+      if (payload instanceof TurnStartPayload start) {
+        inCompaction = start.reason() == TurnStartReason.COMPACTION;
+        continue;
+      }
+      if (payload instanceof TurnEndPayload) {
+        inCompaction = false;
+        continue;
+      }
+      if (!inCompaction && payload instanceof MessagePayload message) {
+        context.add(message.message());
+      } else if (!inCompaction && payload instanceof NotificationPayload) {
+        context.add(payload);
+      }
+    }
+    return context;
+  }
+
+  private static int indexOfEntry(List<Entry> entries, UUID id) {
+    for (int i = 0; i < entries.size(); i++) {
+      if (entries.get(i).id().equals(id)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  private static NotificationPayload budgetNotification(UUID owner, int used) {
+    return new NotificationPayload(
+        UUID.randomUUID(), NotificationKind.TASK_BUDGET, owner, null, new TaskBudget(used, 20));
+  }
+
+  private static UUID append(
+      HarnessStore.Transaction tx, List<Entry> path, UUID sessionId, EntryPayload payload) {
+    UUID id = tx.nextId();
+    Entry entry = new Entry(id, sessionId, path.getLast().id(), payload, T0);
+    tx.entries().insert(entry);
+    path.add(entry);
+    return id;
+  }
+
+  private static UUID appendEnd(
+      HarnessStore.Transaction tx,
+      List<Entry> path,
+      UUID sessionId,
+      UUID turnStartId,
+      TurnEndOutcome outcome,
+      boolean continueModel,
+      TurnEndReason reason) {
+    return append(
+        tx, path, sessionId, new TurnEndPayload(turnStartId, outcome, continueModel, reason, null));
+  }
+
+  private static UUID appendTurnStart(
+      HarnessStore.Transaction tx,
+      List<Entry> path,
+      BranchSettings settings,
+      UUID owner,
+      CompactionStart compaction,
+      UUID sessionId) {
+    return append(
+        tx,
+        path,
+        sessionId,
+        compaction == null
+            ? resolvedTurnStartPayload(owner)
+            : new TurnStartPayload(TurnStartReason.COMPACTION, settings, owner, compaction, null));
   }
 }

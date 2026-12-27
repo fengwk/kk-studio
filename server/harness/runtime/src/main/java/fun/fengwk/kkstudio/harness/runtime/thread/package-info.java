@@ -17,10 +17,9 @@
  * apply / Work-only 挂起 / continuation / 输入或静止），经 {@code ThreadContext.liveStateOf} 映射为对外的 {@link
  * fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState}；对外 {@link
  * fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus} 另由 {@code ExecutionActivity}
- * 结合执行控制、子任务、输入需求与未确认退出计算。不变量被破坏的形状抛 {@link IllegalStateException}。ThreadProcessor 与 root 包的
- * HarnessRuntime 控制面通过共享的锁定上下文辅助（ {@code
- * fun.fengwk.kkstudio.harness.runtime.ThreadContextLock}）使用同一分类作为适用性事实源，控制面先锁 Thread（以及需要的
- * Commands）再锁 Driver 私有行/Tool，分类结果不会漂移。
+ * 结合执行控制、子任务、输入需求与未确认退出计算。不变量被破坏的形状抛 {@link IllegalStateException}。ToolInputControl 等公共工具控制入口
+ * 通过共享的锁定上下文辅助（ {@code fun.fengwk.kkstudio.harness.runtime.ThreadContextLock}）使用同一分类作为适用性事实源，控制面先锁
+ * Thread（以及需要的 Commands）再锁 Tool，分类结果不会漂移。
  *
  * <p>{@code fun.fengwk.kkstudio.harness.runtime.thread.command} 包承载 Command mailbox 的持久化
  * payload、batch 与 harvest reducer。面向具体执行后端的请求投影与校验属于 Driver，而非 Thread 域。
