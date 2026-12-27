@@ -445,8 +445,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       end,
                       thread.sessionId(),
                       assistant,
-                      new TurnEndPayload(
-                          local.startId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(local.startId(), TurnEndOutcome.COMPLETED, false, null),
                       tx.now()));
           var second = tx.nextId();
           tx.entries()
@@ -484,7 +483,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       thread.sessionId(),
                       assistant,
                       new TurnEndPayload(
-                          thread.headEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                          thread.headEntryId(), TurnEndOutcome.COMPLETED, false, null),
                       tx.now()));
           tx.threads().update(thread.advanceHead(end, tx.now()));
           return null;
@@ -552,8 +551,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       end,
                       thread.sessionId(),
                       assistant,
-                      new TurnEndPayload(
-                          local.startId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(local.startId(), TurnEndOutcome.COMPLETED, false, null),
                       tx.now()));
           tx.threads().update(thread.advanceHead(end, tx.now()));
           return null;

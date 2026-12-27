@@ -435,7 +435,7 @@ class DatabaseTurnResolverTest {
                     id(6),
                     SESSION_ID,
                     id(5),
-                    new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null, null),
+                    new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null),
                     NOW),
                 new Entry(
                     id(7),
@@ -1611,7 +1611,7 @@ class DatabaseTurnResolverTest {
             id(startNum + 2),
             SESSION_ID,
             resultId,
-            new TurnEndPayload(startId, TurnEndOutcome.COMPLETED, continueModel, null, null),
+            new TurnEndPayload(startId, TurnEndOutcome.COMPLETED, continueModel, null),
             NOW));
   }
 
@@ -1813,7 +1813,7 @@ class DatabaseTurnResolverTest {
         id,
         SESSION_ID,
         parent,
-        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null),
         NOW);
   }
 

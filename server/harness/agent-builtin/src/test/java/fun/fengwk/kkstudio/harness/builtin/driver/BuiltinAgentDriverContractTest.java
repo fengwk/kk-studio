@@ -137,7 +137,7 @@ class BuiltinAgentDriverContractTest {
             new UUID(0L, 6L),
             sessionId,
             pausedAssistant.id(),
-            new TurnEndPayload(turnStart.id(), TurnEndOutcome.COMPLETED, true, null, null),
+            new TurnEndPayload(turnStart.id(), TurnEndOutcome.COMPLETED, true, null),
             T0);
     Entry continuationStart =
         new Entry(
@@ -182,7 +182,7 @@ class BuiltinAgentDriverContractTest {
             new UUID(0L, 10L),
             sessionId,
             continuationAssistant.id(),
-            new TurnEndPayload(continuationStart.id(), TurnEndOutcome.COMPLETED, false, null, null),
+            new TurnEndPayload(continuationStart.id(), TurnEndOutcome.COMPLETED, false, null),
             T0);
     Entry nextContinuationStart =
         new Entry(
@@ -516,7 +516,7 @@ class BuiltinAgentDriverContractTest {
         id,
         sessionId,
         parentEntryId,
-        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null),
         T1);
   }
 

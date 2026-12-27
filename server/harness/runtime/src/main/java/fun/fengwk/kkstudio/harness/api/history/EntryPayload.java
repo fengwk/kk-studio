@@ -17,6 +17,7 @@ public sealed interface EntryPayload
         AssistantAbortedPayload,
         CompactionPayload,
         TurnEndPayload,
+        StopPayload,
         NotificationPayload,
         SettingsPayload {
 

@@ -146,8 +146,7 @@ class ModelRequestMaterializerTest {
     entries.add(entry(3, 2, start(TurnStartReason.INPUT, local, OWNER, null)));
     entries.add(entry(4, 3, user("local question")));
     entries.add(entry(5, 4, assistant("local answer")));
-    entries.add(
-        entry(6, 5, new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(6, 5, new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null)));
     entries.add(
         entry(8, 6, new SystemPayload(Map.of("agent", "CLOUD_ROLE"), List.of(), List.of(), true)));
     entries.add(entry(9, 8, resolvedStart(TurnStartReason.INPUT, null)));
@@ -171,8 +170,7 @@ class ModelRequestMaterializerTest {
     assertFalse(snapshot.contains("PRIVATE_LOCAL_SKILLS"));
     assertTrue(snapshot.contains("local answer"));
     entries.add(entry(11, 10, assistant("cloud answer")));
-    entries.add(
-        entry(12, 11, new TurnEndPayload(id(9), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(12, 11, new TurnEndPayload(id(9), TurnEndOutcome.COMPLETED, false, null)));
     entries.add(
         entry(
             13,
@@ -245,10 +243,7 @@ class ModelRequestMaterializerTest {
                     entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
                     entry(7, 4, user("previous question")),
                     entry(6, 7, assistant("previous")),
-                    entry(
-                        5,
-                        6,
-                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(5, 6, new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null)),
                     entry(3, 5, change.payload()),
                     entry(8, 3, resolvedStart(TurnStartReason.INPUT, null)))),
             spec(
@@ -335,8 +330,7 @@ class ModelRequestMaterializerTest {
       }
       previous = wire;
       appendHistory(entries, assistant("Answer " + turn));
-      appendHistory(
-          entries, new TurnEndPayload(id(start), TurnEndOutcome.COMPLETED, false, null, null));
+      appendHistory(entries, new TurnEndPayload(id(start), TurnEndOutcome.COMPLETED, false, null));
     }
   }
 
@@ -402,10 +396,7 @@ class ModelRequestMaterializerTest {
                     entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
                     entry(7, 4, user("previous question")),
                     entry(6, 7, assistant("previous")),
-                    entry(
-                        5,
-                        6,
-                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(5, 6, new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null)),
                     entry(3, 5, change.payload()),
                     entry(8, 3, resolvedStart(TurnStartReason.INPUT, null)))),
             spec);
@@ -492,10 +483,7 @@ class ModelRequestMaterializerTest {
                     entry(4, 2, resolvedStart(TurnStartReason.INPUT, null)),
                     entry(7, 4, user("previous question")),
                     entry(6, 7, assistant("previous")),
-                    entry(
-                        5,
-                        6,
-                        new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null, null)),
+                    entry(5, 6, new TurnEndPayload(id(4), TurnEndOutcome.COMPLETED, false, null)),
                     entry(3, 5, change.payload()),
                     entry(8, 3, resolvedStart(TurnStartReason.INPUT, null)))),
             spec);
@@ -544,7 +532,7 @@ class ModelRequestMaterializerTest {
           entry(
               start + 3,
               start + 2,
-              new TurnEndPayload(id(start), TurnEndOutcome.COMPLETED, false, null, null)));
+              new TurnEndPayload(id(start), TurnEndOutcome.COMPLETED, false, null)));
       previous = start + 3;
     }
     List<ProviderMessage> messages =
@@ -599,19 +587,14 @@ class ModelRequestMaterializerTest {
                 entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(3, 2, user("removed")),
                 entry(4, 3, assistantWithModel("model", "old")),
-                entry(
-                    5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)),
+                entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(7, 6, user("retained")),
                 entry(8, 7, assistantWithModelAndEffort("model", "v1", "max")),
-                entry(
-                    9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null, null)),
+                entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(10, 9, resolvedStart(TurnStartReason.COMPACTION, compact)),
                 entry(11, 10, new CompactionPayload("summary", null)),
-                entry(
-                    12,
-                    11,
-                    new TurnEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null, null))));
+                entry(12, 11, new TurnEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null))));
     List<ProviderMessage> messages = MATERIALIZER.materialize(path, spec).messages();
     assertTrue(messages.stream().noneMatch(m -> "high".equals(m.reasoningEffort())));
     assertEquals("max", messages.getLast().reasoningEffort());
@@ -673,13 +656,11 @@ class ModelRequestMaterializerTest {
     entries.add(entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(3, 2, user("old-user")));
     entries.add(entry(4, 3, assistant("old-reply")));
-    entries.add(
-        entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)));
     CompactionStart completed = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L));
     entries.add(entry(6, 5, resolvedStart(TurnStartReason.COMPACTION, completed)));
     entries.add(entry(7, 6, new CompactionPayload("kept summary", null)));
-    entries.add(
-        entry(8, 7, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, true, null, null)));
+    entries.add(entry(8, 7, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, true, null)));
     entries.add(entry(9, 8, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(10, 9, user("kept-user")));
     entries.add(
@@ -691,8 +672,7 @@ class ModelRequestMaterializerTest {
         entry(
             12,
             11,
-            new TurnEndPayload(
-                id(9L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null)));
+            new TurnEndPayload(id(9L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED)));
     entries.add(entry(13, 12, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(14, 13, user("latest-user")));
 
@@ -769,19 +749,16 @@ class ModelRequestMaterializerTest {
     entries.add(entry(3, 2, user("summarized user")));
     entries.add(entry(4, 3, assistantWithThinking("summarized assistant")));
     UUID summarizedEnd = id(5L);
-    entries.add(
-        entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)));
     // 保留段：切点之后的完整 turn（assistant 仍绑定旧前缀）。
     entries.add(entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(7, 6, user("retained user")));
     entries.add(entry(8, 7, assistantWithThinking("retained assistant")));
-    entries.add(
-        entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null)));
     CompactionStart completed = CompactionStart.pending(CompactionTrigger.THRESHOLD, summarizedEnd);
     entries.add(entry(10, 9, resolvedStart(TurnStartReason.COMPACTION, completed)));
     entries.add(entry(11, 10, new CompactionPayload("summary", null)));
-    entries.add(
-        entry(12, 11, new TurnEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null, null)));
+    entries.add(entry(12, 11, new TurnEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null)));
     entries.add(entry(13, 12, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(14, 13, user("new user")));
     if (postCompactionAssistant == null) {
@@ -873,12 +850,11 @@ class ModelRequestMaterializerTest {
       entries.add(
           3, entry(91, 90, new MessagePayload(nativeCompaction, legacyCacheMetadata(), null)));
       entries.add(
-          4,
-          entry(92, 91, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)));
+          4, entry(92, 91, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)));
       entries.set(5, entry(3, 93, user("old question")));
       entries.add(5, entry(93, 92, resolvedStart(TurnStartReason.INPUT, null)));
       entries.set(
-          8, entry(5, 4, new TurnEndPayload(id(93L), TurnEndOutcome.COMPLETED, false, null, null)));
+          8, entry(5, 4, new TurnEndPayload(id(93L), TurnEndOutcome.COMPLETED, false, null)));
     } else {
       entries.set(3, entry(4, 3, new MessagePayload(nativeCompaction, metadata, null)));
     }
@@ -961,8 +937,7 @@ class ModelRequestMaterializerTest {
                 metadata,
                 null),
             T0));
-    entries.add(
-        entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)));
     entries.add(
         new Entry(
             id(7L),
@@ -1024,14 +999,12 @@ class ModelRequestMaterializerTest {
     // The cut assistant remains in the retained tail, including its block-native metadata.
     entries.add(
         new Entry(id(4L), id(100L), id(3L), assistant("old assistant", oldProviderData), T0));
-    entries.add(
-        entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)));
 
     CompactionStart completed = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L));
     entries.add(entry(6, 5, resolvedStart(TurnStartReason.COMPACTION, completed)));
     entries.add(entry(7, 6, new CompactionPayload("summary", null)));
-    entries.add(
-        entry(8, 7, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, true, null, null)));
+    entries.add(entry(8, 7, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, true, null)));
 
     // compaction 之后的新 turn
     entries.add(entry(9, 8, resolvedStart(TurnStartReason.INPUT, null)));
@@ -1154,10 +1127,7 @@ class ModelRequestMaterializerTest {
       entries.add(entry(assistant, user, assistant("reply-" + i)));
       UUID end = id(nextId++);
       entries.add(
-          entry(
-              end,
-              assistant,
-              new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null, null)));
+          entry(end, assistant, new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null)));
       parent = end;
     }
     return new EntryPath(entries);
@@ -1327,26 +1297,22 @@ class ModelRequestMaterializerTest {
     entries.add(entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(3, 2, user("turn-A-user")));
     entries.add(entry(4, 3, assistant("turn-A-reply")));
-    entries.add(
-        entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)));
     // Turn B (retained after first compaction cut)
     entries.add(entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(7, 6, user("turn-B-user")));
     entries.add(entry(8, 7, assistant("turn-B-reply")));
-    entries.add(
-        entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null)));
     // Turn C (retained after first compaction cut)
     entries.add(entry(10, 9, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(11, 10, user("turn-C-user")));
     entries.add(entry(12, 11, assistant("turn-C-reply")));
-    entries.add(
-        entry(13, 12, new TurnEndPayload(id(10L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(13, 12, new TurnEndPayload(id(10L), TurnEndOutcome.COMPLETED, false, null)));
     // First compaction cut at end of Turn A (id(5))
     CompactionStart firstCompaction = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(5L));
     entries.add(entry(14, 13, resolvedStart(TurnStartReason.COMPACTION, firstCompaction)));
     entries.add(entry(15, 14, new CompactionPayload("summary-of-A", null)));
-    entries.add(
-        entry(16, 15, new TurnEndPayload(id(14L), TurnEndOutcome.COMPLETED, true, null, null)));
+    entries.add(entry(16, 15, new TurnEndPayload(id(14L), TurnEndOutcome.COMPLETED, true, null)));
     // Second compaction child branch cut at first compaction turn end (id(16))
     entries.add(entry(18, 16, new SettingsPayload(SETTINGS, OWNER)));
     entries.add(entry(19, 18, resolvedStart(TurnStartReason.COMPACTION_BRANCH_INPUT, null)));
@@ -1396,8 +1362,7 @@ class ModelRequestMaterializerTest {
     entries.add(entry(3, 2, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(4, 3, user("first turn")));
     entries.add(entry(5, 4, assistant("first reply")));
-    entries.add(
-        entry(6, 5, new TurnEndPayload(id(3L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(6, 5, new TurnEndPayload(id(3L), TurnEndOutcome.COMPLETED, false, null)));
 
     // 1) Incremental SYSTEM + CustomMessagePayload + ASSISTANT
     entries.add(
@@ -1408,8 +1373,7 @@ class ModelRequestMaterializerTest {
     entries.add(entry(8, 7, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(9, 8, new CustomMessagePayload(AgentMessage.user("custom input"))));
     entries.add(entry(10, 9, assistant("custom reply")));
-    entries.add(
-        entry(11, 10, new TurnEndPayload(id(8L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(11, 10, new TurnEndPayload(id(8L), TurnEndOutcome.COMPLETED, false, null)));
 
     // 2) Incremental SYSTEM + NotificationPayload + ASSISTANT
     entries.add(
@@ -1431,8 +1395,7 @@ class ModelRequestMaterializerTest {
                     "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
                 null)));
     entries.add(entry(15, 14, assistant("notification reply")));
-    entries.add(
-        entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null, null)));
+    entries.add(entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null)));
 
     // 3) Incremental SYSTEM + USER + ASSISTANT
     entries.add(

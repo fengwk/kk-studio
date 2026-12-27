@@ -330,7 +330,7 @@ public final class ThreadLifecycleCoordinator {
     }
   }
 
-  /** 从 join 源命令的已应用 Entry 起计模型工作轮，忽略 COMPACTION / STOP。 */
+  /** 从 join 源命令的已应用 Entry 起计模型工作轮，与 path_turn_count 一致只计 INPUT 与 CONTINUATION。 */
   public static int countActualTurns(HarnessStore.Transaction tx, EntryPath path, ThreadJoin join) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(path, "path");
@@ -356,8 +356,8 @@ public final class ThreadLifecycleCoordinator {
     int count = 0;
     for (int i = startIndex; i < entries.size(); i++) {
       if (entries.get(i).payload() instanceof TurnStartPayload turn
-          && turn.reason() != TurnStartReason.COMPACTION
-          && turn.reason() != TurnStartReason.STOP) {
+          && (turn.reason() == TurnStartReason.INPUT
+              || turn.reason() == TurnStartReason.CONTINUATION)) {
         count++;
       }
     }

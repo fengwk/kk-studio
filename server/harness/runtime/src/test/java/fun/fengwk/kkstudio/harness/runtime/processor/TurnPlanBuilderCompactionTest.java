@@ -298,8 +298,7 @@ class TurnPlanBuilderCompactionTest {
                 plan.turnStartEntryId(),
                 TurnEndOutcome.CANCELLED,
                 false,
-                TurnEndReason.HISTORY_CUT,
-                null),
+                TurnEndReason.HISTORY_CUT),
             NOW));
     var resumed =
         new TurnPlanBuilder()

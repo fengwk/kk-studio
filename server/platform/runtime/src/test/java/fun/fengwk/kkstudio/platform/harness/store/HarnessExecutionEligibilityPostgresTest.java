@@ -740,7 +740,7 @@ class HarnessExecutionEligibilityPostgresTest {
         List.of(
             StoreTestSupport.userMessagePayload(),
             StoreTestSupport.assistantPayload(),
-            new TurnEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null, null))) {
+            new TurnEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null))) {
       UUID entry = tx.nextId();
       tx.entries().insert(new Entry(entry, thread.sessionId(), parent, payload, tx.now()));
       parent = entry;

@@ -66,6 +66,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Root Harness command/control/query 平面：durable Agent Runtime 的同步公共入口。
@@ -193,12 +194,28 @@ public final class HarnessRuntime implements JobOperations {
           if (active != null && turnId.equals(active.turnId())) {
             return active;
           }
-          for (var entry : tx.entries().loadPath(thread.headEntryId()).entries()) {
+          var pathEntries = tx.entries().loadPath(thread.headEntryId()).entries();
+          for (var entry : pathEntries) {
             if (entry.payload() instanceof TurnStartPayload start
                 && threadId.equals(start.ownerThreadId())
                 && start.identity() != null
                 && turnId.equals(start.identity().turnId())) {
               return start.identity();
+            }
+          }
+          // 首轮前的纯控制 Stop 不产生 TURN_START：目标身份仍保存在被本次 Stop 取消的输入命令事实中。
+          var pathIds = pathEntries.stream().map(Entry::id).collect(Collectors.toSet());
+          for (var receipt : tx.stops().loadByThread(threadId)) {
+            if (receipt.stoppedTurnEndEntryId() == null
+                || !pathIds.contains(receipt.stoppedTurnEndEntryId())) {
+              continue;
+            }
+            for (var cancelled :
+                tx.commands().loadCancelledByRequest(threadId, receipt.stopRequestId())) {
+              TurnIdentity identity = CommandTurns.identity(tx, cancelled);
+              if (identity != null && turnId.equals(identity.turnId())) {
+                return identity;
+              }
             }
           }
           throw DomainException.conflict(

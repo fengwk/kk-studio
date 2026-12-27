@@ -825,7 +825,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TestHistoryEntry(
                 endId,
                 assistantId,
-                new TurnEndPayload(turnId, TurnEndOutcome.COMPLETED, false, null, null)),
+                new TurnEndPayload(turnId, TurnEndOutcome.COMPLETED, false, null)),
             new TestHistoryEntry(
                 followupStart,
                 endId,

@@ -159,8 +159,7 @@ final class TurnCommitter {
                     plan.turnStartEntryId(),
                     TurnEndOutcome.FAILED,
                     false,
-                    TurnEndReason.TURN_FAILED,
-                    null),
+                    TurnEndReason.TURN_FAILED),
                 now));
     boolean requestThread = plan.hasDeferredUserMessages();
     ThreadState advanced =

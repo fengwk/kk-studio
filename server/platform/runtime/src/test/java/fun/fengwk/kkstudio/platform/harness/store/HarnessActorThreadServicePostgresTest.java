@@ -517,8 +517,7 @@ class HarnessActorThreadServicePostgresTest {
                       continues,
                       failed
                           ? TurnEndReason.TURN_FAILED
-                          : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null,
-                      outcome == TurnEndOutcome.STOPPED ? UUID.randomUUID() : null));
+                          : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null));
           tx.threads().update(thread.advanceHead(end, at));
           return end;
         });

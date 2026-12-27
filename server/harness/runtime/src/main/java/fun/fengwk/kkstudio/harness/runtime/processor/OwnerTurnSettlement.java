@@ -160,8 +160,7 @@ final class OwnerTurnSettlement {
         continueModel,
         outcome == TurnEndOutcome.FAILED
             ? TurnEndReason.TURN_FAILED
-            : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null,
-        outcome == TurnEndOutcome.STOPPED ? join.invocationId() : null);
+            : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null);
   }
 
   /** 结算后按排队需求或机械续作请求下一次 THREAD 工作。 */

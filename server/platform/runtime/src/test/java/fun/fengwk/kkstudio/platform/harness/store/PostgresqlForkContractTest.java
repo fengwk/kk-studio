@@ -145,11 +145,7 @@ class PostgresqlForkContractTest {
                       baseline.sessionId(),
                       assistantId,
                       new TurnEndPayload(
-                          startId,
-                          TurnEndOutcome.CANCELLED,
-                          false,
-                          TurnEndReason.HISTORY_CUT,
-                          null),
+                          startId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
                       T4));
           tx.threads().update(thread.advanceHead(endId, T4));
           return endId;

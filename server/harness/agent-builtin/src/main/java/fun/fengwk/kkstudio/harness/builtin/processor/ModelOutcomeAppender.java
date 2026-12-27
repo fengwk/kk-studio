@@ -204,7 +204,7 @@ public final class ModelOutcomeAppender {
             turnEndId,
             sessionId,
             parentId,
-            new TurnEndPayload(turnStartEntryId, outcome, continueModel, reason, null),
+            new TurnEndPayload(turnStartEntryId, outcome, continueModel, reason),
             now));
     return turnEndId;
   }

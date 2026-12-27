@@ -612,7 +612,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                           end,
                           source.sessionId(),
                           assistant,
-                          new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null, null),
+                          new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null),
                           now));
               tx.threads().update(source.advanceHead(end, now));
               return end;

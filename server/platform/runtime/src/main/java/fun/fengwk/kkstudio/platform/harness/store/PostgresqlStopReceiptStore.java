@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
@@ -70,7 +71,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
         }
       }
       if (receipt.stoppedTurnEndEntryId() != null) {
-        requireStoppedTurnEnd(receipt.threadId(), receipt.stoppedTurnEndEntryId());
+        requireStopBoundary(receipt.threadId(), receipt.stoppedTurnEndEntryId());
       }
       requireReceiptMatchesCancelledCommands(receipt);
     }
@@ -150,30 +151,32 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
   }
 
   /**
-   * 停止边界必须是该 Thread 自己 Session 内的 STOPPED TurnEnd，且该 TurnEnd 关闭的是由该 Thread 拥有的 Turn；任意已存在 Entry
-   * 或属于其它 Thread/Session 的 TurnEnd 均被拒绝。
+   * 停止边界必须是该 Thread Session 内的 {@link StopPayload} 控制 Entry，或关闭其自有 Turn 的 STOPPED TURN_END； 任意其它
+   * Entry 或属于其它 Thread/Session 的边界均被拒绝。
    */
-  private void requireStoppedTurnEnd(UUID threadId, UUID stoppedTurnEndEntryId) {
+  private void requireStopBoundary(UUID threadId, UUID stopBoundaryEntryId) {
     ThreadState thread =
         tx.threads()
             .find(threadId)
             .orElseThrow(
                 () -> new IllegalArgumentException("thread " + threadId + " does not exist"));
-    Entry turnEnd = tx.requireExistingEntry(stoppedTurnEndEntryId);
-    if (!turnEnd.sessionId().equals(thread.sessionId())) {
-      throw new IllegalArgumentException(
-          "stopped turn end must be in the receipt thread's session");
+    Entry boundary = tx.requireExistingEntry(stopBoundaryEntryId);
+    if (!boundary.sessionId().equals(thread.sessionId())) {
+      throw new IllegalArgumentException("stop boundary must be in the receipt thread's session");
     }
-    if (!(turnEnd.payload() instanceof TurnEndPayload end)
+    if (boundary.payload() instanceof StopPayload) {
+      return;
+    }
+    if (!(boundary.payload() instanceof TurnEndPayload end)
         || end.outcome() != TurnEndOutcome.STOPPED) {
       throw new IllegalArgumentException(
-          "stopped turn end must be a STOPPED TurnEnd entry: " + stoppedTurnEndEntryId);
+          "stop boundary must be a STOP control or STOPPED TurnEnd entry: " + stopBoundaryEntryId);
     }
     Entry turnStart = tx.requireExistingEntry(end.turnStartEntryId());
     if (!(turnStart.payload() instanceof TurnStartPayload start)
         || !threadId.equals(start.ownerThreadId())) {
       throw new IllegalArgumentException(
-          "stopped turn end must close a turn owned by thread " + threadId);
+          "stop boundary must close a turn owned by thread " + threadId);
     }
   }
 

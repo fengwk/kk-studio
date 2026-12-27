@@ -160,8 +160,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       compactionEnd,
                       baseline.sessionId(),
                       result,
-                      new TurnEndPayload(
-                          compactionStart, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(compactionStart, TurnEndOutcome.COMPLETED, true, null),
                       NOW));
           UUID continuationStart = tx.nextId();
           tx.entries()
@@ -193,8 +192,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       continuationEnd,
                       baseline.sessionId(),
                       assistant,
-                      new TurnEndPayload(
-                          continuationStart, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(continuationStart, TurnEndOutcome.COMPLETED, true, null),
                       NOW));
           tx.threads().update(thread.advanceHead(continuationEnd, NOW));
           return null;

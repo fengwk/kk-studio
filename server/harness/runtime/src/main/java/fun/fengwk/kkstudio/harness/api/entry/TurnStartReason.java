@@ -15,12 +15,5 @@ public enum TurnStartReason {
   COMPACTION_BRANCH_INPUT,
 
   /** COMPACTION 分支由平台工具错误结果或 vendor continuation 驱动的模型续写。 */
-  COMPACTION_BRANCH_CONTINUATION,
-
-  /**
-   * 显式停止屏障 Turn，由 StopControl 在唯一的 Stop 事务内完整写入：唯一一条 {@code ASSISTANT_ERROR}(CANCELLED) 取消屏障 +
-   * {@code STOPPED} 且带 {@code closeRequestId} 的 TURN_END。它不消费任何 Command、从不调度模型，也不计入模型工作轮数；它的 {@code
-   * ownerThreadId} 是执行停止的 Thread，因此停止边界属于该 Thread 自己。
-   */
-  STOP
+  COMPACTION_BRANCH_CONTINUATION
 }

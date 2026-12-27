@@ -130,8 +130,7 @@ final class SessionForkCopy {
           requireMapped(end.turnStartEntryId(), newIds),
           end.outcome(),
           end.continueModel(),
-          end.reason(),
-          end.closeRequestId() == null ? null : tx.nextId());
+          end.reason());
     }
     if (payload instanceof TurnStartPayload start && start.compaction() != null) {
       CompactionStart compaction = start.compaction();

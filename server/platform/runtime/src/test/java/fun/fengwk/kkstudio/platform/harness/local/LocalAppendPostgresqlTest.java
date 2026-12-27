@@ -26,9 +26,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.*;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
@@ -568,17 +566,17 @@ class LocalAppendPostgresqlTest {
                 before.thread().version()));
 
     var stopped = history();
+    UUID boundaryId = result.stoppedThreads().getFirst().stoppedTurnEndEntryId();
     var boundaries =
         stopped.stream()
             .filter(
                 e ->
-                    e.payload() instanceof TurnEndPayload end
-                        && end.outcome() == TurnEndOutcome.STOPPED
-                        && stopRequestId.equals(end.closeRequestId()))
+                    e.id().equals(boundaryId)
+                        && (e.payload() instanceof StopPayload
+                            || e.payload() instanceof TurnEndPayload end
+                                && end.outcome() == TurnEndOutcome.STOPPED))
             .toList();
     assertEquals(1, boundaries.size());
-    assertEquals(
-        boundaries.getFirst().id(), result.stoppedThreads().getFirst().stoppedTurnEndEntryId());
     assertEquals(
         1,
         stopped.stream()
@@ -859,12 +857,7 @@ class LocalAppendPostgresqlTest {
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
     assertTrue(path.openTurnStart().isEmpty());
     assertEquals(
-        0,
-        path.entries().stream()
-            .filter(
-                e ->
-                    e.payload() instanceof TurnStartPayload s && s.reason() == TurnStartReason.STOP)
-            .count());
+        0, path.entries().stream().filter(e -> e.payload() instanceof StopPayload).count());
     Entry compactionEndEntry =
         path.entries().stream()
             .filter(
@@ -877,7 +870,6 @@ class LocalAppendPostgresqlTest {
     TurnEndPayload end = (TurnEndPayload) compactionEndEntry.payload();
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
-    assertEquals(stopRequestId, end.closeRequestId());
     assertEquals(
         compactionEndEntry.id(),
         stopped.stoppedThreads().stream()
@@ -1327,7 +1319,6 @@ class LocalAppendPostgresqlTest {
     var end = (TurnEndPayload) entries.getLast().payload();
     assertEquals(TurnEndOutcome.CANCELLED, end.outcome());
     assertEquals(TurnEndReason.CANCELLED, end.reason());
-    assertNull(end.closeRequestId());
     if (position.equals("unanswered input")) {
       applied(1, 2);
     }

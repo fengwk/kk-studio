@@ -11,7 +11,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.entry.*;
 import fun.fengwk.kkstudio.harness.api.history.*;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.job.*;
 import fun.fengwk.kkstudio.harness.api.join.*;
 import fun.fengwk.kkstudio.harness.api.thread.*;
@@ -220,7 +219,7 @@ class PostgresqlSubagentJobsTest {
                       end,
                       root.sessionId(),
                       answer,
-                      new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null),
                       NOW));
           tx.threads()
               .insert(

@@ -1,18 +1,16 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.OpenTurn;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -33,7 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Stop 的 durable 写入：把已锁定的单个节点收敛为一个闭合 Turn，并物化排队中的系统通知。
+ * Stop 的 durable 写入：在途 Turn 正常闭合，无模型停止写非模型 STOP 控制边界，并物化排队中的系统通知。
  *
  * <p>这里只构造 Entry / Command / Tool 行；加锁、状态分类、Join 结算与回执由 {@link StopControl} 编排。所有方法都假定调用方已按 {@code
  * HarnessStore} 的规范锁序持有 Commands / Driver / Tool / Work 行锁，且不得在此新增行锁。
@@ -55,51 +53,35 @@ final class StopTurnWrites {
 
   private StopTurnWrites() {}
 
-  /** 单个节点收敛后的状态与其自身停止边界（共享历史无自有边界时为空）。 */
-  record NodeStop(ThreadState thread, UUID stoppedTurnEndEntryId) {}
+  /** 单个节点收敛后的状态与其停止边界（无自有停止边界的共享 open Turn 分支为空）。 */
+  record NodeStop(ThreadState thread, UUID stopBoundaryEntryId) {}
 
   record MaterializedNotifications(UUID headEntryId, long inputThroughSequence) {}
 
   /**
-   * 空闲（无 live Invocation）Stop：写一个完整的 STOP barrier Turn —— TURN_START({@code STOP}) →
-   * ASSISTANT_ERROR(CANCELLED) → TURN_END(STOPPED, closeRequestId) —— 并同事务把 head 推进到该
-   * TURN_END、恰好递增一次 version、把执行控制置为 STOPPED。共享 open Turn 仅在有排队通知时在本分支做 history cut， 并在 STOP turn
-   * 前物化通知；它不消费人工输入、从不调度模型，也不计入模型工作轮数。
+   * 空闲（无 live Invocation）Stop：不伪造 TURN_START/TURN_END。本 Thread 可合法收尾的 open Turn 在其内部以
+   * TURN_END(STOPPED) 正常关闭并作为停止边界；其余无模型停止写单个非模型 {@code STOP} 控制 Entry 作为停止边界与回执锚点，同事务把 head
+   * 推进到该边界、恰好递增一次 version、把执行控制置为 STOPPED。共享 open Turn 仅在有排队通知时在本分支做 history cut 再写 STOP 控制 Entry。
    */
   static NodeStop stopIdle(
       HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
       List<ThreadCommand> queuedNotifications,
-      UUID stopRequestId,
       Instant now,
-      TurnIdentity identity,
       TurnEndReason reason) {
     Optional<OpenTurn> openTurn = path.openTurn();
     if (isForeignOpenTurn(path, thread.id())) {
       if (queuedNotifications.isEmpty()) {
         return new NodeStop(touchVersionAsStopped(tx, thread, now), null);
       }
-      TurnStartPayload start = (TurnStartPayload) openTurn.orElseThrow().start().payload();
-      if (start.reason() == TurnStartReason.STOP) {
-        // 公开 fork 入口只接受闭合边界；不为异常共享 STOP 前缀伪造原 owner 的关闭身份。
-        throw new IllegalStateException(
-            "cannot materialize queued notifications after a foreign open STOP turn");
-      }
-      // 仅在当前分支补 history cut，不改变原 owner 的 head 或执行状态；通知放在切断后的回合之间。
+      // 仅在当前分支补 history cut，不改变原 owner 的 head 或执行状态；通知放在切断后的回合之间，最后写纯停止边界。
       EntryPath normalized = normalizeOpenTurn(tx, path, now);
       MaterializedNotifications notifications =
           appendQueuedNotifications(tx, thread, normalized.head().id(), queuedNotifications, now);
-      return appendStopBoundaryTurn(
-          tx,
-          thread,
-          tx.entries().loadPath(notifications.headEntryId()),
-          TurnStartReason.STOP,
-          stopRequestId,
-          now,
-          notifications.inputThroughSequence(),
-          identity,
-          reason);
+      EntryPath withNotifications = tx.entries().loadPath(notifications.headEntryId());
+      return appendStopControlBoundary(
+          tx, thread, withNotifications, now, notifications.inputThroughSequence(), reason);
     }
     EntryPath base = path;
     if (openTurn.isPresent()) {
@@ -108,24 +90,12 @@ final class StopTurnWrites {
       if (close != HistoryNormalization.StopClose.HISTORY_CUT) {
         // 本 Thread 的 open Turn 已不可能再被模型推进，但前缀足以按 STOPPED 合法关闭：已有完整 assistant 结果就直接复用它，
         // 尚无 assistant 结果才追加取消屏障；既不新增第二个 TURN_START，也不伪造模型完成。
-        return closeOwnOpenTurnAsStopped(
-            tx, thread, path, turn.start(), close, stopRequestId, now, reason);
+        return closeOwnOpenTurnAsStopped(tx, thread, path, turn.start(), close, now, reason);
       }
-      // 前缀不能按 STOPPED 关闭（尚无输入的空 INPUT Turn，或工具结果缺失的 assistant 结果）：先按既有 history normalization
-      // 语义收尾（必要时补写 synthetic HISTORY_CUT ToolResult，再以 CANCELLED/HISTORY_CUT 关闭），随后照常写 STOP
-      // boundary Turn 承载 durable 停止事实。
+      // 前缀不能按 STOPPED 关闭（尚无输入的空 INPUT Turn）：先按 history cut 语义收尾，再以非模型 STOP 控制 Entry 承载停止事实。
       base = normalizeOpenTurn(tx, path, now);
     }
-    return appendStopBoundaryTurn(
-        tx,
-        thread,
-        base,
-        TurnStartReason.STOP,
-        stopRequestId,
-        now,
-        thread.inputThroughSequence(),
-        identity,
-        reason);
+    return appendStopControlBoundary(tx, thread, base, now, thread.inputThroughSequence(), reason);
   }
 
   /** 本 Thread 拥有、且无 live Invocation 的 open Turn：在其内部收尾，绝不新增 TURN_START。 */
@@ -135,7 +105,6 @@ final class StopTurnWrites {
       EntryPath path,
       Entry openTurn,
       HistoryNormalization.StopClose close,
-      UUID stopRequestId,
       Instant now,
       TurnEndReason reason) {
     UUID sessionId = path.root().sessionId();
@@ -144,14 +113,7 @@ final class StopTurnWrites {
       parentId = insertCancelBarrier(tx, sessionId, parentId, now, reason);
     }
     return closeStopped(
-        tx,
-        thread,
-        parentId,
-        openTurn.id(),
-        stopRequestId,
-        now,
-        thread.inputThroughSequence(),
-        reason);
+        tx, thread, parentId, openTurn.id(), now, thread.inputThroughSequence(), reason);
   }
 
   /** 按既有 history cut 语义收尾当前分支的 open Turn，并返回收尾后的 EntryPath。 */
@@ -164,38 +126,22 @@ final class StopTurnWrites {
     return tx.entries().loadPath(suffix.getLast().id());
   }
 
-  /**
-   * 停止边界 Turn：TURN_START（{@code STOP} 或待续作的 {@code CONTINUATION}）→ ASSISTANT_ERROR(CANCELLED) →
-   * TURN_END(STOPPED, closeRequestId)。
-   */
-  private static NodeStop appendStopBoundaryTurn(
+  /** 写入非模型 {@link StopPayload} 停止边界，并把 Thread 推进到该 Entry（version 严格 +1）。 */
+  private static NodeStop appendStopControlBoundary(
       HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
-      TurnStartReason startReason,
-      UUID stopRequestId,
       Instant now,
       long inputThroughSequence,
-      TurnIdentity identity,
       TurnEndReason reason) {
-    UUID sessionId = path.root().sessionId();
-    UUID turnStartId = tx.nextId();
-    BranchSettings base = path.baseSettings();
-    BranchSettings settings =
-        identity == null || base.agentId().equals(identity.agent().agentId())
-            ? base
-            : new BranchSettings(identity.agent().agentId(), null);
+    UUID stopEntryId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
-                turnStartId,
-                sessionId,
-                path.head().id(),
-                new TurnStartPayload(startReason, settings, thread.id(), null, identity),
-                now));
-    UUID barrierId = insertCancelBarrier(tx, sessionId, turnStartId, now, reason);
-    return closeStopped(
-        tx, thread, barrierId, turnStartId, stopRequestId, now, inputThroughSequence, reason);
+                stopEntryId, thread.sessionId(), path.head().id(), new StopPayload(reason), now));
+    ThreadState stopped = advanceStopped(thread, stopEntryId, inputThroughSequence, now);
+    tx.threads().update(stopped);
+    return new NodeStop(stopped, stopEntryId);
   }
 
   /** 以 TURN_END(STOPPED) 关闭指定 Turn，并把 Thread 推进到该边界。 */
@@ -204,7 +150,6 @@ final class StopTurnWrites {
       ThreadState thread,
       UUID parentId,
       UUID turnStartEntryId,
-      UUID stopRequestId,
       Instant now,
       long inputThroughSequence,
       TurnEndReason reason) {
@@ -215,8 +160,7 @@ final class StopTurnWrites {
                 turnEndId,
                 thread.sessionId(),
                 parentId,
-                new TurnEndPayload(
-                    turnStartEntryId, TurnEndOutcome.STOPPED, false, reason, stopRequestId),
+                new TurnEndPayload(turnStartEntryId, TurnEndOutcome.STOPPED, false, reason),
                 now));
     ThreadState stopped = advanceStopped(thread, turnEndId, inputThroughSequence, now);
     tx.threads().update(stopped);
@@ -262,25 +206,14 @@ final class StopTurnWrites {
     return path.openTurnStart().filter(turn -> !isOwnedBy(turn, threadId)).isPresent();
   }
 
-  /** pending 模型续作的 durable 取消屏障：CONTINUATION Turn 内以 CANCELLED 关闭。 */
+  /** pending 模型续作的纯控制停止边界：不启动 CONTINUATION Turn，STOP 控制 Entry 终止续写义务。 */
   static NodeStop stopContinuation(
       HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
-      UUID stopRequestId,
       Instant now,
-      TurnIdentity identity,
       TurnEndReason reason) {
-    return appendStopBoundaryTurn(
-        tx,
-        thread,
-        path,
-        TurnStartReason.CONTINUATION,
-        stopRequestId,
-        now,
-        thread.inputThroughSequence(),
-        identity,
-        reason);
+    return appendStopControlBoundary(tx, thread, path, now, thread.inputThroughSequence(), reason);
   }
 
   /** 活动 generation 的停止边界：由 Driver 提供 barrier，缺失时只允许复用已有 assistant 结果。 */
@@ -289,7 +222,6 @@ final class StopTurnWrites {
       ThreadState thread,
       EntryPath path,
       DriverStopResult driverStop,
-      UUID stopRequestId,
       Instant now,
       TurnEndReason reason) {
     OpenTurn openTurn =
@@ -307,14 +239,7 @@ final class StopTurnWrites {
       barrierId = path.head().id();
     }
     return closeStopped(
-        tx,
-        thread,
-        barrierId,
-        turn.id(),
-        stopRequestId,
-        now,
-        thread.inputThroughSequence(),
-        reason);
+        tx, thread, barrierId, turn.id(), now, thread.inputThroughSequence(), reason);
   }
 
   /** 活动 Tool batch 的结果收敛：每个 sibling 落成终态 ToolResult，并删除 child 行。 */
@@ -355,7 +280,6 @@ final class StopTurnWrites {
       ThreadState thread,
       EntryPath path,
       UUID parentId,
-      UUID stopRequestId,
       Instant now,
       TurnEndReason reason) {
     UUID turnStartEntryId =
@@ -363,14 +287,7 @@ final class StopTurnWrites {
             .orElseThrow(() -> new IllegalStateException("tool stop requires an open TURN_START"))
             .id();
     return closeStopped(
-        tx,
-        thread,
-        parentId,
-        turnStartEntryId,
-        stopRequestId,
-        now,
-        thread.inputThroughSequence(),
-        reason);
+        tx, thread, parentId, turnStartEntryId, now, thread.inputThroughSequence(), reason);
   }
 
   /** 把 Thread 置为 STOPPED 并推进 head；输入水位、nextCommandSequence 不变，version 严格 +1。 */

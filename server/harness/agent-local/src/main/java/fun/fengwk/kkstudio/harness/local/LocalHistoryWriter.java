@@ -95,8 +95,8 @@ public final class LocalHistoryWriter {
           }
         }
         switch (close.outcome()) {
-          case COMPLETED -> writer.end(TurnEndOutcome.COMPLETED, close.continues(), null, null);
-          case FAILED -> writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null);
+          case COMPLETED -> writer.end(TurnEndOutcome.COMPLETED, close.continues(), null);
+          case FAILED -> writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
           case STOPPED -> writer.endStopped(closeRequestId, stopReason);
         }
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
@@ -139,7 +139,7 @@ public final class LocalHistoryWriter {
                               writer.runtime, null, null, null, null, null, null, false, false)),
                       null));
             }
-            writer.end(TurnEndOutcome.COMPLETED, false, null, null);
+            writer.end(TurnEndOutcome.COMPLETED, false, null);
           } else if (kind.equals("aborted")) {
             if (!compact || (closeRequestId != null && !writer.compacted)) {
               writer.add(
@@ -215,14 +215,14 @@ public final class LocalHistoryWriter {
      */
     void endStopped(UUID request, TurnEndReason reason) {
       if (request == null) {
-        end(TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, null);
+        end(TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED);
       } else {
-        end(TurnEndOutcome.STOPPED, false, reason, request);
+        end(TurnEndOutcome.STOPPED, false, reason);
       }
     }
 
-    void end(TurnEndOutcome outcome, boolean continues, TurnEndReason reason, UUID request) {
-      lastEnd = add(new TurnEndPayload(start, outcome, continues, reason, request));
+    void end(TurnEndOutcome outcome, boolean continues, TurnEndReason reason) {
+      lastEnd = add(new TurnEndPayload(start, outcome, continues, reason));
       local.closeStep(run.id(), lastEnd);
       start = null;
     }
