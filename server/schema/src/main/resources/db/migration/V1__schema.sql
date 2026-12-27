@@ -2204,7 +2204,7 @@ create table chat_space_schedule_creation (
 );
 create index idx_chat_space_schedule_creation_space on chat_space_schedule_creation (space_id);
 comment on table chat_space_schedule_creation is '定时排期创建事实，排期删除后仍保留';
-comment on column chat_space_schedule_creation.schedule_id is '首次创建分配的随机排期标识';
+comment on column chat_space_schedule_creation.schedule_id is '无外键：排期删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的随机排期标识';
 comment on column chat_space_schedule_creation.actor_user_id is '创建账号标识';
 comment on column chat_space_schedule_creation.space_id is '所属空间标识';
 comment on column chat_space_schedule_creation.request_key is '账号在空间内的创建幂等键';

@@ -140,7 +140,7 @@ KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
 | 触发源 | 执行范围 | 产物 |
 | --- | --- | --- |
 | **`main` push** | preflight + 仓库脚本测试 + npm 依赖审计 + 10 个 Java 测试分片（[`plan-java-shards.mjs`](../../scripts/dev/ci/plan-java-shards.mjs)）+ 发行包门禁（`runtime/cache/ide-static` 缓存 + `package-distribution.sh --all-modules` + 合并覆盖率 + Fat JAR 启动烟测）+ Client Web 覆盖率、静态检查与构建 + 2 Playwright 分片 + Daemon CI（含 5 平台归档构建与烟测）+ Docker 发布 | `:main` 与 commit SHA 镜像、应用归档（保留 1 天）与 Daemon 发布归档（保留 30 天） |
-| **PR → `main` / `dev`** | preflight + 仓库脚本测试 + npm 依赖审计 + Java 分片 + 发行包门禁（不推送镜像或发布物） | 验证通过状态 |
+| **PR → `main` / `dev`** | preflight + 仓库脚本测试 + npm 依赖审计 + Java 分片 + 发行包门禁 + Client Web 静态检查、生产与测试类型检查、构建、Vitest 覆盖率及 2 个 Playwright 分片（不推送镜像或发布物） | 验证通过状态 |
 | **`dev` push** | 基础 preflight + npm 依赖审计 + 源码构建 `:dev`；手动触发全量：`gh workflow run docker-publish.yml --ref dev -f validate_only=true` | `:dev` 与 commit SHA 镜像（push） |
 | **手动 `validate_only=true`** | 执行与 `main` 相同的验证和归档任务，跳过镜像发布 | 验证报告、应用与 Daemon 归档 |
 

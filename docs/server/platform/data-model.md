@@ -111,7 +111,7 @@ block-beta
 | **L2 设置**（1） | `system_setting` | 单行全局配置，版本号 CAS；`mux_static_key` 32 字节 X25519 私钥仅内部读写 |
 | **L2 目录**（9） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` | 除冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 在 `(owner_user_id, environment_id, name_key)` 上使用 `nulls not distinct` 部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
 | **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `cluster_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
-| **L2 存储**（5） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传；清理表按 `next_attempt_at` 安排 S3 删除 |
+| **L2 存储**（5） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传，清理候选由三个按租约与请求状态拆分的部分索引分别支撑；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L3 执行适配**（11） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_entry` 与 `harness_thread_command` 各以单个回合身份 JSON GIN 部分索引快速定位撤权候选；两张退出表记录不可伪造的退出证据 |
@@ -366,7 +366,13 @@ block-beta
 
 四个图片尺寸字段必须全为空或全为正整数。
 
-用户直传 `image/*` 时只接受 `image/jpeg`、`image/png`、`image/webp`、`image/gif`、`image/heic`、`image/heif`，四项必填。预约时校验原始像素数不超过 4000 万、上传像素数不超过原始像素数；完成或复用时核对实际 MIME 和上传宽高。服务端暂存图片可省略尺寸，探针结果记在 `storage_blob`，不回填上传声明。
+用户直传 `image/*` 时只接受 `image/jpeg`、`image/png`、`image/webp`、`image/gif`、`image/heic`、`image/heif`，四项必填。预约时校验原始像素数不超过 4000 万、上传像素数不超过原始像素数；完成或复用时核对实际 MIME 和上传宽高。声明的 `declared_size_bytes` 非空且不小于 0；规范化后的媒体类型以 `image/` 开头时还必须大于 0 且不超过 100 MiB（104857600 字节），不满足在预约或暂存校验时拒绝；非图片允许 0 字节和超过 100 MiB，完成时超出探针尺寸范围（`<= 0` 或 `> 100 MiB`）按 HEAD 元数据回退而不读取对象正文。服务端暂存图片可省略尺寸，探针结果记在 `storage_blob`，不回填上传声明。
+
+后台清理候选查询将到期未认领、显式请求清理未认领、清理租约已到期三种互斥条件拆成三条子查询，各自取 `limit` 条后合并排序再截取 `limit` 条，分别由以下部分索引支撑：
+
+- `idx_storage_upload_cleanup_expiry (created_at, id)`：仅覆盖 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NULL` 的行，匹配到期条件 `created_at <= expiryCutoff`。
+- `idx_storage_upload_cleanup_requested (cleanup_requested_at, id)`：仅覆盖 `cleanup_lease_token IS NULL AND cleanup_requested_at IS NOT NULL` 的行。
+- `idx_storage_upload_cleanup_retry (cleanup_lease_until)`：仅覆盖 `cleanup_lease_token IS NOT NULL` 的行，过滤 `cleanup_lease_until <= now` 的到期租约。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |

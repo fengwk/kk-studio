@@ -1,8 +1,8 @@
 # ChatSpace 数据模型
 
-[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 8 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
+[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 9 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
 
-## 8 张表结构关系
+## 9 张表结构关系
 
 ```mermaid
 ---
@@ -26,9 +26,10 @@ block-beta
     I["chat_space_session"]:::info
   end
 
-  block:sched["定时排期（2 表）"]
+  block:sched["定时排期（3 表）"]
     columns 2
     SC["chat_space_schedule"]
+    SCC["chat_space_schedule_creation"]
     SR["chat_space_schedule_run"]
   end
 
@@ -47,7 +48,8 @@ block-beta
 | `chat_space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
 | `chat_space_group` | `id`；`(space_id, id)` 唯一；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；数据库禁止以自身为父，应用持空间锁沿父链排除间接环 |
 | `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`；可选保存创建幂等摘要 |
-| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；带创建幂等摘要 |
+| `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 为创建时分配的随机 UUID，不保存创建请求摘要 |
+| `chat_space_schedule_creation` | `schedule_id`；`uk_chat_space_schedule_creation_request (actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果排期 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，排期删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`，`space_id` 有索引 `idx_chat_space_schedule_creation_space`；`request_hash` 限 64 位小写十六进制 |
 | `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；保留本次写入及其余按 `(created_at, id)` 降序的前 99 条；查询则按 `(scheduled_at, id)` 降序。因归档或账号停用跳过的触发点不写行 |
 
 分组和会话各自排序，`position >= 0`。同级名称和位置约束使用 `NULLS NOT DISTINCT`，所以根目录也要防重。位置约束延迟到提交时校验，允许事务内交换位置；连续编号由应用维护。
@@ -56,7 +58,7 @@ block-beta
 
 ## 逐表字段结构
 
-以下列出 ChatSpace 8 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
+以下列出 ChatSpace 9 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
 
 ### `chat_space`
 
@@ -145,7 +147,6 @@ block-beta
 | `time_zone` | `text` | `NOT NULL` | IANA 时区 ID |
 | `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建者账号；不依赖成员关系，以便移除成员后暂停任务仍可保留 |
 | `version` | `bigint` | `NOT NULL`，默认 `1` | 配置版本，从 1 开始 |
-| `request_hash` | `char(64)` | `NOT NULL`，64 位小写十六进制 | 创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放 |
 | `target_kind` | `varchar(16)` | `NOT NULL` | 目标类型：NEW_SESSION、BRANCH 或 CONTINUE |
 | `group_id` | `uuid` | 可空，复合 FK 同空间分组 | `NEW_SESSION` 目标分组（其余模式必空） |
 | `agent_id` | `uuid` | `NOT NULL`，FK `agent` | 执行所用的 Agent ID（三种模式均必填） |
@@ -153,6 +154,19 @@ block-beta
 | `cwd` | `text` | 可空 | `NEW_SESSION` 工作目录（其余模式必空） |
 | `session_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空） |
 | `thread_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空） |
+| `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
+
+### `chat_space_schedule_creation`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `schedule_id` | `uuid` | PK，`NOT NULL` | 无外键：排期删除后仍需保留创建事实，拒绝原请求重放；首次创建分配的随机排期标识 |
+| `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user`，`ON DELETE RESTRICT` | 创建账号标识 |
+| `space_id` | `uuid` | `NOT NULL`，FK `chat_space`，`ON DELETE RESTRICT` | 所属空间标识 |
+| `request_key` | `uuid` | `NOT NULL` | 账号在空间内的创建幂等键 |
+| `request_hash` | `char(64)` | `NOT NULL`，64 位小写十六进制检查 | 原始创建草稿序列化后的 SHA-256 十六进制摘要 |
+| `deleted_at` | `timestamptz(3)` | 可空 | 排期删除时间，空表示未删除 |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
 

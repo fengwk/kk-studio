@@ -2,7 +2,7 @@
 
 [`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。**修改基线或 Flyway 校验和不会更新已初始化的表结构。** 重建数据库前须确认操作范围并保留备份。
 
-48 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
+49 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
 
 ```mermaid
 ---
@@ -11,7 +11,7 @@ title: 写入归属
 block-beta
   columns 1
 
-  CS["Server L4 · ChatSpace（8 表）：chat_space*"]:::info
+  CS["Server L4 · ChatSpace（9 表）：chat_space*"]:::info
 
   block:plat["Server L3 · Platform Runtime（39 表）"]
     columns 1
@@ -40,7 +40,7 @@ block-beta
 
 | 分区 | 表清单 |
 | --- | --- |
-| **ChatSpace（8）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_run` |
+| **ChatSpace（9）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_creation`、`chat_space_schedule_run` |
 | **Platform 的 Harness 适配（11）** | `harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
 | **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` |
 | **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
@@ -110,6 +110,7 @@ block-beta
 ### 授权关系与保留期限
 
 - `chat_space.default_for_user_id` 唯一，非空时 `archived_at` 必须为空。`version` 与 `tree_version` 分别记录空间配置和目录结构变更。
+- `chat_space_schedule_creation` 记录排期创建事实，唯一键为 `(actor_user_id, space_id, request_key)`。它的 `schedule_id` 不设指向 `chat_space_schedule` 的外键，作为有意比排期定义保留更久的历史身份，在排期物理删除后仍保留并以 `deleted_at` 标记删除；指向 `chat_space` 的外键配有 `idx_chat_space_schedule_creation_space(space_id)`。
 - `chat_space_agent` 和 `chat_space_environment` 用两组复合外键同时验证共享者是空间成员且拥有该资产。物理删除成员关系或资产时，数据库级联删除对应共享。
 - `studio_authorization_epoch` 为账号停用、加入空间、建立共享和配置子代理关系分配序号。`studio_user.authorization_epoch` 初始为 0，只在启用转停用时更新。修改成员角色不改变加入序号；移除后重新加入、取消后重新共享都取得新序号。`environment_connection.owner_authorization_epoch` 与所有者当前值不符时，连接租约失效。
 - `temp_upload_archive` 以 `(session_id, temp_upload_id)` 为主键，不引用有期限的 `temp_upload` 行。存档通过 `(session_id, blob_id)` 引用 `session_blob_ref`，随会话的 Blob 引用级联删除。

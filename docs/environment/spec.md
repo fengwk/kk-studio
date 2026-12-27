@@ -21,6 +21,18 @@
 2. 没有活动更新时，按 ID 查进程内回执缓存（最多 8 项），同参数重发回执，改参数报错。未命中且目标就是当前版本时只报告状态。
 3. 正在恢复或观察受管更新、有受保护的调用、IDE 命令、视图、清理或数据流占用，或未配置受管更新时返回 `UPDATE_FAILED`。接受后报告 `UPDATE_ACCEPTED`。`UPDATE_PREPARED` 仅表示已准备交接，在失败或进程退出前仍占用更新名额。
 
+**外层更新任务与官方结果隔离**：`last-operation.json` 只由持外层安装锁的官方安装流程发布。外层瞬时任务（Unix `run.sh`、Windows 一次性计划任务脚本）自身失败（如等待更新许可超时或安装器非零退出）时不改写 `last-operation.json`，而是写入卡片目录下的 `.update-job-<operationId>.json`：
+
+- 文件为不超过 **4096** 字节的 JSON，字段为 `operationId`、`type:"update"`、`targetVersion`、`phase:"job"`、`result:"failed"`、`time`（Unix 毫秒时间戳）和 `errorCode:"installer"`。通过临时文件原子重命名（Unix `mktemp` 创建私有临时文件后 `mv`；Windows 在目标文件名后追加 `.tmp.<GUID>` 写入后 `Move` 并清理临时文件）发布。文件保留在卡片目录供本机诊断；外层任务退出时清理的是系统临时目录下的独立任务工作目录。
+- 写入前检查：`operationId` 为小写 UUID、`targetVersion` 匹配 `[0-9A-Za-z._+-]{1,64}`（Unix 脚本显式校验）、卡片目录存在（Unix 还要求不是符号链接）、不存在受管更新标记（Unix `.work/managed-transaction`，Windows `.work/managed-upgrade`），且 `last-operation.json` 尚无相同 `operationId` 的记录。已存在同 ID 记录或受管标记时跳过写入；迟到失败不会覆盖较新的安装结果。
+
+**失败监视优先级**：原 Daemon 在准备交接后按每秒一次的周期监视同一 `operationId`，命中以下任一条件即停止监视：
+
+1. `last-operation.json` 含相同 `operationId` 且 `result` 为 `succeeded` 或 `failed` 的终态记录时优先采用并停止监视：`failed` 报告固定提示 `official installer failed; check local last-operation.json`，`succeeded` 不报告失败（即使存在外层失败文件）。
+2. 否则 `.update-job-<operationId>.json` 通过 ≤4096 字节普通文件读取并成功解析，且 `operationId` 相同、`phase` 为 `job`、`result` 为 `failed` 时停止监视，报告固定提示 `update job failed; check local .update-job-<operationId>.json`。
+
+监视报告不转发文件内任意错误正文；回调在 `UPDATE_PREPARED` 回执投递尝试之后执行失败结算（仅当该 `operationId` 仍是活动更新时生效），恢复原进程准入并上报 `UPDATE_FAILED`。更新失败、更新名额变化或 Daemon 关闭时停止监视。
+
 ## 运行时与能力引擎限额
 
 | 子系统 | 关键限额与超时参数 |
@@ -31,10 +43,24 @@
 | **文件、审批与 Journal** | `fs.write` / `fs.edit` 读取目标文件 ≤ **64 MiB**，写/编前 review ≤ **1 MiB**（构造阶段按预算早停，超限落盘前拒绝）；工具内联输出 ≤ **50 KiB / 2000 行**（preview head 4 KiB / tail 8 KiB），单次返回载荷受 `tool.maxOutputMib`（默认 **16 MiB**，范围 1–100 MiB，成功与失败路径统一执行）约束，Temp 单次捕获预算 **1 GiB**；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
 | **文件读取与检索** | `fs.read` 目录列举 ≤ **200000** 项 / **16 MiB** 名称缓冲、单页响应 ≤ **48 KiB**，非图片媒体按 `MaxOutputBytes + 1` 二次限读；`fs.find-files` 默认 **1000**、`fs.grep` 默认 **100**，两者上限 **100000**；检索按目录字典序流式遍历（单目录 ≤ **200000** 项、总计 ≤ **2000000** 项、活跃目录名缓冲 ≤ **32 MiB**、深度 ≤ **1024**；单 `.gitignore`/`info/exclude` ≤ **1 MiB**、合并 ≤ **4 MiB**、`.git` 指针/`commondir` ≤ **64 KiB**）；单行正则行缓冲 ≤ **4 MiB**，多行 `grep` 单文件 ≤ **64 MiB** |
 | **Agent 上下文（`agent.context`）** | `builtinAgentsMdPaths` 必填，最多 16 个不同路径，每项最多 4096 个 UTF-16 代码单元，不含控制符，使用绝对路径或以 `~`、`$HOME`、`${HOME}` 指定主目录。`skillIds` 最多 128 个不同的规范小写 UUID，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
-| **原生进程监管** | macOS 辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察） |
+| **原生进程监管** | macOS 辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察）；Windows Job 排空预算 **2 秒**、辅助进程退出等待单次预算 **1 秒**，独立终止清理总预算 **4 秒** |
 | **受管 Temp 配额** | 清单存于 `temp-manifest/`；每卡跨目录总配额 **2 GiB**（含预留与 `.part`）；发布 **72 小时**后停发新读租约；启动及每 **30 分钟**回收；墓碑保留 **7 天**；跨环境复制超时 **30 分钟** |
 | **LocalAgent 探测与执行** | 运行时探测最多 4 路并发、每项 3 秒、响应 ≤ 8 KiB；模型、原生目录查询各 12 秒，响应分别 ≤ 128 KiB、2 MiB；`localAgent.maxConcurrentSessions` 默认 4，范围 1–128，越界返回 `VALIDATION_FAILED`；桥接单帧上限 8 MiB |
+| **LocalAgent 桥接任务缓存** | 任务 ID 非空且 ≤ **256** UTF-8 字节；前台晋升元数据缓存与近期终态缓存各最多 **1024** 项；存活、前台缓存、终态缓存与淘汰标记四类身份合计最多 **65536** 个；模型名 ≤ **8 KiB**、报告与错误 ≤ **16 KiB**（均按字节首尾裁剪），标题与活动 ≤ **200** 码点 |
 | **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单份元数据硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **16 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
+
+**Windows 进程等待与终止**：
+
+- Windows Job Object 没有温和停止信号，`Terminate(ctx, grace)` 忽略 `grace` 参数：立即调用 `TerminateJobObject`（无 Job 句柄时强杀辅助进程），不做优雅停机等待。
+- 首次调用 `Terminate` 时若 `ctx` 已取消/超时则直接返回 `ctx.Err()` 且不启动清理；否则通过单次门闩只启动一个共享后台清理流程，内部使用独立于调用方 `ctx` 的 **4 秒**（2 秒排空 + 2×1 秒辅助进程等待）总时限。每个调用方只在自身 `ctx` 与共享清理完成之间等待：调用方取消或超时仅使该调用方返回 `ctx.Err()`，后台 Job 排空、辅助进程退出核验与句柄清理继续执行；后续并发或重试的 `Terminate` 汇入同一清理并等待其结果，清理完成后返回缓存的错误或 `nil`。
+- `Wait(ctx)` 在 helper 退出前、等待结算门闩时或按调用方 `ctx` 排空 Job 时均可因 `ctx` 取消/超时返回 `ctx.Err()`；此类取消不写入进程收敛失败缓存，之后仍可重试 `Wait` 或执行 `Terminate`。非取消导致的 Job 排空失败仍记为 `ProcessScopeNotConvergedError`。`Wait` 与强制终止共用结算门闩串行修改状态与句柄；只有确认辅助进程退出且后台句柄监视协程退出后才关闭辅助进程句柄。未证明收敛时返回 `ProcessScopeNotConvergedError` 并保留状态目录。
+
+**LocalAgent 桥接任务身份与终态去重**：
+
+- OAR `task_*` 事件中 `background` 非 `true` 或 `ambient` 为 `true` 且尚未跟踪的任务先进入晋升元数据缓存（`foreground`），每项只存类型、标题、调用 ID、模型名与后台/ambient 标记，不存正文；满 **1024** 项按最近写入顺序淘汰最旧项并记入 `expired`（标记 `foreground`）。晋升后台时复用该缓存并移出 `foreground`。
+- 终态任务从存活表（`active`）移入终态缓存（`terminal`），满 **1024** 项同样淘汰最旧项并在 `expired` 标记 `terminal`。已知终态和已淘汰终态的非重开更新、pi 结果与活动快照一律忽略。会话支持 `stopTask` 时，对这些终态 ID 的 `stop_job` 在结清对应暂存预览后直接返回 `accepted`，不重发原生 `stopTask`。
+- 对已记入 `expired` 的前台 ID 的任何任务事件引用，或对已记入 `expired` 的终态 ID 的显式重开事件（`task_started` 或状态为 `pending`/`running`/`paused` 的 `task_updated`），抛出 `Job identity metadata expired`；身份总数已达 65536 时接纳新 ID 抛出 `Job identity limit exceeded`（已有 ID 的更新和定稿仍允许）。观察回调捕获后输出 `ended{kind:"failed", code:"observer_failed", message:<对应错误文本>}`，结清任务并释放会话，桥接进程以退出码 **1** 退出。
+- 存活任务按任务身份首次出现的顺序排列（终态后重开保留首次出现时的顺序）。会话结束先结清全部暂存终态预览（不触发回执），再按该顺序把剩余存活任务定稿为 `CANCELLED`（结束原因为 `aborted`）或 `UNKNOWN`（其余结束原因，均不触发回执），然后清空任务缓存与定时器、关闭步骤并发出 `ended`。
 
 ## 授权、调用与恢复
 
@@ -98,6 +124,10 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 ## 文件检索参数与完整性
 
 `fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径样本，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时（`TIMED_OUT`）或触发遍历与忽略文件预算（`BUDGET_EXCEEDED`）保留已收集结果并标记不完整，超大检索输出直接流式落盘至受管 Temp。
+
+- **特殊文件与 FIFO**：搜索根经符号链接解析后必须是目录或普通文件，否则返回 `INVALID_ARGUMENT`（错误消息 `path is not a regular file`，事实为未执行）。目录遍历中匹配 glob 且未被忽略的非普通文件（FIFO、套接字、设备等）不打开、不进入匹配结果，计入 `Not searched` 的 `unreadable` 计数与样本；`.gitignore`、`info/exclude`、`.git` 指针与 `commondir` 读取前均检查普通文件并在打开后按句柄复核。Unix 打开文件和目录使用 `O_RDONLY|O_NONBLOCK|O_NOCTTY`（目录另加 `O_DIRECTORY`），打开后句柄非普通文件立即关闭并报 `ErrNotRegular`，不会阻塞等待 FIFO 写端。
+- 发现后被替换为 FIFO 等特殊情况：目录搜索在扫描打开失败时跳过并计入 `unreadable`（`grep` 与 `find` 的发现阶段非普通条目同样计入 `unreadable`）；直接指定单文件的 `grep` 遇到 `ErrNotRegular` 返回上述 `INVALID_ARGUMENT`。若此时调用上下文已取消，优先返回 `CANCELLED`（`context.Canceled`）；超时按 `TIMED_OUT` 保留结果。已获取的文件读租约在成功和失败路径均释放。
+- **多行 `grep`**：CRLF 先归一为 LF 后在单文件 ≤64 MiB 解码缓冲上用 RE2 一次枚举最多 `limit` 个正则匹配（`limit=0` 不限），不拼接后缀重复搜索。CR、LF、CRLF 均为换行（CRLF 为一个换行），按行去重输出（同一行或已覆盖行区间不重复输出），行尾匹配摘要偏移按 UTF-8 边界截取。匹配枚举前后、每个匹配前及单匹配逐行展开过程中检查 `s.ctx` 取消：`context.Canceled` 立即返回错误、不交付部分结果；`context.DeadlineExceeded` 停止扫描并返回已收集结果及超时/不完整标记。
 
 ## 文件修改
 

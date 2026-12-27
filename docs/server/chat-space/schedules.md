@@ -59,14 +59,27 @@
 
 `(schedule_id, occurrence_key)` 唯一。自动触发按计划时刻去重，手动触发按发起账号和请求键去重。每次写入在同一事务中裁剪到最多 100 条，始终保留本次记录。记录被裁剪后，不能再靠原键查回该次结果。
 
+## 创建幂等与删除事实
+
+新建排期使用请求头 `Idempotency-Key` 传入的规范小写 UUID 作为 `requestKey`，创建幂等按 `(actor_user_id, space_id, request_key)` 隔离。`request_hash` 是对原始创建草稿经严格 JSON 序列化后的字节计算的 SHA-256 十六进制摘要。排期定义表只保存当前定义，不保存 `request_hash`；创建键、草稿摘要、分配的排期 ID 和删除标记保存在创建事实表 `chat_space_schedule_creation` 中，排期删除后该记录仍保留。
+
+创建在 `READ_COMMITTED` 事务内按以下顺序处理：
+
+1. 校验草稿后先查 `(actor, spaceId, requestKey)` 创建事实。若已存在且 `deleted_at` 非空，复核成员资格后返回 `409 SCHEDULE_DELETED`，不会重建或返回已删对象。
+2. 复核目标（成员、Agent 与目标权限）后生成新的随机 UUID 作为排期 `id`，以 `INSERT ... ON CONFLICT (actor_user_id, space_id, request_key) DO NOTHING` 写入创建事实（预分配该 `schedule_id` 与 `request_hash`）。
+3. 预约成功时，在同一事务中插入版本为 `1` 的排期定义、写入或删除对应 `SCHEDULE` 闹钟并登记 `chat_space_changed` 通知。因此换用新创建键重建必然得到新 `id` 和初始版本。
+4. 预约未插入（并发同键已被其他事务抢先写入）时，另起一条语句读取已提交的胜出创建事实：已删除则返回 `409 SCHEDULE_DELETED`（此分支不再重复查成员）；`request_hash` 不同返回 `409 IDEMPOTENCY_KEY_REUSED`；相同则按胜出 `schedule_id` 读取当前排期定义返回，若读取时已不存在同样返回 `409 SCHEDULE_DELETED`。
+
+删除在同一事务内先校验管理资格与 `expectedVersion`，删除 `durable_work` 闹钟，删除 `chat_space_schedule` 行（`chat_space_schedule_run` 由外键级联删除），再将创建事实的 `deleted_at` 与 `updated_at` 更新为数据库当前时间（仅更新 `deleted_at IS NULL` 的行）。若排期行删除数或创建事实标记数不为 `1`，抛出 `IllegalStateException` 并回滚整个事务。创建事实对 `actor_user_id` 和 `space_id` 的外键均为 `ON DELETE RESTRICT`，与 `chat_space_schedule` 之间无外键，所以删除排期不会被创建事实阻止。迟到的编辑、暂停或再次删除若找不到原 `id` 的排期行，返回 `404 RESOURCE_NOT_FOUND`，不会命中其他排期。
+
 ## HTTP 路由速览
 
 统一前缀 `/api/chat-spaces/{spaceId}/schedules`。成员均可查看排期和运行记录；写操作要求空间未归档。创建者可管理自己的排期。空间 `OWNER` 对他人排期只能单独暂停（除版本外仅传 `enabled=false`）或删除，不可代为编辑、启用或手动运行（`403 SCHEDULE_OWNER_REQUIRED`）。
 
 | 路径 | 方法 | 说明 |
 | --- | --- | --- |
-| 前缀本身 | `GET` / `POST` | 列表或新建；创建键按账号和空间隔离，复核目标后，同键同草稿返回当前排期，草稿不同返回 `409 IDEMPOTENCY_KEY_REUSED` |
-| `/{id}` | `PATCH` / `DELETE` | 局部编辑或启停在请求体传 `expectedVersion`，删除在查询参数传；版本不符返回 `409 version_conflict`。删除同时清除闹钟和运行记录 |
+| 前缀本身 | `GET` / `POST` | 列表或新建；创建键按账号和空间隔离，首次成功分配随机 `id`；同键同草稿返回当前排期，草稿不同返回 `409 IDEMPOTENCY_KEY_REUSED`，已删除创建键返回 `409 SCHEDULE_DELETED` |
+| `/{id}` | `PATCH` / `DELETE` | 局部编辑或启停在请求体传 `expectedVersion`，删除在查询参数传；版本不符返回 `409 version_conflict`。删除同时清除闹钟和运行记录，并在创建事实写入 `deleted_at`（原创建键不可再用） |
 | `/{id}/runs` | `GET` | 按计划时刻、ID 倒序，每页最多 5 条 `items`；将 `olderCursor` 作为下一页的 `before`，为空即结束。无效或跨排期游标返回 `INVALID_ARGUMENT` |
 | `/{id}/runs` | `POST` | 手动运行一次；和新建排期一样，必须提供规范小写 UUID 请求头 `Idempotency-Key` |
 
