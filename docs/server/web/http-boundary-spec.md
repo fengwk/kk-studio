@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `HIGHEST_PRECEDENCE + 10` | IDE 源隔离（`REQUEST, ERROR`，归属 IDE 模块） | 独立 IDE 源仅服务 Server 内嵌 `ide-static/` 的 `/ide-static/<ver>/lib/vscode/**`（1 年 `immutable` 本地直出）并代理 `/ide/{environmentId}/{viewId}/**` 至目标 Environment，拒绝其余路径与 WS 升级（404）；主站源拒绝 `/ide/**` 与 `/ide-static/**`（404） |
 | `HIGHEST_PRECEDENCE + 10` | Frontend 编译产物托管（`classpath:/static/`） | 对入口页外壳路由（GET 前端子路由及 HEAD `/`、`/index.html`）返回 `Cache-Control: no-cache`；对带哈希的 `/assets/**` 返回 `max-age=31536000, public, immutable`；前端路由回落要求路径末段不含扩展名，并排除 `/api/`、`/actuator/`、`/ws/`、`/ide/`、`/internal/` |
-| `HIGHEST_PRECEDENCE + 20` | 账号、同源与角色门禁 | 全部 `/api/**` 设置 `Cache-Control: no-store`；依次执行宿主脚本与绑定路径放行 → 精确 `Origin` 校验 → LoginSession Cookie 认证 → 管理员路径检查 |
+| `HIGHEST_PRECEDENCE + 20` | 账号、同源与角色门禁 | 全部 `/api/**` 设置 `Cache-Control: no-store`；依次执行宿主脚本与绑定路径放行 → 精确 `Origin` 校验 → LoginSession Cookie 认证 → 预期账号核对 → 管理员路径检查 |
 
 ### 认证与角色路径规则
 
@@ -17,7 +17,8 @@
 1. **宿主安装与绑定**：`POST /api/daemon/bind` 与 `GET/HEAD /api/platform/environments/{uuid}/(install|uninstall)-script` 不检查浏览器 `Origin` 和登录 Cookie。绑定接口仍须核验一次性绑定码。
 2. **精确 `Origin` 校验**：`/ws/client` 及剩余非 `GET/HEAD` 的 `/api/**` 请求都要检查，包括登录。须恰有一个 `Origin`，协议和主机忽略大小写、有效端口须与请求一致，不能带用户信息、路径、查询串或片段。不符返回 **403**（`code=forbidden`，`reason=INVALID_ORIGIN`）。
 3. **会话认证**：`POST /api/auth/login` 通过来源检查后进入登录处理。其余 `/api/**` 与 `/ws/client` 要求有效登录 Cookie，失败返回 **401**（`code=unauthorized`，`reason=NOT_AUTHENTICATED`）。
-4. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403**（`code=forbidden`，`reason=ADMIN_REQUIRED`）），以下个人作用域与只读目录路径除外：
+4. **预期账号核对**：请求头 `X-Studio-Account` 携带页面所属账号的 UUID，防止多个标签页共用 Cookie 时，旧页面以新账号写入。只要携带就须恰有一个且等于当前登录账号。浏览器会话的非 `GET/HEAD` 请求必须携带；只读请求、`/ws/client` 和自动化会话可以省略。不符同样返回 **401 NOT_AUTHENTICATED**。该请求头只用于核对，不授予权限。
+5. **管理员门禁（`ADMIN`）**：`/api/users/**`、`/api/admin/**` 及 `/api/platform/**` 要求 `ADMIN` 角色（失败返回 **403**（`code=forbidden`，`reason=ADMIN_REQUIRED`）），以下个人作用域与只读目录路径除外：
    - 个人作用域：`/api/platform/{environments,storage/uploads,providers,models,agents,skill-repositories}/**`
    - 只读目录与设置：`GET/HEAD /api/platform/{settings/image-input,tools,model-catalog}`
 

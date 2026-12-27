@@ -127,6 +127,24 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
   })
 
+  it.each([
+    ['a rejected session', async () => { throw new ApiError('unauthorized', 401, 'NOT_AUTHENTICATED', undefined, 'NOT_AUTHENTICATED') }],
+    ['another account', async () => ({ id: 'u-bob', username: 'bob', role: 'USER' as const })],
+  ])('rechecking a restored page ignores network failures but locks on %s', async (_case, readAccount) => {
+    mockedRequest.mockResolvedValueOnce(ADMIN_ACCOUNT)
+    renderWithQuery(<AccountProvider><span>content</span></AccountProvider>)
+    await screen.findByText('content')
+
+    mockedRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await act(async () => { window.dispatchEvent(new Event('pageshow')) })
+    expect(mockedRequest).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('dialog', { name: '登录已失效' })).toBeNull()
+
+    mockedRequest.mockImplementationOnce(readAccount)
+    await act(async () => { window.dispatchEvent(new Event('pageshow')) })
+    expect(await screen.findByRole('dialog', { name: '登录已失效' })).toBeInTheDocument()
+  })
+
   it('AccountProvider reloads the page when Account A signs out and Account B signs in on the same tab', async () => {
     const user = userEvent.setup()
     const reload = vi.fn()

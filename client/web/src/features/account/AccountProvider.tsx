@@ -54,8 +54,9 @@ export function AccountProvider({
       if (!identity?.accountId) return
       void readAccount().then((account) => {
         if (identity === pageIdentity && account.id !== identity.accountId) notifySessionExpired()
-      }).catch(() => {
-        if (identity === pageIdentity) notifySessionExpired()
+      }).catch((error: unknown) => {
+        // 网络故障不代表登录失效（如设备刚唤醒）；写请求仍由服务端核对预期账号。
+        if (identity === pageIdentity && notAuthenticated(error)) notifySessionExpired()
       })
     }
     function onVisibility() {

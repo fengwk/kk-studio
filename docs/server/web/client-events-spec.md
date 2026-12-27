@@ -9,7 +9,8 @@
   - `build` 缺失、重复或与发行版本不符：以 **`4000 STUDIO_VERSION_CHANGED`** 关闭；
   - 鉴权失效：以 **`4001 NOT_AUTHENTICATED`** 关闭整条 WebSocket 连接，并立即释放全部订阅与 IDE 使用证明。
 - **允许的多路复用流**：仅接受 `events` 与 `relay`，其他流以 `UNSUPPORTED_STREAM_TYPE` 重置。`events` 带开流参数时以 `PROTOCOL_ERROR` 重置。成功后首帧为 `connected(eventNodeId, connectionId, heartbeatIntervalMillis)`。
-- **消息编码**：`events` 每帧先写 4 字节无符号大端正文长度，再写 UTF-8 JSON。长度须在 1 到 `applicationEventMaxBytes` 之间。长度非法、正文截断、编码错误、未知帧类型或资源种类、字段不符时尝试发送 `INVALID_FRAME` 并结束事件流，不要求关闭底层连接。
+- **消息编码**：`events` 每帧先写 4 字节无符号大端正文长度，再写 UTF-8 JSON。客户端发来的正文长度须在 1 到 `applicationEventMaxBytes` 之间。长度非法、正文截断、编码错误、未知帧类型或资源种类、字段不符时尝试发送 `INVALID_FRAME` 并结束事件流，不要求关闭底层连接。
+- **浏览器端限额**：接收单帧正文最大 **16 MiB**。待发消息连同长度前缀最多 **2 MiB**、**512** 条，包含正在写入的一条。`ide-use` 等待确认最长 **15 秒**，超时后由调用方按未确认处理。
 
 ## 订阅集、增量合并与刷新动作
 

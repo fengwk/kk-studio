@@ -377,7 +377,9 @@ function normalizeDecimal(value: string, optional: boolean): string | null {
     throw invalidPricing()
   }
   const [integer, fraction = ''] = normalized.split('.')
-  if (integer.length > inputLimits.pricingPrecision || fraction.length > inputLimits.pricingScale) {
+  // 与 BigDecimal.precision 一致：整数与小数合计有效位数，不计前导零。
+  const significant = (integer + fraction).replace(/^0+/, '')
+  if (significant.length > inputLimits.pricingPrecision || fraction.length > inputLimits.pricingScale) {
     throw invalidPricing('ai.catalog.form.pricingRatePrecision', {
       precision: inputLimits.pricingPrecision, scale: inputLimits.pricingScale,
     })

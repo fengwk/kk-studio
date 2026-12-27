@@ -181,7 +181,7 @@ describe('validateDaemonConfig', () => {
     const mcpUrlAtLimit = `https://${'a'.repeat(2048 - 'https://.example/mcp'.length)}.example/mcp`
     const httpServer = (url: string) => ({
       ...config(),
-      mcpServers: { search: { type: 'http', url, enabled: true } },
+      mcpServers: { search: mcpServer({ type: 'http', url }) },
     })
     expect(validateDaemonConfig(httpServer(mcpUrlAtLimit)).mcpServers?.search?.url).toBe(mcpUrlAtLimit)
     expect(() => validateDaemonConfig(httpServer(`${mcpUrlAtLimit}x`))).toThrow(

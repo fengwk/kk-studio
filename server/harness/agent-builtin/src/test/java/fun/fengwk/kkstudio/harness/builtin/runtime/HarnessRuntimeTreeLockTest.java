@@ -267,8 +267,8 @@ class HarnessRuntimeTreeLockTest {
   }
 
   @Test
-  void getThreadSnapshotLocksOnlyTheOwnedThread() {
-    // 测试意图：getThreadSnapshot 只锁目标 thread 及其适用 invocation，不取 tree lock。
+  void getThreadSnapshotAcquiresNoLocks() {
+    // 测试意图：展示快照在只读事务中装配，不取 tree、thread 或 invocation 锁。
     Baseline baseline = seedBaseline(store);
     UUID childId =
         createChildThread(
@@ -283,8 +283,8 @@ class HarnessRuntimeTreeLockTest {
         HarnessRuntimeTestSupport.runtime(recordingStore(store, locks), clock);
 
     ThreadSnapshot snapshot = recordingRuntime.getThreadSnapshot(childId);
-    assertNotNull(snapshot);
-    assertEquals(List.of("threads.lock:" + childId), locks);
+    assertEquals(childId, snapshot.thread().id());
+    assertEquals(List.of(), locks);
   }
 
   @Test

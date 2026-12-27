@@ -176,9 +176,14 @@ describe('local model pricing draft', () => {
     draft.definition.base.output = `0.${'1'.repeat(18)}`
     expect(normalizePricingDraft(draft)?.base.input).toBe('9'.repeat(64))
 
-    for (const bad of ['0.1234567890123456789', '9'.repeat(65)]) {
+    // Integer and fraction digits share the same 64-digit budget.
+    const combined = `${'9'.repeat(46)}.${'1'.repeat(18)}`
+    draft.definition.base.input = combined
+    expect(normalizePricingDraft(draft)?.base.input).toBe(combined)
+
+    for (const bad of ['0.1234567890123456789', '9'.repeat(65), `9${combined}`]) {
       draft.definition.base.input = bad
-      expect(() => normalizePricingDraft(draft)).toThrow('费率最多支持 64 位整数和 18 位小数。')
+      expect(() => normalizePricingDraft(draft)).toThrow('费率最多支持 64 位有效数字和 18 位小数。')
     }
     draft.definition.base.input = '1'
     draft.definition.base.cacheWriteByTtl = [{ draftKey: 'max-long', seconds: '9223372036854775807', rate: '1' }]

@@ -7,7 +7,7 @@
 KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话（`login_session`），不依赖外部账号系统：
 
 - **首次管理员初始化**：空库首次启动通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建首个 `ADMIN`（默认用户名 `kkstudio`，密码 8–128 字符且禁止测试密码 `kkstudio`）。库内已有启用管理员时不覆盖；已有用户但无任何启用管理员时拒绝启动。
-- **登录**：`POST /api/auth/login` 失败统一返回 `401 INVALID_CREDENTIALS`。成功时签发 30 天随机令牌，数据库只存 SHA-256 摘要。HTTPS 使用 `__Host-studio_session`、HTTP 使用 `studio_session`，均设 `HttpOnly`、`SameSite=Strict`、`Path=/`。同协议出现重名 Cookie 时不采用任何一个，访问受保护接口按未登录处理（`401 NOT_AUTHENTICATED`）。
+- **登录**：`POST /api/auth/login` 失败统一返回 `401 INVALID_CREDENTIALS`。成功时签发 30 天随机令牌，数据库只存 SHA-256 摘要。脚本等非浏览器客户端登录时带 `X-Studio-Client: automation`，取得以 `automation.` 开头的令牌；前缀计入摘要，不能事后添加。浏览器会话的写请求另须声明页面所属账号，规则见[HTTP 边界规格](../web/http-boundary-spec.md#认证与角色路径规则)。HTTPS 使用 `__Host-studio_session`、HTTP 使用 `studio_session`，均设 `HttpOnly`、`SameSite=Strict`、`Path=/`。同协议出现重名 Cookie 时不采用任何一个，访问受保护接口按未登录处理（`401 NOT_AUTHENTICATED`）。
 - **个人操作**：`GET /api/auth/me` 查看当前账号。`POST /api/auth/logout` 只删除当前会话。`PUT /api/auth/password` 校验当前密码，错误时返回 `WRONG_PASSWORD`；修改成功保留当前会话，吊销其余会话。
 - **管理员操作**：`GET/POST /api/users` 列出或创建账号，`PATCH /api/users/{id}` 修改账号。用户名重复返回 `409 USERNAME_EXISTS`，停用或降级最后一个启用的管理员返回 `409 LAST_ADMIN`。重置密码或停用账号会吊销目标账号全部会话。
 
