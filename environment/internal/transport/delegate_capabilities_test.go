@@ -53,7 +53,7 @@ func TestDelegateExecutionCallCapabilityMapping(t *testing.T) {
 				MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
 				InvocationId: proto.String("77777777-7777-4777-8777-777777777777"),
 				Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
-					Execution: &p.ExecutionIdentity{ExecutionId: id1, TurnId: id2, Cwd: "/tmp"},
+					Execution: &p.ExecutionIdentity{ExecutionId: id1, ControlId: id2, Cwd: "/tmp"},
 					Operation: test.operation, Args: test.args,
 				}},
 			}

@@ -75,9 +75,9 @@ func validateDelegateExecutionArguments(operation string, args []string) error {
 		}
 	case "thread.wait":
 		if (len(flags) != 2 && !(len(flags) == 3 && has("--timeout"))) || !require("--thread", "--sequence") ||
-			!uuidFlag("--thread") || !nonNegativeInt64(flags["--sequence"]) ||
-			(has("--timeout") && !nonNegativeInt64(flags["--timeout"])) {
-			return invalid("thread.wait requires --thread UUID, --sequence N and optional --timeout N")
+			!uuidFlag("--thread") || !positiveInt64(flags["--sequence"]) ||
+			(has("--timeout") && !waitTimeoutSeconds(flags["--timeout"])) {
+			return invalid("thread.wait requires --thread UUID, positive --sequence N and optional --timeout seconds 0..15")
 		}
 	}
 	return nil
@@ -99,6 +99,18 @@ func executionFlagValues(args []string) (map[string]string, bool) {
 		flags[name] = value
 	}
 	return flags, true
+}
+
+func positiveInt64(value string) bool {
+	return value != "0" && nonNegativeInt64(value)
+}
+
+func waitTimeoutSeconds(value string) bool {
+	if !nonNegativeInt64(value) {
+		return false
+	}
+	number, err := strconv.ParseUint(value, 10, 63)
+	return err == nil && number <= 15
 }
 
 func nonBlank(value string) bool {

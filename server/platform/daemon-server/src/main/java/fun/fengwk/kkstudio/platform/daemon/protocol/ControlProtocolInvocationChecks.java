@@ -289,8 +289,8 @@ final class ControlProtocolInvocationChecks {
         boolean shape = f.size() == 2 || (f.size() == 3 && f.containsKey("--timeout"));
         return shape
             && uuidFlag(f, "--thread")
-            && nonNegativeInt64(f.get("--sequence"))
-            && (!f.containsKey("--timeout") || nonNegativeInt64(f.get("--timeout")));
+            && positiveInt64(f.get("--sequence"))
+            && (!f.containsKey("--timeout") || waitTimeoutSeconds(f.get("--timeout")));
       }
       default -> {
         return false;
@@ -312,6 +312,21 @@ final class ControlProtocolInvocationChecks {
       requireAbsoluteCwd(value, "cwd");
       return true;
     } catch (ControlProtocolException invalid) {
+      return false;
+    }
+  }
+
+  private static boolean positiveInt64(String value) {
+    return !"0".equals(value) && nonNegativeInt64(value);
+  }
+
+  private static boolean waitTimeoutSeconds(String value) {
+    if (!nonNegativeInt64(value)) {
+      return false;
+    }
+    try {
+      return Long.parseLong(value) <= 15;
+    } catch (NumberFormatException overflow) {
       return false;
     }
   }

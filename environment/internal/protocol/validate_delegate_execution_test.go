@@ -1,6 +1,9 @@
 package protocol
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestValidateDelegateExecutionArguments(t *testing.T) {
 	const id1 = "11111111-1111-4111-8111-111111111111"
@@ -21,12 +24,30 @@ func TestValidateDelegateExecutionArguments(t *testing.T) {
 		{"thread.send", []string{"--key", id1, "--thread", id2, "--message", "M", "--head", id3, "--agent", id4}},
 		{"thread.send", []string{"--key", id1, "--thread", id2, "--message", "M", "--control", id3}},
 		{"thread.stop", []string{"--key", id1, "--thread", id2, "--control", id3}},
-		{"thread.wait", []string{"--thread", id1, "--sequence", "0"}},
-		{"thread.wait", []string{"--thread", id1, "--sequence", "12", "--timeout", "30"}},
+		{"thread.wait", []string{"--thread", id1, "--sequence", "1"}},
+		{"thread.wait", []string{"--thread", id1, "--sequence", "12", "--timeout", "0"}},
+		{"thread.wait", []string{"--thread", id1, "--sequence", "12", "--timeout", "15"}},
+		{"session.create", []string{"--key", id1, "--agent", id2, "--environment", id3, "--title", "Title", "--message", "line1\r\n\tline2\n"}},
+		{"thread.branch", []string{"--key", id1, "--thread", id2, "--agent", id3, "--title", "T", "--message", "a\nb\tc", "--entry", id4}},
+		{"thread.send", []string{"--key", id1, "--thread", id2, "--message", "a\r\nb\tc", "--control", id3}},
 	}
 	for _, tc := range valid {
 		if err := ValidateExecutionArguments(tc.op, tc.args); err != nil {
 			t.Errorf("valid %s %q rejected: %v", tc.op, tc.args, err)
+			continue
+		}
+		identity := &ExecutionIdentity{ExecutionId: id1, ControlId: id2, Cwd: "/work"}
+		envelope := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{
+			ExecutionCall: &ExecutionCall{Execution: identity, Operation: tc.op, Args: tc.args},
+		})
+		data, err := MarshalEnvelope(envelope)
+		if err != nil {
+			t.Errorf("%s wire marshal failed: %v", tc.op, err)
+			continue
+		}
+		decoded, err := UnmarshalEnvelope(data)
+		if err != nil || !reflect.DeepEqual(decoded.GetExecutionCall().GetArgs(), tc.args) {
+			t.Errorf("%s wire roundtrip failed: %v", tc.op, err)
 		}
 	}
 
@@ -54,11 +75,17 @@ func TestValidateDelegateExecutionArguments(t *testing.T) {
 		{"thread.send", []string{"--key", id1, "--thread", id2, "--message", "M", "--control", id3, "--entry", id4}},
 		{"thread.stop", []string{"--key", id1, "--thread", id2}},
 		{"thread.wait", []string{"--thread", id1, "--sequence", "-1"}},
-		{"thread.wait", []string{"--thread", id1, "--sequence", "1.5"}},
+		{"thread.wait", []string{"--thread", id1, "--sequence", "0"}},
+		{"thread.wait", []string{"--thread", id1, "--sequence", "0", "--timeout", "5"}},
+		{"thread.wait", []string{"--thread", id1, "--sequence", "1", "--timeout", "16"}},
+		{"thread.wait", []string{"--thread", id1, "--sequence", "1", "--timeout", "-1"}},
+		{"session.create", []string{"--key", id1, "--agent", id2, "--environment", id3, "--title", "line1\nline2", "--message", "M"}},
+		{"session.create", []string{"--key", id1, "--agent", id2, "--environment", id3, "--title", "T", "--message", "M", "--cwd", "/tmp/a\tb"}},
+		{"thread.branch", []string{"--key", id1, "--thread", id2, "--agent", id3, "--title", "T", "--message", "M\v"}},
 		{"thread.wait", []string{"--thread", id1, "--sequence", "01"}},
 		{"thread.wait", []string{"--thread", id1, "--sequence", "9223372036854775808"}},
 		{"thread.wait", []string{"--thread", id1, "--sequence", "1", "--entry", id2}},
-		// Existing non-paired operation grammars remain untouched.
+		{"thread.wait", []string{"--thread", id1, "--sequence", "1.5"}},
 	}
 	for _, tc := range invalid {
 		if err := ValidateExecutionArguments(tc.op, tc.args); err == nil {

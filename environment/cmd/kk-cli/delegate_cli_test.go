@@ -21,7 +21,7 @@ func TestDelegateExecutionCommandsForwardCanonicalFlagPairs(t *testing.T) {
 	const id4 = "44444444-4444-4444-8444-444444444444"
 	cwd := t.TempDir()
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: id1, TurnID: id2, CWD: cwd})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: id1, ControlID: id2, CWD: cwd})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,10 @@ func TestDelegateExecutionCommandsForwardCanonicalFlagPairs(t *testing.T) {
 		{[]string{"thread", "send", "--key", id1, "--thread", id2, "--message", "M", "--head", id3, "--agent", id4}, executionipc.Request{Operation: executionipc.ThreadSend, Args: []string{"--agent", id4, "--head", id3, "--key", id1, "--message", "M", "--thread", id2}}},
 		{[]string{"thread", "send", "--key", id1, "--thread", id2, "--message", "M", "--control", id3}, executionipc.Request{Operation: executionipc.ThreadSend, Args: []string{"--control", id3, "--key", id1, "--message", "M", "--thread", id2}}},
 		{[]string{"thread", "stop", "--key", id1, "--thread", id2, "--control", id3}, executionipc.Request{Operation: executionipc.ThreadStop, Args: []string{"--control", id3, "--key", id1, "--thread", id2}}},
-		{[]string{"thread", "wait", "--thread", id1, "--sequence", "7", "--timeout", "20"}, executionipc.Request{Operation: executionipc.ThreadWait, Args: []string{"--sequence", "7", "--thread", id1, "--timeout", "20"}}},
+		{[]string{"thread", "send", "--key", id1, "--thread", id2, "--message", "line1\r\n\tline2", "--control", id3}, executionipc.Request{Operation: executionipc.ThreadSend, Args: []string{"--control", id3, "--key", id1, "--message", "line1\r\n\tline2", "--thread", id2}}},
+		{[]string{"thread", "wait", "--thread", id1, "--sequence", "7", "--timeout", "15"}, executionipc.Request{Operation: executionipc.ThreadWait, Args: []string{"--sequence", "7", "--thread", id1, "--timeout", "15"}}},
+		{[]string{"thread", "status", "--thread", id1}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{"--thread", id1}}},
+		{[]string{"agent", "list", "--cursor", "c"}, executionipc.Request{Operation: executionipc.AgentList, Args: []string{"--cursor", "c"}}},
 	}
 	for _, tc := range cases {
 		var out bytes.Buffer
@@ -85,6 +88,9 @@ func TestDelegateExecutionCommandsForwardCanonicalFlagPairs(t *testing.T) {
 		{"thread", "send", "--key", id1, "--thread", id2, "--message", "M", "--control", id3, "--agent", id4},
 		{"thread", "stop", "--key", id1, "--thread", id2},
 		{"thread", "wait", "--thread", id1, "--sequence", "-1"},
+		{"thread", "wait", "--thread", id1, "--sequence", "0"},
+		{"thread", "wait", "--thread", id1, "--sequence", "1", "--timeout", "16"},
+		{"thread", "send", "--key", id1, "--thread", id2, "--title\nX", "M"},
 		{"thread", "wait", "--thread", id1, "--sequence", "1", "--shell", "echo hi"},
 		{"thread", "send", "--key", id1, "--thread", id2, "--message", "--control"},
 	}
@@ -100,20 +106,31 @@ func TestDelegateExecutionCommandsForwardCanonicalFlagPairs(t *testing.T) {
 	}
 
 	var topHelp bytes.Buffer
-	if err := run(ctx, []string{"--help"}, &topHelp, nil); err != nil || !strings.Contains(topHelp.String(), "workspace") || !strings.Contains(topHelp.String(), "thread") {
+	if err := run(ctx, []string{"--help"}, &topHelp, nil); err != nil || !strings.Contains(topHelp.String(), "workspace") || !strings.Contains(topHelp.String(), "agent") || !strings.Contains(topHelp.String(), "thread") {
 		t.Fatalf("top help = %q, err = %v", topHelp.String(), err)
 	}
-	for _, group := range []string{"workspace", "session", "thread"} {
+	for _, group := range []string{"agent", "workspace", "session", "thread"} {
 		var groupHelp bytes.Buffer
 		if err := run(ctx, []string{group, "--help"}, &groupHelp, nil); err != nil || !strings.Contains(groupHelp.String(), "kk-cli "+group+" ") {
 			t.Fatalf("%s help = %q, err = %v", group, groupHelp.String(), err)
 		}
+		if group == "thread" {
+			for _, action := range []string{"status", "branch", "send", "stop", "wait"} {
+				if !strings.Contains(groupHelp.String(), "kk-cli thread "+action+" ") {
+					t.Errorf("thread help missing %s: %q", action, groupHelp.String())
+				}
+			}
+		}
+	}
+	var agentHelp bytes.Buffer
+	if err := run(ctx, []string{"agent", "--help"}, &agentHelp, nil); err != nil || !strings.Contains(agentHelp.String(), "kk-cli agent list ") || !strings.Contains(agentHelp.String(), "kk-cli agent inspect ") {
+		t.Fatalf("agent help = %q, err = %v", agentHelp.String(), err)
 	}
 }
 
 func TestDelegateExecutionDoesNotReplayOnFailure(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "e", TurnID: "t", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "e", ControlID: "t", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

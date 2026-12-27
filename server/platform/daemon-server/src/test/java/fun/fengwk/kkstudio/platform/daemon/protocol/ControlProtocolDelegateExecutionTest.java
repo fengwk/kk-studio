@@ -86,8 +86,11 @@ class ControlProtocolDelegateExecutionTest {
         ID4);
     assertValid("thread.send", "--key", ID1, "--thread", ID2, "--message", "M", "--control", ID3);
     assertValid("thread.stop", "--key", ID1, "--thread", ID2, "--control", ID3);
-    assertValid("thread.wait", "--thread", ID1, "--sequence", "0");
-    assertValid("thread.wait", "--thread", ID1, "--sequence", "4", "--timeout", "30");
+    assertValid("thread.wait", "--thread", ID1, "--sequence", "1");
+    assertValid("thread.wait", "--thread", ID1, "--sequence", "4", "--timeout", "0");
+    assertValid("thread.wait", "--thread", ID1, "--sequence", "4", "--timeout", "15");
+    assertValid(
+        "thread.send", "--key", ID1, "--thread", ID2, "--message", "a\r\n\tb\n", "--control", ID3);
   }
 
   @Test
@@ -143,7 +146,35 @@ class ControlProtocolDelegateExecutionTest {
                 ID4),
             List.of("thread.stop", "--key", ID1, "--thread", ID2),
             List.of("thread.wait", "--thread", ID1, "--sequence", "-1"),
-            List.of("thread.wait", "--thread", ID1, "--sequence", "1.5"),
+            List.of("thread.wait", "--thread", ID1, "--sequence", "0"),
+            List.of("thread.wait", "--thread", ID1, "--sequence", "1", "--timeout", "16"),
+            List.of("thread.wait", "--thread", ID1, "--sequence", "1", "--timeout", "-1"),
+            List.of(
+                "session.create",
+                "--key",
+                ID1,
+                "--agent",
+                ID2,
+                "--environment",
+                ID3,
+                "--title",
+                "a\nb",
+                "--message",
+                "M"),
+            List.of(
+                "thread.branch",
+                "--key",
+                ID1,
+                "--thread",
+                ID2,
+                "--agent",
+                ID3,
+                "--title",
+                "T",
+                "--message",
+                "M",
+                "--head",
+                ID4 + "\t"),
             List.of("thread.wait", "--thread", ID1, "--sequence", "1", "--entry", ID2));
     for (List<String> entry : invalid) {
       String operation = entry.getFirst();
@@ -158,7 +189,10 @@ class ControlProtocolDelegateExecutionTest {
 
   private static void assertValid(String operation, String... args) {
     Envelope envelope = call(operation, args);
-    assertDoesNotThrow(() -> ControlProtocolValidator.validate(envelope));
+    assertDoesNotThrow(
+        () ->
+            ControlProtocolValidator.validate(
+                ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(envelope))));
   }
 
   private static Envelope call(String operation, String... args) {
@@ -171,7 +205,7 @@ class ControlProtocolDelegateExecutionTest {
                 .setExecution(
                     ExecutionIdentity.newBuilder()
                         .setExecutionId(ControlProtocolFixtures.EXECUTION_ID)
-                        .setTurnId(ControlProtocolFixtures.TURN_ID)
+                        .setControlId(ControlProtocolFixtures.CONTROL_ID)
                         .setCwd(ControlProtocolFixtures.CWD))
                 .setOperation(operation)
                 .addAllArgs(List.of(args)))
