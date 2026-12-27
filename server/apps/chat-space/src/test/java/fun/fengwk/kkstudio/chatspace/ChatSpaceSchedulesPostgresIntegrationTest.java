@@ -114,9 +114,13 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -1366,6 +1370,110 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         0L,
         jdbc.sql("select count(*) from chat_space_schedule_run where schedule_id=:id")
             .param("id", created.id())
+            .query(Long.class)
+            .single());
+  }
+
+  /** 多线程同键不同草稿并发创建：至多一个草稿胜出，其余抛幂等键冲突，不产生重复定义、创建事实或闹钟。 */
+  @Test
+  void concurrentSameKeyWithDifferentDraftsCreatesExactlyOneSchedule() throws Exception {
+    UUID key = UUID.randomUUID();
+    var start = new CountDownLatch(1);
+    List<Future<ChatSpaceScheduleDTO>> futures = new ArrayList<>();
+    try (var pool = Executors.newFixedThreadPool(12)) {
+      for (int i = 0; i < 12; i++) {
+        var draft = draft("draft-" + (i % 3), once("2099-01-01"), continueTarget());
+        futures.add(
+            pool.submit(
+                () -> {
+                  start.await(5, TimeUnit.SECONDS);
+                  try {
+                    return schedules.create(actor, space, key, draft);
+                  } catch (DomainException conflict) {
+                    assertEquals("IDEMPOTENCY_KEY_REUSED", conflict.reason());
+                    return null;
+                  }
+                }));
+      }
+      start.countDown();
+      Set<UUID> createdIds = new HashSet<>();
+      for (Future<ChatSpaceScheduleDTO> future : futures) {
+        ChatSpaceScheduleDTO result = future.get(10, TimeUnit.SECONDS);
+        if (result != null) {
+          createdIds.add(result.id());
+          assertEquals(1L, result.version());
+        }
+      }
+      assertEquals(1, createdIds.size());
+      assertEquals(1, schedules.list(actor, space).size());
+      assertEquals(
+          1L,
+          jdbc.sql("select count(*) from chat_space_schedule_creation where request_key=:key")
+              .param("key", key)
+              .query(Long.class)
+              .single());
+      assertEquals(
+          1L,
+          jdbc.sql(
+                  "select count(*) from durable_work where target_kind='SCHEDULE' and target_id in"
+                      + " (select id from chat_space_schedule where space_id=:space)")
+              .param("space", space)
+              .query(Long.class)
+              .single());
+    }
+  }
+
+  /** reserve 之后校验时点失败必须连同创建事实一起回滚，同一键仍可携带修正后的草稿重新创建。 */
+  @Test
+  void rolledBackCreateReleasesReservedKeyForCorrectedDraft() {
+    UUID key = UUID.randomUUID();
+    var invalid =
+        new ChatSpaceScheduleDraftDTO(
+            "Bad zone", "input", true, once("2099-01-01"), "no/such-zone", agent, continueTarget());
+    assertEquals(
+        "INVALID_SCHEDULE",
+        assertThrows(DomainException.class, () -> schedules.create(actor, space, key, invalid))
+            .reason());
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from chat_space_schedule_creation where request_key=:key")
+            .param("key", key)
+            .query(Long.class)
+            .single());
+
+    var valid = draft("corrected", once("2099-01-01"), continueTarget());
+    var created = schedules.create(actor, space, key, valid);
+    assertEquals(List.of(created), schedules.list(actor, space));
+  }
+
+  /** 创建事实外键与原排期一致限制硬删；支持的空间归档/恢复与账号停用/恢复路径均不受保留事实影响。 */
+  @Test
+  void creationFactsPreserveSpaceArchiveAndAccountLifecyclePaths() {
+    UUID key = UUID.randomUUID();
+    var input = draft("input", once("2099-01-01"), continueTarget());
+    var first = schedules.create(actor, space, key, input);
+    schedules.delete(actor, space, first.id(), 1);
+    var second = create(everyMinute());
+
+    var archived = spaces.setArchived(actor, space, 0, true);
+    assertNotNull(archived.archivedAt());
+    var unarchived = spaces.setArchived(actor, space, 1, false);
+    assertNull(unarchived.archivedAt());
+
+    disableAccount(actor, databaseNow());
+    restoreAccount(actor);
+    assertEquals(List.of(second), schedules.list(actor, space));
+    assertEquals(
+        2L,
+        jdbc.sql("select count(*) from chat_space_schedule_creation where space_id=:space")
+            .param("space", space)
+            .query(Long.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from chat_space_schedule_creation where space_id=:space and deleted_at is not null")
+            .param("space", space)
             .query(Long.class)
             .single());
   }

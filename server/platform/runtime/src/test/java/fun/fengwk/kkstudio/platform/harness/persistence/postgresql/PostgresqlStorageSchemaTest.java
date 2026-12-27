@@ -280,7 +280,9 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
           "uk_storage_blob_positive_hash",
           "uk_storage_upload_candidate",
           "idx_storage_upload_blob",
-          "idx_storage_upload_cleanup_claim",
+          "idx_storage_upload_cleanup_expiry",
+          "idx_storage_upload_cleanup_requested",
+          "idx_storage_upload_cleanup_retry",
           "idx_storage_image_model_view_blob",
           "idx_storage_object_cleanup_due"
         }) {

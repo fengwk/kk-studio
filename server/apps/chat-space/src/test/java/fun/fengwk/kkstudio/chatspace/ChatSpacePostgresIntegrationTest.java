@@ -711,13 +711,12 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-          request_hash,target_kind,agent_id,environment_id,cwd)
-        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,:hash,'NEW_SESSION',:agent,:env,'/work')
+          target_kind,agent_id,environment_id,cwd)
+        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'/work')
         """)
         .param("id", schedule)
         .param("space", space)
         .param("owner", owner)
-        .param("hash", "0".repeat(64))
         .param("agent", agent)
         .param("env", env)
         .update();
@@ -793,13 +792,12 @@ class ChatSpacePostgresIntegrationTest {
       jdbc.sql(
               """
           insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-            request_hash,target_kind,agent_id,environment_id,cwd)
-          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,:hash,'NEW_SESSION',:agent,:env,'/work')
+            target_kind,agent_id,environment_id,cwd)
+          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,'NEW_SESSION',:agent,:env,'/work')
           """)
           .param("id", schedule)
           .param("space", space)
           .param("actor", actor)
-          .param("hash", UUID.randomUUID().toString().replace("-", "").repeat(2))
           .param("agent", agent)
           .param("env", schedule.equals(archivedSchedule) ? env : actorEnvironment)
           .update();
@@ -975,13 +973,12 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-          request_hash,target_kind,agent_id,environment_id,cwd)
-        values (:id,:space,'daily','ping',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:owner,:hash,'NEW_SESSION',:agent,:env,'/work')
+          target_kind,agent_id,environment_id,cwd)
+        values (:id,:space,'daily','ping',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'/work')
         """)
         .param("id", scheduleId)
         .param("space", space)
         .param("owner", owner)
-        .param("hash", UUID.randomUUID().toString().replace("-", "").repeat(2))
         .param("agent", agent)
         .param("env", env)
         .update();

@@ -269,7 +269,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
    *
    * <p>每个 Thread 独立续租与记录健康状态：某个 Thread 因外键等原因失败不会阻止后续 Thread 续租。首次失败与恢复各触发一次该 Thread 的
    * resync；任一相邻两次成功续租的单调时钟间隔达到租约时长，也视为可能发生通知空窗并在恢复续租后触发 resync，覆盖心跳提前返回或长停顿但不抛 SQL
-   * 异常的路径。回调统一在服务锁外执行，失败不向心跳抛出且不做额外重试。
+   * 异常的路径。回调统一在分段锁外执行，失败不向心跳抛出且不做额外重试。
    */
   @Override
   public boolean renewLocalSubscriptions() {
@@ -277,8 +277,10 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       return false;
     }
     List<Runnable> resyncs = new ArrayList<>();
-    boolean renewed = true;
+    List<Map.Entry<UUID, LocalThread>> deferred = new ArrayList<>();
+    boolean complete = true;
     var snapshot = new ArrayList<>(localThreads.entrySet());
+    // 先跑完全部批次的免等待批量续租，避免单行补登等待行锁时拖住后续批次导致无关租约过期。
     for (int i = 0; i < snapshot.size() && !released; i += BATCH_SIZE) {
       var batch = snapshot.subList(i, Math.min(i + BATCH_SIZE, snapshot.size()));
       int[] indices =
@@ -291,7 +293,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
           var active =
               batch.stream().filter(e -> localThreads.get(e.getKey()) == e.getValue()).toList();
           if (!active.isEmpty()) {
-            renewed &= renewBatch(active, resyncs);
+            complete &= renewBatch(active, deferred, resyncs);
           }
         }
       } finally {
@@ -300,11 +302,29 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
         }
       }
     }
+    // 逐行补登只持有该 Thread 自己的分段锁并复核代次；某一行被删除事务锁住时只阻塞这一行与这一把分段锁。
+    for (var entry : deferred) {
+      if (released) {
+        break;
+      }
+      ReentrantLock lock = stripes[stripe(entry.getKey())];
+      lock.lock();
+      try {
+        if (!released && localThreads.get(entry.getKey()) == entry.getValue()) {
+          complete &= renewMissingRow(entry, resyncs);
+        }
+      } finally {
+        lock.unlock();
+      }
+    }
     runResyncs(resyncs);
-    return renewed && !released;
+    return complete && !released;
   }
 
-  private boolean renewBatch(List<Map.Entry<UUID, LocalThread>> batch, List<Runnable> resyncs) {
+  private boolean renewBatch(
+      List<Map.Entry<UUID, LocalThread>> batch,
+      List<Map.Entry<UUID, LocalThread>> deferred,
+      List<Runnable> resyncs) {
     long start = nanoClock.getAsLong();
     Set<UUID> renewed;
     try {
@@ -313,18 +333,10 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       batch.forEach(entry -> markInterrupted(entry, resyncs, error));
       return false;
     }
-    boolean complete = true;
     for (var entry : batch) {
       if (!renewed.contains(entry.getKey())) {
-        // 行缺失或正被会话删除锁住：此时不持有其他行锁，单独登记可以安全等待，失败也只影响该 Thread。
-        start = nanoClock.getAsLong();
-        try {
-          upsert(entry.getKey());
-        } catch (RuntimeException error) {
-          markInterrupted(entry, resyncs, error);
-          complete = false;
-          continue;
-        }
+        deferred.add(entry);
+        continue;
       }
       LocalThread local = entry.getValue();
       if (local.interrupted || nanoClock.getAsLong() - local.lastRenewedAtNanos >= leaseNanos) {
@@ -333,7 +345,24 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       }
       local.lastRenewedAtNanos = start;
     }
-    return complete;
+    return true;
+  }
+
+  private boolean renewMissingRow(Map.Entry<UUID, LocalThread> entry, List<Runnable> resyncs) {
+    long start = nanoClock.getAsLong();
+    try {
+      upsert(entry.getKey());
+    } catch (RuntimeException error) {
+      markInterrupted(entry, resyncs, error);
+      return false;
+    }
+    LocalThread local = entry.getValue();
+    if (local.interrupted || nanoClock.getAsLong() - local.lastRenewedAtNanos >= leaseNanos) {
+      local.interrupted = false;
+      resyncs.add(local.onResync);
+    }
+    local.lastRenewedAtNanos = start;
+    return true;
   }
 
   private static void markInterrupted(

@@ -58,6 +58,30 @@ public class StorageUploadRepository {
       """
           + COLUMNS;
 
+  private static final String LIST_CLEANUP_CANDIDATES_SQL =
+      """
+      select id
+      from (
+        (select id, created_at as due_at
+         from storage_upload
+         where cleanup_lease_token is null and cleanup_requested_at is null
+           and created_at <= :expiryCutoff
+         order by due_at, id limit :limit)
+        union all
+        (select id, cleanup_requested_at as due_at
+         from storage_upload
+         where cleanup_lease_token is null and cleanup_requested_at is not null
+         order by due_at, id limit :limit)
+        union all
+        (select id, coalesce(cleanup_requested_at, created_at) as due_at
+         from storage_upload
+         where cleanup_lease_token is not null and cleanup_lease_until <= :now
+         order by due_at, id limit :limit)
+      ) candidates
+      order by due_at, id
+      limit :limit
+      """;
+
   private static final RowMapper<StorageUpload> ROW_MAPPER = StorageUploadRepository::mapRow;
 
   private final JdbcClient jdbcClient;
@@ -192,29 +216,7 @@ public class StorageUploadRepository {
    */
   public List<UUID> listCleanupCandidateIds(int limit, Instant now, Instant expiryCutoff) {
     return jdbcClient
-        .sql(
-            """
-            select id
-            from (
-              (select id, created_at as due_at
-               from storage_upload
-               where cleanup_lease_token is null and cleanup_requested_at is null
-                 and created_at <= :expiryCutoff
-               order by due_at, id limit :limit)
-              union all
-              (select id, cleanup_requested_at as due_at
-               from storage_upload
-               where cleanup_lease_token is null and cleanup_requested_at is not null
-               order by due_at, id limit :limit)
-              union all
-              (select id, coalesce(cleanup_requested_at, created_at) as due_at
-               from storage_upload
-               where cleanup_lease_token is not null and cleanup_lease_until <= :now
-               order by due_at, id limit :limit)
-            ) candidates
-            order by due_at, id
-            limit :limit
-            """)
+        .sql(LIST_CLEANUP_CANDIDATES_SQL)
         .param("limit", limit)
         .param("now", PostgresJdbcTypes.toOffsetDateTime(now))
         .param("expiryCutoff", PostgresJdbcTypes.toOffsetDateTime(expiryCutoff))

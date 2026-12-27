@@ -13,23 +13,28 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
+import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageUpload;
 
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -135,6 +140,120 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
     List<UUID> expected = List.of(new UUID(0, 1), new UUID(0, 2), new UUID(0, 3), new UUID(0, 6));
     assertEquals(expected, uploadRepository.listCleanupCandidateIds(10, now, cutoff));
     assertEquals(expected.subList(0, 3), uploadRepository.listCleanupCandidateIds(3, now, cutoff));
+  }
+
+  /** 三分支与原 OR 谓词在 created_at/lease_until 等值边界、NULL 组合及请求+租约并存时逐项等价，且全局排序截断一致。 */
+  @Test
+  void candidateBranchesMatchOriginalPredicateAcrossBoundariesAndNulls() throws Exception {
+    jdbc.execute("delete from storage_upload");
+    Instant now = Instant.parse("2026-06-15T12:00:00Z");
+    Instant cutoff = now.minusSeconds(3600);
+    List<Instant> createdAts = List.of(cutoff.minusMillis(1), cutoff, cutoff.plusMillis(1), now);
+    List<Instant> requestedAts = new ArrayList<>();
+    requestedAts.add(null);
+    requestedAts.add(cutoff.minusMillis(1));
+    requestedAts.add(now.minusSeconds(60));
+    List<Instant> leaseUntils = new ArrayList<>();
+    leaseUntils.add(now.minusMillis(1));
+    leaseUntils.add(now);
+    leaseUntils.add(now.plusMillis(1));
+
+    int index = 0;
+    for (Instant createdAt : createdAts) {
+      for (Instant requestedAt : requestedAts) {
+        // 未认领租约的两种来源：仅未过期/过期、显式请求/无请求。
+        insertCleanupRow(new UUID(0, ++index), createdAt, requestedAt, null, null);
+        for (Instant leaseUntil : leaseUntils) {
+          insertCleanupRow(
+              new UUID(0, ++index), createdAt, requestedAt, UUID.randomUUID(), leaseUntil);
+        }
+      }
+    }
+
+    String originalSql =
+        "select id from storage_upload"
+            + " where (cleanup_requested_at is not null or cleanup_lease_token is not null or created_at <= :expiryCutoff)"
+            + " and (cleanup_lease_token is null or cleanup_lease_until <= :now)"
+            + " order by coalesce(cleanup_requested_at, created_at), id";
+    Map<String, Object> params =
+        Map.of(
+            "now",
+            PostgresJdbcTypes.toOffsetDateTime(now),
+            "expiryCutoff",
+            PostgresJdbcTypes.toOffsetDateTime(cutoff));
+    var named = new NamedParameterJdbcTemplate(jdbc);
+    List<UUID> expected = named.queryForList(originalSql, params, UUID.class);
+    assertTrue(expected.size() >= 20);
+    for (int limit : new int[] {1, 3, 16, expected.size() + 10}) {
+      List<UUID> actual = uploadRepository.listCleanupCandidateIds(limit, now, cutoff);
+      assertEquals(expected.subList(0, Math.min(limit, expected.size())), actual, "limit=" + limit);
+      assertEquals(new HashSet<>(actual).size(), actual.size(), "branches must be disjoint");
+    }
+  }
+
+  /** 三分支候选 SQL 在大表上实际命中三个新部分索引，不退化为全表顺序扫描。 */
+  @Test
+  void candidateBranchesUseAllThreePartialIndexes() throws Exception {
+    jdbc.execute("delete from storage_upload");
+    Instant now = Instant.parse("2026-06-15T12:00:00Z");
+    Instant cutoff = now.minusSeconds(3600);
+    jdbc.update(
+        """
+        insert into storage_upload (id, candidate_blob_id, filename, declared_media_type,
+            declared_size_bytes, declared_sha256, created_at)
+        select gen_random_uuid(), gen_random_uuid(), 'fresh', 'text/plain', 1, repeat('a', 64), ?
+        from generate_series(1, 30000)
+        """,
+        Timestamp.from(now));
+    jdbc.update(
+        """
+        insert into storage_upload (id, candidate_blob_id, filename, declared_media_type,
+            declared_size_bytes, declared_sha256, created_at, cleanup_lease_token, cleanup_lease_until)
+        select gen_random_uuid(), gen_random_uuid(), 'held', 'text/plain', 1, repeat('a', 64), ?,
+            gen_random_uuid(), ?
+        from generate_series(1, 2000)
+        """,
+        Timestamp.from(now.minusSeconds(7200)),
+        Timestamp.from(now.plusSeconds(3600)));
+    for (int i = 0; i < 100; i++) {
+      insertCleanupRow(new UUID(1, i), cutoff, null, null, null);
+      insertCleanupRow(new UUID(2, i), now, now.minusSeconds(10), null, null);
+      insertCleanupRow(new UUID(3, i), cutoff, null, UUID.randomUUID(), now.minusSeconds(10));
+    }
+    jdbc.execute("analyze storage_upload");
+
+    Field field = StorageUploadRepository.class.getDeclaredField("LIST_CLEANUP_CANDIDATES_SQL");
+    field.setAccessible(true);
+    String sql = (String) field.get(null);
+    Map<String, Object> params =
+        Map.of(
+            "limit", 16,
+            "now", PostgresJdbcTypes.toOffsetDateTime(now),
+            "expiryCutoff", PostgresJdbcTypes.toOffsetDateTime(cutoff));
+    List<String> plan =
+        new NamedParameterJdbcTemplate(jdbc)
+            .queryForList("explain (costs off) " + sql, params, String.class);
+    String joined = String.join("\n", plan);
+    assertTrue(joined.contains("using idx_storage_upload_cleanup_expiry"), joined);
+    assertTrue(joined.contains("using idx_storage_upload_cleanup_requested"), joined);
+    assertTrue(joined.contains("Index Scan using idx_storage_upload_cleanup_retry"), joined);
+    assertFalse(joined.contains("Seq Scan on storage_upload"), joined);
+  }
+
+  private void insertCleanupRow(
+      UUID id, Instant createdAt, Instant requestedAt, UUID leaseToken, Instant leaseUntil) {
+    jdbc.update(
+        """
+        insert into storage_upload (id, candidate_blob_id, filename, declared_media_type,
+            declared_size_bytes, declared_sha256, created_at, cleanup_requested_at,
+            cleanup_lease_token, cleanup_lease_until)
+        values (?, gen_random_uuid(), 'row', 'text/plain', 1, repeat('a', 64), ?, ?, ?, ?)
+        """,
+        id,
+        Timestamp.from(createdAt),
+        requestedAt == null ? null : Timestamp.from(requestedAt),
+        leaseToken,
+        leaseUntil == null ? null : Timestamp.from(leaseUntil));
   }
 
   /** 测试意图：同一行的 cleanup claim 在 lease 有效期内只能有一个 owner，旧 token 永远不能 finalize。 */

@@ -11,9 +11,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageConfiguration;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -893,6 +895,107 @@ class StorageUploadOperationLockTest {
     }
     assertPostgresSessionsDrainToZero(appName);
     assertAllSessionsClosed();
+  }
+
+  /** 生产锁连接工厂在已有查询串的 JDBC URL 上追加参数，真实登录与取放锁正常且服务端不留锁。 */
+  @Test
+  void configuredLockConnectionsAppendBoundedParametersToUrlsWithExistingQuery() throws Exception {
+    JdbcConnectionDetails details =
+        new JdbcConnectionDetails() {
+          @Override
+          public String getUsername() {
+            return POSTGRES.getUsername();
+          }
+
+          @Override
+          public String getPassword() {
+            return POSTGRES.getPassword();
+          }
+
+          @Override
+          public String getJdbcUrl() {
+            return POSTGRES.getJdbcUrl() + "?connectTimeout=30&socketTimeout=60&loginTimeout=5";
+          }
+        };
+    StorageUploadOperationLock configured =
+        new S3StorageConfiguration().storageUploadOperationLock(details);
+    UUID uploadId = UUID.randomUUID();
+    try (StorageUploadOperationLock.Handle held = configured.acquire(uploadId)) {
+      assertNotNull(held);
+      assertEquals(1L, advisoryLockCount(uploadId));
+      assertNull(configured.tryAcquire(uploadId));
+    }
+    assertEquals(0L, advisoryLockCount(uploadId));
+    try (StorageUploadOperationLock.Handle again = configured.tryAcquire(uploadId)) {
+      assertNotNull(again);
+    }
+    assertEquals(0L, advisoryLockCount(uploadId));
+  }
+
+  /** close 与 abort 都无法确认会话关闭时保留许可并抛 IllegalStateException，绝不超发连接槽位。 */
+  @Test
+  void unclosableSessionRetainsPermitInsteadOfOversubscribing() throws Exception {
+    UUID uploadId = UUID.randomUUID();
+    Connection real = openConnection();
+    AtomicBoolean unclosable = new AtomicBoolean(true);
+    Connection wrapped =
+        (Connection)
+            Proxy.newProxyInstance(
+                Connection.class.getClassLoader(),
+                new Class<?>[] {Connection.class},
+                (proxy, method, args) -> {
+                  switch (method.getName()) {
+                    case "prepareStatement" -> {
+                      throw new SQLException("injected statement failure");
+                    }
+                    case "close" -> {
+                      if (unclosable.get()) {
+                        throw new SQLException("close failed");
+                      }
+                    }
+                    case "abort" -> {
+                      if (unclosable.get()) {
+                        throw new SQLException("abort failed");
+                      }
+                    }
+                    case "isClosed" -> {
+                      if (unclosable.get()) {
+                        return false;
+                      }
+                    }
+                    default -> {
+                      // delegate below
+                    }
+                  }
+                  return delegateConnectionCall(real, proxy, method, args);
+                });
+    StorageUploadOperationLock single =
+        new StorageUploadOperationLock(millis -> wrapped, ACQUIRE_TIMEOUT, 1);
+
+    IllegalStateException error =
+        assertThrows(IllegalStateException.class, () -> single.tryAcquire(uploadId));
+    assertEquals("cannot abort storage lock session; retaining permit", error.getMessage());
+    assertNull(
+        single.tryAcquire(differentKey(uploadId)),
+        "retained permit must keep the connection cap at 1 while session state is unknown");
+
+    unclosable.set(false);
+    real.close();
+    assertAllSessionsClosed();
+  }
+
+  private long advisoryLockCount(UUID uploadId) throws SQLException {
+    try (Connection admin = openConnection();
+        PreparedStatement statement =
+            admin.prepareStatement(
+                "select count(*) from pg_locks where locktype = 'advisory' and classid = ? and objid = ?")) {
+      statement.setInt(1, StorageUploadOperationLock.NAMESPACE);
+      statement.setInt(2, StorageUploadOperationLock.advisoryKey(uploadId));
+      try (ResultSet rows = statement.executeQuery()) {
+        assertTrue(rows.next());
+        return rows.getLong(1);
+      }
+    }
   }
 
   /** 生成一个映射到不同 key 的 upload id，避免把「碰巧哈希碰撞」误当成锁失效。 */

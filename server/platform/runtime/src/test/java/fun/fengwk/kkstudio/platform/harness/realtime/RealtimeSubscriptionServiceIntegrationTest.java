@@ -17,11 +17,17 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * 真实 PostgreSQL：订阅租约、cluster_node 租约、注销与节点退出共同决定其它节点能否为该 Thread 发布 realtime。
@@ -169,6 +175,84 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
     }
     assertEquals(
         0, jdbc.sql("select count(*) from realtime_subscription").query(Integer.class).single());
+  }
+
+  /** 单行回退补登被删除事务锁住时，不得挡住后续批次中未加锁且租约即将到期订阅的续租。 */
+  @Test
+  @SuppressWarnings("unchecked")
+  void lockedRowFallbackDoesNotStarveLaterBatchRenewals() throws Exception {
+    var ids = new ArrayList<UUID>();
+    for (int i = 0; i < 200; i++) {
+      UUID id = UUID.randomUUID();
+      seedThread(id);
+      ids.add(id);
+    }
+    var owner = localService();
+    for (UUID id : ids) {
+      owner.register(id, () -> {});
+    }
+    var field = RealtimeSubscriptionService.class.getDeclaredField("localThreads");
+    field.setAccessible(true);
+    var order = new ArrayList<>(((Map<UUID, ?>) field.get(owner)).keySet());
+    List<UUID> laterBatch = order.subList(128, order.size());
+    String placeholders = String.join(",", Collections.nCopies(laterBatch.size(), "?"));
+    Object[] params = Stream.concat(Stream.of(NODE_A), laterBatch.stream()).toArray();
+    jdbc.sql(
+            "update realtime_subscription set lease_until = statement_timestamp() + interval '1500 milliseconds'"
+                + " where cluster_node_id = ? and thread_id in ("
+                + placeholders
+                + ")")
+        .params(params)
+        .update();
+
+    try (Connection locker = newConnection();
+        Connection observer = newConnection();
+        Connection reader = newConnection();
+        var executor = Executors.newSingleThreadExecutor()) {
+      locker.setAutoCommit(false);
+      try (var ps =
+          locker.prepareStatement(
+              "select thread_id from realtime_subscription where cluster_node_id = ? and thread_id in (?, ?, ?) for update")) {
+        ps.setObject(1, NODE_A);
+        ps.setObject(2, order.get(0));
+        ps.setObject(3, order.get(1));
+        ps.setObject(4, order.get(2));
+        try (ResultSet rows = ps.executeQuery()) {
+          int locked = 0;
+          while (rows.next()) {
+            locked++;
+          }
+          assertEquals(3, locked);
+        }
+      }
+      var renewal = executor.submit(owner::renewLocalSubscriptions);
+      awaitLockWait(observer);
+      Thread.sleep(2200);
+      int expired;
+      try (var ps =
+          reader.prepareStatement(
+              "select count(*) from realtime_subscription where cluster_node_id = ?"
+                  + " and lease_until <= statement_timestamp() and thread_id in ("
+                  + placeholders
+                  + ")")) {
+        for (int i = 0; i < params.length; i++) {
+          ps.setObject(i + 1, params[i]);
+        }
+        try (ResultSet rows = ps.executeQuery()) {
+          assertTrue(rows.next());
+          expired = rows.getInt(1);
+        }
+      }
+      locker.rollback();
+      try {
+        assertEquals(
+            0, expired, "later unlocked batches expired behind a locked row fallback upsert");
+      } finally {
+        renewal.get(10, TimeUnit.SECONDS);
+      }
+    } finally {
+      owner.releaseLocalSubscriptions();
+    }
   }
 
   private static void deleteThread(Connection connection, UUID id) throws SQLException {

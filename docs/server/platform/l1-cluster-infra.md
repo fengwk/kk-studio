@@ -17,7 +17,7 @@
 
 - **分段串行代替全局锁**：本机活跃订阅保存在 `ConcurrentHashMap`，按 `threadId` 散列到 4096 个分段锁（stripe）之一。注册、释放引用、删除已释放租约和批量续租只锁对应 Thread 的分段；批量处理按排序后的去重分段下标顺序加锁，避免死锁。
 - **分批与代次校验**：`renewLocalSubscriptions` 先快照当前本地条目，按每批 128 个 Thread 处理，处理过程中若 `released` 置位则提前停止。每批拿到分段锁后，只保留 `localThreads.get(threadId)` 仍等于快照中同一个 `LocalThread` 实例的条目。注销后再注册的 Thread 对应新实例，因此旧批次不会复活已注销租约，也不会覆盖新注册的续租。
-- **批量续租与逐行补登**：每批用一条 `UPDATE` 续租现有行，先以 `FOR UPDATE SKIP LOCKED` 选出能立即锁住的行，不等待其他事务。会话删除会级联锁住多条订阅行，批量语句若持有一行再等待另一行，双方可能互相死锁。未续到的行（缺失或正被删除）随后逐行 `INSERT ... ON CONFLICT DO UPDATE`，每行独立提交，失败只影响对应 Thread。批量语句本身失败时，整批标记为中断。
+- **批量续租与逐行补登**：先对所有批次各执行一条 `UPDATE` 续租现有行（同样每批至多 128 个），其中 `FOR UPDATE SKIP LOCKED` 只选能立即锁住的行，不等待其他事务。会话删除会级联锁住多条订阅行，批量语句若持有一行再等待另一行，双方可能互相死锁。所有批次的批量续租全部完成后，才处理未续到的条目（行缺失或正被锁定）：每条在只持有该 Thread 单个分段锁并复核 `LocalThread` 代次与 `released` 的状态下执行 `INSERT ... ON CONFLICT DO UPDATE`，各自独立提交，失败只影响对应 Thread。因此某行被删除事务锁住时只阻塞该行补登，不持有批次分段锁、也不拖延后续批次的健康租约续期；批量语句本身失败时，整批标记为中断。
 - **单行失败状态与补偿 resync**：对续租失败且尚未标记 `interrupted` 的条目，置 `interrupted = true` 并收集其 `onResync` 回调，逐个记录警告，本轮整体返回 `false`。续租成功的条目若此前为 `interrupted` 或距上次续租起点已超过一个租期，也补一次 `resync` 回调并清除标记；条目的 `lastRenewedAtNanos` 记为对应 SQL 开始前的本地时间。所有 `resync` 回调都在释放分段锁之后执行，避免与 Hub 资源锁形成锁序反转。
 - **远端订阅查询不持锁执行 SQL**：`hasRemoteSubscription` 的 1 秒 LRU 缓存（上限 4096 条）只在独立 `cacheLock` 内读写；缓存未命中的 SQL 在锁外执行，慢查询不阻塞本机注册、注销或续租。查询返回后重新进入 `cacheLock` 写缓存前，会确认尚未 `released` 且缓存中没有更新的结果；SQL 异常直接向上抛出，绝不退化为「没有远端订阅」。
 - **停机终态释放**：`releaseLocalSubscriptions` 按固定顺序锁住全部 4096 个分段锁，先排空所有在途批次 SQL 和并发注册/释放，再置 `released = true`、清空本地表并在 `cacheLock` 下清空远端缓存，最后删除数据库中本节点的全部订阅租约。此后迟到的注册或续租均为空操作。
