@@ -13,6 +13,8 @@ import fun.fengwk.kkstudio.mux.SessionWireTest.GateTransport;
 import fun.fengwk.kkstudio.mux.SessionWireTest.RawPeer;
 
 import java.nio.ByteBuffer;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
 
 /** Wire ordering checks with a deliberately stalled writer. */
 @Timeout(value = 10, threadMode = ThreadMode.SEPARATE_THREAD)
@@ -139,6 +141,44 @@ class SessionRevisionTest {
       assertEquals(2000, assertFrame(peer, WINDOW_UPDATE, 0).intAt(0));
       assertEquals(2000, assertFrame(peer, WINDOW_UPDATE, 2).intAt(0));
       assertEquals(1, assertFrame(peer, PING, 0).flags());
+    }
+  }
+
+  @Test
+  void slowConsumerDoesNotBlockOtherStreamsAndResetCancelsPendingWrites() throws Exception {
+    TestCarrier[] pair = TestCarrier.pair();
+    try (RawPeer peer = new RawPeer(pair[1]);
+        MuxSession session = MuxSession.plaintext(pair[0], true)) {
+      MuxStream slow = session.open("slow", 0, EMPTY);
+      assertFrame(peer, OPEN, 1);
+      for (int left = MuxSession.STREAM_WINDOW; left > 0; left -= Frame.MAX_DATA) {
+        int size = Math.min(left, Frame.MAX_DATA);
+        slow.output().write(new byte[size]);
+        assertEquals(size, assertFrame(peer, DATA, 1).payload().length);
+      }
+      // No stream credit remains. One chunk queues; the next write must wait.
+      slow.output().write(1);
+      CountDownLatch writing = new CountDownLatch(1);
+      FutureTask<MuxException> writer =
+          new FutureTask<>(
+              () -> {
+                writing.countDown();
+                return assertThrows(MuxException.class, () -> slow.output().write(2));
+              });
+      Thread.startVirtualThread(writer);
+      writing.await();
+      MuxStream fast = session.open("fast", 1, EMPTY);
+      assertFrame(peer, OPEN, 3);
+      fast.output().write(3);
+      assertArrayEquals(new byte[] {3}, assertFrame(peer, DATA, 3).payload());
+      assertFalse(writer.isDone());
+      peer.send(Frame.control(RST, 1, ByteBuffer.allocate(4).putInt(CANCEL).array()));
+      assertEquals(CANCEL, writer.get().code());
+      peer.send(Frame.control(WINDOW_UPDATE, 1, ByteBuffer.allocate(4).putInt(1).array()));
+      peer.send(Frame.control(PING, 0, new byte[8]));
+      assertFrame(peer, PING, 0);
+      fast.output().write(4);
+      assertArrayEquals(new byte[] {4}, assertFrame(peer, DATA, 3).payload());
     }
   }
 
