@@ -102,19 +102,19 @@ class WorkspaceMergeMaterialsTest {
     String oddPath = "src/weird\nname`x`.java";
     List<Change> sourceChanges =
         List.of(
-            new Change("src/App.java", "modified"),
-            new Change("src/Deleted.java", "deleted"),
-            new Change("assets/big.bin", "modified"),
-            new Change("src/gone.txt", "modified"),
-            new Change("../escape.txt", "modified"),
-            new Change(oddPath, "modified"));
+            new Change("src/App.java", "MODIFIED"),
+            new Change("src/Deleted.java", "DELETED"),
+            new Change("assets/big.bin", "MODIFIED"),
+            new Change("src/gone.txt", "MODIFIED"),
+            new Change("../escape.txt", "MODIFIED"),
+            new Change(oddPath, "MODIFIED"));
     when(ws.mergeBase(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT)).thenReturn(BASE_COMMIT);
     when(ws.diff(host, sessionId, BASE_COMMIT, SOURCE_COMMIT)).thenReturn(sourceChanges);
     when(ws.diff(host, sessionId, BASE_COMMIT, TARGET_COMMIT))
-        .thenReturn(List.of(new Change("src/TargetOnly.java", "added")));
+        .thenReturn(List.of(new Change("src/TargetOnly.java", "ADDED")));
     Previous previous = new Previous(PREV_SOURCE, PREV_BEFORE, PREV_AFTER, "PARTIAL_ADOPTED");
     when(ws.diff(host, sessionId, PREV_SOURCE, SOURCE_COMMIT))
-        .thenReturn(List.of(new Change("src/AddedAfterLast.java", "added")));
+        .thenReturn(List.of(new Change("src/AddedAfterLast.java", "ADDED")));
 
     when(ws.read(host, sessionId, SOURCE_COMMIT, "src/App.java", MAX_BYTES_READ))
         .thenReturn("class App {}".getBytes(StandardCharsets.UTF_8));
@@ -151,12 +151,12 @@ class WorkspaceMergeMaterialsTest {
     assertThat(manifest.crossComparison()).isNull();
     assertThat(manifest.sourceChanges()).isEqualTo(sourceChanges);
     assertThat(manifest.targetChanges())
-        .containsExactly(new Change("src/TargetOnly.java", "added"));
+        .containsExactly(new Change("src/TargetOnly.java", "ADDED"));
     assertThat(manifest.sourceChanges().stream().map(Change::path))
         .doesNotContain("src/TargetOnly.java");
     assertThat(manifest.previous()).isEqualTo(previous);
     assertThat(manifest.sourceChangesSincePrevious())
-        .containsExactly(new Change("src/AddedAfterLast.java", "added"));
+        .containsExactly(new Change("src/AddedAfterLast.java", "ADDED"));
     assertThat(manifest.previousComparisonUnavailableReason()).isNull();
 
     Map<String, SourceFileMaterial> byRepoPath = new LinkedHashMap<>();
@@ -192,9 +192,9 @@ class WorkspaceMergeMaterialsTest {
     // Real git diff(target, source) reports a source-only file as added; the reverse diff would
     // call it deleted.
     when(ws.diff(host, sessionId, TARGET_COMMIT, SOURCE_COMMIT))
-        .thenReturn(List.of(new Change("src/OnlyInSource.md", "added")));
+        .thenReturn(List.of(new Change("src/OnlyInSource.md", "ADDED")));
     when(ws.diff(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT))
-        .thenReturn(List.of(new Change("src/OnlyInSource.md", "deleted")));
+        .thenReturn(List.of(new Change("src/OnlyInSource.md", "DELETED")));
     when(ws.read(host, sessionId, SOURCE_COMMIT, "src/OnlyInSource.md", MAX_BYTES_READ))
         .thenReturn("only in source".getBytes(StandardCharsets.UTF_8));
 
@@ -220,7 +220,7 @@ class WorkspaceMergeMaterialsTest {
     assertThat(manifest.crossComparison().toCommit()).isEqualTo(SOURCE_COMMIT);
     assertThat(manifest.crossComparison().incremental()).isFalse();
     assertThat(manifest.crossComparison().changes())
-        .containsExactly(new Change("src/OnlyInSource.md", "added"));
+        .containsExactly(new Change("src/OnlyInSource.md", "ADDED"));
     assertThat(manifest.sourceChanges()).isEmpty();
     assertThat(manifest.targetChanges()).isEmpty();
     assertThat(manifest.previous()).isNull();
@@ -239,7 +239,7 @@ class WorkspaceMergeMaterialsTest {
     stubPlacement();
     List<Change> many = new ArrayList<>();
     for (int i = 0; i < WorkspaceMergeMaterials.MAX_FILE_ATTEMPTS + 5; i++) {
-      many.add(new Change(String.format("src/file-%03d.java", i), "modified"));
+      many.add(new Change(String.format("src/file-%03d.java", i), "MODIFIED"));
     }
     when(ws.mergeBase(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT)).thenReturn(BASE_COMMIT);
     when(ws.diff(host, sessionId, BASE_COMMIT, SOURCE_COMMIT)).thenReturn(many);
@@ -286,9 +286,9 @@ class WorkspaceMergeMaterialsTest {
     stubPlacement();
     when(ws.mergeBase(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT)).thenReturn(BASE_COMMIT);
     when(ws.diff(host, sessionId, BASE_COMMIT, SOURCE_COMMIT))
-        .thenReturn(List.of(new Change("src/App.java", "modified")));
+        .thenReturn(List.of(new Change("src/App.java", "MODIFIED")));
     when(ws.diff(host, sessionId, BASE_COMMIT, TARGET_COMMIT))
-        .thenReturn(List.of(new Change("src/Target.java", "modified")));
+        .thenReturn(List.of(new Change("src/Target.java", "MODIFIED")));
     when(ws.read(host, sessionId, SOURCE_COMMIT, "src/App.java", MAX_BYTES_READ))
         .thenReturn("app".getBytes(StandardCharsets.UTF_8));
     when(ws.diff(host, sessionId, PREV_SOURCE, SOURCE_COMMIT))
@@ -313,8 +313,8 @@ class WorkspaceMergeMaterialsTest {
     assertThat(manifest.previous()).isEqualTo(previous);
     assertThat(manifest.sourceChangesSincePrevious()).isNull();
     assertThat(manifest.previousComparisonUnavailableReason()).isNotBlank();
-    assertThat(manifest.sourceChanges()).containsExactly(new Change("src/App.java", "modified"));
-    assertThat(manifest.targetChanges()).containsExactly(new Change("src/Target.java", "modified"));
+    assertThat(manifest.sourceChanges()).containsExactly(new Change("src/App.java", "MODIFIED"));
+    assertThat(manifest.targetChanges()).containsExactly(new Change("src/Target.java", "MODIFIED"));
     assertThat(manifest.sourceSnapshots()).hasSize(1);
     assertThat(manifest.historyPath()).isNotBlank();
   }
@@ -332,7 +332,7 @@ class WorkspaceMergeMaterialsTest {
 
     doReturn(BASE_COMMIT).when(ws).mergeBase(host, sessionId, SOURCE_COMMIT, TARGET_COMMIT);
     when(ws.diff(host, sessionId, BASE_COMMIT, SOURCE_COMMIT))
-        .thenReturn(List.of(new Change("src/App.java", "modified")));
+        .thenReturn(List.of(new Change("src/App.java", "MODIFIED")));
     when(ws.diff(host, sessionId, BASE_COMMIT, TARGET_COMMIT)).thenReturn(List.of());
     DomainException otherReason =
         DomainException.conflict("WORKSPACE_BUSY", "workspace is busy, not too large");

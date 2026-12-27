@@ -350,7 +350,7 @@ public class WorkspaceMergeMaterials {
                 path, kind, "UNSAFE_PATH", null, "Not a safe relative path; not read"));
         continue;
       }
-      if (isDeletedKind(kind)) {
+      if ("DELETED".equals(kind)) {
         result.add(
             new SourceFileMaterial(
                 path, kind, "DELETED", null, "Deleted at source commit; no content to read"));
@@ -423,10 +423,6 @@ public class WorkspaceMergeMaterials {
       }
     }
     return List.copyOf(result);
-  }
-
-  private static boolean isDeletedKind(String kind) {
-    return kind != null && (kind.equalsIgnoreCase("deleted") || kind.equalsIgnoreCase("D"));
   }
 
   private static boolean isSafeRelativePath(String path) {
