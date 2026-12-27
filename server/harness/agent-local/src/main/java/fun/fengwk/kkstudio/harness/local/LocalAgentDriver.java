@@ -55,7 +55,9 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
@@ -73,20 +75,45 @@ public final class LocalAgentDriver implements AgentDriver {
     if (thread.executionControl().isStopped()) {
       return Optional.empty();
     }
-    return storage.privateStorage(LocalTurnStore.class).openTurns(thread.id()).stream()
+    return liveFromTurns(storage.privateStorage(LocalTurnStore.class).openTurns(thread.id()));
+  }
+
+  @Override
+  public Map<UUID, DriverExecution> liveExecutions(
+      DriverStorage storage, List<ThreadState> threads) {
+    List<UUID> ids = threads.stream().map(ThreadState::id).toList();
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    Map<UUID, List<LocalTurnStore.Turn>> byThread = new HashMap<>();
+    for (var turn : storage.privateStorage(LocalTurnStore.class).openTurnsBatch(ids)) {
+      byThread.computeIfAbsent(turn.threadId(), key -> new ArrayList<>()).add(turn);
+    }
+    Map<UUID, DriverExecution> result = new HashMap<>();
+    for (ThreadState thread : threads) {
+      if (!thread.executionControl().isStopped()) {
+        liveFromTurns(byThread.getOrDefault(thread.id(), List.of()))
+            .ifPresent(execution -> result.put(thread.id(), execution));
+      }
+    }
+    return Map.copyOf(result);
+  }
+
+  private static Optional<DriverExecution> liveFromTurns(List<LocalTurnStore.Turn> turns) {
+    return turns.stream()
         .filter(turn -> !JSON.readTree(turn.journal()).path("stop").asBoolean(false))
         .findFirst()
-        .map(
-            turn -> {
-              var journal = JSON.readTree(turn.journal());
-              var checkpoint =
-                  checkpoint(journal, turn.terminalStatus() != null, turn.nativeSessionId());
-              return new DriverExecution(
-                  turn.id(),
-                  turn.startEntryId(),
-                  checkpoint.waiting(),
-                  LocalStepView.jobs(checkpoint, journal));
-            });
+        .map(LocalAgentDriver::toDriverExecution);
+  }
+
+  private static DriverExecution toDriverExecution(LocalTurnStore.Turn turn) {
+    var journal = JSON.readTree(turn.journal());
+    var checkpoint = checkpoint(journal, turn.terminalStatus() != null, turn.nativeSessionId());
+    return new DriverExecution(
+        turn.id(),
+        turn.startEntryId(),
+        checkpoint.waiting(),
+        LocalStepView.jobs(checkpoint, journal));
   }
 
   @Override

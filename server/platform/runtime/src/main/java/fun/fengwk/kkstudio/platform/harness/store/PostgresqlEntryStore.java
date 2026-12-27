@@ -17,8 +17,12 @@ import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -186,6 +190,54 @@ final class PostgresqlEntryStore implements EntryStore {
          or a.id = a.settings_id
          or a.id = a.reference_id
       order by a.depth asc
+      """;
+
+  private static final String LOAD_CURRENT_BATCH =
+      """
+      with recursive current_anchor as (
+          select
+              v.head_id as query_head_id,
+              cast(null as uuid) as id,
+              v.head_id as parent_entry_id,
+              -1 as depth,
+              cast(null as uuid) as non_control_id,
+              cast(null as uuid) as turn_id,
+              cast(null as uuid) as settings_id,
+              cast(null as uuid) as needed_ref,
+              cast(null as uuid) as reference_id
+          from (values %s) as v(head_id)
+          union all
+          select
+              a.query_head_id,
+              e.id,
+              e.parent_entry_id,
+              a.depth + 1,
+              coalesce(a.non_control_id, case when e.kind not in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION') then e.id end),
+              coalesce(a.turn_id, case when e.kind in ('TURN_START', 'TURN_END') then e.id end),
+              coalesce(a.settings_id, case
+                  when e.kind in ('ROOT', 'SETTINGS') or (e.kind = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id end),
+              coalesce(a.needed_ref, case
+                  when a.non_control_id is null and e.kind = 'TURN_END' then cast(e.payload ->> 'turnStartEntryId' as uuid) end),
+              coalesce(a.reference_id, case
+                  when a.needed_ref is not null and e.id = a.needed_ref and e.kind = 'TURN_START' then e.id end)
+          from current_anchor a
+          join lateral (
+              select id, parent_entry_id, kind, payload from harness_entry where id = a.parent_entry_id
+          ) e on true
+          where a.non_control_id is null
+             or a.turn_id is null
+             or a.settings_id is null
+             or (a.needed_ref is not null and a.reference_id is null)
+      )
+      select a.query_head_id, e.id, e.session_id, e.parent_entry_id, e.kind, e.payload, e.created_at
+      from current_anchor a
+      join harness_entry e on e.id = a.id
+      where a.depth = 0
+         or a.id = a.non_control_id
+         or a.id = a.turn_id
+         or a.id = a.settings_id
+         or a.id = a.reference_id
+      order by a.query_head_id, a.depth asc
       """;
 
   /**
@@ -413,6 +465,39 @@ final class PostgresqlEntryStore implements EntryStore {
     if (rows.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
+    return toCurrentState(rows);
+  }
+
+  @Override
+  public Map<UUID, EntryCurrentState> loadCurrentBatch(Collection<UUID> headEntryIds) {
+    tx.checkOpen();
+    List<UUID> heads = headEntryIds.stream().distinct().toList();
+    if (heads.isEmpty()) {
+      return Map.of();
+    }
+    String values = String.join(", ", Collections.nCopies(heads.size(), "(cast(? as uuid))"));
+    Map<UUID, List<Entry>> grouped = new LinkedHashMap<>();
+    tx.queryList(
+        LOAD_CURRENT_BATCH.formatted(values),
+        (rs, rowNum) -> {
+          UUID queryHead = rs.getObject("query_head_id", UUID.class);
+          Entry entry = PostgresqlHarnessRows.ENTRY.mapRow(rs, rowNum);
+          grouped.computeIfAbsent(queryHead, key -> new ArrayList<>()).add(entry);
+          return entry;
+        },
+        heads.toArray());
+    Map<UUID, EntryCurrentState> result = new LinkedHashMap<>();
+    for (UUID head : heads) {
+      List<Entry> rows = grouped.get(head);
+      if (rows == null) {
+        throw new IllegalArgumentException("entry " + head + " does not exist");
+      }
+      result.put(head, toCurrentState(rows));
+    }
+    return result;
+  }
+
+  private static EntryCurrentState toCurrentState(List<Entry> rows) {
     Entry nonControl = firstMatching(rows, entry -> !entry.payload().type().isControl());
     Entry turnAnchor =
         firstMatching(

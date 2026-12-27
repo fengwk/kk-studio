@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -15,6 +16,11 @@ public interface LocalTurnStore {
 
   /** Turns without a recorded end Entry. */
   List<Turn> openTurns(UUID threadId);
+
+  /** 批量读取多个 Thread 的未结束 Turn，各 Thread 内按 id 升序；默认逐个回退。 */
+  default List<Turn> openTurnsBatch(Collection<UUID> threadIds) {
+    return threadIds.stream().distinct().flatMap(id -> openTurns(id).stream()).toList();
+  }
 
   /** First live run projecting an open, unstopped step, in openTurns order. */
   Optional<UUID> activeStepRunId(UUID threadId);

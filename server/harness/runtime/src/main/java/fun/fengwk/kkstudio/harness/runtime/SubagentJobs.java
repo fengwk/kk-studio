@@ -12,7 +12,11 @@ import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -29,19 +33,32 @@ public final class SubagentJobs {
     var facts =
         tx.joins().loadChildJobFacts(parent.id()).stream()
             .collect(Collectors.toMap(ChildJobFacts::childThreadId, Function.identity()));
+    Map<UUID, Integer> backgroundByChild = new LinkedHashMap<>();
+    for (var join : joins) {
+      var fact = facts.get(join.childThreadId());
+      int background = fact.childJoins() + fact.shellJobs();
+      if (background > 0) {
+        backgroundByChild.put(join.childThreadId(), background);
+      }
+    }
+    Map<UUID, ThreadRuntimeStatus> childStatuses = new HashMap<>();
+    if (!backgroundByChild.isEmpty()) {
+      List<ThreadState> children = tx.threads().findAll(backgroundByChild.keySet());
+      List<ThreadRuntimeStatus> statuses = ExecutionActivity.readStatuses(tx, children, drivers);
+      for (int i = 0; i < children.size(); i++) {
+        childStatuses.put(children.get(i).id(), statuses.get(i));
+      }
+    }
     return joins.stream()
         .map(
             join -> {
               var fact = facts.get(join.childThreadId());
-              int backgroundTasks = fact.childJoins() + fact.shellJobs();
-              Integer waitingJobs = null;
-              if (backgroundTasks > 0) {
-                ThreadState child = tx.threads().find(join.childThreadId()).orElseThrow();
-                if (ExecutionActivity.read(tx, child, drivers).status()
-                    == ThreadRuntimeStatus.WAITING) {
-                  waitingJobs = backgroundTasks;
-                }
-              }
+              int backgroundTasks = backgroundByChild.getOrDefault(join.childThreadId(), 0);
+              Integer waitingJobs =
+                  backgroundTasks > 0
+                          && childStatuses.get(join.childThreadId()) == ThreadRuntimeStatus.WAITING
+                      ? backgroundTasks
+                      : null;
               return new JobView(
                   join.invocationId().toString(),
                   JobKind.SUBAGENT,

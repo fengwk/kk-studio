@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,6 +32,11 @@ public interface ExecutionExitStore {
 
   /** 读取 Thread 上尚未确认退出的执行代次。 */
   List<ExecutionExitFact> loadUnconfirmed(UUID threadId);
+
+  /** 批量读取多个 Thread 的未确认退出；默认逐个回退，批量存储应覆盖。 */
+  default List<ExecutionExitFact> loadUnconfirmedByThreads(Collection<UUID> threadIds) {
+    return threadIds.stream().distinct().flatMap(id -> loadUnconfirmed(id).stream()).toList();
+  }
 
   /** 读取 Thread 上尚未取得真实退出证据的放弃执行代次。 */
   List<ExecutionExitFact> loadAbandoned(UUID threadId);

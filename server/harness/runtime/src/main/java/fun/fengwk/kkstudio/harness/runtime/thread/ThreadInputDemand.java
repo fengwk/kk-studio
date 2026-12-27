@@ -25,10 +25,12 @@ public final class ThreadInputDemand {
 
   static boolean hasInputDemand(
       HarnessStore.Transaction tx, ThreadState thread, List<ThreadCommand> queued) {
-    if (hasQueuedDemand(queued)) {
-      return true;
-    }
-    return hasUnconsumedNotification(tx, thread);
+    return hasInputDemand(queued, hasUnconsumedNotification(tx, thread));
+  }
+
+  /** 已批量取得 queued 与未消费通知事实时共用的唤醒判据；唤醒条件演进集中在 {@link ThreadInputDemand}。 */
+  public static boolean hasInputDemand(List<ThreadCommand> queued, boolean unconsumedNotification) {
+    return hasQueuedDemand(queued) || unconsumedNotification;
   }
 
   /** queued 快照中是否存在需要驱动 turn 的输入（USER_MESSAGE、USER CUSTOM_MESSAGE 或系统 NOTIFICATION）。 */

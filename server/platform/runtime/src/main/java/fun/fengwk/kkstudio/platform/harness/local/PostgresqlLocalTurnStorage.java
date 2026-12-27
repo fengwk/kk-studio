@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.L
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -86,6 +87,21 @@ public final class PostgresqlLocalTurnStorage
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
         "select * from local_turn_execution where thread_id = ? order by id", TURN, threadId);
+  }
+
+  @Override
+  public List<Turn> openTurnsBatch(Collection<UUID> threadIds) {
+    tx.checkOpen();
+    List<UUID> ids = threadIds.stream().distinct().toList();
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return tx.queryList(
+        "select * from local_turn_execution where thread_id in ("
+            + PostgresqlHarnessTransaction.placeholders(ids.size())
+            + ") and terminal_status is null order by thread_id, id",
+        TURN,
+        ids.toArray());
   }
 
   @Override

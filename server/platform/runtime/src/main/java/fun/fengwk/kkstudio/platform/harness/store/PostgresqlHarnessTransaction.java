@@ -388,7 +388,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   }
 
   /** 构造由 count 个 {@code ?} 组成的 JDBC 参数占位符列表，供可变长 IN 子句使用。 */
-  static String placeholders(int count) {
+  public static String placeholders(int count) {
     StringBuilder sql = new StringBuilder(count * 3);
     for (int i = 0; i < count; i++) {
       if (i > 0) {

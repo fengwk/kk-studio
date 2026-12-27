@@ -15,12 +15,16 @@ import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** ThreadJoin 聚合的 PostgreSQL 实现。 */
 final class PostgresqlJoinStore implements JoinStore {
@@ -184,6 +188,26 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   @Override
+  public Map<UUID, Integer> countIncompleteChildrenByParent(Collection<UUID> parentIds) {
+    tx.checkOpen();
+    List<UUID> ids = parentIds.stream().distinct().toList();
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    return tx
+        .queryList(
+            "select parent_thread_id, count(*)::int as n from harness_thread_join"
+                + " where parent_thread_id in ("
+                + PostgresqlHarnessTransaction.placeholders(ids.size())
+                + ") and terminal_entry_id is null and delivery = 'NOTIFY_PARENT'"
+                + " group by parent_thread_id",
+            (rs, row) -> Map.entry(rs.getObject("parent_thread_id", UUID.class), rs.getInt("n")),
+            ids.toArray())
+        .stream()
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+  }
+
+  @Override
   public boolean hasIncompleteOwnerChild(UUID parentThreadId) {
     tx.checkOpen();
     Objects.requireNonNull(parentThreadId, "parentThreadId");
@@ -200,6 +224,23 @@ final class PostgresqlJoinStore implements JoinStore {
             Boolean.class,
             parentThreadId);
     return Boolean.TRUE.equals(found);
+  }
+
+  @Override
+  public Set<UUID> parentIdsWithIncompleteOwnerChild(Collection<UUID> parentIds) {
+    tx.checkOpen();
+    List<UUID> ids = parentIds.stream().distinct().toList();
+    if (ids.isEmpty()) {
+      return Set.of();
+    }
+    return new HashSet<>(
+        tx.queryList(
+            "select distinct parent_thread_id from harness_thread_join"
+                + " where parent_thread_id in ("
+                + PostgresqlHarnessTransaction.placeholders(ids.size())
+                + ") and terminal_entry_id is null and delivery = 'SETTLE_OWNER_TURN'",
+            (rs, row) -> rs.getObject(1, UUID.class),
+            ids.toArray()));
   }
 
   @Override

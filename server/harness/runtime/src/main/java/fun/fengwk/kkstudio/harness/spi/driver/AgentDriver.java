@@ -14,7 +14,9 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -38,6 +40,16 @@ public interface AgentDriver {
   /** 当前事务内的存活私有执行；默认没有后台执行。 */
   default Optional<DriverExecution> liveExecution(DriverStorage storage, ThreadState thread) {
     return Optional.empty();
+  }
+
+  /** 批量读取各 Thread 的存活私有执行（按 threadId 键）；默认逐个回退，访问数据库的 Driver 应覆盖为批量查询。 */
+  default Map<UUID, DriverExecution> liveExecutions(
+      DriverStorage storage, List<ThreadState> threads) {
+    Map<UUID, DriverExecution> result = new HashMap<>();
+    for (ThreadState thread : threads) {
+      liveExecution(storage, thread).ifPresent(execution -> result.put(thread.id(), execution));
+    }
+    return Map.copyOf(result);
   }
 
   /** Driver 声明空闲手动压缩由摘要分支还是原生程序完成。 */

@@ -165,6 +165,29 @@ class PostgresqlSubagentJobsTest {
   }
 
   @Test
+  void twentyWaitingDirectChildrenKeepOneBatchQueryCount() {
+    ThreadJoin first = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
+    seed(first.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+    queries.set(0);
+    var one = runtime.getThreadSnapshot(root.threadId());
+    int oneCount = queries.get();
+    assertEquals(1, one.jobs().size());
+    assertEquals(1, one.jobs().getFirst().waitingJobs());
+
+    for (int i = 1; i < 20; i++) {
+      ThreadJoin child = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
+      seed(child.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
+    }
+    queries.set(0);
+    var many = runtime.getThreadSnapshot(root.threadId());
+    assertEquals(20, many.jobs().size());
+    assertEquals(oneCount, queries.get(), "20 个各自等待的直接子任务必须与 1 个等待子任务保持相同查询数");
+    for (var job : many.jobs()) {
+      assertEquals(1, job.waitingJobs());
+    }
+  }
+
+  @Test
   void recursiveGrandchildWaitingKeepsOneBatchQuery() {
     ThreadJoin child = seed(root.threadId(), JoinDelivery.NOTIFY_PARENT, false);
     ThreadJoin grandchild = seed(child.childThreadId(), JoinDelivery.NOTIFY_PARENT, false);
