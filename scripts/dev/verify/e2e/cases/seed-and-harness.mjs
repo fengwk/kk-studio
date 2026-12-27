@@ -232,7 +232,6 @@ registerCase({
     let space = null
     let sessionId = null
     let threadId = null
-    let turnId = null
     let primaryError = null
     try {
       const other = await ctx.createUser()
@@ -266,13 +265,12 @@ registerCase({
       assert(idle.json.messages === null, JSON.stringify(idle.json))
       assertSnapshotUnchanged(idleBefore, await getThreadSnapshot(ctx, threadId), 'idle summary read')
 
-      const receipt = await submitTurn(ctx, threadId, {
+      await submitTurn(ctx, threadId, {
         idempotencyKey: cid(),
         expectedHeadEntryId: idleBefore.thread.headEntryId,
         agentId: catalog.agent.id,
         contents: [{ type: 'TEXT', text: marker }],
       })
-      turnId = receipt.turnId
       await mock.waitForRequest()
       const activeSnapshot = await waitForActiveOutput(ctx, threadId)
       assert(activeSnapshot.activeAssistantOutput !== null, JSON.stringify(activeSnapshot.thread))
@@ -300,7 +298,6 @@ registerCase({
         spaceId: space?.id,
         sessionId,
         threadId,
-        turnId,
       })
       primaryError ??= cleanupError
     }

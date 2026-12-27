@@ -42,7 +42,7 @@ describe('pending Stop sidecar', () => {
       expectedVersion: '7',
       requestHeadEntryId: 'head-1',
       basisVersion: '7',
-      turnId: 'turn-1',
+      controlId: 'turn-1',
     }
 
     storePendingStop('u-1', 'thread-1', operation, storage)
@@ -66,5 +66,23 @@ describe('pending Stop sidecar', () => {
 
     expect(loadPendingStop('u-1', 'thread-1', storage)).toBeNull()
     expect(storage.getItem(pendingStopStorageKey('u-1', 'thread-1'))).toBeNull()
+  })
+
+  it('drops legacy or mixed turnId stop sidecars only and preserves unrelated stored entries', () => {
+    const storage = new MemoryStorage()
+    const draftKey = 'kk-studio.thread-drafts:unrelated'
+    storage.setItem(draftKey, 'keep-draft')
+    const base = {
+      stopRequestId: 'stop-1',
+      expectedVersion: '7',
+      requestHeadEntryId: 'head-1',
+      basisVersion: '7',
+    }
+    for (const legacy of [{ ...base, turnId: 'turn-1' }, { ...base, turnId: 'turn-1', controlId: 'control-1' }]) {
+      storage.setItem(pendingStopStorageKey('u-1', 'thread-1'), JSON.stringify(legacy))
+      expect(loadPendingStop('u-1', 'thread-1', storage)).toBeNull()
+      expect(storage.getItem(pendingStopStorageKey('u-1', 'thread-1'))).toBeNull()
+      expect(storage.getItem(draftKey)).toBe('keep-draft')
+    }
   })
 })

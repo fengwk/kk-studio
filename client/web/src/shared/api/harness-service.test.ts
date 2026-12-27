@@ -10,9 +10,9 @@ afterEach(() => {
 
 // Typed routes must preserve the execution-scope IDs and the exact command payload on the wire.
 describe('turn-scoped harness mutations', () => {
-  const yolo = { turnId: 'turn-1', yoloEnabled: true }
-  const stop = { turnId: 'turn-1', stopRequestId: 'stop-1', expectedVersion: '5' }
-  const approval = { turnId: 'turn-1', decision: 'ALLOW' as const, decisionId: 'decision-1' }
+  const yolo = { controlId: 'turn-1', yoloEnabled: true }
+  const stop = { controlId: 'turn-1', stopRequestId: 'stop-1', expectedVersion: '5' }
+  const approval = { controlId: 'turn-1', decision: 'ALLOW' as const, decisionId: 'decision-1' }
   const invocationId = 'tool-1'
 
   it.each([
@@ -38,7 +38,7 @@ describe('harnessService.sendThreadTurn', () => {
     { type: 'LOCAL', effort: 'high' },
   ] as const)('posts $type overrides unchanged with the Idempotency-Key header', async modelOverride => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      sessionId: 'session-1', threadId: THREAD_ID, commandSequence: '1', turnId: 'turn-1',
+      sessionId: 'session-1', threadId: THREAD_ID, commandSequence: '1', controlId: 'turn-1',
     }), { headers: { 'Content-Type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
     const body = {
@@ -49,7 +49,7 @@ describe('harnessService.sendThreadTurn', () => {
     }
 
     await expect(harnessService.sendThreadTurn(THREAD_ID, body, IDEMPOTENCY_KEY)).resolves.toEqual({
-      sessionId: 'session-1', threadId: THREAD_ID, commandSequence: '1', turnId: 'turn-1',
+      sessionId: 'session-1', threadId: THREAD_ID, commandSequence: '1', controlId: 'turn-1',
     })
     expect(fetchMock).toHaveBeenCalledWith(`/api/harness/threads/${THREAD_ID}/turns`, expect.objectContaining({
       method: 'POST',
@@ -60,10 +60,10 @@ describe('harnessService.sendThreadTurn', () => {
 
   it('posts an untagged append request without an inferred agent id', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      sessionId: 'session-1', threadId: THREAD_ID, commandSequence: '2', turnId: 'turn-1',
+      sessionId: 'session-1', threadId: THREAD_ID, commandSequence: '2', controlId: 'turn-1',
     }), { headers: { 'Content-Type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
-    const body = { turnId: 'turn-1', contents: [{ type: 'TEXT' as const, text: 'next' }] }
+    const body = { controlId: 'turn-1', contents: [{ type: 'TEXT' as const, text: 'next' }] }
 
     await harnessService.sendThreadTurn(THREAD_ID, body, IDEMPOTENCY_KEY)
     expect(JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string)).toEqual(body)

@@ -47,7 +47,7 @@ function snapshot(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    activeTurnId: null,
+    activeControlId: null,
     currentActorId: null,
     thread: {
       threadId,
@@ -192,7 +192,7 @@ async function mockHistorySpace(context: BrowserContext) {
     if (branchMatch && method === 'POST') {
       branchRequests.push({ spaceId: branchMatch[1]!, sourceId: branchMatch[2]!, body: request.postDataJSON() as ChatSpaceBranchCreateDTO })
       snapshots.set(BRANCHED_THREAD_ID, snapshot(BRANCHED_THREAD_ID, SESSION_ID))
-      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', turnId: 'f9000000-0000-4000-8000-000000000001' })
+      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', controlId: 'f9000000-0000-4000-8000-000000000001' })
     }
     const threadMatch = path.match(/^\/api\/harness\/threads\/([^/]+)(?:\/(tree|compaction-availability))?$/)
     if (threadMatch) {

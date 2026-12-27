@@ -1281,7 +1281,7 @@ registerCase({
           { timeoutMs: 90_000 },
         )
       assert(
-        startResult?.threadId === tid && startResult.turnId,
+        startResult?.threadId === tid && startResult.controlId,
         `initial turn receipt: ${safeDiagnosticJson(startResult)}`,
       )
       assert(firstDelta.text.trim(), `expected non-empty text delta: ${safeDiagnosticJson(firstDelta)}`)
@@ -1290,7 +1290,7 @@ registerCase({
       const stopRequestId = cid()
       const expectedVersion = beforeStop.version
       const stop = await stopThread(ctx, tid, {
-        turnId: startResult.turnId,
+        controlId: startResult.controlId,
         stopRequestId,
         expectedVersion,
       })
@@ -1360,7 +1360,7 @@ registerCase({
       )
 
       const replay = await stopThread(ctx, tid, {
-        turnId: startResult.turnId,
+        controlId: startResult.controlId,
         stopRequestId,
         expectedVersion,
       })
@@ -1392,7 +1392,7 @@ registerCase({
         agentId: tempAgent.id,
         contents: [{ type: 'TEXT', text: followUpPrompt }],
       })
-      assert(followUp.threadId === tid && followUp.turnId, `follow-up turn receipt: ${safeDiagnosticJson(followUp)}`)
+      assert(followUp.threadId === tid && followUp.controlId, `follow-up turn receipt: ${safeDiagnosticJson(followUp)}`)
       const finalThread = await waitForQuiescentThread(ctx, tid, {
         timeoutMs: 120_000,
         intervalMs: 500,
@@ -1539,7 +1539,7 @@ registerCase({
       assert(String(branched.sessionId) === String(sessionId), safeDiagnosticJson(branched))
       const branchThreadId = canonicalUuid(branched.threadId, 'branched.threadId')
       assert(/^[1-9]\d*$/.test(String(branched.commandSequence)), safeDiagnosticJson(branched))
-      canonicalUuid(branched.turnId, 'branched.turnId')
+      canonicalUuid(branched.controlId, 'branched.controlId')
       const branchThread = await getThread(ctx, branchThreadId)
       assert(
         String(branchThread.sessionId) === String(sessionId)
@@ -1552,7 +1552,7 @@ registerCase({
         replay.threadId === branchThreadId
           && replay.sessionId === sessionId
           && replay.commandSequence === branched.commandSequence
-          && replay.turnId === branched.turnId,
+          && replay.controlId === branched.controlId,
         safeDiagnosticJson({ branched, replay }),
       )
       const mainAfter = await getThread(ctx, mainTid)
@@ -1668,7 +1668,7 @@ registerCase({
   level: 'L4',
   title: '非 YOLO tool turn：WAITING_APPROVAL、ALLOW 后 read 内联结果',
   requires: ['real', 'tools', 'storage'],
-  docs: '要求 backend S3 enabled（GlobalStorageToolResultHistoryMaterializer bean，否则 Resource 引用 fail-closed 无法进入 durable history）：Agent definition 不携带任何 Environment 绑定（environmentId 不是 Agent 字段），会话创建请求通过 environmentId 绑定 Daemon 所属环境；yolo=false 时 read ToolInvocation 进入 WAITING_APPROVAL（Thread status 为 RUNNING，审批等待不是 Thread 活动状态；ToolInvocationDTO 只暴露扁平 environmentId，无 location/environment wrapper）；approval ALLOW 指向等待审批快照的 activeTurnId（同一 turnId 与 decisionId 重放）后执行；daemon 投影 32 行文本窗口，durable tool_result.contents 内联完整 canonical 文本（path/ends_with_newline/range header 与编号正文，无 lsp 行、无截断元数据）且不产生 resource；后续模型轮次在结果内联后成功返回非空 Assistant 回复并以 TURN_END(COMPLETED, continueModel=false) 收束；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
+  docs: '要求 backend S3 enabled（GlobalStorageToolResultHistoryMaterializer bean，否则 Resource 引用 fail-closed 无法进入 durable history）：Agent definition 不携带任何 Environment 绑定（environmentId 不是 Agent 字段），会话创建请求通过 environmentId 绑定 Daemon 所属环境；yolo=false 时 read ToolInvocation 进入 WAITING_APPROVAL（Thread status 为 RUNNING，审批等待不是 Thread 活动状态；ToolInvocationDTO 只暴露扁平 environmentId，无 location/environment wrapper）；approval ALLOW 指向等待审批快照的 activeControlId（同一 controlId 与 decisionId 重放）后执行；daemon 投影 32 行文本窗口，durable tool_result.contents 内联完整 canonical 文本（path/ends_with_newline/range header 与编号正文，无 lsp 行、无截断元数据）且不产生 resource；后续模型轮次在结果内联后成功返回非空 Assistant 回复并以 TURN_END(COMPLETED, continueModel=false) 收束；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
   async run(ctx) {
     await getCase('daemon.ready').run(ctx)
     const model = await requireBuiltinModel(ctx)
@@ -1831,7 +1831,7 @@ registerCase({
 
       const decisionId = cid()
       // 审批和重放都指向观测到 WAITING_APPROVAL 的同一回合。
-      const decision = { turnId: waiting.activeTurnId, decision: 'ALLOW', decisionId, reason: null }
+      const decision = { controlId: waiting.activeControlId, decision: 'ALLOW', decisionId, reason: null }
       const decided = await approveToolInvocation(ctx, tid, readInvocation.id, decision)
       assert(String(decided.id) === String(readInvocation.id), safeDiagnosticJson(decided))
       assert(decided.status === 'READY', safeDiagnosticJson(decided))
