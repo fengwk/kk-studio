@@ -25,7 +25,7 @@ import {
   recordCompactionTurnEntry,
   type CompactionTurnProjection,
 } from '@/features/thread/runtime/thread-timeline/compaction-turn'
-import { projectInvocationOverlays } from '@/features/thread/runtime/thread-timeline/invocation-overlay-projection'
+import { indexDurableTools, projectInvocationOverlays } from '@/features/thread/runtime/thread-timeline/invocation-overlay-projection'
 import { projectGenerationFailures } from '@/features/thread/runtime/thread-timeline/failure-projection'
 import {
   isProjectableGenerationFailure,
@@ -58,6 +58,11 @@ export function buildThreadTimeline(
   activeAssistantOutput: HarnessActiveAssistantOutputDTO | null = null,
   contextWindow: number | null = null,
 ): ThreadTimeline {
+  return overlayThreadTimeline(prepareThreadTimeline(entries, contextWindow), queuedCommands,
+    toolInvocations, modelStream, toolStreams, generationFailures, activeAssistantOutput)
+}
+
+export function prepareThreadTimeline(entries: HarnessSessionEntryDTO[], contextWindow: number | null) {
   const messages: DialogueMessage[] = []
   // Turn usage 挂起上下文：summary 在相应 TURN_END 之后投影。
   const projectionContext: EntryProjectionContext = {
@@ -67,27 +72,45 @@ export function buildThreadTimeline(
   }
   const durableToolArguments = new Map<string, string[]>()
   const summary = projectDurableEntries(entries, messages, durableToolArguments, projectionContext)
-  assignDurableToolCardKeys(entries, messages)
+  const entriesById = new Map(entries.map((entry) => [entry.entryId, entry]))
+  assignDurableToolCardKeys(entriesById, messages)
+  return { messages, summary, entriesById, tools: indexDurableTools(messages) }
+}
+
+export function overlayThreadTimeline(
+  history: ReturnType<typeof prepareThreadTimeline>,
+  queuedCommands: HarnessThreadCommandDTO[],
+  toolInvocations: ToolInvocationDTO[],
+  modelStream: RealtimeModelStream | null,
+  toolStreams: ReadonlyMap<string, RealtimeToolStream> | null,
+  generationFailures: readonly HarnessGenerationFailureDTO[],
+  activeAssistantOutput: HarnessActiveAssistantOutputDTO | null,
+): ThreadTimeline {
+  const { summary, tools, entriesById } = history
+  const messages = history.messages.slice()
+  const tail: DialogueMessage[] = []
   const queuedMessages = projectQueuedMessages(queuedCommands)
 
   projectInvocationOverlays(
     messages,
+    tools,
     toolInvocations,
     toolStreams,
     toolInvocations[0]?.threadId,
   )
 
   if (!summary.latestTurnIsCompaction) {
-    projectGenerationFailures(messages, generationFailures, activeAssistantOutput)
+    projectGenerationFailures(tail, generationFailures, activeAssistantOutput)
     const streamAttemptFailed = isStreamAttemptFailed(modelStream, generationFailures)
     if (modelStream != null) {
-      projectModelStream(messages, modelStream, streamAttemptFailed, activeAssistantOutput)
+      projectModelStream(tail, modelStream, streamAttemptFailed, activeAssistantOutput, tools.cardKeys)
     }
   }
 
-  if (!activeAssistantOutput?.resultEntryId || !entries.some((entry) => entry.entryId === activeAssistantOutput.resultEntryId)) {
-    projectLiveNativeTools(messages, activeAssistantOutput)
+  if (!activeAssistantOutput?.resultEntryId || !entriesById.has(activeAssistantOutput.resultEntryId)) {
+    projectLiveNativeTools(tail, activeAssistantOutput, tools.cardKeys)
   }
+  messages.push(...tail)
 
   return {
     messages,
@@ -98,8 +121,7 @@ export function buildThreadTimeline(
 }
 
 /** A model result is appended to the request head through its materialized failed attempts. */
-function assignDurableToolCardKeys(entries: HarnessSessionEntryDTO[], messages: DialogueMessage[]) {
-  const entriesById = new Map(entries.map((entry) => [entry.entryId, entry]))
+function assignDurableToolCardKeys(entriesById: ReadonlyMap<string, HarnessSessionEntryDTO>, messages: DialogueMessage[]) {
   const nextIndex = new Map<string, number>()
   for (const message of messages) {
     if (message.role !== 'tool' || message.phase !== 'call' || message.cardKey || !message.subjectEntryId) {

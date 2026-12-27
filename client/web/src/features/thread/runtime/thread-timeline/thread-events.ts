@@ -14,7 +14,7 @@ import type {
 } from '@/shared/api/generated/contracts'
 import type { TurnUsage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events-types'
-import { assignTurnSkills } from '@/features/thread/runtime/thread-timeline/thread-events-skills'
+import { createTurnSkillsResolver } from '@/features/thread/runtime/thread-timeline/thread-events-skills'
 import {
   accumulateUsage,
   compactJson,
@@ -42,6 +42,8 @@ interface ThreadEventTimelineInput {
 /** durable Entry 扫描的副产品：Turn 线性映射与活跃 overlay 的物化身份集合。 */
 interface DurableScan {
   records: ThreadEventRecord[]
+  indexById: Map<string, number>
+  withSkills: ReturnType<typeof createTurnSkillsResolver>
   turnStartByEntryId: Map<string, string | null>
   turnNumberByTurnStart: Map<string, number>
   durableFailureIdentities: Set<string>
@@ -62,35 +64,34 @@ interface DurableScan {
 export function buildThreadEventTimeline(
   input: ThreadEventTimelineInput,
 ): ThreadEventRecord[] {
+  return overlayThreadEvents(scanDurableEntries(input.entries), input)
+}
+
+export function overlayThreadEvents(
+  scan: DurableScan,
+  input: Omit<ThreadEventTimelineInput, 'entries'>,
+): ThreadEventRecord[] {
   const {
-    entries,
     activeAssistantOutput,
     toolInvocations,
     generationFailures = [],
     modelStream = null,
     toolStreams = null,
   } = input
-  const scan = scanDurableEntries(entries)
   const turnOf = createTurnResolver(scan)
-  const anchor = createOverlayAnchor(entries)
-  projectActiveOverlays({
-    anchor,
-    scan,
-    entries,
-    activeAssistantOutput,
-    toolInvocations,
-    generationFailures,
-    modelStream,
-    toolStreams,
-    turnOf,
-  })
-  return assignTurnSkills(mergeAnchoredRecords(scan.records, anchor), entries)
+  const anchor = createOverlayAnchor(scan)
+  projectFailureOverlays(anchor, scan, generationFailures, turnOf)
+  projectModelOverlay(anchor, scan, activeAssistantOutput, modelStream, turnOf)
+  projectToolOverlays(anchor, scan, toolInvocations, toolStreams, turnOf)
+  return mergeAnchoredRecords(scan.records, anchor)
 }
 
 /** 逐条 durable Entry 投影，并记录 Turn 映射与已物化的失败/工具结果身份。 */
-function scanDurableEntries(entries: readonly HarnessSessionEntryDTO[]): DurableScan {
+export function scanDurableEntries(entries: readonly HarnessSessionEntryDTO[]): DurableScan {
   const scan: DurableScan = {
     records: [],
+    indexById: new Map(),
+    withSkills: createTurnSkillsResolver(entries),
     turnStartByEntryId: new Map(),
     turnNumberByTurnStart: new Map(),
     durableFailureIdentities: new Set(),
@@ -116,17 +117,18 @@ function scanDurableEntries(entries: readonly HarnessSessionEntryDTO[]): Durable
       : undefined
     const turnStartEntryId = betweenTurns ? upcoming?.entryId ?? null : currentTurnStartEntryId
     const turnNumber = betweenTurns ? (upcoming ? currentTurnNumber + 1 : 0) : currentTurnNumber
+    scan.indexById.set(entry.entryId, index)
     scan.turnStartByEntryId.set(entry.entryId, turnStartEntryId)
     const payload = asRecord(entry.payload)
     scan.records.push(
-      withRawPayload(
+      scan.withSkills(withRawPayload(
         projectEntryRecord(entry, payload, {
           turnStartEntryId,
           turnNumber,
           pendingUsage,
         }),
         entry,
-      ),
+      )),
     )
     if (entry.entryType === 'MODEL_ATTEMPT_FAILURE') {
       recordDurableFailureIdentity(scan, payload, currentTurnStartEntryId)
@@ -213,15 +215,16 @@ interface OverlayAnchor {
   unanchored: ThreadEventRecord[]
 }
 
-function createOverlayAnchor(entries: readonly HarnessSessionEntryDTO[]): OverlayAnchor {
+function createOverlayAnchor(scan: DurableScan): OverlayAnchor {
   const anchored = new Map<number, ThreadEventRecord[]>()
   const unanchored: ThreadEventRecord[] = []
   return {
     anchored,
     unanchored,
-    anchor(entryId, record) {
-      const index = entryId == null ? -1 : entries.findIndex((entry) => entry.entryId === entryId)
-      if (index < 0) {
+    anchor(entryId, overlay) {
+      const record = scan.withSkills(overlay)
+      const index = entryId == null ? undefined : scan.indexById.get(entryId)
+      if (index == null) {
         unanchored.push(record)
         return
       }
@@ -230,33 +233,6 @@ function createOverlayAnchor(entries: readonly HarnessSessionEntryDTO[]): Overla
       anchored.set(index, group)
     },
   }
-}
-
-/** 活跃 overlay 投影：先失败记录，再 model generation，最后 tool invocation。 */
-function projectActiveOverlays({
-  anchor,
-  scan,
-  entries,
-  activeAssistantOutput,
-  toolInvocations,
-  generationFailures,
-  modelStream,
-  toolStreams,
-  turnOf,
-}: {
-  anchor: OverlayAnchor
-  scan: DurableScan
-  entries: readonly HarnessSessionEntryDTO[]
-  activeAssistantOutput: HarnessActiveAssistantOutputDTO | null
-  toolInvocations: ToolInvocationDTO[]
-  generationFailures: readonly HarnessGenerationFailureDTO[]
-  modelStream: RealtimeModelStream | null
-  toolStreams: ReadonlyMap<string, RealtimeToolStream> | null
-  turnOf: ReturnType<typeof createTurnResolver>
-}): void {
-  projectFailureOverlays(anchor, scan, generationFailures, turnOf)
-  projectModelOverlay(anchor, entries, activeAssistantOutput, modelStream, turnOf)
-  projectToolOverlays(anchor, scan, toolInvocations, toolStreams, turnOf)
 }
 
 function projectFailureOverlays(
@@ -293,7 +269,7 @@ function projectFailureOverlays(
 
 function projectModelOverlay(
   anchor: OverlayAnchor,
-  entries: readonly HarnessSessionEntryDTO[],
+  scan: DurableScan,
   activeAssistantOutput: HarnessActiveAssistantOutputDTO | null,
   modelStream: RealtimeModelStream | null,
   turnOf: ReturnType<typeof createTurnResolver>,
@@ -302,7 +278,7 @@ function projectModelOverlay(
   const modelMaterialized =
     activeAssistantOutput != null
     && activeAssistantOutput.resultEntryId != null
-    && entries.some((entry) => entry.entryId === activeAssistantOutput.resultEntryId)
+    && scan.indexById.has(activeAssistantOutput.resultEntryId)
   if (activeAssistantOutput == null || modelMaterialized) {
     return
   }
@@ -350,15 +326,10 @@ function mergeAnchoredRecords(
   records: readonly ThreadEventRecord[],
   anchor: OverlayAnchor,
 ): ThreadEventRecord[] {
-  const result: ThreadEventRecord[] = []
-  for (let index = 0; index < records.length; index += 1) {
-    result.push(records[index]!)
-    const group = anchor.anchored.get(index)
-    if (group) {
-      result.push(...group)
-    }
+  const result = records.concat(anchor.unanchored)
+  for (const [index, group] of [...anchor.anchored].sort(([a], [b]) => b - a)) {
+    result.splice(index + 1, 0, ...group)
   }
-  result.push(...anchor.unanchored)
   return result
 }
 

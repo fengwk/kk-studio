@@ -12,8 +12,30 @@ import { projectToolResultContent } from '@/features/thread/runtime/thread-timel
 import { parseApproval } from '@/features/thread/runtime/thread-timeline/approval-parsing'
 import type { ToolInvocationDTO } from '@/shared/api/generated/contracts'
 
+export function indexDurableTools(messages: readonly DialogueMessage[]) {
+  const calls = new Map<string, number>()
+  const results = new Map<string, ToolDialogueMessage[]>()
+  const cardKeys = new Set<string>()
+  messages.forEach((message, index) => {
+    if (message.role !== 'tool') return
+    if (message.phase === 'call') {
+      if (message.cardKey) cardKeys.add(message.cardKey)
+      if (message.subjectEntryId) {
+        calls.set(toolCallIdentity(message.subjectEntryId, toolCallOrdinal(message.id)), index)
+      }
+    } else if (message.phase === 'result' && !message.id.startsWith('transient:tool-result:')) {
+      const key = message.callIdentity || message.toolCallId
+      const group = results.get(key) ?? []
+      group.push(message)
+      results.set(key, group)
+    }
+  })
+  return { calls, results, cardKeys }
+}
+
 export function projectInvocationOverlays(
   messages: DialogueMessage[],
+  tools: ReturnType<typeof indexDurableTools>,
   toolInvocations: ToolInvocationDTO[],
   toolStreams: ReadonlyMap<string, RealtimeToolStream> | null,
   threadId?: string,
@@ -24,24 +46,21 @@ export function projectInvocationOverlays(
   // 持久身份键（assistantEntryId, callIndex）：一次 invocation 只属于一个 assistant Entry 的
   // 一个调用位置。复用的 toolCallId 出现在不同的 assistant Entry 上时，绝不能接收该
   // invocation 的 overlay，因此不存在「第一个候选」回退。
-  const byDurableIdentity = new Map<string, ToolInvocationDTO>()
+  const byIndex = new Map<number, ToolInvocationDTO>()
   for (const invocation of toolInvocations) {
-    const key = `${invocation.assistantEntryId}:${invocation.callIndex}`
-    if (!byDurableIdentity.has(key)) {
-      byDurableIdentity.set(key, invocation)
+    const index = tools.calls.get(toolCallIdentity(invocation.assistantEntryId, invocation.callIndex))
+    if (index != null && !byIndex.has(index)) {
+      byIndex.set(index, invocation)
     }
   }
-  for (let index = 0; index < messages.length; index += 1) {
+  // 倒序插入临时结果，保持尚未处理的持久下标有效。
+  for (const [index, invocation] of [...byIndex].sort(([a], [b]) => b - a)) {
     const message = messages[index]
     if (message == null || message.role !== 'tool' || message.phase !== 'call') {
       continue
     }
-    const invocation = byDurableIdentity.get(
-      `${message.subjectEntryId ?? ''}:${toolCallOrdinal(message.id)}`,
-    )
     if (
-      invocation == null
-      || message.subjectEntryId !== invocation.assistantEntryId
+      message.subjectEntryId !== invocation.assistantEntryId
       || invocation.toolCallId !== message.toolCallId
       || invocation.rendererKey !== message.rendererKey
     ) {
@@ -73,7 +92,7 @@ export function projectInvocationOverlays(
         candidate.assistantEntryId === invocation.assistantEntryId
         && candidate.toolCallId === invocation.queuedBehindToolCallId,
       ) ?? null
-    const hasFinalResult = terminalResult != null || hasDurableToolResult(messages, message)
+    const hasFinalResult = terminalResult != null || hasDurableToolResult(tools.results, message)
     const projected: ToolDialogueMessage = {
       ...message,
       callIdentity: toolCallIdentity(invocation.assistantEntryId, invocation.callIndex),
@@ -108,7 +127,7 @@ export function projectInvocationOverlays(
         : message.errorKind,
     }
     messages[index] = projected
-    if (terminalResult != null && !hasDurableToolResult(messages, projected)) {
+    if (terminalResult != null && !hasDurableToolResult(tools.results, projected)) {
       messages.splice(index + 1, 0, {
         ...terminalResult,
         id: `transient:tool-result:${invocation.id}:${invocation.attempt}`,
@@ -128,7 +147,6 @@ export function projectInvocationOverlays(
           ? terminalResult.errorMessage ?? failureText ?? undefined
           : undefined,
       })
-      index += 1
     }
   }
 }
@@ -173,15 +191,10 @@ function isTerminalInvocationStatus(status: string): boolean {
 
 /** durable result 到达后是唯一展示源；transient overlay 不得再重复输出。 */
 function hasDurableToolResult(
-  messages: readonly DialogueMessage[],
+  results: ReadonlyMap<string, ToolDialogueMessage[]>,
   call: ToolDialogueMessage,
 ): boolean {
-  return messages.some((candidate) =>
-    candidate.role === 'tool'
-    && candidate.phase === 'result'
-    && !candidate.id.startsWith('transient:tool-result:')
-    && sameToolCall(call, candidate),
-  )
+  return results.get(call.callIdentity || call.toolCallId)?.some(candidate => sameToolCall(call, candidate)) ?? false
 }
 
 function toolCallOrdinal(messageId: string): number {

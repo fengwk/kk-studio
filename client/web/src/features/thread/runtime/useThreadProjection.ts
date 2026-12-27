@@ -1,11 +1,12 @@
 import { useMemo, useRef } from 'react'
-import { buildThreadTimeline, isThreadWorking } from '@/features/thread/runtime/thread-timeline/thread-timeline'
-import { buildThreadEventTimeline } from '@/features/thread/runtime/thread-timeline/thread-events'
+import { overlayThreadTimeline, prepareThreadTimeline } from './thread-timeline/thread-timeline-builder'
+import { isThreadWorking } from '@/features/thread/runtime/thread-timeline/thread-timeline'
+import { overlayThreadEvents, scanDurableEntries } from '@/features/thread/runtime/thread-timeline/thread-events'
 import { aggregateEntryUsage } from '@/features/thread/runtime/thread-timeline/turn-usage'
 import { useAgentThreadQueries } from '@/features/thread/runtime/queries/useAgentThreadQueries'
 import { useHarnessThreadRealtime } from '@/features/thread/runtime/thread-realtime/useHarnessThreadRealtime'
 import { extractQueuedCustomMessages } from '@/features/thread/runtime/state/queued-custom-messages'
-import { translate } from '@/shared/i18n'
+import { useI18n } from '@/shared/i18n'
 
 /** 只读 Thread 投影的完整形状：控制面（controller）是它的超集。 */
 export type ThreadProjection = ReturnType<typeof useThreadProjection>
@@ -51,31 +52,28 @@ export function useThreadProjection(threadId: string) {
     generationFailures,
   )
   const contextWindow = thread?.contextWindow ?? null
-  const timeline = buildThreadTimeline(
-    entries,
-    queuedCommands,
-    toolInvocations,
-    realtime.modelStream,
-    realtime.toolStreams,
-    generationFailures,
-    activeAssistantOutput,
-    contextWindow,
+  const { t } = useI18n()
+  const history = useMemo(() => prepareThreadTimeline(entries, contextWindow), [entries, contextWindow])
+  const timeline = useMemo(
+    () => overlayThreadTimeline(history, queuedCommands, toolInvocations, realtime.modelStream,
+      realtime.toolStreams, generationFailures, activeAssistantOutput),
+    [history, queuedCommands, toolInvocations, realtime.modelStream, realtime.toolStreams, generationFailures, activeAssistantOutput],
   )
   // Footer 累计用量直接由全部 Entry 事实派生：不依赖对话消息、卡片 visible 或 TURN_END 投影，
   // compaction 等隐藏内容里真实发生的 usage 也一并进入累计。
-  const branchUsage = aggregateEntryUsage(entries)
+  const branchUsage = useMemo(() => aggregateEntryUsage(entries), [entries])
+  const eventHistory = useMemo(() => scanDurableEntries(entries), [entries])
   // Event 投影独立于 DialogueMessage：durable Entry 全类型 + 活跃 model/tool overlay。
   // useMemo 保证快照未变化时 events 引用稳定（Pane 的 selected/active 跟随 effect 依赖它）。
   const events = useMemo(
-    () => buildThreadEventTimeline({
-      entries,
+    () => overlayThreadEvents(eventHistory, {
       activeAssistantOutput,
       toolInvocations,
       generationFailures,
       modelStream: realtime.modelStream,
       toolStreams: realtime.toolStreams,
     }),
-    [entries, generationFailures, activeAssistantOutput, realtime.modelStream, realtime.toolStreams, toolInvocations],
+    [eventHistory, generationFailures, activeAssistantOutput, realtime.modelStream, realtime.toolStreams, toolInvocations],
   )
   const working = !unavailable && isThreadWorking(thread, timeline)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -93,7 +91,7 @@ export function useThreadProjection(threadId: string) {
     bound,
     unavailable,
     isRoot,
-    title: thread?.threadId || translate('ai.chat.chatLabel'),
+    title: thread?.threadId || t('ai.chat.chatLabel'),
     timeline,
     events,
     contextWindow,

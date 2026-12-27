@@ -18,6 +18,7 @@ export function projectModelStream(
   stream: RealtimeModelStream,
   attemptAlreadyFailed: boolean,
   activeAssistantOutput: HarnessActiveAssistantOutputDTO | null,
+  durableKeys: ReadonlySet<string>,
 ): void {
   const id = `realtime:model:${stream.invocationId}:${stream.attempt}`
   if (stream.status === 'error') {
@@ -86,26 +87,23 @@ export function projectModelStream(
   const output = activeAssistantOutput?.generationId === stream.invocationId
     ? activeAssistantOutput : null
   if (!output?.resultEntryId && (output == null || stream.attempt >= output.attempt)) {
-    projectStreamingToolCalls(messages, stream, output?.requestHeadEntryId)
+    projectStreamingToolCalls(messages, stream, durableKeys, output?.requestHeadEntryId)
   }
 }
 
 function projectStreamingToolCalls(
   messages: DialogueMessage[],
   stream: RealtimeModelStream,
+  durableKeys: ReadonlySet<string>,
   requestHeadEntryId?: string,
 ): void {
   if (stream.toolCalls.length === 0) {
     return
   }
-  const existing = new Set(
-    messages
-      .flatMap((message) => message.role === 'tool' && message.cardKey ? [message.cardKey] : []),
-  )
   for (const draft of stream.toolCalls) {
     const cardKey = requestHeadEntryId
       ? modelToolCardKey(requestHeadEntryId, stream.attempt, draft.index) : undefined
-    if (cardKey && existing.has(cardKey)) {
+    if (cardKey && durableKeys.has(cardKey)) {
       continue
     }
     const toolName = draft.name.trim() || 'Tool'

@@ -4,7 +4,7 @@ import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 
 const MODEL_ID = '11111111-1111-4111-8111-111111111111'
 import { setLocale } from '@/shared/i18n'
-import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
+import { buildThreadTimeline, overlayThreadTimeline, prepareThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import { parseApproval } from '@/features/thread/runtime/thread-timeline/approval-parsing'
 import { aggregateEntryUsage } from '@/features/thread/runtime/thread-timeline/turn-usage'
 import type {
@@ -521,7 +521,7 @@ describe('thread timeline edge branches', () => {
       createdAt: 1767225600000,
       updatedAt: 1767225600000,
     }
-    const timeline = buildThreadTimeline(
+    const history = prepareThreadTimeline(
       [
         entry(
           'assistant-1',
@@ -558,6 +558,13 @@ describe('thread timeline edge branches', () => {
           },
         ),
       ],
+      null,
+    )
+    const [call, durableResult] = history.messages
+    Object.freeze(call)
+    Object.freeze(history.messages)
+    const timeline = overlayThreadTimeline(
+      history,
       [],
       [invocation],
       null,
@@ -572,7 +579,15 @@ describe('thread timeline edge branches', () => {
           createdAt: Date.parse('2026-01-01T00:00:00Z'),
         }],
       ]),
+      [],
+      null,
     )
+    expect(timeline.messages[0]).toMatchObject({ invocationId: 'inv-1', callIdentity: 'assistant-1:0' })
+    expect(timeline.messages[0]).not.toBe(call)
+    expect(timeline.messages[1]).toBe(durableResult)
+    const cleared = overlayThreadTimeline(history, [], [], null, null, [], null)
+    expect(cleared.messages[0]).toBe(call)
+    expect(call).not.toHaveProperty('invocationId')
     // 只有 phase 'call' 的 tool 消息收到 invocationId/partial；result 消息保持原样。
     const result = timeline.messages.find(
       (message) => message.role === 'tool' && message.phase === 'result',

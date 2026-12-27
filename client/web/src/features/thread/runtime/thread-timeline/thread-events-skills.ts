@@ -29,10 +29,7 @@ function reachedModel(entry: HarnessSessionEntryDTO): boolean {
  * SYSTEM 属于紧随其后的 TURN_START（由 TurnCommitter 插入在 TURN_START 之前）：它在上一轮
  * TURN_END 之后更新的是下一轮的状态，绝不回写上一轮；SYSTEM 本身也不代表一次模型调用。
  */
-export function assignTurnSkills(
-  records: ThreadEventRecord[],
-  entries: readonly HarnessSessionEntryDTO[],
-): ThreadEventRecord[] {
+export function createTurnSkillsResolver(entries: readonly HarnessSessionEntryDTO[]) {
   const skillsByTurn = new Map<string, SkillsState>()
   let openTurn: string | null = null
   let current: SkillsState
@@ -53,8 +50,8 @@ export function assignTurnSkills(
       skillsByTurn.set(openTurn, current)
     }
   }
-  return records.map(record => {
+  return (record: ThreadEventRecord): ThreadEventRecord => {
     const turnSkills = record.turnStartEntryId ? skillsByTurn.get(record.turnStartEntryId) : undefined
     return turnSkills === undefined ? record : { ...record, turnSkills }
-  })
+  }
 }

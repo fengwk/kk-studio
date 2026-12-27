@@ -3,14 +3,18 @@ import type { DialogueMessage, ToolDialogueMessage } from './thread-timeline-typ
 import { nativeToolCardKey, parseNativeToolDetails } from './native-tool'
 import { decodeDurableToolResultContent, projectToolResultContent } from './tool-result-projection'
 
-export function projectLiveNativeTools(messages: DialogueMessage[], output: HarnessActiveAssistantOutputDTO | null): void {
+export function projectLiveNativeTools(
+  messages: DialogueMessage[],
+  output: HarnessActiveAssistantOutputDTO | null,
+  durableKeys: ReadonlySet<string>,
+): void {
   if (!output || (output.resultEntryId && messages.some((message) => message.subjectEntryId === output.resultEntryId))) return
   const existing = new Set(messages.flatMap((message) => message.role === 'tool' && message.phase === 'call' ? [message.cardKey] : []))
   for (const content of output.contents) {
     if (content.type !== 'tool' || !content.tool) continue
     const tool = content.tool
     const cardKey = nativeToolCardKey(output.turnStartEntryId, tool.toolCallId)
-    if (existing.has(cardKey)) continue
+    if (durableKeys.has(cardKey) || existing.has(cardKey)) continue
     existing.add(cardKey)
     const decoded = decodeDurableToolResultContent({ detailsJson: tool.detailsJson,
       contents: tool.resultText == null ? [] : [{ type: 'text', text: tool.resultText }],
