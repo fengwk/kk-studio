@@ -37,7 +37,7 @@ public final class RequestSummaryService {
     var path = runtime.getThreadHistory(threadId).path();
     HarnessRequestSummaryDTO dto = new HarnessRequestSummaryDTO();
     dto.setMessages(
-        VisibleHistory.requestSummary(path, actorId)
+        VisibleHistory.requestSummary(path, identity -> identity.agent().ownerId().equals(actorId))
             .map(RequestSummaryService::toMessageDtos)
             .orElse(null));
     return dto;
@@ -47,21 +47,22 @@ public final class RequestSummaryService {
       UUID actorId, UUID sessionId, UUID entryId) {
     EntryPath path = runtime.getSessionEntryPath(sessionId, entryId);
     var head = path.head();
-    String modelName;
+    AssistantMessageMetadata metadata;
     if (head.payload() instanceof MessagePayload message
         && message.message().role() == AgentMessageRole.ASSISTANT
         && message.assistantMetadata() != null
         && message.assistantMetadata().nativeStep() == null) {
-      modelName = currentModelName(message.assistantMetadata());
+      metadata = message.assistantMetadata();
     } else if (head.payload() instanceof CompactionPayload compaction) {
-      modelName = currentModelName(compaction.assistantMetadata());
+      metadata = compaction.assistantMetadata();
     } else {
       throw DomainException.conflict(
           "REQUEST_PREVIEW_UNAVAILABLE", "Entry has no supported model request preview");
     }
     var prefix = new EntryPath(path.entries().subList(0, path.entries().size() - 1));
     List<RequestSummaryMessage> summary =
-        VisibleHistory.requestSummary(prefix, actorId)
+        VisibleHistory.requestSummary(
+                prefix, identity -> identity.agent().ownerId().equals(actorId))
             .orElseThrow(
                 () ->
                     DomainException.forbidden(
@@ -69,7 +70,7 @@ public final class RequestSummaryService {
                         "Only the historical configuration owner may preview the request"));
     var dto = new HarnessProviderRequestPreviewDTO();
     dto.setRecordedAt(head.createdAt());
-    dto.setModelName(modelName);
+    dto.setModelName(currentModelName(metadata));
     dto.setSourceHeadEntryId(prefix.head().id().toString());
     dto.setMessages(toMessageDtos(summary));
     return dto;

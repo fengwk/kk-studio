@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -253,6 +254,7 @@ class RequestSummaryServiceTest {
             DomainException.class,
             () -> service.previewHistorical(owner, root.sessionId(), compressed.id()));
     assertEquals("REQUEST_PREVIEW_PRIVATE", denied.reason());
+    verifyNoInteractions(modelRepository);
     var preview = service.previewHistorical(compactionOwner, root.sessionId(), compressed.id());
 
     assertEquals("summary-model", preview.getModelName());

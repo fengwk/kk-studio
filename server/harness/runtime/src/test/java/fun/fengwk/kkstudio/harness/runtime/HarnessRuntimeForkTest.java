@@ -328,7 +328,7 @@ class HarnessRuntimeForkTest {
     var input = (MessagePayload) copied.entries().get(2).payload();
     assertEquals(AgentMessage.user("shared question"), input.message());
     var output = (MessagePayload) copied.entries().get(3).payload();
-    assertFalse(VisibleHistory.ownsOpenTurnConfiguration(copied, TestIds.id(1)));
+    assertTrue(VisibleHistory.requestSummary(copied, context -> true).isEmpty());
   }
 
   @Test

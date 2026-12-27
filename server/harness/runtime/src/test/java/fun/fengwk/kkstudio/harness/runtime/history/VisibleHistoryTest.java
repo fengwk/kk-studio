@@ -214,8 +214,8 @@ class VisibleHistoryTest {
       assertEquals(
           List.of(new TextMessageContent("shared answer")),
           message(projected, assistant).message().contents());
-      assertTrue(VisibleHistory.ownsOpenTurnConfiguration(branch, next.agent().ownerId()));
-      assertFalse(VisibleHistory.ownsOpenTurnConfiguration(branch, uuid(99)));
+      assertTrue(VisibleHistory.requestSummary(branch, next::equals).isPresent());
+      assertTrue(VisibleHistory.requestSummary(branch, original::equals).isEmpty());
     }
     append(prefix, start(original));
     var same = new EntryPath(prefix);
@@ -434,8 +434,8 @@ class VisibleHistoryTest {
         List.of(
             new RequestSummaryMessage(AgentMessageRole.USER, 1),
             new RequestSummaryMessage(AgentMessageRole.ASSISTANT, 2)),
-        VisibleHistory.requestSummary(new EntryPath(entries), uuid(2)).orElseThrow());
-    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), uuid(99)).isEmpty());
+        VisibleHistory.requestSummary(new EntryPath(entries), context -> true).orElseThrow());
+    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), context -> false).isEmpty());
   }
 
   private static MessagePayload message(EntryPath path, Entry source) {
