@@ -315,7 +315,6 @@ public final class HarnessRuntimeResponseMapper {
     dto.setIdempotencyKey(command.idempotencyKey().toString());
     var payload = COMMAND_PAYLOADS.encodeNode(command.payload());
     payload.remove("identity");
-    payload.remove("appendToTurnId");
     payload.remove("settings");
     payload.remove("preparation");
     dto.setPayload(payload);
@@ -594,7 +593,6 @@ public final class HarnessRuntimeResponseMapper {
     inputDto.setType(input.payload().type());
     var payload = COMMAND_PAYLOADS.encodeNode(input.payload());
     payload.remove("identity");
-    payload.remove("appendToTurnId");
     payload.remove("settings");
     payload.remove("preparation");
     inputDto.setPayload(payload);

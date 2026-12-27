@@ -541,9 +541,7 @@ public final class ThreadProcessorTestSupport {
           "structural fixture input requires an identity obtained from admission");
     }
     return seedCommandWithoutIdentity(
-        store,
-        threadId,
-        new UserMessageCommandPayload(payload.message(), identity, null, null, null));
+        store, threadId, new UserMessageCommandPayload(payload.message(), identity, null, null));
   }
 
   static TurnIdentity admittedIdentity(

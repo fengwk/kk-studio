@@ -566,7 +566,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                         childDelegationPath(parent),
                         thread.headEntryId(),
                         epoch),
-                    null,
                     new BranchSettings(child.agentId(), child.executionOverride()),
                     null)));
   }
@@ -1785,7 +1784,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
           assertEquals(replay, productionRunner.accept(appendedRequest));
         } else {
           var message = assertInstanceOf(UserMessageCommandPayload.class, appended.payload());
-          assertEquals(message.identity().turnId(), message.appendToTurnId());
+          assertTrue(message.isAppend());
           assertEquals("added direction", messageText(message.message()));
         }
       }
@@ -1813,7 +1812,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                         .filter(
                             command ->
                                 command.payload() instanceof UserMessageCommandPayload message
-                                    && message.appendToTurnId() != null)
+                                    && message.isAppend())
                         .count()
                     == 2,
             "both appends must be queued");
@@ -1822,7 +1821,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 .filter(
                     command ->
                         command.payload() instanceof UserMessageCommandPayload message
-                            && message.appendToTurnId() != null)
+                            && message.isAppend())
                 .map(
                     command -> ((UserMessageCommandPayload) command.payload()).message().toString())
                 .toList();
@@ -1851,7 +1850,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 .filter(
                     command ->
                         command.payload() instanceof UserMessageCommandPayload message
-                            && message.appendToTurnId() != null)
+                            && message.isAppend())
                 .toList();
         assertEquals(1, appends.size());
         assertEquals(ThreadCommandState.CANCELLED, appends.getFirst().state());
@@ -2414,7 +2413,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     return new UserMessageCommandPayload(
         AgentMessage.user(prompt),
         identity,
-        null,
         new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
         null);
   }

@@ -176,7 +176,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           UUID childCommandKey = tx.nextId();
           UserMessageCommandPayload cmdPayload =
               new UserMessageCommandPayload(
-                  AgentMessage.user("calculate 1+1"), identity, null, null, null);
+                  AgentMessage.user("calculate 1+1"), identity, null, null);
           ThreadCommand childCmd =
               new ThreadCommand(
                   childThreadId,

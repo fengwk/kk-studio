@@ -571,7 +571,6 @@ class HarnessActorThreadServicePostgresTest {
                               message,
                               identity(user, tx.nextId(), thread.headEntryId()),
                               null,
-                              null,
                               null),
                           tx.nextId(),
                           HASH,
