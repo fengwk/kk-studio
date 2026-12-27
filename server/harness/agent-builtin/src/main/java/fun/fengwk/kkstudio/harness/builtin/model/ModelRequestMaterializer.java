@@ -143,7 +143,7 @@ public final class ModelRequestMaterializer {
     AssistantMessageMetadata metadata =
         ((MessagePayload) lastAssistant.payload()).assistantMetadata();
     if (metadata.model() == null
-        || !spec.model().modelName().equals(metadata.model().modelName())
+        || !spec.model().modelRef().equals(metadata.model().modelRef())
         || !spec.variant().id().equals(metadata.model().variant())
         || metadata.requestedAt() == null
         || metadata.requestedAt().isAfter(lastAssistant.createdAt())

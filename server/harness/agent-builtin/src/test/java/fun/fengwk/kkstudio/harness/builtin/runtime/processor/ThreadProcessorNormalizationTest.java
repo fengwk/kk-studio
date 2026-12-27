@@ -292,7 +292,7 @@ class ThreadProcessorNormalizationTest extends ThreadProcessorTestBase {
             null);
     // live attached assistant 由同一 request/response 经 mapper 生成（strict attach 校验要求全等）。
     ModelSelection selection =
-        ModelSelection.model(requestSpec.model().modelName(), requestSpec.variant().id());
+        ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
     UUID assistantId =
         insertAssistantPayload(
             fixture.store,

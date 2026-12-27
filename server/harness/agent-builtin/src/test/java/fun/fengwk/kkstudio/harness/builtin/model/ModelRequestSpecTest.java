@@ -43,7 +43,7 @@ class ModelRequestSpecTest {
             List.of(new SubagentBinding("reviewer", "Review changes")));
 
     assertEquals(ProviderType.OPENAI, spec.providerType());
-    assertEquals("provider", spec.model().providerName());
+    assertEquals("provider", spec.model().providerRef());
     assertEquals("v1", spec.variant().id());
     assertEquals(List.of("bash", "fs"), names(spec.toolBindings()));
     assertEquals(List.of("reviewer"), subagentNames(spec.subagentBindings()));

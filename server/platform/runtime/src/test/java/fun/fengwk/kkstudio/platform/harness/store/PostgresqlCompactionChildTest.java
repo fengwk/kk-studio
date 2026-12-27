@@ -2309,8 +2309,8 @@ class PostgresqlCompactionChildTest {
         ProviderType.OPENAI,
         new ModelDescriptor(
             "provider",
-            model.modelName(),
-            model.modelName(),
+            model.modelRef(),
+            model.modelRef(),
             Set.of(ModelInputModality.TEXT),
             true,
             true,

@@ -54,7 +54,6 @@ import fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -635,7 +634,7 @@ public final class ThreadProcessorTestSupport {
     // live attached fixture：assistant Entry 必须由同一 frozen request + ProviderResponse 经 mapper 生成，
     // 与 validateAttached 的完整 payload 校验保持一致。
     ModelSelection selection =
-        ModelSelection.model(requestSpec.model().modelName(), requestSpec.variant().id());
+        ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
     UUID assistantEntryId =
         insertAssistantPayload(
             store,
@@ -715,7 +714,7 @@ public final class ThreadProcessorTestSupport {
             response,
             null);
     ModelSelection selection =
-        ModelSelection.model(requestSpec.model().modelName(), requestSpec.variant().id());
+        ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
     UUID assistantEntryId =
         insertAssistantPayload(
             store,
@@ -1072,7 +1071,7 @@ public final class ThreadProcessorTestSupport {
   static ModelRequestSpec requestWithBindings(List<ToolBinding> bindings) {
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", new FrozenModelIdentity(TEST_OWNER_ID, TEST_MODEL_ID).encode()),
+        modelDescriptor("provider", TEST_MODEL_ID.toString()),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -1100,8 +1099,7 @@ public final class ThreadProcessorTestSupport {
 
   private static ModelRequestSpec requestFor(BranchSettings settings, UUID owner) {
     ModelSelection execution = builtinExecution(settings);
-    String encoded =
-        new FrozenModelIdentity(owner, UUID.fromString(execution.modelName())).encode();
+    String encoded = execution.modelRef();
     return spec(
         ProviderType.OPENAI,
         modelDescriptor("provider", encoded),
@@ -1120,7 +1118,7 @@ public final class ThreadProcessorTestSupport {
   static ModelRequestSpec compactionRequest(ModelSelection model) {
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", model.modelName()),
+        modelDescriptor("provider", model.modelRef()),
         new ModelVariant(model.variant(), null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",

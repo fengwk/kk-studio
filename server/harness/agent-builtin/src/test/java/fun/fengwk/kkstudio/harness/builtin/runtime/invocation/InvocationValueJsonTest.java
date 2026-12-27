@@ -146,7 +146,7 @@ class InvocationValueJsonTest {
             Instant.parse("2026-01-01T00:00:02.123Z"));
     String json =
         "[{\"attempt\":1,\"sequence\":7,\"text\":\"partial\",\"thinking\":\"thinking\","
-            + "\"model\":{\"modelName\":\"model\",\"variant\":\"v1\"},\"requestedAt\":null,"
+            + "\"model\":{\"modelRef\":\"model\",\"variant\":\"v1\"},\"requestedAt\":null,"
             + "\"error\":{\"kind\":\"TRANSIENT\",\"message\":\"provider unavailable\","
             + "\"httpStatus\":null,\"metadata\":null},"
             + "\"failedAt\":\"2026-01-01T00:00:00.123Z\","

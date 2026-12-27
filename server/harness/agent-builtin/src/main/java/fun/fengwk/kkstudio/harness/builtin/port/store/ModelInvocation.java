@@ -107,10 +107,10 @@ public record ModelInvocation(
   /** 本次真实执行的逻辑选择：组取 durable 成员游标对应成员，单模型取冻结 descriptor/variant。 */
   public ModelSelection actualSelection() {
     if (requestSpec.groupExecution() == null) {
-      return ModelSelection.model(requestSpec.model().modelName(), requestSpec.variant().id());
+      return ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
     }
     ModelGroupMemberExecution member = currentGroupMember();
-    return ModelSelection.model(member.model().modelName(), member.variant().id());
+    return ModelSelection.model(member.model().modelRef(), member.variant().id());
   }
 
   private ModelGroupMemberExecution currentGroupMember() {

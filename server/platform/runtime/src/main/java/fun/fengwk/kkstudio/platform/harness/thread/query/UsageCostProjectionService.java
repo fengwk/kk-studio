@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.thread.query;
 
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -9,7 +10,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelPricing;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
@@ -20,15 +20,17 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * Read-time cost projection: current pricing is calculated from durable usage metadata and the
- * model ID recorded in the assistant metadata. Local steps use their recorded native cost instead,
- * marked estimated. It never writes historical data.
+ * model asset reference recorded in the assistant metadata. Local steps use their recorded native
+ * cost instead, marked estimated. It never writes historical data.
  */
 @Component
 public class UsageCostProjectionService {
@@ -59,10 +61,28 @@ public class UsageCostProjectionService {
 
   Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
-    Map<FrozenModelIdentity, ModelPricing> pricingByModel = new HashMap<>();
+    Set<UUID> modelIds = new LinkedHashSet<>();
+    for (Entry entry : entries) {
+      AssistantMessageMetadata metadata = recordedMetadata(entry);
+      if (metadata != null
+          && metadata.nativeStep() == null
+          && metadata.usage() != null
+          && metadata.model() != null) {
+        modelIds.add(Uuids.parseCanonical(metadata.model().modelRef(), "modelRef"));
+      }
+    }
+    Map<UUID, ModelPricing> pricingByModel = new HashMap<>();
+    if (!modelIds.isEmpty()) {
+      for (Model model : modelRepository.listByIds(modelIds)) {
+        if (model.kind() == ModelKind.MODEL) {
+          pricingByModel.put(model.id(), modelConfigParser.parse(model.configJson()).pricing());
+        }
+      }
+    }
+
     Map<UUID, HarnessUsageCostDTO> costs = new HashMap<>();
     // The driver only distinguishes Local usage without a catalog model from corrupted Builtin
-    // metadata; pricing itself depends solely on each reply's recorded model selection.
+    // metadata; pricing itself depends solely on each reply's recorded model asset reference.
     String driver = null;
     for (Entry entry : entries) {
       if (entry.payload() instanceof TurnStartPayload turnStart) {
@@ -87,11 +107,8 @@ public class UsageCostProjectionService {
         }
         continue;
       }
-      FrozenModelIdentity identity = FrozenModelIdentity.decode(metadata.model().modelName());
-      if (!pricingByModel.containsKey(identity)) {
-        pricingByModel.put(identity, pricing(identity));
-      }
-      ModelPricing pricing = pricingByModel.get(identity);
+      UUID modelId = Uuids.parseCanonical(metadata.model().modelRef(), "modelRef");
+      ModelPricing pricing = pricingByModel.get(modelId);
       if (pricing == null) {
         continue;
       }
@@ -127,17 +144,6 @@ public class UsageCostProjectionService {
       return compaction.assistantMetadata();
     }
     return null;
-  }
-
-  private ModelPricing pricing(FrozenModelIdentity identity) {
-    Model model = modelRepository.getById(identity.ownerUserId(), identity.assetId());
-    if (model == null
-        || model.kind() != ModelKind.MODEL
-        || !identity.ownerUserId().equals(model.ownerUserId())
-        || !identity.assetId().equals(model.id())) {
-      return null;
-    }
-    return modelConfigParser.parse(model.configJson()).pricing();
   }
 
   private static HarnessUsageCostDTO usageCost(ModelCost cost) {

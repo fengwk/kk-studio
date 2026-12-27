@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelDTO;
@@ -88,8 +87,8 @@ class ModelServiceTest extends PostgresSpringTestSupport {
             .map(ModelGroupMemberDTO::getModelName)
             .toList());
 
-    String groupIdentity = new FrozenModelIdentity(owner, group.id()).encode();
-    String memberIdentity = new FrozenModelIdentity(owner, first.id()).encode();
+    String groupIdentity = group.id().toString();
+    String memberIdentity = first.id().toString();
     harnessStore.transaction(
         tx -> {
           var cooldowns = tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);

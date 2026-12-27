@@ -70,7 +70,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityF
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -1609,12 +1608,12 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   null,
                   null);
           tx.entries().insert(new Entry(userEntryId, sessionId, turnStartId, userPayload, now));
-          String modelName = new FrozenModelIdentity(agentOwnerId, UUID.randomUUID()).encode();
+          String modelName = UUID.randomUUID().toString();
           ModelRequestSpec requestSpec =
               ModelRequestSpecTestSupport.spec(
                   ProviderType.OPENAI,
                   new ModelDescriptor(
-                      new FrozenModelIdentity(agentOwnerId, UUID.randomUUID()).encode(),
+                      UUID.randomUUID().toString(),
                       modelName,
                       "test-model",
                       Set.of(ModelInputModality.TEXT),

@@ -1,13 +1,14 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.query;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
@@ -47,14 +48,15 @@ public final class RequestSummaryService {
       UUID actorId, UUID sessionId, UUID entryId) {
     EntryPath path = runtime.getSessionEntryPath(sessionId, entryId);
     var head = path.head();
+    UUID modelOwnerId = modelOwnerId(path);
     String modelName;
     if (head.payload() instanceof MessagePayload message
         && message.message().role() == AgentMessageRole.ASSISTANT
         && message.assistantMetadata() != null
         && message.assistantMetadata().nativeStep() == null) {
-      modelName = currentModelName(message.assistantMetadata());
+      modelName = currentModelName(modelOwnerId, message.assistantMetadata());
     } else if (head.payload() instanceof CompactionPayload compaction) {
-      modelName = currentModelName(compaction.assistantMetadata());
+      modelName = currentModelName(modelOwnerId, compaction.assistantMetadata());
     } else {
       throw DomainException.conflict(
           "REQUEST_PREVIEW_UNAVAILABLE", "Entry has no supported model request preview");
@@ -87,12 +89,22 @@ public final class RequestSummaryService {
     return dto;
   }
 
-  private String currentModelName(AssistantMessageMetadata metadata) {
-    if (metadata == null || metadata.model() == null) {
+  private String currentModelName(UUID ownerUserId, AssistantMessageMetadata metadata) {
+    if (ownerUserId == null || metadata == null || metadata.model() == null) {
       return null;
     }
-    FrozenModelIdentity identity = FrozenModelIdentity.decode(metadata.model().modelName());
-    Model model = modelRepository.getById(identity.ownerUserId(), identity.assetId());
+    UUID modelId = Uuids.parseCanonical(metadata.model().modelRef(), "modelRef");
+    Model model = modelRepository.getById(ownerUserId, modelId);
     return model == null ? null : model.name();
+  }
+
+  private static UUID modelOwnerId(EntryPath path) {
+    for (int index = path.entries().size() - 1; index >= 0; index--) {
+      if (path.entries().get(index).payload() instanceof TurnStartPayload start
+          && start.identity() != null) {
+        return start.identity().agent().ownerId();
+      }
+    }
+    return null;
   }
 }

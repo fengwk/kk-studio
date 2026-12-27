@@ -10,13 +10,13 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import java.util.HashSet;
 import java.util.Set;
 
-/** {@code builtin_model_invocation.group_execution} 只存成员游标与当前成员重试次数。 */
+/** {@code builtin_model_invocation.group_progress} 只存成员游标与当前成员重试次数。 */
 class PostgresqlBuiltinRowsTest {
 
   @Test
-  void groupExecutionJsonContainsOnlyMemberCursorAndAttempts() {
+  void groupProgressJsonContainsOnlyMemberCursorAndAttempts() {
     ModelGroupProgress progress = new ModelGroupProgress(1, 2);
-    String json = PostgresqlBuiltinRows.JSON.write(progress, "groupExecution");
+    String json = PostgresqlBuiltinRows.JSON.write(progress, "groupProgress");
     var node = HarnessJson.STRICT_DECIMAL.readTree(json);
 
     Set<String> fields = new HashSet<>();
@@ -25,7 +25,6 @@ class PostgresqlBuiltinRowsTest {
     assertEquals(1, node.path("memberIndex").asInt());
     assertEquals(2, node.path("memberAttempts").asInt());
     assertEquals(
-        progress,
-        PostgresqlBuiltinRows.JSON.read(json, ModelGroupProgress.class, "groupExecution"));
+        progress, PostgresqlBuiltinRows.JSON.read(json, ModelGroupProgress.class, "groupProgress"));
   }
 }

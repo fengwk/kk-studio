@@ -75,7 +75,7 @@ class ModelRequestSpecJsonCodecTest {
         new ModelGroupMemberExecution(
             single.providerType(),
             new ModelDescriptor(
-                single.model().providerName(),
+                single.model().providerRef(),
                 "second-model",
                 "second-model-id",
                 single.model().inputModalities(),
@@ -103,14 +103,14 @@ class ModelRequestSpecJsonCodecTest {
     Set<String> groupFields = new HashSet<>();
     groupNode.propertyNames().forEach(groupFields::add);
     assertEquals(
-        Set.of("groupName", "groupVersion", "fallbackStatusCodes", "cooldownSeconds", "members"),
+        Set.of("groupRef", "groupVersion", "fallbackStatusCodes", "cooldownSeconds", "members"),
         groupFields);
     ModelRequestSpec decoded = codec.decode(encoded);
     assertEquals(spec, decoded);
-    assertEquals("second-model", decoded.forMember(1).model().modelName());
+    assertEquals("second-model", decoded.forMember(1).model().modelRef());
     assertEquals(secondVariant, decoded.forMember(1).variant());
     assertEquals(ImageInputTier.ORIGINAL, decoded.forMember(1).imageInputTier());
-    assertEquals(group.groupName(), decoded.groupExecution().groupName());
+    assertEquals(group.groupRef(), decoded.groupExecution().groupRef());
     assertEquals(group.groupVersion(), decoded.groupExecution().groupVersion());
     assertEquals(group.members(), decoded.groupExecution().members());
     assertEquals(

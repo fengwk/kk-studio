@@ -531,7 +531,7 @@ class HistoryEntryPayloadJsonCodecTest {
         CODEC.encode(new MessagePayload(user("hi"), null, null)));
     assertEquals(
         "{\"attempt\":{\"attempt\":1,\"sequence\":7,\"text\":\"partial\",\"thinking\":\"\"},"
-            + "\"model\":{\"modelName\":\"model\",\"variant\":\"v1\"},"
+            + "\"model\":{\"modelRef\":\"model\",\"variant\":\"v1\"},"
             + "\"requestedAt\":null,"
             + "\"error\":{\"code\":\"TRANSIENT\",\"message\":\"down\"},"
             + "\"retryAt\":\"2026-01-01T00:00:02Z\"}",

@@ -520,7 +520,7 @@ class PostgresqlHarnessSchemaTest {
         List.of(
             "builtin_model_invocation.error",
             "builtin_model_invocation.failed_attempts",
-            "builtin_model_invocation.group_execution",
+            "builtin_model_invocation.group_progress",
             "builtin_model_invocation.request_spec",
             "builtin_model_invocation.result",
             "builtin_model_invocation.stream_checkpoint",

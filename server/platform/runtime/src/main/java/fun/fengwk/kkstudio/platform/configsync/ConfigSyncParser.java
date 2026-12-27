@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.platform.configsync;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.entry.CanonicalNames;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -146,9 +146,18 @@ public final class ConfigSyncParser {
     }
   }
 
+  public record BuiltinModelSpec(String modelName, String variant) {
+    public BuiltinModelSpec {
+      modelName = CanonicalNames.requireName(modelName, "modelName");
+      if (variant != null) {
+        variant = CanonicalNames.requireName(variant, "variant");
+      }
+    }
+  }
+
   public record AgentSpec(
       String name,
-      ModelSelection builtinModel,
+      BuiltinModelSpec builtinModel,
       AgentEditablePropertiesDTO properties,
       List<String> subagentNames,
       List<String> skillNames,

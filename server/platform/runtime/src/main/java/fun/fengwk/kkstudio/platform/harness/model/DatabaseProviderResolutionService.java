@@ -2,58 +2,79 @@ package fun.fengwk.kkstudio.platform.harness.model;
 
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ModelProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
 import java.util.Objects;
+import java.util.UUID;
 
 /**
- * 按当前 {@code provider} 行解析每次 Model attempt 的 Provider。
+ * 按当前 {@code provider} 与 {@code model} 行解析每次 Model attempt 的资源。
  *
- * <p>每次 {@link #resolve} 都从冻结的 owner/provider UUID 读取最新 Provider 行，并在创建 ModelProvider 前校验
- * providerType 等于 invocation 冻结值。endpoint、credential 与 timeout 配置按 attempt-time 当前值生效，删除后确定性 not
- * found。Provider 与 Model owner 不一致时拒绝解析。
- *
- * <p>持久 request 中已有的 cache control（retention 与 session key）在规划期冻结，执行期原样沿用，不按当前 {@code provider}
- * 行重新规范化；具体到各协议的 cache 参数映射由协议编码器完成。
+ * <p>冻结请求只携带全局稳定的 Provider/Model 资产引用；每次 {@link #resolve} 按 Turn 所有者与资产 ID 读取当前行，对照原始授权与归属，并确认
+ * Model 当前仍绑定该 Provider。Provider 展示名或 Model 展示名只作当前目录事实读取，不作为查找键；wire model 沿用冻结的 {@code
+ * modelId}。Provider 或 Model 删除后不重建、不按名称回退。
  */
 @Component
 public final class DatabaseProviderResolutionService implements ProviderResolutionService {
 
   private final ProviderRepository providerRepository;
+  private final ModelRepository modelRepository;
+  private final SpaceAccess spaceAccess;
   private final ModelProviderFactory factory;
   private final ProviderResourceMaterializer resourceMaterializer;
 
   public DatabaseProviderResolutionService(
       ProviderRepository providerRepository,
+      ModelRepository modelRepository,
+      SpaceAccess spaceAccess,
       ModelProviderFactory factory,
       ProviderResourceMaterializer resourceMaterializer) {
     this.providerRepository = Objects.requireNonNull(providerRepository, "providerRepository");
+    this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
+    this.spaceAccess = Objects.requireNonNull(spaceAccess, "spaceAccess");
     this.factory = Objects.requireNonNull(factory, "factory");
     this.resourceMaterializer =
         Objects.requireNonNull(resourceMaterializer, "resourceMaterializer");
   }
 
   @Override
-  public ResolvedExecution resolve(ProviderType frozenType, ProviderRequest request) {
+  public ResolvedExecution resolve(
+      TurnIdentity turnIdentity, ProviderType frozenType, ProviderRequest request) {
+    Objects.requireNonNull(turnIdentity, "turnIdentity");
     Objects.requireNonNull(frozenType, "frozenType");
     Objects.requireNonNull(request, "request");
-    FrozenModelIdentity providerIdentity =
-        FrozenModelIdentity.decode(request.model().providerName());
-    FrozenModelIdentity modelIdentity = FrozenModelIdentity.decode(request.model().modelName());
-    if (!providerIdentity.ownerUserId().equals(modelIdentity.ownerUserId())) {
-      throw new IllegalArgumentException("provider and model owners do not match");
+    if (spaceAccess.revoked(turnIdentity)) {
+      throw new IllegalArgumentException("turn authorization revoked");
     }
-    Provider provider =
-        providerRepository.getById(providerIdentity.ownerUserId(), providerIdentity.assetId());
+    UUID ownerUserId = turnIdentity.agent().ownerId();
+    UUID providerId = Uuids.parseCanonical(request.model().providerRef(), "providerRef");
+    UUID modelId = Uuids.parseCanonical(request.model().modelRef(), "modelRef");
+    // Owner-scoped reads ensure foreign provider credentials are never loaded.
+    Provider provider = providerRepository.getById(ownerUserId, providerId);
     if (provider == null) {
       throw new IllegalArgumentException("provider not found");
+    }
+    Model model = modelRepository.getById(ownerUserId, modelId);
+    if (model == null || model.kind() != ModelKind.MODEL) {
+      throw new IllegalArgumentException("model not found");
+    }
+    if (!ownerUserId.equals(provider.ownerUserId()) || !ownerUserId.equals(model.ownerUserId())) {
+      throw new IllegalArgumentException("provider and model must belong to the turn agent owner");
+    }
+    if (!providerId.equals(model.providerId())) {
+      throw new IllegalArgumentException("model provider does not match frozen provider");
     }
     String providerName = provider.name();
     ProviderType providerType = provider.providerType();

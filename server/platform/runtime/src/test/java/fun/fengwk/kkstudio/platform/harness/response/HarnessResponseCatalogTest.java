@@ -228,7 +228,7 @@ class HarnessResponseCatalogTest {
 
   /** 历史只写入可解码的模型身份，解码失败说明数据已损坏，不能当作没有模型。 */
   @Test
-  void rejectsHistoryWhoseModelIsNotAFrozenIdentity() {
+  void rejectsHistoryWhoseModelRefIsNotCanonicalUuid() {
     AgentAccessQuery agents = mock(AgentAccessQuery.class);
     ModelRepository models = mock(ModelRepository.class);
     Entry failure =
@@ -243,7 +243,7 @@ class HarnessResponseCatalogTest {
                 Instant.EPOCH));
 
     assertEquals(
-        "invalid frozen model identity",
+        "modelRef must be a canonical UUID: model-a",
         assertThrows(
                 IllegalArgumentException.class,
                 () -> catalog(agents, models).lookup(List.of(), List.of(failure), List.of()))

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -21,29 +22,50 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** ModelGateway 的执行键与取值校验。 */
 class ModelGatewayTest {
 
+  private static final TurnIdentity TURN_IDENTITY =
+      new TurnIdentity(
+          id(1L),
+          id(2L),
+          id(3L),
+          new TurnIdentity.AgentRef(id(4L), id(5L), "builtin"),
+          null,
+          List.of(),
+          new UUID(0L, 9L),
+          0L);
+
   @Test
   void executionFreezesTheKeyAndTheRequest() {
     ModelGateway.Execution execution =
-        new ModelGateway.Execution(id(42L), 3, ProviderType.OPENAI, PortTestData.providerRequest());
+        new ModelGateway.Execution(
+            id(42L), 3, ProviderType.OPENAI, PortTestData.providerRequest(), TURN_IDENTITY);
     assertEquals(id(42L), execution.invocationId());
     assertEquals(3, execution.proposedAttempt());
     assertEquals(ProviderType.OPENAI, execution.providerType());
     assertEquals(PortTestData.providerRequest(), execution.request());
+    assertEquals(TURN_IDENTITY, execution.turnIdentity());
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ModelGateway.Execution(
-                id(1L), 0, ProviderType.OPENAI, PortTestData.providerRequest()));
+                id(1L), 0, ProviderType.OPENAI, PortTestData.providerRequest(), TURN_IDENTITY));
     assertThrows(
         NullPointerException.class,
-        () -> new ModelGateway.Execution(id(1L), 1, ProviderType.OPENAI, null));
+        () -> new ModelGateway.Execution(id(1L), 1, ProviderType.OPENAI, null, TURN_IDENTITY));
     assertThrows(
         NullPointerException.class,
-        () -> new ModelGateway.Execution(id(1L), 1, null, PortTestData.providerRequest()));
+        () ->
+            new ModelGateway.Execution(
+                id(1L), 1, null, PortTestData.providerRequest(), TURN_IDENTITY));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new ModelGateway.Execution(
+                id(1L), 1, ProviderType.OPENAI, PortTestData.providerRequest(), null));
   }
 
   @Test
@@ -94,7 +116,7 @@ class ModelGatewayTest {
     ModelGateway.Admission admission =
         gateway.admit(
             new ModelGateway.Execution(
-                id(7L), 1, ProviderType.OPENAI, PortTestData.providerRequest()));
+                id(7L), 1, ProviderType.OPENAI, PortTestData.providerRequest(), TURN_IDENTITY));
     ModelGateway.Admitted admitted = (ModelGateway.Admitted) admission;
     ModelGateway.Outcome outcome = admitted.run(received::add);
     assertEquals(List.of(new ProviderStreamEvent.TextDelta("hello")), received);

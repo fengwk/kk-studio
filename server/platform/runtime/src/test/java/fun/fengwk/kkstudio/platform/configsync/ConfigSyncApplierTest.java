@@ -21,7 +21,6 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
@@ -38,6 +37,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.BuiltinModelSpec;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
@@ -137,7 +137,7 @@ class ConfigSyncApplierTest {
     ConfigSyncParser.AgentSpec root =
         new ConfigSyncParser.AgentSpec(
             "root",
-            new ModelSelection("builtin-model", "default"),
+            new BuiltinModelSpec("builtin-model", "default"),
             properties,
             List.of("leaf", "existing"),
             List.of("skill-a"),
@@ -266,7 +266,7 @@ class ConfigSyncApplierTest {
     ConfigSyncParser.AgentSpec agent =
         new ConfigSyncParser.AgentSpec(
             "agent",
-            new ModelSelection("missing", "default"),
+            new BuiltinModelSpec("missing", "default"),
             editableProperties(),
             List.of(),
             List.of(),

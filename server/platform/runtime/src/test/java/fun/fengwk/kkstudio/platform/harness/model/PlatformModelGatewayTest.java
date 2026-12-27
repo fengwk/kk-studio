@@ -9,8 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -49,21 +49,27 @@ import java.util.function.Function;
 class PlatformModelGatewayTest {
 
   private static final Duration BUSY_DELAY = Duration.ofSeconds(7);
-  private static final String PROVIDER_KEY =
-      new FrozenModelIdentity(
+  private static final String PROVIDER_KEY = "00000000-0000-0000-0000-000000000022";
+  private static final String MODEL_KEY = "00000000-0000-0000-0000-000000000023";
+  private static final TurnIdentity TURN_IDENTITY =
+      new TurnIdentity(
+          new UUID(0L, 41L),
+          UUID.fromString("00000000-0000-0000-0000-000000000021"),
+          new UUID(0L, 40L),
+          new TurnIdentity.AgentRef(
+              new UUID(0L, 43L),
               UUID.fromString("00000000-0000-0000-0000-000000000021"),
-              UUID.fromString("00000000-0000-0000-0000-000000000022"))
-          .encode();
-  private static final String MODEL_KEY =
-      new FrozenModelIdentity(
-              UUID.fromString("00000000-0000-0000-0000-000000000021"),
-              UUID.fromString("00000000-0000-0000-0000-000000000023"))
-          .encode();
+              "builtin"),
+          null,
+          List.of(),
+          new UUID(0L, 44L),
+          0L);
   private static final ModelCallTimeoutPolicy TIMEOUT_POLICY =
       new ModelCallTimeoutPolicy(Duration.ofSeconds(45), Duration.ofSeconds(3));
   private static final ProviderRequest PROVIDER_REQUEST = providerRequest();
   private static final ModelGateway.Execution EXECUTION =
-      new ModelGateway.Execution(new UUID(0L, 42L), 1, ProviderType.OPENAI, PROVIDER_REQUEST);
+      new ModelGateway.Execution(
+          new UUID(0L, 42L), 1, ProviderType.OPENAI, PROVIDER_REQUEST, TURN_IDENTITY);
 
   /**
    * admit resolves and reserves capacity; run forwards deltas and returns the provider completion.
@@ -383,7 +389,8 @@ class PlatformModelGatewayTest {
     }
 
     @Override
-    public ResolvedExecution resolve(ProviderType frozenType, ProviderRequest request) {
+    public ResolvedExecution resolve(
+        TurnIdentity turnIdentity, ProviderType frozenType, ProviderRequest request) {
       resolveCount.incrementAndGet();
       if (resolveFailure != null) {
         throw resolveFailure;
