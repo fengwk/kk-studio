@@ -141,7 +141,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                           branchSettings(),
                           thread.id(),
                           CompactionStart.pending(
-                              CompactionTrigger.THRESHOLD, baseline.assistantEntryId()),
+                              CompactionTrigger.THRESHOLD, baseline.turnEndEntryId()),
                           identity),
                       NOW));
           UUID result = tx.nextId();
