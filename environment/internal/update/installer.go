@@ -439,7 +439,12 @@ func readBoundedFile(path string, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(file, limit))
 }
 
+func jobFailureName(operationID string) string {
+	return ".update-job-" + operationID + ".json"
+}
+
 func watchFailure(path, operationID string, report func(string)) func() {
+	jobPath := filepath.Join(filepath.Dir(path), jobFailureName(operationID))
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	var once sync.Once
@@ -452,14 +457,22 @@ func watchFailure(path, operationID string, report func(string)) func() {
 			case <-stop:
 				return
 			case <-ticker.C:
+				// Only the lock owner publishes last-operation.json. Its matching
+				// terminal result takes precedence over the outer job's diagnosis.
+				job, failed := readManagedResult(jobPath)
 				record, ok := readManagedResult(path)
-				if !ok || record.OperationID != operationID || (record.Result != "failed" && record.Result != "succeeded") {
-					continue
+				if ok && record.OperationID == operationID && (record.Result == "failed" || record.Result == "succeeded") {
+					if record.Result == "failed" && report != nil {
+						report("official installer failed; check local last-operation.json")
+					}
+					return
 				}
-				if record.Result == "failed" && report != nil {
-					report("official installer failed; check local last-operation.json")
+				if failed && job.OperationID == operationID && job.Result == "failed" && job.Phase == "job" {
+					if report != nil {
+						report("update job failed; check local " + filepath.Base(jobPath))
+					}
+					return
 				}
-				return
 			}
 		}
 	}()
@@ -504,8 +517,9 @@ record_failure() {
   time=$(( $(date +%s) * 1000 ))
   json=$(printf '{"operationId":"%s","type":"update","targetVersion":"%s","phase":"job","result":"failed","time":%s,"errorCode":"installer"}' "$operationId" "$targetVersion" "$time")
   (( ${#json} <= 4096 )) || return 0
-  tmp="$envRoot/.last-operation.json.tmp.$$"
-  if ! printf '%s\n' "$json" >"$tmp" 2>/dev/null || ! chmod 600 "$tmp" 2>/dev/null || ! mv -f "$tmp" "$current" 2>/dev/null; then
+  result="$envRoot/.update-job-$operationId.json"
+  tmp=$(mktemp "$result.tmp.XXXXXXXX") || return 1
+  if ! printf '%s\n' "$json" >"$tmp" 2>/dev/null || ! mv -f "$tmp" "$result" 2>/dev/null; then
     rm -f "$tmp" 2>/dev/null
     echo 'update job: could not record the installer failure' >&2
     return 1
@@ -559,7 +573,7 @@ try {
   $deadline = (Get-Date).AddSeconds(%d)
   while (-not (Test-Path -LiteralPath %s)) { if ((Get-Date) -ge $deadline) { throw 'update receipt permit timed out' }; Start-Sleep -Seconds 1 }
   & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File %s update -Env %s -Version %s
-  if ($LASTEXITCODE -ne 0) { throw 'installer failed; see local last-operation.json' }
+  if ($LASTEXITCODE -ne 0) { throw 'installer failed' }
   $failed = $false
 } finally {
   if ($failed) {
@@ -570,15 +584,18 @@ try {
       if (Test-Path -LiteralPath $current -PathType Leaf) { try { $old = Get-Content -LiteralPath $current -Raw | ConvertFrom-Json; if ($null -ne $old -and $old.operationId -eq %s) { $recorded = $true } } catch { } }
       if (-not $recorded -and (Test-Path -LiteralPath $root -PathType Container) -and -not (Test-Path -LiteralPath (Join-Path $root '.work/managed-upgrade'))) {
         $json = '{"operationId":"%s","type":"update","targetVersion":"%s","phase":"job","result":"failed","time":' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + ',"errorCode":"installer"}'
-        $tmp = Join-Path $root ('.last-operation.json.tmp.' + [Guid]::NewGuid().ToString('N'))
-        [IO.File]::WriteAllText($tmp, $json + [Environment]::NewLine)
-        Move-Item -LiteralPath $tmp -Destination $current -Force
+        $result = Join-Path $root %s
+        $tmp = $result + '.tmp.' + [Guid]::NewGuid().ToString('N')
+        try {
+          [IO.File]::WriteAllText($tmp, $json + [Environment]::NewLine)
+          [IO.File]::Move($tmp, $result)
+        } finally { [IO.File]::Delete($tmp) }
       }
     } catch { [Console]::Error.WriteLine('update job: could not record the installer failure') }
   }
   Unregister-ScheduledTask -TaskName %s -Confirm:$false -ErrorAction Continue
   Remove-Item -LiteralPath %s -Recurse -Force -ErrorAction Continue
-}`, psQuote(proxy), psQuote(proxy), psQuote(operationID), ready, permitTimeoutSeconds, permit, psQuote(installer), psQuote(value.EnvironmentID), psQuote(targetVersion), psQuote(environmentRoot), psQuote(operationID), operationID, targetVersion, psQuote(unit), psQuote(work))
+}`, psQuote(proxy), psQuote(proxy), psQuote(operationID), ready, permitTimeoutSeconds, permit, psQuote(installer), psQuote(value.EnvironmentID), psQuote(targetVersion), psQuote(environmentRoot), psQuote(operationID), operationID, targetVersion, psQuote(jobFailureName(operationID)), psQuote(unit), psQuote(work))
 }
 
 func windowsRegistrationScript(action, unit string) string {

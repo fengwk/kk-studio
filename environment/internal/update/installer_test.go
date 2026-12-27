@@ -199,7 +199,7 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	}
 	unit := "kk-cli-update-" + installerTestEnvironmentID
 	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, unit)
-	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "AddSeconds(120)", "[string]$PID", "last-operation.json", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
+	for _, expected := range []string{"HTTP_PROXY", "NO_PROXY = ''", "update receipt permit timed out", "AddSeconds(120)", "[string]$PID", "last-operation.json", "$result = Join-Path $root '" + jobFailureName(installerTestEnvironmentID) + "'", "[IO.File]::Move($tmp, $result)", "[IO.File]::Delete($tmp)", "install.ps1' update -Env", "-Version '2.0.0'", unit} {
 		if !strings.Contains(action, expected) {
 			t.Errorf("Windows updater action omitted %q", expected)
 		}
@@ -210,7 +210,7 @@ func TestInstallerJobArgumentConstruction(t *testing.T) {
 	}
 }
 
-func TestWindowsFallbackLastOperationFailureWritesStderr(t *testing.T) {
+func TestWindowsFallbackJobFailureWritesStderr(t *testing.T) {
 	value := InstallerConfig{EnvironmentID: installerTestEnvironmentID}
 	action := windowsActionScript(`C:\work`, `C:\work\install.ps1`, `C:\home\.kk-studio\environments\env`, value, "2.0.0", installerTestEnvironmentID, "kk-cli-update")
 	catchIndex := strings.LastIndex(action, "} catch {")

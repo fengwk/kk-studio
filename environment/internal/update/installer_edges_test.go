@@ -161,6 +161,10 @@ func TestInstallerDiagnosticReadBoundsAndSuccess(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"operationId":"`+installerTestEnvironmentID+`","result":"succeeded"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	job := filepath.Join(filepath.Dir(path), jobFailureName(installerTestEnvironmentID))
+	if err := os.WriteFile(job, []byte(`{"operationId":"`+installerTestEnvironmentID+`","phase":"job","result":"failed"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	reported := make(chan string, 1)
 	stop := watchFailure(path, installerTestEnvironmentID, func(message string) { reported <- message })
 	select {
@@ -238,7 +242,11 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 	if _, err := os.Stat(work); !os.IsNotExist(err) {
 		t.Fatalf("runner workspace remains after installer failure: %v", err)
 	}
-	record, err := os.ReadFile(filepath.Join(environmentRoot, "last-operation.json"))
+	if _, err := os.Stat(filepath.Join(environmentRoot, "last-operation.json")); !os.IsNotExist(err) {
+		t.Fatalf("outer runner published an official result: %v", err)
+	}
+	jobPath := filepath.Join(environmentRoot, jobFailureName(operationID))
+	record, err := os.ReadFile(jobPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,6 +256,9 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 		}
 	}
 
+	if err := os.Remove(jobPath); err != nil {
+		t.Fatal(err)
+	}
 	officialRecord := `{"operationId":"` + operationID + `","phase":"installer","result":"failed"}`
 	if err := os.WriteFile(filepath.Join(environmentRoot, "last-operation.json"), []byte(officialRecord), 0600); err != nil {
 		t.Fatal(err)
@@ -263,12 +274,71 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 	if err := command.Run(); err == nil {
 		t.Fatal("failed installer was reported as successful with an existing operation record")
 	}
+	if _, err := os.Stat(jobPath); !os.IsNotExist(err) {
+		t.Fatalf("duplicate failure for an official result: %v", err)
+	}
 	preserved, err := os.ReadFile(filepath.Join(environmentRoot, "last-operation.json"))
 	if err != nil || string(preserved) != officialRecord {
 		t.Fatalf("official installer record was changed: %q, %v", preserved, err)
 	}
 	if _, err := os.Stat(work); !os.IsNotExist(err) {
 		t.Fatalf("runner workspace remains after fallback was suppressed: %v", err)
+	}
+}
+
+func TestLateJobFailurePreservesNewerInstallation(t *testing.T) {
+	const newer = `{"operationId":"11111111-2222-4333-8444-555555555555","result":"succeeded"}`
+	for _, mode := range []string{"installer-failure", "permit-timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			root, work := t.TempDir(), filepath.Join(t.TempDir(), "work")
+			if err := os.Mkdir(work, 0700); err != nil {
+				t.Fatal(err)
+			}
+			latest := filepath.Join(root, "last-operation.json")
+			if err := os.WriteFile(latest, []byte(newer), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "installer-failure" {
+				if err := os.WriteFile(filepath.Join(work, "permit"), nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			id := installerTestEnvironmentID
+			installer := filepath.Join(work, installerFileName(runtime.GOOS))
+			if err := os.WriteFile(installer, []byte("exit 23\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var cmd *exec.Cmd
+			if runtime.GOOS == "windows" {
+				action := windowsActionScript(work, installer, root, InstallerConfig{EnvironmentID: id}, "2.0.0", id, "synthetic")
+				action = strings.Replace(action, "AddSeconds(120)", "AddSeconds(0)", 1)
+				action = "function Unregister-ScheduledTask {}\n" + action
+				cmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(action))
+			} else {
+				cmd = exec.Command("bash", "-c", unixRunner, "runner", work, installer, root, id, "2.0.0", "0")
+			}
+			out, err := cmd.CombinedOutput()
+			if err == nil || (mode == "permit-timeout") != strings.Contains(string(out), "update receipt permit timed out") {
+				t.Fatalf("unexpected job outcome: %v: %s", err, out)
+			}
+			if got, err := os.ReadFile(latest); err != nil || string(got) != newer {
+				t.Fatalf("newer result changed: %q, %v", got, err)
+			}
+			if _, err := os.Stat(work); !os.IsNotExist(err) {
+				t.Fatalf("job workspace remains: %v", err)
+			}
+			reported := make(chan string, 1)
+			stop := watchFailure(latest, id, func(message string) { reported <- message })
+			defer stop()
+			select {
+			case message := <-reported:
+				if !strings.Contains(message, jobFailureName(id)) {
+					t.Fatalf("wrong diagnostic: %s", message)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("job failure was not reported")
+			}
+		})
 	}
 }
 
