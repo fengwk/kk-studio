@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 
 import java.sql.Array;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -37,21 +38,11 @@ public class AgentRepository {
               rs.getObject("owner_user_id", UUID.class),
               rs.getString("name"),
               rs.getString("description"),
-              rs.getString("driver"),
-              rs.getObject("environment_id", UUID.class),
-              rs.getObject("default_model_id", UUID.class),
-              rs.getString("system_prompt"),
-              rs.getString("variant"),
-              strings(rs.getArray("tools")),
+              config(rs),
               List.of(),
               List.of(),
               rs.getBoolean("use_project_skills"),
               List.of(),
-              rs.getString("runtime"),
-              rs.getString("runtime_model"),
-              rs.getString("effort"),
-              rs.getString("native_agent"),
-              strings(rs.getArray("launch_args")),
               PostgresJdbcTypes.toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
               rs.getLong("version"),
               PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)),
@@ -105,32 +96,24 @@ public class AgentRepository {
   }
 
   public boolean create(Agent agent) {
-    jdbcClient
-        .sql(
-            "insert into"
-                + " agent(id,owner_user_id,name,description,driver,default_model_id,system_prompt,"
-                + "environment_id,variant,tools,use_project_skills,runtime,runtime_model,effort,"
-                + "native_agent,launch_args)"
-                + " values"
-                + " (:id,:owner,:name,:description,:driver,:modelId,:systemPrompt,:environmentId,"
-                + ":variant,:tools,:useProjectSkills,:runtime,:runtimeModel,:effort,:nativeAgent,"
-                + ":launchArgs)")
-        .param("id", agent.id())
-        .param("owner", agent.ownerUserId())
-        .param("name", agent.name())
-        .param("description", agent.description())
-        .param("driver", agent.driver())
-        .param("modelId", agent.defaultModelId())
-        .param("systemPrompt", agent.systemPrompt())
-        .param("environmentId", agent.environmentId())
-        .param("variant", agent.variant())
-        .param("tools", textArray(agent.tools()))
-        .param("useProjectSkills", agent.useProjectSkills())
-        .param("runtime", agent.runtime())
-        .param("runtimeModel", agent.model())
-        .param("effort", agent.effort())
-        .param("nativeAgent", agent.nativeAgent())
-        .param("launchArgs", textArray(agent.launchArgs()))
+    bindConfig(
+            jdbcClient
+                .sql(
+                    "insert into"
+                        + " agent(id,owner_user_id,name,description,driver,default_model_id,system_prompt,"
+                        + "environment_id,variant,tools,use_project_skills,runtime,runtime_model,effort,"
+                        + "native_agent,launch_args)"
+                        + " values"
+                        + " (:id,:owner,:name,:description,:driver,:modelId,:systemPrompt,:environmentId,"
+                        + ":variant,:tools,:useProjectSkills,:runtime,:runtimeModel,:effort,:nativeAgent,"
+                        + ":launchArgs)")
+                .param("id", agent.id())
+                .param("owner", agent.ownerUserId())
+                .param("name", agent.name())
+                .param("description", agent.description())
+                .param("driver", agent.driver())
+                .param("useProjectSkills", agent.useProjectSkills()),
+            agent.config())
         .update();
     insertSubagents(agent, agent.subagentIds());
     insertSkills(agent);
@@ -143,34 +126,26 @@ public class AgentRepository {
       List<UUID> removedSubagentIds,
       List<UUID> addedSubagentIds) {
     int count =
-        jdbcClient
-            .sql(
-                "update agent set"
-                    + " name=:name,description=:description,driver=:driver,default_model_id=:modelId,"
-                    + "system_prompt=:systemPrompt,environment_id=:environmentId,variant=:variant,"
-                    + "tools=:tools,use_project_skills=:useProjectSkills,runtime=:runtime,"
-                    + "runtime_model=:runtimeModel,effort=:effort,native_agent=:nativeAgent,"
-                    + "launch_args=:launchArgs,updated_at=greatest(updated_at,current_timestamp),"
-                    + "version=version+1"
-                    + " where owner_user_id=:owner and id=:id and version=:version and deleted_at"
-                    + " is null")
-            .param("name", agent.name())
-            .param("description", agent.description())
-            .param("driver", agent.driver())
-            .param("modelId", agent.defaultModelId())
-            .param("systemPrompt", agent.systemPrompt())
-            .param("environmentId", agent.environmentId())
-            .param("variant", agent.variant())
-            .param("tools", textArray(agent.tools()))
-            .param("useProjectSkills", agent.useProjectSkills())
-            .param("runtime", agent.runtime())
-            .param("runtimeModel", agent.model())
-            .param("effort", agent.effort())
-            .param("nativeAgent", agent.nativeAgent())
-            .param("launchArgs", textArray(agent.launchArgs()))
-            .param("owner", agent.ownerUserId())
-            .param("id", agent.id())
-            .param("version", expectedVersion)
+        bindConfig(
+                jdbcClient
+                    .sql(
+                        "update agent set"
+                            + " name=:name,description=:description,driver=:driver,default_model_id=:modelId,"
+                            + "system_prompt=:systemPrompt,environment_id=:environmentId,variant=:variant,"
+                            + "tools=:tools,use_project_skills=:useProjectSkills,runtime=:runtime,"
+                            + "runtime_model=:runtimeModel,effort=:effort,native_agent=:nativeAgent,"
+                            + "launch_args=:launchArgs,updated_at=greatest(updated_at,current_timestamp),"
+                            + "version=version+1"
+                            + " where owner_user_id=:owner and id=:id and version=:version and deleted_at"
+                            + " is null")
+                    .param("name", agent.name())
+                    .param("description", agent.description())
+                    .param("driver", agent.driver())
+                    .param("useProjectSkills", agent.useProjectSkills())
+                    .param("owner", agent.ownerUserId())
+                    .param("id", agent.id())
+                    .param("version", expectedVersion),
+                agent.config())
             .update();
     if (count == 1) {
       if (!removedSubagentIds.isEmpty()) {
@@ -505,6 +480,58 @@ public class AgentRepository {
             .optional()
             .orElse(null);
     return agent == null ? null : withReferences(agent);
+  }
+
+  private static AgentConfig config(ResultSet rs) throws SQLException {
+    String driver = rs.getString("driver");
+    if ("builtin".equals(driver)) {
+      return new AgentConfig.Builtin(
+          rs.getObject("default_model_id", UUID.class),
+          rs.getString("system_prompt"),
+          rs.getString("variant"),
+          strings(rs.getArray("tools")));
+    }
+    if ("local".equals(driver)) {
+      return new AgentConfig.Local(
+          rs.getObject("environment_id", UUID.class),
+          rs.getString("runtime"),
+          rs.getString("runtime_model"),
+          rs.getString("effort"),
+          rs.getString("native_agent"),
+          strings(rs.getArray("launch_args")));
+    }
+    throw new IllegalStateException("unsupported Agent driver: " + driver);
+  }
+
+  private static JdbcClient.StatementSpec bindConfig(
+      JdbcClient.StatementSpec statement, AgentConfig config) {
+    if (config instanceof AgentConfig.Builtin builtin) {
+      return statement
+          .param("modelId", builtin.defaultModelId())
+          .param("systemPrompt", builtin.systemPrompt())
+          .param("environmentId", (Object) null)
+          .param("variant", builtin.variant())
+          .param("tools", textArray(builtin.tools()))
+          .param("runtime", (Object) null)
+          .param("runtimeModel", (Object) null)
+          .param("effort", (Object) null)
+          .param("nativeAgent", (Object) null)
+          .param("launchArgs", textArray(List.of()));
+    }
+    if (config instanceof AgentConfig.Local local) {
+      return statement
+          .param("modelId", (Object) null)
+          .param("systemPrompt", (Object) null)
+          .param("environmentId", local.environmentId())
+          .param("variant", (Object) null)
+          .param("tools", textArray(List.of()))
+          .param("runtime", local.runtime())
+          .param("runtimeModel", local.model())
+          .param("effort", local.effort())
+          .param("nativeAgent", local.nativeAgent())
+          .param("launchArgs", textArray(local.launchArgs()));
+    }
+    throw new IllegalArgumentException("unsupported Agent config");
   }
 
   private static SqlArrayValue textArray(Collection<String> values) {

@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
@@ -523,7 +524,7 @@ public class ChatSpaceScheduleDispatcher {
             key,
             agent.executionOverride(),
             AgentMessage.user(schedule.message()),
-            agent.ref(),
+            AgentRuntimeAdapter.ref(agent),
             grant.placement(),
             grant.spaceId(),
             preparation);

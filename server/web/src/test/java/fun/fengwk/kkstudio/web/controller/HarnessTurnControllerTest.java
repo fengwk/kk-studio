@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
@@ -88,7 +89,7 @@ class HarnessTurnControllerTest {
             .id(activeTurn.agent().agentId())
             .ownerUserId(activeTurn.agent().ownerId())
             .name("agent")
-            .driver("builtin")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();
     agentRuntime = new AgentRuntime(agent, null, null, List.of(), null);

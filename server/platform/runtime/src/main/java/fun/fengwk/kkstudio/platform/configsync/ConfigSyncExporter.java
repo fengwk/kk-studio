@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
@@ -171,18 +172,18 @@ public final class ConfigSyncExporter {
     map.put("name", agent.name());
     putIfNotNull(map, "description", agent.description());
     map.put("driver", agent.driver());
-    if ("builtin".equals(agent.driver())) {
+    if (agent.config() instanceof AgentConfig.Builtin builtin) {
       Model model =
           snapshot.models().stream()
-              .filter(candidate -> candidate.id().equals(agent.defaultModelId()))
+              .filter(candidate -> candidate.id().equals(builtin.defaultModelId()))
               .findFirst()
               .orElseThrow(
                   () ->
                       new IllegalStateException("builtin agent model is missing: " + agent.name()));
       map.put("defaultModelName", model.name());
-      putIfNotNull(map, "variant", agent.variant());
-      putIfNotNull(map, "systemPrompt", agent.systemPrompt());
-      map.put("tools", agent.tools());
+      putIfNotNull(map, "variant", builtin.variant());
+      putIfNotNull(map, "systemPrompt", builtin.systemPrompt());
+      map.put("tools", builtin.tools());
       map.put("skills", agent.skillNames());
       putProjectSkills(map, agent);
       map.put(
@@ -196,23 +197,22 @@ public final class ConfigSyncExporter {
                           .orElseThrow())
               .map(a -> AgentNameReference.fromKey(snapshot.agentKey(a)).portableValue())
               .toList());
-    } else if ("local".equals(agent.driver())) {
-      String environmentName = environmentNames.get(agent.environmentId());
+    } else {
+      AgentConfig.Local local = (AgentConfig.Local) agent.config();
+      String environmentName = environmentNames.get(local.environmentId());
       if (environmentName == null) {
         throw DomainException.conflict(
             "AGENT_ENVIRONMENT_UNAVAILABLE",
             "Agent " + agent.name() + " must be rebound to an available Environment before export");
       }
       map.put("environmentName", environmentName);
-      putIfNotNull(map, "runtime", agent.runtime());
-      putIfNotNull(map, "model", agent.model());
-      putIfNotNull(map, "effort", agent.effort());
-      putIfNotNull(map, "nativeAgent", agent.nativeAgent());
-      map.put("launchArgs", agent.launchArgs());
+      putIfNotNull(map, "runtime", local.runtime());
+      putIfNotNull(map, "model", local.model());
+      putIfNotNull(map, "effort", local.effort());
+      putIfNotNull(map, "nativeAgent", local.nativeAgent());
+      map.put("launchArgs", local.launchArgs());
       map.put("skills", agent.skillNames());
       putProjectSkills(map, agent);
-    } else {
-      throw new IllegalStateException("unsupported agent driver: " + agent.driver());
     }
     return map;
   }

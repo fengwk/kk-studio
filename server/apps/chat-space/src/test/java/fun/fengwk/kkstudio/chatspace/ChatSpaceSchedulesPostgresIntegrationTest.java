@@ -82,6 +82,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -679,8 +680,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     .id(agent)
                     .ownerUserId(actor)
                     .name("local-agent")
-                    .driver("local")
-                    .environmentId(other)
+                    .config(new AgentConfig.Local(other, "claude", null, null, null, List.of()))
                     .version(1L)
                     .build(),
                 null,
@@ -1929,7 +1929,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .id(agentId)
             .ownerUserId(owner)
             .name("agent")
-            .driver("builtin")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);

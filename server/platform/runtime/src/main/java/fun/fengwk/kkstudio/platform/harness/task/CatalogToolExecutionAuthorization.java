@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.spi.ToolExecutionAuthorization;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -49,8 +50,10 @@ public class CatalogToolExecutionAuthorization implements ToolExecutionAuthoriza
     boolean hasSubagents =
         agent.subagents().stream()
             .anyMatch(subagent -> AgentTools.eligibleSubagent(subagent, identity.placement()));
-    return AgentTools.withDerived(agent.agent().tools(), hasSubagents)
-            .contains(request.call().toolName())
+    if (!(agent.agent().config() instanceof AgentConfig.Builtin builtin)) {
+      return Optional.of(denied(request));
+    }
+    return AgentTools.withDerived(builtin.tools(), hasSubagents).contains(request.call().toolName())
         ? Optional.empty()
         : Optional.of(denied(request));
   }

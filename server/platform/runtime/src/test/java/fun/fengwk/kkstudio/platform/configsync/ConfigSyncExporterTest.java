@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
@@ -76,9 +77,9 @@ class ConfigSyncExporterTest {
     Agent local =
         Agent.builder()
             .name("orphan")
-            .driver("local")
-            .environmentId(deletedEnvironment.getId())
-            .runtime("claude")
+            .config(
+                new AgentConfig.Local(
+                    deletedEnvironment.getId(), "claude", null, null, null, List.of()))
             .build();
     DomainException error =
         assertThrows(
@@ -148,23 +149,23 @@ class ConfigSyncExporterTest {
     Model model = model("p", "m");
     Agent builtin =
         agent("builtin-agent", "m", List.of("tool"), List.of()).toBuilder()
-            .driver("builtin")
-            .defaultModelId(model.id())
-            .variant("default")
-            .tools(new ArrayList<>(List.of("tool")))
+            .config(
+                new AgentConfig.Builtin(
+                    model.id(), null, "default", new ArrayList<>(List.of("tool"))))
             .skillNames(List.of("skill"))
             .build();
     var environment = environment("dev-env");
     Agent local =
         Agent.builder()
             .name("local-agent")
-            .driver("local")
-            .environmentId(environment.getId())
-            .runtime("claude")
-            .model("sonnet")
-            .effort("high")
-            .nativeAgent("general-purpose")
-            .launchArgs(List.of("--verbose"))
+            .config(
+                new AgentConfig.Local(
+                    environment.getId(),
+                    "claude",
+                    "sonnet",
+                    "high",
+                    "general-purpose",
+                    List.of("--verbose")))
             .skillNames(List.of("Git Helper"))
             .useProjectSkills(true)
             .build();

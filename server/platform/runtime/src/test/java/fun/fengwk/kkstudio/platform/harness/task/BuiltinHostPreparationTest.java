@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -269,8 +270,9 @@ class BuiltinHostPreparationTest {
             .id(agentId)
             .ownerUserId(owner)
             .name("assistant")
-            .driver("builtin")
-            .tools(tools.contains("shell") ? List.of("shell") : List.of())
+            .config(
+                new AgentConfig.Builtin(
+                    null, null, null, tools.contains("shell") ? List.of("shell") : List.of()))
             .skillIds(SKILLS)
             .version(1L)
             .build();

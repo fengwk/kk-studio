@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -160,16 +161,20 @@ public final class ConfigSyncGraph {
   private List<ConfigSyncRef> agentDependencies(
       Agent agent, Map<UUID, String> environmentNames, ConfigSyncSnapshot snapshot) {
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
-    if ("builtin".equals(agent.driver()) && agent.defaultModelId() != null) {
-      snapshot.models().stream()
-          .filter(candidate -> candidate.id().equals(agent.defaultModelId()))
-          .findFirst()
-          .ifPresent(model -> deps.add(ConfigSyncRefs.model(model.name())));
-    }
-    if ("local".equals(agent.driver()) && agent.environmentId() != null) {
-      String environmentName = environmentNames.get(agent.environmentId());
-      if (environmentName != null) {
-        deps.add(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, environmentName));
+    switch (agent.config()) {
+      case AgentConfig.Builtin builtin -> {
+        if (builtin.defaultModelId() != null) {
+          snapshot.models().stream()
+              .filter(candidate -> candidate.id().equals(builtin.defaultModelId()))
+              .findFirst()
+              .ifPresent(model -> deps.add(ConfigSyncRefs.model(model.name())));
+        }
+      }
+      case AgentConfig.Local local -> {
+        String environmentName = environmentNames.get(local.environmentId());
+        if (environmentName != null) {
+          deps.add(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, environmentName));
+        }
       }
     }
     for (UUID subagent : agent.subagentIds()) {

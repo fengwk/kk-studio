@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
@@ -386,7 +387,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                       agent.executionOverride(),
                       new AgentMessage(
                           AgentMessageRole.USER, List.of(new TempReceiptMessageContent(receipt))),
-                      agent.ref(),
+                      AgentRuntimeAdapter.ref(agent),
                       grant.placement(),
                       grant.spaceId(),
                       null);

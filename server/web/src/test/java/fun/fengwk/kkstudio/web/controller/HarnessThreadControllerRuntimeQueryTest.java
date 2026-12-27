@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
@@ -186,7 +187,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             .id(id(2))
             .ownerUserId(id(3))
             .name("deleted-model-agent")
-            .driver("builtin")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();
     when(catalogAgents.readCurrentAgent(id(2), id(3)))

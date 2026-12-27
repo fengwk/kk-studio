@@ -1,44 +1,39 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
 import lombok.Builder;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
-/** User-owned Agent row and normalized catalog configuration. */
+/** User-owned Agent row with common facts, driver configuration and delegation/skill edges. */
 @Builder(toBuilder = true)
 public record Agent(
     UUID id,
     UUID ownerUserId,
     String name,
     String description,
-    String driver,
-    UUID environmentId,
-    UUID defaultModelId,
-    String systemPrompt,
-    String variant,
-    List<String> tools,
+    AgentConfig config,
     List<UUID> skillIds,
     List<String> skillNames,
     boolean useProjectSkills,
     List<UUID> subagentIds,
-    String runtime,
-    String model,
-    String effort,
-    String nativeAgent,
-    List<String> launchArgs,
-    Instant deletedAt,
+    @Nullable Instant deletedAt,
     Long version,
     Instant createdAt,
     Instant updatedAt) {
 
   public Agent {
-    tools = tools == null ? List.of() : List.copyOf(tools);
+    Objects.requireNonNull(config, "config");
     skillIds = skillIds == null ? List.of() : List.copyOf(skillIds);
     skillNames = skillNames == null ? List.of() : List.copyOf(skillNames);
     subagentIds = subagentIds == null ? List.of() : List.copyOf(subagentIds);
-    launchArgs = launchArgs == null ? List.of() : List.copyOf(launchArgs);
+  }
+
+  public String driver() {
+    return config.driver();
   }
 
   public boolean deleted() {
