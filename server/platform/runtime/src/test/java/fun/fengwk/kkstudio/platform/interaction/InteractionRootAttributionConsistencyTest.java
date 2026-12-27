@@ -127,8 +127,7 @@ class InteractionRootAttributionConsistencyTest {
 
     // 提交：同一后代来源也按相同 Runtime 事实解析真实根。
     TurnIdentity turn = mock(TurnIdentity.class);
-    when(turn.turnId()).thenReturn(id(103));
-    when(runtime.findActiveTurn(childThreadId)).thenReturn(Optional.of(turn));
+    when(runtime.requireThreadTurnIdentity(childThreadId, id(103))).thenReturn(turn);
     TurnToolInputSubmissionCommand command =
         new TurnToolInputSubmissionCommand(
             childThreadId,

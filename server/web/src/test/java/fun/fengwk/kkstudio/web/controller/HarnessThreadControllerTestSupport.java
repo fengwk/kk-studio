@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -83,6 +84,7 @@ abstract class HarnessThreadControllerTestSupport {
     activeTurn = mock(TurnIdentity.class);
     when(activeTurn.turnId()).thenReturn(id(500));
     when(runtime.findActiveTurn(any(UUID.class))).thenReturn(Optional.of(activeTurn));
+    when(runtime.requireThreadTurnIdentity(any(UUID.class), eq(id(500)))).thenReturn(activeTurn);
     transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any()))
         .thenAnswer(call -> new SimpleTransactionStatus());

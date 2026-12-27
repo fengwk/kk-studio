@@ -320,6 +320,40 @@ class ExecutionActivityTest {
   }
 
   @Test
+  void resolvesQueuedChildTurnAndReplaysOnlyItsOwnBranch() {
+    var f = new Fixture(ThreadKind.SUBAGENT);
+    var runtime =
+        new HarnessRuntime(
+            f.store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
+    UUID child = f.baseline.threadId();
+    UUID root = runtime.findRootThreadId(child).orElseThrow();
+    var previous = f.start(true);
+    f.close(false);
+    var queued = f.queue();
+    assertEquals(queued, runtime.requireThreadTurnIdentity(child, queued.turnId()));
+    assertEquals(previous, runtime.requireThreadTurnIdentity(child, previous.turnId()));
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () -> runtime.requireThreadTurnIdentity(root, previous.turnId()))
+            .reason());
+    f.store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(root).orElseThrow();
+          var sharedHead = tx.threads().find(child).orElseThrow().headEntryId();
+          tx.threads().update(thread.advanceHead(sharedHead, T1));
+          return null;
+        });
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () -> runtime.requireThreadTurnIdentity(root, previous.turnId()))
+            .reason());
+  }
+
+  @Test
   void exitPendingRejectsAppendButAcceptsStop() {
     var f = new Fixture();
     var identity = f.start(true);

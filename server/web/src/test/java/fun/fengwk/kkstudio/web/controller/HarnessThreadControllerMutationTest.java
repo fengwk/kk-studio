@@ -85,7 +85,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                 .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
         .andExpect(status().isConflict());
 
-    verify(runtime).findActiveTurn(id(1));
+    verify(runtime).requireThreadTurnIdentity(id(1), id(500));
     verify(runtime, never()).setTurnYolo(id(1), id(500), PRINCIPAL.userId(), true);
     verify(runtime, never()).getThreadSnapshot(id(1));
   }

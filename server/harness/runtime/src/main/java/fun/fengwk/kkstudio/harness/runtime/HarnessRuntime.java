@@ -172,6 +172,37 @@ public final class HarnessRuntime implements JobOperations {
                             ExecutionActivity.read(tx, thread, driverRegistry).identity())));
   }
 
+  /** 为授权预读精确 Thread 的回合身份；仅重放时查找当前分支上由该 Thread 发起的回合。 */
+  public TurnIdentity requireThreadTurnIdentity(UUID threadId, UUID turnId) {
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(turnId, "turnId");
+    return store.readSnapshot(
+        tx -> {
+          ThreadState thread =
+              tx.threads()
+                  .find(threadId)
+                  .orElseThrow(
+                      () ->
+                          DomainException.notFound(
+                              "thread", "thread " + threadId + " does not exist"));
+          TurnIdentity active = findActiveThreadTurn(tx, thread).orElse(null);
+          if (active != null && turnId.equals(active.turnId())) {
+            return active;
+          }
+          for (var entry : tx.entries().loadPath(thread.headEntryId()).entries()) {
+            if (entry.payload() instanceof TurnStartPayload start
+                && threadId.equals(start.ownerThreadId())
+                && start.identity() != null
+                && turnId.equals(start.identity().turnId())) {
+              return start.identity();
+            }
+          }
+          throw DomainException.conflict(
+              HarnessConflictReason.TURN_TARGET_INACTIVE.name(),
+              "turn is not active or available for replay");
+        });
+  }
+
   /** 在调用方持有的事务内读取精确 Thread 的活动身份，不另开快照事务。 */
   public Optional<TurnIdentity> findActiveThreadTurn(
       HarnessStore.Transaction tx, ThreadState thread) {

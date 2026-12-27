@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
@@ -410,7 +409,7 @@ public class HarnessThreadService {
           withTurnLock(
               actor,
               threadId,
-              turnIdentity(threadId, turnId),
+              runtime.requireThreadTurnIdentity(threadId, turnId),
               () -> runtime.setTurnYolo(threadId, turnId, actor.userId(), command.enabled()));
     }
     ThreadSnapshot snapshot = readSnapshot(actor, updated.id(), null);
@@ -425,7 +424,7 @@ public class HarnessThreadService {
 
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
   public HarnessThreadStopResultDTO stop(StudioPrincipal actor, TurnStopCommand command) {
-    TurnIdentity target = turnIdentity(command.threadId(), command.turnId());
+    TurnIdentity target = runtime.requireThreadTurnIdentity(command.threadId(), command.turnId());
     StopResult result =
         lockingTransactions.execute(
             status -> {
@@ -436,29 +435,6 @@ public class HarnessThreadService {
     var dto = HarnessRuntimeResponseMapper.toStopResultDto(result, postStop, lookup(postStop));
     withAgentEnvironment(dto.getThread());
     return dto;
-  }
-
-  private TurnIdentity turnIdentity(UUID threadId, UUID turnId) {
-    TurnIdentity active =
-        runtime
-            .findActiveTurn(threadId)
-            .filter(identity -> identity.turnId().equals(turnId))
-            .orElse(null);
-    if (active != null) {
-      return active;
-    }
-    return runtime.getThreadHistory(threadId).path().entries().stream()
-        .filter(entry -> entry.payload() instanceof TurnStartPayload)
-        .map(entry -> (TurnStartPayload) entry.payload())
-        .filter(start -> start.ownerThreadId().equals(threadId))
-        .map(TurnStartPayload::identity)
-        .filter(Objects::nonNull)
-        .filter(identity -> identity.turnId().equals(turnId))
-        .findFirst()
-        .orElseThrow(
-            () ->
-                DomainException.conflict(
-                    "TURN_TARGET_INACTIVE", "turn is not active or available for replay"));
   }
 
   private <T> T withTurnLock(

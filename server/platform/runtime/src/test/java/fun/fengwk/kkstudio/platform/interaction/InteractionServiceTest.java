@@ -53,8 +53,7 @@ class InteractionServiceTest {
     when(runtime.findRootThreadId(any()))
         .thenAnswer(invocation -> Optional.of(invocation.getArgument(0)));
     identity = mock(TurnIdentity.class);
-    when(identity.turnId()).thenReturn(id(103));
-    when(runtime.findActiveTurn(id(100))).thenReturn(Optional.of(identity));
+    when(runtime.requireThreadTurnIdentity(id(100), id(103))).thenReturn(identity);
     service =
         new InteractionService(runtime, authorization, mock(PlatformTransactionManager.class));
   }

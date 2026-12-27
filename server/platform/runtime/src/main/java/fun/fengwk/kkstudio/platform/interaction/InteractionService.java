@@ -5,13 +5,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -56,7 +54,7 @@ public class InteractionService {
     Objects.requireNonNull(principal, "principal");
     Objects.requireNonNull(command, "command");
     UUID rootThreadId = rootResolver.requireRootId(command.threadId());
-    TurnIdentity target = turnIdentity(command.threadId(), command.turnId());
+    TurnIdentity target = runtime.requireThreadTurnIdentity(command.threadId(), command.turnId());
     return lockingTransactions.execute(
         status -> {
           turnAuthorization.lockActive(principal.userId(), rootThreadId, target);
@@ -84,7 +82,7 @@ public class InteractionService {
     Objects.requireNonNull(command, "command");
     ToolApprovalCommand approval = command.approval();
     UUID rootThreadId = rootResolver.requireRootId(approval.threadId());
-    TurnIdentity target = turnIdentity(approval.threadId(), command.turnId());
+    TurnIdentity target = runtime.requireThreadTurnIdentity(approval.threadId(), command.turnId());
     return lockingTransactions.execute(
         status -> {
           turnAuthorization.lockActive(principal.userId(), rootThreadId, target);
@@ -100,28 +98,5 @@ public class InteractionService {
               new TurnToolApprovalCommand(
                   principal.userId(), command.turnId(), authenticatedApproval));
         });
-  }
-
-  private TurnIdentity turnIdentity(UUID threadId, UUID turnId) {
-    TurnIdentity active =
-        runtime
-            .findActiveTurn(threadId)
-            .filter(identity -> identity.turnId().equals(turnId))
-            .orElse(null);
-    if (active != null) {
-      return active;
-    }
-    return runtime.getThreadHistory(threadId).path().entries().stream()
-        .filter(entry -> entry.payload() instanceof TurnStartPayload)
-        .map(entry -> (TurnStartPayload) entry.payload())
-        .filter(start -> start.ownerThreadId().equals(threadId))
-        .map(TurnStartPayload::identity)
-        .filter(Objects::nonNull)
-        .filter(identity -> identity.turnId().equals(turnId))
-        .findFirst()
-        .orElseThrow(
-            () ->
-                DomainException.conflict(
-                    "TURN_TARGET_INACTIVE", "turn is not active or available for replay"));
   }
 }
