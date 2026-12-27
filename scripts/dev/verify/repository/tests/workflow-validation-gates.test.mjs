@@ -236,7 +236,7 @@ test('Java integration tests build their own daemon with the configured Go toolc
   assert.match(shard, /mvn -f server\/pom\.xml -B -ntp test "-Dsurefire\.excludesFile=\$excludes"/)
 })
 
-test('Docker pull requests reuse Java gates without entering the publish path', () => {
+test('Docker pull requests reuse Java and Web gates without entering the publish path', () => {
   const [nonPublish, publish] = docker.split('\n  publish:\n')
   // Pin the PR trigger and job boundaries without running Maven or publishing anything.
   assert.match(nonPublish, /^  pull_request:\n    branches:\n      - main\n      - dev\n(?=  \w+:)/m)
@@ -246,8 +246,8 @@ test('Docker pull requests reuse Java gates without entering the publish path', 
   assert.doesNotMatch(nonPublish, /uses: actions\/checkout@[^\n]+\n(?!        with:\n          persist-credentials: false\n)/)
 
   const validate = dockerJob('validate')
-  for (const job of [validate, dockerJob('java_shard')]) {
-    assert.match(job, /if: github\.event_name == 'pull_request' \|\| github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)\n/)
+  for (const id of ['validate', 'java_shard', 'validate_frontend', 'frontend_coverage', 'frontend_browser']) {
+    assert.match(dockerJob(id), /^    if: github\.event_name == 'pull_request' \|\| github\.ref_name == 'main' \|\| \(github\.event_name == 'workflow_dispatch' && inputs\.validate_only\)$/m, id)
   }
   assert.match(validate, /path: runtime\/cache\/ide-static\n\s+key: ide-static-\$\{\{ hashFiles\('environment\/runtime-manifest\.json', 'scripts\/dev\/lib\/stage-ide-static\.mjs'\) \}\}/)
   assert.match(validate, /scripts\/dev\/package-distribution\.sh --all-modules/)
@@ -436,6 +436,14 @@ test('the frontend quality gate checks browser protobuf output with the Daemon c
 test('the frontend quality gate and both Playwright shards run independently with separate diagnostics', () => {
   const quality = dockerJob('validate_frontend')
   const browser = dockerJob('frontend_browser')
+  // Build already runs the production typecheck; coverage runs the full Vitest suite.
+  const { scripts } = JSON.parse(readFileSync(`${root}/client/web/package.json`, 'utf8'))
+  assert.ok(scripts.build.split(' && ').includes(scripts.typecheck))
+  assert.equal(scripts.typecheck, 'tsc -b')
+  assert.equal(scripts['typecheck:test'], 'tsc -p tsconfig.test.json')
+  assert.equal(scripts.lint, 'eslint .')
+  assert.equal(scripts.coverage, 'vitest run --coverage')
+  assert.match(scripts['test:browser'], /&& playwright test$/)
   for (const script of ['lint', 'typecheck:test', 'build']) {
     assert.ok(quality.includes(`run: npm --prefix client/web run ${script}\n`), script)
   }

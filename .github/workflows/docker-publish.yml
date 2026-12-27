@@ -8,7 +8,7 @@
 # `main` 并行执行 preflight、Java 测试分片与发行包门禁、前端门禁和可复用 Daemon CI。
 # Java 门禁只构建一次带内嵌前端的发行 Fat JAR；启动烟测与合并覆盖率校验通过后，
 # 将它作为同 run artifact 交给 publish。`dev` push 只跑 preflight 并从源码构建镜像。
-# 发往 `main` 或 `dev` 的 PR 复用 Java 门禁，不暂存或上传发布 artifact，也不运行镜像发布。
+# 发往 `main` 或 `dev` 的 PR 复用 Java 和 Web 门禁，不暂存或上传发布 artifact，也不运行镜像发布。
 # 真实模型 E2E 与真实端到端 UI E2E 不在此工作流内。
 #
 # Registry credential 只来自 Actions secrets，不作为 build arg、不进入 image layer
@@ -412,7 +412,7 @@ jobs:
 
   frontend_coverage:
     name: frontend coverage
-    if: github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
+    if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -440,7 +440,7 @@ jobs:
 
   validate_frontend:
     name: validate frontend
-    if: github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
+    if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
     needs: preflight
     runs-on: ubuntu-latest
     steps:
@@ -472,7 +472,7 @@ jobs:
 
   frontend_browser:
     name: frontend browser shard ${{ matrix.shard }}/2
-    if: github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
+    if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
     needs: preflight
     strategy:
       fail-fast: false
