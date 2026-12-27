@@ -72,9 +72,7 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
     }
     var status =
         runtimes.getObject().getThreadStatuses(List.of(target)).stream().findFirst().orElse(null);
-    if (status == null
-        || !status.thread().id().equals(target)
-        || histories.requireVisibleThread(execution, target) == null) {
+    if (status == null || !status.thread().id().equals(target)) {
       return forbidden();
     }
     var active = status.activeTurn();

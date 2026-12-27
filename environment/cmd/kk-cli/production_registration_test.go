@@ -32,25 +32,43 @@ import (
 )
 
 func TestProductionExecutionOperationRegistration(t *testing.T) {
+	seenOperations := make(map[string]bool)
+	for _, operation := range studioExecutionOperations {
+		if seenOperations[operation] {
+			t.Fatalf("duplicate Studio execution operation registration %q", operation)
+		}
+		seenOperations[operation] = true
+	}
 	registrations := productionRegistrations(
 		config.DaemonConfig{},
 		productionAssembly{},
 		transport.NewExecTarget(nil),
 		[]capability.Declaration{{ID: "process.exec"}},
 		new(transport.ControlConnection))
-	byName := make(map[string][]string, len(registrations))
+	if _, err := capability.NewHost(registrations); err != nil {
+		t.Fatalf("production capability declarations rejected by Host: %v", err)
+	}
+	byName := make(map[string]capability.Registration, len(registrations))
 	for _, registration := range registrations {
-		byName[registration.Name] = registration.Operations
+		byName[registration.Name] = registration
+	}
+	for name, version := range map[string]int32{
+		"process.exec": capability.Version("process.exec"),
+		"local-agent":  capability.Version("local-agent"),
+	} {
+		if got := byName[name].Version; got != version {
+			t.Errorf("%s advertised version = %d, want registered %d", name, got, version)
+		}
 	}
 	for _, operation := range []string{"agent.list", "agent.inspect", "thread.status"} {
-		for _, capability := range []string{"local-agent", "process.exec"} {
-			if !slices.Contains(byName[capability], operation) {
-				t.Errorf("%s must register %s", capability, operation)
+		for _, name := range []string{"local-agent", "process.exec"} {
+			if !slices.Contains(byName[name].Operations, operation) {
+				t.Errorf("%s must register %s", name, operation)
 			}
 		}
-		for _, capability := range []string{"exec", "file"} {
-			if slices.Contains(byName[capability], operation) {
-				t.Errorf("%s must not register %s", capability, operation)
+		for _, name := range []string{"exec", "file"} {
+			if slices.Contains(byName[name].Operations, operation) {
+				t.Errorf("%s must not register %s", name, operation)
 			}
 		}
 	}

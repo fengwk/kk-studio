@@ -39,7 +39,7 @@ class AgentInspectOperation implements ExecutionOperations.Operation {
   }
 
   @Override
-  @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ExecutionResult execute(Execution execution, List<String> args) {
     if (args.size() != 1) {
       return AgentDiscoverySupport.invalid();
@@ -59,7 +59,7 @@ class AgentInspectOperation implements ExecutionOperations.Operation {
         agents.sharedProjections(List.of(new AgentSharedProjection.Key(owner, agentId))).stream()
             .findFirst()
             .orElse(null);
-    if (item == null || !authorized(execution, agentId)) {
+    if (item == null) {
       return AgentDiscoverySupport.forbidden();
     }
     return ExecutionOperations.success(json, item);

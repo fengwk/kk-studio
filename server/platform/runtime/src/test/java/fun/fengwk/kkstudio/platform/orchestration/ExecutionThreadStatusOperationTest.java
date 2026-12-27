@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -123,16 +124,15 @@ class ExecutionThreadStatusOperationTest {
   }
 
   @Test
-  void rechecksVisibilityBeforeReturningAndValidatesArguments() {
+  void checksVisibilityOnceAndValidatesArgumentsBeforeReading() {
     when(runtimes.getObject()).thenReturn(runtime);
     ThreadState root = thread(ROOT, SESSION, null, ThreadKind.USER, HEAD);
     when(runtime.findThreadState(ROOT)).thenReturn(Optional.of(root));
     when(runtime.getThreadStatuses(List.of(ROOT)))
         .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.IDLE, null)));
-    when(access.visiblePlacement(ACTOR, SESSION))
-        .thenReturn(Optional.of(placement), Optional.empty());
-    assertThat(operation.execute(execution, List.of()).getErrorCode())
-        .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    assertThat(operation.execute(execution, List.of()).hasResultJson()).isTrue();
+    verify(access, times(1)).visiblePlacement(ACTOR, SESSION);
 
     for (List<String> bad :
         List.of(
@@ -144,6 +144,7 @@ class ExecutionThreadStatusOperationTest {
       assertThat(operation.execute(execution, bad).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
+    verify(access, times(1)).visiblePlacement(ACTOR, SESSION);
   }
 
   private static ThreadState thread(

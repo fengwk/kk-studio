@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -13,6 +15,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
@@ -23,14 +26,19 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 class AgentDiscoveryOperationsTest {
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final UUID ACTOR = UUID.randomUUID();
+  private static final UUID OTHER = UUID.randomUUID();
   private static final UUID SPACE = UUID.randomUUID();
   private static final UUID SESSION = UUID.randomUUID();
   private static final UUID ENV = UUID.randomUUID();
@@ -49,40 +57,132 @@ class AgentDiscoveryOperationsTest {
   private final Placement placement = new Placement(SPACE, ENV, "/work");
 
   @Test
-  void pagesAgentsBySpaceBoundKeysetAndRechecksEligibility() throws Exception {
+  void mergesBoundedOwnedAndSharedSourcesWithBatchAuthorizationAndNoPerItemQueries()
+      throws Exception {
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
-    UUID sharedId = UUID.randomUUID();
-    when(shares.sharedAgents(ACTOR, SPACE)).thenReturn(List.of(sharedId));
-    List<AgentSharedProjection.Key> keys = new ArrayList<>();
-    for (int i = 0; i < 101; i++) {
-      keys.add(new AgentSharedProjection.Key(i % 2 == 0 ? ACTOR : UUID.randomUUID(), uuid(i + 1)));
+    List<AgentSharedProjection.Key> ownedAll =
+        IntStream.rangeClosed(1, 60)
+            .mapToObj(i -> new AgentSharedProjection.Key(ACTOR, uuid(i)))
+            .toList();
+    List<AgentSharedProjection.Key> sharedAll = new ArrayList<>();
+    for (int i = 51; i <= 160; i++) {
+      sharedAll.add(new AgentSharedProjection.Key(i <= 60 ? ACTOR : OTHER, uuid(i)));
     }
-    when(directory.agentPage(eq(ACTOR), eq(List.of(sharedId)), any(), eq(101)))
+    Comparator<UUID> order = UuidOrder.COMPARATOR;
+    when(directory.ownedAgentPage(eq(ACTOR), any(), eq(101)))
+        .thenAnswer(
+            inv -> {
+              UUID after = inv.getArgument(1);
+              return ownedAll.stream()
+                  .filter(k -> after == null || order.compare(k.id(), after) > 0)
+                  .sorted(Comparator.comparing(AgentSharedProjection.Key::id, order))
+                  .limit(101)
+                  .toList();
+            });
+    when(shares.sharedAgentPage(eq(ACTOR), eq(SPACE), any(), eq(101)))
         .thenAnswer(
             inv -> {
               UUID after = inv.getArgument(2);
-              if (after == null) {
-                return keys;
-              }
-              return keys.stream().filter(k -> k.id().compareTo(after) > 0).limit(101).toList();
+              return sharedAll.stream()
+                  .filter(k -> after == null || order.compare(k.id(), after) > 0)
+                  .sorted(Comparator.comparing(AgentSharedProjection.Key::id, order))
+                  .limit(101)
+                  .toList();
+            });
+    // ID 77 is a stale share reference whose current owner no longer matches shared_by_user_id.
+    when(directory.activeAgentKeys(any()))
+        .thenAnswer(
+            inv -> {
+              List<AgentSharedProjection.Key> input = inv.getArgument(0);
+              assertTrue(input.size() <= 101);
+              return input.stream()
+                  .filter(k -> k.id() != null && !k.id().equals(uuid(77)))
+                  .collect(Collectors.toSet());
             });
     when(agents.sharedProjections(any()))
         .thenAnswer(
             inv -> {
               List<AgentSharedProjection.Key> requested = inv.getArgument(0);
+              assertTrue(requested.size() <= 100);
               return requested.stream().map(this::projection).toList();
             });
-    when(access.canUseAgent(eq(ACTOR), any(), eq(SPACE))).thenReturn(true);
-    when(access.canUseAgent(ACTOR, keys.get(0).id(), SPACE)).thenReturn(false);
+
+    TreeSet<UUID> expectedIds = new TreeSet<>(order);
+    for (int i = 1; i <= 60; i++) {
+      expectedIds.add(uuid(i));
+    }
+    for (int i = 51; i <= 160; i++) {
+      if (i != 77) {
+        expectedIds.add(uuid(i));
+      }
+    }
+    List<UUID> expected = expectedIds.stream().toList();
+
+    List<UUID> actual = new ArrayList<>();
+    String cursor = null;
+    for (int pageNumber = 0; ; pageNumber++) {
+      assertTrue(pageNumber < 5, "pagination did not converge");
+      List<String> args = cursor == null ? List.of() : List.of("--cursor", cursor);
+      var page = JSON.readTree(list.execute(execution, args).getResultJson());
+      assertTrue(page.path("items").size() <= 100);
+      page.path("items").forEach(n -> actual.add(UUID.fromString(n.path("id").asString())));
+      cursor = page.path("nextCursor").isNull() ? null : page.path("nextCursor").asString();
+      if (cursor == null) {
+        break;
+      }
+    }
+    assertEquals(expected, actual);
+
+    verify(access, never()).canUseAgent(any(), any(), any());
+    verify(shares, never()).sharedAgents(any(), any());
+  }
+
+  @Test
+  void advancesCursorThroughProcessedRawWindowWhenInactiveSharesReducePage() throws Exception {
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    List<AgentSharedProjection.Key> sharedAll =
+        IntStream.rangeClosed(1, 160)
+            .mapToObj(i -> new AgentSharedProjection.Key(OTHER, uuid(i)))
+            .toList();
+    when(directory.ownedAgentPage(eq(ACTOR), any(), eq(101))).thenReturn(List.of());
+    when(shares.sharedAgentPage(eq(ACTOR), eq(SPACE), any(), eq(101)))
+        .thenAnswer(
+            inv -> {
+              UUID after = inv.getArgument(2);
+              return sharedAll.stream()
+                  .filter(k -> after == null || UuidOrder.compare(k.id(), after) > 0)
+                  .limit(101)
+                  .toList();
+            });
+    // Only IDs 1..50 and 102..160 are active; raw page 1 has 50 active rows out of 101 raw rows.
+    when(directory.activeAgentKeys(any()))
+        .thenAnswer(
+            inv -> {
+              List<AgentSharedProjection.Key> input = inv.getArgument(0);
+              return input.stream()
+                  .filter(
+                      k ->
+                          k.id().getLeastSignificantBits() <= 50
+                              || k.id().getLeastSignificantBits() > 101)
+                  .collect(Collectors.toSet());
+            });
+    when(agents.sharedProjections(any()))
+        .thenAnswer(
+            inv -> {
+              List<AgentSharedProjection.Key> keys = inv.getArgument(0);
+              return keys.stream().map(this::projection).toList();
+            });
 
     var first = JSON.readTree(list.execute(execution, List.of()).getResultJson());
+    assertEquals(50, first.path("items").size());
+    assertEquals(SPACE + ":" + uuid(101), first.path("nextCursor").asString());
 
-    assertEquals(99, first.path("items").size());
-    assertFalse(first.path("items").get(0).has("systemPrompt"));
-    assertFalse(first.path("items").get(0).has("launchArgs"));
-    String cursor = first.path("nextCursor").asString();
-    assertEquals(SPACE + ":" + keys.get(99).id(), cursor);
-    verify(directory).agentPage(ACTOR, List.of(sharedId), null, 101);
+    var second =
+        JSON.readTree(
+            list.execute(execution, List.of("--cursor", first.path("nextCursor").asString()))
+                .getResultJson());
+    assertEquals(59, second.path("items").size());
+    assertTrue(second.path("nextCursor").isNull());
   }
 
   @Test
@@ -104,14 +204,11 @@ class AgentDiscoveryOperationsTest {
   }
 
   @Test
-  void listRechecksPlacementBeforeReturning() {
-    when(access.visiblePlacement(ACTOR, SESSION))
-        .thenReturn(Optional.of(placement), Optional.empty());
-    when(shares.sharedAgents(ACTOR, SPACE)).thenReturn(List.of());
-    when(directory.agentPage(ACTOR, List.of(), null, 101)).thenReturn(List.of());
-
+  void rejectsListBeforeQueryingWhenPlacementIsNotVisible() {
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.empty());
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN, list.execute(execution, List.of()).getErrorCode());
+    verifyNoInteractions(shares, directory, agents);
   }
 
   @Test
@@ -119,7 +216,7 @@ class AgentDiscoveryOperationsTest {
     UUID target = UUID.randomUUID();
     UUID owner = UUID.randomUUID();
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
-    when(access.canUseAgent(ACTOR, target, SPACE)).thenReturn(true, true);
+    when(access.canUseAgent(ACTOR, target, SPACE)).thenReturn(true);
     when(agentAccess.activeOwners(List.of(target))).thenReturn(Map.of(target, owner));
     when(agents.sharedProjections(List.of(new AgentSharedProjection.Key(owner, target))))
         .thenReturn(List.of(projection(new AgentSharedProjection.Key(owner, target))));
@@ -132,6 +229,8 @@ class AgentDiscoveryOperationsTest {
     assertEquals("local", node.path("driver").asString());
     assertFalse(node.has("systemPrompt"));
     assertFalse(node.has("launchArgs"));
+    verify(access, times(1)).canUseAgent(ACTOR, target, SPACE);
+    verify(access, times(1)).visiblePlacement(ACTOR, SESSION);
   }
 
   @Test

@@ -103,6 +103,7 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadStatusOperation;
@@ -1812,6 +1813,7 @@ class ChatSpacePostgresIntegrationTest {
     UUID shared = agent(owner, "shared");
     UUID privateOther = agent(owner, "private");
     shareAgent(space, owner, shared);
+    shareAgent(space, member, owned);
     List<UUID> expected = new ArrayList<>(List.of(owned, shared));
     for (int i = 0; i < 100; i++) {
       UUID extra = agent(owner, "bulk-" + i);
@@ -1820,6 +1822,13 @@ class ChatSpacePostgresIntegrationTest {
     }
     UUID onlyOtherSpace = agent(owner, "other-shared");
     shareAgent(otherSpace, owner, onlyOtherSpace);
+    UUID disabledOwner = user("discover-disabled", false);
+    spaces.putMember(owner, space, disabledOwner, Role.MEMBER);
+    UUID disabledAgent = agent(disabledOwner, "disabled-shared");
+    shareAgent(space, disabledOwner, disabledAgent);
+    jdbc.sql("update studio_user set disabled_at = current_timestamp where id = :user")
+        .param("user", disabledOwner)
+        .update();
 
     AgentService agentService = context.getBean(AgentService.class);
     when(agentService.sharedProjections(any()))
@@ -1852,37 +1861,49 @@ class ChatSpacePostgresIntegrationTest {
     assertNotNull(agentList);
     assertNotNull(agentInspect);
     assertNotNull(threadStatus);
+    assertNotNull(
+        new ExecutionOperations(id -> Optional.empty(), List.copyOf(operations.values())));
 
     ObjectMapper json = context.getBean(ObjectMapper.class);
     Execution execution =
         new Execution(
             UUID.randomUUID(), member, session, root, space, environment, "/workspace/project");
 
-    var page1 = json.readTree(agentList.execute(execution, List.of()).getResultJson());
-    assertEquals(100, page1.path("items").size());
-    String cursor = page1.path("nextCursor").asString();
-    assertNotNull(cursor);
-    var page2 =
-        json.readTree(agentList.execute(execution, List.of("--cursor", cursor)).getResultJson());
-    assertEquals(2, page2.path("items").size());
-    assertTrue(page2.path("nextCursor").isNull());
-
     Set<UUID> seen = new HashSet<>();
-    page1.path("items").forEach(item -> seen.add(UUID.fromString(item.path("id").asText())));
-    page2.path("items").forEach(item -> seen.add(UUID.fromString(item.path("id").asText())));
+    List<String> cursors = new ArrayList<>();
+    String cursor = null;
+    for (int pageNumber = 0; ; pageNumber++) {
+      assertTrue(pageNumber < 5, "agent.list pagination did not converge");
+      List<String> args = cursor == null ? List.of() : List.of("--cursor", cursor);
+      var result = agentList.execute(execution, args);
+      assertTrue(result.hasResultJson());
+      var page = json.readTree(result.getResultJson());
+      assertTrue(page.path("items").size() <= 100);
+      for (var item : page.path("items")) {
+        assertTrue(seen.add(UUID.fromString(item.path("id").asText())));
+      }
+      cursor = page.path("nextCursor").isNull() ? null : page.path("nextCursor").asString();
+      if (cursor == null) {
+        break;
+      }
+      cursors.add(cursor);
+    }
+    assertFalse(cursors.isEmpty());
+    String nextCursor = cursors.getFirst();
     assertEquals(Set.copyOf(expected), seen);
     assertEquals(
         ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
         agentList
             .execute(
-                execution, List.of("--cursor", otherSpace + cursor.substring(cursor.indexOf(':'))))
+                execution,
+                List.of("--cursor", otherSpace + nextCursor.substring(nextCursor.indexOf(':'))))
             .getErrorCode());
 
     var inspected = agentInspect.execute(execution, List.of(shared.toString()));
     assertTrue(inspected.hasResultJson());
     assertEquals(shared.toString(), json.readTree(inspected.getResultJson()).path("id").asString());
     assertFalse(inspected.getResultJson().contains("systemPrompt"));
-    for (UUID hidden : List.of(privateOther, onlyOtherSpace)) {
+    for (UUID hidden : List.of(privateOther, onlyOtherSpace, disabledAgent)) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_FORBIDDEN,
           agentInspect.execute(execution, List.of(hidden.toString())).getErrorCode());
