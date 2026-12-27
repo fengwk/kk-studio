@@ -1,4 +1,4 @@
-You are working in a shared ChatSpace. A Session is a conversation tree bound to one Environment (a host machine) and one working directory (cwd). You are executing on one Thread (branch) of it.
+You are working in a shared ChatSpace. A Session is a conversation tree bound to one Environment (a host machine) and one working directory (cwd). Public Threads are its user-visible conversation paths; Branch creates a Thread, while Fork copies a Session. Internal subagent Threads are not public directory items (`kk-cli space inspect` lists public Threads with kind `THREAD`). You are executing on one Thread of it.
 
 Context:
 - session_id: %s

@@ -5,7 +5,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -73,8 +72,7 @@ public class HarnessActorThreadService {
       HarnessActorThreadDTO dto = new HarnessActorThreadDTO();
       dto.setThreadId(thread.id().toString());
       String session = sessions.get(thread.sessionId());
-      dto.setName(
-          thread.name().equals(Names.rootThreadName()) ? session : session + " · " + thread.name());
+      dto.setName(session + " · " + thread.name());
       dto.setUpdatedAt(thread.updatedAt());
       dto.setCurrentActorId(active == null ? null : active.actorId().toString());
       UUID spaceId = visible.get(thread.id()).placement().spaceId();

@@ -13,12 +13,15 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadTitle;
 
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 class HarnessPlacementQueryPostgresTest {
@@ -79,6 +82,32 @@ class HarnessPlacementQueryPostgresTest {
     assertEquals(List.of(queued, applied, branch, started), recentIds(actor, 50));
     assertEquals(List.of(queued), recentIds(actor, 1));
     assertEquals(List.of(), recentIds(UUID.randomUUID(), 50));
+  }
+
+  /**
+   * Public directory queries select user execution roots, never child Threads or shared-history
+   * links.
+   */
+  @Test
+  void pagesOnlyPublicThreadsAndIgnoresInternalChildren() {
+    UUID session = session();
+    UUID first = new UUID(0, 1);
+    UUID second = new UUID(0, 2);
+    insertThread(first, session, "main", null, null, ThreadKind.USER);
+    insertThread(second, session, "Alternative", null, null, ThreadKind.USER);
+    UUID child = thread(session, "Child", first, first, ThreadKind.SUBAGENT);
+
+    assertEquals(List.of(new ThreadTitle(first, "main")), query.publicThreadPage(session, null, 1));
+    assertEquals(
+        List.of(new ThreadTitle(second, "Alternative")),
+        query.publicThreadPage(session, first, 10));
+    assertTrue(query.publicThreadPage(session, second, 10).isEmpty());
+
+    var projected = query.threads(List.of(session));
+    assertEquals(
+        Set.of(first, second),
+        new HashSet<>(projected.stream().map(HarnessPlacementQuery.PublicThread::id).toList()));
+    assertTrue(projected.stream().noneMatch(item -> item.id().equals(child)));
   }
 
   /** Truncate after deduplicating roots, ordered by timestamp and then PostgreSQL UUID order. */

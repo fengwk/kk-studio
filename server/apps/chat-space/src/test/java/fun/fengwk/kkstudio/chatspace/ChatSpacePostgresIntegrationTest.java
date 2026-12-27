@@ -116,10 +116,12 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
@@ -127,6 +129,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /**
  * Focused integration coverage of ChatSpace authorization, locking, revocation, and directory
@@ -1688,7 +1691,59 @@ class ChatSpacePostgresIntegrationTest {
         .param("environment", environment)
         .param("owner", owner)
         .update();
-    seedHarnessSubagent(UUID.randomUUID(), root, branchSettings("inspect"));
+    // Alternative shares the head Entry without an execution parent; Child has an execution parent.
+    UUID alternative = UUID.randomUUID();
+    UUID child = UUID.randomUUID();
+    harnessStore()
+        .transaction(
+            storeTx -> {
+              storeTx
+                  .threads()
+                  .insert(
+                      new ThreadState(
+                          alternative,
+                          session,
+                          null,
+                          head,
+                          "1".repeat(64),
+                          "Alternative",
+                          alternative,
+                          null,
+                          ThreadKind.USER,
+                          null,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          storeTx.now(),
+                          storeTx.now()));
+              return null;
+            });
+    harnessStore()
+        .transaction(
+            storeTx -> {
+              storeTx
+                  .threads()
+                  .insert(
+                      new ThreadState(
+                          child,
+                          session,
+                          root,
+                          head,
+                          null,
+                          "Child",
+                          root,
+                          null,
+                          ThreadKind.SUBAGENT,
+                          null,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          storeTx.now(),
+                          storeTx.now()));
+              return null;
+            });
     var inspect =
         context.getBeansOfType(Operation.class).values().stream()
             .filter(operation -> operation.name().equals("space.inspect"))
@@ -1723,16 +1778,38 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals("SESSION", sessionEntry.path("kind").asText());
     assertEquals(session.toString(), sessionEntry.path("id").asText());
     assertEquals("Session", sessionEntry.path("title").asText());
-    var expandBranches = List.of("--cursor", sessionEntry.path("childrenCursor").asText());
-    var branches = json.readTree(inspect.execute(execution, expandBranches).getResultJson());
-    assertEquals(session.toString(), branches.path("parentId").asText());
-    assertEquals(1, branches.path("entries").size());
-    assertEquals(root.toString(), branches.path("entries").get(0).path("id").asText());
+    var expandThreads = List.of("--cursor", sessionEntry.path("childrenCursor").asText());
+    assertTrue(sessionEntry.path("childrenCursor").asText().contains(":THREAD:"));
+    var threads = json.readTree(inspect.execute(execution, expandThreads).getResultJson());
+    assertEquals(session.toString(), threads.path("parentId").asText());
+    assertEquals(2, threads.path("entries").size());
+    var publicIds = new HashSet<String>();
+    threads
+        .path("entries")
+        .forEach(
+            entry -> {
+              assertEquals("THREAD", entry.path("kind").asText());
+              assertTrue(entry.path("childrenCursor").isNull());
+              publicIds.add(entry.path("id").asText());
+            });
+    assertEquals(Set.of(root.toString(), alternative.toString()), publicIds);
+
+    var projected = context.getBean(ChatSpaceTreeProjection.class).project(owner, space);
+    var projectedSession =
+        projected.sessions().stream()
+            .filter(item -> item.id().equals(session))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(
+        Set.of(root.toString(), alternative.toString()),
+        projectedSession.threads().stream()
+            .map(item -> item.id().toString())
+            .collect(Collectors.toSet()));
 
     spaces.removeMember(owner, space, member);
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        inspect.execute(execution, expandBranches).getErrorCode());
+        inspect.execute(execution, expandThreads).getErrorCode());
   }
 
   private boolean departAfter(CyclicBarrier barrier, UUID actor, UUID space) throws Exception {

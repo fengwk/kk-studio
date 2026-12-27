@@ -39,6 +39,8 @@ class ChatSpaceInspectTest {
     assertInvalid(List.of("--cursor", "not-a-cursor"));
     assertInvalid(List.of("--cursor", UUID.randomUUID() + ":GROUP:-:GROUP:-"));
     assertInvalid(List.of("--cursor", SPACE + ":SESSION:-:BRANCH:-"));
+    assertInvalid(List.of("--cursor", SPACE + ":SESSION:" + UUID.randomUUID() + ":GROUP:-"));
+    assertInvalid(List.of("--cursor", SPACE + ":THREAD:" + UUID.randomUUID() + ":GROUP:-"));
     assertInvalid(List.of("--cursor", SPACE + ":UNKNOWN:" + UUID.randomUUID() + ":GROUP:-"));
     verifyNoInteractions(jdbc, access, harness);
   }

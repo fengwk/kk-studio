@@ -223,7 +223,7 @@ public class ChatSpaceSessionCreation {
         new AgentMessage(
             AgentMessageRole.USER,
             HarnessRuntimeRequestMapper.toUserMessageContents(request.contents()));
-    UUID branchThread = id("branch-thread", actor.toString() + source + key);
+    UUID newThreadId = id("branch-thread", actor.toString() + source + key);
     var initial =
         Objects.requireNonNull(
             writes.execute(
@@ -235,7 +235,7 @@ public class ChatSpaceSessionCreation {
                       turnPreparation.select(
                           Purpose.MESSAGE,
                           actor,
-                          new Target(sourceState.sessionId(), branchThread),
+                          new Target(sourceState.sessionId(), newThreadId),
                           grant.spaceId(),
                           grant.placement(),
                           agent);
@@ -256,7 +256,7 @@ public class ChatSpaceSessionCreation {
                   turnPreparation.select(
                       Purpose.MESSAGE,
                       actor,
-                      new Target(sourceState.sessionId(), branchThread),
+                      new Target(sourceState.sessionId(), newThreadId),
                       grant.spaceId(),
                       grant.placement(),
                       currentAgent);
@@ -271,13 +271,13 @@ public class ChatSpaceSessionCreation {
                       grant.placement(),
                       grant.spaceId(),
                       preparation);
-              boolean replay = harness.findThreadState(branchThread).isPresent();
+              boolean replay = harness.findThreadState(newThreadId).isPresent();
               var receipt =
                   acceptance.createExecutionBranch(
                       source,
                       request.expectedHeadEntryId(),
                       request.turnEndEntryId(),
-                      branchThread,
+                      newThreadId,
                       title,
                       opening,
                       limits.resolve(currentAgent.ownerId(), currentAgent.model()));
