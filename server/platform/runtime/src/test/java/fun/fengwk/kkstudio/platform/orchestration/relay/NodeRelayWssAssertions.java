@@ -152,7 +152,7 @@ public final class NodeRelayWssAssertions {
             .setKind(EnvOperationKey.Kind.EXEC)
             .setOperationId(operationId.toString())
             .setSourceExecutionId(executionId.toString())
-            .setTurnId(turnId.toString())
+            .setControlId(turnId.toString())
             .build();
     var operation =
         new PostgresqlEnvOperationLedger.Operation(

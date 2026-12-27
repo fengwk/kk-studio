@@ -127,7 +127,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
   private static LocalLaunchAuthorization authorization(Authorization authorization) {
     return LocalLaunchAuthorization.newBuilder()
         .setExecutionId(authorization.executionId().toString())
-        .setTurnId(authorization.turnId().toString())
+        .setControlId(authorization.turnId().toString())
         .setDaemonInstanceId(authorization.instance().toString())
         .setRouteGeneration(authorization.generation().toString())
         .setIssuedAtMillis(authorization.issuedAtMillis())

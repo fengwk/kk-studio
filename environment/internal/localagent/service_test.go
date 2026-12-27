@@ -39,7 +39,7 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	}
 	route := Route{uuid.New(), uuid.New()}
 	id, execution := uuid.New(), uuid.New()
-	auth := &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	auth := &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
 	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: cwd, Input: "fixture", FreshSessionPrefix: "context"}
 	start := &p.LocalTurnControl{RunId: id, RequestId: "start", Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: auth}}}
 	attach := &p.LocalTurnControl{RunId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}
@@ -291,7 +291,7 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			host := new(controlCallHost)
 			s := startTestService(t, host, 1)
-			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: execution, DaemonInstanceId: instance}, State: running, Epoch: "epoch", Question: "question", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: uuid.New(), ExecutionId: execution, DaemonInstanceId: instance}, State: running, Epoch: "epoch", Question: "question", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
 			s.mu.Lock()
 			s.records[run], s.live[run] = r, &liveTurn{ready: ready, revoke: func() {}}
 			if tc.change != nil {
@@ -324,7 +324,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id, execution, epoch := uuid.New(), uuid.New(), "stream-epoch"
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -340,7 +340,7 @@ func TestRuntimeFrameWaitsForSubscriptionAckBeforeTrim(t *testing.T) {
 	}()
 	// Writes to a different record wake all subscribers, but are not ACK progress.
 	otherID := uuid.New()
-	other := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+	other := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "other", Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[otherID] = other
 	s.mu.Unlock()
@@ -394,7 +394,7 @@ waitingForAck:
 
 	// Shutdown interrupts backpressure without waiting for the grace period.
 	id = uuid.New()
-	r = &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+	r = &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: epoch, Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r
 	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget-2048)}})
@@ -432,7 +432,7 @@ func TestJournalTrimKeepsReconciliation(t *testing.T) {
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id := uuid.New()
 	route := Route{uuid.New(), uuid.New()}
-	auth := &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	auth := &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
 	r := &journalRecord{Authorization: auth, State: running, Epoch: "epoch", Expires: s.now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.mu.Lock()
 	s.records[id] = r

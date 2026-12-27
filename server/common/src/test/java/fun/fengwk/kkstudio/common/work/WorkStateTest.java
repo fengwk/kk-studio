@@ -16,8 +16,8 @@ import java.util.UUID;
 class WorkStateTest {
 
   private static final Instant T0 = Instant.parse("2026-09-27T10:00:00Z");
-  private static final UUID ENV = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final UUID OTHER_ENV = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final UUID ROUTE = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final UUID OTHER_ROUTE = UUID.fromString("22222222-2222-2222-2222-222222222222");
   private static final UUID TOKEN = UUID.fromString("33333333-3333-3333-3333-333333333333");
   private static final UUID OTHER = UUID.fromString("44444444-4444-4444-4444-444444444444");
 
@@ -29,7 +29,7 @@ class WorkStateTest {
     assertEquals(1L, state.wakeVersion());
     assertNull(state.leaseToken());
     assertNull(state.leaseUntil());
-    assertNull(state.requiredEnvironmentId());
+    assertNull(state.routeKey());
   }
 
   @Test
@@ -48,14 +48,14 @@ class WorkStateTest {
   }
 
   @Test
-  void requestFreezesEnvironmentAffinityAndRejectsConflict() {
-    WorkState initial = WorkState.initial(T0, ENV);
+  void requestFreezesRouteKeyAndRejectsConflict() {
+    WorkState initial = WorkState.initial(T0, ROUTE);
 
-    assertEquals(ENV, initial.request(T0, null).requiredEnvironmentId());
-    assertEquals(ENV, initial.request(T0, ENV).requiredEnvironmentId());
-    assertThrows(IllegalArgumentException.class, () -> initial.request(T0, OTHER_ENV));
+    assertEquals(ROUTE, initial.request(T0, null).routeKey());
+    assertEquals(ROUTE, initial.request(T0, ROUTE).routeKey());
+    assertThrows(IllegalArgumentException.class, () -> initial.request(T0, OTHER_ROUTE));
     assertThrows(
-        IllegalArgumentException.class, () -> WorkState.initial(T0, null).request(T0, ENV));
+        IllegalArgumentException.class, () -> WorkState.initial(T0, null).request(T0, ROUTE));
   }
 
   @Test
@@ -155,13 +155,13 @@ class WorkStateTest {
 
   @Test
   void releaseClearsLeaseKeepsWakeVersionAndPullsDueIfFuture() {
-    WorkState claimed = WorkState.initial(T0, ENV).claim(T0, TOKEN, T0.plusSeconds(30));
+    WorkState claimed = WorkState.initial(T0, ROUTE).claim(T0, TOKEN, T0.plusSeconds(30));
     WorkState released = claimed.release(TOKEN, T0);
     assertEquals(T0, released.availableAt());
     assertEquals(1L, released.wakeVersion());
     assertNull(released.leaseToken());
     assertNull(released.leaseUntil());
-    assertEquals(ENV, released.requiredEnvironmentId());
+    assertEquals(ROUTE, released.routeKey());
 
     WorkState futureClaimed =
         new WorkState(T0.plusSeconds(60), 2L, TOKEN, T0.plusSeconds(30), null);

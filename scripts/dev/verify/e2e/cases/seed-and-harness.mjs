@@ -133,7 +133,7 @@ registerCase({
     assert(agent, 'missing default-assistant seed Agent')
     assertExactFields(agent, [
       'id', 'name', 'description', 'systemPrompt', 'driver', 'defaultModelId', 'variant',
-      'tools', 'skillIds', 'useProjectSkills', 'subagentIds', 'launchArgs', 'sharedSpaceCount',
+      'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs', 'sharedSpaceCount',
       'version', 'createdAt', 'updatedAt',
     ], 'AgentDTO')
     canonicalUuid(agent.id, 'AgentDTO.id')

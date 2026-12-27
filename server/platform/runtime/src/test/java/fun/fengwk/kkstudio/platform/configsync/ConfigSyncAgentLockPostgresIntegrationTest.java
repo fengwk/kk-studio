@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -190,7 +191,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
     update.setVariant("default");
     update.setTools(List.of());
     update.setSkillIds(List.of());
-    update.setSystemPrompt(current.systemPrompt());
+    update.setSystemPrompt(((AgentConfig.Builtin) current.config()).systemPrompt());
     update.setDescription("updated while import waits");
     update.setSubagentIds(List.of());
     return update;

@@ -182,6 +182,7 @@ for (const row of agentConfigMatrix()) {
         tools: [],
         skillIds: [],
         useProjectSkills: false,
+        allowDelegation: false,
         subagentIds: [],
         launchArgs: [],
         ...row.build(),

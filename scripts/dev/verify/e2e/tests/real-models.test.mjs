@@ -164,7 +164,7 @@ test('real selection narrows API inventory and uses the same model in UI, preser
 })
 
 /** Agent creation rejects a body that omits any of these non-null fields. */
-const requiredAgentFields = ['name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'subagentIds', 'launchArgs']
+const requiredAgentFields = ['name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs']
 
 test('every real case sends all required Agent fields', async () => {
   const stopBeforeExecution = new Error('fixture stops after agent creation')

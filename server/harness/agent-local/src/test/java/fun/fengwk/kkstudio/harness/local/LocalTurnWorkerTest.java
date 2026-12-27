@@ -210,6 +210,47 @@ class LocalTurnWorkerTest {
   }
 
   @Test
+  void persistentDeliveryPendingNeverBlocksLogicalTerminationDrain() {
+    FakeJournal journal = new FakeJournal(launch(true, false, EPOCH, 1, false));
+    journal.steer = new LocalTurnWorker.Steer("steer:2", new Input("insert this", List.of()), true);
+    FakeConnection client = new FakeConnection(ORIGINAL_ROUTE);
+    client.reply(withTerminal(snapshot(State.LOGICAL_END, EPOCH, 2)));
+    client.steerReply =
+        new Snapshot(
+            State.LOGICAL_END,
+            History.COMPLETE,
+            EPOCH,
+            0,
+            2,
+            "DELIVERY_PENDING",
+            "",
+            "",
+            "terminal",
+            false,
+            LocalTurnGateway.NoStart.UNSPECIFIED);
+    client.events.add(terminal(2));
+
+    ClaimedWork firstClaim = claim();
+    worker(client, journal, claimStore(firstClaim)).accept(firstClaim);
+
+    assertEquals(1, client.count(LocalTurnGateway.Steer.class));
+    assertTrue(journal.logicalTerminalCommitted);
+    assertTrue(journal.order.contains("observe"));
+    assertTrue(journal.order.contains("commit:2"));
+    assertEquals(1, journal.yieldCount);
+
+    journal.steer = null;
+    journal.order.clear();
+    FakeConnection second = new FakeConnection(REPLACEMENT_ROUTE);
+    second.reply(withTerminal(snapshot(State.LOGICAL_END, EPOCH, 2)));
+    ClaimedWork secondClaim = claim();
+    worker(second, journal, claimStore(secondClaim)).accept(secondClaim);
+
+    assertEquals(0, second.count(LocalTurnGateway.Steer.class));
+    assertEquals(List.of("prepare", "observe", "ack:2", "yield:false:false"), journal.order);
+  }
+
+  @Test
   void terminalAndExitAreCommittedAsIndependentFactsBeforeTheirAcknowledgements() {
     FakeJournal journal = new FakeJournal(launch(true, false, EPOCH, 0, false));
     FakeConnection client = new FakeConnection(ORIGINAL_ROUTE);
@@ -900,6 +941,7 @@ class LocalTurnWorkerTest {
     private final List<Long> acknowledgements = new CopyOnWriteArrayList<>();
     private IOException failNextStart;
     private boolean failNextSteer;
+    private Snapshot steerReply;
     private boolean failNextJobStop;
     private boolean failNextAck;
     private boolean blockingStream;
@@ -946,6 +988,9 @@ class LocalTurnWorkerTest {
       if (control instanceof LocalTurnGateway.Steer && failNextSteer) {
         failNextSteer = false;
         throw new IOException("native steer receipt was lost");
+      }
+      if (control instanceof LocalTurnGateway.Steer && steerReply != null) {
+        return steerReply;
       }
       if (control instanceof LocalTurnGateway.Steer) {
         return new Snapshot(

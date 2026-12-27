@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
@@ -348,7 +349,7 @@ class HarnessTurnSubmissionServiceTest {
             .id(AGENT_ID)
             .ownerUserId(ACTOR)
             .name("fixture")
-            .driver("builtin")
+            .config(new AgentConfig.Builtin(UUID.randomUUID(), null, null, List.of()))
             .version(version)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);

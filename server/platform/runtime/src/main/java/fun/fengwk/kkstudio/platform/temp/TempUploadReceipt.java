@@ -93,6 +93,9 @@ public record TempUploadReceipt(Registration registration, UUID consumedBySessio
       long sizeBytes,
       String sha256) {}
 
+  /** One database read paired with its SQL-sampled validity marker. */
+  public record Snapshot(TempUploadReceipt receipt, boolean active) {}
+
   private static void requireHash(String value) {
     if (value == null || !SHA256.matcher(value).matches()) {
       throw new IllegalArgumentException("expected a lowercase SHA-256 digest");

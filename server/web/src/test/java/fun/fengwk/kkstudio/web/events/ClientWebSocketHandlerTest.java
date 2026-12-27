@@ -47,7 +47,7 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;

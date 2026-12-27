@@ -7,7 +7,7 @@
 ## 卡片模型与直接删除流程
 
 - **所有者与不可变名称**：每张 `Environment` 归创建用户所有（系统管理员无额外特权）。名称创建后不可修改，UUID 作为连接路由、任务亲和性与宿主机卡片目录的稳定标识；部分唯一索引（`where deleted_at is null`）保证未删除卡片在个人名下名称唯一。
-- **删除前先断开连接**：调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 时先锁定所有者名下的卡片并校验版本，再检查在线状态。`CONNECTING` 和 `READY` 在租约期内都阻止删除，成功删除返回 204。离线环境存在 `durable_work.required_environment_id` 引用时直接软删除；该引用因模块依赖方向不设外键，由应用查询。不存在 Work 引用时按下图尝试物理删除：
+- **删除前先断开连接**：调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 时先锁定所有者名下的卡片并校验版本，再检查在线状态。`CONNECTING` 和 `READY` 在租约期内都阻止删除，成功删除返回 204。离线环境的 ID 仍被用作 `durable_work.route_key` 时直接软删除；路由键不设环境外键，由 Work 的只读接口查验。不存在 Work 引用时按下图尝试物理删除：
 
 ```mermaid
 ---

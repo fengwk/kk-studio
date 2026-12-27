@@ -94,7 +94,8 @@ final class NewExecutionRoots {
       UUID sourceThreadId,
       UUID turnEndEntryId,
       Consumer<UUID> insertPlacement,
-      BiConsumer<UUID, List<Entry>> retainCopied) {
+      BiConsumer<UUID, List<Entry>> retainCopied,
+      DriverRegistry drivers) {
     String name = Names.normalize(sessionName);
     String hash =
         hash(
@@ -111,7 +112,9 @@ final class NewExecutionRoots {
     }
     var source = lockIdleSource(tx, sourceThreadId);
     Entry cut = requireTurnEndCut(tx, source, turnEndEntryId);
-    var settings = VisibleHistory.sharedSettings(tx.entries().loadBranchSettings(cut.id()));
+    var settings =
+        VisibleHistory.sharedSettings(
+            tx.entries().loadBranchSettings(cut.id()), drivers::publicSettingFields);
     return createSession(
         tx,
         sessionId,
@@ -123,7 +126,12 @@ final class NewExecutionRoots {
         (root, now) -> {
           List<Entry> copied =
               SessionForkCopy.copyEffectiveContext(
-                  tx, sessionId, root, tx.entries().loadPath(cut.id()), now);
+                  tx,
+                  sessionId,
+                  root,
+                  tx.entries().loadPath(cut.id()),
+                  now,
+                  drivers::publicSettingFields);
           retainCopied.accept(sessionId, copied);
           return copied.getLast().id();
         });

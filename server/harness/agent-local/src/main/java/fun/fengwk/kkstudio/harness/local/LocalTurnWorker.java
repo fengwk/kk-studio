@@ -280,10 +280,8 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
           boolean resolved = journal.recordSteer(claim, route, steer, reply);
           recheck.progressed |= resolved;
           uncertainControl = !resolved;
-        } else if (snapshot.terminal() != null) {
-          // Resolve the pending steer before allowing the next turn to harvest it.
-          return false;
         } else {
+          // 持续 DELIVERY_PENDING 不提前返回；照常 observe/drain，逻辑终止后落史对账并停止查询。
           uncertainControl = true;
         }
       }

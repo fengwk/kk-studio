@@ -112,6 +112,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
@@ -560,7 +561,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                         UUID.randomUUID(),
                         parent.actorId(),
                         parent.spaceId(),
-                        child.ref(),
+                        AgentRuntimeAdapter.ref(child),
                         parent.placement(),
                         childDelegationPath(parent),
                         thread.headEntryId(),
@@ -2217,7 +2218,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                       UUID.randomUUID(),
                       agent.ownerId(),
                       grant.spaceId(),
-                      agent.ref(),
+                      AgentRuntimeAdapter.ref(agent),
                       grant.placement(),
                       List.of(),
                       headEntryId(threadId),
@@ -2263,7 +2264,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 UUID.randomUUID(),
                 agent.executionOverride(),
                 AgentMessage.user(prompt),
-                agent.ref(),
+                AgentRuntimeAdapter.ref(agent),
                 null,
                 spaceId,
                 null),
@@ -2308,7 +2309,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     UUID.randomUUID(),
                     frozenAgent.executionOverride(),
                     AgentMessage.user(prompt),
-                    frozenAgent.ref(),
+                    AgentRuntimeAdapter.ref(frozenAgent),
                     null,
                     unplacedSpaceId,
                     null),
@@ -2405,7 +2406,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             invocationId,
             frozenAgent.ownerId(),
             unplacedSpaceId,
-            frozenAgent.ref(),
+            AgentRuntimeAdapter.ref(frozenAgent),
             null,
             List.of(),
             thread.headEntryId(),

@@ -36,10 +36,10 @@ type LocalRuntimeHost interface {
 	// Context bounds native admission, not the lifetime of an admitted turn.
 	// After reservation, launch failures are observable in the returned Turn.
 	StartTurn(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
-	Abort(ctx context.Context, turnID string) (ControlResult, error)
-	Answer(ctx context.Context, turnID, requestID string, answer QuestionAnswer) (ControlResult, error)
-	Steer(ctx context.Context, turnID, requestID, input string) (ControlResult, error)
-	StopJob(ctx context.Context, turnID, jobID string) (ControlResult, error)
+	Abort(ctx context.Context, nativeExecutionID string) (ControlResult, error)
+	Answer(ctx context.Context, nativeExecutionID, requestID string, answer QuestionAnswer) (ControlResult, error)
+	Steer(ctx context.Context, nativeExecutionID, requestID, input string) (ControlResult, error)
+	StopJob(ctx context.Context, nativeExecutionID, jobID string) (ControlResult, error)
 	// Compact starts an isolated, idle operation against an existing native session.
 	Compact(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
 }
@@ -318,27 +318,27 @@ func (h *host) reserve(ctx context.Context, plan Plan, operation string, fingerp
 	return turn, true, nil
 }
 
-func (h *host) Abort(ctx context.Context, turnID string) (ControlResult, error) {
-	return h.control(ctx, turnID, command{Type: "abort"})
+func (h *host) Abort(ctx context.Context, nativeExecutionID string) (ControlResult, error) {
+	return h.control(ctx, nativeExecutionID, command{Type: "abort"})
 }
 
-func (h *host) Answer(ctx context.Context, turnID, requestID string, answer QuestionAnswer) (ControlResult, error) {
+func (h *host) Answer(ctx context.Context, nativeExecutionID, requestID string, answer QuestionAnswer) (ControlResult, error) {
 	if requestID == "" || (answer.Kind != "answered" && answer.Kind != "declined") {
 		return ControlResult{}, errors.New("invalid question answer")
 	}
-	return h.control(ctx, turnID, command{Type: "answer", RequestID: requestID, Answer: &answer})
+	return h.control(ctx, nativeExecutionID, command{Type: "answer", RequestID: requestID, Answer: &answer})
 }
 
-func (h *host) Steer(ctx context.Context, turnID, requestID, input string) (ControlResult, error) {
+func (h *host) Steer(ctx context.Context, nativeExecutionID, requestID, input string) (ControlResult, error) {
 	if input == "" {
 		return ControlResult{}, errors.New("steer input is required")
 	}
-	return h.control(ctx, turnID, command{Type: "steer", RequestID: requestID, Input: input})
+	return h.control(ctx, nativeExecutionID, command{Type: "steer", RequestID: requestID, Input: input})
 }
 
-func (h *host) control(ctx context.Context, turnID string, cmd command) (ControlResult, error) {
+func (h *host) control(ctx context.Context, nativeExecutionID string, cmd command) (ControlResult, error) {
 	h.mu.Lock()
-	turn := h.turns[turnID]
+	turn := h.turns[nativeExecutionID]
 	h.mu.Unlock()
 	if turn == nil {
 		return ControlResult{}, fmt.Errorf("unknown local turn: %w", ErrNotActive)
@@ -346,6 +346,6 @@ func (h *host) control(ctx context.Context, turnID string, cmd command) (Control
 	return turn.control(ctx, cmd)
 }
 
-func (h *host) StopJob(ctx context.Context, turnID, jobID string) (ControlResult, error) {
-	return h.control(ctx, turnID, command{Type: "stop_job", JobID: jobID})
+func (h *host) StopJob(ctx context.Context, nativeExecutionID, jobID string) (ControlResult, error) {
+	return h.control(ctx, nativeExecutionID, command{Type: "stop_job", JobID: jobID})
 }

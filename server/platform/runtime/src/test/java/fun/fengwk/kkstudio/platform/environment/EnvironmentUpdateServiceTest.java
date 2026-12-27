@@ -17,6 +17,7 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
@@ -49,7 +50,7 @@ class EnvironmentUpdateServiceTest {
     updated.setRelayOnly(true);
     DaemonConfigDTO config = daemonConfig();
     config.setProxyUrl("http://127.0.0.1:7890");
-    updated.setDaemonConfig(config);
+    updated.setConfigJson(DaemonConfigCodec.write(config));
     when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(updated);
 
     EnvironmentService service = service(repo);
@@ -69,7 +70,9 @@ class EnvironmentUpdateServiceTest {
     verify(repo).updateById(written.capture(), eq(3L));
     assertEquals("新备注", written.getValue().getNote());
     assertEquals(true, written.getValue().isRelayOnly());
-    assertEquals("http://127.0.0.1:7890", written.getValue().getDaemonConfig().getProxyUrl());
+    assertEquals(
+        "http://127.0.0.1:7890",
+        DaemonConfigCodec.read(written.getValue().getConfigJson()).getProxyUrl());
   }
 
   @Test
@@ -84,7 +87,7 @@ class EnvironmentUpdateServiceTest {
     EnvironmentUpdateDTO request = new EnvironmentUpdateDTO();
     request.setExpectedVersion(7L);
     request.setNote(env.getNote());
-    request.setDaemonConfig(env.getDaemonConfig());
+    request.setDaemonConfig(DaemonConfigCodec.read(env.getConfigJson()));
 
     service.update(OWNER_ID, EnvironmentId.of(ENV_ID), request);
 
@@ -163,7 +166,7 @@ class EnvironmentUpdateServiceTest {
     env.setName("local-env");
     env.setNote("旧备注");
     env.setRegistrationTokenHash(RegistrationTokens.hash("token"));
-    env.setDaemonConfig(daemonConfig());
+    env.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
     env.setVersion(version);
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);

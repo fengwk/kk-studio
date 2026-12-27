@@ -40,9 +40,12 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
@@ -82,6 +85,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -357,8 +361,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             "scheduled input",
             true,
             new ScheduleTriggerDTO(
-                ScheduleTriggerDTO.Type.REPEAT,
-                ScheduleTriggerDTO.Frequency.CRON,
+                ScheduleTriggerType.REPEAT,
+                ScheduleTriggerFrequency.CRON,
                 null,
                 null,
                 null,
@@ -367,10 +371,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 null),
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
     var result = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
-    assertEquals(ChatSpaceScheduleRunDTO.Result.SKIPPED, result.result());
+    assertEquals(ScheduleRunOutcome.SKIPPED, result.result());
     assertEquals("BUSY", result.reason());
   }
 
@@ -378,8 +382,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   void automaticContinueSubmitsAndManualRunRecordsBusyWithoutAppending() {
     var trigger =
         new ScheduleTriggerDTO(
-            ScheduleTriggerDTO.Type.REPEAT,
-            ScheduleTriggerDTO.Frequency.CRON,
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
             null,
             null,
             null,
@@ -394,7 +398,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             trigger,
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
     jdbc.sql(
@@ -408,12 +412,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var busy = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
 
     assertEquals(
-        ChatSpaceScheduleRunDTO.Result.SUBMITTED,
+        ScheduleRunOutcome.SUBMITTED,
         submitted.result(),
         () -> "first run reason=" + submitted.reason());
     assertEquals(thread, submitted.outputThreadId());
     assertEquals(actor, submitted.actorUserId());
-    assertEquals(ChatSpaceScheduleRunDTO.Result.SKIPPED, busy.result());
+    assertEquals(ScheduleRunOutcome.SKIPPED, busy.result());
     assertEquals("BUSY", busy.reason());
     assertEquals(actor, busy.actorUserId());
     assertEquals(
@@ -445,8 +449,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   void ownerCanPauseWithVersionAndRemovesScheduleWork() {
     var trigger =
         new ScheduleTriggerDTO(
-            ScheduleTriggerDTO.Type.REPEAT,
-            ScheduleTriggerDTO.Frequency.CRON,
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
             null,
             null,
             null,
@@ -461,7 +465,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             trigger,
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
     var paused =
@@ -528,7 +532,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void newSessionScheduleUsesCreatorAndReplayDoesNotCreateAnotherRoot() {
     var target =
-        new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "/schedule-work");
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, "/schedule-work");
     var schedule =
         schedules.create(
             actor,
@@ -539,8 +544,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 "scheduled input",
                 false,
                 new ScheduleTriggerDTO(
-                    ScheduleTriggerDTO.Type.REPEAT,
-                    ScheduleTriggerDTO.Frequency.CRON,
+                    ScheduleTriggerType.REPEAT,
+                    ScheduleTriggerFrequency.CRON,
                     null,
                     null,
                     null,
@@ -552,7 +557,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 target));
     var key = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), key);
-    assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result(), run::reason);
+    assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
     assertEquals(run, dispatcher.run(actor, space, schedule.id(), key));
     assertEquals(List.of(run), schedules.runs(actor, space, schedule.id(), null).items());
     var state = harness.findThreadState(run.outputThreadId()).orElseThrow();
@@ -627,8 +632,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 "scheduled input",
                 false,
                 new ScheduleTriggerDTO(
-                    ScheduleTriggerDTO.Type.REPEAT,
-                    ScheduleTriggerDTO.Frequency.CRON,
+                    ScheduleTriggerType.REPEAT,
+                    ScheduleTriggerFrequency.CRON,
                     null,
                     null,
                     null,
@@ -637,11 +642,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     null),
                 "UTC",
                 agent,
-                new ChatSpaceScheduleTargetDTO(Type.BRANCH, thread, null, null, null)));
+                new ChatSpaceScheduleTargetDTO(
+                    ScheduleTargetType.BRANCH, thread, null, null, null)));
     long treeVersion = spaces.requireMember(actor, space).treeVersion();
     UUID requestKey = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), requestKey);
-    assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result(), run::reason);
+    assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
     assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(run, dispatcher.run(actor, space, schedule.id(), requestKey));
     assertEquals(treeVersion + 1, spaces.requireMember(actor, space).treeVersion());
@@ -679,8 +685,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     .id(agent)
                     .ownerUserId(actor)
                     .name("local-agent")
-                    .driver("local")
-                    .environmentId(other)
+                    .config(new AgentConfig.Local(other, "claude", null, null, null, List.of()))
                     .version(1L)
                     .build(),
                 null,
@@ -924,13 +929,15 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     UUID editorAgent = agent(editor);
     var available =
         new ChatSpaceScheduleTargetDTO(
-            Type.NEW_SESSION, null, null, environment(editor), "/schedule-work");
+            ScheduleTargetType.NEW_SESSION, null, null, environment(editor), "/schedule-work");
     var missing =
         new ChatSpaceScheduleTargetDTO(
-            Type.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work");
+            ScheduleTargetType.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work");
     var privateTarget =
-        new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "/schedule-work");
-    var malformed = new ChatSpaceScheduleTargetDTO(Type.CONTINUE, null, null, null, null);
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, "/schedule-work");
+    var malformed =
+        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null);
 
     assertAll(
         () -> assertEditRequiresCreator(created.id(), editor, editorAgent, available),
@@ -996,28 +1003,31 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertTargetRejected(
         "INVALID_SCHEDULE",
         trigger,
-        new ChatSpaceScheduleTargetDTO(Type.CONTINUE, null, null, null, null));
-    assertTargetRejected(
-        "RESOURCE_NOT_FOUND",
-        trigger,
-        new ChatSpaceScheduleTargetDTO(Type.CONTINUE, UUID.randomUUID(), null, null, null));
-    assertTargetRejected(
-        "INVALID_SCHEDULE",
-        trigger,
-        new ChatSpaceScheduleTargetDTO(Type.BRANCH, thread, null, environment, null));
-    assertTargetRejected(
-        "RESOURCE_NOT_FOUND",
-        trigger,
-        new ChatSpaceScheduleTargetDTO(Type.BRANCH, UUID.randomUUID(), null, null, null));
-    assertTargetRejected(
-        "INVALID_SCHEDULE",
-        trigger,
-        new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "relative"));
+        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null));
     assertTargetRejected(
         "RESOURCE_NOT_FOUND",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            Type.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work"));
+            ScheduleTargetType.CONTINUE, UUID.randomUUID(), null, null, null));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.BRANCH, thread, null, environment, null));
+    assertTargetRejected(
+        "RESOURCE_NOT_FOUND",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.BRANCH, UUID.randomUUID(), null, null, null));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, "relative"));
+    assertTargetRejected(
+        "RESOURCE_NOT_FOUND",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work"));
     assertTrue(schedules.list(actor, space).isEmpty());
   }
 
@@ -1088,7 +1098,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var trigger =
         once
             ? new ScheduleTriggerDTO(
-                ScheduleTriggerDTO.Type.ONCE,
+                ScheduleTriggerType.ONCE,
                 null,
                 local.toLocalDate().toString(),
                 local.toLocalTime().toString(),
@@ -1097,8 +1107,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 null,
                 0)
             : new ScheduleTriggerDTO(
-                ScheduleTriggerDTO.Type.REPEAT,
-                ScheduleTriggerDTO.Frequency.CRON,
+                ScheduleTriggerType.REPEAT,
+                ScheduleTriggerFrequency.CRON,
                 null,
                 null,
                 null,
@@ -1111,7 +1121,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     scheduleNow = tick.plusMillis(59999);
     dispatcher.dispatch(dispatcher.claim().orElseThrow());
     var run = schedules.runs(actor, space, created.id(), null).items().getFirst();
-    assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, run.result());
+    assertEquals(ScheduleRunOutcome.SUBMITTED, run.result());
     assertEquals(tick, run.scheduledAt());
     assertEquals(once ? null : tick.plusSeconds(60), workDue(created.id()));
   }
@@ -1122,8 +1132,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var created =
         create(
             new ScheduleTriggerDTO(
-                ScheduleTriggerDTO.Type.REPEAT,
-                ScheduleTriggerDTO.Frequency.CRON,
+                ScheduleTriggerType.REPEAT,
+                ScheduleTriggerFrequency.CRON,
                 null,
                 null,
                 null,
@@ -1148,8 +1158,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   void gapOnlyScheduleCanBeSavedPausedButNotEnabled() {
     var trigger =
         new ScheduleTriggerDTO(
-            ScheduleTriggerDTO.Type.REPEAT,
-            ScheduleTriggerDTO.Frequency.CRON,
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
             null,
             null,
             null,
@@ -1185,8 +1195,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var missed = databaseNow().minus(Duration.ofHours(1)).truncatedTo(ChronoUnit.MINUTES);
     var daily =
         new ScheduleTriggerDTO(
-            ScheduleTriggerDTO.Type.REPEAT,
-            ScheduleTriggerDTO.Frequency.DAILY,
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.DAILY,
             null,
             missed.atOffset(ZoneOffset.UTC).toLocalTime().toString(),
             null,
@@ -1204,7 +1214,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var page = schedules.runs(actor, space, created.id(), null);
     assertEquals(1, page.items().size());
     var expired = page.items().getFirst();
-    assertEquals(ChatSpaceScheduleRunDTO.Result.SKIPPED, expired.result());
+    assertEquals(ScheduleRunOutcome.SKIPPED, expired.result());
     assertEquals("EXPIRED", expired.reason());
     assertEquals(missed, expired.scheduledAt());
     assertNull(expired.startedAt());
@@ -1624,7 +1634,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
     var runs = schedules.runs(actor, space, created.id(), null).items();
     assertEquals(1, runs.size());
-    assertEquals(ChatSpaceScheduleRunDTO.Result.NOT_SUBMITTED, runs.getFirst().result());
+    assertEquals(ScheduleRunOutcome.NOT_SUBMITTED, runs.getFirst().result());
     assertEquals("ENVIRONMENT_OFFLINE", runs.getFirst().reason());
     assertNotNull(workDue(created.id()));
     assertTrue(workDue(created.id()).isAfter(databaseNow().minusSeconds(2)));
@@ -1714,15 +1724,17 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var local = tick.atOffset(ZoneOffset.UTC);
     var trigger =
         new ScheduleTriggerDTO(
-            ScheduleTriggerDTO.Type.ONCE,
+            ScheduleTriggerType.ONCE,
             null,
             local.toLocalDate().toString(),
             local.toLocalTime().toString(),
             null,
             null,
             null,
-            null);
-    var target = new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "/work");
+            10);
+    var target =
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, "/work");
     var created =
         schedules.create(
             actor, space, UUID.randomUUID(), draft("once", once("2099-01-01"), target));
@@ -1749,8 +1761,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   private static ScheduleTriggerDTO dailyAt(Instant tick) {
     return new ScheduleTriggerDTO(
-        ScheduleTriggerDTO.Type.REPEAT,
-        ScheduleTriggerDTO.Frequency.DAILY,
+        ScheduleTriggerType.REPEAT,
+        ScheduleTriggerFrequency.DAILY,
         null,
         tick.atOffset(ZoneOffset.UTC).toLocalTime().toString(),
         null,
@@ -1784,24 +1796,96 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   private ChatSpaceScheduleTargetDTO continueTarget() {
-    return new ChatSpaceScheduleTargetDTO(Type.CONTINUE, thread, null, null, null);
+    return new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null);
   }
 
   private static ScheduleTriggerDTO once(String date) {
     return new ScheduleTriggerDTO(
-        ScheduleTriggerDTO.Type.ONCE, null, date, "12:00", null, null, null, null);
+        ScheduleTriggerType.ONCE, null, date, "12:00", null, null, null, null);
   }
 
   private static ScheduleTriggerDTO everyMinute() {
     return new ScheduleTriggerDTO(
-        ScheduleTriggerDTO.Type.REPEAT,
-        ScheduleTriggerDTO.Frequency.CRON,
+        ScheduleTriggerType.REPEAT,
+        ScheduleTriggerFrequency.CRON,
         null,
         null,
         null,
         null,
         "* * * * *",
         null);
+  }
+
+  @Test
+  void catchUpDefaultIsAppliedOnceAtAcceptanceAndStoredStrictly() {
+    var omittedDefault = create(everyMinute());
+    assertEquals(10, omittedDefault.trigger().catchUpMinutes());
+
+    var explicitZeroTrigger =
+        new ScheduleTriggerDTO(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "* * * * *",
+            0);
+    var explicitZero = create(explicitZeroTrigger);
+    assertEquals(0, explicitZero.trigger().catchUpMinutes());
+    String zeroColumn =
+        jdbc.sql("select trigger->>'catchUpMinutes' from chat_space_schedule where id=:id")
+            .param("id", explicitZero.id())
+            .query(String.class)
+            .single();
+    assertEquals("0", zeroColumn);
+
+    var patched = schedules.patch(actor, space, explicitZero.id(), rename("1"));
+    assertEquals(0, patched.trigger().catchUpMinutes());
+    assertEquals(
+        0,
+        schedules.list(actor, space).stream()
+            .filter(value -> value.id().equals(explicitZero.id()))
+            .findFirst()
+            .orElseThrow()
+            .trigger()
+            .catchUpMinutes());
+
+    UUID key = UUID.randomUUID();
+    var first =
+        schedules.create(
+            actor, space, key, draft("default replay", everyMinute(), continueTarget()));
+    var replayWithExplicitTen =
+        new ScheduleTriggerDTO(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "* * * * *",
+            10);
+    assertEquals(
+        first.id(),
+        schedules
+            .create(
+                actor, space, key, draft("default replay", replayWithExplicitTen, continueTarget()))
+            .id());
+    var reused =
+        assertThrows(
+            DomainException.class,
+            () ->
+                schedules.create(
+                    actor,
+                    space,
+                    key,
+                    draft("default replay", explicitZeroTrigger, continueTarget())));
+    assertEquals("IDEMPOTENCY_KEY_REUSED", reused.reason());
+
+    jdbc.sql("update chat_space_schedule set trigger=trigger-'catchUpMinutes' where id=:id")
+        .param("id", omittedDefault.id())
+        .update();
+    assertThrows(RuntimeException.class, () -> schedules.list(actor, space));
   }
 
   private void awaitBlocked(Future<?> patch, int blocker) {
@@ -1929,7 +2013,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             .id(agentId)
             .ownerUserId(owner)
             .name("agent")
-            .driver("builtin")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);

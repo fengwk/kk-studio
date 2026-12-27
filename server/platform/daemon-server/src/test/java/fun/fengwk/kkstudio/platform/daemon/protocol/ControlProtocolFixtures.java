@@ -11,7 +11,7 @@ final class ControlProtocolFixtures {
   static final String DAEMON_INSTANCE_ID = "a1a1a1a1-b2b2-4c3c-8d4d-e5e5e5e5e5e5";
   static final String INVOCATION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   static final String EXECUTION_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-  static final String TURN_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  static final String CONTROL_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   static final String CWD = "/workspace/project";
   static final String CAPABILITY_ID = "fs.edit";
   static final String ARGUMENTS_JSON =
@@ -98,7 +98,7 @@ final class ControlProtocolFixtures {
                     .setExecution(
                         ExecutionIdentity.newBuilder()
                             .setExecutionId(EXECUTION_ID)
-                            .setTurnId(TURN_ID)
+                            .setControlId(CONTROL_ID)
                             .setCwd(CWD))
                     .setOperation("env.list")
                     .addArgs("--json")));

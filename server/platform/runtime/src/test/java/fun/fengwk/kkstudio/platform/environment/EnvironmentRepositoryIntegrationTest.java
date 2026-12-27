@@ -13,6 +13,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -60,7 +61,7 @@ class EnvironmentRepositoryIntegrationTest {
 
     assertThat(repository.getById(alpha).getName()).isEqualTo("alpha");
     assertThat(repository.getById(alpha).isRelayOnly()).isFalse();
-    assertThat(repository.getById(alpha).getDaemonConfig().getProxyUrl())
+    assertThat(DaemonConfigCodec.read(repository.getById(alpha).getConfigJson()).getProxyUrl())
         .isEqualTo("http://127.0.0.1:7890");
     assertThat(repository.getById(alpha).getRegistrationTokenHash())
         .isEqualTo(RegistrationTokens.hash("token-alpha"));

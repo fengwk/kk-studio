@@ -17,7 +17,7 @@ func receiptForOperation(exec *ExecTarget, temporary *temp.Manager, operation *p
 	case protocol.EnvOperationKey_EXEC:
 		outcome := &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 		if exec != nil {
-			outcome = exec.statusOrNotStarted(execKey{operation.GetSourceExecutionId(), operation.GetTurnId(), reference}, settle)
+			outcome = exec.statusOrNotStarted(execKey{operation.GetSourceExecutionId(), operation.GetControlId(), reference}, settle)
 		} else if settle {
 			// An instance without an exec target can never admit the operation.
 			outcome.State = protocol.ExecOutcome_NOT_STARTED
@@ -26,9 +26,9 @@ func receiptForOperation(exec *ExecTarget, temporary *temp.Manager, operation *p
 	case protocol.EnvOperationKey_COPY:
 		outcome := protocol.EnvOperationReceipt_UNKNOWN
 		if temporary != nil {
-			status := temporary.CopyStatus(operation.GetSourceExecutionId(), operation.GetTurnId(), reference)
+			status := temporary.CopyStatus(operation.GetSourceExecutionId(), operation.GetControlId(), reference)
 			if status == temp.CopyUnknown && settle {
-				status = temporary.ReconcileCopyAbsent(operation.GetSourceExecutionId(), operation.GetTurnId(), reference)
+				status = temporary.ReconcileCopyAbsent(operation.GetSourceExecutionId(), operation.GetControlId(), reference)
 			}
 			if value, ok := protocol.EnvOperationReceipt_CopyOutcome_value[status]; ok {
 				outcome = protocol.EnvOperationReceipt_CopyOutcome(value)

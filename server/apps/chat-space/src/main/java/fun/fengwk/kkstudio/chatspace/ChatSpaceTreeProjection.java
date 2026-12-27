@@ -32,14 +32,14 @@ public class ChatSpaceTreeProjection {
     var sessionTitles =
         harness.sessions(sessionIds).stream()
             .collect(Collectors.toMap(SessionTitle::id, SessionTitle::title));
-    var branches =
+    var threads =
         harness.threads(sessionIds).stream()
             .filter(thread -> thread.id().equals(thread.rootId()))
             .collect(
                 Collectors.groupingBy(
                     PublicThread::sessionId,
                     Collectors.mapping(
-                        thread -> new ChatSpaceTreeDTO.Branch(thread.id(), thread.title()),
+                        thread -> new ChatSpaceTreeDTO.Thread(thread.id(), thread.title()),
                         Collectors.toList())));
     return new ChatSpaceTreeDTO(
         Long.toString(raw.treeVersion()),
@@ -57,7 +57,7 @@ public class ChatSpaceTreeProjection {
                         session.groupId(),
                         session.position(),
                         Objects.requireNonNull(sessionTitles.get(session.id())),
-                        branches.getOrDefault(session.id(), List.of()),
+                        threads.getOrDefault(session.id(), List.of()),
                         session.environmentId(),
                         session.cwd(),
                         session.createdByUserId()))

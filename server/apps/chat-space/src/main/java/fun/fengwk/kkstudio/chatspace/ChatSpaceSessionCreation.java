@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
@@ -190,7 +191,7 @@ public class ChatSpaceSessionCreation {
                           key,
                           currentAgent.executionOverride(),
                           message,
-                          currentAgent.ref(),
+                          AgentRuntimeAdapter.ref(currentAgent),
                           grant.placement(),
                           grant.spaceId(),
                           preparation);
@@ -223,7 +224,7 @@ public class ChatSpaceSessionCreation {
         new AgentMessage(
             AgentMessageRole.USER,
             HarnessRuntimeRequestMapper.toUserMessageContents(request.contents()));
-    UUID branchThread = id("branch-thread", actor.toString() + source + key);
+    UUID newThreadId = id("branch-thread", actor.toString() + source + key);
     var initial =
         Objects.requireNonNull(
             writes.execute(
@@ -235,7 +236,7 @@ public class ChatSpaceSessionCreation {
                       turnPreparation.select(
                           Purpose.MESSAGE,
                           actor,
-                          new Target(sourceState.sessionId(), branchThread),
+                          new Target(sourceState.sessionId(), newThreadId),
                           grant.spaceId(),
                           grant.placement(),
                           agent);
@@ -256,7 +257,7 @@ public class ChatSpaceSessionCreation {
                   turnPreparation.select(
                       Purpose.MESSAGE,
                       actor,
-                      new Target(sourceState.sessionId(), branchThread),
+                      new Target(sourceState.sessionId(), newThreadId),
                       grant.spaceId(),
                       grant.placement(),
                       currentAgent);
@@ -267,17 +268,17 @@ public class ChatSpaceSessionCreation {
                       key,
                       currentAgent.executionOverride(),
                       message,
-                      currentAgent.ref(),
+                      AgentRuntimeAdapter.ref(currentAgent),
                       grant.placement(),
                       grant.spaceId(),
                       preparation);
-              boolean replay = harness.findThreadState(branchThread).isPresent();
+              boolean replay = harness.findThreadState(newThreadId).isPresent();
               var receipt =
                   acceptance.createExecutionBranch(
                       source,
                       request.expectedHeadEntryId(),
                       request.turnEndEntryId(),
-                      branchThread,
+                      newThreadId,
                       title,
                       opening,
                       limits.resolve(currentAgent.ownerId(), currentAgent.model()));

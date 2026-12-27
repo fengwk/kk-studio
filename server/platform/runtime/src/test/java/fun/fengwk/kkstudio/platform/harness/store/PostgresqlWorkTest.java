@@ -888,7 +888,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         """
         insert into durable_work (
             target_kind, target_id, available_at, wake_version, lease_token, lease_until,
-            required_environment_id
+            route_key
         ) values (
             ?, ?, statement_timestamp() - ?::interval, 1, null, null, ?
         )

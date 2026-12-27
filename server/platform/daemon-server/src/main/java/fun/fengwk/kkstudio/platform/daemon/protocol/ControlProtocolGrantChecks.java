@@ -87,7 +87,7 @@ final class ControlProtocolGrantChecks {
         }
         ExecStreamGrant exec = parseExecGrant(grant, path);
         requireUuid(true, exec.getExecutionId(), path + ".exec.executionId");
-        requireUuid(true, exec.getTurnId(), path + ".exec.turnId");
+        requireUuid(true, exec.getControlId(), path + ".exec.controlId");
         requireText(true, exec.getWorkdir(), path + ".exec.workdir", 4096, true);
       }
       case "ide-data" -> {
@@ -154,7 +154,7 @@ final class ControlProtocolGrantChecks {
         FileCopyGrant copy = grant.getCopy();
         requireNoUnknown(copy, path + ".copy");
         requireUuid(true, copy.getExecutionId(), path + ".copy.executionId");
-        requireUuid(true, copy.getTurnId(), path + ".copy.turnId");
+        requireUuid(true, copy.getControlId(), path + ".copy.controlId");
         if (copy.getReadPath().isEmpty() && copy.getWritePath().isEmpty()) {
           throw new ControlProtocolException(path + ".copy must declare a path");
         }

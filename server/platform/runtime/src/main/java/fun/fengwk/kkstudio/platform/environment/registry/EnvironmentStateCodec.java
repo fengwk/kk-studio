@@ -8,9 +8,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -99,17 +96,16 @@ public final class EnvironmentStateCodec {
     return write(root, "capability_configuration_problems");
   }
 
-  public List<EnvironmentConfigurationProblemDTO> decodeConfigurationProblems(String json) {
+  public List<EnvironmentConfigurationProblem> decodeConfigurationProblems(String json) {
     ArrayNode root = readArray(json, "capability_configuration_problems");
-    List<EnvironmentConfigurationProblemDTO> problems = new ArrayList<>(root.size());
+    List<EnvironmentConfigurationProblem> problems = new ArrayList<>(root.size());
     for (JsonNode element : root) {
       ObjectNode node = requireObject(element, "capability_configuration_problems", PROBLEM_FIELDS);
-      EnvironmentConfigurationProblemDTO problem = new EnvironmentConfigurationProblemDTO();
-      problem.setCapability(text(node, "capability", true));
-      problem.setVersion(longValue(node, "version"));
-      problem.setCode(text(node, "code", true));
-      problem.setField(text(node, "field", false));
-      problems.add(problem);
+      String capability = text(node, "capability", true);
+      Long version = longValue(node, "version");
+      String code = text(node, "code", true);
+      String field = text(node, "field", false);
+      problems.add(new EnvironmentConfigurationProblem(capability, version, code, field));
     }
     return List.copyOf(problems);
   }

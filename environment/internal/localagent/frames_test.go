@@ -108,7 +108,7 @@ func TestDaemonReportedEndIsARegularFrame(t *testing.T) {
 		}
 		t.Cleanup(func() { s.StopAdmission(); s.Wait() })
 		id := uuid.New()
-		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: uuid.New()}, State: running, Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: uuid.New(), ExecutionId: uuid.New()}, State: running, Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 		s.records[id] = r
 		for seq := uint64(1); seq <= last; seq++ {
 			raw := fmt.Sprintf(`{"type":"text","streamEpoch":"epoch","seq":%d,"step":1,"text":"x"}`, seq)
@@ -142,7 +142,7 @@ func TestJournalAndSubscriptionPreserveFrames(t *testing.T) {
 	}
 	defer func() { s.StopAdmission(); s.Wait() }()
 	id, execution := uuid.New(), uuid.New()
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: execution}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 	s.records[id] = r
 	sub, err := s.Subscribe(&p.AgentTurnOpen{RunId: id, ExecutionId: execution, StreamEpoch: "epoch"})
 	if err != nil {
@@ -244,7 +244,7 @@ func TestInvalidTerminalOutcomeIsRecordedAsFailure(t *testing.T) {
 			}
 			defer func() { s.StopAdmission(); s.Wait() }()
 			id := uuid.New()
-			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
+			r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Expires: time.Now().Add(journalWindow), Requests: make(map[string]requestReceipt)}
 			s.records[id] = r
 			raw := fmt.Sprintf(`{"type":"ended","streamEpoch":"epoch","seq":1,"outcome":%s}`, outcome)
 			s.observe(id, r, Event{Type: "ended", StreamEpoch: "epoch", Seq: 1, Raw: json.RawMessage(raw)})

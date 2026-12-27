@@ -58,7 +58,7 @@ final class EnvOperationReceiptChecks {
       requireNoUnknown(key, "envOperationKey");
       requireUuid(true, key.getOperationId(), "envOperation.operationId");
       requireUuid(true, key.getSourceExecutionId(), "envOperation.sourceExecutionId");
-      requireUuid(true, key.getTurnId(), "envOperation.turnId");
+      requireUuid(true, key.getControlId(), "envOperation.controlId");
       if ((key.getKind() != EnvOperationKey.Kind.EXEC && key.getKind() != EnvOperationKey.Kind.COPY)
           || !seen.add(key.getOperationId())) {
         throw new ControlProtocolException("invalid or duplicate env operation key");

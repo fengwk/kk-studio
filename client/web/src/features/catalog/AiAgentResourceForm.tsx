@@ -277,7 +277,7 @@ export function AgentForm({
         describedBy={skillsErrorId}
       />
       {fieldErrors.skillIds ? <FieldError id={skillsErrorId}>{fieldErrors.skillIds}</FieldError> : null}
-      <div className="agent-project-skills">
+      <div className="agent-checkbox-row">
         <Checkbox
           checked={draft.useProjectSkills}
           disabled={skillsUnsupported}
@@ -332,6 +332,18 @@ export function AgentForm({
             placeholder={t('ai.catalog.form.descriptionPlaceholder')}
             rows={2}
           />
+        </div>
+        <div className="form-group">
+          <div className="agent-checkbox-row">
+            <Checkbox
+              checked={draft.allowDelegation}
+              label={t('ai.catalog.form.allowDelegation')}
+              onChange={(allowDelegation) => onChange({ ...draft, allowDelegation })}
+            />
+            <HelpHint label={t('shared.helpAbout', { topic: t('ai.catalog.form.allowDelegation') })}>
+              {t('ai.catalog.form.allowDelegationHint')}
+            </HelpHint>
+          </div>
         </div>
       </CatalogEditorSection>
 

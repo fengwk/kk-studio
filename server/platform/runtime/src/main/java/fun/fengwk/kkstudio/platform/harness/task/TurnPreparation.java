@@ -9,13 +9,14 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.text.NullCharacters;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
-import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -42,8 +43,7 @@ import java.util.UUID;
 /** Two short product transactions surround all host I/O. Only the caller admits the turn. */
 @Component
 public class TurnPreparation {
-  private static final String REMINDER = "fun/fengwk/kkstudio/harness/prompts/local/platform.md";
-  private static final String LOCAL_DRIVER = "local";
+  private static final String REMINDER = "fun/fengwk/kkstudio/platform/prompts/local/platform.md";
 
   private final SpaceRelations spaces;
   private final EnvironmentRepository environments;
@@ -123,10 +123,6 @@ public class TurnPreparation {
     requireTransaction(true);
     Objects.requireNonNull(spaceId, "spaceId");
     if (placement == null) {
-      if (LOCAL_DRIVER.equals(agent.driverId())) {
-        throw DomainException.conflict(
-            "TURN_PLACEMENT_CHANGED", "A Local turn requires a Session Environment");
-      }
       requireBoundEnvironment(agent, null);
       return new Selection(purpose, actorId, target, spaceId, null, agent, null, null);
     }
@@ -143,7 +139,10 @@ public class TurnPreparation {
             .map(EnvironmentConnection::readyMetadata)
             .map(ready -> ready.hostInfo())
             .orElse(null);
-    var config = environment.getDaemonConfig();
+    var config =
+        environment.getConfigJson() == null
+            ? null
+            : DaemonConfigCodec.read(environment.getConfigJson());
     var facts =
         new EnvironmentFacts(
             environment.getVersion(),
@@ -168,14 +167,11 @@ public class TurnPreparation {
   /** Rejects a Local Agent bound to another Environment before a target is persisted. */
   public static void requireBoundEnvironment(AgentRuntime agent, @Nullable Placement placement) {
     Objects.requireNonNull(agent, "agent");
-    UUID bound = agent.agent().environmentId();
-    if (!LOCAL_DRIVER.equals(agent.driverId())) {
-      if (bound != null) {
-        throw DomainException.conflict(
-            "LOCAL_ENVIRONMENT_MISMATCH", "Builtin Agent cannot bind an Environment");
-      }
+    if (agent.agent().config() instanceof AgentConfig.Builtin) {
       return;
     }
+    AgentConfig.Local local = (AgentConfig.Local) agent.agent().config();
+    UUID bound = local.environmentId();
     if (bound == null) {
       throw DomainException.conflict(
           "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent requires an Environment binding");
@@ -201,12 +197,12 @@ public class TurnPreparation {
     var agent = selected.agent();
     var placement = selected.placement();
     requireBoundEnvironment(agent, placement);
-    return switch (agent.driverId()) {
-      case BuiltinExecution.DRIVER -> {
+    return switch (agent.agent().config()) {
+      case AgentConfig.Builtin builtin -> {
         if (placement == null || selected.purpose() == Purpose.COMPACTION) {
           yield new Prepared(selected, null, null, null, cwdStamp, null);
         }
-        boolean shell = agent.agent().tools().contains(BuiltinTools.SHELL);
+        boolean shell = builtin.tools().contains(BuiltinTools.SHELL);
         var context = collaboration(selected, shell);
         var stamp = hostStamp(placement, cwdStamp, "AGENT_CONTEXT_UNAVAILABLE");
         skills.sync(stamp, agent.agent().skillIds(), false);
@@ -220,8 +216,8 @@ public class TurnPreparation {
                 agent.agent().useProjectSkills());
         yield new Prepared(selected, context, host, null, stamp, null);
       }
-      case LOCAL_DRIVER -> {
-        String runtime = agent.agent().runtime();
+      case AgentConfig.Local localConfig -> {
+        String runtime = localConfig.runtime();
         if (runtime == null || runtime.isBlank()) {
           throw DomainException.conflict(
               "LOCAL_RUNTIME_UNSUPPORTED", "Local Agent runtime is not configured");
@@ -251,7 +247,6 @@ public class TurnPreparation {
         yield new Prepared(
             selected, collaboration(selected, false), null, evidence, stamp, skillsPrompt);
       }
-      default -> throw DomainException.validation("agent", "Unsupported Agent driver");
     };
   }
 
@@ -302,18 +297,19 @@ public class TurnPreparation {
           "collaboration", HarnessJson.STRICT_DECIMAL.valueToTree(prepared.collaboration()));
       builtin.set("host", HarnessJson.STRICT_DECIMAL.valueToTree(prepared.host()));
     }
-    if (prepared.runtime() != null && prepared.collaboration() != null) {
+    if (prepared.runtime() != null
+        && prepared.collaboration() != null
+        && agent.agent().config() instanceof AgentConfig.Local localConfig) {
       var evidence = prepared.runtime();
       ObjectNode local = root.putObject("local");
       local.put(
           "environmentId", Objects.requireNonNull(current.placement()).environmentId().toString());
       ObjectNode settings = local.putObject("settings");
-      settings.put("runtime", agent.agent().runtime());
-      settings.put("model", agent.agent().model());
-      settings.put("effort", agent.agent().effort());
-      settings.put("nativeAgent", agent.agent().nativeAgent());
-      settings.set(
-          "launchArgs", HarnessJson.STRICT_DECIMAL.valueToTree(agent.agent().launchArgs()));
+      settings.put("runtime", localConfig.runtime());
+      settings.put("model", localConfig.model());
+      settings.put("effort", localConfig.effort());
+      settings.put("nativeAgent", localConfig.nativeAgent());
+      settings.set("launchArgs", HarnessJson.STRICT_DECIMAL.valueToTree(localConfig.launchArgs()));
       local.put("runtimeVersion", evidence.version());
       ObjectNode capabilities = local.putObject("runtimeCapabilities");
       capabilities.put("answer", evidence.answer());

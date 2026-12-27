@@ -150,7 +150,7 @@ func runDaemonCopy(ctx context.Context, core daemonCopyRuntime, identity executi
 			noteEnvNotStarted(ctx, id, call)
 			return nil, executionipc.ErrUnavailable
 		}
-		return result(connection.PublishLocalCopy(ctx, identity.ExecutionID, identity.TurnID, id, copy.dst, source, size, digest, func(ctx context.Context) error {
+		return result(connection.PublishLocalCopy(ctx, identity.ExecutionID, identity.ControlID, id, copy.dst, source, size, digest, func(ctx context.Context) error {
 			_, err := call(ctx, "publish-local", id)
 			return err
 		}))

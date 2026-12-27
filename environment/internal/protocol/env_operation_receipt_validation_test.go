@@ -6,11 +6,11 @@ import "testing"
 func TestValidateEnvOperationReceiptQueryIDs(t *testing.T) {
 	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
 	const executionID = "123e4567-e89b-42d3-a456-426614174001"
-	const turnID = "123e4567-e89b-42d3-a456-426614174002"
+	const controlID = "123e4567-e89b-42d3-a456-426614174002"
 	const operationID = "123e4567-e89b-42d3-a456-426614174003"
 	const otherID = "123e4567-e89b-42d3-a456-426614174004"
 	key := func(id string) *EnvOperationKey {
-		return &EnvOperationKey{Kind: EnvOperationKey_EXEC, SourceExecutionId: executionID, TurnId: turnID, OperationId: id}
+		return &EnvOperationKey{Kind: EnvOperationKey_EXEC, SourceExecutionId: executionID, ControlId: controlID, OperationId: id}
 	}
 	valid := func(query *EnvOperationReceiptQuery) error {
 		return ValidateEnvelope(&Envelope{

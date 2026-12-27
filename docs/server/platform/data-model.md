@@ -1,6 +1,6 @@
 # Platform 数据模型
 
-按写入职责查找 Platform 管理的 39 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
+按写入职责查找 Platform 管理的 40 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
 
 ## 持久化表分层总览
 
@@ -19,7 +19,7 @@ block-beta
     LS["login_session"]:::info
   end
 
-  SS["L2 · 系统设置（1 表）：system_setting"]:::info
+  SS["L2 · 设置与传输身份（2 表）"]:::info
 
   block:cat["L2 · 个人目录（9 表）"]
     columns 3
@@ -108,7 +108,7 @@ block-beta
 | 分层与归属域 | 表清单 | 关键约束与索引要点 |
 | --- | --- | --- |
 | **L2 账号**（2） | `studio_user`、`login_session` | 用户名归一化唯一；会话表只存 token SHA-256 摘要与过期时间；停用写 `disabled_at` |
-| **L2 设置**（1） | `system_setting` | 单行全局配置，版本号 CAS；`mux_static_key` 32 字节 X25519 私钥仅内部读写 |
+| **L2 设置**（2） | `system_setting`、`system_identity` | 全局配置按版本更新；传输身份独立初始化，多个节点只认同一条记录 |
 | **L2 目录**（9） | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` | 除冷却行外均带非空 `owner_user_id`，复合外键限制同所有者关联；冷却行通过 `(group_model_id, member_model_id, variant)` 引用成员，删除成员时级联删除冷却；生成列锁定模型组成员类型；`uk_agent_owner_name` 在 `(owner_user_id, environment_id, name_key)` 上使用 `nulls not distinct` 部分唯一索引（`where deleted_at is null`）；子代理禁止自引用 |
 | **L2 环境**（2） | `environment`、`environment_connection` | `uk_environment_owner_name` 为部分唯一索引；约束保证软删行无凭据与绑定码；连接表维护 `cluster_node_id`、`lease_token`、`daemon_instance_id`、`route_generation` 与 Noise 公钥 |
 | **L2 存储**（5） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传，清理候选由三个按租约与请求状态拆分的部分索引分别支撑；清理表按 `next_attempt_at` 安排 S3 删除 |
@@ -118,7 +118,7 @@ block-beta
 | **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（39 表）
+## 逐表字段结构（40 表）
 
 ### L2 账号认证（2 表）
 
@@ -147,7 +147,7 @@ block-beta
 | `expires_at` | `timestamptz(3)` | `NOT NULL` | 会话过期时刻（默认 30 天） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 登录时间 |
 
-### L2 系统设置（1 表）
+### L2 设置与传输身份（2 表）
 
 #### `system_setting`
 
@@ -155,10 +155,17 @@ block-beta
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL` | 单行固定主键（`1`） |
 | `config` | `jsonb` | `NOT NULL` | 全局设置载荷（网络出站白名单、图片档位、STUN 配置等） |
-| `mux_static_key` | `bytea` | 可空 | Server 32 字节 X25519 静态私钥（仅内部读写） |
 | `version` | `bigint` | `NOT NULL`，默认 `0` | 乐观锁版本号（CAS） |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近修改时间 |
+
+#### `system_identity`
+
+| 列 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `bigint` | 主键，固定为 1 | 单行固定主键（`1`） |
+| `mux_static_key` | `bytea` | `NOT NULL`，32 字节 | Server 32 字节 X25519 静态私钥（仅内部读写） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 身份首次写入时间（初始化后不再原地更新） |
 
 ### L2 个人能力目录（9 表）
 
@@ -241,6 +248,7 @@ block-beta
 | `variant` | `text` | 可空 | Builtin 模型变体名（Local 必空） |
 | `tools` | `text[]` | `NOT NULL`，默认 `'{}'` | Builtin 可选工具名列表（Local 必空，元素不含空值） |
 | `use_project_skills` | `boolean` | `NOT NULL`，默认 `false` | 项目技能开关 |
+| `allow_delegation` | `boolean` | `NOT NULL`，默认 `false` | 是否允许所有者本人跨会话写委派（默认关闭，与内部 subagent 委派许可无关） |
 | `runtime` | `text` | 可空 | Local 执行运行时（Builtin 必空，Local 必填） |
 | `runtime_model` | `text` | 可空 | Local 模型名（Builtin 必空） |
 | `effort` | `text` | 可空 | Local 思考强度（Builtin 必空） |
@@ -448,9 +456,10 @@ block-beta
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 凭据所属用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
 | `payload` | `jsonb` | `NOT NULL` | 凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显 |
-| `region` | `varchar(64)` | 可空 | 外部授权区域（如 CN / EN） |
-| `expires_at` | `timestamptz(3)` | 可空 | 访问令牌过期时刻 |
-| `next_refresh_at` | `timestamptz(3)` | 可空 | 下一次后台自动续期时刻 |
+| `auth_kind` | `varchar(16)` | `NOT NULL` | 凭据认证策略种类：STATIC_KEY 静态密钥不刷新，DEEP_LINK 交互凭据按策略刷新 |
+| `region` | `varchar(64)` | 可空 | 外部路由区域（如 CN / EN），仅作路由不作凭据种类判定 |
+| `expires_at` | `timestamptz(3)` | 可空 | 访问令牌过期时刻（仅 DEEP_LINK） |
+| `next_refresh_at` | `timestamptz(3)` | 可空 | 下一次后台自动续期时刻（仅 DEEP_LINK） |
 | `status` | `varchar(32)` | `NOT NULL` | 凭据状态：CONNECTED、REFRESH_FAILED、REFRESH_UNCERTAIN 或 REAUTH_REQUIRED |
 | `last_refreshed_at` | `timestamptz(3)` | 可空 | 最近成功刷新时刻 |
 | `last_refresh_error` | `text` | 可空 | 最近一次刷新失败诊断（已脱敏） |
@@ -467,7 +476,8 @@ block-beta
 | --- | --- | --- | --- |
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 发起授权的用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
-| `nonce_hash` | `char(64)` | `NOT NULL` | 回调防重放 nonce 的 SHA-256 摘要 |
+| `nonce_hash` | `char(64)` | 可空 | 公开挑战句柄 SHA-256 摘要（与 claim_hash 恰一项非空，认领后清空） |
+| `claim_hash` | `char(64)` | 可空，与 `nonce_hash` 恰一非空 | 内部认领句柄 SHA-256 摘要（与 nonce_hash 恰一项非空，仅认领后可消费，覆盖或消费即失效） |
 | `config_version` | `bigint` | `NOT NULL` | 发起授权时的配置版本号 |
 | `region` | `varchar(64)` | `NOT NULL` | 授权目标区域 |
 | `expires_at` | `timestamptz(3)` | `NOT NULL`，CHECK 晚于 created_at | 授权尝试过期时刻 |
@@ -663,7 +673,7 @@ block-beta
 | `execution_id` | `uuid` | PK，`NOT NULL`，FK `harness_execution_exit` | 稳定操作 UUID，与通用 REMOTE 退出事实共用主键 |
 | `kind` | `varchar(8)` | `NOT NULL` | 受管命令 EXEC 或文件发布 COPY |
 | `source_execution_id` | `uuid` | `NOT NULL`，FK `harness_execution_exit` | 发起操作的原受管执行 UUID，不从父退出事实推断 |
-| `turn_id` | `uuid` | `NOT NULL` | 无外键：回合身份无独立数据表；发起时冻结的回合 UUID |
+| `control_id` | `uuid` | `NOT NULL` | 无外键：源执行的控制目标 UUID，跨回合保持不变，不是历史条目 ID |
 | `copy_from_environment_id` | `uuid` | 可空，FK `environment` | COPY 的文件来源 Environment；EXEC 为空 |
 | `receipt_environment_id` | `uuid` | `NOT NULL`，FK `environment` | 实际执行命令或发布文件的证据宿主 Environment |
 | `receipt_daemon_instance_id` | `uuid` | `NOT NULL` | 无外键：Daemon 实例不存储于 PostgreSQL；受理时所绑定的 Daemon 进程实例 UUID，连接代次变化不改写 |

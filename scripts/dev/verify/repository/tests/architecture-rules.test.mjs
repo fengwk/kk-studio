@@ -307,10 +307,23 @@ test('table ownership includes every production module, but not test fixtures', 
   }
 })
 
-test('table ownership guard allows only work-dependent read-only durable_work access', () => {
-  // Test intent: durable_work is the documented read-only exception for modules depending on work.
+test('table ownership guard restricts durable_work direct reads to Platform L3 read models', () => {
+  // Test intent: only Platform L3 read models may join durable_work directly; L2/apps must use the work read contract.
+  const platformDir = 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
+    [`${platformDir}/harness/store/PlatformWorkRead.java`]:
+      `package fun.fengwk.kkstudio.platform.harness.store;
+class PlatformWorkRead {
+  static final String SQL = "select 1 from durable_work";
+}
+`,
+    [`${platformDir}/environment/EnvironmentWorkRead.java`]:
+      `package fun.fengwk.kkstudio.platform.environment;
+class EnvironmentWorkRead {
+  static final String SQL = "select exists (select 1 from durable_work where route_key = :id)";
+}
+`,
     'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceWorkRead.java':
       `package fun.fengwk.kkstudio.chatspace.infra.postgresql;
 class ChatSpaceWorkRead {
@@ -339,8 +352,21 @@ class IdeWorkRead {
   try {
     const messages = diagnostics(root)
     assert.equal(
-      messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
+      messages.some((message) => message.includes('PlatformWorkRead.java')),
       false,
+      'Platform L3 harness read model may join durable_work',
+    )
+    assert.equal(
+      messages.some((message) =>
+        message.includes('EnvironmentWorkRead.java:3: durable_work is owned by'),
+      ),
+      true,
+      'Platform L2 must use the centralized work read contract instead of reading durable_work',
+    )
+    assert.equal(
+      messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
+      true,
+      'work-dependent apps must not read durable_work directly even for domain joins',
     )
     assert.equal(
       messages.some((message) =>
@@ -381,6 +407,41 @@ class BuiltinOwner {}
     assert.equal(
       messages.some((message) => message.includes('BuiltinOwner.java')),
       false,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('driver history guard keeps product prompts in platform and model policy out of VisibleHistory', () => {
+  const root = createRoot({
+    'server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/system/2-collaboration.md':
+      'stale product prompt',
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/prompt/Prompts.java': `package fun.fengwk.kkstudio.harness.prompt;
+class Prompts { String path = "3-kk-cli.md"; }
+`,
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/history/VisibleHistory.java':
+      `package fun.fengwk.kkstudio.harness.runtime.history;
+class VisibleHistory {
+  boolean modelGroup;
+  String field = "modelId";
+}
+`,
+  })
+  try {
+    const messages = diagnostics(root).filter(
+      (message) =>
+        message.includes('product prompt') ||
+        message.includes('VisibleHistory must consume Driver whitelists'),
+    )
+    assert.equal(messages.length, 4, messages.join('\n'))
+    assert.equal(
+      messages.some((message) => message.includes('2-collaboration.md: product prompt templates')),
+      true,
+    )
+    assert.equal(
+      messages.some((message) => message.includes('product prompt templates must be assembled by platform (3-kk-cli.md)')),
+      true,
     )
   } finally {
     rmSync(root, { recursive: true, force: true })

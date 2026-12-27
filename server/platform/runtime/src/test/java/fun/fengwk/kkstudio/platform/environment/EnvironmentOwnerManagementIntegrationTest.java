@@ -164,7 +164,7 @@ class EnvironmentOwnerManagementIntegrationTest extends EnvironmentNotificationT
           .param("owner", owner)
           .update();
       jdbc.sql(
-              "insert into durable_work(target_kind, target_id, available_at, wake_version, required_environment_id) values ('TEST', :target, current_timestamp, 1, :environment)")
+              "insert into durable_work(target_kind, target_id, available_at, wake_version, route_key) values ('TEST', :target, current_timestamp, 1, :environment)")
           .param("target", UUID.randomUUID())
           .param("environment", id.value())
           .update();

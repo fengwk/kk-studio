@@ -611,7 +611,7 @@ async function main(argv) {
           description: `Temporary e2e agent for ${args.daemonEnv}`,
           systemPrompt: 'Reply concisely with the mock output.',
           driver: 'builtin', defaultModelId: modelCreateRes.json.id, variant: 'default',
-          tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [],
+          tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [],
         })
         assert(
           agentCreateRes.status === 201,
@@ -789,7 +789,7 @@ async function main(argv) {
         description: 'Temporary real UI E2E agent.',
         systemPrompt: 'Reply concisely and never call tools.',
         driver: 'builtin', defaultModelId: realModel.id, variant: args.realModel.variant,
-        tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [],
+        tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [],
       })
       assert(
         agentCreateRes.status === 201,

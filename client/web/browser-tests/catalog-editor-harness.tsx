@@ -54,7 +54,7 @@ const SAMPLE_AGENTS: AgentDTO[] = [
     defaultModelId: null,
     variant: null,
     tools: [],
-    skillIds: [], useProjectSkills: false,
+    skillIds: [], useProjectSkills: false, allowDelegation: false,
     subagentIds: [],
     environmentId: null,
     runtime: null,

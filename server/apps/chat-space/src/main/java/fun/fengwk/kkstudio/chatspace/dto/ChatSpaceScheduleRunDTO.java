@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -10,12 +12,6 @@ public record ChatSpaceScheduleRunDTO(
     Instant scheduledAt,
     @Nullable Instant startedAt,
     UUID actorUserId,
-    Result result,
+    ScheduleRunOutcome result,
     @Nullable String reason,
-    @Nullable UUID outputThreadId) {
-  public enum Result {
-    SUBMITTED,
-    SKIPPED,
-    NOT_SUBMITTED
-  }
-}
+    @Nullable UUID outputThreadId) {}

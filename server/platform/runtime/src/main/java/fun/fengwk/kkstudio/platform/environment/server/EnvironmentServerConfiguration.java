@@ -4,6 +4,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -68,7 +69,8 @@ public class EnvironmentServerConfiguration {
       DaemonResourceTicketService ticketService,
       SystemSettingsSnapshot snapshot,
       ExecutionExitReceiptLookup exitReceiptLookup,
-      ExecutionCallHandler executionCalls,
+      // 执行期命令也会经本服务器调用宿主，收到请求时再解析处理器，保留携带 invocationId 的重载。
+      @Lazy ExecutionCallHandler executionCalls,
       Clock clock,
       @Qualifier("environmentConfigExecutor") ExecutorService environmentConfigExecutor) {
     var server =

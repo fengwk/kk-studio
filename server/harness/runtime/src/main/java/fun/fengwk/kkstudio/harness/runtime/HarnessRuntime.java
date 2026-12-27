@@ -374,7 +374,8 @@ public final class HarnessRuntime implements JobOperations {
                 sourceThreadId,
                 turnEndEntryId,
                 insertPlacement,
-                retainCopied));
+                retainCopied,
+                driverRegistry));
   }
 
   /** Creates a same-session execution root at the specified cut and accepts its first turn. */

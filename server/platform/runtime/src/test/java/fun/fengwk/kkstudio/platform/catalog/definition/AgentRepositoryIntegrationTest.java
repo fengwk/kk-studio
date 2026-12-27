@@ -97,10 +97,7 @@ class AgentRepositoryIntegrationTest {
             .id(parentId)
             .ownerUserId(owner)
             .name("parent")
-            .driver("builtin")
-            .defaultModelId(modelId)
-            .systemPrompt("prompt")
-            .tools(List.of("read"))
+            .config(new AgentConfig.Builtin(modelId, "prompt", null, List.of("read")))
             .subagentIds(List.of(childId))
             .version(0L)
             .build();
@@ -189,43 +186,38 @@ class AgentRepositoryIntegrationTest {
             .id(UUID.randomUUID())
             .ownerUserId(owner)
             .name("configured-builtin")
-            .driver("builtin")
-            .defaultModelId(modelId)
-            .systemPrompt("prompt")
-            .variant("default")
-            .tools(List.of("read", "shell"))
+            .config(new AgentConfig.Builtin(modelId, "prompt", "default", List.of("read", "shell")))
             .useProjectSkills(true)
             .version(0L)
             .build();
     repository.create(builtin);
     Agent builtinRead = repository.getById(owner, builtin.id());
-    assertThat(builtinRead.variant()).isEqualTo("default");
-    assertThat(builtinRead.tools()).containsExactly("read", "shell");
+    AgentConfig.Builtin builtinConfig = (AgentConfig.Builtin) builtinRead.config();
+    assertThat(builtinConfig.variant()).isEqualTo("default");
+    assertThat(builtinConfig.tools()).containsExactly("read", "shell");
     assertThat(builtinRead.useProjectSkills()).isTrue();
-    assertThat(builtinRead.runtime()).isNull();
-    assertThat(builtinRead.model()).isNull();
-    assertThat(builtinRead.effort()).isNull();
-    assertThat(builtinRead.nativeAgent()).isNull();
-    assertThat(builtinRead.launchArgs()).isEmpty();
 
     Agent local =
         local(UUID.randomUUID(), owner, "configured-local").toBuilder()
-            .model("sonnet")
-            .effort("high")
-            .nativeAgent("general-purpose")
-            .launchArgs(List.of("--verbose", "--verbose"))
+            .config(
+                new AgentConfig.Local(
+                    owner,
+                    "pi",
+                    "sonnet",
+                    "high",
+                    "general-purpose",
+                    List.of("--verbose", "--verbose")))
             .useProjectSkills(true)
             .build();
     repository.create(local);
     Agent localRead = repository.getById(owner, local.id());
-    assertThat(localRead.variant()).isNull();
-    assertThat(localRead.tools()).isEmpty();
+    AgentConfig.Local localConfig = (AgentConfig.Local) localRead.config();
     assertThat(localRead.useProjectSkills()).isTrue();
-    assertThat(localRead.runtime()).isEqualTo("pi");
-    assertThat(localRead.model()).isEqualTo("sonnet");
-    assertThat(localRead.effort()).isEqualTo("high");
-    assertThat(localRead.nativeAgent()).isEqualTo("general-purpose");
-    assertThat(localRead.launchArgs()).containsExactly("--verbose", "--verbose");
+    assertThat(localConfig.runtime()).isEqualTo("pi");
+    assertThat(localConfig.model()).isEqualTo("sonnet");
+    assertThat(localConfig.effort()).isEqualTo("high");
+    assertThat(localConfig.nativeAgent()).isEqualTo("general-purpose");
+    assertThat(localConfig.launchArgs()).containsExactly("--verbose", "--verbose");
 
     jdbcClient
         .sql(
@@ -236,8 +228,10 @@ class AgentRepositoryIntegrationTest {
         .sql("update agent set deleted_at=current_timestamp,version=version+1 where id=:id")
         .param("id", local.id())
         .update();
-    assertThat(repository.getById(owner, builtin.id()).variant()).isEqualTo("default");
-    assertThat(repository.getById(owner, local.id()).runtime()).isEqualTo("pi");
+    assertThat(((AgentConfig.Builtin) repository.getById(owner, builtin.id()).config()).variant())
+        .isEqualTo("default");
+    assertThat(((AgentConfig.Local) repository.getById(owner, local.id()).config()).runtime())
+        .isEqualTo("pi");
   }
 
   @Test
@@ -301,12 +295,8 @@ class AgentRepositoryIntegrationTest {
         .ownerUserId(owner)
         .name(name)
         .description(name)
-        .driver("local")
-        .environmentId(owner)
-        .runtime("pi")
-        .tools(List.of())
+        .config(new AgentConfig.Local(owner, "pi", null, null, null, List.of()))
         .subagentIds(List.of())
-        .launchArgs(List.of())
         .version(0L)
         .build();
   }

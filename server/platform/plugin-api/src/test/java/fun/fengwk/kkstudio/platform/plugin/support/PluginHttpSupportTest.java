@@ -12,6 +12,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport.ResponseTooLargeException;
 
@@ -61,7 +62,8 @@ class PluginHttpSupportTest {
     assertFalse(PluginHttpSupport.isAuthRejected(500));
 
     PluginCredentialSnapshot snapshot =
-        new PluginCredentialSnapshot(UUID.randomUUID(), "test", null, null, 1, "{}");
+        new PluginCredentialSnapshot(
+            UUID.randomUUID(), "test", PluginCredentialKind.STATIC_KEY, null, null, 1, "{}");
     PluginCredentialAccess access =
         new PluginCredentialAccess() {
           @Override

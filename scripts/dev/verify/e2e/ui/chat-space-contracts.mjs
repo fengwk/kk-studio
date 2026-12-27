@@ -985,6 +985,7 @@ async function createCompletedUsageFixture(apiCtx, stamp) {
       tools: [],
       skillIds: [],
       useProjectSkills: false,
+      allowDelegation: false,
       subagentIds: [],
       launchArgs: [],
     })
@@ -1077,6 +1078,7 @@ async function createActiveTaskFixture(apiCtx, stamp) {
       tools: [],
       skillIds: [],
       useProjectSkills: false,
+      allowDelegation: false,
       subagentIds: [],
       launchArgs: [],
     })
@@ -1093,6 +1095,7 @@ async function createActiveTaskFixture(apiCtx, stamp) {
       tools: ['task'],
       skillIds: [],
       useProjectSkills: false,
+      allowDelegation: false,
       subagentIds: [state.childAgent.id],
       launchArgs: [],
     })
@@ -1229,6 +1232,7 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
       tools: ['write', 'edit', 'shell'],
       skillIds: [],
       useProjectSkills: false,
+      allowDelegation: false,
       subagentIds: [],
       launchArgs: [],
     })

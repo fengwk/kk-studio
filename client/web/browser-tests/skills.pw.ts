@@ -38,7 +38,7 @@ const skills: SkillPreviewDTO[] = [
 
 const agent = {
   id: 'coder', name: 'Coder', driver: 'builtin', description: 'Writes code', tools: [], subagentIds: [], launchArgs: [],
-  skillIds: [SKILL_IDS.review, SKILL_IDS.release], useProjectSkills: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
+  skillIds: [SKILL_IDS.review, SKILL_IDS.release], useProjectSkills: false, allowDelegation: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
 } satisfies AgentDTO
 
 async function expectContained(page: Page, width: number) {

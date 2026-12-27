@@ -49,7 +49,7 @@ describe('projectThreadTree rows', () => {
     expect(projectThreadTree([]).root).toBeNull()
   })
 
-  it('never exposes COMPACTION branches in the execution tree', () => {
+  it('never exposes COMPACTION threads in the execution tree', () => {
     // 压缩分支只从压缩卡进入；即便树响应意外带上它，也不得出现在活跃树中。
     const tree = projectThreadTree([
       node('root', null),

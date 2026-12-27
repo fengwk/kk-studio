@@ -17,11 +17,13 @@ import fun.fengwk.kkstudio.harness.tool.Tool;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** Agent 配置的校验：工具名语法、存在性与可见性、去重。 */
 class AgentConfigValidatorTest {
@@ -68,6 +70,47 @@ class AgentConfigValidatorTest {
                 DomainException.class,
                 () -> validator.validate(List.of(ENVIRONMENT_TOOL_NAME, ENVIRONMENT_TOOL_NAME)))
             .getMessage());
+  }
+
+  @Test
+  void driverBranchesRejectForeignFieldsAndNormalizeLocalSelections() {
+    var builtinForeign = new AgentCreateDTO();
+    builtinForeign.setDriver("builtin");
+    builtinForeign.setDefaultModelId(UUID.randomUUID());
+    builtinForeign.setRuntime("claude");
+    assertEquals(
+        "builtin Agent cannot define local runtime fields",
+        assertThrows(DomainException.class, () -> validator.from(builtinForeign, false))
+            .getMessage());
+
+    var localForeign = new AgentCreateDTO();
+    localForeign.setDriver("local");
+    localForeign.setEnvironmentId(UUID.randomUUID());
+    localForeign.setRuntime("claude");
+    localForeign.setDefaultModelId(UUID.randomUUID());
+    assertEquals(
+        "local Agent cannot define builtin fields",
+        assertThrows(DomainException.class, () -> validator.from(localForeign, false))
+            .getMessage());
+
+    localForeign.setDefaultModelId(null);
+    localForeign.setVariant("default");
+    assertThrows(DomainException.class, () -> validator.fromImport(localForeign, false));
+
+    localForeign.setVariant(null);
+    localForeign.setRuntime("claude");
+    localForeign.setModel(" sonnet ");
+    localForeign.setEffort(" high ");
+    assertEquals(
+        new AgentConfig.Local(
+            localForeign.getEnvironmentId(), "claude", "sonnet", "high", null, List.of()),
+        validator.from(localForeign, false));
+
+    var unknown = new AgentCreateDTO();
+    unknown.setDriver("remote");
+    assertEquals(
+        "driver must be builtin or local",
+        assertThrows(DomainException.class, () -> validator.from(unknown, false)).getMessage());
   }
 
   private static HarnessCatalog catalog() {

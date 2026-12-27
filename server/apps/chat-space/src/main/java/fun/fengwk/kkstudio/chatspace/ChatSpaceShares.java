@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -8,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 
@@ -48,6 +50,23 @@ public class ChatSpaceShares {
   public List<UUID> sharedAgents(UUID actor, UUID space) {
     spaces.requireMember(actor, space);
     return sharedIds("chat_space_agent", "agent_id", space);
+  }
+
+  /** Bounded shared-Agent keyset page for current space; owner pairs carry shared_by_user_id. */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public List<AgentSharedProjection.Key> sharedAgentPage(
+      UUID actor, UUID space, @Nullable UUID after, int limit) {
+    spaces.requireMember(actor, space);
+    return jdbc.sql(
+            "select shared_by_user_id as owner_id, agent_id as id from chat_space_agent"
+                + " where space_id = :space"
+                + " and (cast(:after as uuid) is null or agent_id > cast(:after as uuid))"
+                + " order by agent_id limit :limit")
+        .param("space", space)
+        .param("after", after)
+        .param("limit", limit)
+        .query(AgentSharedProjection.Key.class)
+        .list();
   }
 
   private List<UUID> sharedIds(String table, String column, UUID space) {

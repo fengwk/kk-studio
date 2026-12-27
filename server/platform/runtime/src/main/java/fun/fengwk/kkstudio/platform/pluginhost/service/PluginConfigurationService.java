@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
@@ -136,7 +137,13 @@ public final class PluginConfigurationService {
           }
           switch (change.action()) {
             case WRITE -> credentials.upsertConnected(
-                ownerUserId, pluginId, change.payloadJson(), null, null, null);
+                ownerUserId,
+                pluginId,
+                change.payloadJson(),
+                PluginCredentialKind.STATIC_KEY,
+                null,
+                null,
+                null);
             case REMOVE -> credentials.delete(ownerUserId, pluginId);
             case NONE -> credentials.advanceGeneration(ownerUserId, pluginId);
           }
@@ -163,7 +170,7 @@ public final class PluginConfigurationService {
               ownerUserId, pluginId, plugin.configurationSchema().defaultsJson());
           long version = lockConfiguration(ownerUserId, pluginId).version();
           authAttempts.replace(
-              new PluginAuthAttemptRow(ownerUserId, pluginId, nonceHash, version, region),
+              PluginAuthAttemptRow.challenge(ownerUserId, pluginId, nonceHash, version, region),
               AUTH_ATTEMPT_TTL);
         });
   }
@@ -190,10 +197,14 @@ public final class PluginConfigurationService {
           if (current.version() != claim.configVersion() || !authAttempts.consumeClaim(claim)) {
             throw invalidAttempt();
           }
+          if (material.kind() != PluginCredentialKind.DEEP_LINK) {
+            throw invalidAttempt();
+          }
           credentials.upsertConnected(
               ownerUserId,
               pluginId,
               material.payloadJson(),
+              material.kind(),
               material.region(),
               material.expiresAt(),
               material.nextRefreshAt());
@@ -326,7 +337,13 @@ public final class PluginConfigurationService {
     PluginCredentialSnapshot candidate =
         switch (change.action()) {
           case WRITE -> new PluginCredentialSnapshot(
-              UUID.randomUUID(), pluginId, null, null, 0, change.payloadJson());
+              UUID.randomUUID(),
+              pluginId,
+              PluginCredentialKind.STATIC_KEY,
+              null,
+              null,
+              0,
+              change.payloadJson());
           case REMOVE -> null;
           case NONE -> existing
               .map(
@@ -334,6 +351,7 @@ public final class PluginConfigurationService {
                       new PluginCredentialSnapshot(
                           row.generation(),
                           pluginId,
+                          row.authKind(),
                           row.region(),
                           row.expiresAt(),
                           row.version(),

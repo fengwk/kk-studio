@@ -801,7 +801,7 @@ class ControlProtocolCodecTest {
             .setExecution(
                 ExecutionIdentity.newBuilder()
                     .setExecutionId(ControlProtocolFixtures.EXECUTION_ID)
-                    .setTurnId(ControlProtocolFixtures.TURN_ID)
+                    .setControlId(ControlProtocolFixtures.CONTROL_ID)
                     .setCwd(ControlProtocolFixtures.CWD))
             .build();
     assertDoesNotThrow(

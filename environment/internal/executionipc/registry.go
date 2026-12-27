@@ -18,6 +18,9 @@ const (
 	WorkspaceInspect    Operation = "workspace.inspect"
 	WorkspaceCheckpoint Operation = "workspace.checkpoint"
 	WorkspaceDiff       Operation = "workspace.diff"
+	AgentList           Operation = "agent.list"
+	AgentInspect        Operation = "agent.inspect"
+	ThreadStatus        Operation = "thread.status"
 	SessionHistory      Operation = "session.history"
 	SessionExport       Operation = "session.export"
 	SessionCreate       Operation = "session.create"
@@ -40,9 +43,10 @@ const (
 // callable reports whether the call endpoint serves the operation. env.exec streams from its own endpoint.
 func (op Operation) callable() bool {
 	switch op {
-	case SpaceInspect, WorkspaceInspect, WorkspaceCheckpoint, WorkspaceDiff, SessionHistory, SessionExport,
-		SessionCreate, ThreadBranch, ThreadSend, ThreadStop, ThreadWait, EnvList, EnvCopy, MCPList, MCPCall,
-		PluginList, PluginCall, LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
+	case SpaceInspect, AgentList, AgentInspect, ThreadStatus, WorkspaceInspect, WorkspaceCheckpoint,
+		WorkspaceDiff, SessionHistory, SessionExport, SessionCreate, ThreadBranch, ThreadSend, ThreadStop,
+		ThreadWait, EnvList, EnvCopy, MCPList, MCPCall, PluginList, PluginCall,
+		LSPGotoDefinition, LSPWorkspaceSymbols, LSPJavaDecompile:
 		return true
 	default:
 		return false
@@ -51,7 +55,7 @@ func (op Operation) callable() bool {
 
 type Identity struct {
 	ExecutionID string
-	TurnID      string
+	ControlID   string
 	CWD         string
 }
 
@@ -70,8 +74,8 @@ type Registry struct {
 // Issue creates a bearer for one invocation or turn. It is valid until ctx ends or the caller
 // revokes it at logical completion; both also cancel the calls already admitted under it.
 func (r *Registry) Issue(ctx context.Context, identity Identity) (handle string, revoke func(), err error) {
-	if identity.ExecutionID == "" || identity.TurnID == "" {
-		return "", nil, errors.New("executionId and turnId are required")
+	if identity.ExecutionID == "" || identity.ControlID == "" {
+		return "", nil, errors.New("executionId and controlId are required")
 	}
 	if !filepath.IsAbs(identity.CWD) || strings.IndexByte(identity.CWD, 0) >= 0 {
 		return "", nil, errors.New("cwd must be an absolute path without NUL")

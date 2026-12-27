@@ -16,7 +16,7 @@ import java.util.UUID;
 
 class ChatSpaceTreeProjectionTest {
   @Test
-  void preservesDirectoryOrderAndAttachesOnlyRootBranchesToTheirSession() {
+  void preservesDirectoryOrderAndAttachesOnlyPublicThreadsToTheirSession() {
     var directory = mock(ChatSpaceDirectory.class);
     var harness = mock(HarnessPlacementQuery.class);
     var actor = UUID.randomUUID();
@@ -50,14 +50,14 @@ class ChatSpaceTreeProjectionTest {
 
     assertEquals("42", tree.treeVersion());
     assertEquals(List.of(new ChatSpaceTreeDTO.Group(group, null, "Project", 0)), tree.groups());
-    var branches =
+    var threads =
         List.of(
-            new ChatSpaceTreeDTO.Branch(main, "Main"),
-            new ChatSpaceTreeDTO.Branch(alternative, "Alternative"));
+            new ChatSpaceTreeDTO.Thread(main, "Main"),
+            new ChatSpaceTreeDTO.Thread(alternative, "Alternative"));
     assertEquals(
         List.of(
             new ChatSpaceTreeDTO.Session(
-                active, group, 0, "Build", branches, environment, "/app", creator),
+                active, group, 0, "Build", threads, environment, "/app", creator),
             new ChatSpaceTreeDTO.Session(
                 empty, group, 1, "Docs", List.of(), environment, "/docs", actor)),
         tree.sessions());

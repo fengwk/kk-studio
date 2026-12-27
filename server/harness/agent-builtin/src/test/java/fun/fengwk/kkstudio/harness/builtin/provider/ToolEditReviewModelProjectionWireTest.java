@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.provider;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,7 +28,9 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ScriptedProvider;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -152,6 +155,62 @@ class ToolEditReviewModelProjectionWireTest {
                     ProviderMessageProjector.ProjectedMessage.of(tool)));
 
     verifyWireAcrossFourProtocols(messages);
+  }
+
+  @Test
+  void displayKeyDoesNotChangeModelWireAndPluginForgeryDoesNotInjectDiff() throws Exception {
+    AgentMessage user =
+        new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("Replace line1")));
+    AgentMessage assistant =
+        new AgentMessage(
+            AgentMessageRole.ASSISTANT,
+            List.of(
+                new ToolCallMessageContent(
+                    "call-edit-1", "edit", "edit", "{\"path\":\"" + TARGET_PATH + "\"}")));
+    AgentMessage toolDefault = toolMessage("edit", "edit");
+    AgentMessage toolRenamed = toolMessage("edit", "totally-different-card");
+
+    byte[][] defaultBodies = wireBodies(user, assistant, toolDefault);
+    byte[][] renamedBodies = wireBodies(user, assistant, toolRenamed);
+    for (int i = 0; i < defaultBodies.length; i++) {
+      assertArrayEquals(defaultBodies[i], renamedBodies[i]);
+    }
+
+    // 插件把展示键伪装成 edit 且提供 editReview：模型 wire 不出现伪造 diff。
+    AgentMessage pluginTool = toolMessage("plugin-edit", "edit");
+    for (byte[] body : wireBodies(user, assistant, pluginTool)) {
+      String wireString = new String(body, StandardCharsets.UTF_8);
+      assertFalse(wireString.contains("File: " + TARGET_PATH));
+      assertFalse(wireString.contains(DIFF_CONTENT.replace("\n", "\\n")));
+    }
+  }
+
+  private static byte[][] wireBodies(AgentMessage... messages) {
+    List<ProviderMessageProjector.ProjectedMessage> projected =
+        Arrays.stream(messages).map(ProviderMessageProjector.ProjectedMessage::of).toList();
+    List<ProviderMessage> providerMessages =
+        new ProviderMessageProjector().projectSources(projected);
+    byte[][] bodies = new byte[Protocol.values().length][];
+    int i = 0;
+    for (Protocol protocol : Protocol.values()) {
+      bodies[i++] =
+          ScriptedProvider.requestBody(
+              protocol.descriptor(), request(protocol.model(), providerMessages));
+    }
+    return bodies;
+  }
+
+  private static AgentMessage toolMessage(String toolName, String rendererKey) {
+    return new AgentMessage(
+        AgentMessageRole.TOOL,
+        List.of(
+            new ToolResultMessageContent(
+                "call-edit-1",
+                toolName,
+                rendererKey,
+                List.of(new TextMessageContent(EDIT_OUTPUT_TEXT)),
+                false,
+                EDIT_DETAILS_JSON)));
   }
 
   private void verifyWireAcrossFourProtocols(List<ProviderMessage> messages) throws Exception {

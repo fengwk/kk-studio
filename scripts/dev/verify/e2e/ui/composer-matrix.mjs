@@ -1004,6 +1004,7 @@ async function createChatSpaceHoldingQueueFixture(
         tools: [],
         skillIds: [],
         useProjectSkills: false,
+        allowDelegation: false,
         subagentIds: [],
         launchArgs: [],
       },

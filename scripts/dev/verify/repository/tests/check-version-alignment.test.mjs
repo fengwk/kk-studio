@@ -12,6 +12,7 @@ import { checkAlignment } from '../check-version-alignment.mjs'
 
 const POM = (version, property = version) => `<project>
   <parent><groupId>g</groupId><artifactId>p</artifactId><version>9.9.9</version></parent>
+  <groupId>fun.fengwk.kk-studio</groupId>
   <version>${version}</version>
   <properties><kk-studio.version>${property}</kk-studio.version></properties>
 </project>`
@@ -208,6 +209,42 @@ test('test intent: CLI fails when the frontend lock file is missing or either pr
     result = runAlignmentGate(root)
     assert.equal(result.status, 1)
     assert.match(result.stderr, /client\/web\/package-lock\.json packages\[""\]\.version is "1\.2\.5"/)
+  })
+})
+
+const MODULE_POM = (parentArtifactId, parentVersion, parentGroupId = 'fun.fengwk.kk-studio') => `<project>
+  <parent><groupId>${parentGroupId}</groupId><artifactId>${parentArtifactId}</artifactId>${parentVersion === undefined ? '' : `<version>${parentVersion}</version>`}</parent>
+  <artifactId>child</artifactId>
+</project>`
+
+test('test intent: CLI checks module parent versions including indirect aggregator parents and skips build output and external parents', () => {
+  withVersionFixture((root) => {
+    const writeModule = (rel, xml) => {
+      const target = path.join(root, 'server', rel)
+      mkdirSync(path.dirname(target), { recursive: true })
+      writeFileSync(target, xml)
+    }
+    // 聚合器间接父：harness/pom.xml 与 harness/model/pom.xml
+    writeModule('harness/pom.xml', MODULE_POM('kk-studio-parent', '1.2.3'))
+    writeModule('harness/model/pom.xml', MODULE_POM('kk-studio-harness', '1.2.3'))
+    writeModule('harness/target/classes/pom.xml', MODULE_POM('kk-studio-harness', '0.0.1'))
+    writeModule('external/pom.xml', MODULE_POM('spring-boot-starter-parent', '3.3.3', 'org.springframework.boot'))
+    assert.equal(runAlignmentGate(root).status, 0)
+
+    writeModule('harness/model/pom.xml', MODULE_POM('kk-studio-harness', '0.9.0'))
+    let result = runAlignmentGate(root)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /server\/harness\/model\/pom\.xml parent version is "0\.9\.0", expected "1\.2\.3"/)
+
+    writeModule('harness/model/pom.xml', MODULE_POM('kk-studio-harness', undefined))
+    result = runAlignmentGate(root)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /server\/harness\/model\/pom\.xml parent version is null/)
+
+    writeModule('harness/model/pom.xml', '<project><artifactId>orphan</artifactId></project>')
+    result = runAlignmentGate(root)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /server\/harness\/model\/pom\.xml is missing a project <parent>/)
   })
 })
 

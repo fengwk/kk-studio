@@ -25,9 +25,10 @@ const help = `Usage: kk-cli <command>
 
   daemon   Bind or start an Environment card
   space    Inspect the current ChatSpace
+  agent     List or inspect Agents available in the current space
   workspace Inspect Workspace state, checkpoints and diffs
-  session  Read or export conversation history, or create a session
-  thread   Branch, send, stop or wait on public Threads
+  session   Read or export conversation history, or create a session
+  thread    Inspect or coordinate public Threads
   env      List Environments, copy files or run a command
   mcp      Discover or call host MCP tools
   lsp      Query language servers in the current Agent execution
@@ -41,6 +42,7 @@ Use kk-cli <command> --help for usage.`
 var groups = map[string][]string{
 	"daemon":    {"bind --studio <origin> --env <uuid> [--card-root <absolute-dir>]", "start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]", "check <name|uuid> [--card-root <absolute-dir>]"},
 	"space":     {"inspect [--cursor <cursor>]"},
+	"agent":     {"list [--cursor <cursor>]", "inspect <agent-id>"},
 	"workspace": {"inspect --thread <uuid>", "checkpoint --thread <uuid> --entry <uuid>", "diff --thread <uuid> --from <uuid> --to <uuid>"},
 	"session": {
 		"history [--thread <id>] [--cursor <cursor>]",
@@ -48,6 +50,7 @@ var groups = map[string][]string{
 		"create --key <uuid> --agent <uuid> --environment <uuid> --title <text> --message <text> [--cwd <absolute-dir>]",
 	},
 	"thread": {
+		"status [--thread <id>]",
 		"branch --key <uuid> --thread <uuid> --agent <uuid> --title <text> --message <text> (--head <uuid> | --entry <uuid>)",
 		"send --key <uuid> --thread <uuid> --message <text> (--head <uuid> --agent <uuid> | --control <uuid>)",
 		"stop --key <uuid> --thread <uuid> --control <uuid>",
@@ -226,8 +229,12 @@ func userStore(root string) (card.Store, error) {
 // name and value operands, the only form the operation handlers read.
 func canonicalOperands(op executionipc.Operation, args []string) ([]string, bool) {
 	switch op {
-	case executionipc.SpaceInspect:
+	case executionipc.SpaceInspect, executionipc.AgentList:
 		return canonicalFlags(args, "cursor")
+	case executionipc.AgentInspect:
+		return args, len(args) == 1 && positional(args[0])
+	case executionipc.ThreadStatus:
+		return canonicalFlags(args, "thread")
 	case executionipc.SessionHistory:
 		return canonicalFlags(args, "cursor", "thread")
 	case executionipc.SessionExport:
@@ -247,37 +254,14 @@ func canonicalOperands(op executionipc.Operation, args []string) ([]string, bool
 }
 
 func canonicalDelegateOperands(op executionipc.Operation, args []string) ([]string, bool) {
-	var allowed []string
-	switch op {
-	case executionipc.WorkspaceInspect:
-		allowed = []string{"thread"}
-	case executionipc.WorkspaceCheckpoint:
-		allowed = []string{"entry", "thread"}
-	case executionipc.WorkspaceDiff:
-		allowed = []string{"from", "thread", "to"}
-	case executionipc.SessionCreate:
-		allowed = []string{"agent", "cwd", "environment", "key", "message", "title"}
-	case executionipc.ThreadBranch:
-		allowed = []string{"agent", "entry", "head", "key", "message", "thread", "title"}
-	case executionipc.ThreadSend:
-		allowed = []string{"agent", "control", "head", "key", "message", "thread"}
-	case executionipc.ThreadStop:
-		allowed = []string{"control", "key", "thread"}
-	case executionipc.ThreadWait:
-		allowed = []string{"sequence", "thread", "timeout"}
-	}
-	permitted := make(map[string]bool, len(allowed))
-	for _, name := range allowed {
-		permitted[name] = true
-	}
-	values := make(map[string]string, len(allowed))
+	values := make(map[string]string, len(args)/2)
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if !strings.HasPrefix(arg, "--") || len(arg) <= 2 {
 			return nil, false
 		}
 		name, value, inline := strings.Cut(arg[2:], "=")
-		if !permitted[name] {
+		if name == "" {
 			return nil, false
 		}
 		if !inline {

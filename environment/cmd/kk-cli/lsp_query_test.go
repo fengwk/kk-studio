@@ -40,7 +40,7 @@ func TestLSPQueryCLI(t *testing.T) {
 	if out, err := invoke("goto-definition", "main.go", "1"); out != "" || !errors.Is(err, executionipc.ErrExecutionRequired) {
 		t.Fatalf("without handle: output=%q error=%v, want execution required", out, err)
 	}
-	identity := executionipc.Identity{ExecutionID: "execution", TurnID: "turn", CWD: t.TempDir()}
+	identity := executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()}
 	handle, revoke, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)

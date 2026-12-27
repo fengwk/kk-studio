@@ -16,7 +16,7 @@ func TestDaemonCopyPreservesUnavailablePeerFailure(t *testing.T) {
 		targetID = "44444444-4444-4444-8444-444444444444"
 	)
 	runtime := &unavailableCopyRuntime{target: json.RawMessage(`{"write":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)}
-	result, err := runDaemonCopy(context.Background(), runtime, executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}, localID,
+	result, err := runDaemonCopy(context.Background(), runtime, executionipc.Identity{ExecutionID: "execution", ControlID: "turn"}, localID,
 		copyRequest{from: localID, to: targetID, src: "/source", dst: "/destination"})
 	if !errors.Is(err, executionipc.ErrUnavailable) {
 		t.Fatalf("copy result = %s, error = %v; want ErrUnavailable", result, err)

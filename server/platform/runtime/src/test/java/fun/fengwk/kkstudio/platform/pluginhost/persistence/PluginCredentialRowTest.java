@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 
 import java.time.Instant;
@@ -48,6 +49,7 @@ class PluginCredentialRowTest {
                 UUID.randomUUID(),
                 "p",
                 "{}",
+                PluginCredentialKind.DEEP_LINK,
                 "CN",
                 NOW.plusSeconds(60),
                 NOW,
@@ -70,6 +72,7 @@ class PluginCredentialRowTest {
                 UUID.randomUUID(),
                 "p",
                 "{}",
+                PluginCredentialKind.STATIC_KEY,
                 null,
                 null,
                 null,
@@ -93,6 +96,7 @@ class PluginCredentialRowTest {
         UUID.randomUUID(),
         "p",
         "{\"token\":\"secret\"}",
+        PluginCredentialKind.DEEP_LINK,
         "CN",
         NOW.plusSeconds(60),
         NOW,
