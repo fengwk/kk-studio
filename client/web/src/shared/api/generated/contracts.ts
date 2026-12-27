@@ -346,12 +346,6 @@ export interface ChatSpaceSessionPositionDTO {
   expectedTreeVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Branch */
-export interface ChatSpaceTreeBranch {
-  id: string
-  title: string
-}
-
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO */
 export interface ChatSpaceTreeDTO {
   treeVersion: string
@@ -373,10 +367,16 @@ export interface ChatSpaceTreeSession {
   groupId?: string | null
   position: number
   title: string
-  branches: ChatSpaceTreeBranch[]
+  threads: ChatSpaceTreeThread[]
   environmentId: string
   cwd: string
   createdByUserId: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Thread */
+export interface ChatSpaceTreeThread {
+  id: string
+  title: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO */

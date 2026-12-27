@@ -349,12 +349,19 @@ describe('decodeServerMessage', () => {
   it('decodes versioned ChatSpace tree snapshots and rejects cursor mismatches', () => {
     // The production NON_NULL mapper omits the root group's parent and a root session’s group.
     const data = { treeVersion: '7', groups: [{ id: THREAD_ID, name: 'Root', position: 0 }],
-      sessions: [{ id: SESSION_ID, position: 0, title: 'Session', branches: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }] }
+      sessions: [{ id: SESSION_ID, position: 0, title: 'Session', threads: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }] }
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7',
     }))).toEqual({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7' })
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '6',
+    }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+    const legacyBranches = {
+      ...data,
+      sessions: [{ id: SESSION_ID, position: 0, title: 'Session', branches: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }],
+    }
+    expect(decodeServerMessage(JSON.stringify({
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: legacyBranches, cursor: '7',
     }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
   })
 

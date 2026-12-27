@@ -218,7 +218,9 @@ public class HarnessPlacementQuery {
     return jdbc.sql(
             """
         select id, session_id, root_thread_id as root_id, name as title
-        from harness_thread where session_id in (:ids) and kind = 'USER' and parent_thread_id is null
+        from harness_thread
+        where session_id in (:ids) and kind = 'USER' and parent_thread_id is null
+          and root_thread_id = id
         order by created_at, id
         """)
         .param("ids", sessionIds)
@@ -226,10 +228,10 @@ public class HarnessPlacementQuery {
         .list();
   }
 
-  public record BranchTitle(UUID id, String title) {}
+  public record ThreadTitle(UUID id, String title) {}
 
-  /** Public branch summaries only; the caller supplies an authorized Session. */
-  public List<BranchTitle> publicBranchPage(UUID session, @Nullable UUID after, int limit) {
+  /** Public user Thread summaries only; the caller supplies an authorized Session. */
+  public List<ThreadTitle> publicThreadPage(UUID session, @Nullable UUID after, int limit) {
     return jdbc.sql(
             """
             select id, name as title from harness_thread
@@ -240,7 +242,7 @@ public class HarnessPlacementQuery {
         .param("session", session)
         .param("after", after)
         .param("limit", limit)
-        .query(BranchTitle.class)
+        .query(ThreadTitle.class)
         .list();
   }
 }

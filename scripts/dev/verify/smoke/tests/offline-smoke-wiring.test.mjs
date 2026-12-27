@@ -127,7 +127,7 @@ test('test intent: explicitly requested Session smoke selects a READY Environmen
         return { sessionId, threadId, treeVersion: '1', initialCommandId }
       }
       if (method === 'GET' && requestPath === `/api/chat-spaces/${spaceId}/tree`) {
-        return { sessions: [{ id: sessionId, environmentId: readyEnvId, cwd: '/workspace', branches: [] }] }
+        return { sessions: [{ id: sessionId, environmentId: readyEnvId, cwd: '/workspace', threads: [] }] }
       }
       if (method === 'GET' && requestPath === `/api/harness/threads/${threadId}`) {
         return {

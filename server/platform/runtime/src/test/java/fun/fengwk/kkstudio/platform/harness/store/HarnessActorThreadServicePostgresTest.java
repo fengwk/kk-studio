@@ -67,6 +67,7 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessActorThreadService;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -160,23 +161,37 @@ class HarnessActorThreadServicePostgresTest {
     assertStatus(rows, stopped.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", null);
   }
 
-  /** 主分支固定叫 main，列表和通知必须用会话标题区分；其他分支再带上分支名。 */
+  /** main is only a display name: row labels always use both Session and Thread names. */
   @Test
-  void namesRowsAfterTheirSessionAndNonMainBranch() {
-    var root = newRoot(1);
-    queue(root.id(), actor, 1);
+  void labelsRowsWithoutTreatingMainAsThreadIdentity() {
+    var initial = newRoot(1);
+    queue(initial.id(), actor, 1);
     jdbc.sql("update harness_session set title = 'Fix login' where id = :id")
-        .param("id", root.sessionId())
+        .param("id", initial.sessionId())
         .update();
     jdbc.sql("update harness_thread set name = 'main' where id = :id")
-        .param("id", root.id())
+        .param("id", initial.id())
         .update();
-    assertEquals("Fix login", list().getFirst().getName());
 
     jdbc.sql("update harness_thread set name = 'try again' where id = :id")
-        .param("id", root.id())
+        .param("id", initial.id())
         .update();
-    assertEquals("Fix login · try again", list().getFirst().getName());
+    UUID alternativeId = new UUID(0, 99);
+    store.transaction(
+        tx -> {
+          var alternative = thread(alternativeId, initial.sessionId(), initial.headEntryId(), null);
+          tx.threads().insert(alternative);
+          return null;
+        });
+    jdbc.sql("update harness_thread set name = 'main' where id = :id")
+        .param("id", alternativeId)
+        .update();
+    queue(alternativeId, actor, 2);
+
+    var names = new HashMap<UUID, String>();
+    list().forEach(row -> names.put(UUID.fromString(row.getThreadId()), row.getName()));
+    assertEquals(
+        Map.of(initial.id(), "Fix login · try again", alternativeId, "Fix login · main"), names);
   }
 
   @Test

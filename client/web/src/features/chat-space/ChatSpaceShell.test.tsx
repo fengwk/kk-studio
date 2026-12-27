@@ -19,11 +19,11 @@ const space: ChatSpaceDTO = { id: spaceId, title: 'Studio', version: '0', treeVe
 const tree: ChatSpaceTreeDTO = {
   treeVersion: '1',
   groups: [{ id: groupId, parentId: null, name: 'General', position: 0 }],
-  sessions: [{ id: architectureId, groupId, position: 0, title: 'Architecture', branches: [{ id: architectureThreadId, title: 'Design' }], environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
+  sessions: [{ id: architectureId, groupId, position: 0, title: 'Architecture', threads: [{ id: architectureThreadId, title: 'Design' }], environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
 }
-const mainThreadId = id(51), reviewThreadId = id(52), sessionId = id(53)
-const branchTree: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
-  id: sessionId, environmentId: id(90), cwd: '/work', groupId, position: 1, createdByUserId: id(1), title: 'Planning', branches: [{ id: mainThreadId, title: '' }, { id: reviewThreadId, title: 'Review' }],
+const initialThreadId = id(51), reviewThreadId = id(52), sessionId = id(53)
+const publicThreadsTree: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
+  id: sessionId, environmentId: id(90), cwd: '/work', groupId, position: 1, createdByUserId: id(1), title: 'Planning', threads: [{ id: initialThreadId, title: '' }, { id: reviewThreadId, title: 'Review' }],
 }] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -221,7 +221,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         expect(key).toBeTruthy()
         if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
         current = { ...tree, treeVersion: '2', sessions: [...tree.sessions, {
-          id: sessionId, groupId: null, position: 0, title: 'Planning', branches: [{ id: threadId, title: 'Main' }],
+          id: sessionId, groupId: null, position: 0, title: 'Planning', threads: [{ id: threadId, title: 'Main' }],
           environmentId, cwd: '/project', createdByUserId: id(1),
         }] }
         publish(current)
@@ -348,13 +348,13 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   })
 
   // Exercise restoration via the shell's storage boundary, not just the pane target decoder.
-  it('restores a saved Thread pane and resolves its title by branch ID', async () => {
+  it('restores a saved Thread pane and resolves its title by Thread ID', async () => {
     const paneId = id(34)
     localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
       version: 1, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
-    setup(undefined, '', undefined, branchTree)
+    setup(undefined, '', undefined, publicThreadsTree)
     expect(await screen.findByTestId(`thread-${reviewThreadId}`)).toBeVisible()
     expect(screen.getByRole('banner', { name: 'Review' })).toBeVisible()
   })
@@ -370,9 +370,9 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(await screen.findByRole('banner', { name: 'Resource unavailable' })).toBeVisible()
   })
 
-  // The branch row, not its parent session, is the navigation target.
-  it('expands a session to show all branches and opens the second branch', async () => {
-    setup(undefined, '', undefined, branchTree)
+  // The Thread row, not its parent session, is the navigation target.
+  it('expands a session to show all public Threads and opens the second Thread', async () => {
+    setup(undefined, '', undefined, publicThreadsTree)
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     const session = within(directory).getByRole('treeitem', { name: 'Planning' })
     expect(session).toHaveAttribute('aria-expanded', 'false')
@@ -382,13 +382,13 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(within(directory).getByRole('treeitem', { name: 'Review' }))
     expect(await screen.findByTestId(`thread-${reviewThreadId}`)).toBeVisible()
     expect(screen.getByRole('banner', { name: 'Review' })).toBeVisible()
-    expect(screen.queryByTestId(`thread-${mainThreadId}`)).not.toBeInTheDocument()
+    expect(screen.queryByTestId(`thread-${initialThreadId}`)).not.toBeInTheDocument()
   })
 
-  // The deep link selects the exact branch, using the session title only when the branch is untitled.
+  // The deep link selects the exact Thread, using the session title only when the Thread title is empty.
   it('opens a visible Thread deep link with its session title fallback', async () => {
-    const { consume } = setup(undefined, `?thread=${mainThreadId}`, undefined, branchTree)
-    expect(await screen.findByTestId(`thread-${mainThreadId}`)).toBeVisible()
+    const { consume } = setup(undefined, `?thread=${initialThreadId}`, undefined, publicThreadsTree)
+    expect(await screen.findByTestId(`thread-${initialThreadId}`)).toBeVisible()
     expect(screen.getByRole('banner', { name: 'Planning' })).toBeVisible()
     expect(consume).toHaveBeenCalledOnce()
   })
@@ -453,7 +453,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     const sessionId = id(60)
     let current: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
       id: sessionId, groupId, position: 1, title: 'Before',
-      branches: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
+      threads: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }] }
     let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -584,7 +584,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     const sessionId = id(60)
     let snapshot: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
       id: sessionId, groupId, position: 1, title: '',
-      branches: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
+      threads: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }] }
     let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const versions: string[] = []
@@ -643,7 +643,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('skips PATCH on unchanged rename, updates cache immediately before WS delta, and applies subsequent delta cleanly', async () => {
     const sessionItem = {
       id: sessionId, groupId, position: 1, title: 'Planning',
-      branches: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
+      threads: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }
     const initial: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, sessionItem] }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -697,7 +697,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('retries rename once when an unrelated tree change causes a version conflict', async () => {
     const sessionItem = {
       id: sessionId, groupId, position: 1, title: 'Before',
-      branches: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
+      threads: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }
     const initial: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, sessionItem] }
     const latestSnapshot: ChatSpaceTreeDTO = { ...initial, treeVersion: '2', groups: [{ ...tree.groups[0]!, name: 'Updated folder' }] }
@@ -784,16 +784,16 @@ describe('ChatSpaceShell with ChatSpace data', () => {
       version: 1,
       layout: { splitId: id(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
       focusedPaneId: second,
-      bindings: { [first]: { kind: 'thread', threadId: mainThreadId }, [second]: { kind: 'empty' } },
+      bindings: { [first]: { kind: 'thread', threadId: initialThreadId }, [second]: { kind: 'empty' } },
     }))
-    setup(vi.fn(async () => json(branchTree)), '', [space], branchTree)
+    setup(vi.fn(async () => json(publicThreadsTree)), '', [space], publicThreadsTree)
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     expect(screen.queryByRole('button', { name: 'Browse directory' })).not.toBeInTheDocument()
-    expect(screen.getAllByTestId(`thread-${mainThreadId}`)).toHaveLength(1)
+    expect(screen.getAllByTestId(`thread-${initialThreadId}`)).toHaveLength(1)
 
     fireEvent.click(within(directory).getByRole('treeitem', { name: 'Planning' }))
     fireEvent.click(within(directory).getAllByRole('treeitem', { name: 'Planning' })[1]!)
-    await waitFor(() => expect(screen.getAllByTestId(`thread-${mainThreadId}`)).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByTestId(`thread-${initialThreadId}`)).toHaveLength(2))
   })
 
   // 意图：端到端验证 confirmRename 推进 treeVersion 后，滞后的 HTTP snapshot-ref 恢复快照绝不把目录树回滚到旧名称与旧版本。

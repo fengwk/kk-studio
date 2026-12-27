@@ -69,13 +69,13 @@ function entrySettings(settings: HarnessBranchSettingsDTO) {
 const tree = {
   treeVersion: '1',
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', branches: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }],
+  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', threads: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }],
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 const otherTree = {
   treeVersion: '1', groups: [], sessions: [{ id: OTHER_SESSION_ID, groupId: null, position: 0,
     title: 'B session',
-    branches: [{ id: OTHER_THREAD_ID, title: 'B main' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
+    threads: [{ id: OTHER_THREAD_ID, title: 'B main' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
 }
 
 function completedHead(turnCount: number) {
@@ -421,7 +421,7 @@ async function mockChatSpace(
       expect(body).toEqual({ title: 'Created from space', environmentId: ENVIRONMENT_ID, agentId: AGENT_ID, cwd: '/work/project' })
       created = { threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID }
       snapshots.set(NEW_THREAD_ID, { sessionId: NEW_SESSION_ID })
-      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, position: 1, title: String(body.title), branches: [{ id: NEW_THREAD_ID, title: 'Main' }] }
+      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, position: 1, title: String(body.title), threads: [{ id: NEW_THREAD_ID, title: 'Main' }] }
       push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
         data: { fromCursor: '1', groups: [], sessions: [item], removedGroupIds: [], removedSessionIds: [] } })
       return json({ ...created, treeVersion: '2' })
@@ -526,7 +526,7 @@ async function mockChatSpace(
     deleteReview: () => {
       snapshots.delete(REVIEW_THREAD_ID)
       directory = { ...tree, treeVersion: '2', sessions: tree.sessions.map(item => ({
-        ...item, branches: item.branches.filter(branch => branch.id !== REVIEW_THREAD_ID),
+        ...item, threads: item.threads.filter(thread => thread.id !== REVIEW_THREAD_ID),
       })) }
     },
   }
@@ -608,8 +608,8 @@ test('Status navigation cannot consume a stale cross-space target after access i
   expect(mock.unhandledApiRequests).toEqual([])
 })
 
-// A session row expands the directory; a branch row opens the corresponding Thread.
-async function openMainBranch(page: Page) {
+// A session row expands the directory; a Thread row opens the corresponding Thread.
+async function openInitialThread(page: Page) {
   await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
   await page.getByRole('treeitem', { name: 'Main', exact: true }).click()
 }
@@ -623,7 +623,7 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
   const mock = await mockChatSpace(context)
   await page.goto(`/spaces/${SPACE_ID}`)
 
-  await openMainBranch(page)
+  await openInitialThread(page)
     const threadPane = page.locator('.chat-space-thread-view')
     await expect(threadPane).toBeVisible()
     await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
@@ -671,7 +671,7 @@ test('production composer and permission footer fit desktop and mobile layouts',
   await page.setViewportSize({ width: 1440, height: 900 })
   const mock = await mockChatSpace(context)
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
 
   const pane = page.locator('.chat-space-thread-view')
   const composer = pane.locator('.thread-composer')
@@ -749,7 +749,7 @@ test('production Thread sends builtin and Local model-effort overrides only on t
     if (path.startsWith('/api/') && request.method() !== 'GET') writes.push(path)
   })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const pane = page.locator('.chat-space-thread-view')
   const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
   const model = pane.getByRole('button', { name: /^Model and (?:Variant|Effort):/ })
@@ -879,7 +879,7 @@ test('production Local Agent shows runtime catalog status inline', async ({ page
   mock.setLocalModelsKind('UNSUPPORTED')
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const pane = page.locator('.chat-space-thread-view')
   await expect(pane.locator('.thread-composer-agent-control')).toBeEnabled()
   await pane.locator('.thread-composer-agent-control').click()
@@ -913,7 +913,7 @@ test('production Thread compacts an idle shared Local root by head, not as a mes
   })
   await page.setViewportSize({ width: 1440, height: 960 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const pane = page.locator('.chat-space-thread-view')
   await expect(pane.locator('.thread-dock-controls').getByRole('button', { name: 'assistant', exact: true })).toBeVisible()
   await expect(pane.getByText('Conversation started · Agent: assistant · Model: Agent default', { exact: true })).toBeVisible()
@@ -954,7 +954,7 @@ for (const reason of ['missing capability', 'false capability', 'access revoked'
       await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Open commands' })).toHaveCount(0)
     } else {
-      await openMainBranch(page)
+      await openInitialThread(page)
       const pane = page.locator('.chat-space-thread-view')
       const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
       await editor.fill('/compact')
@@ -980,7 +980,7 @@ test('production Thread footer follows the placed shared environment', async ({ 
   const mock = await mockChatSpace(context, { sharedEnvironment: true })
   await page.setViewportSize({ width: 1440, height: 960 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const footer = page.locator('.chat-space-thread-view .thread-status-footer')
   await expect(footer.getByText(ENVIRONMENT_NAME, { exact: true })).toBeVisible()
 
@@ -1004,7 +1004,7 @@ test('production shared Environment capability gates attachments and Local Agent
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     if (viewport.width === 1440) {
       await page.goto(`/spaces/${SPACE_ID}`)
-      await openMainBranch(page)
+      await openInitialThread(page)
     }
     const pane = page.locator('.chat-space-thread-view')
     const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
@@ -1039,7 +1039,7 @@ test('production ChatSpace renders Local history and actor-owned exit confirmati
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     if (viewport.width === 1440) {
       await page.goto(`/spaces/${SPACE_ID}`)
-      await openMainBranch(page)
+      await openInitialThread(page)
     }
 
     const threadPane = page.locator('.chat-space-thread-view')
@@ -1081,7 +1081,7 @@ test('production ChatSpace renders Local history and actor-owned exit confirmati
   expect(mock.unhandledApiRequests).toEqual([])
 })
 
-test('restores both Thread panes and reopens the second branch from its session', async ({ page, context }, testInfo) => {
+test('restores both Thread panes and reopens the second Thread from its session', async ({ page, context }, testInfo) => {
   const viewport = { width: 1440, height: 960 }
   await page.setViewportSize(viewport)
   const mock = await mockChatSpace(context)
@@ -1091,7 +1091,7 @@ test('restores both Thread panes and reopens the second branch from its session'
   const main = paneHeader(page, 'Main')
   const review = paneHeader(page, 'Review')
   const reviewRow = page.getByRole('treeitem', { name: 'Review', exact: true })
-  await openMainBranch(page)
+  await openInitialThread(page)
   await main.getByRole('button', { name: 'Split right' }).click()
   await reviewRow.click()
   await expect(review).toBeVisible()
@@ -1155,7 +1155,7 @@ test('production Thread renders queued temp attachments with download and save a
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
 
   const pane = page.locator('.chat-space-thread-view')
   const queuedItem = pane.locator('.thread-input-queue-item')
@@ -1184,7 +1184,7 @@ test('archived space shows Local history without input or exit abandonment', asy
   const mock = await mockChatSpace(context, { localTurn: true, archivedAt: 1 })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const pane = page.locator('.chat-space-thread-view')
   await expect(pane.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
   await expect(pane.locator('.thread-unconfirmed-executions')).toBeVisible()
@@ -1203,7 +1203,7 @@ test('production ChatSpace hides Local abandon action from a different Actor', a
   const mock = await mockChatSpace(context, { localTurn: true, actorId: OTHER_ACTOR_ID })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
   await expect(page.locator('.thread-unconfirmed-executions[data-execution-control="STOPPED"]')).toBeVisible()
   await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
@@ -1221,7 +1221,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
     await page.addInitScript(value => localStorage.setItem('kk-studio.locale', value), locale)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`/spaces/${SPACE_ID}`)
-    await openMainBranch(page)
+    await openInitialThread(page)
     await page.setViewportSize({ width, height: 900 })
     return page.locator('.chat-space-thread-view')
   }
