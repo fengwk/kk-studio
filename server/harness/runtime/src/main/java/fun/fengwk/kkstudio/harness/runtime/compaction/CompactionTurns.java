@@ -27,6 +27,19 @@ public final class CompactionTurns {
 
   private CompactionTurns() {}
 
+  /** Planner 和 Fork 只以闭合回合为边界，按 TURN_END 的引用定位完整回合。 */
+  public static int closedTurnStartIndex(List<Entry> entries, int endIndex) {
+    TurnEndPayload end = (TurnEndPayload) entries.get(endIndex).payload();
+    for (int i = endIndex - 1; i > 0; i--) {
+      Entry entry = entries.get(i);
+      if (entry.payload() instanceof TurnStartPayload
+          && entry.id().equals(end.turnStartEntryId())) {
+        return i;
+      }
+    }
+    throw new IllegalStateException("missing turn start for compaction boundary");
+  }
+
   /**
    * 一次已完全关闭（start+end 均已看到）或仍在 open 的 COMPACTION turn 的不可变事实。
    *

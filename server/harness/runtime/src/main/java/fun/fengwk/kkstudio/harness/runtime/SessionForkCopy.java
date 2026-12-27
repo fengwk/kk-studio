@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -18,16 +17,20 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
  * 会话 fork 的有效上下文复制：把来源 branch 在切点处的模型可见上下文复制为新身份的不可变 Entry。
  *
  * <p>复制范围是「切点处的有效上下文」：存在 complete 压缩时从该压缩 {@code cutEntryId} 所在的完整 Turn 起（摘要由复制过去的 COMPACTION Entry
- * 在投影时重建），否则从 ROOT 之后的完整历史起；两者都以切点（fork 边界，ROOT 或已闭合 TURN_END）收尾。因此每个复制的 Turn 都完整，绝不修补半轮。
+ * 在投影时重建），并补齐所引用的旧切点回合，否则从 ROOT 之后的完整历史起；两者都以切点（fork 边界，ROOT 或已闭合 TURN_END）收尾。因此每个复制的 Turn
+ * 都完整，绝不修补半轮。
  *
  * <p>只复制共享历史事实：重写跨 Entry 的引用（压缩 cut / turn prefix 引用与 tool result 的 assistantEntryId）到新
  * id，绝不复用旧身份；Local 只保留投影摘要，原始注入和原生工具诊断不进入 Fork。invocation / command / join 与执行控制绝不复制。
@@ -47,14 +50,12 @@ final class SessionForkCopy {
       EntryPath sourceCutPath,
       Instant now) {
     List<Entry> entries = sourceCutPath.entries();
-    int forkCutIndex = entries.size() - 1;
-    int copyStartIndex = effectiveStartIndex(sourceCutPath, entries, forkCutIndex);
+    boolean[] included = effectiveEntries(sourceCutPath);
     Map<UUID, UUID> newIds = new HashMap<>();
     UUID parentId = newRootEntryId;
     List<Entry> copiedEntries = new ArrayList<>();
-    boolean[] nativeCompactionEntries = nativeCompactionEntries(entries, forkCutIndex);
-    for (int i = copyStartIndex; i <= forkCutIndex; i++) {
-      if (nativeCompactionEntries[i]) {
+    for (int i = 1; i < entries.size(); i++) {
+      if (!included[i]) {
         continue;
       }
       Entry source = entries.get(i);
@@ -73,52 +74,39 @@ final class SessionForkCopy {
     return List.copyOf(copiedEntries);
   }
 
-  /** Native compaction is execution-local; omit each complete or open native round as one unit. */
-  private static boolean[] nativeCompactionEntries(List<Entry> entries, int forkCutIndex) {
-    boolean[] skipped = new boolean[entries.size()];
-    for (int startIndex = 1; startIndex <= forkCutIndex; startIndex++) {
-      EntryPayload payload = entries.get(startIndex).payload();
-      if (!(payload instanceof TurnStartPayload start)
-          || start.reason() != TurnStartReason.COMPACTION
-          || start.compaction().mode() != CompactionMode.NATIVE) {
+  /** 逆序保留最新切点及其后缀。切点本身可以是压缩回合，只补齐其引用的完整回合，不恢复中间已摘要的对话。 */
+  private static boolean[] effectiveEntries(EntryPath path) {
+    List<Entry> entries = path.entries();
+    boolean[] included = new boolean[entries.size()];
+    UUID latestCut =
+        CompactionTurns.latestComplete(path).map(turn -> turn.freezing().cutEntryId()).orElse(null);
+    Set<UUID> requiredCuts = new HashSet<>();
+    boolean suffix = true;
+    for (int i = entries.size() - 1; i > 0; i--) {
+      Entry entry = entries.get(i);
+      if (!(entry.payload() instanceof TurnEndPayload)) {
+        included[i] |= suffix;
         continue;
       }
-      int endIndex = forkCutIndex;
-      for (int i = startIndex + 1; i <= forkCutIndex; i++) {
-        if (entries.get(i).payload() instanceof TurnEndPayload end
-            && end.turnStartEntryId().equals(entries.get(startIndex).id())) {
-          endIndex = i;
-          break;
+      int startIndex = CompactionTurns.closedTurnStartIndex(entries, i);
+      TurnStartPayload start = (TurnStartPayload) entries.get(startIndex).payload();
+      CompactionStart compaction = start.compaction();
+      if ((compaction == null || compaction.mode() != CompactionMode.NATIVE)
+          && (requiredCuts.remove(entry.id()) || suffix)) {
+        Arrays.fill(included, extendBackOverBetweenTurnControls(entries, startIndex), i + 1, true);
+        if (compaction != null) {
+          requiredCuts.add(compaction.cutEntryId());
         }
       }
-      for (int i = startIndex; i <= endIndex; i++) {
-        skipped[i] = true;
+      if (entry.id().equals(latestCut)) {
+        suffix = false;
       }
-      startIndex = endIndex;
+      i = startIndex;
     }
-    return skipped;
-  }
-
-  /**
-   * 有效上下文起点：存在 complete summary 压缩时从该压缩 {@code cutEntryId} 所属完整 Turn 的 TURN_START 起（cut
-   * 之前的对话消息不复制，由摘要覆盖）；否则从 ROOT 之后起。
-   *
-   * <p>切点可能落在 Turn 中间（合法 cut point 只需是可见的 USER/ASSISTANT/CUSTOM/Aborted 消息），因此必须回溯到所属 TURN_START
-   * 才能构成合法 turn 序列；回合之间的通知 / SETTINGS 也一并回溯复制，保证「紧邻 INPUT 的回合间通知」这一输入前置条件不丢失。
-   */
-  private static int effectiveStartIndex(EntryPath path, List<Entry> entries, int forkCutIndex) {
-    return CompactionTurns.latestComplete(path)
-        .map(
-            complete -> {
-              int compactionCutIndex = indexOfId(entries, complete.freezing().cutEntryId());
-              if (compactionCutIndex < 0 || compactionCutIndex > forkCutIndex) {
-                throw new IllegalStateException(
-                    "complete compaction cut entry is not on the fork source path");
-              }
-              return extendBackOverBetweenTurnControls(
-                  entries, enclosingTurnStartIndex(entries, compactionCutIndex));
-            })
-        .orElse(1);
+    if (!requiredCuts.isEmpty()) {
+      throw new IllegalStateException("fork compaction cut must reference a prior shared TURN_END");
+    }
+    return included;
   }
 
   /** 从 {@code index} 向前吸收紧邻的回合间通知 / SETTINGS；绝不越过 ROOT。 */
@@ -132,20 +120,6 @@ final class SessionForkCopy {
 
   private static boolean isBetweenTurnControl(EntryPayload payload) {
     return payload instanceof NotificationPayload || payload instanceof SettingsPayload;
-  }
-
-  /** 返回 {@code index} 处 Entry 所属 Turn 的 TURN_START；位于回合之间的控制 Entry 直接返回自身。 */
-  private static int enclosingTurnStartIndex(List<Entry> entries, int index) {
-    for (int i = index; i >= 0; i--) {
-      EntryPayload payload = entries.get(i).payload();
-      if (payload instanceof TurnStartPayload) {
-        return i;
-      }
-      if (payload instanceof TurnEndPayload) {
-        return index;
-      }
-    }
-    return index;
   }
 
   /** 重写跨 Entry 引用到复制后的新身份；其它 payload 原样保留为历史事实。 */
@@ -193,14 +167,5 @@ final class SessionForkCopy {
           "fork copy references entry " + sourceId + " outside the copied effective context");
     }
     return mapped;
-  }
-
-  private static int indexOfId(List<Entry> entries, UUID entryId) {
-    for (int i = 0; i < entries.size(); i++) {
-      if (entries.get(i).id().equals(entryId)) {
-        return i;
-      }
-    }
-    return -1;
   }
 }

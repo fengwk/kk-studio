@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -88,7 +89,9 @@ public final class CompactionPlanner {
         .map(
             turn -> {
               int summaryCutIndex = indexOfId(entries, turn.freezing().cutEntryId());
-              if (summaryCutIndex < 0 || summaryCutIndex > turn.resultIndex()) {
+              if (summaryCutIndex < 0
+                  || summaryCutIndex >= turn.startIndex()
+                  || !(entries.get(summaryCutIndex).payload() instanceof TurnEndPayload)) {
                 throw new IllegalStateException(
                     "complete compaction cut is not on the current path");
               }
@@ -99,21 +102,19 @@ public final class CompactionPlanner {
 
   private static List<Turn> closedTurns(List<Entry> entries, int afterIndex) {
     List<Turn> turns = new ArrayList<>();
-    int startIndex = -1;
-    TurnStartReason reason = null;
-    boolean modelCall = false;
-    for (int i = afterIndex + 1; i < entries.size(); i++) {
-      Entry entry = entries.get(i);
-      if (entry.payload() instanceof TurnStartPayload start) {
-        startIndex = i;
-        reason = start.reason();
-        modelCall = false;
-      } else if (entry.payload() instanceof TurnEndPayload && startIndex >= 0) {
-        turns.add(new Turn(startIndex, i, reason, modelCall));
-        startIndex = -1;
-        reason = null;
-        modelCall = false;
-      } else if (startIndex >= 0) {
+    for (int end = afterIndex + 1; end < entries.size(); end++) {
+      if (!(entries.get(end).payload() instanceof TurnEndPayload)) {
+        continue;
+      }
+      int startIndex = CompactionTurns.closedTurnStartIndex(entries, end);
+      TurnStartPayload start = (TurnStartPayload) entries.get(startIndex).payload();
+      // Native rounds are execution-local and cannot anchor a portable summary.
+      if (start.compaction() != null && start.compaction().mode() == CompactionMode.NATIVE) {
+        continue;
+      }
+      boolean modelCall = false;
+      for (int i = startIndex + 1; i < end; i++) {
+        Entry entry = entries.get(i);
         modelCall |=
             entry.payload() instanceof ModelAttemptFailurePayload
                 || entry.payload() instanceof AssistantAbortedPayload
@@ -121,6 +122,7 @@ public final class CompactionPlanner {
                 || (entry.payload() instanceof MessagePayload message
                     && message.message().role() == AgentMessageRole.ASSISTANT);
       }
+      turns.add(new Turn(startIndex, end, start.reason(), modelCall));
     }
     return turns;
   }

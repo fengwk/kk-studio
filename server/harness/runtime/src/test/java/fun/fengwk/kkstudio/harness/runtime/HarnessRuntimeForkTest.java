@@ -245,7 +245,7 @@ class HarnessRuntimeForkTest {
                 TurnStartReason.COMPACTION,
                 settings,
                 sourceThread,
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, answer.id()),
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, end.id()),
                 null),
             T0);
     var summary =
@@ -283,7 +283,7 @@ class HarnessRuntimeForkTest {
     var copiedStart = (TurnStartPayload) copied.get(0).payload();
     var copiedCompaction = (TurnStartPayload) copied.get(4).payload();
     assertNull(copiedStart.identity());
-    assertEquals(copied.get(2).id(), copiedCompaction.compaction().cutEntryId());
+    assertEquals(copied.get(3).id(), copiedCompaction.compaction().cutEntryId());
     TurnEndPayload copiedEnd = (TurnEndPayload) copied.getLast().payload();
     assertEquals(copied.get(4).id(), copiedEnd.turnStartEntryId());
     CompactionPayload copiedSummary =

@@ -58,6 +58,7 @@ import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
@@ -246,7 +247,12 @@ class HarnessRuntimeManualCompactionTest {
 
   private static void appendAdmittedCompletedInput(
       Fixture fixture, UUID threadId, String text, String assistantText) {
-    TurnCommand.Start command = turnCommand(fixture, threadId, userMessage(text));
+    appendAdmittedCompletedInput(fixture, threadId, userMessage(text), assistantText);
+  }
+
+  private static void appendAdmittedCompletedInput(
+      Fixture fixture, UUID threadId, AgentMessage message, String assistantText) {
+    TurnCommand.Start command = turnCommand(fixture, threadId, message);
     var receipt = fixture.runtime.submitTurn(command, AcceptancePreflight.IDENTITY);
     HarnessRuntimeTestSupport.inTransaction(
         fixture.store,
@@ -318,6 +324,10 @@ class HarnessRuntimeManualCompactionTest {
 
   /** 在模型边界注入成功摘要，仍由真实 Join 交付与 ThreadProcessor 结算父回合。 */
   private static void completeSummary(Fixture fixture, UUID childId, UUID joinId) {
+    completeSummary(fixture, childId, joinId, "summary");
+  }
+
+  private static void completeSummary(Fixture fixture, UUID childId, UUID joinId, String summary) {
     ClaimedWork claim = claimThread(fixture.store, childId);
     HarnessRuntimeTestSupport.inTransaction(
         fixture.store,
@@ -328,7 +338,7 @@ class HarnessRuntimeManualCompactionTest {
           ThreadCommand source = tx.commands().loadQueued(childId).getFirst();
           assertEquals(join.sourceCommandSequence(), source.sequence());
           var prompt = (CustomMessageCommandPayload) source.payload();
-          UUID answer = appendCompletedInput(tx, child, prompt.message(), source);
+          UUID answer = appendCompletedInput(tx, child, prompt.message(), source, summary);
           ThreadState done = tx.threads().lock(childId).orElseThrow();
           ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
               tx,
@@ -344,7 +354,11 @@ class HarnessRuntimeManualCompactionTest {
   }
 
   private static UUID appendCompletedInput(
-      HarnessStore.Transaction tx, ThreadState thread, AgentMessage input, ThreadCommand source) {
+      HarnessStore.Transaction tx,
+      ThreadState thread,
+      AgentMessage input,
+      ThreadCommand source,
+      String summary) {
     UUID sid = thread.sessionId();
     UUID start = tx.nextId();
     UUID user = tx.nextId();
@@ -366,7 +380,7 @@ class HarnessRuntimeManualCompactionTest {
                   NOW));
       tx.entries().insert(new Entry(user, sid, start, new CustomMessagePayload(input), NOW));
     }
-    tx.entries().insert(message(answer, sid, user, assistantMessage("summary"), metadata()));
+    tx.entries().insert(message(answer, sid, user, assistantMessage(summary), metadata()));
     tx.entries().insert(turnEnd(end, sid, answer, start));
     if (source == null) {
       tx.threads().update(thread.advanceHead(end, NOW));
@@ -659,6 +673,110 @@ class HarnessRuntimeManualCompactionTest {
           "summary",
           CompactionTurns.latestComplete(childPath).orElseThrow().result().summaryText());
     }
+  }
+
+  @Test
+  void forkAfterEachManualCompactionKeepsOnlyCutDependenciesAndEffectiveMessages() {
+    Fixture fixture = fixture();
+    UUID owner = seedClosedTurn(fixture, 50_000, 50_000).threadId();
+    var original = messages(path(fixture.store, owner).entries());
+    var attachment = ResourceMessageContent.media(UUID.randomUUID(), "kept.png");
+    var c =
+        new AgentMessage(
+            AgentMessageRole.USER, List.of(new TextMessageContent("c".repeat(40_000)), attachment));
+    var d =
+        new AgentMessage(
+            AgentMessageRole.USER, List.of(new TextMessageContent("d".repeat(40_000)), attachment));
+    appendAdmittedCompletedInput(fixture, owner, c, "answer C");
+    UUID expectedCut = path(fixture.store, owner).entries().get(4).id();
+    for (int round = 1; round <= 2; round++) {
+      fixture.resolver.results.add(FakeTurnResolver.compaction());
+      var result = fixture.runtime.compactThread(manualCommand(fixture, owner));
+      var frozen = CompactionTurns.scan(path(fixture.store, owner)).getLast().freezing();
+      assertEquals(expectedCut, frozen.cutEntryId());
+      completeSummary(
+          fixture, result.childThreadId(), frozen.joinInvocationId(), "summary " + round);
+      processThread(fixture, owner);
+      expectedCut = path(fixture.store, owner).head().id();
+      if (round == 1) {
+        appendAdmittedCompletedInput(fixture, owner, d, "answer D");
+      } else {
+        appendAdmittedCompletedInput(fixture, owner, "E", "answer E");
+      }
+      EntryPath source = path(fixture.store, owner);
+      UUID session = UUID.randomUUID();
+      UUID target = UUID.randomUUID();
+      var failure =
+          assertThrows(
+              IllegalStateException.class,
+              () ->
+                  fixture.runtime.createForkedSession(
+                      session,
+                      target,
+                      "fork",
+                      owner,
+                      source.head().id(),
+                      ignored -> {},
+                      (id, entries) -> {
+                        throw new IllegalStateException("retain failed");
+                      }));
+      assertEquals("retain failed", failure.getMessage());
+      assertTrue(fixture.runtime.findThreadSessionId(target).isEmpty());
+      int expectedAttachments = round == 1 ? 2 : 1;
+      fixture.runtime.createForkedSession(
+          session,
+          target,
+          "fork",
+          owner,
+          source.head().id(),
+          ignored -> {},
+          (id, entries) ->
+              assertEquals(
+                  expectedAttachments,
+                  messages(entries).stream()
+                      .flatMap(m -> m.contents().stream())
+                      .filter(attachment::equals)
+                      .count()));
+      EntryPath fork = path(fixture.store, target);
+      var turns = CompactionTurns.scan(fork);
+      assertEquals(round, turns.size());
+      UUID cut = fork.entries().get(4).id();
+      for (int i = 0; i < turns.size(); i++) {
+        var turn = turns.get(i);
+        assertTrue(turn.complete());
+        assertEquals("summary " + (i + 1), turn.result().summaryText());
+        assertEquals(cut, turn.freezing().cutEntryId());
+        assertNull(turn.freezing().childThreadId());
+        assertNull(turn.freezing().joinInvocationId());
+        cut = fork.entries().get(turn.endIndex()).id();
+      }
+      for (Entry entry : fork.entries()) {
+        assertTrue(source.entries().stream().noneMatch(old -> old.id().equals(entry.id())));
+        if (entry.payload() instanceof TurnStartPayload start) {
+          assertNull(start.identity());
+        }
+      }
+      assertEquals(
+          round == 1
+              ? messages(source.entries())
+              : List.of(
+                  original.get(0),
+                  original.get(1),
+                  d,
+                  assistantMessage("answer D"),
+                  userMessage("E"),
+                  assistantMessage("answer E")),
+          messages(fork.entries()));
+    }
+  }
+
+  private static List<AgentMessage> messages(List<Entry> entries) {
+    return entries.stream()
+        .map(Entry::payload)
+        .filter(MessagePayload.class::isInstance)
+        .map(MessagePayload.class::cast)
+        .map(MessagePayload::message)
+        .toList();
   }
 
   @Test
