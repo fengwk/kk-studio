@@ -61,7 +61,7 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 			}
 			refs <- envelope.GetReference()
 			fileGrant := &protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: grant}}
-			go fileServer.serveFileGrant(ctx, incoming, envelope.GetReference(), envelope.GetParams(), fileGrant)
+			go fileServer.serveFileGrantWithCopyHooks(ctx, incoming, envelope.GetReference(), envelope.GetParams(), fileGrant, nil, nil)
 		}
 	}()
 	status, err := UploadCopy(ctx, client, operation, bytes.NewReader(content), int64(len(content)), hex.EncodeToString(digest[:]))
@@ -171,7 +171,7 @@ func TestFileGrantRejectsMissingScope(t *testing.T) {
 	grant := &protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
 		ExecutionId: uuid.New(), TurnId: uuid.New(),
 	}}}
-	go server.serveFileGrant(ctx, incoming, reference, params, grant)
+	go server.serveFileGrantWithCopyHooks(ctx, incoming, reference, params, grant, nil, nil)
 	if _, err := stream.WaitOpen(ctx); err == nil {
 		t.Fatal("missing read path was admitted")
 	}

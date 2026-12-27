@@ -453,7 +453,7 @@ func execTestSession(t *testing.T, ctx context.Context, target *ExecTarget, gran
 				endToEndOpen := new(protocol.EndToEndOpen)
 				if err = proto.Unmarshal(stream.Params(), endToEndOpen); err == nil {
 					err = func() error {
-						target.serve(ctx, stream, endToEndOpen.Reference, endToEndOpen.Params, execGrantMessage(grant))
+						target.serveWithReserveHook(ctx, stream, endToEndOpen.Reference, endToEndOpen.Params, execGrantMessage(grant), nil)
 						// Keep the carrier alive until the client can read the completed reply.
 						<-server.Done()
 						return nil

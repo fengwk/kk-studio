@@ -79,10 +79,6 @@ func (t *ExecTarget) ServePeer(ctx context.Context, stream *mux.Stream, referenc
 	})
 }
 
-func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.ExecStreamGrant) {
-	t.serveWithReserveHook(ctx, stream, reference, params, grant, nil)
-}
-
 func (t *ExecTarget) serveWithReserveHook(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.ExecStreamGrant, onReserve func()) {
 	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
 	defer stop()

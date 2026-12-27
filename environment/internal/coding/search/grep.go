@@ -27,8 +27,6 @@ const (
 
 var fileBuffers = sync.Pool{New: func() any { buffer := make([]byte, 0, 256*1024); return &buffer }}
 
-var errStreamLineTooLarge = errors.New("line exceeds single-line regex buffer limit")
-
 // readPooledContext opens path once and reuses a pooled whole-file buffer bounded to
 // maxMultilineFileBytes+1 bytes so files growing after Stat cannot exhaust memory.
 func readPooledContext(ctx context.Context, path string) ([]byte, func(), bool, error) {

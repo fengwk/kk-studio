@@ -59,12 +59,6 @@ func (c *ControlConnection) ServeFilePeer(ctx context.Context, stream *mux.Strea
 	}, releaseCopy)
 }
 
-// serveFileGrant executes a file stream using the already-admitted grant as its authority.
-// OPEN params describe only the requested file operation; they never supply a path or key.
-func (c *ControlConnection) serveFileGrant(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.FileStreamGrant) {
-	c.serveFileGrantWithCopyHooks(ctx, stream, reference, params, grant, nil, nil)
-}
-
 func (c *ControlConnection) serveFileGrantWithCopyHooks(ctx context.Context, stream *mux.Stream, reference string, params []byte, grant *protocol.FileStreamGrant, onBeginCopy, onReleaseCopy func()) {
 	if !uuid.Canonical(reference) || len(params) == 0 || len(params) > 2048 {
 		_ = stream.Reset(mux.Unauthorized)
