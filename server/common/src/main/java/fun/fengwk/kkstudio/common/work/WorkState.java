@@ -6,7 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Durable Work 行的纯调度状态：due、wake 版本、租约与环境亲和性。
+ * Durable Work 行的纯调度状态：due、wake 版本、租约与可选不透明 UUID 路由键。
  *
  * <p>该类型不包含 target 身份或领域枚举，因此可以被各领域 Store 共同使用。所有跃迁都不读取时钟，也不修改接收者： 调用方传入其权威时间域中的 {@code
  * now}，方法返回下一个状态或用 {@link Optional#empty()} 表示删除。
@@ -15,11 +15,7 @@ import java.util.UUID;
  * {@code now}。
  */
 public record WorkState(
-    Instant availableAt,
-    long wakeVersion,
-    UUID leaseToken,
-    Instant leaseUntil,
-    UUID requiredEnvironmentId) {
+    Instant availableAt, long wakeVersion, UUID leaseToken, Instant leaseUntil, UUID routeKey) {
 
   public WorkState {
     availableAt = Objects.requireNonNull(availableAt, "availableAt");
@@ -35,31 +31,26 @@ public record WorkState(
     }
   }
 
-  /** 创建 target 的首次 wake：wakeVersion 为 1，无 lease，可选冻结环境亲和性。 */
-  public static WorkState initial(Instant now, UUID requiredEnvironmentId) {
+  /** 创建 target 的首次 wake：wakeVersion 为 1，无 lease，可选冻结路由键（含义由调用方赋予）。 */
+  public static WorkState initial(Instant now, UUID routeKey) {
     Objects.requireNonNull(now, "now");
-    return new WorkState(now, 1L, null, null, requiredEnvironmentId);
+    return new WorkState(now, 1L, null, null, routeKey);
   }
 
   /**
-   * 请求另一次 wake：wakeVersion 递增，due 提前到 {@code now} 与当前 due 的较早者，保留 lease 与环境亲和性。
+   * 请求另一次 wake：wakeVersion 递增，due 提前到 {@code now} 与当前 due 的较早者，保留 lease 与路由键。
    *
-   * <p>非空的新环境需求必须与已冻结值一致；传 null 表示不改变现有亲和性。
+   * <p>非空的新路由键必须与已冻结值一致；传 null 表示不改变现有路由键。
    */
-  public WorkState request(Instant now, UUID newRequiredEnvironmentId) {
+  public WorkState request(Instant now, UUID newRouteKey) {
     Objects.requireNonNull(now, "now");
-    if (newRequiredEnvironmentId != null
-        && !Objects.equals(requiredEnvironmentId, newRequiredEnvironmentId)) {
+    if (newRouteKey != null && !Objects.equals(routeKey, newRouteKey)) {
       throw new IllegalArgumentException(
-          "conflicting requiredEnvironmentId: existing "
-              + requiredEnvironmentId
-              + " vs requested "
-              + newRequiredEnvironmentId);
+          "conflicting routeKey: existing " + routeKey + " vs requested " + newRouteKey);
     }
     long nextWakeVersion = Math.addExact(wakeVersion, 1L);
     Instant nextAvailableAt = availableAt.isAfter(now) ? now : availableAt;
-    return new WorkState(
-        nextAvailableAt, nextWakeVersion, leaseToken, leaseUntil, requiredEnvironmentId);
+    return new WorkState(nextAvailableAt, nextWakeVersion, leaseToken, leaseUntil, routeKey);
   }
 
   /**
@@ -79,7 +70,7 @@ public record WorkState(
     if (!until.isAfter(now)) {
       throw new IllegalArgumentException("lease until must be after now");
     }
-    return new WorkState(availableAt, wakeVersion, canonicalToken, until, requiredEnvironmentId);
+    return new WorkState(availableAt, wakeVersion, canonicalToken, until, routeKey);
   }
 
   /** 在 lease 仍有效时延长它；{@code until} 必须严格晚于当前 {@code leaseUntil}。过期 lease 或 token 不匹配都被拒绝。 */
@@ -90,7 +81,7 @@ public record WorkState(
     if (!until.isAfter(leaseUntil)) {
       throw new IllegalArgumentException("renew must strictly extend the current lease");
     }
-    return new WorkState(availableAt, wakeVersion, leaseToken, until, requiredEnvironmentId);
+    return new WorkState(availableAt, wakeVersion, leaseToken, until, routeKey);
   }
 
   /** 在 lease 仍有效时完成 {@code claimedWakeVersion}：版本相同返回空（删除行）；处理期间出现更新的 wake 时只清除 lease，保留行与 due。 */
@@ -101,12 +92,12 @@ public record WorkState(
     if (claimedWakeVersion == wakeVersion) {
       return Optional.empty();
     }
-    return Optional.of(new WorkState(availableAt, wakeVersion, null, null, requiredEnvironmentId));
+    return Optional.of(new WorkState(availableAt, wakeVersion, null, null, routeKey));
   }
 
   /**
    * 在 lease 仍有效时按 {@code claimedWakeVersion} 重排：版本相同把 due 设为 {@code availableAt}；出现更新 wake 时保留更早的
-   * due。 lease 总是被清除，保留环境亲和性。
+   * due。 lease 总是被清除，保留路由键。
    */
   public WorkState reschedule(
       UUID token, long claimedWakeVersion, Instant now, Instant availableAt) {
@@ -120,15 +111,15 @@ public record WorkState(
     } else {
       nextAvailableAt = this.availableAt.isAfter(availableAt) ? availableAt : this.availableAt;
     }
-    return new WorkState(nextAvailableAt, wakeVersion, null, null, requiredEnvironmentId);
+    return new WorkState(nextAvailableAt, wakeVersion, null, null, routeKey);
   }
 
-  /** 在 lease 仍有效时主动释放 claim：清除 lease，使 work 立即可被认领；不改变 wakeVersion 与环境亲和性。 */
+  /** 在 lease 仍有效时主动释放 claim：清除 lease，使 work 立即可被认领；不改变 wakeVersion 与路由键。 */
   public WorkState release(UUID token, Instant now) {
     Objects.requireNonNull(now, "now");
     requireActiveLease(token, now);
     Instant nextAvailableAt = availableAt.isAfter(now) ? now : availableAt;
-    return new WorkState(nextAvailableAt, wakeVersion, null, null, requiredEnvironmentId);
+    return new WorkState(nextAvailableAt, wakeVersion, null, null, routeKey);
   }
 
   /** 在 claim 的 wakeVersion 仍是当前版本且 lease 有效时，只释放 lease，不改变 due。 */
@@ -138,7 +129,7 @@ public record WorkState(
     if (claimedWakeVersion != wakeVersion) {
       throw new IllegalArgumentException("claimed wakeVersion does not match current");
     }
-    return new WorkState(availableAt, wakeVersion, null, null, requiredEnvironmentId);
+    return new WorkState(availableAt, wakeVersion, null, null, routeKey);
   }
 
   /** 当前 lease 在 {@code now} 是否仍有效。 */

@@ -661,7 +661,7 @@ class PostgresqlHarnessTransactionNotificationTest {
   }
 
   /**
-   * 测试意图：冻结了 required_environment_id 的 TOOL Work 在 create/reset/claim/cleanup 边界必须失效待处理读模型，使「环境离线后
+   * 测试意图：冻结了 route_key 的 TOOL Work 在 create/reset/claim/cleanup 边界必须失效待处理读模型，使「环境离线后
    * 才产生的新调用」在查询中可见；payload 复用 interaction channel 的真实执行根。
    */
   @Test

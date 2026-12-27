@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.work.DurableWorkQueries;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
@@ -32,6 +33,11 @@ class ChatSpaceScheduleRepository {
           + "s.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.group_id,s.environment_id,s.cwd,"
           + "s.version,w.available_at next_due_at";
 
+  private static final String SCHEDULE_FROM =
+      " from chat_space_schedule s left join "
+          + DurableWorkQueries.DUE_VIEW
+          + " w on w.target_kind='SCHEDULE' and w.target_id=s.id";
+
   private final JdbcClient jdbc;
 
   ChatSpaceScheduleRepository(JdbcClient jdbc) {
@@ -42,8 +48,7 @@ class ChatSpaceScheduleRepository {
     return jdbc.sql(
             "select "
                 + SCHEDULE_COLUMNS
-                + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_kind='SCHEDULE' and w.target_id=s.id"
+                + SCHEDULE_FROM
                 + " where s.space_id=:space and s.id=:id"
                 + (lock ? " for update of s" : ""))
         .param("space", spaceId)
@@ -53,11 +58,7 @@ class ChatSpaceScheduleRepository {
   }
 
   Optional<ChatSpaceScheduleDTO> findById(UUID scheduleId) {
-    return jdbc.sql(
-            "select "
-                + SCHEDULE_COLUMNS
-                + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_kind='SCHEDULE' and w.target_id=s.id where s.id=:id")
+    return jdbc.sql("select " + SCHEDULE_COLUMNS + SCHEDULE_FROM + " where s.id=:id")
         .param("id", scheduleId)
         .query(this::mapSchedule)
         .optional();
@@ -65,11 +66,7 @@ class ChatSpaceScheduleRepository {
 
   List<ChatSpaceScheduleDTO> list(UUID spaceId) {
     return jdbc.sql(
-            "select "
-                + SCHEDULE_COLUMNS
-                + " from chat_space_schedule s left join durable_work w"
-                + " on w.target_kind='SCHEDULE' and w.target_id=s.id"
-                + " where s.space_id=:space order by s.id")
+            "select " + SCHEDULE_COLUMNS + SCHEDULE_FROM + " where s.space_id=:space order by s.id")
         .param("space", spaceId)
         .query(this::mapSchedule)
         .list();

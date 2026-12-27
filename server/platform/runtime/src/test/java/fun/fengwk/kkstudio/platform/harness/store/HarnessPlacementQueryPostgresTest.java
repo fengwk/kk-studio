@@ -298,7 +298,7 @@ insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, req
     jdbc.update(
         """
         insert into durable_work (target_kind, target_id, available_at, wake_version, lease_token,
-            lease_until, required_environment_id) values ('TOOL', ?, ?, 1, ?, ?, ?)
+            lease_until, route_key) values ('TOOL', ?, ?, 1, ?, ?, ?)
         """,
         invocation,
         Timestamp.from(availableAt),

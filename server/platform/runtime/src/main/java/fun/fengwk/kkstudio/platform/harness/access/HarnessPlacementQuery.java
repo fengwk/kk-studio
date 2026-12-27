@@ -147,7 +147,7 @@ public class HarnessPlacementQuery {
         from durable_work w
         join harness_tool_invocation i on w.target_kind = 'TOOL' and w.target_id = i.id
         join harness_thread t on t.id = i.thread_id
-        where i.status = 'READY' and w.required_environment_id = :environment
+        where i.status = 'READY' and w.route_key = :environment
         """)
         .param("environment", environmentId)
         .query(UUID.class)
@@ -162,7 +162,7 @@ public class HarnessPlacementQuery {
       @Nullable UUID rootFilter, @Nullable EnvironmentWorkFreshness after, int limit) {
     return jdbc.sql(
             """
-        select t.root_thread_id, w.required_environment_id,
+        select t.root_thread_id, w.route_key,
                least(
                  min(w.available_at) filter (where w.available_at > transaction_timestamp()),
                  min(w.lease_until) filter (where w.lease_until > transaction_timestamp())
@@ -170,12 +170,12 @@ public class HarnessPlacementQuery {
         from harness_tool_invocation i
         join harness_thread t on t.id = i.thread_id
         join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
-        where i.status = 'READY' and w.required_environment_id is not null
+        where i.status = 'READY' and w.route_key is not null
           and (cast(:rootFilter as uuid) is null or t.root_thread_id = :rootFilter)
           and (cast(:afterRoot as uuid) is null
-               or (t.root_thread_id, w.required_environment_id) > (:afterRoot, :afterEnvironment))
-        group by t.root_thread_id, w.required_environment_id
-        order by t.root_thread_id, w.required_environment_id
+               or (t.root_thread_id, w.route_key) > (:afterRoot, :afterEnvironment))
+        group by t.root_thread_id, w.route_key
+        order by t.root_thread_id, w.route_key
         limit :limit
         """)
         .param("rootFilter", rootFilter)
@@ -187,7 +187,7 @@ public class HarnessPlacementQuery {
               var changeAt = rs.getTimestamp("change_at");
               return new EnvironmentWorkFreshness(
                   rs.getObject("root_thread_id", UUID.class),
-                  rs.getObject("required_environment_id", UUID.class),
+                  rs.getObject("route_key", UUID.class),
                   changeAt == null ? null : changeAt.toInstant());
             })
         .list();

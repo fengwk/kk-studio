@@ -1,4 +1,3 @@
-import { moduleDependencies } from './modules.mjs'
 import { platformLayerByRoot, platformRoot } from './packages.mjs'
 import { javaStringLiterals, mainJavaFiles } from './support/java.mjs'
 import { isWithin } from './support/repository.mjs'
@@ -46,16 +45,6 @@ function platformLayer(relativePath) {
     : Number.NaN
 }
 
-function modulePathFor(relativePath) {
-  let match = null
-  for (const modulePath of Object.keys(moduleDependencies)) {
-    if (isWithin(relativePath, modulePath) && (!match || modulePath.length > match.length)) {
-      match = modulePath
-    }
-  }
-  return match
-}
-
 export function checkTableOwnership(context) {
   const schema = context.read(schemaSqlPath)
   if (!schema) {
@@ -72,9 +61,6 @@ export function checkTableOwnership(context) {
 
   for (const relativePath of mainJavaFiles(context)) {
     const source = context.read(relativePath)
-    const modulePath = modulePathFor(relativePath)
-    const dependsOnWork =
-      Array.isArray(moduleDependencies[modulePath]) && moduleDependencies[modulePath].includes('work')
     for (const literal of javaStringLiterals(source)) {
       for (const match of literal.text.matchAll(sqlTableReference)) {
         const operation = match[1].toLowerCase().replace(/\s+/gu, ' ')
@@ -84,8 +70,8 @@ export function checkTableOwnership(context) {
           continue
         }
         const readOnly = operation === 'from' || operation === 'join'
-        // Work-dependent modules may only read durable_work for environment affinity filtering.
-        if (table === 'durable_work' && readOnly && dependsOnWork) {
+        // Platform L3 read models may join durable_work; other callers use the work module's read contract.
+        if (table === 'durable_work' && readOnly && platformLayer(relativePath) >= 3) {
           continue
         }
         const isPrivate = privateTablePrefixes.some((prefix) => table.startsWith(prefix))
