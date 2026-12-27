@@ -329,7 +329,7 @@ class HarnessExecutionEligibilityPostgresTest {
                             child,
                             sequence,
                             new UserMessageCommandPayload(
-                                AgentMessage.user("input"), identity, null, null, null),
+                                AgentMessage.user("input"), identity, null, null),
                             tx.nextId(),
                             "0".repeat(64),
                             null,
@@ -481,7 +481,7 @@ class HarnessExecutionEligibilityPostgresTest {
                               childId,
                               1,
                               new UserMessageCommandPayload(
-                                  AgentMessage.user("child"), identity, null, null, null),
+                                  AgentMessage.user("child"), identity, null, null),
                               tx.nextId(),
                               "0".repeat(64),
                               null,

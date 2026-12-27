@@ -155,7 +155,8 @@ final class LocalTurnWork {
         return null;
       }
       return command.payload() instanceof UserMessageCommandPayload message
-              && identity().turnId().equals(message.appendToTurnId())
+              && message.isAppend()
+              && identity().turnId().equals(message.identity().turnId())
           ? command
           : null;
     }

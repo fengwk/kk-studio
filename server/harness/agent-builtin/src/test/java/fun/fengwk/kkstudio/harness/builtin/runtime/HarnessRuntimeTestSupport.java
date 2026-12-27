@@ -999,7 +999,6 @@ public final class HarnessRuntimeTestSupport {
                       TurnControlCommands.identity(
                           idempotencyKey, threadId, thread.headEntryId(), settings()),
                       null,
-                      null,
                       null)
                   : payload;
           tx.commands()

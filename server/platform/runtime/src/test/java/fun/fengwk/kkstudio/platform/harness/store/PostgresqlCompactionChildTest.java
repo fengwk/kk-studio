@@ -1448,7 +1448,7 @@ class PostgresqlCompactionChildTest {
               Integer.MAX_VALUE,
               (thread, epoch) ->
                   new UserMessageCommandPayload(
-                      AgentMessage.user("outer task"), outer.identity(), null, null, null)));
+                      AgentMessage.user("outer task"), outer.identity(), null, null)));
 
       seedOwnerCompactionHistory(ownerThreadId);
       seedUserCommand(ownerThreadId, "queued input");
@@ -2181,7 +2181,7 @@ class PostgresqlCompactionChildTest {
                   threadId,
                   seq,
                   new UserMessageCommandPayload(
-                      AgentMessage.user(text), inheritedIdentity, null, null, null),
+                      AgentMessage.user(text), inheritedIdentity, null, null),
                   idempotencyKey,
                   CREATION_REQUEST_HASH,
                   null,

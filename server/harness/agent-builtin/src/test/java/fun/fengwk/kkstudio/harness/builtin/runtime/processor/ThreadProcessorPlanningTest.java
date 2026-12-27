@@ -584,7 +584,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     seedCommand(
         fixture.store,
         baseline.threadId(),
-        new UserMessageCommandPayload(userMessage("new input"), next, null, null, null));
+        new UserMessageCommandPayload(userMessage("new input"), next, null, null));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
     fixture.nextClaim(baseline.threadId());
