@@ -224,7 +224,7 @@ describe('Windows installer security: card isolation, credentials and task owner
     const item = functionBody('Remove-CardDataItem')
     assertInOrder(item, 'ReparsePoint', '[IO.Directory]::Delete($Item.FullName, $false)', 'return', 'Get-ChildItem')
     assertIncludesNone(item, ['-Recurse'])
-    assertInOrder(functionBody('Invoke-Main'), 'Remove-CardData', '$script:CardDeleted -and $code -eq 0', 'Write-LastOperation -Result "succeeded"')
+    assertInOrder(functionBody('Complete-LockedSuccess'), 'Remove-CardData', '$script:CardDeleted -and $Code -eq 0', 'Write-LastOperation -Result "succeeded"')
   })
 
   it('owns the task through an exact per-user, per-card marker', () => {
@@ -286,7 +286,7 @@ describe('Windows installer security: card isolation, credentials and task owner
       'return @("daemon", "start", $script:TargetEnvironmentId, "--runtime-dir", $script:InstalledLib)',
     ])
     assertIncludesNone(functionBody('New-DaemonArgumentList'), ['ToBase64String', 'daemon.json', 'daemon.token'])
-    assertIncludesAll(functionBody('Invoke-InstallCommon'), ['-WorkingDirectory $script:InstalledLib', '-DaemonExecutable $script:InstalledDaemon'])
+    assertIncludesAll(functionBody('Invoke-InstallPreflight'), ['-WorkingDirectory $script:InstalledLib', '-DaemonExecutable $script:InstalledDaemon'])
   })
 
   it('captures natively without encoding and can set a working directory', () => {
@@ -337,10 +337,22 @@ describe('Windows installer security: card isolation, credentials and task owner
 
 describe('Windows installer lifecycle: validation and lock ownership precede every destructive transition', () => {
   it('binds fresh and existing cards at their required points and publishes only after the run lock releases', () => {
-    const install = functionBody('Invoke-InstallCommon')
     assertInOrder(
-      install,
+      functionBody('Invoke-InstallCommon'),
       'Initialize-HostContext',
+      'Invoke-InstallPreflight -Operation $Operation',
+      '$script:PhaseCode = "lock"',
+      'New-PrivateDirectory -Path $directory',
+      'Start-InstallLockHelper -HelperRoot $plan.HelperRoot',
+      'Invoke-LockedInstallUpdate -Operation $Operation -Plan $plan',
+    )
+    assert.match(
+      functionBody('Invoke-InstallCommon'),
+      /foreach \(\$directory in @\(\$script:InstallRoot, \$script:EnvironmentsRoot, \$script:EnvironmentRoot\)\) \{/,
+    )
+    const preflight = functionBody('Invoke-InstallPreflight')
+    assertInOrder(
+      preflight,
       'Assert-Version -Value $Version',
       'Assert-ManagedLayout',
       'Get-ReleaseArchive',
@@ -351,22 +363,29 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'Invoke-DaemonBind -StagedLib $script:StagedLib',
       'New-ManagementCopy',
       'New-DaemonScheduledTaskDefinition',
-      'New-PrivateDirectory -Path $directory',
-      'Start-InstallLockHelper',
+    )
+    assert.equal((preflight.match(/Invoke-DaemonCheck/g) ?? []).length, 1)
+
+    const locked = functionBody('Invoke-LockedInstallUpdate')
+    assertInOrder(
+      locked,
+      'Assert-ManagedLayout',
       '$script:PhaseCode = "stage"',
       'Stage-WorkProgram',
       '$script:PhaseCode = "stop"',
       'Stop-DaemonTaskAndWait',
-      'if ($Operation -eq "install" -and $existingCard)',
+      'if ($Operation -eq "install" -and $Plan.ExistingCard)',
       'Invoke-DaemonBind -StagedLib $stagedLib',
       'Invoke-DaemonCheck -StagedLib $stagedLib',
       'if ($Operation -eq "install")',
       'Join-Path $script:WorkDirectory "awaiting-ready"',
-      'Publish-Program',
-      'Register-ScheduledTask',
+      'Publish-Program -StagedLib $stagedLib -Update:($Operation -eq "update")',
+      'Register-ManagedDaemonTask -Definition $Plan.Definition',
       'Start-AndVerifyManagedUpgrade',
       'Start-AndVerifyDaemonTask -WaitForReady',
     )
+    assert.equal((locked.match(/Invoke-DaemonCheck/g) ?? []).length, 1)
+    assertInOrder(functionBody('Register-ManagedDaemonTask'), 'Find-DaemonTask', 'Assert-ManagedTask -Task $existing', 'Register-ScheduledTask')
     assertInOrder(
       functionBody('Start-AndVerifyDaemonTask'),
       'Join-Path $script:WorkDirectory "ready"',
@@ -376,17 +395,26 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'if ($WaitForReady -and $running)',
       '尚未确认连接到 Studio',
     )
-    assert.equal((install.match(/Invoke-DaemonCheck/g) ?? []).length, 2)
-    assert.match(
-      functionBody('Invoke-InstallCommon'),
-      /foreach \(\$directory in @\(\$script:InstallRoot, \$script:EnvironmentsRoot, \$script:EnvironmentRoot\)\) \{/,
-    )
+  })
+
+  it('publishes a fresh install without requiring an update transaction', () => {
+    const publish = functionBody('Publish-Program')
+    assertIncludesAll(publish, [
+      '[Parameter(Mandatory = $true)][string] $StagedLib',
+      '[switch] $Update',
+      'if ($Update) {',
+      'else {',
+      '$candidate = $StagedLib',
+    ])
+    assertInOrder(publish, 'if ($Update) { Write-UpgradeJournal -State "old-moved" }', 'Move-Item -LiteralPath $candidate -Destination $script:InstalledLib', 'if ($Update) { Write-UpgradeJournal -State "published" }')
+    const installBranch = publish.slice(publish.indexOf('    }\n    else {'), publish.indexOf('    $candidate = $StagedLib'))
+    assertIncludesNone(installBranch, ['Upgrade', 'Write-UpgradeJournal', 'Throw-Failure'])
   })
 
   it('resumes a stopped existing-card task only when binding fails before publication', () => {
-    const install = functionBody('Invoke-InstallCommon')
+    const install = functionBody('Invoke-LockedInstallUpdate')
     const existingCardBind = install.slice(
-      install.indexOf('if ($Operation -eq "install" -and $existingCard) {'),
+      install.indexOf('if ($Operation -eq "install" -and $Plan.ExistingCard) {'),
       install.indexOf('$script:PhaseCode = "validate"'),
     )
     assert.match(existingCardBind,
@@ -401,9 +429,9 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     assert.match(resume, /^\s*if \(-not \$script:StopAttempted\)\s*\{\s*return\s*\}\s*try\s*\{\s*Start-ScheduledTask\b/)
     assertInOrder(resume, 'try {', 'Start-ScheduledTask', 'catch {', '$script:TaskResumeFailure = $_.Exception.Message')
 
-    const main = functionBody('Invoke-Main')
-    assertInOrder(main, 'if ($script:Published -and $null -ne $script:UpgradeTransaction) {', 'elseif ($script:TaskResumed) {', 'elseif ($script:StopAttempted -and -not $script:RollbackApplied) {')
-    assertIncludesAll(main, [
+    const diagnostics = functionBody('Write-LockedFailureDiagnostics')
+    assertInOrder(diagnostics, 'if ($script:Published -and $null -ne $script:Upgrade.Directory) {', 'elseif ($script:TaskResumed) {', 'elseif ($script:StopAttempted -and -not $script:Upgrade.RollbackApplied) {')
+    assertIncludesAll(diagnostics, [
       '已请求重新启动原服务，请在 Studio 确认连接状态。',
       '原服务未能重新启动：$($script:TaskResumeFailure)',
     ])
@@ -451,7 +479,7 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
   })
 
   it('journals an update before stopping and swaps with a private bounded previous-program snapshot', () => {
-    const install = functionBody('Invoke-InstallCommon')
+    const install = functionBody('Invoke-LockedInstallUpdate')
     assertInOrder(install, 'Prepare-UpgradeTransaction -StagedLib $stagedLib', 'Stop-DaemonTaskAndWait', 'Refresh-ManagedCodeStateSnapshot', 'Publish-Program')
     assertInOrder(functionBody('Prepare-UpgradeTransaction'),
       'Register-UpgradeRecoveryTask', 'previous-lib', 'previous-state',
@@ -482,16 +510,19 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'Stop-DaemonTaskIfRunning',
       'previous-lib',
       'Restore-ManagedCodeState',
-      '$script:RollbackApplied = $true',
-      '$script:RollbackOnline = $proof',
+      '$script:Upgrade.RollbackApplied = $true',
+      '$script:Upgrade.RollbackOnline = $proof',
       'managed-live',
     ])
-    assertIncludesAll(functionBody('Write-LastOperation'), ['rollbackOnline = $script:RollbackOnline'])
+    assertIncludesAll(functionBody('Write-LastOperation'), ['rollbackOnline = $script:Upgrade.RollbackOnline'])
     assertIncludesAll(functionBody('Remove-WorkDirectory'), ['managed-live', 'managed-recovery.ps1'])
     assertIncludesAll(functionBody('Stage-WorkProgram'), ['if ($item.Name -eq "managed-live") { continue }'])
     assertIncludesAll(functionBody('Invoke-UpgradeRecovery'), [
-      'managed-recovery-helper', 'Start-InstallLockHelper', 'transaction.json', 'state -eq "committed"',
+      'managed-recovery-helper', 'Start-InstallLockHelper', 'transaction.json', 'journalState -eq "committed"',
       'Write-LastOperation -Result "failed" -ErrorCode "rolled_back"', 'Complete-UpgradeRollback',
+    ])
+    assertIncludesAll(functionBody('Read-UpgradeRecoveryJournal'), [
+      'transaction.json', 'Throw-Failure "更新恢复记录无效；原子任务与事务文件均予以保留。"',
     ])
     assertIncludesAll(functionBody('Register-UpgradeRecoveryTask'), [
       'New-ScheduledTaskTrigger -AtLogOn', '-RestartCount 10', '-RestartInterval (New-TimeSpan -Minutes 1)',
@@ -502,10 +533,10 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       '$Task.Description -cne $script:RecoveryTaskDescription', '$expectedArguments', '$script:CurrentSid',
     ])
     assertIncludesAll(functionBody('Restore-ManagedCodeState'), [
-      '$script:UpgradeStateDirectoryName', 'daemon.json', 'Get-ManagedCodeStatePaths', 'Publish-PrivateFile',
+      '$script:Upgrade.StateDirectory', 'daemon.json', 'Get-ManagedCodeStatePaths', 'Publish-PrivateFile',
     ])
     assertIncludesAll(functionBody('Complete-UpgradeTransactionDirectory'), [
-      'managed-upgrade-completed', 'Move-Item -LiteralPath $script:UpgradeTransaction',
+      'managed-upgrade-completed', 'Move-Item -LiteralPath $script:Upgrade.Directory', '$script:Upgrade.Directory = $null',
     ])
     assertIncludesAll(functionBody('Get-ManagedCodeStatePaths'), ['runtime-invocations.json'])
     assertIncludesNone(functionBody('Restore-ManagedCodeState'), ['last-operation.json', 'daemon.token', 'local-turns'])
@@ -518,17 +549,17 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
   it('rejects same-version updates before writing any recovery record', () => {
     const prepare = functionBody('Prepare-UpgradeTransaction')
     assertIncludesAll(prepare, [
-      '$script:UpgradeOldVersion = Get-InstalledVersion',
-      '$script:UpgradeOldVersion -ceq $script:TargetVersion',
+      '$script:Upgrade.OldVersion = Get-InstalledVersion',
+      '$script:Upgrade.OldVersion -ceq $script:TargetVersion',
       'Throw-Failure "目标版本与当前版本相同；升级未开始。"',
     ])
     assertInOrder(
       prepare,
       'Assert-BoundedManagedProgram -Path $script:InstalledLib',
-      '$script:UpgradeOldVersion = Get-InstalledVersion',
+      '$script:Upgrade.OldVersion = Get-InstalledVersion',
       'Throw-Failure "目标版本与当前版本相同；升级未开始。"',
       'Register-UpgradeRecoveryTask',
-      'New-PrivateDirectory -Path $script:UpgradeTransaction',
+      'New-PrivateDirectory -Path $script:UpgradePath',
       'Write-UpgradeJournal',
     )
     assert.equal((prepare.match(/Get-InstalledVersion/g) ?? []).length, 1)
@@ -549,27 +580,26 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
   })
 
   it('reports download, verify and version phases at the work actually running', () => {
-    assertInOrder(functionBody('Invoke-InstallCommon'), 'Get-ReleaseArchive', 'Assert-DownloadedArchive')
+    assertInOrder(functionBody('Invoke-InstallPreflight'), 'Get-ReleaseArchive', 'Assert-DownloadedArchive')
     assertInOrder(
       functionBody('Get-ReleaseArchive'),
-      '$script:Phase = "2/7 解析版本"',
       '$script:PhaseCode = "version"',
       'Assert-Version -Value $Version',
-      '$script:Phase = "3/7 下载归档"',
       '$script:PhaseCode = "download"',
       'Invoke-WebRequest -UseBasicParsing -Uri "$baseUri/$asset"',
-      '$script:Phase = "4/7 校验归档与绑定卡片"',
       '$script:PhaseCode = "verify"',
       '$checksum = [IO.File]::ReadAllText($checksumPath)',
     )
+    assert.ok(!scriptText().includes('$script:Phase ='), 'phase text global must not duplicate PhaseCode')
   })
 
   it('warns to stderr when the final snapshot cannot be read and restores previous state', () => {
-    const recovery = functionBody('Invoke-UpgradeRecovery')
-    const finalBlock = recovery.slice(recovery.indexOf('$finalManifest ='))
+    const snapshot = functionBody('Select-UpgradeRestoreSnapshot')
+    assertInOrder(functionBody('Invoke-UpgradeRecovery'), 'Read-UpgradeRecoveryJournal', 'Select-UpgradeRestoreSnapshot')
+    const finalBlock = snapshot.slice(snapshot.indexOf('$finalManifest ='))
     assert.match(
       finalBlock,
-      /catch\s*\{\s*\[Console\]::Error\.WriteLine\([^\n]*警告[^\n]*\)\s*\$script:UpgradeStateDirectoryName = "previous-state"\s*\$script:UpgradeStateFiles = \$script:UpgradeInitialStateFiles\s*\}/,
+      /catch\s*\{\s*\[Console\]::Error\.WriteLine\([^\n]*警告[^\n]*\)\s*\$script:Upgrade\.StateDirectory = "previous-state"\s*\$script:Upgrade\.StateFiles = \$script:Upgrade\.InitialStateFiles\s*\}/,
     )
   })
 
@@ -592,27 +622,33 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
   it('keeps the real lock state so a failed operation still cleans its staging', () => {
     const main = functionBody('Invoke-Main')
     assert.ok(!main.includes('$script:HelperHeld = $false'), 'the lock state must survive the catch')
-    assertIncludesAll(main, ['if ($script:WorkOwned -and -not (Test-Path -LiteralPath (Join-Path $script:WorkDirectory "managed-upgrade")))', 'Remove-WorkDirectory', 'Stop-InstallLockHelper'])
-    assertInOrder(main, 'Remove-WorkDirectory', 'Write-LastOperation -Result "succeeded"')
+    assert.ok(!scriptText().includes('$script:WorkOwned'), 'WorkOwned duplicates the real HelperHeld lock state')
+    assertIncludesAll(main, [
+      'if ($script:HelperHeld -and -not (Test-Path -LiteralPath $script:UpgradePath))',
+      'Remove-WorkDirectory', 'Stop-InstallLockHelper',
+    ])
+    assertInOrder(functionBody('Complete-LockedSuccess'), 'Remove-WorkDirectory', 'Write-LastOperation -Result "succeeded"')
     assertIncludesAll(functionBody('Remove-WorkDirectory'), ['$script:CleanupFailed = $true'])
   })
 
   it('reports success only after cleanup and the diagnostic record succeed', () => {
-    // 与 Unix 版同序：命令本身不打印成功文案，由 Invoke-Main 在清理与固定记录都成功后输出。
+    // 与 Unix 版同序：命令本身不打印成功文案，由 Complete-LockedSuccess 在清理与固定记录都成功后输出。
     for (const name of ['Invoke-Install', 'Invoke-Update']) {
       const body = functionBody(name)
       assert.doesNotMatch(body, /Write-(?:Host|Output)[^\n]*(?:完成|READY)/u, `${name} must not print success itself`)
-      assert.ok(body.includes('$script:SuccessOutput'), `${name} must hand the success text to Invoke-Main`)
+      assert.ok(body.includes('$script:SuccessOutput'), `${name} must hand the success text to the locked completion handler`)
     }
-    const main = functionBody('Invoke-Main')
+    assertInOrder(functionBody('Invoke-Main'), 'if ($script:HelperHeld -and $Command -ne "recover") {', 'Complete-LockedSuccess -Code $code')
+    const success = functionBody('Complete-LockedSuccess')
     assertInOrder(
-      main,
+      success,
       'if ($script:CleanupFailed) {',
-      'elseif (-not (Write-LastOperation -Result "succeeded" -ErrorCode $null)) {',
+      'if ($script:CardDeleted -and $Code -eq 0) {',
+      'if (-not (Write-LastOperation -Result "succeeded" -ErrorCode $null)) {',
+      'if ($null -ne $script:SuccessOutput) {',
       'foreach ($line in $script:SuccessOutput) { Write-Host $line }',
     )
-    // 成功文案只挂在清理成功与记录成功之后的分支上。
-    assert.match(main, /elseif \(\$null -ne \$script:SuccessOutput\) \{/u)
+    assertInOrder(success, 'if (-not (Write-LastOperation -Result "succeeded" -ErrorCode $null)) {', 'return 1', 'foreach ($line in $script:SuccessOutput) { Write-Host $line }')
   })
 
   it('records one bounded last-operation entry with fixed fields', () => {
@@ -631,7 +667,9 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'return $true',
     ])
     assertIncludesNone(body, ['token', 'ReadAllText($script:InstalledConfig'])
-    assertIncludesAll(functionBody('Invoke-Main'), ['Write-LastOperation -Result "succeeded"', 'Write-LastOperation -Result "failed"'])
+    assertIncludesAll(functionBody('Complete-LockedSuccess'), ['Write-LastOperation -Result "succeeded"'])
+    assertIncludesAll(functionBody('Write-LockedFailureDiagnostics'), ['Write-LastOperation -Result "failed"'])
+    assert.ok(functionBody('Write-LastOperation').includes('if (-not $script:HelperHeld) { return $false }'), 'last-operation.json writes stay under the held lock')
   })
 
   it('reports the current fixed phase in failure diagnostics', () => {
@@ -647,10 +685,11 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'Start-InstallLockHelper',
       'Stop-DaemonTaskAndWait',
       'Remove-Skills',
-      'Unregister-ScheduledTask',
+      'Unregister-ManagedDaemonTask',
       'Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force',
       '配置、凭据与用户数据已保留。',
     )
+    assertInOrder(functionBody('Unregister-ManagedDaemonTask'), 'Find-DaemonTask', 'Assert-ManagedTask -Task $task', 'Unregister-ScheduledTask')
     // An absent task reports success without deleting anything.
     const body = functionBody('Invoke-Uninstall')
     const absent = body.slice(0, body.indexOf('Assert-ManagedTask -Task $task'))
@@ -674,6 +713,46 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     const body = functionBody('Invoke-Status')
     assertIncludesAll(body, ['Get-ScheduledTaskInfo', 'State -eq "Running"', 'task state is not gateway health', '$script:LastOperation', '-MaximumBytes 4096'])
     assertIncludesNone(body, ['Start-ScheduledTask', 'Stop-ScheduledTask', 'Register-ScheduledTask', 'Unregister-ScheduledTask', 'Remove-Item'])
+  })
+
+  it('keeps one explicit transaction state object without legacy duplicated globals', () => {
+    assertIncludesAll(scriptText(), [
+      '$script:Upgrade = [ordered]@{',
+      'Directory = $null',
+      'OldVersion = $null',
+      'StateDirectory = "previous-state"',
+      'RollbackApplied = $false',
+      'RollbackOnline = $null',
+      '$script:UpgradePath = Join-Path $script:WorkDirectory "managed-upgrade"',
+    ])
+    assertIncludesNone(scriptText(), [
+      '$script:UpgradeTransaction',
+      '$script:RollbackApplied',
+      '$script:RollbackOnline',
+      '$script:UpgradeOldVersion',
+      '$script:UpgradeStateFiles',
+      '$script:UpgradeInitialStateFiles',
+      '$script:UpgradeStateDirectoryName',
+    ])
+    // Active transaction paths never fall back to the fixed path after completion.
+    for (const name of ['Write-UpgradeJournal', 'Restore-UpgradeTransaction', 'Complete-UpgradeTransactionDirectory']) {
+      const body = functionBody(name)
+      assert.ok(body.includes('$script:Upgrade.Directory'), `${name} must use the explicit active transaction directory`)
+      assert.ok(!body.includes('$script:UpgradePath'), `${name} must not write to the unbound fixed transaction path`)
+    }
+  })
+
+  it('writes locked results only from the main lifecycle and never during status or recover', () => {
+    const main = functionBody('Invoke-Main')
+    assertInOrder(main, '"recover" { $code = Invoke-UpgradeRecovery }', '"status" { $code = Invoke-Status }')
+    assert.ok(main.includes('if ($script:HelperHeld -and $Command -ne "recover") {'), 'recover never rewrites the caller result in main')
+    assert.ok(main.includes('$failure = Write-LockedFailureDiagnostics -Failure $_.Exception.Message'), 'catch delegates under-lock rollback and diagnostics')
+    assert.ok(main.includes('throw [System.InvalidOperationException]::new($failure)'), 'failures keep the non-zero throwing exit contract')
+    assertIncludesAll(functionBody('Write-LockedFailureDiagnostics'), [
+      'if (-not $script:HelperHeld) { return $Failure }',
+      '$script:Upgrade.RollbackOnline = $false',
+      'Complete-UpgradeRollback',
+    ])
   })
 
   it('always cleans its temporary directories in the main finally', () => {
