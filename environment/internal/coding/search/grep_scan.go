@@ -84,10 +84,8 @@ func (s *grepScan) scanFile(rel string) (bool, error) {
 }
 
 func (s *grepScan) scanSingleLineLease(path, display string) (bool, error) {
-	releaseLease := func() {}
 	if s.acquire != nil {
-		var err error
-		releaseLease, err = s.acquire(path)
+		releaseLease, err := s.acquire(path)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				return true, err
@@ -155,9 +153,8 @@ func (s *grepScan) scanMultilineLease(path, display string) (bool, error) {
 		s.addTooLarge(display)
 		return false, nil
 	}
-	releaseLease := func() {}
 	if s.acquire != nil {
-		releaseLease, err = s.acquire(path)
+		releaseLease, err := s.acquire(path)
 		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				return true, err

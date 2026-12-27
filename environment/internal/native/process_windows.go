@@ -356,6 +356,8 @@ func (p *windowsProcess) helperStillAlive() bool {
 	return err != nil || status != windows.WAIT_OBJECT_0
 }
 
+// Callers may still hold or close the standard pipes after settlement, so the
+// idempotent pipes stay in place.
 func (p *windowsProcess) closeResources() error {
 	var failures []error
 	if p.owner != nil {
@@ -368,19 +370,16 @@ func (p *windowsProcess) closeResources() error {
 		if err := p.stdin.Close(); err != nil {
 			failures = append(failures, err)
 		}
-		p.stdin = nil
 	}
 	if p.stdout != nil {
 		if err := p.stdout.Close(); err != nil {
 			failures = append(failures, err)
 		}
-		p.stdout = nil
 	}
 	if p.stderr != nil {
 		if err := p.stderr.Close(); err != nil {
 			failures = append(failures, err)
 		}
-		p.stderr = nil
 	}
 	for _, handle := range p.inheritedHandles {
 		if err := windows.CloseHandle(handle); err != nil {

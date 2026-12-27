@@ -212,11 +212,11 @@ func TestGrepLongLineChunkBoundaryAndNearEndExcerpts(t *testing.T) {
 			if len(outcome.Results) != 1 {
 				t.Fatalf("results=%v", outcome.Results)
 			}
-			parts := strings.SplitN(outcome.Results[0], ":", 3)
-			if len(parts) != 3 {
+			// The path itself contains a colon on Windows.
+			_, excerpt, ok := strings.Cut(outcome.Results[0], filepath.Base(path)+":1:")
+			if !ok {
 				t.Fatalf("unexpected record format: %q", outcome.Results[0])
 			}
-			excerpt := parts[2]
 			if !strings.HasPrefix(excerpt, tc.wantPrefix) || !strings.HasSuffix(excerpt, tc.wantSuffix) {
 				t.Fatalf("excerpt=%q want prefix=%q suffix=%q", excerpt, tc.wantPrefix, tc.wantSuffix)
 			}

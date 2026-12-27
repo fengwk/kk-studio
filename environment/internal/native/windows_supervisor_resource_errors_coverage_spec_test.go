@@ -5,6 +5,7 @@ package native
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -88,8 +89,13 @@ func TestWindowsSupervisor_CloseResourcesAggregatesHandleFailures(t *testing.T) 
 	if err := process.closeResources(); err == nil {
 		t.Fatal("resource close failures were discarded")
 	}
-	if process.owner != nil || process.stdin != nil || process.stdout != nil || process.stderr != nil || process.inheritedHandles != nil {
+	if process.owner != nil || process.inheritedHandles != nil {
 		t.Fatal("resource references were retained after close attempts")
+	}
+	for _, pipe := range []io.Closer{process.Stdin(), process.Stdout(), process.Stderr()} {
+		if err := pipe.Close(); !errors.Is(err, os.ErrClosed) {
+			t.Fatalf("repeated pipe close = %v, want the recorded failure", err)
+		}
 	}
 }
 

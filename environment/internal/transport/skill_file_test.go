@@ -332,10 +332,12 @@ func TestSkillSyncRejectsInvalidPlans(t *testing.T) {
 			stream, _ := f.start()
 			f.finish(stream, &protocol.SkillSyncPlan{Install: []*protocol.SkillPackage{valid}}, archive)
 			stream, _ = f.start()
-			if err := writeSkillMessage(stream, plan); err != nil {
-				t.Fatal(err)
+			// The rejection may reset the stream before the write itself returns.
+			err := writeSkillMessage(stream, plan)
+			if err == nil {
+				_, err = stream.Read(make([]byte, 1))
 			}
-			if _, err := stream.Read(make([]byte, 1)); err == nil || err == io.EOF {
+			if err == nil || err == io.EOF {
 				t.Fatalf("invalid plan ended with %v, want reset", err)
 			}
 			_, inventory := f.start()

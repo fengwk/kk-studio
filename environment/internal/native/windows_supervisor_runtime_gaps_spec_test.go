@@ -5,6 +5,7 @@ package native
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"testing"
@@ -140,8 +141,17 @@ func TestWindowsSupervisor_WaitSettlesAndClosesManagedResources(t *testing.T) {
 	if err != nil || exit.Code == nil || *exit.Code != 17 {
 		t.Fatalf("Wait result = %+v, %v", exit, err)
 	}
-	if !process.settled || process.stdin != nil || process.stdout != nil || process.stderr != nil {
-		t.Fatalf("settlement/managed pipes = %t/%v/%v/%v", process.settled, process.stdin, process.stdout, process.stderr)
+	if !process.settled {
+		t.Fatal("Wait did not settle the process")
+	}
+	if _, err := process.Stdout().Read(make([]byte, 1)); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("stdout read after settlement = %v, want closed", err)
+	}
+	// Callers close the pipes again after Wait or Terminate.
+	for _, pipe := range []io.Closer{process.Stdin(), process.Stdout(), process.Stderr()} {
+		if err := pipe.Close(); err != nil {
+			t.Fatalf("pipe close after settlement = %v", err)
+		}
 	}
 	if handle, err := openWindowsJob(jobName); !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 		if err == nil {

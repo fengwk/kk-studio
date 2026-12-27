@@ -1063,7 +1063,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       racedPublishResult.assertCapabilityFailure();
       assertTrue(racedPublishResult.text().contains("FAILED"), racedPublishResult.text());
       assertFalse(Files.exists(racedCopy));
-      assertFalse(Files.exists(racedCopy.resolveSibling(racedCopy.getFileName() + ".part")));
+      assertEquals(List.of(), CopyStagingFiles.of(racedCopy));
       assertEquals(Files.readString(targetFile), Files.readString(publishedCopy));
 
       // Hold off probing until the revoked source Daemon is gone. Only the READY target
@@ -1295,7 +1295,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       mismatch.assertCapabilityFailure();
       assertTrue(mismatch.text().contains("DIGEST_MISMATCH"), mismatch.text());
       assertFalse(Files.exists(rejected));
-      assertFalse(Files.exists(targetWorkdir.resolve("digest-mismatch.bin.part")));
+      assertEquals(List.of(), CopyStagingFiles.of(targetWorkdir.resolve("digest-mismatch.bin")));
       assertEquals(contents, Files.readString(sourceFile));
       UUID rejectedOperation =
           awaitNewEnvironmentOperationId(seed, "COPY", target.id(), priorOperations);
@@ -1355,7 +1355,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           Files.readAllLines(targetWorkdir.resolve("lost-receipt.bin.publications")));
       assertEquals(contents, Files.readString(published));
       assertEquals(contents, Files.readString(sourceFile));
-      assertFalse(Files.exists(targetWorkdir.resolve("lost-receipt.bin.part")));
+      assertEquals(List.of(), CopyStagingFiles.of(targetWorkdir.resolve("lost-receipt.bin")));
       assertEquals(
           target.id().value(),
           jdbc.queryForObject(

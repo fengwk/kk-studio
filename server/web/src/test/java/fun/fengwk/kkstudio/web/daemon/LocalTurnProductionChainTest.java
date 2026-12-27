@@ -68,6 +68,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
+import fun.fengwk.kkstudio.web.CopyStagingFiles;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
@@ -1054,7 +1055,6 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     Path stagedSource = sourceCwd.resolve("revocation-fixture-payload.bin");
     Files.write(stagedSource, new byte[2 * 1024 * 1024]);
     Path destination = targetCwd.resolve("revoked-copy-" + UUID.randomUUID() + ".bin");
-    Path staged = destination.resolveSibling(destination.getFileName() + ".part");
     assertSame(hooks.connections, relayConnections);
     hooks.copy.set(new CopyRelay(sourceEnvironment, targetEnvironment, observeOpen));
     CompletableFuture<CliResult> copy =
@@ -1092,7 +1092,14 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                 + (outputRequested.getCount() == 0));
       }
       await(
-          () -> Files.exists(staged) && Files.size(staged) > 0 ? Boolean.TRUE : null,
+          () -> {
+            for (Path staged : CopyStagingFiles.of(destination)) {
+              if (Files.size(staged) > 0) {
+                return Boolean.TRUE;
+              }
+            }
+            return null;
+          },
           "E3 has accepted and staged COPY bytes");
       UUID id = awaitCopyOperationId(turn, priorOperations, targetEnvironment);
       operationId.set(id);
@@ -1150,7 +1157,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
               .asBoolean(),
           "revoking a COPY dependency must not revoke the E1 Local turn");
       await(
-          () -> Files.exists(staged) ? null : Boolean.TRUE,
+          () -> CopyStagingFiles.of(destination).isEmpty() ? Boolean.TRUE : null,
           "revocation must remove E3's staged COPY before transfer resumes");
     } finally {
       releaseTransfer.countDown();
@@ -1170,7 +1177,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                     id),
             "the READY E3 Daemon's real COPY receipt");
     assertEquals("FAILED", outcome, "E3 must report the interrupted in-flight publication");
-    assertFalse(Files.exists(staged));
+    assertEquals(List.of(), CopyStagingFiles.of(destination));
     await(
         () ->
             store.readSnapshot(tx -> tx.exits().find(id).orElseThrow().state())

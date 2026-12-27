@@ -328,7 +328,7 @@ func scanRegexLineStream(
 	runesSinceCheck := 0
 
 	matchLine := func() (bool, error) {
-		if len(spec.required) > 0 && bytes.Index(lineBuf, spec.required) < 0 {
+		if len(spec.required) > 0 && !bytes.Contains(lineBuf, spec.required) {
 			return false, nil
 		}
 		loc := spec.re.FindIndex(lineBuf)

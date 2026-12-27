@@ -75,7 +75,11 @@ func TestMultilineGrepAgainstNaiveRandomized(t *testing.T) {
 	atoms := []string{"a", "b", "x", "\n", "\r", "\r\n", "界", "é", "🙂"}
 	limitChoices := []int{0, 1, 2, 3, 10, 50}
 
-	dir := t.TempDir()
+	// Search output uses the resolved path; macOS and Windows temp directories are aliases.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	publicFile := filepath.Join(dir, "sample.txt")
 	publicDisplay := filepath.ToSlash(publicFile)
 
