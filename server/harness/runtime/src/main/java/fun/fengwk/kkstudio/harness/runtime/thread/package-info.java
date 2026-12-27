@@ -21,7 +21,7 @@
  * 通过共享的锁定上下文辅助（ {@code fun.fengwk.kkstudio.harness.runtime.ThreadContextLock}）使用同一分类作为适用性事实源，控制面先锁
  * Thread（以及需要的 Commands）再锁 Tool，分类结果不会漂移。
  *
- * <p>{@code fun.fengwk.kkstudio.harness.runtime.thread.command} 包承载 Command mailbox 的持久化
- * payload、batch 与 harvest reducer。面向具体执行后端的请求投影与校验属于 Driver，而非 Thread 域。
+ * <p>Command mailbox 的值类型位于 {@code fun.fengwk.kkstudio.harness.api.command}，持久化接口位于 {@code
+ * fun.fengwk.kkstudio.harness.spi.store.CommandStore}。面向具体执行后端的请求投影与校验属于 Driver，而非 Thread 域。
  */
 package fun.fengwk.kkstudio.harness.runtime.thread;

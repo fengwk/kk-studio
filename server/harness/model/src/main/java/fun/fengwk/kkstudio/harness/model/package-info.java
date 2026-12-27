@@ -15,15 +15,15 @@
  *       fun.fengwk.kkstudio.harness.model.ModelInputModality} 描述一个 model、其 modality、其 usage/cost
  *       accounting 与 variant。
  *   <li>{@link fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions} 是 variant
- *       原生协议选项的唯一解析与规范化入口； 配置 parser、descriptor codec 与 share DTO 只负责提取文本或检查 wire
- *       token，不复制严格语法、字节上限与 canonical 规则。
- *   <li>{@link fun.fengwk.kkstudio.harness.model.cache}: prompt-cache 的 policy、capability、
+ *       原生协议选项的唯一解析与规范化入口；配置 parser 与 descriptor codec 只负责提取文本或检查 wire token，不复制严格语法、字节上限与
+ *       canonical 规则。
+ *   <li>{@code fun.fengwk.kkstudio.harness.model.cache}: prompt-cache 的 policy、capability、
  *       mode、retention 与 provider control 值对象。Policy/capability 由调用方显式传入且永不持久化； 只有最终派生的 {@code
  *       ProviderCacheControl} 随请求保存。
- *   <li>{@link fun.fengwk.kkstudio.harness.model.provider}：所有协议实现必须使用的 Provider
+ *   <li>{@code fun.fengwk.kkstudio.harness.model.provider}：所有协议实现必须使用的 Provider
  *       request、response、message、content-block、stream 与 exception 契约。具体 Provider 协议实现位于同模块的 {@code
  *       fun.fengwk.kkstudio.harness.model.provider.impl}，绝不能把 SDK 类型泄漏回本边界。
- *   <li>{@link fun.fengwk.kkstudio.harness.model.codec} 与 {@link
+ *   <li>{@code fun.fengwk.kkstudio.harness.model.codec} 与 {@code
  *       fun.fengwk.kkstudio.harness.model.provider.codec}：在 Model/Provider wire 边界使用的严格
  *       deterministic JSON codec。{@link
  *       fun.fengwk.kkstudio.harness.model.codec.ModelDescriptorJsonCodec} 是 {@code
