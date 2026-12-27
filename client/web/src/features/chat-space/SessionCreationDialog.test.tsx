@@ -21,10 +21,17 @@ beforeEach(() => {
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([personal])
   vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([])
   vi.spyOn(api, 'listChatSpaceEnvironments').mockResolvedValue([environment])
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ available: true })))
 })
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 type CreateSession = Parameters<typeof SessionCreationDialog>[0]['onCreate']
+
+async function chooseExistingMode() {
+  await waitFor(() => expect(screen.getByRole('button', { name: '目录方式' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: '目录方式' }))
+  fireEvent.click(await screen.findByRole('option', { name: '使用已有目录' }))
+}
 
 function setup(onCreate: CreateSession = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -44,6 +51,7 @@ async function confirmPlacement(create: CreateSession) {
     path: env === 'env' ? '/only-a' : '/only-b', parent: '/', roots: ['/'], directories: [], hasMore: false,
   }))
   const client = setup(create)
+  await chooseExistingMode()
   fireEvent.change(screen.getByLabelText('标题'), { target: { value: 'Draft' } })
   await waitFor(() => expect(screen.getByRole('combobox')).toBeEnabled())
   fireEvent.focus(screen.getByRole('combobox'))
@@ -74,7 +82,7 @@ describe('SessionCreationDialog', () => {
     fireEvent.click(await screen.findByRole('option', { name: '/only-b' }))
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
-    expect(create).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/only-b', environmentId: 'other' }), expect.any(String))
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ workspaceMode: 'EXISTING', cwd: '/only-b', environmentId: 'other' }), expect.any(String))
   })
 
   it('keeps the original target through unknown retries and requires reselection after rejection', async () => {
@@ -121,7 +129,8 @@ describe('SessionCreationDialog', () => {
     setup()
     expect(await screen.findByRole('link', { name: '打开 Agent 设置' })).toHaveAttribute('href','/settings/agents')
     expect(screen.getByRole('link', { name: '打开环境设置' })).toHaveAttribute('href','/settings/environments')
-    expect(screen.getByRole('combobox', { name: '工作目录' })).toBeDisabled()
+    expect(screen.queryByRole('combobox', { name: '工作目录' })).toBeNull()
+    expect(screen.getByRole('button', { name: '目录方式' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '创建会话' })).toBeDisabled()
     expect(screen.getByRole('dialog').querySelector('input[type=file]')).toBeNull()
     expect(screen.getAllByRole('textbox')).toHaveLength(1)
@@ -158,6 +167,7 @@ describe('SessionCreationDialog', () => {
     vi.mocked(api.listChatSpaceEnvironments).mockResolvedValue([environment, otherHost])
     vi.spyOn(api, 'browseHostDirectories').mockResolvedValue({ path: '/work', parent: '/', roots: ['/'], directories: ['project'], hasMore: false })
     const client = setup()
+    await chooseExistingMode()
     const agent = screen.getByRole('button', { name: 'Agent' })
     await waitFor(() => expect(agent).toBeEnabled())
     fireEvent.click(agent)
@@ -191,6 +201,7 @@ describe('SessionCreationDialog', () => {
     })
     const create = vi.fn().mockRejectedValueOnce(new Error('unknown')).mockResolvedValue(undefined)
     setup(create)
+    await chooseExistingMode()
     fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Design' } })
     await waitFor(() => expect(screen.getByRole('combobox', { name: '工作目录' })).toBeEnabled())
     const field = screen.getByRole('combobox', { name: '工作目录' })
@@ -210,7 +221,7 @@ describe('SessionCreationDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建会话' }))
     fireEvent.click(await screen.findByRole('button', { name: '重试创建' }))
     await waitFor(() => expect(create).toHaveBeenCalledTimes(2))
-    expect(create.mock.calls[0]).toEqual([{ title:'Design', environmentId:'env', agentId:'agent', cwd:'D:/home/项目 A' },expect.any(String)])
+    expect(create.mock.calls[0]).toEqual([{ title:'Design', environmentId:'env', workspaceMode:'EXISTING', agentId:'agent', cwd:'D:/home/项目 A' },expect.any(String)])
     expect(create.mock.calls[1]).toEqual(create.mock.calls[0])
   })
 
@@ -221,6 +232,7 @@ describe('SessionCreationDialog', () => {
       directories: query.after ? ['proj', 'work'] : ['.cache', '.config'], hasMore: !query.after,
     }))
     setup()
+    await chooseExistingMode()
     fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Design' } })
     await waitFor(() => expect(screen.getByRole('combobox', { name: '工作目录' })).toBeEnabled())
     fireEvent.change(screen.getByRole('combobox', { name: '工作目录' }), { target: { value: '/srv/pro' } })
@@ -237,6 +249,7 @@ describe('SessionCreationDialog', () => {
     })
     const create = vi.fn().mockResolvedValue(undefined)
     setup(create)
+    await chooseExistingMode()
     fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Review' } })
     await waitFor(() => expect(screen.getByRole('combobox', { name: '工作目录' })).toBeEnabled())
     const field = screen.getByRole('combobox', { name: '工作目录' })
@@ -262,6 +275,7 @@ describe('SessionCreationDialog', () => {
     vi.spyOn(api, 'browseHostDirectories').mockResolvedValue({ path: '/work', parent: '/', roots: ['/'], directories: [], hasMore: false })
     const create = vi.fn().mockResolvedValue(undefined)
     setup(create)
+    await chooseExistingMode()
     await waitFor(() => expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('Other (自有)'))
     expect(screen.getByRole('button', { name: '环境' })).toBeDisabled()
     fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Bound' } })
@@ -293,6 +307,7 @@ describe('SessionCreationDialog', () => {
       return { path: '/home', parent: '/', roots: ['/'], directories: [], hasMore: false }
     })
     setup()
+    await chooseExistingMode()
     fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Design' } })
     await waitFor(() => expect(screen.getByRole('combobox', { name: '工作目录' })).toBeEnabled())
     fireEvent.focus(screen.getByRole('combobox', { name: '工作目录' }))
@@ -306,5 +321,36 @@ describe('SessionCreationDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('无法浏览此目录')
     expect(screen.queryByRole('option')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '创建会话' })).toBeDisabled()
+  })
+
+  it('defaults to a managed directory, omits cwd, and falls back to existing when capability is unavailable', async () => {
+    const create = vi.fn().mockResolvedValue(undefined)
+    setup(create)
+    fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Managed' } })
+    expect(screen.queryByRole('combobox', { name: '工作目录' })).toBeNull()
+    const managedButton = screen.getByRole('button', { name: '创建会话' })
+    await waitFor(() => expect(managedButton).toBeEnabled())
+    fireEvent.click(managedButton)
+    expect(create).toHaveBeenCalledWith({
+      title: 'Managed', environmentId: 'env', workspaceMode: 'MANAGED', agentId: 'agent',
+    }, expect.any(String))
+
+    cleanup()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ available: false })))
+    vi.spyOn(api, 'browseHostDirectories').mockResolvedValue({ path: '/work', parent: '/', roots: ['/'], directories: [], hasMore: false })
+    const fallbackCreate = vi.fn().mockResolvedValue(undefined)
+    setup(fallbackCreate)
+    expect(await screen.findByText('此环境不支持托管目录（需要 Git），请使用已有目录。')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '目录方式' })).toHaveAttribute('data-value', 'EXISTING'))
+    expect(screen.getByRole('button', { name: '目录方式' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '目录方式' })).toHaveTextContent('使用已有目录')
+    const cwd = screen.getByRole('combobox', { name: '工作目录' })
+    fireEvent.change(cwd, { target: { value: '/work' } })
+    fireEvent.keyDown(cwd, { key: 'Enter' })
+    fireEvent.change(screen.getByRole('textbox', { name: '标题' }), { target: { value: 'Existing' } })
+    const existingButton = screen.getByRole('button', { name: '创建会话' })
+    await waitFor(() => expect(existingButton).toBeEnabled())
+    fireEvent.click(existingButton)
+    expect(fallbackCreate).toHaveBeenCalledWith(expect.objectContaining({ workspaceMode: 'EXISTING', cwd: '/work' }), expect.any(String))
   })
 })

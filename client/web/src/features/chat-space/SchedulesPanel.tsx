@@ -15,7 +15,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
-import { chatSpaceKeys, chatSpaceMembersQuery } from './queries'
+import { chatSpaceKeys, chatSpaceMembersQuery, workspaceCapabilityQuery } from './queries'
 import { isAbsoluteSessionCwd } from './session-creation'
 import { listChatSpaceSchedules } from './chat-space-api'
 import { isCreateRejected, isManualRunRejected } from './chat-space-action-retry'
@@ -84,6 +84,8 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
   }, [collapsed, dataUpdatedAt, drawerOpen, earliest, errorUpdatedAt, fetchStatus, refetch, spaceId])
   const members = useQuery(chatSpaceMembersQuery(spaceId))
   const placement = useSpacePlacementOptions(spaceId, userId, Boolean(draft))
+  const draftTargetEnvironmentId = draft?.target.type === 'NEW_SESSION' ? draft.target.environmentId ?? '' : ''
+  const workspaceCapability = useQuery(workspaceCapabilityQuery(spaceId, draftTargetEnvironmentId))
   const isSpaceOwner = members.data?.some((member: ChatSpaceMemberDTO) => member.userId === userId && member.role === 'OWNER') ?? false
   const resourcesLoading = placement.pending || members.isPending
   const resourcesError = placement.failed || members.isError
@@ -107,9 +109,9 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
   const writeDisabled = !writable || busy
   const beginCreate = () => {
     setEditing(undefined); setError('')
-    setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', environmentId: '', cwd: '' } })
+    setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', environmentId: '', workspaceMode: 'MANAGED' } })
   }
-  const beginEdit = (item: Schedule) => { setEditing(item); setError(''); setDraft({ title: item.title, message: item.message, enabled: item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: item.target }) }
+  const beginEdit = (item: Schedule) => { setEditing(item); setError(''); setDraft({ title: item.title, message: item.message, enabled: item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: item.target.type === 'NEW_SESSION' ? { ...item.target, workspaceMode: item.target.workspaceMode ?? 'MANAGED' } : item.target }) }
   async function refresh() { await client.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }) }
   async function showRequestError(failure: unknown, isEditing = false) {
     if (isConflictError(failure)) {
@@ -137,6 +139,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
     if (trigger.type === 'REPEAT' && trigger.frequency === 'CRON' && trigger.cron?.trim().split(/\s+/).length !== 5) { setError(t('chatSpace.scheduleEnterCron')); return }
     if (trigger.type === 'REPEAT' && trigger.frequency === 'HOURLY' && (trigger.minute == null || trigger.minute < 0 || trigger.minute > 59)) { setError(t('chatSpace.scheduleMinuteRange')); return }
     const boundEnvironmentId = value.agentId ? placement.agents.environmentByAgent?.get(value.agentId) ?? null : null
+    let cleanTarget: Draft['target']
     if (value.target.type === 'NEW_SESSION') {
       if (boundEnvironmentId) {
         if (value.target.environmentId !== boundEnvironmentId) { setError(t('chatSpace.scheduleTargetRequired')); return }
@@ -145,17 +148,27 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
           return
         }
       }
-      if (!value.target.environmentId || !isAbsoluteSessionCwd(value.target.cwd?.trim() ?? '')) { setError(t('chatSpace.scheduleTargetRequired')); return }
-    }
-    if (value.target.type !== 'NEW_SESSION' && !threads.some(thread => thread.value === value.target.threadId)) { setError(t('chatSpace.scheduleThreadRequired')); return }
-    if (value.target.type !== 'NEW_SESSION' && value.target.threadId) {
-      const targetEnvironment = threadEnvironments.get(value.target.threadId)
+      if (!value.target.environmentId) { setError(t('chatSpace.scheduleTargetRequired')); return }
+      const group = value.target.groupId ? { groupId: value.target.groupId } : {}
+      if (value.target.workspaceMode === 'MANAGED') {
+        if (workspaceCapability.data?.available !== true) { setError(t('chatSpace.workspaceManagedUnavailable')); return }
+        cleanTarget = { type: 'NEW_SESSION', environmentId: value.target.environmentId, workspaceMode: 'MANAGED', ...group }
+      } else if (value.target.workspaceMode === 'EXISTING' && isAbsoluteSessionCwd(value.target.cwd?.trim() ?? '')) {
+        cleanTarget = { type: 'NEW_SESSION', environmentId: value.target.environmentId, workspaceMode: 'EXISTING', cwd: value.target.cwd!.trim(), ...group }
+      } else {
+        setError(t('chatSpace.scheduleTargetRequired')); return
+      }
+    } else {
+      if (!threads.some(thread => thread.value === value.target.threadId)) { setError(t('chatSpace.scheduleThreadRequired')); return }
+      const targetEnvironment = value.target.threadId ? threadEnvironments.get(value.target.threadId) : undefined
       if (boundEnvironmentId && targetEnvironment && boundEnvironmentId !== targetEnvironment) {
         setError(t('chatSpace.scheduleAgentEnvironmentMismatch'))
         return
       }
+      // CONTINUE and BRANCH resolve the selected branch's placement and never carry a directory mode or path.
+      cleanTarget = { type: value.target.type, threadId: value.target.threadId }
     }
-    return value
+    return { ...value, target: cleanTarget }
   }
   async function create({ body, key }: { body: Draft; key: string }) {
     try {

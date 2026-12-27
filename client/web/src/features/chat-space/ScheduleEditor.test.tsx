@@ -14,7 +14,7 @@ it('pins a Local Agent to its bound Environment for new sessions and disables cr
   function Harness() {
     const [draft, setDraft] = useState<ChatSpaceScheduleDraftDTO>({
       title: 'Check', message: 'Run', enabled: true, agentId: 'local', timeZone: 'UTC',
-      target: { type: 'NEW_SESSION', environmentId: 'other', cwd: '/old' },
+      target: { type: 'NEW_SESSION', environmentId: 'other', workspaceMode: 'EXISTING', cwd: '/old' },
       trigger: repeatTrigger('DAILY', 0),
     })
     return <ScheduleEditor spaceId="room" draft={draft} edit loading={false} unavailable={false} busy={false} error=""
@@ -53,7 +53,7 @@ it('drops the old placement and timing fields when changing the target and trigg
   function Harness() {
     const [draft, setDraft] = useState<ChatSpaceScheduleDraftDTO>({
       title: 'Check', message: 'Run', enabled: true, agentId: 'agent', timeZone: 'UTC',
-      target: { type: 'NEW_SESSION', environmentId: 'host', cwd: '/work', groupId: 'folder' },
+      target: { type: 'NEW_SESSION', environmentId: 'host', workspaceMode: 'EXISTING', cwd: '/work', groupId: 'folder' },
       trigger: repeatTrigger('WEEKLY', 0),
     })
     return <ScheduleEditor spaceId="room" draft={draft} edit loading={false} unavailable={false} busy={false} error=""

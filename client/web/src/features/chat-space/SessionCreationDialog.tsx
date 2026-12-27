@@ -1,8 +1,9 @@
 import { useId, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { MessageSquarePlus } from 'lucide-react'
 import { createUuid } from '@/shared/lib/uuid'
 import { ApiError, isDefiniteWriteFailure } from '@/shared/api/client'
-import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceSessionCreateDTO, WorkspaceMode } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
@@ -11,8 +12,10 @@ import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { PlacementField } from './PlacementField'
-import { HostDirectoryField } from './HostDirectoryField'
+import { WorkspaceDirectoryFields } from './WorkspaceDirectoryFields'
 import { useSpacePlacementOptions } from './useSpacePlacementOptions'
+import { workspaceCapabilityQuery } from './queries'
+import { isAbsoluteSessionCwd } from './session-creation'
 import './session-create.css'
 
 /** Create the placement only. The thread composer owns all user messages and uploads. */
@@ -34,6 +37,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   const [stale, setStale] = useState<'agent' | 'environment'>()
   const [directoryRevision, setDirectoryRevision] = useState(0)
   const [cwd, setCwd] = useState('')
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('MANAGED')
   const [pending, setPending] = useState(false)
   const [rejection, setRejection] = useState<Pick<ApiError, 'reason' | 'detail'>>()
   const [frozen, setFrozen] = useState<{ body: ChatSpaceSessionCreateDTO; key: string }>()
@@ -66,6 +70,10 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
         }],
       }
     : environments
+  const capability = useQuery(workspaceCapabilityQuery(spaceId, availableEnv ? environmentId : ''))
+  const directoryReady = workspaceMode === 'MANAGED'
+    ? capability.data?.available === true
+    : isAbsoluteSessionCwd(cwd)
   function errorText() {
     if (pending) return null
     if (frozen) return t('chatSpace.createOutcomeUnknown')
@@ -76,7 +84,7 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   }
   const error = errorText()
   const editable = !pending && !frozen
-  const canCreate = !loading && !unavailable && !stale && availableAgent && availableEnv && !!title.trim() && !!cwd
+  const canCreate = !loading && !unavailable && !stale && availableAgent && availableEnv && !!title.trim() && directoryReady
 
   function select(nextAgent: string, nextEnvironment: string) {
     const binding = agents.environmentByAgent?.get(nextAgent) ?? null
@@ -92,7 +100,14 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
   async function submit() {
     if (pending || (!frozen && !canCreate)) return
     const attempt = frozen ?? {
-      body: { title: title.trim(), ...(groupId ? { groupId } : {}), environmentId, cwd, agentId },
+      body: {
+        title: title.trim(),
+        ...(groupId ? { groupId } : {}),
+        environmentId,
+        workspaceMode,
+        ...(workspaceMode === 'EXISTING' ? { cwd } : {}),
+        agentId,
+      },
       key: createUuid(),
     }
     setPending(true)
@@ -122,13 +137,15 @@ export function SessionCreationDialog({ spaceId, userId, groupId, onCreate, onCa
           <PlacementField kind="environment" choices={environmentChoices} value={editable && stale ? '' : environmentId}
             disabled={!editable || stale === 'agent' || boundEnvironmentId != null || !availableAgent}
             onChange={next => select(agentId, next)} />
-          <div className="session-create-field session-create-wide">
-            <FieldLabel htmlFor={id + '-cwd'} required>{t('chatSpace.scheduleCwd')}</FieldLabel>
-            <HostDirectoryField key={`${environmentId}:${directoryRevision}`} id={id + '-cwd'} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
-              environmentId={availableEnv ? environmentId : undefined} value={cwd} disabled={!editable || unavailable || !availableAgent || !!stale}
+          <div className="session-create-wide">
+            <WorkspaceDirectoryFields spaceId={spaceId} environmentId={environmentId}
+              directoryEnvironmentId={availableEnv && !unavailable && availableAgent && !stale ? environmentId : ''}
+              resetKey={directoryRevision}
+              workspaceMode={workspaceMode} cwd={cwd} disabled={!editable || unavailable || !availableAgent || !!stale}
               onChange={next => {
                 setSelection({ agentId, environmentId, boundEnvironmentId })
-                setCwd(next)
+                setWorkspaceMode(next.workspaceMode)
+                setCwd(next.cwd)
               }} />
           </div>
         </div>

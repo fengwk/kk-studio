@@ -6,7 +6,7 @@ it('uses typed ChatSpace membership, user-directory, and asset-share endpoints',
   vi.stubGlobal('fetch', fetchMock)
   try {
     await createChatSpaceSession('space-id', {
-      title: 'Planning', environmentId: 'environment-id', cwd: '/project', agentId: 'agent-id',
+      title: 'Planning', environmentId: 'environment-id', workspaceMode: 'EXISTING', cwd: '/project', agentId: 'agent-id',
       contents: [{ type: 'TEXT', text: 'Start' }],
     }, 'request-key')
     await listChatSpaceMembers('space-id')
@@ -23,7 +23,7 @@ it('uses typed ChatSpace membership, user-directory, and asset-share endpoints',
       ['/api/chat-spaces/space-id/agents/agent-id', 'DELETE'],
     ])
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
-      title: 'Planning', environmentId: 'environment-id', cwd: '/project', agentId: 'agent-id',
+      title: 'Planning', environmentId: 'environment-id', workspaceMode: 'EXISTING', cwd: '/project', agentId: 'agent-id',
       contents: [{ type: 'TEXT', text: 'Start' }],
     })
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Idempotency-Key')).toBe('request-key')

@@ -1,4 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
+import { request } from '@/shared/api/client'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { listChatSpaceAgents, listChatSpaceEnvironments, listChatSpaceMembers, listChatSpaces } from './chat-space-api'
 
@@ -11,6 +12,20 @@ export const chatSpaceKeys = {
   schedules: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'schedules'] as const,
   agents: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'agents'] as const,
   environments: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'environments'] as const,
+  workspaceCapability: (spaceId: string, environmentId: string) => [...chatSpaceKeys.space(spaceId), 'environments', environmentId, 'workspace-capability'] as const,
+  threadWorkspace: (spaceId: string, threadId: string) => [...chatSpaceKeys.space(spaceId), 'threads', threadId, 'workspace'] as const,
+  workspaceCheckpoint: (spaceId: string, threadId: string, turnEndEntryId: string) => [...chatSpaceKeys.threadWorkspace(spaceId, threadId), 'checkpoints', turnEndEntryId] as const,
+}
+
+export function workspaceCapabilityQuery(spaceId: string, environmentId: string) {
+  return queryOptions({
+    queryKey: chatSpaceKeys.workspaceCapability(spaceId, environmentId),
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments/{environmentId}/workspace-capability', {
+      path: { spaceId, environmentId },
+    }, { signal }),
+    enabled: Boolean(environmentId),
+    retry: false,
+  })
 }
 
 /** Spaces the user currently belongs to, including archived ones. */

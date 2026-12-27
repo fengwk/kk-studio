@@ -1,12 +1,14 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type { SelectOption } from '@/shared/lib/select-option'
 import { useEffect, useId, useRef, useState } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
-import { apiErrorDetail, isDefiniteWriteFailure, isConflictReason, request } from '@/shared/api/client'
-import type { ChatSpaceBranchCreateDTO } from '@/shared/api/generated/contracts'
+import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { apiErrorDetail, isConflictReason, isDefiniteWriteFailure, request } from '@/shared/api/client'
+import type { ChatSpaceBranchCreateDTO, WorkspaceMode } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
+import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { Select } from '@/shared/ui/controls/Select'
@@ -30,6 +32,7 @@ export function CreateBranchDialog({
   title: initialTitle,
   agentOptions,
   agentId: initialAgentId,
+  workspaceMode,
   onCreated,
   onClose,
 }: {
@@ -39,6 +42,7 @@ export function CreateBranchDialog({
   title: string
   agentOptions: SelectOption[]
   agentId?: string
+  workspaceMode?: WorkspaceMode
   onCreated(threadId: string): void
   onClose(): void
 }) {
@@ -48,12 +52,24 @@ export function CreateBranchDialog({
   const [name, setName] = useState(initialTitle)
   const [selectedAgentId, setSelectedAgentId] = useState(initialAgentId ?? '')
   const [firstMessage, setFirstMessage] = useState('')
+  const [useCurrentFiles, setUseCurrentFiles] = useState(false)
   const normalizedTitle = normalizeThreadName(name)
-  const canCreate = normalizedTitle != null && selectedAgentId.length > 0 && firstMessage.trim().length > 0
+  const turnEndEntryId = 'turnEndEntryId' in cut ? cut.turnEndEntryId : undefined
+  const checksCheckpoint = Boolean(turnEndEntryId && workspaceMode !== 'EXISTING')
 
   useEffect(() => {
     nameRef.current?.select()
   }, [])
+  useEffect(() => { setUseCurrentFiles(false) }, [turnEndEntryId])
+
+  const checkpoint = useQuery({
+    queryKey: chatSpaceKeys.workspaceCheckpoint(spaceId, sourceThreadId, turnEndEntryId ?? ''),
+    enabled: checksCheckpoint,
+    retry: false,
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/checkpoints/{turnEndEntryId}', {
+      path: { spaceId, threadId: sourceThreadId, turnEndEntryId: turnEndEntryId! },
+    }, { signal }),
+  })
 
   const create = useMutation({
     mutationFn: ({ path, body, key }: BranchAttempt) => request(
@@ -65,18 +81,27 @@ export function CreateBranchDialog({
     onSuccess: ({ threadId }) => onCreated(threadId),
   })
 
+  const missingVersionError = isConflictReason(create.error, 'WORKSPACE_COMMIT_UNAVAILABLE')
+  const checkpointMissing = Boolean(turnEndEntryId && checkpoint.isSuccess && checkpoint.data.commit == null)
+  const missingVersion = missingVersionError || checkpointMissing
+  const waitingCheckpoint = checksCheckpoint && checkpoint.isPending
+  const canCreate = normalizedTitle != null && selectedAgentId.length > 0 && firstMessage.trim().length > 0
+    && !waitingCheckpoint && (!missingVersion || useCurrentFiles)
+
   const frozen = create.isError && !isDefiniteWriteFailure(create.error, create.variables.retrying)
     ? create.variables : undefined
   const knownConflict = isConflictReason(create.error, 'THREAD_NAME_CONFLICT')
   const error = frozen
     ? t('chatSpace.createOutcomeUnknown')
-    : knownConflict
-      ? t('ai.runtime.branch.nameConflict')
-      : create.error ? apiErrorDetail(create.error) ?? create.error.message : null
+    : missingVersionError
+      ? null
+      : knownConflict
+        ? t('ai.runtime.branch.nameConflict')
+        : create.error ? apiErrorDetail(create.error) ?? create.error.message : null
   const disabled = create.isPending || frozen != null
 
   function clearRejectedError() {
-    if (create.isError && !frozen) {
+    if (create.isError && !frozen && !missingVersionError) {
       create.reset()
     }
   }
@@ -99,6 +124,7 @@ export function CreateBranchDialog({
         ...cut,
         agentId: selectedAgentId,
         contents: [{ type: 'TEXT', text: firstMessage.trim() }],
+        ...(missingVersion && useCurrentFiles ? { useCurrentFiles: true } : {}),
       },
       key: createUuid(),
     })
@@ -136,9 +162,18 @@ export function CreateBranchDialog({
           }} />
         <p className="chat-space-space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
       </div>
+      {workspaceMode === 'EXISTING' && <p className="chat-space-space-hint">{t('chatSpace.branchSharedFiles')}</p>}
+      {missingVersion && <div className="turn-cut-field">
+        <p className="chat-space-space-hint" role="status">{t('chatSpace.branchMissingVersion')}</p>
+        <Checkbox checked={useCurrentFiles} onChange={setUseCurrentFiles} disabled={disabled}
+          label={t('chatSpace.branchUseCurrentFiles')} />
+      </div>}
+      {checkpoint.isError && !missingVersion && <p className="chat-space-space-hint" role="status">{t('chatSpace.workspaceStatusUnavailable')}</p>}
       {error && <FieldError id={`${inputId}-error`} role="alert">{error}</FieldError>}
       <div className="turn-cut-actions">
-        <Button type="button" variant="secondary" onClick={onClose} disabled={create.isPending}>{t('shared.cancel')}</Button>
+        <Button type="button" variant="secondary" onClick={onClose} disabled={create.isPending}>
+          {t(missingVersion ? 'chatSpace.branchChooseCheckpoint' : 'shared.cancel')}
+        </Button>
         <Button type="submit" disabled={!frozen && !canCreate} loading={create.isPending}>
           {t(frozen ? 'chatSpace.retryCreation' : 'ai.runtime.branch.create')}
         </Button>

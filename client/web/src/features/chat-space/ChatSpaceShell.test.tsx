@@ -19,11 +19,12 @@ const space: ChatSpaceDTO = { id: spaceId, title: 'Studio', version: '0', treeVe
 const tree: ChatSpaceTreeDTO = {
   treeVersion: '1',
   groups: [{ id: groupId, parentId: null, name: 'General', position: 0 }],
-  sessions: [{ id: architectureId, groupId, position: 0, title: 'Architecture', branches: [{ id: architectureThreadId, title: 'Design' }], environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
+  sessions: [{ workspaceMode: 'EXISTING', id: architectureId, groupId, position: 0, title: 'Architecture', branches: [{ id: architectureThreadId, title: 'Design', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
 }
 const mainThreadId = id(51), reviewThreadId = id(52), sessionId = id(53)
 const branchTree: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
-  id: sessionId, environmentId: id(90), cwd: '/work', groupId, position: 1, createdByUserId: id(1), title: 'Planning', branches: [{ id: mainThreadId, title: '' }, { id: reviewThreadId, title: 'Review' }],
+      workspaceMode: 'EXISTING' as const,
+  id: sessionId, environmentId: id(90), cwd: '/work', groupId, position: 1, createdByUserId: id(1), title: 'Planning', branches: [{ id: mainThreadId, title: '', cwd: '/work' }, { id: reviewThreadId, title: 'Review', cwd: '/work' }],
 }] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -202,6 +203,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments/${environmentId}/directories`) {
         return json({ path: '/project', parent: '/', roots: ['/'], directories: [], hasMore: false })
       }
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: false })
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) {
         return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: id(1) })])
       }
@@ -215,13 +217,14 @@ describe('ChatSpaceShell with ChatSpace data', () => {
       if (url.pathname === `/api/chat-spaces/${spaceId}/sessions` && init?.method === 'POST') {
         sessionAttempts++
         expect(JSON.parse(String(init.body))).toEqual({
-          title: 'Planning', environmentId, cwd: '/project', agentId: id(75),
+          title: 'Planning', environmentId, workspaceMode: 'EXISTING', cwd: '/project', agentId: id(75),
         })
         const key = new Headers(init.headers).get('Idempotency-Key')
         expect(key).toBeTruthy()
         if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
         current = { ...tree, treeVersion: '2', sessions: [...tree.sessions, {
-          id: sessionId, groupId: null, position: 0, title: 'Planning', branches: [{ id: threadId, title: 'Main' }],
+      workspaceMode: 'EXISTING' as const,
+          id: sessionId, groupId: null, position: 0, title: 'Planning', branches: [{ id: threadId, title: 'Main', cwd: '/project' }],
           environmentId, cwd: '/project', createdByUserId: id(1),
         }] }
         publish(current)
@@ -234,7 +237,9 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     chooseRootAction('New session')
     const dialog = await screen.findByRole('dialog', { name: 'New session' })
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Title' }), { target: { value: 'Planning' } })
-    fireEvent.focus(within(dialog).getByRole('combobox', { name: 'Working directory' }))
+    const cwdField = await within(dialog).findByRole('combobox', { name: 'Working directory' })
+    expect(cwdField).toBeEnabled()
+    fireEvent.focus(cwdField)
     fireEvent.click(await within(dialog).findByRole('option', { name: '/project' }))
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Create session' })).toBeEnabled())
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create session' }))
@@ -452,6 +457,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('renames and deletes a session through the versioned session endpoints', async () => {
     const sessionId = id(60)
     let current: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
+      workspaceMode: 'EXISTING' as const,
       id: sessionId, groupId, position: 1, title: 'Before',
       branches: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }] }
@@ -583,6 +589,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('refreshes a conflicting session drag and uses the new revision for a subsequent drop', async () => {
     const sessionId = id(60)
     let snapshot: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
+      workspaceMode: 'EXISTING' as const,
       id: sessionId, groupId, position: 1, title: '',
       branches: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }] }
@@ -642,6 +649,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   // 意图：未改名直接保存不发 PATCH；改名成功后在 WS delta 到达前立刻反映到目录缓存，且后续 WS delta 仍能按 fromCursor 顺滑应用不触发重启。
   it('skips PATCH on unchanged rename, updates cache immediately before WS delta, and applies subsequent delta cleanly', async () => {
     const sessionItem = {
+      workspaceMode: 'EXISTING' as const,
       id: sessionId, groupId, position: 1, title: 'Planning',
       branches: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }
@@ -696,6 +704,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   // 意图：无关目录变更导致版本冲突时，使用最新版本重试一次并完成重命名。
   it('retries rename once when an unrelated tree change causes a version conflict', async () => {
     const sessionItem = {
+      workspaceMode: 'EXISTING' as const,
       id: sessionId, groupId, position: 1, title: 'Before',
       branches: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }
