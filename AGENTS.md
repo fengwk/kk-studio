@@ -30,11 +30,12 @@
 
 ## Docs
 
-- 新增、修改或重构任何文档前，先读 `docs/dev/docs-guide.md`，严格遵守 `Architecture → Design → Spec` 分层、自上而下 DAG、Spec 精度、禁黑话与精简图示规范。
+- 新增、修改或重构任何文档前，先读 `docs/dev/docs-guide.md`，按产品、技术、运维选择写法。技术文档严格遵守 `Architecture → Design → Spec` 分层、自上而下 DAG 与 Spec 精度要求。
 - 代码改动同步更新受影响文档，只描述当前生效状态，不写历史过程；改完后运行 `node scripts/dev/verify/repository/check.mjs` 与 `node scripts/dev/docs/build-html.mjs` 校验。
 
 ## Developer Documentation Map
 
+- 文档入口：`docs/README.md`；产品概览：`docs/product/README.md`；运维指南：`docs/operations/README.md`
 - 系统架构总览：`docs/system-design.md`
 - 开发环境、日常循环、编码/格式细则与发布：`docs/dev/README.md`
 - 架构红线、分层依赖、表归属与契约门禁：`docs/dev/architecture-rules.md`

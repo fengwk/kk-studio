@@ -12,6 +12,7 @@ flowchart TD
   Docs --> CI["CI 验收与发布<br>全量测试 · 镜像 · Daemon"]
 ```
 
+- 第一次改代码，跟着[第一个改动](first-change.md)走一遍接口、类型生成、页面和测试。
 - 新增模块、依赖或数据表前，先核对[架构规则与边界](architecture-rules.md)。
 - 选择定向测试或排查 CI 失败，查[测试、E2E 与 CI](testing-and-ci.md)。
 - 改动文档或构建离线阅读版，查[文档维护规范](docs-guide.md)。
@@ -35,6 +36,30 @@ flowchart TD
 
 Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块有：[common](../../server/common)、[mux](../../server/mux)、[schema](../../server/schema)、[work](../../server/work)、[harness](../../server/harness)、[platform](../../server/platform)、[apps](../../server/apps)、[plugins](../../server/plugins)、[web](../../server/web)。
 
+### 准备本机数据服务
+
+`app.sh` 只管理 Backend 和 Vite。Backend 启动前需要可连接的 PostgreSQL，以及已存在的 S3 桶；**对象存储没有默认配置，缺少任一必填项都会启动失败**。首次开发可复用[本地 Compose](../../deploy/local/README.md)中的 PostgreSQL 和 MinIO，不启动其中的 App：
+
+```bash
+docker compose -f deploy/local/compose.yaml up -d --wait postgres minio
+docker compose -f deploy/local/compose.yaml run --rm minio-init   # 创建桶，可重复执行
+```
+
+不要在第一条命令中加入 `minio-init`：它正常退出后，`--wait` 仍会返回失败。如果 Compose 的 App 已在运行，先执行 `docker compose -f deploy/local/compose.yaml stop app`，避免它和源码启动的 Backend 同时处理同一个库的任务。
+
+在准备运行 `app.sh` 的终端设置：
+
+```bash
+export SPRING_PROFILES_ACTIVE=dev
+export KK_STUDIO_STORAGE_S3_ENDPOINT=http://127.0.0.1:9000
+export KK_STUDIO_STORAGE_S3_REGION=us-east-1
+export KK_STUDIO_STORAGE_S3_BUCKET=kk-studio
+export KK_STUDIO_STORAGE_S3_ACCESS_KEY=kk-studio
+export KK_STUDIO_STORAGE_S3_SECRET_KEY=kk-studio
+```
+
+`dev` 默认连接 `127.0.0.1:5432/kk_studio`，与上述 Compose 一致。`app.sh` 不指定 profile 时使用 `e2e`，默认连接另一个库 `kk_studio_e2e`，Compose 不会创建它。改过 PostgreSQL 端口、库名或账号时，另设 `KK_STUDIO_DB_URL`（如 `jdbc:postgresql://127.0.0.1:25432/kk_studio`）、`KK_STUDIO_DB_USER` 和 `KK_STUDIO_DB_PASSWORD`。
+
 ### 启动本机开发栈
 
 [`scripts/dev/app.sh`](../../scripts/dev/app.sh) 统一管理 Backend 与 Vite 开发进程（`start | stop | restart | status | logs | tail`，默认 `127.0.0.1:18080` 与 `127.0.0.1:5173`，`SPRING_PROFILES_ACTIVE=e2e`）：
@@ -46,10 +71,23 @@ Server 根 POM [`server/pom.xml`](../../server/pom.xml) 当前包含的子模块
 ./scripts/dev/app.sh stop
 ```
 
+脚本默认会终止占用 `18080` 和 `5173` 的进程，不希望如此时先设 `DEV_KILL_PORTS=false`。首次启动会下载 Maven 和 npm 依赖。启动后打开 <http://127.0.0.1:5173/>，用 `kkstudio` / `kkstudio` 登录；界面默认英文，可在 Settings → Preferences 切换。
+
+| 现象 | 处理 |
+| --- | --- |
+| Backend 报 `kk-studio.storage.s3.… must not be blank` | 当前终端缺少上面的对象存储变量 |
+| Backend 报 `S3 bucket readiness check failed` | 确认 MinIO 正在运行，并重新执行 `minio-init` |
+| 数据库 `kk_studio_e2e` 不存在 | 设置 `SPRING_PROFILES_ACTIVE=dev`，或自行创建该库 |
+| 端口被占用 | 用 `BACKEND_PORT`、`FRONTEND_PORT` 改端口，或停止占用端口的进程 |
+| 其他启动失败 | 运行 `./scripts/dev/app.sh logs all` |
+
+要测试执行命令或托管 IDE，还需在界面创建执行环境并安装 Daemon。
+
 常用环境变量：
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
+| `BACKEND_PORT` / `FRONTEND_PORT` | `18080` / `5173` | 本机监听端口 |
 | `DEV_WORK_DIR` | `runtime/dev` | 进程 PID 文件与日志目录 |
 | `DEV_KILL_PORTS` | `true` | `start`、`restart`、`stop` 默认也会终止占用这两个端口的其他进程。设为 `false` 仍会停止 PID 文件记录的进程，启动时端口未释放则报错 |
 | `DEV_SKIP_PACKAGE` | `false` | 设为 `true` 时按 Git 修订标记复用 JAR（非 Git 目录只检查存在性）；未提交的源码改动需重新打包 |
@@ -97,6 +135,17 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp validate
 - **敏感数据与版本一致**：
   - 敏感数据门禁：`node scripts/dev/verify/repository/check-sensitive-data.mjs`（命中只报规则与位置，不回显值）；
   - 版本一致性门禁：`node scripts/dev/verify/repository/check-version-alignment.mjs`。以根 POM 的项目版本为准，同步 `kk-studio.version`、[DaemonVersion](../../environment/internal/config/version.go)、[IDE 扩展版本](../../environment/ide-extension/package.json)、前端 `package.json` 和 `package-lock.json` 的 `version` 及锁文件 `packages[""].version`。设置 `RELEASE_TAG` 时也核对去掉 `v` 的版本。脚本不得写死发行 JAR 版本。
+
+## 贡献流程
+
+1. 从最新的 `dev` 创建分支，一个分支只处理一件事。外部贡献者先 Fork 仓库。
+2. 改代码、测试和受影响的文档。按[测试手册](testing-and-ci.md#按意图选择本地检查)运行与改动有关的检查。
+3. 提交前运行 `node scripts/dev/verify/repository/check.mjs` 和 `node scripts/dev/verify/repository/check-sensitive-data.mjs`。
+4. 提交说明用英文祈使句概括结果，例如 `Show read-only tools in the Agent editor`。
+5. 向 `dev` 发起 Pull Request，写明解决的问题、行为变化和已运行的检查；界面改动附截图。PR 会触发 Java、前端和仓库检查。
+6. 维护者验证 `dev` 后再合入 `main`。`main` 运行全部检查并发布镜像，Daemon 发布规则见下一节。
+
+安全漏洞按 [Security Policy](../../SECURITY.md) 私密报告，不要写进公开 Issue 或 PR。
 
 ## 构建产物与版本发布
 

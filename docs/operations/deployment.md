@@ -57,7 +57,25 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 - **退出确认卷**：`KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` 默认 `${user.dir}/.kkstudio/execution-exits`（镜像 `/app/execution-exits`）。**每节点独占持久卷**，归 UID `10001` 所有，目录权限 `0700`，`.lock` 权限 `0600`。
 - **优雅停止预算**：`KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（60s）与 `KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION`（30s）默认合计 90s，空间排期在此之前最多再用 10s。调整时一并核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s` 和容器 `stop_grace_period: 120s`。
 - **并发与资源预算**：`KK_STUDIO_MODEL_MAX_CONCURRENCY` 默认 16，`KK_STUDIO_TOOL_MAX_CONCURRENCY` 默认 64。`KK_STUDIO_PLUGINS_RESOURCE_*` 控制插件远端资源，默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）。Subagent 并发归系统设置 `aiRuntime.subagent*`。
+- **后台任务调优**：下表参数通常保持默认值，修改后需重启节点。
 - **多节点角色**：`SPRING_FLYWAY_ENABLED` 和 `KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED` 均默认开启。先启动唯一开启 Flyway 的节点完成初始化，再启动其余关闭 Flyway 的节点。关闭 Harness Worker 不等于只读。
+
+| 环境变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `KK_STUDIO_HARNESS_DISPATCHER_POLL_INTERVAL` | `1s` | 未收到唤醒通知时，检查待办任务的间隔 |
+| `KK_STUDIO_HARNESS_DISPATCHER_REJECTION_DELAY` | `1s` | 任务已认领但本机工作线程未能接收时，重新排队的等待时间 |
+| `KK_STUDIO_HARNESS_DISPATCHER_MAX_DISPATCH_TASKS` | `64` | 本机排队和运行中的任务总上限 |
+| `KK_STUDIO_HARNESS_DISPATCHER_WORKER_CONCURRENCY` | `16` | 处理任务的线程数 |
+| `KK_STUDIO_HARNESS_DISPATCHER_WORKER_QUEUE_CAPACITY` | `64` | 工作线程的等待队列长度 |
+| `KK_STUDIO_STORAGE_MAINTENANCE_POLL_DELAY` | `30s` | 清理过期上传和对象的检查间隔 |
+| `KK_STUDIO_STORAGE_MAINTENANCE_CLEANUP_LEASE` | `5m` | 节点认领一次清理后的租约时长 |
+| `KK_STUDIO_PLUGINS_REFRESH_POLL_DELAY` | `1h` | 没有更早到期的凭据时，检查刷新任务的间隔 |
+| `KK_STUDIO_PLUGINS_REFRESH_LEASE_DURATION` | `2m` | 节点认领一次凭据刷新后的租约时长 |
+| `KK_STUDIO_PLUGINS_RESOURCE_CONNECT_TIMEOUT` | `5s` | 插件下载远端资源的连接超时 |
+| `KK_STUDIO_PLUGINS_RESOURCE_REQUEST_TIMEOUT` | `30s` | 插件下载远端资源的请求超时 |
+| `KK_STUDIO_PLUGINS_RESOURCE_UPLOAD_TIMEOUT` | `5m` | 插件上传会话资源的超时 |
+| `KK_STUDIO_PLUGINS_RESOURCE_MAX_BYTES` | `268435456` | 单个插件资源的字节上限，最大 1 GiB |
+| `KK_STUDIO_PLUGINS_RESOURCE_TEMP_DIRECTORY` | 空 | 暂存目录，须为绝对路径；空值使用 JVM 临时目录 |
 
 启动时的 `HeadBucket` 只检查桶是否可访问，不验证浏览器直传。`PUBLIC_ENDPOINT` 应能从浏览器访问，HTTPS 主站应使用 HTTPS 存储入口。跨域时为主站配置桶 CORS，允许预签名上传、下载及所需请求头。代理须保留签名中的主机、路径、查询参数和请求头；验收时验证带 SHA-256 校验和与 `If-None-Match: *` 的上传成功且重复写入被拒绝。不要记录完整预签名 URL。`kk-studio.storage.s3.write-timeout` 默认 2 分钟，至少 1 毫秒。
 
@@ -177,4 +195,4 @@ COMPOSE_PROFILES=app docker compose -p kk-studio-offline-test -f deploy/test/com
 
 ---
 
-上级：[系统设计](../system-design.md)
+上级：[部署与维护](README.md) · [文档入口](../README.md)

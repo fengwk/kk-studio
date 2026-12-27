@@ -64,14 +64,21 @@ const environmentDocuments = [
 
 const devDocuments = [
   'README.md',
+  'first-change.md',
   'architecture-rules.md',
   'testing-and-ci.md',
   'docs-guide.md',
 ]
 
+export const guideRoots = ['docs/product/', 'docs/operations/']
+
 export const documentPaths = [
   'docs/README.md',
+  'docs/product/README.md',
+  'docs/product/concepts/chat-space.md',
+  'docs/operations/README.md',
   'docs/system-design.md',
+  'docs/glossary.md',
   'docs/connection-and-capabilities.md',
   'docs/mux.md',
   ...devDocuments.map((name) => `docs/dev/${name}`),
@@ -103,6 +110,7 @@ export const documentNodes = {
   'docs/server/web/README.md': { role: 'arch', parent: 'docs/server/README.md' },
 
   'docs/dev/architecture-rules.md': { role: 'design', parent: 'docs/dev/README.md' },
+  'docs/dev/first-change.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/dev/docs-guide.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/dev/testing-and-ci.md': { role: 'design', parent: 'docs/dev/README.md' },
   'docs/server/chat-space/access-and-revocation.md': { role: 'design', parent: 'docs/server/chat-space/README.md' },
@@ -131,9 +139,8 @@ export const documentNodes = {
   'docs/server/web/daemon-ingress.md': { role: 'design', parent: 'docs/server/web/README.md' },
   'docs/server/web/http-boundary.md': { role: 'design', parent: 'docs/server/web/README.md' },
   'docs/server/web/lifecycle.md': { role: 'design', parent: 'docs/server/web/README.md' },
-  'docs/operations/deployment.md': { role: 'design', parent: 'docs/system-design.md' },
-  'docs/operations/environment-daemon.md': { role: 'design', parent: 'docs/system-design.md' },
 
+  'docs/glossary.md': { role: 'spec', parent: 'docs/system-design.md' },
   'docs/connection-and-capabilities.md': { role: 'spec', parent: 'docs/system-design.md' },
   'docs/mux.md': { role: 'spec', parent: 'docs/system-design.md' },
   'docs/server/chat-space/data-model.md': { role: 'spec', parent: 'docs/server/chat-space/README.md' },
@@ -156,14 +163,15 @@ export const documentNodes = {
 
 const topLevelEntryTargets = [
   'docs/system-design.md',
+  'docs/glossary.md',
   'docs/dev/README.md',
   'docs/connection-and-capabilities.md',
   'docs/mux.md',
-  'docs/operations/deployment.md',
-  'docs/operations/environment-daemon.md',
+  ...guideRoots.map((root) => `${root}README.md`),
 ]
 
 const multiDocRoots = [
+  ...guideRoots,
   'docs/dev/',
   'docs/server/',
   'docs/client/web/',
@@ -237,6 +245,8 @@ export function checkFixedLayout(context) {
     'docs/dev',
     'docs/environment',
     'docs/operations',
+    'docs/product',
+    'docs/product/concepts',
     'docs/server',
     'docs/server/chat-space',
     'docs/server/harness',
@@ -341,7 +351,6 @@ export function checkLinks(context) {
     ...clientWebDocuments.map((name) => `docs/client/web/${name}`),
     ...environmentDocuments.map((name) => `docs/environment/${name}`),
     'docs/mux.md',
-    'docs/operations/deployment.md',
   ]) {
     const hasSystemLink = markdownLinks(context.read(relativePath)).some((destination) => {
       const resolved = localLinkPath(context, relativePath, destination)

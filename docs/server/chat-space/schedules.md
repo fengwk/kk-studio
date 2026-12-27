@@ -80,7 +80,7 @@
 | 前缀本身 | `GET` / `POST` | 列表或新建；创建键按账号和空间隔离，首次成功分配随机 `id`；同键同草稿返回当前排期，草稿不同返回 `409 IDEMPOTENCY_KEY_REUSED`，已删除创建键返回 `409 SCHEDULE_DELETED` |
 | `/{id}` | `PATCH` / `DELETE` | 局部编辑或启停在请求体传 `expectedVersion`，删除在查询参数传；版本不符返回 `409 version_conflict`。删除同时清除闹钟和运行记录，并在创建事实写入 `deleted_at`（原创建键不可再用） |
 | `/{id}/runs` | `GET` | 按计划时刻、ID 倒序，每页最多 5 条 `items`；将 `olderCursor` 作为下一页的 `before`，为空即结束。无效或跨排期游标返回 `INVALID_ARGUMENT` |
-| `/{id}/runs` | `POST` | 手动运行一次；和新建排期一样，必须提供规范小写 UUID 请求头 `Idempotency-Key` |
+| `/{id}/runs` | `POST` | 手动运行一次；和新建排期一样，必须提供规范小写 UUID 请求头 `Idempotency-Key`。处理中排期被修改返回 `409 SCHEDULE_CHANGED`，目标会话的空间、环境或目录已变化返回 `409 TURN_PLACEMENT_CHANGED` |
 
 ## 参考文档
 

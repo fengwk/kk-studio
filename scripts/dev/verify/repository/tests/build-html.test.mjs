@@ -66,13 +66,14 @@ test('incremental builds resolve from Markdown, then link to an existing numbere
 
 test('default build rejects missing files, broken fragments and pages reachable only through source files', (t) => {
   const { write, build } = fixture(t)
-  write('README.md', '[文档入口](docs/README.md)')
-  write('docs/README.md', '# 文档入口')
+  write('README.md', '[独立页](docs/orphan.md)')
+  write('docs/orphan.md', '# 独立页')
+  write('docs/README.md', '# 文档入口\n[技术](system-design.md)')
   write('docs/system-design.md', '# 首页\n[源码](../README.md) [文件](missing.js) [本页](#oops) [子页](nested/page.md#wrong)')
   const result = build()
   assert.equal(result.status, 1)
   assert.match(result.stderr, /system-design\.html -> .*missing\.js/u)
   assert.match(result.stderr, /system-design\.html -> #oops/u)
   assert.match(result.stderr, /system-design\.html -> nested\/page\.html#wrong/u)
-  assert.match(result.stderr, /system-design\.html -> .*README\.html: unreachable/u)
+  assert.match(result.stderr, /README\.html -> .*orphan\.html: unreachable/u)
 })

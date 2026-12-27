@@ -623,6 +623,19 @@ test('documentation rejects session artifacts but permits historical names and f
   }
 })
 
+test('guide pages may link back but must be reachable inside their own section', (t) => {
+  const root = createRepositoryMirror()
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const check = () => execFileSync(process.execPath, [CHECK_SCRIPT, '--root', root], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
+  const concept = path.join(root, 'docs/product/concepts/chat-space.md')
+  writeFileSync(concept, `${readFileSync(concept, 'utf8')}\n[产品](../README.md)\n`)
+  const operations = path.join(root, 'docs/operations/README.md')
+  writeFileSync(operations, `${readFileSync(operations, 'utf8')}\n[空间](../product/concepts/chat-space.md)\n`)
+  check()
+  writeFileSync(path.join(root, 'docs/product/README.md'), '# 产品\n')
+  assert.throws(check, (error) => error.stderr.includes('docs/product/concepts/chat-space.md: unreachable from docs/product/README.md'))
+})
+
 test('docs DAG guard enforces 3-role recursive ownership, design isolation, spec acyclicity, and zero upward body links', () => {
   // Ensures arch -> direct children only, design -> spec only, spec -> spec acyclic DAG, and 100% reachability.
   const mirrorRoot = createRepositoryMirror()

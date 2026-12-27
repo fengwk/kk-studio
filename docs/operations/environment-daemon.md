@@ -204,4 +204,4 @@ CLI="$HOME/.kk-studio/environments/${ENV_ID:?}/lib/kk-cli"
 
 ---
 
-上级：[系统设计](../system-design.md)
+上级：[部署与维护](README.md) · [文档入口](../README.md)

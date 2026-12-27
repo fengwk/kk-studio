@@ -1,11 +1,12 @@
-import { documentNodes, documentPaths } from './docs.mjs'
+import { documentNodes, documentPaths, guideRoots } from './docs.mjs'
 import { localLinkPath, markdownLinks } from './support/markdown.mjs'
 import { relativeFromRoot } from './support/repository.mjs'
 
 export function checkDocsDag(context) {
-  const dagNodes = documentPaths.filter((relativePath) => relativePath !== 'docs/README.md')
-  const dagSet = new Set(dagNodes)
-  const adjacency = new Map(dagNodes.map((node) => [node, new Set()]))
+  const pages = documentPaths.filter((page) => page !== 'docs/README.md')
+  const rootOf = (page) => guideRoots.find((root) => page.startsWith(root))
+  const dagNodes = pages.filter((page) => !rootOf(page))
+  const adjacency = new Map(pages.map((node) => [node, new Set()]))
 
   const validRoles = new Set(['arch', 'design', 'spec'])
   const rootArchNodes = []
@@ -46,7 +47,7 @@ export function checkDocsDag(context) {
     }
   }
 
-  for (const relativePath of dagNodes) {
+  for (const relativePath of pages) {
     const source = context.read(relativePath)
     let inFence = false
     for (const line of source.split('\n')) {
@@ -67,7 +68,7 @@ export function checkDocsDag(context) {
           continue
         }
         const target = relativeFromRoot(context, resolved)
-        if (dagSet.has(target) && target !== relativePath) {
+        if (adjacency.has(target) && target !== relativePath && rootOf(target) === rootOf(relativePath)) {
           adjacency.get(relativePath).add(target)
         }
       }
@@ -110,28 +111,21 @@ export function checkDocsDag(context) {
     }
   }
 
-  // 2. Check 100% reachability from docs/system-design.md.
-  const reachable = new Set()
-  const queue = ['docs/system-design.md']
-  while (queue.length > 0) {
-    const current = queue.shift()
-    if (reachable.has(current)) {
-      continue
-    }
-    reachable.add(current)
-    for (const next of adjacency.get(current) ?? []) {
-      if (!reachable.has(next)) {
-        queue.push(next)
-      }
+  // 每个分区从自己的入口可达，不能借道其他分区或页脚。产品和运维页允许相互引用。
+  const reachable = new Set(['docs/system-design.md', ...guideRoots.map((root) => `${root}README.md`)])
+  for (const page of reachable) {
+    for (const target of adjacency.get(page) ?? []) {
+      reachable.add(target)
     }
   }
-  for (const node of dagNodes) {
-    if (!reachable.has(node)) {
-      context.addError(`${node}: unreachable from docs/system-design.md in docs DAG`)
+  for (const page of pages) {
+    if (!reachable.has(page)) {
+      const root = rootOf(page)
+      context.addError(`${page}: unreachable from ${root ? `${root}README.md` : 'docs/system-design.md'}`)
     }
   }
 
-  // 4. Check zero cycles (Tarjan SCC > 1).
+  // Only technical documents must be acyclic (Tarjan SCC > 1).
   let nextIndex = 0
   const stack = []
   const onStack = new Set()

@@ -1,8 +1,10 @@
 # kk-studio
 
-KK Studio 是面向可信团队的 Agent 协作工作台。成员可以在浏览器里一起查看对话，让 Agent 在指定机器上读写文件、运行命令，并在托管 IDE 里核对改动。
+KK Studio 是一个面向个人和团队的 Agent 工作台。你可以用协作空间（Chat Space）按项目或主题组织工作，通过对话让 Agent 在指定的执行环境里完成任务。
 
-第一次了解 Studio，先读[系统设计](docs/system-design.md)，跟着一条修复测试的消息，看三端如何协作、文件改在哪里、断线后如何恢复。想直接试用，按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。
+例如，你可以让 Agent 在自己的机器上修复失败的测试，在托管 IDE 里核对改动。需要协作时，可以把可信的同事加入同一空间，一起查看执行过程，按需共享 Agent 和执行环境。
+
+第一次使用，先读[产品概览](docs/product/README.md)，了解怎样在 [Chat Space](docs/product/concepts/chat-space.md) 里组织个人工作、与同事协作。想直接试用，按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。
 
 > Studio 使用内置用户登录与资源授权。默认本地栈只监听 `127.0.0.1`；部署到局域网或公网前，必须配置 TLS 和访问控制。
 
@@ -10,7 +12,7 @@ KK Studio 是面向可信团队的 Agent 协作工作台。成员可以在浏览
 
 | 能力 | 用途 |
 | --- | --- |
-| 协作空间（ChatSpace） | 成员共用会话，可以从历史对话另开分支、设置定时任务，也能共享个人 Agent 和执行环境 |
+| 协作空间（Chat Space） | 用目录整理会话，从历史对话另开分支，设置定时任务。空间可以独自使用，也可以与团队共用 |
 | 模型目录 | 设置模型服务商（Provider）、模型 ID、上下文限制、能力、变体和价格。模型组可在请求失败时按规则切换模型 |
 | Agent | 内置 Agent 由 Server 调用模型，可配置提示词、工具、技能和子代理；本地 Agent 使用执行环境上的原生程序 |
 | 执行环境（Environment） | 通过守护进程（Daemon）在指定机器上读写和搜索文件、执行命令和托管 IDE；内置与本地 Agent 在活跃执行中通过 `kk-cli lsp` 使用该机器的语言服务 |
@@ -42,6 +44,8 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 ## 完成第一次对话
 
+界面默认英文。以下步骤使用中文名称，可先到 [Settings → Preferences](http://localhost:8080/settings/preferences) 切换语言。
+
 登录后进入默认空间，或选择团队邀请你加入的空间。Studio 管理员身份不代替空间成员资格。已有可用的共享 Agent 和就绪环境，可以直接跳到[创建会话](#创建会话)。以下以在本机配置内置 Agent 为例。
 
 ### 准备 Agent
@@ -52,7 +56,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 2. 打开 [Model](http://localhost:8080/settings/models)，新建 Model。
    - 选择刚创建的 Provider。
    - `Name` 在自己的模型和模型组中唯一；`Model ID` 必须是上游接口接受的真实模型标识，可先点击
-     “从 Provider 拉取模型”再选择。
+     “从提供商拉取模型”再选择。
    - 按上游能力填写上下文、最大输出、输入类型、Tools、Reasoning、Variant 与价格；
      “目录默认参数”可为常见模型一键填入这些值。
 3. 打开 [Agent](http://localhost:8080/settings/agents)，新建 Agent。
@@ -86,7 +90,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 ## 开发与验证
 
-源码开发使用 JDK 21。配置好 PostgreSQL、MinIO 和所需环境变量后，通过统一脚本管理
+源码开发使用 JDK 21。先按[开发者手册](docs/dev/README.md#准备本机数据服务)启动 PostgreSQL、MinIO 并设置环境变量，再通过统一脚本管理
 Backend 与 Vite：
 
 ```bash
@@ -129,8 +133,10 @@ node scripts/dev/verify/repository/check-sensitive-data.mjs
 | [Environment Daemon](docs/operations/environment-daemon.md) | 安装、注册、常驻、升级和本机状态 |
 | [部署与运行](docs/operations/deployment.md) | Fat JAR、镜像、部署拓扑和运行配置 |
 | [开发者手册](docs/dev/README.md) | 开发环境、编码约定、架构规则、测试 CI 与文档维护规范 |
+| [第一个改动](docs/dev/first-change.md) | 跟着练习修改接口、页面和测试 |
+| [术语表](docs/glossary.md) | 产品、接口和代码中的概念 |
 | [系统设计](docs/system-design.md) | 三端协作、一次请求的执行过程、状态保存与中断恢复 |
-| [文档入口](docs/README.md) | 顶层架构、开发与运维文档入口 |
+| [文档入口](docs/README.md) | 按产品使用、技术开发和部署维护选择阅读路径 |
 
 ## 安全与许可证
 

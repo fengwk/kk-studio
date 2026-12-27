@@ -26,7 +26,7 @@ const HTMLVIEW_SKILL_NAME = 'html-view'
 const HELP = `Usage: node scripts/dev/docs/build-html.mjs [paths...] [options]
 
 Compile docs/**/*.md into offline cross-linked HTML under reports/docs/.
-Check local links and anchors; full builds also check reachability from system-design.html.
+Check local links and anchors; full builds also check reachability from README.html.
 Automatically installs ${HTMLVIEW_SKILL_SOURCE} (${HTMLVIEW_SKILL_NAME}) into .workspace/skills/ via npx skills add when missing.
 
 Arguments:
@@ -350,7 +350,7 @@ function verifyLinks(pairs, outRoot, fullBuild) {
     }
   }
   if (fullBuild) {
-    const root = path.join(outRoot, 'system-design.html')
+    const root = path.join(outRoot, 'README.html')
     const reached = new Set([root])
     for (const file of reached) {
       for (const target of graph.get(file) ?? []) {

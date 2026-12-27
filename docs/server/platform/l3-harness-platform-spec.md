@@ -137,6 +137,38 @@
 
 **停止例外：** 仍检查发起人、当前使用权和原身份对应的资产与位置，但允许空间已归档，不做原代次失效检查。这个例外不允许追加消息或恢复执行。
 
+### 其他冲突原因
+
+以下 `reason` 随 HTTP `409` 返回；异步执行中发生时，写入对应回合或工具结果。
+
+| 场景 | `reason` | 含义 |
+| --- | --- | --- |
+| 创建分支与 Fork | `THREAD_NAME_CONFLICT` | 会话内已有同名执行根 |
+| 创建分支与 Fork | `THREAD_ID_REUSED` | 新分支或会话的 ID 已被使用 |
+| 控制分支 | `MANUAL_THREAD_CONTROL_ROOT_REQUIRED` | 目标是内部分支，只能人工控制执行根 |
+| 手动压缩 | `MANUAL_COMPACTION_UNAVAILABLE` | 当前不满足压缩条件，或没有可用的 Agent |
+| 停止 | `STOP_REQUEST_ID_REUSED` | 停止请求 ID 已用于另一项停止操作 |
+| 放弃等待 | `EXIT_ABANDON_NOT_APPLICABLE` | 执行不属于该分支，或分支尚未停止 |
+| 审批 | `APPROVAL_NOT_APPLICABLE` | 目标不存在、不属于该分支或不再等待审批 |
+| 审批 | `APPROVAL_DECISION_MISMATCH` | 重复提交与已保存的决定不同 |
+| 问卷 | `INPUT_SUBMISSION_NOT_APPLICABLE` | 目标不存在、已取消或不再等待回答 |
+| 问卷 | `INPUT_SUBMISSION_INVALID` | 答案不符合问卷 |
+| 问卷 | `INPUT_SUBMISSION_MISMATCH` | 重复提交的身份、操作者或答案与已接受的不同 |
+| 本地 Agent | `LOCAL_RUNTIME_UNSUPPORTED` | 未配置运行时，或执行环境未安装、不支持该运行时 |
+| 本地 Agent | `LOCAL_SKILLS_UNSUPPORTED` | 该运行时不支持平台技能 |
+| 本地 Agent 提问 | `LOCAL_QUESTION_ALREADY_ANSWERED` | 问题已有不同的回答请求 |
+| 本地 Agent 提问 | `LOCAL_ANSWER_REQUEST_LIMIT` | 当前回合的回答请求已达上限 |
+| 请求摘要 | `REQUEST_PREVIEW_UNAVAILABLE` | 所选记录没有可查看的模型请求 |
+| 回合授权 | `TURN_PLACEMENT_CHANGED` | 会话的空间、环境或目录已变化，或 Local 回合缺少环境 |
+| 临时附件发送 | `TEMP_RECEIPT_CONSUMED` | 上传回执已使用，需重新上传 |
+| 临时附件登记 | `TEMP_RECEIPT_CONFLICT` | 同一附件重复登记时内容信息不同 |
+| 临时附件写入 | `TEMP_PUBLISH_REJECTED` | Daemon 拒绝接收文件 |
+| 临时附件写入 | `TEMP_PUBLISH_UNAVAILABLE` | 传输中断，或 Server 未能登记文件 |
+| 临时附件归档 | `TEMP_ARCHIVE_UNAVAILABLE` | 宿主文件不可读取 |
+| 临时附件归档 | `TEMP_CONTENT_CHANGED` | 文件大小或哈希与上传时不同 |
+
+`TEMP_PUBLISH_UNAVAILABLE` 和 `TEMP_ARCHIVE_UNAVAILABLE` 因连接或 I/O 故障触发时，错误代码为 `unavailable`，其余为 `conflict`。
+
 ### 快照、执行树与待办投影
 
 分支快照的持久化版本只在 `thread.version` 返回，它表示 Thread 结构与控制状态版本，不是整个快照响应的 ETag（模型检查点可在 `thread.version` 不变时推进）。Thread 上绑定的环境名只在 `thread.branchSettings.agentEnvironmentName` 返回；执行树节点仍返回自身的 `agentEnvironmentName` 与当前执行方式 `driver`。
