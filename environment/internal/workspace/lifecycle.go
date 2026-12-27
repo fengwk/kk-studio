@@ -73,9 +73,7 @@ func (m *Manager) Prepare(ctx context.Context, sessionID, threadID string) (Stat
 	if err != nil {
 		return Status{}, err
 	}
-	if err := writeNewJSON(m.threadOwnerPath(sessionID, threadID), threadOwnership{
-		Version: ownershipVersion, SessionID: sessionID, ThreadID: threadID, InitialCommit: initialCommit,
-	}); err != nil {
+	if err := writeNewJSON(m.threadOwnerPath(sessionID, threadID), threadOwnerMarker(sessionID, threadID, initialCommit)); err != nil {
 		return Status{}, err
 	}
 	wt := m.threadDir(sessionID, threadID)
@@ -138,9 +136,7 @@ func (m *Manager) ForkThread(ctx context.Context, sessionID, targetThreadID, com
 	} else if ok {
 		return Status{}, fmt.Errorf("%w: target Thread Git ref exists", ErrDirectoryConflict)
 	}
-	if err := writeNewJSON(ownerPath, threadOwnership{
-		Version: ownershipVersion, SessionID: sessionID, ThreadID: targetThreadID, InitialCommit: resolved,
-	}); err != nil {
+	if err := writeNewJSON(ownerPath, threadOwnerMarker(sessionID, targetThreadID, resolved)); err != nil {
 		return Status{}, err
 	}
 	if _, err := m.runGit(ctx, m.root, nil, nil, 1<<20,
@@ -293,14 +289,43 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID strin
 		if err != nil {
 			return SnapshotResult{}, err
 		}
+		indexGuard, err := acquireIndexLock(filepath.Join(adminDir, "index"))
+		if err != nil {
+			return SnapshotResult{}, err
+		}
+		defer indexGuard.release()
+		tempEnv, cleanup, err := m.tempIndexEnv(sessionID)
+		if err != nil {
+			return SnapshotResult{}, err
+		}
+		defer cleanup()
+		privateIndex := strings.TrimPrefix(tempEnv, "GIT_INDEX_FILE=")
+		if _, err := m.runGit(ctx, wt, []string{tempEnv}, nil, 4096,
+			"--git-dir="+adminDir, "--work-tree="+wt, "read-tree", commit); err != nil {
+			return SnapshotResult{}, fmt.Errorf("prepare rebound index copy: %w", err)
+		}
 		if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
 			return SnapshotResult{}, err
 		}
-		if _, err := m.runGit(ctx, wt, nil, nil, 4096,
-			"--git-dir="+adminDir, "--work-tree="+wt, "read-tree", commit); err != nil {
-			return SnapshotResult{}, fmt.Errorf("initialize rebound worktree index: %w", err)
+		if err := indexGuard.replaceWith(privateIndex); err != nil {
+			return SnapshotResult{}, err
 		}
 	} else {
+		indexGuard, err := acquireIndexLock(filepath.Join(adminDir, "index"))
+		if err != nil {
+			return SnapshotResult{}, err
+		}
+		defer indexGuard.release()
+		workCopy, changed, err := m.prepareSyncedIndex(ctx, sessionID, adminDir, wt, previousHead, commit)
+		if err != nil {
+			return SnapshotResult{}, err
+		}
+		defer func() {
+			if workCopy != "" {
+				_ = os.Remove(workCopy)
+				_ = os.Remove(workCopy + ".lock")
+			}
+		}()
 		if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
 			return SnapshotResult{}, err
 		}
@@ -308,8 +333,10 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID strin
 			"--git-dir="+adminDir, "--work-tree="+wt, "symbolic-ref", "HEAD", branchRef(threadID)); err != nil {
 			return SnapshotResult{}, err
 		}
-		if err := m.syncIndexPreservingStaged(ctx, sessionID, adminDir, wt, previousHead, commit); err != nil {
-			return SnapshotResult{}, err
+		if changed {
+			if err := indexGuard.replaceWith(workCopy); err != nil {
+				return SnapshotResult{}, err
+			}
 		}
 	}
 	return SnapshotResult{Commit: commit}, nil

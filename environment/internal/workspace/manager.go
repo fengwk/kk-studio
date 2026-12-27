@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"os/exec"
@@ -144,13 +145,9 @@ func NewManager(root string, opts ...Option) (*Manager, error) {
 }
 
 func (m *Manager) lockSession(sessionID string) func() {
-	const offset64 = 14695981039346656037
-	const prime64 = 1099511628211
-	hash := uint64(offset64)
-	for index := 0; index < len(sessionID); index++ {
-		hash = (hash ^ uint64(sessionID[index])) * prime64
-	}
-	lock := &m.sessionLocks[hash%uint64(len(m.sessionLocks))]
+	hasher := fnv.New32a()
+	_, _ = hasher.Write([]byte(sessionID))
+	lock := &m.sessionLocks[hasher.Sum32()%uint32(len(m.sessionLocks))]
 	lock.Lock()
 	return lock.Unlock
 }

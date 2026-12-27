@@ -350,114 +350,6 @@ func (m *Manager) createTreeCommit(ctx context.Context, sessionID, wt string, fi
 	return m.commitTree(ctx, sessionID, tree, parent, message)
 }
 
-type treeEntry struct {
-	mode string
-	oid  string
-}
-
-func (m *Manager) treeEntries(ctx context.Context, sessionID, commit string) (map[string]treeEntry, error) {
-	entries := make(map[string]treeEntry)
-	if commit == "" {
-		return entries, nil
-	}
-	out, err := m.runGit(ctx, m.root, nil, nil, 32<<20, m.bareArgs(sessionID, "ls-tree", "-r", "-z", "--full-tree", commit)...)
-	if err != nil {
-		return nil, err
-	}
-	for _, raw := range bytes.Split(out, []byte{0}) {
-		if len(raw) == 0 {
-			continue
-		}
-		header, name, ok := strings.Cut(string(raw), "\t")
-		fields := strings.Fields(header)
-		if !ok || len(fields) != 3 {
-			return nil, fmt.Errorf("unexpected git ls-tree entry")
-		}
-		entries[name] = treeEntry{mode: fields[0], oid: fields[2]}
-	}
-	return entries, nil
-}
-
-// syncIndexPreservingStaged updates only index entries that still equal oldCommit. User staged
-// changes, unmerged entries and intent-to-add entries are left untouched.
-func (m *Manager) syncIndexPreservingStaged(ctx context.Context, sessionID, adminDir, wt, oldCommit, newCommit string) error {
-	if oldCommit != "" && oldCommit == newCommit {
-		return nil
-	}
-	oldTree, err := m.treeEntries(ctx, sessionID, oldCommit)
-	if err != nil {
-		return err
-	}
-	newTree, err := m.treeEntries(ctx, sessionID, newCommit)
-	if err != nil {
-		return err
-	}
-	gitArgs := func(args ...string) []string {
-		return append([]string{"--git-dir=" + adminDir, "--work-tree=" + wt}, args...)
-	}
-	indexOut, err := m.runGit(ctx, wt, nil, nil, 32<<20, gitArgs("ls-files", "--stage", "-z")...)
-	if err != nil {
-		return fmt.Errorf("read worktree index before sync: %w", err)
-	}
-	type indexState struct {
-		count, nonZero int
-		mode, oid      string
-	}
-	index := make(map[string]indexState)
-	for _, raw := range bytes.Split(indexOut, []byte{0}) {
-		if len(raw) == 0 {
-			continue
-		}
-		header, name, ok := strings.Cut(string(raw), "\t")
-		fields := strings.Fields(header)
-		if !ok || len(fields) != 3 {
-			return fmt.Errorf("unexpected index entry")
-		}
-		state := index[name]
-		state.count++
-		if fields[2] != "0" {
-			state.nonZero++
-		} else {
-			state.mode, state.oid = fields[0], fields[1]
-		}
-		index[name] = state
-	}
-
-	seen := make(map[string]bool, len(oldTree)+len(newTree))
-	var records []string
-	for name, oldEntry := range oldTree {
-		seen[name] = true
-		newEntry, changedInTree := newTree[name]
-		if !changedInTree || newEntry.mode != oldEntry.mode || newEntry.oid != oldEntry.oid {
-			state, exists := index[name]
-			if exists && state.count == 1 && state.nonZero == 0 && state.mode == oldEntry.mode && state.oid == oldEntry.oid {
-				if newEntry.oid != "" {
-					records = append(records, newEntry.mode+" "+newEntry.oid+"\t"+name+"\x00")
-				} else {
-					records = append(records, "0 "+strings.Repeat("0", len(oldEntry.oid))+"\t"+name+"\x00")
-				}
-			}
-		}
-	}
-	for name, newEntry := range newTree {
-		if seen[name] {
-			continue
-		}
-		state, exists := index[name]
-		if !exists || (state.count == 0 && state.nonZero == 0) {
-			records = append(records, newEntry.mode+" "+newEntry.oid+"\t"+name+"\x00")
-		}
-	}
-	if len(records) == 0 {
-		return nil
-	}
-	if _, err := m.runGit(ctx, wt, nil, strings.NewReader(strings.Join(records, "")), 4096,
-		gitArgs("update-index", "-z", "--index-info")...); err != nil {
-		return fmt.Errorf("selectively synchronize clean index entries: %w", err)
-	}
-	return nil
-}
-
 func snapshotRef(threadID, operationKey string) string {
 	sum := sha256.Sum256([]byte(threadID + "\x00" + operationKey))
 	return "refs/kk-studio/snapshots/" + hex.EncodeToString(sum[:])
@@ -536,26 +428,50 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID, operationKe
 			return SnapshotResult{}, err
 		}
 	}
-	if err := m.writeSnapshotRefs(ctx, sessionID, branchRef(threadID), commit, head, opRef, reusedTree); err != nil {
-		if ctx.Err() != nil {
-			return SnapshotResult{}, ctx.Err()
+	if reusedTree {
+		if err := m.writeSnapshotRefs(ctx, sessionID, branchRef(threadID), commit, head, opRef, true); err != nil {
+			return m.handleSnapshotRefError(ctx, sessionID, opRef, err)
 		}
-		// A concurrent creator of opRef is authoritative; never move refs or index again.
-		if existing, found, lookupErr := m.optionalRef(ctx, sessionID, opRef); lookupErr == nil && found {
-			if resolved, resolveErr := m.resolveCommit(ctx, sessionID, existing); resolveErr == nil {
-				return SnapshotResult{Commit: resolved, ReusedOperation: true}, nil
-			}
-		}
+		return SnapshotResult{Commit: commit, ReusedTree: true}, nil
+	}
+
+	indexGuard, err := acquireIndexLock(filepath.Join(adminDir, "index"))
+	if err != nil {
 		return SnapshotResult{}, err
 	}
-	if !reusedTree {
-		if err := m.syncIndexPreservingStaged(ctx, sessionID, adminDir, wt, head, commit); err != nil {
-			// Refs are already atomically consistent; return the persisted commit with a non-fatal-style
-			// error so the caller can inspect status without creating duplicate commits on retry.
-			return SnapshotResult{Commit: commit, ReusedTree: false}, fmt.Errorf("snapshot refs committed (%s), index sync needs attention: %w", commit, err)
+	defer indexGuard.release()
+	workCopy, changed, err := m.prepareSyncedIndex(ctx, sessionID, adminDir, wt, head, commit)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	defer func() {
+		if workCopy != "" {
+			_ = os.Remove(workCopy)
+			_ = os.Remove(workCopy + ".lock")
+		}
+	}()
+	if err := m.writeSnapshotRefs(ctx, sessionID, branchRef(threadID), commit, head, opRef, false); err != nil {
+		return m.handleSnapshotRefError(ctx, sessionID, opRef, err)
+	}
+	if changed {
+		if err := indexGuard.replaceWith(workCopy); err != nil {
+			return SnapshotResult{Commit: commit}, fmt.Errorf("snapshot refs committed (%s), index sync needs attention: %w", commit, err)
 		}
 	}
-	return SnapshotResult{Commit: commit, ReusedTree: reusedTree}, nil
+	return SnapshotResult{Commit: commit}, nil
+}
+
+func (m *Manager) handleSnapshotRefError(ctx context.Context, sessionID, opRef string, txErr error) (SnapshotResult, error) {
+	if ctx.Err() != nil {
+		return SnapshotResult{}, ctx.Err()
+	}
+	// A concurrent creator of opRef is authoritative; never move refs or index again.
+	if existing, found, lookupErr := m.optionalRef(ctx, sessionID, opRef); lookupErr == nil && found {
+		if resolved, resolveErr := m.resolveCommit(ctx, sessionID, existing); resolveErr == nil {
+			return SnapshotResult{Commit: resolved, ReusedOperation: true}, nil
+		}
+	}
+	return SnapshotResult{}, txErr
 }
 
 func (m *Manager) diffResolved(ctx context.Context, sessionID, fromCommit, toCommit string) ([]FileChange, error) {
@@ -637,11 +553,14 @@ func (m *Manager) MergeBase(ctx context.Context, sessionID, sourceCommit, target
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("%w: no common merge base for %s and %s", ErrCommitUnavailable, source, target)
+		if isExitCode(err, 1) {
+			return "", nil
+		}
+		return "", fmt.Errorf("git merge-base failed: %w", err)
 	}
 	fields := strings.Fields(string(out))
 	if len(fields) != 1 || !isHexObjectID(fields[0]) {
-		return "", fmt.Errorf("%w: unexpected merge-base result", ErrCommitUnavailable)
+		return "", fmt.Errorf("unexpected git merge-base output: %q", string(out))
 	}
 	return m.resolveCommit(ctx, sessionID, fields[0])
 }

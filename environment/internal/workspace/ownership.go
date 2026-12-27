@@ -12,21 +12,27 @@ import (
 
 const ownershipVersion = 1
 
-type sessionOwnership struct {
-	Version   int    `json:"version"`
-	SessionID string `json:"sessionId"`
-}
-
-type repoOwnership struct {
-	Version   int    `json:"version"`
-	SessionID string `json:"sessionId"`
-}
-
-type threadOwnership struct {
+type ownershipMarker struct {
 	Version       int    `json:"version"`
+	Scope         string `json:"scope"`
 	SessionID     string `json:"sessionId"`
-	ThreadID      string `json:"threadId"`
-	InitialCommit string `json:"initialCommit"`
+	ThreadID      string `json:"threadId,omitempty"`
+	InitialCommit string `json:"initialCommit,omitempty"`
+}
+
+func sessionOwnerMarker(sessionID string) ownershipMarker {
+	return ownershipMarker{Version: ownershipVersion, Scope: "session", SessionID: sessionID}
+}
+
+func repoOwnerMarker(sessionID string) ownershipMarker {
+	return ownershipMarker{Version: ownershipVersion, Scope: "repository", SessionID: sessionID}
+}
+
+func threadOwnerMarker(sessionID, threadID, initialCommit string) ownershipMarker {
+	return ownershipMarker{
+		Version: ownershipVersion, Scope: "thread", SessionID: sessionID,
+		ThreadID: threadID, InitialCommit: initialCommit,
+	}
 }
 
 func readRegularFile(path string, maxBytes int64) ([]byte, error) {
@@ -71,26 +77,31 @@ func writeNewJSON(path string, value any) error {
 		_ = os.Remove(path)
 		return err
 	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	return nil
+	return file.Close()
 }
 
-func readJSON(path string, target any) error {
+func requireOwnership(path string, want ownershipMarker) (ownershipMarker, error) {
 	data, err := readRegularFile(path, 4096)
 	if err != nil {
-		return err
+		return ownershipMarker{}, err
 	}
+	var got ownershipMarker
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return fmt.Errorf("%w: invalid ownership marker", ErrUnsafeContent)
+	if err := decoder.Decode(&got); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		return ownershipMarker{}, fmt.Errorf("%w: invalid ownership marker", ErrUnsafeContent)
 	}
-	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("%w: trailing ownership marker data", ErrUnsafeContent)
+	if got.Version != want.Version || got.Scope != want.Scope || got.SessionID != want.SessionID || got.ThreadID != want.ThreadID {
+		return ownershipMarker{}, fmt.Errorf("%w: ownership marker mismatch at %s", ErrUnsafeContent, path)
 	}
-	return nil
+	if want.ThreadID == "" {
+		if got.InitialCommit != "" {
+			return ownershipMarker{}, fmt.Errorf("%w: unexpected thread commit in marker", ErrUnsafeContent)
+		}
+	} else if !isHexObjectID(got.InitialCommit) || want.InitialCommit != "" && got.InitialCommit != want.InitialCommit {
+		return ownershipMarker{}, fmt.Errorf("%w: invalid thread ownership commit", ErrUnsafeContent)
+	}
+	return got, nil
 }
 
 func (m *Manager) sessionOwnerPath(sessionID string) string {
@@ -106,45 +117,29 @@ func (m *Manager) threadOwnerPath(sessionID, threadID string) string {
 }
 
 func (m *Manager) requireSessionOwner(sessionID string) error {
-	var owner sessionOwnership
-	if err := readJSON(m.sessionOwnerPath(sessionID), &owner); err != nil {
-		return err
-	}
-	if owner.Version != ownershipVersion || owner.SessionID != sessionID {
-		return fmt.Errorf("%w: Session ownership marker mismatch", ErrUnsafeContent)
-	}
-	return nil
+	_, err := requireOwnership(m.sessionOwnerPath(sessionID), sessionOwnerMarker(sessionID))
+	return err
 }
 
 func (m *Manager) ensureSessionOwner(sessionID string) error {
-	if err := m.requireSessionOwner(sessionID); err == nil {
-		return nil
+	path := m.sessionOwnerPath(sessionID)
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return writeNewJSON(path, sessionOwnerMarker(sessionID))
+	} else if err != nil {
+		return err
 	}
-	return writeNewJSON(m.sessionOwnerPath(sessionID), sessionOwnership{Version: ownershipVersion, SessionID: sessionID})
+	return m.requireSessionOwner(sessionID)
 }
 
 func (m *Manager) requireRepoOwner(sessionID string) error {
-	var owner repoOwnership
-	if err := readJSON(m.repoOwnerPath(sessionID), &owner); err != nil {
-		return err
-	}
-	if owner.Version != ownershipVersion || owner.SessionID != sessionID {
-		return fmt.Errorf("%w: repository ownership marker mismatch", ErrUnsafeContent)
-	}
-	return nil
+	_, err := requireOwnership(m.repoOwnerPath(sessionID), repoOwnerMarker(sessionID))
+	return err
 }
 
 func (m *Manager) writeRepoOwner(sessionID string) error {
-	return writeNewJSON(m.repoOwnerPath(sessionID), repoOwnership{Version: ownershipVersion, SessionID: sessionID})
+	return writeNewJSON(m.repoOwnerPath(sessionID), repoOwnerMarker(sessionID))
 }
 
-func (m *Manager) readThreadOwner(sessionID, threadID string) (threadOwnership, error) {
-	var owner threadOwnership
-	if err := readJSON(m.threadOwnerPath(sessionID, threadID), &owner); err != nil {
-		return threadOwnership{}, err
-	}
-	if owner.Version != ownershipVersion || owner.SessionID != sessionID || owner.ThreadID != threadID || !isHexObjectID(owner.InitialCommit) {
-		return threadOwnership{}, fmt.Errorf("%w: Thread ownership marker mismatch", ErrUnsafeContent)
-	}
-	return owner, nil
+func (m *Manager) readThreadOwner(sessionID, threadID string) (ownershipMarker, error) {
+	return requireOwnership(m.threadOwnerPath(sessionID, threadID), threadOwnerMarker(sessionID, threadID, ""))
 }
