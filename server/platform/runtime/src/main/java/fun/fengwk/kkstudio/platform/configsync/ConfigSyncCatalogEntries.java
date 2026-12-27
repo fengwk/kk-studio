@@ -158,6 +158,7 @@ final class ConfigSyncCatalogEntries {
     properties.setVariant(variant);
     properties.setTools(tools);
     properties.setUseProjectSkills(entry.optBoolean("useProjectSkills"));
+    properties.setAllowDelegation(entry.optBoolean("allowDelegation"));
     properties.setRuntime(entry.contains("runtime") ? entry.reqString("runtime") : null);
     properties.setModel(entry.optString("model"));
     properties.setEffort(entry.optString("effort"));

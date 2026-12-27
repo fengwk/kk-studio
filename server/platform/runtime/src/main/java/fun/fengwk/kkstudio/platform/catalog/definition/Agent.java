@@ -19,6 +19,7 @@ public record Agent(
     List<UUID> skillIds,
     List<String> skillNames,
     boolean useProjectSkills,
+    boolean allowDelegation,
     List<UUID> subagentIds,
     @Nullable Instant deletedAt,
     Long version,

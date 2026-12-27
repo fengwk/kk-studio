@@ -1446,6 +1446,7 @@ create table agent (
     variant           text,
     tools             text[]          not null default '{}',
     use_project_skills boolean        not null default false,
+    allow_delegation  boolean        not null default false,
     runtime           text            constraint ck_agent_runtime check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
     runtime_model     text,
     effort            text,
@@ -1512,6 +1513,7 @@ comment on column agent.system_prompt is 'Builtin 系统提示词（Local 必空
 comment on column agent.variant is 'Builtin 模型变体名（Local 必空）';
 comment on column agent.tools is 'Builtin 可选工具名列表（Local 必空，元素不含空值）';
 comment on column agent.use_project_skills is '项目技能开关';
+comment on column agent.allow_delegation is '是否允许所有者本人跨会话写委派（默认关闭，与内部 subagent 委派许可无关）';
 comment on column agent.runtime is 'Local 执行运行时（Builtin 必空，Local 必填）';
 comment on column agent.runtime_model is 'Local 模型名（Builtin 必空）';
 comment on column agent.effort is 'Local 思考强度（Builtin 必空）';

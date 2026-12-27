@@ -185,7 +185,7 @@ public final class ConfigSyncExporter {
       putIfNotNull(map, "systemPrompt", builtin.systemPrompt());
       map.put("tools", builtin.tools());
       map.put("skills", agent.skillNames());
-      putProjectSkills(map, agent);
+      putSwitches(map, agent);
       map.put(
           "subagents",
           agent.subagentIds().stream()
@@ -212,15 +212,18 @@ public final class ConfigSyncExporter {
       putIfNotNull(map, "nativeAgent", local.nativeAgent());
       map.put("launchArgs", local.launchArgs());
       map.put("skills", agent.skillNames());
-      putProjectSkills(map, agent);
+      putSwitches(map, agent);
     }
     return map;
   }
 
   /** 开关默认关闭，只在开启时写出。 */
-  private static void putProjectSkills(Map<String, Object> map, Agent agent) {
+  private static void putSwitches(Map<String, Object> map, Agent agent) {
     if (agent.useProjectSkills()) {
       map.put("useProjectSkills", true);
+    }
+    if (agent.allowDelegation()) {
+      map.put("allowDelegation", true);
     }
   }
 

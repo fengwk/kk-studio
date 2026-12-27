@@ -450,6 +450,23 @@ class ConfigSyncParserTest {
   }
 
   @Test
+  void agentAllowDelegationDefaultsOffAndRequiresStrictBoolean() {
+    String base =
+        "agents:\n  - name: a\n    driver: local\n    environmentName: env\n    runtime: claude\n";
+    assertFalse(parse(base).agents().getFirst().properties().isAllowDelegation());
+    assertTrue(
+        parse(base + "    allowDelegation: true\n")
+            .agents()
+            .getFirst()
+            .properties()
+            .isAllowDelegation());
+    for (String invalid : List.of("\"true\"", "1", "1.5", "[]")) {
+      assertThrows(
+          DomainException.class, () -> parse(base + "    allowDelegation: " + invalid + "\n"));
+    }
+  }
+
+  @Test
   void agentConfigMustBeAnObject() {
     assertThrows(
         DomainException.class,

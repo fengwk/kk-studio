@@ -98,7 +98,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         request(
                 "/api/platform/agents",
                 """
-                {"name":"start-rejection-local","driver":"local","environmentId":"%s","runtime":"claude","tools":[],"skillIds":[],"useProjectSkills":false,"subagentIds":[],"launchArgs":[]}
+                {"name":"start-rejection-local","driver":"local","environmentId":"%s","runtime":"claude","tools":[],"skillIds":[],"useProjectSkills":false,"allowDelegation":false,"subagentIds":[],"launchArgs":[]}
                 """
                     .formatted(environment),
                 201)

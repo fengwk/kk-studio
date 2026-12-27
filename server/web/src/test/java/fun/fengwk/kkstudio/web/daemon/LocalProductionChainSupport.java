@@ -84,7 +84,7 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skillIds":[],"useProjectSkills":false,"subagentIds":[],"launchArgs":[]}
+        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skillIds":[],"useProjectSkills":false,"allowDelegation":false,"subagentIds":[],"launchArgs":[]}
         """
                     .formatted(name, environment),
                 null,

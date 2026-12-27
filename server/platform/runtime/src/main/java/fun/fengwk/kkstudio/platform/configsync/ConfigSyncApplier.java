@@ -241,6 +241,7 @@ public class ConfigSyncApplier {
     target.setTools(source.getTools());
     target.setSkillIds(spec.skillNames().stream().map(skillIds::get).toList());
     target.setUseProjectSkills(source.isUseProjectSkills());
+    target.setAllowDelegation(source.isAllowDelegation());
     target.setRuntime(source.getRuntime());
     target.setModel(source.getModel());
     target.setEffort(source.getEffort());

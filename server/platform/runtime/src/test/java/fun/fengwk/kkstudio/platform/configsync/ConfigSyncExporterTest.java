@@ -168,6 +168,7 @@ class ConfigSyncExporterTest {
                     List.of("--verbose")))
             .skillNames(List.of("Git Helper"))
             .useProjectSkills(true)
+            .allowDelegation(true)
             .build();
     var snapshot =
         snapshot(List.of(), List.of(model), List.of(builtin, local), List.of(environment));
@@ -188,6 +189,7 @@ class ConfigSyncExporterTest {
     assertEquals(List.of("tool"), builtinEntry.get("tools"));
     assertEquals(List.of("skill"), builtinEntry.get("skills"));
     assertFalse(builtinEntry.containsKey("useProjectSkills"));
+    assertFalse(builtinEntry.containsKey("allowDelegation"));
 
     Map<String, Object> localEntry = agents.get(1);
     assertEquals("local", localEntry.get("driver"));
@@ -199,6 +201,7 @@ class ConfigSyncExporterTest {
     assertEquals(List.of("--verbose"), localEntry.get("launchArgs"));
     assertEquals(List.of("Git Helper"), localEntry.get("skills"));
     assertEquals(true, localEntry.get("useProjectSkills"));
+    assertEquals(true, localEntry.get("allowDelegation"));
     assertFalse(localEntry.containsKey("environmentId"));
     assertFalse(localEntry.containsKey("defaultModelName"));
   }

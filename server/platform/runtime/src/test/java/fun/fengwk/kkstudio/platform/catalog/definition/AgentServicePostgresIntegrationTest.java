@@ -1065,6 +1065,86 @@ class AgentServicePostgresIntegrationTest {
         .isEqualTo(updateError.getMessage());
   }
 
+  @Test
+  void crossSessionDelegationDefaultsOffAndIsLimitedToEnabledOwnerAndLiveAgent() {
+    var access = new AgentAccessQuery(jdbcClient);
+    AgentCreateDTO input = local("cross-session", "claude", null, List.of());
+    var created = service.createAgent(owner, input);
+    assertThat(created.isAllowDelegation()).isFalse();
+    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
+
+    // A database insert omitting the column receives the default-off value.
+    UUID rawId = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values(:id,:owner,'raw-default','local',:env,'claude')")
+        .param("id", rawId)
+        .param("owner", owner)
+        .param("env", ownerEnvironment)
+        .update();
+    assertThat(
+            jdbcClient
+                .sql("select allow_delegation from agent where id=:id")
+                .param("id", rawId)
+                .query(Boolean.class)
+                .single())
+        .isFalse();
+    assertThat(access.allowsDelegation(owner, rawId)).isFalse();
+
+    AgentUpdateDTO enable = new AgentUpdateDTO();
+    enable.setExpectedVersion(created.getVersion());
+    enable.setDriver("local");
+    enable.setEnvironmentId(ownerEnvironment);
+    enable.setRuntime("claude");
+    enable.setAllowDelegation(true);
+    var enabled = service.updateAgent(owner, created.getId(), enable);
+    assertThat(enabled.isAllowDelegation()).isTrue();
+    assertThat(repository.getById(owner, created.getId()).allowDelegation()).isTrue();
+    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
+    assertThat(access.allowsDelegation(otherOwner, created.getId())).isFalse();
+
+    // Non-owners cannot enable or alter the flag through the owner-scoped catalog writer.
+    AgentUpdateDTO foreignUpdate = new AgentUpdateDTO();
+    foreignUpdate.setExpectedVersion(enabled.getVersion());
+    foreignUpdate.setDriver("local");
+    foreignUpdate.setEnvironmentId(ownerEnvironment);
+    foreignUpdate.setRuntime("claude");
+    foreignUpdate.setAllowDelegation(false);
+    assertThrows(
+        DomainException.class,
+        () -> service.updateAgent(otherOwner, created.getId(), foreignUpdate));
+    assertThat(repository.getById(owner, created.getId()).allowDelegation()).isTrue();
+
+    // Internal subagent edges neither enable nor inherit the cross-session switch.
+    UUID modelId = insertBuiltinModel();
+    AgentCreateDTO parentInput = new AgentCreateDTO();
+    parentInput.setName("subagent-parent");
+    parentInput.setDriver("builtin");
+    parentInput.setDefaultModelId(modelId);
+    parentInput.setSubagentIds(List.of(created.getId()));
+    var parent = service.createAgent(owner, parentInput);
+    assertThat(parent.isAllowDelegation()).isFalse();
+    assertThat(access.allowsDelegation(owner, parent.getId())).isFalse();
+    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
+
+    jdbcClient
+        .sql("update studio_user set disabled_at=statement_timestamp() where id=:id")
+        .param("id", owner)
+        .update();
+    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
+    jdbcClient
+        .sql("update studio_user set disabled_at=null where id=:id")
+        .param("id", owner)
+        .update();
+    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
+
+    jdbcClient
+        .sql("update agent set deleted_at=statement_timestamp(),version=version+1 where id=:id")
+        .param("id", created.getId())
+        .update();
+    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
+  }
+
   private UUID insertBuiltinModel() {
     UUID providerId = UUID.randomUUID();
     UUID modelId = UUID.randomUUID();

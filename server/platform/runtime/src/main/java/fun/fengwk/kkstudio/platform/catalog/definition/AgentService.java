@@ -112,6 +112,7 @@ public class AgentService {
             skillIds,
             subagentIds,
             dto.isUseProjectSkills(),
+            dto.isAllowDelegation(),
             null,
             null);
     validateEnvironmentBinding(owner, null, agent);
@@ -156,6 +157,7 @@ public class AgentService {
             skillIds,
             subagentIds,
             dto.isUseProjectSkills(),
+            dto.isAllowDelegation(),
             locked.createdAt(),
             locked);
     validateEnvironmentBinding(owner, locked, updated);
@@ -465,6 +467,7 @@ public class AgentService {
     }
     dto.setSkillIds(agent.skillIds());
     dto.setUseProjectSkills(agent.useProjectSkills());
+    dto.setAllowDelegation(agent.allowDelegation());
     dto.setSubagentIds(agent.subagentIds());
     if (!agent.deleted()) {
       dto.setSharedSpaceCount(
@@ -485,6 +488,7 @@ public class AgentService {
       List<UUID> skillIds,
       List<UUID> subagents,
       boolean useProjectSkills,
+      boolean allowDelegation,
       Instant createdAt,
       Agent old) {
     name = validateName(name);
@@ -504,6 +508,7 @@ public class AgentService {
         .config(config)
         .skillIds(skillIds)
         .useProjectSkills(useProjectSkills)
+        .allowDelegation(allowDelegation)
         .subagentIds(subagents)
         .version(old == null ? 0L : old.version())
         .createdAt(createdAt)

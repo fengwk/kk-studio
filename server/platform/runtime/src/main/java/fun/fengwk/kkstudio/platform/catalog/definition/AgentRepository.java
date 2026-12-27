@@ -30,7 +30,7 @@ public class AgentRepository {
       "select a.id,a.owner_user_id,a.name,a.description,a.driver,a.default_model_id,"
           + "a.system_prompt,a.environment_id,a.variant,a.tools,a.use_project_skills,"
           + "a.runtime,a.runtime_model,a.effort,a.native_agent,a.launch_args,"
-          + "a.deleted_at,a.version,a.created_at,a.updated_at from agent a ";
+          + "a.allow_delegation,a.deleted_at,a.version,a.created_at,a.updated_at from agent a ";
   private static final RowMapper<Agent> ROW_MAPPER =
       (rs, row) ->
           new Agent(
@@ -42,6 +42,7 @@ public class AgentRepository {
               List.of(),
               List.of(),
               rs.getBoolean("use_project_skills"),
+              rs.getBoolean("allow_delegation"),
               List.of(),
               PostgresJdbcTypes.toInstant(rs.getObject("deleted_at", OffsetDateTime.class)),
               rs.getLong("version"),
@@ -101,18 +102,19 @@ public class AgentRepository {
                 .sql(
                     "insert into"
                         + " agent(id,owner_user_id,name,description,driver,default_model_id,system_prompt,"
-                        + "environment_id,variant,tools,use_project_skills,runtime,runtime_model,effort,"
+                        + "environment_id,variant,tools,use_project_skills,allow_delegation,runtime,runtime_model,effort,"
                         + "native_agent,launch_args)"
                         + " values"
                         + " (:id,:owner,:name,:description,:driver,:modelId,:systemPrompt,:environmentId,"
-                        + ":variant,:tools,:useProjectSkills,:runtime,:runtimeModel,:effort,:nativeAgent,"
+                        + ":variant,:tools,:useProjectSkills,:allowDelegation,:runtime,:runtimeModel,:effort,:nativeAgent,"
                         + ":launchArgs)")
                 .param("id", agent.id())
                 .param("owner", agent.ownerUserId())
                 .param("name", agent.name())
                 .param("description", agent.description())
                 .param("driver", agent.driver())
-                .param("useProjectSkills", agent.useProjectSkills()),
+                .param("useProjectSkills", agent.useProjectSkills())
+                .param("allowDelegation", agent.allowDelegation()),
             agent.config())
         .update();
     insertSubagents(agent, agent.subagentIds());
@@ -132,7 +134,7 @@ public class AgentRepository {
                         "update agent set"
                             + " name=:name,description=:description,driver=:driver,default_model_id=:modelId,"
                             + "system_prompt=:systemPrompt,environment_id=:environmentId,variant=:variant,"
-                            + "tools=:tools,use_project_skills=:useProjectSkills,runtime=:runtime,"
+                            + "tools=:tools,use_project_skills=:useProjectSkills,allow_delegation=:allowDelegation,runtime=:runtime,"
                             + "runtime_model=:runtimeModel,effort=:effort,native_agent=:nativeAgent,"
                             + "launch_args=:launchArgs,updated_at=greatest(updated_at,current_timestamp),"
                             + "version=version+1"
@@ -142,6 +144,7 @@ public class AgentRepository {
                     .param("description", agent.description())
                     .param("driver", agent.driver())
                     .param("useProjectSkills", agent.useProjectSkills())
+                    .param("allowDelegation", agent.allowDelegation())
                     .param("owner", agent.ownerUserId())
                     .param("id", agent.id())
                     .param("version", expectedVersion),
