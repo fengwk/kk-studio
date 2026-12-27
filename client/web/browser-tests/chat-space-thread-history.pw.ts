@@ -169,7 +169,7 @@ async function mockHistorySpace(context: BrowserContext) {
     ])
     if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, freshnessAt: null })
     if (path === '/api/platform/agents' && method === 'GET') return json([
-      { id: AGENT_ID, name: 'assistant', driver: 'builtin', environmentId: null, runtime: null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      { id: AGENT_ID, name: 'assistant', driver: 'builtin', environmentId: null, runtime: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
         launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/environments/${ENVIRONMENT_ID}/directories` && method === 'POST') {

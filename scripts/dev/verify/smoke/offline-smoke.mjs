@@ -168,6 +168,7 @@ export async function createStubCatalog({ jsonCall }) {
     tools: [],
     skillIds: [],
     useProjectSkills: false,
+    allowDelegation: false,
     subagentIds: [],
     launchArgs: [],
   })

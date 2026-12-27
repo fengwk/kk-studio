@@ -704,6 +704,7 @@ async function setupDistributedHarness(ctx, suffix, options = {}) {
     tools: ['shell'],
     skillIds: [],
     useProjectSkills: false,
+    allowDelegation: false,
     subagentIds: [],
     launchArgs: [],
   })

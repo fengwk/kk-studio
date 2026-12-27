@@ -355,6 +355,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           tools: [],
           skillIds: [],
           useProjectSkills: false,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
         })

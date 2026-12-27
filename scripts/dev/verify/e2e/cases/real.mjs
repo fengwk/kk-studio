@@ -596,6 +596,7 @@ for (const def of REAL_MODEL_DEFINITIONS) {
           tools: [],
           skillIds: [],
           useProjectSkills: false,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
         })
@@ -790,6 +791,7 @@ export async function runRealReasoningLevelsSmoke(ctx, def) {
         tools: [],
         skillIds: [],
         useProjectSkills: false,
+        allowDelegation: false,
         subagentIds: [],
         launchArgs: [],
       })
@@ -918,6 +920,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           tools: [],
           skillIds: [],
           useProjectSkills: false,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
         })).json
@@ -986,6 +989,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           tools: ['read'],
           skillIds: [],
           useProjectSkills: false,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
         })).json
@@ -1077,6 +1081,7 @@ registerCase({
             tools: [],
             skillIds: [],
             useProjectSkills: false,
+            allowDelegation: false,
             subagentIds: [],
             launchArgs: [],
           })
@@ -1097,6 +1102,7 @@ registerCase({
             tools: [],
             skillIds: [],
             useProjectSkills: false,
+            allowDelegation: false,
             subagentIds: [childAgent.id],
             launchArgs: [],
           })
@@ -1239,6 +1245,7 @@ registerCase({
         tools: [],
         skillIds: [],
         useProjectSkills: false,
+        allowDelegation: false,
         subagentIds: [],
         launchArgs: [],
       })
@@ -1473,6 +1480,7 @@ registerCase({
         tools: [],
         skillIds: [],
         useProjectSkills: false,
+        allowDelegation: false,
         subagentIds: [],
         launchArgs: [],
       })
@@ -1678,6 +1686,7 @@ registerCase({
       tools: ['read'],
       skillIds: [],
       useProjectSkills: false,
+      allowDelegation: false,
       subagentIds: [],
       launchArgs: [],
     })
@@ -1687,7 +1696,7 @@ registerCase({
     assertExactFields(
       toolAgent,
       [
-        'id', 'name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'subagentIds', 'launchArgs',
+        'id', 'name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs',
         'sharedSpaceCount', 'version', 'createdAt', 'updatedAt',
         ...['description', 'systemPrompt', 'defaultModelId', 'variant', 'runtime', 'model', 'effort', 'nativeAgent']
           .filter((key) => Object.hasOwn(toolAgent, key)),

@@ -73,6 +73,7 @@ export async function provisionMockCatalog(
       tools,
       skillIds: [],
       useProjectSkills: false,
+      allowDelegation: false,
       subagentIds: [],
       launchArgs: [],
     })
