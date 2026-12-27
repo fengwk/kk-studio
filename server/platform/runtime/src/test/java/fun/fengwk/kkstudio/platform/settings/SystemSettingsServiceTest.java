@@ -6,7 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -66,10 +65,10 @@ class SystemSettingsServiceTest {
     }
   }
 
-  /** 预检查后 CAS 败给并发写入时，409 必须携带重新读取到的当前版本。 */
+  /** CAS 败给并发写入时，409 必须携带重新读取到的当前版本。 */
   @Test
   void updateReportsRereadVersionWhenConditionalCasLoses() {
-    when(repository.get()).thenReturn(record(0), record(1));
+    when(repository.get()).thenReturn(record(1));
     when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(false);
     TransactionSynchronizationManager.initSynchronization();
 
@@ -84,7 +83,7 @@ class SystemSettingsServiceTest {
   /** 条件更新失败后单行同时消失时，服务必须返回资源缺失而不是伪造版本冲突。 */
   @Test
   void updateReportsMissingRowWhenConditionalCasLoses() {
-    when(repository.get()).thenReturn(record(0)).thenReturn(null);
+    when(repository.get()).thenReturn(null);
     when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(false);
     TransactionSynchronizationManager.initSynchronization();
 
@@ -104,27 +103,31 @@ class SystemSettingsServiceTest {
   /** afterCommit 后才替换 live 快照：事务提交前内存仍为旧值，提交后为回读的权威新值。 */
   @Test
   void replacesLiveSnapshotOnlyAfterCommit() {
-    when(repository.get()).thenReturn(record(0), record(1));
-    when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(true);
+    when(repository.get()).thenReturn(record(1));
+    when(repository.update(UPDATED_SETTINGS, 0)).thenReturn(true);
 
     TransactionSynchronizationManager.initSynchronization();
-    service.update(update(0L));
+    SystemSettingsUpdateDTO request = update(0L);
+    request.getAiRuntime().setRetryMaxRetries(9);
+    service.update(request);
     // 事务尚未提交：内存快照不得提前更新。
     assertEquals(SystemSettingsTestFixture.DEFAULT, snapshot.get());
     TransactionSynchronizationManager.getSynchronizations()
         .forEach(TransactionSynchronization::afterCommit);
     assertEquals(UPDATED_SETTINGS, snapshot.get());
-    verify(repository, times(2)).get();
+    verify(repository).get();
   }
 
   /** 事务回滚（只走 afterCompletion 且未提交）绝不更新内存快照。 */
   @Test
   void rollbackNeverUpdatesLiveSnapshot() {
-    when(repository.get()).thenReturn(record(0), record(1));
-    when(repository.update(SystemSettingsTestFixture.DEFAULT, 0)).thenReturn(true);
+    when(repository.get()).thenReturn(record(1));
+    when(repository.update(UPDATED_SETTINGS, 0)).thenReturn(true);
 
     TransactionSynchronizationManager.initSynchronization();
-    service.update(update(0L));
+    SystemSettingsUpdateDTO request = update(0L);
+    request.getAiRuntime().setRetryMaxRetries(9);
+    service.update(request);
     // 模拟回滚：只触发 afterCompletion(STATUS_ROLLED_BACK)，不触发 afterCommit。
     TransactionSynchronizationManager.getSynchronizations()
         .forEach(
@@ -135,8 +138,6 @@ class SystemSettingsServiceTest {
 
   @Test
   void rejectsWriteWithoutTransactionSynchronization() {
-    when(repository.get()).thenReturn(record(0));
-
     assertThrows(IllegalStateException.class, () -> service.update(update(0L)));
 
     verify(repository, never()).update(any(), anyLong());
@@ -166,7 +167,7 @@ class SystemSettingsServiceTest {
   void overlongStunUrlIsRejectedBeforeSaving() {
     String url600 = "stun:" + "a.".repeat(297) + "a";
     assertEquals(600, url600.getBytes(StandardCharsets.UTF_8).length);
-    when(repository.get()).thenReturn(record(0), record(1));
+    when(repository.get()).thenReturn(record(1));
     when(repository.update(any(), anyLong())).thenReturn(true);
     TransactionSynchronizationManager.initSynchronization();
     SystemSettingsUpdateDTO request = update(0L);

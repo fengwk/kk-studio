@@ -60,22 +60,18 @@ public class SystemSettingsService {
       throw DomainException.validation(RESOURCE, message, error);
     }
 
-    SystemSettingsRepository.SystemSettingsRecord current = requireRecord();
-    if (current.version() != expected) {
-      throw DomainException.versionConflict(RESOURCE, expected, current.version());
-    }
     if (!TransactionSynchronizationManager.isSynchronizationActive()) {
       throw new IllegalStateException(
           "System settings update requires transaction synchronization");
     }
-    if (!systemSettingsRepository.update(settings, expected)) {
-      SystemSettingsRepository.SystemSettingsRecord reread = systemSettingsRepository.get();
-      if (reread == null) {
-        throw DomainException.notFound(RESOURCE, "system settings row is missing");
-      }
-      throw DomainException.versionConflict(RESOURCE, expected, reread.version());
-    }
+    boolean matched = systemSettingsRepository.update(settings, expected);
     SystemSettingsRepository.SystemSettingsRecord updated = requireRecord();
+    if (!matched) {
+      throw DomainException.versionConflict(RESOURCE, expected, updated.version());
+    }
+    if (updated.version() == expected) {
+      return toDto(updated);
+    }
     TransactionSynchronizationManager.registerSynchronization(
         new TransactionSynchronization() {
           @Override

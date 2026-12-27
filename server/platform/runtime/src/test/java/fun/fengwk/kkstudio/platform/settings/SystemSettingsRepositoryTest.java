@@ -77,8 +77,12 @@ public class SystemSettingsRepositoryTest extends PostgresSpringTestSupport {
 
     Boolean staleCas = transaction.execute(status -> systemSettingsRepository.update(modified, 0L));
     assertFalse(staleCas, "stale version must lose CAS");
+    Boolean repeated = transaction.execute(status -> systemSettingsRepository.update(modified, 1L));
+    assertTrue(repeated);
+    assertEquals(updated, systemSettingsRepository.get());
     Boolean secondCas =
-        transaction.execute(status -> systemSettingsRepository.update(modified, 1L));
+        transaction.execute(
+            status -> systemSettingsRepository.update(withToolBusyRetry(7_000L), 1L));
     assertTrue(secondCas);
     assertEquals(2L, systemSettingsRepository.get().version());
   }

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.settings;
 
 import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.newConnection;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -16,6 +17,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSystemSettingsSync;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
@@ -24,6 +28,9 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * System settings 生产写入口的事务内 {@code system_settings_changed} 通知验证。
@@ -35,12 +42,77 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
 
   private static final String SELECT_VERSION = "select version from system_setting where id = 1";
 
+  @Autowired private ConfigSyncSystemSettingsSync sync;
   @Autowired private SystemSettingsService systemSettingsService;
   @Autowired private SystemSettingsRepository systemSettingsRepository;
   @Autowired private SystemSettingsSnapshot systemSettingsSnapshot;
   @Autowired private SystemSettingsChangeNotifier notifier;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private JdbcTemplate jdbcTemplate;
+
+  @Test
+  void repeatedAdminImportAndSavePreserveRecordAndStaySilent() throws Exception {
+    String yaml = sync.exportYaml().getYaml();
+    var change = updateFrom(systemSettingsService.get(), 0L);
+    change.getBackendNetwork().setProxyUrl("http://proxy:3128");
+    change.getAiRuntime().setRetryMaxRetries(9);
+    systemSettingsService.update(change);
+
+    try (Connection listener = newConnection();
+        Statement statement = listener.createStatement()) {
+      statement.execute("listen " + SystemSettingsChangeNotifier.TOPIC);
+      PGConnection pg = listener.unwrap(PGConnection.class);
+      assertEquals(2L, sync.importYaml(yaml).getVersion());
+      assertNotification(pg, "2");
+      var imported = systemSettingsRepository.get();
+      assertEquals("http://proxy:3128", imported.settings().backendNetwork().proxyUrl());
+      var snapshot = systemSettingsSnapshot.get();
+
+      assertEquals(2L, sync.importYaml(yaml).getVersion());
+      var save = updateFrom(systemSettingsService.get(), 2L);
+      var result = systemSettingsService.update(save);
+      assertEquals(2L, result.getVersion());
+      assertEquals(imported.updatedAt(), result.getUpdatedAt());
+      assertEquals(imported, systemSettingsRepository.get());
+      assertSame(snapshot, systemSettingsSnapshot.get());
+      assertNoNotification(pg);
+    }
+  }
+
+  @Test
+  void unchangedSaveWaitsForConcurrentWriterAndRejectsStaleVersion() throws Exception {
+    var unchanged = updateFrom(systemSettingsService.get(), 0L);
+    var change = updateFrom(systemSettingsService.get(), 0L);
+    change.getAiRuntime().setRetryMaxRetries(9);
+    try (var executor = Executors.newSingleThreadExecutor()) {
+      Future<DomainException> loser =
+          new TransactionTemplate(transactionManager)
+              .execute(
+                  status -> {
+                    systemSettingsService.update(change);
+                    var pending =
+                        executor.submit(
+                            () ->
+                                assertThrows(
+                                    DomainException.class,
+                                    () -> systemSettingsService.update(unchanged)));
+                    await()
+                        .pollInSameThread()
+                        .atMost(5, TimeUnit.SECONDS)
+                        .until(
+                            () ->
+                                jdbcTemplate.queryForObject(
+                                    "select exists (select 1 from pg_stat_activity where"
+                                        + " pg_backend_pid() = any(pg_blocking_pids(pid)))",
+                                    Boolean.class));
+                    return pending;
+                  });
+      DomainException conflict = loser.get(5, TimeUnit.SECONDS);
+      assertEquals(DomainErrorCode.VERSION_CONFLICT, conflict.code());
+      assertEquals(1L, conflict.actualVersion());
+      assertEquals(1L, currentVersion());
+    }
+  }
 
   /** 提交的 CAS 推进 version 并投递一次；同一事务未提交前对其它连接不可见。 */
   @Test

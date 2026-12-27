@@ -67,9 +67,22 @@ public class SystemSettingsRepository {
         .optional();
   }
 
-  /** 以 {@code expectedVersion} CAS 整体替换 config 并 {@code version + 1}；成功返回 true，否则返回 false。 */
+  /** 版本匹配时返回 true；仅聚合变化时写入、递增版本并通知。 */
   public boolean update(SystemSettings settings, long expectedVersion) {
     SystemSettingsChangeNotifier.requireTransaction();
+    // 同值请求也必须等待在途写事务，按锁定后的权威版本判断 CAS。
+    SystemSettingsRecord current =
+        jdbcClient
+            .sql("select " + COLUMNS + " from system_setting where id = 1 for update")
+            .query(this::mapRow)
+            .optional()
+            .orElse(null);
+    if (current == null || current.version() != expectedVersion) {
+      return false;
+    }
+    if (current.settings().equals(settings)) {
+      return true;
+    }
     if (jdbcClient
             .sql(UPDATE_BY_VERSION_SQL)
             .param("configJson", systemSettingsCodec.encode(settings))
