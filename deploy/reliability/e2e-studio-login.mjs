@@ -6,7 +6,7 @@ export async function loginE2eStudio(baseUrl, timeoutMs = 60_000) {
     response = await fetch(`${origin}/api/auth/login`, {
       method: 'POST',
       redirect: 'manual',
-      headers: { 'Content-Type': 'application/json', Origin: origin },
+      headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Studio-Client': 'automation' },
       body: JSON.stringify({ username: 'kkstudio', password: 'kkstudio' }),
       signal: AbortSignal.timeout(timeoutMs),
     })

@@ -2,16 +2,41 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiError, apiErrorDetail, executeFetch, isConflictError, isConflictReason, isNotFoundError, request, url,
 } from './client'
+import { bindPageAccount, releasePageAccount, sessionExpiry } from './session-expiry'
 import { agentService } from './agent-service'
 import type { SingleModelCreateDTO } from './generated/contracts'
 import { setLocale } from '@/shared/i18n'
 
 afterEach(() => {
+  releasePageAccount()
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
 describe('HTTP client', () => {
+  it('drops late data and 401s across same-account relogin and blocks locked writes', async () => {
+    const expired = vi.fn()
+    sessionExpiry.addEventListener('expired', expired)
+    try {
+      bindPageAccount('A')
+      const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ old: true }))
+        .mockResolvedValueOnce(Response.json({ reason: 'NOT_AUTHENTICATED' }, {
+          status: 401, headers: { 'Content-Type': 'application/problem+json' },
+        }))
+      vi.stubGlobal('fetch', fetchMock)
+      const pending = [executeFetch('/api/data'), executeFetch('/api/data')]
+      expect(fetchMock.mock.calls[0]![1].headers['X-Studio-Account']).toBe('A')
+      bindPageAccount(null)
+      await expect(executeFetch('/api/data', { method: 'PUT' })).rejects.toMatchObject({ name: 'AbortError' })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      bindPageAccount('A')
+      for (const result of pending) await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+      expect(expired).not.toHaveBeenCalled()
+    } finally {
+      sessionExpiry.removeEventListener('expired', expired)
+    }
+  })
+
   // 类型与编码都来自实际生成的路由；通配符只保留段间斜线。
   it('builds typed URLs with path and query encoding', () => {
     expect(url('DELETE /api/platform/models/{*name}', {

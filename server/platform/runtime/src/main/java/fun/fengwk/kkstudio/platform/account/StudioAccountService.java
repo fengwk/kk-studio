@@ -54,8 +54,25 @@ public class StudioAccountService {
     this.events = events;
   }
 
+  // The prefix is part of the authenticated token digest, never a per-request opt-out.
+  private static final String AUTOMATION_PREFIX = "automation.";
+
+  public static boolean isAutomationSession(@Nullable String token) {
+    return token != null && token.startsWith(AUTOMATION_PREFIX);
+  }
+
+  /** Non-browser client session; exempt from per-request expected-account headers. */
   @Transactional
   public Login login(@Nullable String username, @Nullable String password) {
+    return issueSession(username, password, AUTOMATION_PREFIX);
+  }
+
+  @Transactional
+  public Login loginBrowser(@Nullable String username, @Nullable String password) {
+    return issueSession(username, password, "");
+  }
+
+  private Login issueSession(@Nullable String username, @Nullable String password, String prefix) {
     if (!StringUtils.hasText(username) || !StringUtils.hasText(password)) {
       throw invalidCredentials();
     }
@@ -76,7 +93,7 @@ public class StudioAccountService {
     repository.deleteExpired(user.id());
     byte[] token = new byte[32];
     random.nextBytes(token);
-    String encodedToken = Base64.getUrlEncoder().withoutPadding().encodeToString(token);
+    String encodedToken = prefix + Base64.getUrlEncoder().withoutPadding().encodeToString(token);
     repository.session(hash(encodedToken.getBytes(StandardCharsets.UTF_8)), user.id());
     return new Login(encodedToken, new StudioAccountDTO(user.id(), user.username(), user.role()));
   }

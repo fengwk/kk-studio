@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type PropsWithChildren } from 'react'
 import { ApiError, request } from '@/shared/api/client'
-import { sessionExpiry } from '@/shared/api/session-expiry'
+import { bindPageAccount, notifySessionExpired, pageIdentity, releasePageAccount, sessionExpiry } from '@/shared/api/session-expiry'
 import type { StudioAccountDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import type { ApplicationEventChannelFactory } from '@/platform/app-events/channel'
@@ -35,6 +35,7 @@ export function AccountProvider({
   const cache = useQueryClient()
   const [session, setSession] = useState<Session>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const channel = useRef<BroadcastChannel | null>(null)
   const lastSignedInUserIdRef = useRef<string | null>(null)
   const { t } = useI18n()
   const user = 'user' in session ? session.user : null
@@ -42,17 +43,45 @@ export function AccountProvider({
 
   useEffect(() => {
     function expire() {
+      if (!pageIdentity?.accountId) return
+      bindPageAccount(null)
       daemonConnections.closeAll()
       setSession((current) => current.kind === 'ready' ? { kind: 'expired', user: current.user } : current)
     }
     sessionExpiry.addEventListener('expired', expire)
-    return () => sessionExpiry.removeEventListener('expired', expire)
+    function recheck() {
+      const identity = pageIdentity
+      if (!identity?.accountId) return
+      void readAccount().then((account) => {
+        if (identity === pageIdentity && account.id !== identity.accountId) notifySessionExpired()
+      }).catch(() => {
+        if (identity === pageIdentity) notifySessionExpired()
+      })
+    }
+    function onVisibility() {
+      if (document.visibilityState === 'visible') recheck()
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel.current = new BroadcastChannel('studio-account')
+      channel.current.onmessage = recheck
+    }
+    window.addEventListener('pageshow', recheck)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pageshow', recheck)
+      channel.current?.close()
+      channel.current = null
+      sessionExpiry.removeEventListener('expired', expire)
+      releasePageAccount()
+    }
   }, [])
 
   useEffect(() => {
     const controller = new AbortController()
     void readAccount(controller.signal).then((account) => {
       if (!controller.signal.aborted) {
+        bindPageAccount(account.id)
         lastSignedInUserIdRef.current = account.id
         setSession({ kind: 'ready', user: account })
       }
@@ -66,6 +95,7 @@ export function AccountProvider({
   }, [attempt])
 
   function clearSession() {
+    bindPageAccount(null)
     daemonConnections.closeAll()
     cache.clear()
     onClearSession?.()
@@ -90,12 +120,14 @@ export function AccountProvider({
 
   async function signIn(username: string, password: string) {
     await request('POST /api/auth/login', { body: { username, password } })
+    channel.current?.postMessage('changed')
     const account = await readAccount()
     if (lastSignedInUserIdRef.current !== null && lastSignedInUserIdRef.current !== account.id) {
       daemonConnections.closeAll()
       window.location.reload()
       return
     }
+    bindPageAccount(account.id)
     lastSignedInUserIdRef.current = account.id
     setSession({ kind: 'ready', user: account })
     if (expired) void cache.invalidateQueries()
@@ -103,6 +135,7 @@ export function AccountProvider({
 
   async function signOut() {
     await request('POST /api/auth/logout', {})
+    channel.current?.postMessage('changed')
     clearSession()
   }
 

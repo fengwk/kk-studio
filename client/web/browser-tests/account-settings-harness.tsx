@@ -15,6 +15,11 @@ export function DraftPage() {
     <button type="button" onClick={() => {
       void request('PUT /api/auth/password', { body: { currentPassword: 'test', newPassword: 'testtest' } }).catch(() => undefined)
     }}>测试写入</button>
+    <button type="button" onClick={() => {
+      void request('PUT /api/me/plugins/{pluginId}/configuration', {
+        path: { pluginId: 'fixture' }, body: { expectedVersion: '1', valuesJson: '{"owner":"A"}' },
+      }).catch(() => undefined)
+    }}>保存插件</button>
   </div>
 }
 

@@ -49,6 +49,7 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
         mockMvc
             .perform(
                 post("/api/auth/login")
+                    .header("X-Studio-Client", "automation")
                     .header("Origin", "http://localhost")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content("{\"username\":\"kkstudio\",\"password\":\"kkstudio\"}"))

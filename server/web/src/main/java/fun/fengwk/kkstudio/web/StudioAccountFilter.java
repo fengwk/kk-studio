@@ -76,8 +76,20 @@ public class StudioAccountFilter extends OncePerRequestFilter {
       return;
     }
     if (!login) {
-      var principal = accounts.authenticate(StudioBrowserSession.token(request)).orElse(null);
+      String token = StudioBrowserSession.token(request);
+      var principal = accounts.authenticate(token).orElse(null);
       if (principal == null) {
+        reject(
+            request, response, DomainException.unauthorized("NOT_AUTHENTICATED", "Login required"));
+        return;
+      }
+      var expected = request.getHeaders("X-Studio-Account");
+      boolean matches =
+          expected.hasMoreElements()
+              ? principal.userId().toString().equals(expected.nextElement())
+                  && !expected.hasMoreElements()
+              : read || StudioAccountService.isAutomationSession(token);
+      if (!matches) {
         reject(
             request, response, DomainException.unauthorized("NOT_AUTHENTICATED", "Login required"));
         return;

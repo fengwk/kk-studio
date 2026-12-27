@@ -449,6 +449,8 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
             .content(body);
     if (user != null) {
       request.cookie(user);
+    } else {
+      request.header("X-Studio-Client", "automation");
     }
     return mvc.perform(request);
   }

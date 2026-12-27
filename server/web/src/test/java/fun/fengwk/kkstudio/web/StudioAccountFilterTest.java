@@ -49,8 +49,9 @@ class StudioAccountFilterTest {
     "/api/platform/settings,200"
   })
   void apiPolicyIsPresentBeforeDownstreamProcessing(String path, int status) throws Exception {
-    authorizeAdmin();
+    var admin = authorizeAdmin();
     var request = new MockHttpServletRequest("POST", "/studio" + path);
+    request.addHeader("X-Studio-Account", admin.userId().toString());
     request.setContextPath("/studio");
     request.addHeader("Origin", "http://localhost");
     var response = new MockHttpServletResponse();
@@ -199,6 +200,7 @@ class StudioAccountFilterTest {
       if (!"GET".equals(method)) {
         request.addHeader("Origin", "http://localhost");
       }
+      request.addHeader("X-Studio-Account", owner.userId().toString());
       MockHttpServletResponse response = new MockHttpServletResponse();
       filter.doFilter(
           request,
@@ -225,6 +227,7 @@ class StudioAccountFilterTest {
           new MockHttpServletRequest(
               path.equals("/api/platform/environments") ? "GET" : "DELETE", path);
       request.addHeader("Origin", "http://localhost");
+      request.addHeader("X-Studio-Account", owner.userId().toString());
       MockHttpServletResponse response = new MockHttpServletResponse();
       filter.doFilter(
           request,
@@ -267,8 +270,36 @@ class StudioAccountFilterTest {
     verifyNoInteractions(accounts);
   }
 
-  private void authorizeAdmin() {
-    when(accounts.authenticate(null))
-        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), StudioRole.ADMIN)));
+  @ParameterizedTest
+  @CsvSource({"PUT,missing", "PUT,wrong", "PUT,duplicate", "GET,wrong"})
+  void staleTabCannotAccessCurrentAccount(String method, String scenario) throws Exception {
+    var current = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+    when(accounts.authenticate("current")).thenReturn(Optional.of(current));
+    var request = new MockHttpServletRequest(method, "/api/me/plugins/my-plugin/configuration");
+    request.setCookies(new Cookie(StudioBrowserSession.COOKIE, "current"));
+    request.addHeader("Origin", "http://localhost");
+    if (scenario.equals("duplicate")) {
+      request.addHeader("X-Studio-Account", current.userId().toString());
+    }
+    if (!scenario.equals("missing")) {
+      request.addHeader("X-Studio-Account", UUID.randomUUID().toString());
+    }
+    var response = new MockHttpServletResponse();
+    filter.doFilter(request, response, (req, res) -> fail("Unexpected controller invocation"));
+    verify(problems)
+        .resolveException(
+            eq(request),
+            eq(response),
+            isNull(),
+            argThat(
+                error ->
+                    error instanceof DomainException domain
+                        && "NOT_AUTHENTICATED".equals(domain.reason())));
+  }
+
+  private StudioPrincipal authorizeAdmin() {
+    var admin = new StudioPrincipal(UUID.randomUUID(), StudioRole.ADMIN);
+    when(accounts.authenticate(null)).thenReturn(Optional.of(admin));
+    return admin;
   }
 }

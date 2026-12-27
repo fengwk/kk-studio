@@ -59,7 +59,7 @@ class StudioAccountServiceTest {
     when(repository.byUsername("alice")).thenReturn(Optional.of(user));
     when(repository.lockById(USER_ID)).thenReturn(Optional.of(user));
 
-    StudioAccountService.Login login = service.login("alice", "correct-password");
+    StudioAccountService.Login login = service.loginBrowser("alice", "correct-password");
 
     assertEquals(StudioRole.ADMIN, login.user().role());
     assertEquals(USER_ID, login.user().id());

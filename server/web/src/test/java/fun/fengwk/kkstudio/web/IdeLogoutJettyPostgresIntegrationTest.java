@@ -41,6 +41,7 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
       HttpResponse<Void> login =
           client.send(
               HttpRequest.newBuilder(base.resolve("/api/auth/login"))
+                  .header("X-Studio-Client", "automation")
                   .timeout(Duration.ofSeconds(10))
                   .header("Origin", origin)
                   .header("Content-Type", "application/json")

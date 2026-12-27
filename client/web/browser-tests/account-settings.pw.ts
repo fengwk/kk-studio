@@ -134,6 +134,57 @@ test('login, HTTP expiry retaining drafts, WS expiry switching accounts, and pas
   await expect(draft).toHaveValue('')
 })
 
+test('stale tab cannot save a same-version plugin under the other tab’s cookie before notification', async ({ page, context }) => {
+  // Same browser cookie jar; delay cross-tab notifications on the stale page.
+  await context.addInitScript(() => { if (location.protocol !== 'about:') localStorage.setItem('kk-studio.locale', 'zh-CN') })
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'BroadcastChannel', { value: undefined })
+  })
+  let cookieAccount: typeof admin | null = admin
+  let saved = '{}'
+  await context.route('**/api/**', async (route) => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    const problem = (status: number, reason: string) => route.fulfill({ status, contentType: 'application/problem+json', body: JSON.stringify({ status, reason, title: reason }) })
+    if (path === '/api/auth/login') {
+      const { username } = req.postDataJSON()
+      cookieAccount = [admin, reader].find((item) => item.username === username) ?? null
+      return cookieAccount ? route.fulfill({ json: cookieAccount }) : problem(401, 'INVALID_CREDENTIALS')
+    }
+    if (path === '/api/auth/me') {
+      return cookieAccount ? route.fulfill({ json: cookieAccount }) : problem(401, 'NOT_AUTHENTICATED')
+    }
+    if (path === '/api/auth/logout') {
+      cookieAccount = null
+      return route.fulfill({ status: 204 })
+    }
+    if (path === '/api/me/plugins/fixture/configuration' && req.method() === 'PUT') {
+      // Mirror StudioAccountFilter: compare authenticated cookie identity, never header for authorization.
+      if (!cookieAccount || req.headers()['x-studio-account'] !== cookieAccount.id) {
+        return problem(401, 'NOT_AUTHENTICATED')
+      }
+      expect(req.postDataJSON().expectedVersion).toBe('1')
+      saved = req.postDataJSON().valuesJson
+      return route.fulfill({ status: 204 })
+    }
+    return route.fulfill({ json: [] })
+  })
+  await page.goto(harness)
+  await expect(page.getByRole('button', { name: admin.username })).toBeVisible()
+  await page.getByRole('textbox', { name: '草稿' }).fill('unsent')
+
+  cookieAccount = null
+  const other = await context.newPage()
+  await other.goto(harness)
+  await login(other, reader.username)
+  await expect(other.getByRole('button', { name: reader.username })).toBeVisible()
+
+  await page.getByRole('button', { name: '保存插件' }).click()
+  await expect(page.getByRole('dialog', { name: '登录已失效' })).toBeVisible()
+  expect(saved).toBe('{}')
+  await other.close()
+})
+
 test('regular user sees personal settings and a direct admin address redirects', async ({ page }) => {
   await mockServer(page, reader)
   await page.goto(`${harness}#/settings/users`)

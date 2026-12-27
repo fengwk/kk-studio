@@ -1,4 +1,4 @@
-import { notifySessionExpired } from './session-expiry'
+import { notifySessionExpired, pageIdentity } from './session-expiry'
 import { API_RESPONSE_TYPES, type ApiRoutes } from './generated/contracts'
 import { getLocale, translate } from '@/shared/i18n'
 
@@ -205,6 +205,12 @@ export async function executeFetch<T = unknown>(
     'Accept-Language': getLocale(),
     Accept: 'application/json, text/plain, */*',
   }
+  const identity = pageIdentity
+  const login = inputUrl === '/api/auth/login'
+  if (identity?.accountId === null && !login && inputUrl !== '/api/auth/me') {
+    throw new DOMException('Page account locked', 'AbortError')
+  }
+  if (identity?.accountId && !login) headers['X-Studio-Account'] = identity.accountId
   if (config.idempotencyKey !== undefined) headers['Idempotency-Key'] = config.idempotencyKey
 
   let bodyPayload: BodyInit | undefined
@@ -251,16 +257,16 @@ export async function executeFetch<T = unknown>(
       body: bodyPayload,
       signal: controller.signal,
     })
-    if (!response.ok) {
-      const error = await problemError(response)
-      if (error.status === 401 && error.reason === 'NOT_AUTHENTICATED') notifySessionExpired()
-      throw error
-    }
-    if (config.readResponse) {
-      return await config.readResponse(response) as T
-    }
-    return await readSuccess<T>(response, config.responseType)
+    if (!response.ok) throw await problemError(response)
+    if (identity !== pageIdentity) throw new DOMException('Page account changed', 'AbortError')
+    const value = config.readResponse
+      ? await config.readResponse(response) as T
+      : await readSuccess<T>(response, config.responseType)
+    if (identity !== pageIdentity) throw new DOMException('Page account changed', 'AbortError')
+    return value
   } catch (error: unknown) {
+    if (identity !== pageIdentity) throw new DOMException('Page account changed', 'AbortError')
+    if (error instanceof ApiError && error.status === 401 && error.reason === 'NOT_AUTHENTICATED') notifySessionExpired()
     if (isTimedOut) {
       throw new ApiError('Request timeout', undefined, 'timeout')
     }

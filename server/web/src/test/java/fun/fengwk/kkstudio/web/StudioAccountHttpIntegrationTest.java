@@ -87,10 +87,56 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
           "{\"username\":\"" + ADMIN + "\",\"password\":\" \"}"
         }) {
       mvc.perform(
-              post("/api/auth/login").with(origin()).contentType("application/json").content(body))
+              post("/api/auth/login")
+                  .header("X-Studio-Client", "automation")
+                  .with(origin())
+                  .contentType("application/json")
+                  .content(body))
           .andExpect(status().isUnauthorized())
           .andExpect(jsonPath("$.reason").value("INVALID_CREDENTIALS"));
     }
+  }
+
+  @Test
+  void browserSessionRejectsMissingOrMismatchedAccountHeaderOnWrites() throws Exception {
+    var result =
+        mvc.perform(
+                post("/api/auth/login")
+                    .with(origin())
+                    .contentType("application/json")
+                    .content("{\"username\":\"" + ADMIN + "\",\"password\":\"" + PASSWORD + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn();
+    var cookie = result.getResponse().getCookie("studio_session");
+    String accountId =
+        mapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
+    String body = "{\"currentPassword\":\"wrong-password\",\"newPassword\":\"new-password-123\"}";
+
+    mvc.perform(
+            put("/api/auth/password")
+                .with(origin())
+                .cookie(cookie)
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.reason").value("NOT_AUTHENTICATED"));
+    mvc.perform(
+            put("/api/auth/password")
+                .with(origin())
+                .cookie(cookie)
+                .header("X-Studio-Account", "00000000-0000-0000-0000-000000000000")
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.reason").value("NOT_AUTHENTICATED"));
+    mvc.perform(
+            put("/api/auth/password")
+                .with(origin())
+                .cookie(cookie)
+                .header("X-Studio-Account", accountId)
+                .contentType("application/json")
+                .content(body))
+        .andExpect(status().isBadRequest());
   }
 
   @Test
@@ -149,6 +195,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.reason").value("NOT_AUTHENTICATED"));
     mvc.perform(
             post("/api/auth/login")
+                .header("X-Studio-Client", "automation")
                 .header("Origin", ORIGIN)
                 .contentType("application/json")
                 .content("{\"username\":\"" + ADMIN + "\",\"password\":\"wrong\"}"))
@@ -183,6 +230,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     MvcResult login =
         mvc.perform(
                 post("/api/auth/login")
+                    .header("X-Studio-Client", "automation")
                     .secure(true)
                     .with(origin())
                     .contentType("application/json")
@@ -357,6 +405,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     mvc.perform(get("/api/auth/me").cookie(userCookie)).andExpect(status().isUnauthorized());
     mvc.perform(
             post("/api/auth/login")
+                .header("X-Studio-Client", "automation")
                 .with(origin())
                 .contentType("application/json")
                 .content("{\"username\":\"http-user\",\"password\":\"password-123\"}"))
@@ -698,6 +747,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
   private MvcResult login(String username, String password) throws Exception {
     return mvc.perform(
             post("/api/auth/login")
+                .header("X-Studio-Client", "automation")
                 .with(origin())
                 .contentType("application/json")
                 .content(

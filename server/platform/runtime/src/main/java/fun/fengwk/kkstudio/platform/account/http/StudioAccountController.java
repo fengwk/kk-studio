@@ -42,9 +42,12 @@ public class StudioAccountController {
   @PostMapping("/api/auth/login")
   public ResponseEntity<StudioAccountDTO> login(
       @RequestBody(required = false) StudioLoginRequestDTO body, HttpServletRequest request) {
+    String username = body == null ? null : body.username();
+    String password = body == null ? null : body.password();
     var login =
-        accounts.login(
-            body == null ? null : body.username(), body == null ? null : body.password());
+        "automation".equals(request.getHeader("X-Studio-Client"))
+            ? accounts.login(username, password)
+            : accounts.loginBrowser(username, password);
     return ResponseEntity.ok()
         .header(
             HttpHeaders.SET_COOKIE,
