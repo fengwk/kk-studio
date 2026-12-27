@@ -49,6 +49,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
@@ -170,7 +171,13 @@ class TurnPreparationTest {
     when(usableAccess.resolve())
         .thenReturn(
             new PluginCredentialSnapshot(
-                UUID.randomUUID(), "usable.tool", null, null, 1, "{\"apiKey\":\"do-not-render\"}"));
+                UUID.randomUUID(),
+                "usable.tool",
+                PluginCredentialKind.STATIC_KEY,
+                null,
+                null,
+                1,
+                "{\"apiKey\":\"do-not-render\"}"));
     when(credentials.scope(eq(ACTOR), any(Plugin.class), any(PluginConfig.class)))
         .thenAnswer(
             invocation -> {

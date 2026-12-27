@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
@@ -25,7 +26,8 @@ class PluginCredentialAccessTest {
   private static final UUID OWNER_USER_ID = UUID.randomUUID();
   private static final UUID GENERATION = UUID.randomUUID();
   private static final PluginCredentialSnapshot SNAPSHOT =
-      new PluginCredentialSnapshot(GENERATION, "alpha", null, null, 1L, "{\"key\":\"k\"}");
+      new PluginCredentialSnapshot(
+          GENERATION, "alpha", PluginCredentialKind.STATIC_KEY, null, null, 1L, "{\"key\":\"k\"}");
 
   private final PluginCredentialStore store = mock(PluginCredentialStore.class);
 
@@ -57,7 +59,8 @@ class PluginCredentialAccessTest {
     ScopedPluginCredentialAccess access =
         new ScopedPluginCredentialAccess(OWNER_USER_ID, "alpha", GENERATION, store, () -> SNAPSHOT);
     PluginCredentialSnapshot oldGeneration =
-        new PluginCredentialSnapshot(UUID.randomUUID(), "alpha", null, null, 1L, "{}");
+        new PluginCredentialSnapshot(
+            UUID.randomUUID(), "alpha", PluginCredentialKind.STATIC_KEY, null, null, 1L, "{}");
 
     assertThrows(IllegalArgumentException.class, () -> access.rejectUsed(oldGeneration, "bad"));
     verifyNoInteractions(store);

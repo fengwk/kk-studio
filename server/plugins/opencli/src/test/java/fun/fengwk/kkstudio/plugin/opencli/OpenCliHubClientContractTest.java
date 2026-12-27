@@ -18,6 +18,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
@@ -371,7 +372,14 @@ class OpenCliHubClientContractTest {
     }
 
     PluginCredentialSnapshot badSnapshot =
-        new PluginCredentialSnapshot(UUID.randomUUID(), "opencli", null, null, 1L, payloadJson);
+        new PluginCredentialSnapshot(
+            UUID.randomUUID(),
+            "opencli",
+            PluginCredentialKind.STATIC_KEY,
+            null,
+            null,
+            1L,
+            payloadJson);
 
     PluginCredentialAccess badAccess =
         new PluginCredentialAccess() {
@@ -698,9 +706,23 @@ class OpenCliHubClientContractTest {
     UUID gen1 = UUID.randomUUID();
     UUID gen2 = UUID.randomUUID();
     PluginCredentialSnapshot snapshot1 =
-        new PluginCredentialSnapshot(gen1, "opencli", null, null, 0L, "{\"apiKey\":\"key-1\"}");
+        new PluginCredentialSnapshot(
+            gen1,
+            "opencli",
+            PluginCredentialKind.STATIC_KEY,
+            null,
+            null,
+            0L,
+            "{\"apiKey\":\"key-1\"}");
     PluginCredentialSnapshot snapshot2 =
-        new PluginCredentialSnapshot(gen2, "opencli", null, null, 0L, "{\"apiKey\":\"key-2\"}");
+        new PluginCredentialSnapshot(
+            gen2,
+            "opencli",
+            PluginCredentialKind.STATIC_KEY,
+            null,
+            null,
+            0L,
+            "{\"apiKey\":\"key-2\"}");
 
     AtomicReference<PluginCredentialSnapshot> authoritativeStore = new AtomicReference<>(snapshot1);
     AtomicInteger rejectAttemptCount = new AtomicInteger();
@@ -784,7 +806,14 @@ class OpenCliHubClientContractTest {
 
     for (String badPayload : badPayloads) {
       PluginCredentialSnapshot badSnapshot =
-          new PluginCredentialSnapshot(UUID.randomUUID(), "opencli", null, null, 1L, badPayload);
+          new PluginCredentialSnapshot(
+              UUID.randomUUID(),
+              "opencli",
+              PluginCredentialKind.STATIC_KEY,
+              null,
+              null,
+              1L,
+              badPayload);
       PluginCredentialAccess access =
           new PluginCredentialAccess() {
             @Override
@@ -916,7 +945,13 @@ class OpenCliHubClientContractTest {
 
   private static PluginCredentialSnapshot validSnapshot(String apiKey) {
     return new PluginCredentialSnapshot(
-        UUID.randomUUID(), "opencli", null, null, 1L, "{\"apiKey\":\"" + apiKey + "\"}");
+        UUID.randomUUID(),
+        "opencli",
+        PluginCredentialKind.STATIC_KEY,
+        null,
+        null,
+        1L,
+        "{\"apiKey\":\"" + apiKey + "\"}");
   }
 
   private static HttpResponse<InputStream> bodyResponse(int status, InputStream body) {

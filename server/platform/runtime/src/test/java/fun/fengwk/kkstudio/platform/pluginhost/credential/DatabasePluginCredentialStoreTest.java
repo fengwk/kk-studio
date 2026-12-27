@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialProjection;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
@@ -64,7 +65,13 @@ class DatabasePluginCredentialStoreTest {
 
       assertEquals(
           new PluginCredentialSnapshot(
-              GENERATION, PLUGIN_ID, "CN", NOW.plusSeconds(60), 3L, PAYLOAD),
+              GENERATION,
+              PLUGIN_ID,
+              PluginCredentialKind.DEEP_LINK,
+              "CN",
+              NOW.plusSeconds(60),
+              3L,
+              PAYLOAD),
           resolve());
       assertEquals(status, projection().status());
       assertEquals("CN", projection().region());
@@ -82,6 +89,7 @@ class DatabasePluginCredentialStoreTest {
                     GENERATION,
                     PLUGIN_ID,
                     PAYLOAD,
+                    PluginCredentialKind.STATIC_KEY,
                     null,
                     null,
                     null,
@@ -130,7 +138,14 @@ class DatabasePluginCredentialStoreTest {
   @Test
   void rejectUsedTargetsTheReadVersion() {
     PluginCredentialSnapshot snapshot =
-        new PluginCredentialSnapshot(GENERATION, PLUGIN_ID, "CN", NOW.plusSeconds(60), 3L, PAYLOAD);
+        new PluginCredentialSnapshot(
+            GENERATION,
+            PLUGIN_ID,
+            PluginCredentialKind.DEEP_LINK,
+            "CN",
+            NOW.plusSeconds(60),
+            3L,
+            PAYLOAD);
     when(repository.rejectUsed(
             OWNER_USER_ID,
             PLUGIN_ID,
@@ -186,8 +201,9 @@ class DatabasePluginCredentialStoreTest {
         GENERATION,
         PLUGIN_ID,
         PAYLOAD,
+        PluginCredentialKind.DEEP_LINK,
         "CN",
-        expiresAt,
+        expiresAt == null ? NOW.plusSeconds(60) : expiresAt,
         NOW.plusSeconds(30),
         status,
         null,

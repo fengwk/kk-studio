@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Authentication;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Reachability;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
@@ -410,7 +411,13 @@ class OpenCliConnectionCheckTest {
   private PluginCredentialAccess validCredentialAccess() {
     PluginCredentialSnapshot snapshot =
         new PluginCredentialSnapshot(
-            UUID.randomUUID(), "opencli", null, null, 1L, "{\"apiKey\":\"" + API_KEY + "\"}");
+            UUID.randomUUID(),
+            "opencli",
+            PluginCredentialKind.STATIC_KEY,
+            null,
+            null,
+            1L,
+            "{\"apiKey\":\"" + API_KEY + "\"}");
     return new PluginCredentialAccess() {
       @Override
       public PluginCredentialSnapshot resolve() {

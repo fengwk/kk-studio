@@ -27,9 +27,15 @@ const tableOwners = [
   ['realtime_', `${platformRoot}/harness/realtime`],
   ['session_', `${platformRoot}/storage/persistence`],
   ['storage_', `${platformRoot}/storage/persistence`],
+  ['system_identity', `${platformRoot}/settings`],
   ['system_setting', `${platformRoot}/settings`],
 ]
-const privateTablePrefixes = ['builtin_model_', 'local_', 'login_session']
+const privateTablePrefixes = [
+  'builtin_model_',
+  'local_',
+  'login_session',
+  'system_identity',
+]
 const sqlTableReference =
   /\b(from|join|update|insert\s+into|delete\s+from)\s+([a-z_][a-z0-9_]*)\b/gi
 

@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
@@ -44,6 +45,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
+import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptStage;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
@@ -163,7 +165,14 @@ class PluginConfigurationServiceTest {
         Map.of("apiKey", new SecretUpdate(SecretUpdate.Operation.SET, "k1")),
         false);
     verify(credentials)
-        .upsertConnected(OWNER_USER_ID, STATIC_ID, "{\"apiKey\":\"k1\"}", null, null, null);
+        .upsertConnected(
+            OWNER_USER_ID,
+            STATIC_ID,
+            "{\"apiKey\":\"k1\"}",
+            PluginCredentialKind.STATIC_KEY,
+            null,
+            null,
+            null);
     assertEquals("{\"apiKey\":\"k1\"}", staticPlugin.lastCandidate.payloadJson());
     verify(notificationBus).publish("plugin_changed", OWNER_USER_ID.toString());
 
@@ -195,7 +204,13 @@ class PluginConfigurationServiceTest {
 
     verify(credentials)
         .upsertConnected(
-            OWNER_USER_ID, STATIC_ID, "{\"apiKey\":\"k1\",\"region\":\"eu\"}", null, null, null);
+            OWNER_USER_ID,
+            STATIC_ID,
+            "{\"apiKey\":\"k1\",\"region\":\"eu\"}",
+            PluginCredentialKind.STATIC_KEY,
+            null,
+            null,
+            null);
   }
 
   /** 目标地址变化而未重新录入密钥时删除旧凭据；同时录入则只保留新值。 */
@@ -220,7 +235,14 @@ class PluginConfigurationServiceTest {
 
     service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_B, replacement, true);
     verify(credentials)
-        .upsertConnected(OWNER_USER_ID, STATIC_ID, "{\"apiKey\":\"k2\"}", null, null, null);
+        .upsertConnected(
+            OWNER_USER_ID,
+            STATIC_ID,
+            "{\"apiKey\":\"k2\"}",
+            PluginCredentialKind.STATIC_KEY,
+            null,
+            null,
+            null);
   }
 
   /** 修订不匹配（读取时或 CAS 时）都是版本冲突，不发出通知。 */
@@ -314,13 +336,21 @@ class PluginConfigurationServiceTest {
   void completeAuthAndDisconnectRewriteTheCredential() {
     PluginCredentialMaterial material =
         new PluginCredentialMaterial(
+            PluginCredentialKind.DEEP_LINK,
             "CN",
             Instant.parse("2026-10-02T00:00:00Z"),
             Instant.parse("2026-10-01T12:00:00Z"),
             "{\"token\":\"t\"}");
 
     PluginAuthAttemptRow claim =
-        new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, "claim-hash", 7L, "CN");
+        new PluginAuthAttemptRow(
+            OWNER_USER_ID,
+            DEEPLINK_ID,
+            PluginAuthAttemptStage.CLAIMED,
+            "nonce-hash",
+            "claim-hash",
+            7L,
+            "CN");
     when(authAttempts.consumeClaim(claim)).thenReturn(true);
 
     service.completeAuth(claim, material);
@@ -333,6 +363,7 @@ class PluginConfigurationServiceTest {
             OWNER_USER_ID,
             DEEPLINK_ID,
             "{\"token\":\"t\"}",
+            PluginCredentialKind.DEEP_LINK,
             "CN",
             material.expiresAt(),
             material.nextRefreshAt());
@@ -352,7 +383,7 @@ class PluginConfigurationServiceTest {
     verify(configurations).lock(OWNER_USER_ID, DEEPLINK_ID);
     verify(authAttempts)
         .replace(
-            new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, "public-hash", 7L, "CN"),
+            PluginAuthAttemptRow.challenge(OWNER_USER_ID, DEEPLINK_ID, "public-hash", 7L, "CN"),
             Duration.ofMinutes(10));
   }
 
@@ -378,6 +409,7 @@ class PluginConfigurationServiceTest {
         UUID.randomUUID(),
         pluginId,
         payloadJson,
+        PluginCredentialKind.STATIC_KEY,
         null,
         null,
         null,
