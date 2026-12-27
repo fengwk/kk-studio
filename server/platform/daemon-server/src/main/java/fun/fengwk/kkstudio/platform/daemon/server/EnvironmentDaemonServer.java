@@ -376,7 +376,8 @@ public final class EnvironmentDaemonServer
     EnvironmentCapabilityId capabilityId = request.descriptor().id();
     if (!EnvironmentCapabilityIds.FS_READ.equals(capabilityId)
         && !EnvironmentCapabilityIds.HOST_DIRECTORIES.equals(capabilityId)
-        && !EnvironmentCapabilityIds.AGENT_CONTEXT.equals(capabilityId)) {
+        && !EnvironmentCapabilityIds.AGENT_CONTEXT.equals(capabilityId)
+        && !EnvironmentCapabilityIds.HOST_WORKSPACE.equals(capabilityId)) {
       throw new IllegalArgumentException("capability is not a host preparation query");
     }
     return invokeOnSession(environmentId, daemonInstanceId, request, listener);

@@ -9,6 +9,19 @@ import java.util.UUID;
 
 /** Managed files on a specific READY host. Calls perform external I/O outside database locks. */
 public interface HostWorkspace {
+  String WORKSPACE_COMMIT_UNAVAILABLE = "WORKSPACE_COMMIT_UNAVAILABLE";
+  String WORKSPACE_UNHEALTHY = "WORKSPACE_UNHEALTHY";
+  String WORKSPACE_CONFLICT = "WORKSPACE_CONFLICT";
+  String WORKSPACE_UNSAFE_CONTENT = "WORKSPACE_UNSAFE_CONTENT";
+  String WORKSPACE_TOO_LARGE = "WORKSPACE_TOO_LARGE";
+  String WORKSPACE_GIT_UNAVAILABLE = "WORKSPACE_GIT_UNAVAILABLE";
+  String WORKSPACE_UNAVAILABLE = "WORKSPACE_UNAVAILABLE";
+
+  /** Maximum raw bytes returned by one read; keeps base64 JSON inside the 1 MiB details limit. */
+  int MAX_READ_BYTES = 512 * 1024;
+
+  int MAX_DIFF_CHANGES = 20_000;
+
   record Target(HostStamp host, UUID sessionId, UUID threadId) {}
 
   /** Absolute path and exact commit returned by successful preparation. */

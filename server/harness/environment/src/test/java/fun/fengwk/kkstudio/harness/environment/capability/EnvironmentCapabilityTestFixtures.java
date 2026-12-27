@@ -16,7 +16,8 @@ final class EnvironmentCapabilityTestFixtures {
           EnvironmentCapabilityIds.FS_GREP,
           EnvironmentCapabilityIds.FS_FIND_FILES,
           EnvironmentCapabilityIds.AGENT_CONTEXT,
-          EnvironmentCapabilityIds.HOST_DIRECTORIES);
+          EnvironmentCapabilityIds.HOST_DIRECTORIES,
+          EnvironmentCapabilityIds.HOST_WORKSPACE);
 
   static List<EnvironmentCapabilityDescriptor> descriptors() {
     return IDS.stream().map(EnvironmentCapabilityCatalog::require).toList();

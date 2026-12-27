@@ -1,0 +1,314 @@
+package fun.fengwk.kkstudio.platform.environment.cluster;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.job.JobOperations;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
+import fun.fengwk.kkstudio.harness.tool.Tool;
+import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
+import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
+import fun.fengwk.kkstudio.harness.tool.builtin.environment.EnvironmentCapabilityTool;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonInstanceMismatchException;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+
+class EnvironmentHostWorkspaceAdapterTest {
+
+  private static final HostStamp STAMP =
+      new HostStamp(EnvironmentId.of(UUID.randomUUID()), UUID.randomUUID());
+  private static final UUID SESSION = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+  private static final UUID THREAD = UUID.fromString("11111111-2222-4333-8444-555555555555");
+  private static final UUID OPERATION = UUID.fromString("99999999-8888-4777-8666-555555555555");
+  private static final String COMMIT_A = "a".repeat(40);
+  private static final String COMMIT_B = "b".repeat(40);
+  private static final String DIR = "/root/sessions/a/threads/b";
+  private static final HostWorkspace.Target TARGET =
+      new HostWorkspace.Target(STAMP, SESSION, THREAD);
+
+  private final EnvironmentDaemonServer daemons = mock(EnvironmentDaemonServer.class);
+  private final EnvironmentCapabilityExecutionHandle handle =
+      mock(EnvironmentCapabilityExecutionHandle.class);
+  private final EnvironmentHostWorkspaceAdapter adapter =
+      new EnvironmentHostWorkspaceAdapter(daemons);
+  private final AtomicReference<EnvironmentCapabilityExecutionRequest> lastRequest =
+      new AtomicReference<>();
+
+  @Test
+  void executesCheckoutSnapshotAndRebuildWithBoundedArgumentsOnStampedInstance() {
+    reply(false, "{\"directory\":\"" + DIR + "\",\"commit\":\"" + COMMIT_A + "\"}");
+    assertEquals(new HostWorkspace.Checkout(DIR, COMMIT_A), adapter.prepare(TARGET));
+    assertSent(
+        "PREPARE", 25, "\"sessionId\":\"" + SESSION + "\"", "\"threadId\":\"" + THREAD + "\"");
+
+    assertEquals(new HostWorkspace.Checkout(DIR, COMMIT_A), adapter.fork(TARGET, COMMIT_A));
+    assertSent("FORK", 25, "\"commit\":\"" + COMMIT_A + "\"");
+
+    reply(false, "{\"commit\":\"" + COMMIT_A + "\"}");
+    assertEquals(COMMIT_A, adapter.snapshot(TARGET, OPERATION));
+    assertSent("SNAPSHOT", 25, "\"operationId\":\"" + OPERATION + "\"");
+
+    assertEquals(COMMIT_A, adapter.rebuild(TARGET));
+    assertSent("REBUILD", 25);
+
+    reply(false, "{\"directory\":\"" + DIR + "\",\"commit\":\"\"}");
+    DomainException missingCommit =
+        assertThrows(DomainException.class, () -> adapter.prepare(TARGET));
+    assertEquals(HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE, missingCommit.reason());
+  }
+
+  @Test
+  void inspectMapsNullableCommitAndReason() {
+    reply(
+        false,
+        "{\"directory\":\""
+            + DIR
+            + "\",\"commit\":\""
+            + COMMIT_B
+            + "\",\"unavailableReason\":null}");
+    assertEquals(new HostWorkspace.Status(DIR, COMMIT_B, null), adapter.inspect(TARGET));
+
+    reply(
+        false,
+        "{\"directory\":\"" + DIR + "\",\"commit\":null,\"unavailableReason\":\"NOT_PREPARED\"}");
+    assertEquals(new HostWorkspace.Status(DIR, null, "NOT_PREPARED"), adapter.inspect(TARGET));
+
+    reply(false, "{\"directory\":\"" + DIR + "\",\"commit\":null,\"unavailableReason\":null}");
+    DomainException invalid = assertThrows(DomainException.class, () -> adapter.inspect(TARGET));
+    assertEquals(HostWorkspace.WORKSPACE_UNAVAILABLE, invalid.reason());
+  }
+
+  @Test
+  void mergeBaseReturnsNullOnlyForEmptyResultAndNeverForMissingCommitOrFailure() {
+    reply(false, "{\"commit\":null}");
+    assertNull(adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B));
+    assertSent(
+        "MERGE_BASE", 15, "\"source\":\"" + COMMIT_A + "\"", "\"target\":\"" + COMMIT_B + "\"");
+
+    reply(false, "{\"commit\":\"\"}");
+    assertNull(adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B));
+
+    reply(false, "{\"commit\":\"" + COMMIT_A + "\"}");
+    assertEquals(COMMIT_A, adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B));
+
+    reply(true, "{\"code\":\"WORKSPACE_COMMIT_UNAVAILABLE\"}");
+    DomainException missing =
+        assertThrows(
+            DomainException.class, () -> adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B));
+    assertEquals(HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE, missing.reason());
+
+    reply(true, "{\"code\":\"WORKSPACE_UNAVAILABLE\"}");
+    DomainException failed =
+        assertThrows(
+            DomainException.class, () -> adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B));
+    assertEquals(HostWorkspace.WORKSPACE_UNAVAILABLE, failed.reason());
+  }
+
+  @Test
+  void diffAndReadValidateReturnedShapesAndByteLimits() {
+    reply(false, "{\"changes\":[{\"path\":\"src/a.java\",\"kind\":\"MODIFIED\"}]}");
+    assertEquals(
+        List.of(new HostWorkspace.Change("src/a.java", "MODIFIED")),
+        adapter.diff(STAMP, SESSION, COMMIT_A, COMMIT_B));
+    assertSent("DIFF", 15, "\"from\":\"" + COMMIT_A + "\"", "\"to\":\"" + COMMIT_B + "\"");
+
+    reply(false, "{\"changes\":[{\"path\":\"src/a.java\",\"kind\":\"RENAMED\"}]}");
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> adapter.diff(STAMP, SESSION, COMMIT_A, COMMIT_B))
+            .reason());
+
+    reply(false, "{\"changes\":[{\"path\":\"src/a.java\",\"kind\":\"MODIFIED\",\"extra\":1}]}");
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> adapter.diff(STAMP, SESSION, COMMIT_A, COMMIT_B))
+            .reason());
+
+    byte[] content = "binary\0payload".getBytes(StandardCharsets.UTF_8);
+    String encoded = Base64.getEncoder().encodeToString(content);
+    reply(false, "{\"size\":" + content.length + ",\"data\":\"" + encoded + "\"}");
+    assertArrayEquals(content, adapter.read(STAMP, SESSION, COMMIT_A, "bin.dat", 1024));
+    assertSent("READ", 15, "\"filePath\":\"bin.dat\"", "\"maxBytes\":1024");
+
+    reply(false, "{\"size\":2,\"data\":\"" + encoded + "\"}");
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(
+                DomainException.class,
+                () -> adapter.read(STAMP, SESSION, COMMIT_A, "bin.dat", 1024))
+            .reason());
+  }
+
+  @Test
+  void invalidArgumentsAreRejectedBeforeDaemonAndErrorsHideRawOutput() {
+    assertThrows(DomainException.class, () -> adapter.fork(TARGET, "deadbeef"));
+    assertThrows(DomainException.class, () -> adapter.fork(TARGET, COMMIT_A.toUpperCase()));
+    assertThrows(
+        DomainException.class, () -> adapter.read(STAMP, SESSION, COMMIT_A, "../outside", 10));
+    assertThrows(
+        DomainException.class,
+        () -> adapter.read(STAMP, SESSION, COMMIT_A, "a.txt", HostWorkspace.MAX_READ_BYTES + 1));
+    assertThrows(DomainException.class, () -> adapter.read(STAMP, SESSION, COMMIT_A, "a.txt", 0));
+    assertThrows(
+        DomainException.class,
+        () -> adapter.prepare(new HostWorkspace.Target(STAMP, null, THREAD)));
+    verifyNoInteractions(daemons);
+
+    String dirty = "fatal: token=secret-value under /private/internal/path";
+    when(daemons.invokeOnReadyInstance(
+            eq(STAMP.environmentId()), eq(STAMP.daemonInstanceId()), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
+              invocation
+                  .getArgument(3, EnvironmentCapabilityExecutionListener.class)
+                  .onComplete(
+                      new EnvironmentCapabilityResult(
+                          request.call().id(),
+                          List.of(new TextResultContent(dirty)),
+                          true,
+                          "{\"code\":\""
+                              + HostWorkspace.WORKSPACE_UNHEALTHY
+                              + "\",\"stderr\":\""
+                              + dirty
+                              + "\"}"));
+              return handle;
+            });
+    DomainException unhealthy = assertThrows(DomainException.class, () -> adapter.prepare(TARGET));
+    assertEquals(DomainErrorCode.CONFLICT, unhealthy.code());
+    assertEquals(HostWorkspace.WORKSPACE_UNHEALTHY, unhealthy.reason());
+    assertFalse(unhealthy.getMessage().contains("secret-value"));
+    assertFalse(unhealthy.getMessage().contains("/private"));
+
+    when(daemons.invokeOnReadyInstance(any(), any(), any(), any()))
+        .thenThrow(new EnvironmentDaemonInstanceMismatchException());
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_STALE,
+        assertThrows(DomainException.class, () -> adapter.prepare(TARGET)).reason());
+    assertFalse(adapter.available(STAMP));
+  }
+
+  @Test
+  void availableReflectsProbeAndMismatchedCallIdsAreRejected() {
+    reply(false, "{\"available\":true}");
+    assertTrue(adapter.available(STAMP));
+    assertSent("AVAILABLE", 10);
+
+    reply(false, "{\"available\":false}");
+    assertFalse(adapter.available(STAMP));
+
+    when(daemons.invokeOnReadyInstance(any(), any(), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              invocation
+                  .getArgument(3, EnvironmentCapabilityExecutionListener.class)
+                  .onComplete(
+                      new EnvironmentCapabilityResult("other-call", List.of(), false, "{}"));
+              return handle;
+            });
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> adapter.prepare(TARGET)).reason());
+  }
+
+  @Test
+  void hostWorkspaceIsWiredAsSpringServiceAndNeverRegisteredAsModelTool() {
+    Import imports = EnvironmentClusterConfiguration.class.getAnnotation(Import.class);
+    assertInstanceOf(Import.class, imports);
+    assertTrue(List.of(imports.value()).contains(EnvironmentHostWorkspaceRoutingService.class));
+    assertTrue(List.of(imports.value()).contains(EnvironmentHostWorkspaceRpcHandler.class));
+    assertTrue(
+        List.of(EnvironmentHostWorkspaceRoutingService.class.getInterfaces())
+            .contains(HostWorkspace.class));
+
+    var taskTool = mock(Tool.class);
+    when(taskTool.descriptor())
+        .thenReturn(
+            new ToolDescriptor(
+                "task",
+                "task description",
+                "task",
+                new InputSchema(null, Map.of(), Set.of(), false),
+                ToolSideEffect.READ_ONLY,
+                Duration.ofMinutes(1)));
+    var catalog =
+        BuiltinToolCatalog.create(
+            mock(ResourceReadGateway.class),
+            taskTool,
+            (Supplier<JobOperations>) () -> mock(JobOperations.class));
+    for (var contribution : catalog.tools()) {
+      if (contribution.tool() instanceof EnvironmentCapabilityTool environmentTool) {
+        assertFalse(
+            environmentTool.capability().id().equals(EnvironmentCapabilityIds.HOST_WORKSPACE));
+      }
+    }
+    assertEquals(
+        "host.workspace",
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.HOST_WORKSPACE).id().value());
+  }
+
+  private void assertSent(String op, int timeoutSeconds, String... fragments) {
+    EnvironmentCapabilityExecutionRequest request = lastRequest.get();
+    assertEquals(EnvironmentCapabilityIds.HOST_WORKSPACE, request.descriptor().id());
+    assertEquals(Duration.ofSeconds(timeoutSeconds), request.timeout());
+    assertEquals(op, JsonValues.readTree(request.call().argumentsJson()).path("op").stringValue());
+    String json = request.call().argumentsJson();
+    for (String fragment : fragments) {
+      assertTrue(json.contains(fragment), () -> json + " must contain " + fragment);
+    }
+  }
+
+  private void reply(boolean error, String details) {
+    when(daemons.invokeOnReadyInstance(
+            eq(STAMP.environmentId()), eq(STAMP.daemonInstanceId()), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
+              lastRequest.set(request);
+              invocation
+                  .getArgument(3, EnvironmentCapabilityExecutionListener.class)
+                  .onComplete(
+                      new EnvironmentCapabilityResult(
+                          request.call().id(), List.of(), error, details));
+              return handle;
+            });
+  }
+}

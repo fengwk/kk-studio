@@ -103,7 +103,7 @@ test('heartbeat case rejects heartbeat with unexpected fields after a valid iden
 
 const capabilities = [
   'agent.context', 'exec', 'file', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep',
-  'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'ide', 'local-agent', 'lsp',
+  'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'host.workspace', 'ide', 'local-agent', 'lsp',
   'mcp', 'process.exec',
 ].map((name) => ({ name, enabled: name !== 'ide' }))
 const environment = {
