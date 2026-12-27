@@ -52,7 +52,7 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
         'session_blob_ref', 'skill', 'skill_repository', 'storage_blob', 'storage_image_model_view',
-        'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_setting', 'temp_upload', 'temp_upload_archive'
+        'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_identity', 'system_setting', 'temp_upload', 'temp_upload_archive'
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
 
@@ -341,9 +341,14 @@ select pg_temp.assert_true('system defaults use the Cloudflare public STUN serve
     (select config #> '{mux,stunUrls}' = '["stun:stun.cloudflare.com:3478"]'::jsonb from system_setting where id=1));
 select pg_temp.assert_true('system defaults keep the private destination allowlist empty',
     (select config #>> '{backendNetwork,allowedPrivateDestinations}' = '' from system_setting where id=1));
+insert into system_identity(id,mux_static_key) values(1,decode(repeat('11',32),'hex'));
 select pg_temp.rejects('Noise static key must have 32 bytes',
-    $$update system_setting set mux_static_key=decode(repeat('00',31),'hex') where id=1$$,
-    '23514');
+    $$update system_identity set mux_static_key=decode(repeat('00',31),'hex') where id=1$$,
+    '23514','ck_system_identity_key_bytes');
+select pg_temp.rejects('system_setting has no mux_static_key column',
+    $$select mux_static_key from system_setting$$, '42703');
+select pg_temp.assert_true('system_identity initialization time is independent of settings',
+    exists(select 1 from system_identity where id=1 and created_at >= (select created_at from system_setting where id=1)));
 insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
     values(pg_temp.uid(1),'probe.plugin',repeat('a',64),1,'CN',now()+interval '10 minutes');
 select pg_temp.rejects('plugin auth attempt plugin id uses plugin format',
@@ -811,11 +816,46 @@ select pg_temp.assert_true('deleting the exit fact cascades its operation exit',
     not exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(112)) and
     exists (select from harness_env_operation_exit where execution_id=pg_temp.uid(113)));
 
-insert into plugin_credential(owner_user_id,plugin_id,payload,status)
-    values(pg_temp.uid(1),'opencli','{}','CONNECTED');
-select pg_temp.rejects('plugin credential route metadata must be complete',
+select pg_temp.rejects('plugin auth attempt requires nonce or claim hash',
+    $$update plugin_auth_attempt set nonce_hash=null, claim_hash=null
+      where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin'$$,
+    '23514', 'ck_plugin_auth_attempt_hash_exclusive');
+select pg_temp.rejects('plugin auth attempt cannot hold both hashes',
+    $$update plugin_auth_attempt set claim_hash=repeat('d',64)
+      where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin'$$,
+    '23514', 'ck_plugin_auth_attempt_hash_exclusive');
+update plugin_auth_attempt set nonce_hash=null, claim_hash=repeat('d',64)
+    where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin';
+select pg_temp.assert_true('claimed attempt clears challenge hash',
+    exists(select 1 from plugin_auth_attempt where owner_user_id=pg_temp.uid(1) and plugin_id='probe.plugin'
+      and nonce_hash is null and claim_hash is not null));
+
+insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,status)
+    values(pg_temp.uid(1),'opencli','{}','STATIC_KEY','CONNECTED');
+select pg_temp.rejects('static key credential cannot carry route region or refresh times',
     $$update plugin_credential set region='CN' where owner_user_id=pg_temp.uid(1) and plugin_id='opencli'$$,
-    '23514', 'ck_plugin_credential_route_metadata');
+    '23514', 'ck_plugin_credential_auth_shape');
+select pg_temp.rejects('deep link credential requires region and refresh times',
+    $$insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,region,status)
+      values(pg_temp.uid(1),'probe.deep','{}','DEEP_LINK','CN','CONNECTED')$$,
+    '23514', 'ck_plugin_credential_auth_shape');
+insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,region,expires_at,next_refresh_at,status)
+    values(pg_temp.uid(1),'probe.deep','{}','DEEP_LINK','CN',now()+interval '1 hour',now()+interval '10 minutes','CONNECTED');
+select pg_temp.rejects('deep link credential rejects null region despite non-null expiry',
+    $$update plugin_credential set region=null where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_shape');
+select pg_temp.rejects('deep link credential rejects empty region',
+    $$update plugin_credential set region='' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_shape');
+select pg_temp.rejects('deep link credential rejects whitespace-only region',
+    $$update plugin_credential set region='   ' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_shape');
+select pg_temp.rejects('deep link credential rejects padded region',
+    $$update plugin_credential set region=' CN ' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_shape');
+select pg_temp.rejects('plugin credential auth kind is closed to existing policies',
+    $$update plugin_credential set auth_kind='OAUTH2' where owner_user_id=pg_temp.uid(1) and plugin_id='probe.deep'$$,
+    '23514', 'ck_plugin_credential_auth_kind');
 select pg_temp.rejects('join requires a parent thread',
     $$insert into harness_thread_join(invocation_id,child_thread_id,source_command_sequence,title,delivery)
       values(pg_temp.uid(900),pg_temp.uid(901),1,'Child','NOTIFY_PARENT')$$,
