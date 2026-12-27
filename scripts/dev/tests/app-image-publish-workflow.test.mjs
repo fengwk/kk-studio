@@ -40,16 +40,15 @@ test('test intent: the mutable tag is selected fail-closed from the pushed branc
 })
 
 test('test intent: push validation stays main-only and credentials stay in secrets', () => {
-  // Only Java also runs for pull requests. Dev pushes keep the unconditional preflight.
+  // Java and Web gates also run for pull requests. Dev pushes keep the unconditional preflight.
   const pushOrManual =
     "github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)"
   const jobCondition = (id) =>
     WORKFLOW.match(new RegExp(`^  ${id}:\\n    name: [^\\n]+\\n    if: ([^\\n]+)$`, 'm'))?.[1]
   assert.equal(jobCondition('daemon_ci'), pushOrManual)
-  assert.equal(jobCondition('validate_frontend'), pushOrManual)
-  assert.equal(jobCondition('frontend_browser'), jobCondition('validate_frontend'))
-  assert.equal(jobCondition('validate'), `github.event_name == 'pull_request' || ${pushOrManual}`)
-  assert.equal(jobCondition('java_shard'), jobCondition('validate'))
+  for (const id of ['validate', 'java_shard', 'validate_frontend', 'frontend_coverage', 'frontend_browser']) {
+    assert.equal(jobCondition(id), `github.event_name == 'pull_request' || ${pushOrManual}`, id)
+  }
   assert.ok(WORKFLOW.includes("needs.preflight.result == 'success'"))
   assert.ok(WORKFLOW.includes("needs.validate.result == 'skipped'"))
   assert.ok(WORKFLOW.includes("needs.java_shard.result == 'skipped'"))

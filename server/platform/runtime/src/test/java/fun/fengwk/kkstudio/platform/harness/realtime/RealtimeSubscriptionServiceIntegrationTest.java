@@ -1,11 +1,14 @@
 package fun.fengwk.kkstudio.platform.harness.realtime;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -17,6 +20,8 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 真实 PostgreSQL：订阅租约、cluster_node 租约、注销与节点退出共同决定其它节点能否为该 Thread 发布 realtime。
@@ -30,6 +35,7 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
   private static final UUID SESSION = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final UUID ENTRY = UUID.fromString("22222222-2222-2222-2222-222222222222");
   private static final UUID THREAD = UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final UUID OTHER_THREAD = UUID.fromString("44444444-4444-4444-4444-444444444444");
   private static final String SECRET = "test-cluster-secret-0123456789abcdef";
 
   private JdbcClient jdbc;
@@ -137,6 +143,59 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
     assertTrue(subscriptionLeaseIsFresh());
   }
 
+  /** 会话删除逐个级联锁住订阅行；批量续租不得持有一行等待另一行，否则删除会话会死锁失败。 */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void renewalNeverDeadlocksWithCascadingThreadDeletion(boolean reversed) throws Exception {
+    seedThread(OTHER_THREAD);
+    var owner = localService();
+    owner.register(THREAD, () -> {});
+    owner.register(OTHER_THREAD, () -> {});
+    UUID first = reversed ? OTHER_THREAD : THREAD;
+    UUID second = reversed ? THREAD : OTHER_THREAD;
+    try (Connection deletion = newConnection();
+        Connection observer = newConnection();
+        var executor = Executors.newSingleThreadExecutor()) {
+      deletion.setAutoCommit(false);
+      deleteThread(deletion, first);
+      var renewal = executor.submit(owner::renewLocalSubscriptions);
+      awaitLockWait(observer);
+      try (var statement = deletion.createStatement()) {
+        statement.execute("set local lock_timeout = '500ms'");
+      }
+      deleteThread(deletion, second);
+      deletion.commit();
+      assertFalse(renewal.get(10, TimeUnit.SECONDS));
+    }
+    assertEquals(
+        0, jdbc.sql("select count(*) from realtime_subscription").query(Integer.class).single());
+  }
+
+  private static void deleteThread(Connection connection, UUID id) throws SQLException {
+    try (var statement = connection.prepareStatement("delete from harness_thread where id = ?")) {
+      statement.setObject(1, id);
+      assertEquals(1, statement.executeUpdate());
+    }
+  }
+
+  private static void awaitLockWait(Connection observer) throws Exception {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    try (var statement = observer.createStatement()) {
+      while (System.nanoTime() < deadline) {
+        try (var rows =
+            statement.executeQuery(
+                "select 1 from pg_stat_activity where datname = current_database()"
+                    + " and wait_event_type = 'Lock'")) {
+          if (rows.next()) {
+            return;
+          }
+        }
+        Thread.sleep(10);
+      }
+    }
+    throw new AssertionError("renewal never waited for the deleting transaction");
+  }
+
   private RealtimeSubscriptionService localService() {
     return service(NODE_A);
   }
@@ -208,17 +267,21 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
             """)
         .params(ENTRY, SESSION)
         .update();
+    seedThread(THREAD);
+  }
+
+  private void seedThread(UUID id) {
     jdbc.sql(
             """
             insert into harness_thread
                 (id, session_id, head_entry_id, request_hash, name, root_thread_id,
                  yolo_enabled_by_user_id, kind, max_output_tokens, execution_control,
                  input_through_sequence, next_command_sequence, version, created_at, updated_at)
-            values (?, ?, ?, repeat('a', 64), 'realtime', ?, null, 'USER',
+            values (?, ?, ?, repeat('a', 64), ?, ?, null, 'USER',
                 null,
                 'RUNNABLE', 0, 1, 0, now(), now())
             """)
-        .params(THREAD, SESSION, ENTRY, THREAD)
+        .params(id, SESSION, ENTRY, id.toString(), id)
         .update();
   }
 }

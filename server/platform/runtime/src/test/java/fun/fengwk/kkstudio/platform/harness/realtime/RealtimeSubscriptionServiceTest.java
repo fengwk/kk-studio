@@ -10,7 +10,6 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -48,6 +47,8 @@ class RealtimeSubscriptionServiceTest {
 
   private JdbcClient jdbc;
   private JdbcClient.StatementSpec upsert;
+  private JdbcClient.StatementSpec renew;
+  private JdbcClient.MappedQuerySpec<UUID> renewed;
   private JdbcClient.StatementSpec delete;
   private JdbcClient.StatementSpec deleteAll;
   private JdbcClient.StatementSpec query;
@@ -57,11 +58,25 @@ class RealtimeSubscriptionServiceTest {
   void setUp() {
     jdbc = mock(JdbcClient.class);
     upsert = updateStatement(1);
+    renew = mock(JdbcClient.StatementSpec.class);
+    renewed = mock(JdbcClient.MappedQuerySpec.class);
+    var requested = new AtomicReference<List<UUID>>();
+    when(renew.param(anyString(), any()))
+        .thenAnswer(
+            call -> {
+              if ("threadIds".equals(call.getArgument(0))) {
+                requested.set(call.getArgument(1));
+              }
+              return renew;
+            });
+    when(renew.query(UUID.class)).thenReturn(renewed);
+    when(renewed.list()).thenAnswer(call -> requested.get());
     delete = updateStatement(1);
     deleteAll = updateStatement(1);
     query = mock(JdbcClient.StatementSpec.class);
     queryResult = mock(JdbcClient.MappedQuerySpec.class);
     when(jdbc.sql(RealtimeSubscriptionService.UPSERT_SQL)).thenReturn(upsert);
+    when(jdbc.sql(RealtimeSubscriptionService.RENEW_SQL)).thenReturn(renew);
     when(jdbc.sql(RealtimeSubscriptionService.DELETE_SQL)).thenReturn(delete);
     when(jdbc.sql(RealtimeSubscriptionService.DELETE_ALL_SQL)).thenReturn(deleteAll);
     when(jdbc.sql(RealtimeSubscriptionService.HAS_REMOTE_SUBSCRIPTION_SQL)).thenReturn(query);
@@ -140,7 +155,7 @@ class RealtimeSubscriptionServiceTest {
 
     service.register(THREAD, () -> {});
     service.register(THREAD, () -> {});
-    verify(upsert, times(2)).param("threadIds", List.of(THREAD));
+    verify(upsert, times(2)).param("threadId", THREAD);
     verify(upsert, times(2)).param("nodeInstanceId", LOCAL);
     verify(upsert, times(2)).param("leaseMillis", 45_000L);
 
@@ -159,6 +174,7 @@ class RealtimeSubscriptionServiceTest {
     service.register(THREAD, () -> {});
     service.unregister(THREAD, pending::add);
     service.renewLocalSubscriptions();
+    verify(renewed, never()).list();
     verify(upsert).update();
     verify(delete, never()).update();
 
@@ -176,14 +192,14 @@ class RealtimeSubscriptionServiceTest {
     AtomicInteger resyncs = new AtomicInteger();
     RealtimeSubscriptionService service = service(Duration.ofSeconds(1), System::nanoTime);
     service.register(THREAD, resyncs::incrementAndGet);
-    when(upsert.update()).thenThrow(new IllegalStateException("database unavailable"));
+    when(renewed.list()).thenThrow(new IllegalStateException("database unavailable"));
 
     service.renewLocalSubscriptions();
     assertEquals(1, resyncs.get());
     service.renewLocalSubscriptions();
     assertEquals(1, resyncs.get(), "continuous failure must not emit duplicate resync");
 
-    doReturn(1).when(upsert).update();
+    doReturn(List.of(THREAD)).when(renewed).list();
     service.renewLocalSubscriptions();
     assertEquals(2, resyncs.get(), "recovery must cover the notification gap");
   }
@@ -210,7 +226,7 @@ class RealtimeSubscriptionServiceTest {
                   "resync callback ran while the service lock was held", error);
             }
           });
-      when(upsert.update()).thenThrow(new IllegalStateException("database unavailable"));
+      when(renewed.list()).thenThrow(new IllegalStateException("database unavailable"));
 
       service.renewLocalSubscriptions();
 
@@ -234,33 +250,19 @@ class RealtimeSubscriptionServiceTest {
     service.register(healthyThread, healthyResyncs::incrementAndGet);
     clearInvocations(upsert);
 
-    AtomicReference<List<UUID>> currentThread = new AtomicReference<>();
-    when(upsert.param(anyString(), any()))
-        .thenAnswer(
-            invocation -> {
-              if ("threadIds".equals(invocation.getArgument(0))) {
-                currentThread.set(invocation.getArgument(1));
-              }
-              return upsert;
-            });
-    when(upsert.update())
-        .thenAnswer(
-            invocation -> {
-              if (currentThread.get().contains(failingThread)) {
-                throw new IllegalStateException("deleted thread");
-              }
-              return 1;
-            });
+    doReturn(List.of(healthyThread)).when(renewed).list();
+    when(upsert.update()).thenThrow(new IllegalStateException("deleted thread"));
 
     service.renewLocalSubscriptions();
     assertEquals(1, failingResyncs.get());
     assertEquals(0, healthyResyncs.get());
-    verify(upsert, times(3)).update();
+    verify(upsert).param("threadId", failingThread);
+    verify(upsert).update();
 
     service.renewLocalSubscriptions();
     assertEquals(1, failingResyncs.get(), "continuous failure must not emit duplicate resync");
     assertEquals(0, healthyResyncs.get());
-    verify(upsert, times(6)).update();
+    verify(upsert, times(2)).update();
 
     doReturn(1).when(upsert).update();
     service.renewLocalSubscriptions();
@@ -298,6 +300,7 @@ class RealtimeSubscriptionServiceTest {
     when(upsert.update())
         .thenThrow(new IllegalStateException("database unavailable"))
         .thenReturn(1);
+    doReturn(List.of()).when(renewed).list();
 
     assertThrows(
         IllegalStateException.class, () -> service.register(THREAD, resyncs::incrementAndGet));
@@ -319,7 +322,7 @@ class RealtimeSubscriptionServiceTest {
           throw new IllegalStateException("sink unavailable");
         });
     service.register(otherThread, successfulResyncs::incrementAndGet);
-    when(upsert.update()).thenThrow(new IllegalStateException("database unavailable"));
+    when(renewed.list()).thenThrow(new IllegalStateException("database unavailable"));
 
     service.renewLocalSubscriptions();
 
@@ -334,7 +337,8 @@ class RealtimeSubscriptionServiceTest {
     }
     clearInvocations(upsert);
     assertTrue(service.renewLocalSubscriptions());
-    verify(upsert, times(3)).update();
+    verify(renewed, times(3)).list();
+    verify(upsert, never()).update();
   }
 
   @Test
@@ -346,16 +350,21 @@ class RealtimeSubscriptionServiceTest {
     var entered = new CountDownLatch(1);
     var resume = new CountDownLatch(1);
     AtomicReference<List<UUID>> first = new AtomicReference<>();
-    when(upsert.param(anyString(), any()))
+    var current = new AtomicReference<List<UUID>>();
+    when(renew.param(anyString(), any()))
         .thenAnswer(
             call -> {
-              if ("threadIds".equals(call.getArgument(0))
-                  && first.compareAndSet(null, call.getArgument(1))) {
-                entered.countDown();
-                assertTrue(resume.await(5, TimeUnit.SECONDS));
+              if ("threadIds".equals(call.getArgument(0))) {
+                current.set(call.getArgument(1));
+                if (first.compareAndSet(null, call.getArgument(1))) {
+                  entered.countDown();
+                  assertTrue(resume.await(5, TimeUnit.SECONDS));
+                }
               }
-              return upsert;
+              return renew;
             });
+    when(renewed.list()).thenAnswer(call -> current.get());
+    clearInvocations(renewed);
     try (var executor = Executors.newSingleThreadExecutor()) {
       var renewal = executor.submit(service::renewLocalSubscriptions);
       try {
@@ -369,7 +378,8 @@ class RealtimeSubscriptionServiceTest {
         resume.countDown();
       }
       assertTrue(renewal.get(5, TimeUnit.SECONDS));
-      verify(upsert, times(2)).update();
+      verify(renewed).list();
+      verify(upsert).update();
     }
   }
 
@@ -380,12 +390,12 @@ class RealtimeSubscriptionServiceTest {
     service.register(THREAD, () -> {});
     CountDownLatch renewalEntered = new CountDownLatch(1);
     CountDownLatch releaseRenewal = new CountDownLatch(1);
-    when(upsert.update())
+    when(renewed.list())
         .thenAnswer(
             invocation -> {
               renewalEntered.countDown();
               assertTrue(releaseRenewal.await(5, TimeUnit.SECONDS));
-              return 1;
+              return List.of(THREAD);
             });
     ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
@@ -407,10 +417,9 @@ class RealtimeSubscriptionServiceTest {
     }
 
     verify(delete).update();
-    reset(upsert);
-    when(upsert.param(anyString(), any())).thenReturn(upsert);
-    when(upsert.update()).thenReturn(1);
+    clearInvocations(renewed, upsert);
     service.renewLocalSubscriptions();
+    verify(renewed, never()).list();
     verify(upsert, never()).update();
   }
 
@@ -429,6 +438,7 @@ class RealtimeSubscriptionServiceTest {
     service.register(THREAD, () -> {});
     service.unregister(THREAD, Runnable::run);
     service.renewLocalSubscriptions();
+    verify(renewed, never()).list();
     verify(upsert, never()).update();
     verify(delete, never()).update();
   }

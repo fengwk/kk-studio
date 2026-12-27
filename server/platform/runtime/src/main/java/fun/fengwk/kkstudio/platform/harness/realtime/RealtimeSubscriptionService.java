@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.realtime;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeLifecycle;
@@ -10,10 +9,12 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterSubscriptionLeaseCoordinator;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -38,11 +39,27 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
   static final String UPSERT_SQL =
       """
       insert into realtime_subscription (thread_id, cluster_node_id, lease_until)
-      select id, :nodeInstanceId,
-          statement_timestamp() + (:leaseMillis * interval '1 millisecond')
-      from unnest(array[ :threadIds ]::uuid[]) as ids(id)
+      values (:threadId, :nodeInstanceId,
+          statement_timestamp() + (:leaseMillis * interval '1 millisecond'))
       on conflict (thread_id, cluster_node_id) do update
       set updated_at = current_timestamp, lease_until = excluded.lease_until
+      """;
+
+  /** 只续租能立即锁住的现有行：会话删除会级联锁住多行，持锁等待会互相死锁。 */
+  static final String RENEW_SQL =
+      """
+      with held as (
+          select thread_id
+          from realtime_subscription
+          where cluster_node_id = :nodeInstanceId and thread_id in (:threadIds)
+          for update skip locked
+      )
+      update realtime_subscription s
+      set updated_at = current_timestamp,
+          lease_until = statement_timestamp() + (:leaseMillis * interval '1 millisecond')
+      from held h
+      where s.thread_id = h.thread_id and s.cluster_node_id = :nodeInstanceId
+      returning s.thread_id
       """;
 
   static final String DELETE_SQL =
@@ -177,7 +194,7 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
       local.subscribers++;
       local.onResync = onResync;
       try {
-        upsert(List.of(threadId));
+        upsert(threadId);
         local.lastRenewedAtNanos = now;
         local.interrupted = false;
       } catch (RuntimeException error) {
@@ -289,40 +306,47 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
 
   private boolean renewBatch(List<Map.Entry<UUID, LocalThread>> batch, List<Runnable> resyncs) {
     long start = nanoClock.getAsLong();
+    Set<UUID> renewed;
     try {
-      upsert(batch.stream().map(Map.Entry::getKey).toList());
+      renewed = renewExisting(batch.stream().map(Map.Entry::getKey).toList());
     } catch (RuntimeException error) {
-      // 二分定位坏行；连接不可用时不放大数据库故障。
-      if (batch.size() > 1 && !(error instanceof DataAccessResourceFailureException)) {
-        int mid = batch.size() / 2;
-        boolean left = renewBatch(batch.subList(0, mid), resyncs);
-        boolean right = renewBatch(batch.subList(mid, batch.size()), resyncs);
-        return left && right;
-      }
-      for (var entry : batch) {
-        LocalThread local = entry.getValue();
-        if (!local.interrupted) {
-          local.interrupted = true;
-          resyncs.add(local.onResync);
-        }
-      }
-      log.warn(
-          "realtime subscription renewal failed; local delivery continues firstThreadId={} count={} errorType={}",
-          batch.getFirst().getKey(),
-          batch.size(),
-          error.getClass().getSimpleName());
+      batch.forEach(entry -> markInterrupted(entry, resyncs, error));
       return false;
     }
-    long end = nanoClock.getAsLong();
+    boolean complete = true;
     for (var entry : batch) {
+      if (!renewed.contains(entry.getKey())) {
+        // 行缺失或正被会话删除锁住：此时不持有其他行锁，单独登记可以安全等待，失败也只影响该 Thread。
+        start = nanoClock.getAsLong();
+        try {
+          upsert(entry.getKey());
+        } catch (RuntimeException error) {
+          markInterrupted(entry, resyncs, error);
+          complete = false;
+          continue;
+        }
+      }
       LocalThread local = entry.getValue();
-      if (local.interrupted || end - local.lastRenewedAtNanos >= leaseNanos) {
+      if (local.interrupted || nanoClock.getAsLong() - local.lastRenewedAtNanos >= leaseNanos) {
         local.interrupted = false;
         resyncs.add(local.onResync);
       }
       local.lastRenewedAtNanos = start;
     }
-    return true;
+    return complete;
+  }
+
+  private static void markInterrupted(
+      Map.Entry<UUID, LocalThread> entry, List<Runnable> resyncs, RuntimeException error) {
+    LocalThread local = entry.getValue();
+    if (!local.interrupted) {
+      local.interrupted = true;
+      resyncs.add(local.onResync);
+      log.warn(
+          "realtime subscription renewal failed; local delivery continues threadId={} errorType={}",
+          entry.getKey(),
+          error.getClass().getSimpleName());
+    }
   }
 
   /** 按订阅自身租约回收；节点注册缺失不影响保留未过 grace 的订阅。 */
@@ -413,10 +437,21 @@ public class RealtimeSubscriptionService implements ClusterSubscriptionLeaseCoor
     return Math.floorMod(id.hashCode(), stripes.length);
   }
 
-  private void upsert(List<UUID> threadIds) {
+  private Set<UUID> renewExisting(List<UUID> threadIds) {
+    return new HashSet<>(
+        jdbcClient
+            .sql(RENEW_SQL)
+            .param("threadIds", threadIds)
+            .param("nodeInstanceId", localNodeId)
+            .param("leaseMillis", lease.toMillis())
+            .query(UUID.class)
+            .list());
+  }
+
+  private void upsert(UUID threadId) {
     jdbcClient
         .sql(UPSERT_SQL)
-        .param("threadIds", threadIds)
+        .param("threadId", threadId)
         .param("nodeInstanceId", localNodeId)
         .param("leaseMillis", lease.toMillis())
         .update();
