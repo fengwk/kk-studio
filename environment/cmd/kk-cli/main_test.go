@@ -105,6 +105,11 @@ func TestExecutionCommands(t *testing.T) {
 		{[]string{"space", "inspect"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{}}},
 		{[]string{"space", "inspect", "--cursor", "3"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{"--cursor", "3"}}},
 		{[]string{"space", "inspect", "--cursor=3"}, executionipc.Request{Operation: executionipc.SpaceInspect, Args: []string{"--cursor", "3"}}},
+		{[]string{"agent", "list"}, executionipc.Request{Operation: executionipc.AgentList, Args: []string{}}},
+		{[]string{"agent", "list", "--cursor=c"}, executionipc.Request{Operation: executionipc.AgentList, Args: []string{"--cursor", "c"}}},
+		{[]string{"agent", "inspect", "a"}, executionipc.Request{Operation: executionipc.AgentInspect, Args: []string{"a"}}},
+		{[]string{"thread", "status"}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{}}},
+		{[]string{"thread", "status", "--thread=t"}, executionipc.Request{Operation: executionipc.ThreadStatus, Args: []string{"--thread", "t"}}},
 		{[]string{"session", "history", "--thread=t", "-cursor", "c"}, executionipc.Request{Operation: executionipc.SessionHistory, Args: []string{"--cursor", "c", "--thread", "t"}}},
 		{[]string{"session", "export", "s"}, executionipc.Request{Operation: executionipc.SessionExport, Args: []string{"s"}}},
 	} {
@@ -116,7 +121,7 @@ func TestExecutionCommands(t *testing.T) {
 			t.Fatalf("%v: forwarded %+v, want %+v; output %q", tc.args, got, tc.want, out.String())
 		}
 	}
-	for _, args := range [][]string{{"space", "inspect", "3"}, {"space", "inspect", "--thread", "t"}, {"session", "export", "-s"}, {"session", "export", "s", "s"}, {"env", "list", "all"}} {
+	for _, args := range [][]string{{"space", "inspect", "3"}, {"space", "inspect", "--thread", "t"}, {"session", "export", "-s"}, {"session", "export", "s", "s"}, {"env", "list", "all"}, {"agent", "list", "extra"}, {"agent", "inspect"}, {"agent", "inspect", "-a"}, {"agent", "inspect", "a", "b"}, {"thread", "status", "t"}, {"thread", "status", "--cursor", "c"}} {
 		if err := run(ctx, args, io.Discard, nil); err == nil || !strings.HasPrefix(err.Error(), "usage: kk-cli "+args[0]+" "+args[1]) {
 			t.Fatalf("%v: error = %v, want usage", args, err)
 		}
