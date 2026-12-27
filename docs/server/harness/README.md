@@ -43,7 +43,7 @@ block-beta
 
 ### 运行时内核层
 
-**Harness Runtime**（[`server/harness/runtime`](../../../server/harness/runtime/pom.xml) · [回合、分支与恢复](runtime.md)）：会话（Session）保存一棵历史树，对话分支（Thread）指向其中一个节点（Entry）。一次用户请求启动的回合（Turn）可能包含多次模型响应。从已结束的响应处另开分支，可以换一种改法继续讨论；分支只隔离对话历史，不会复制工作目录（cwd）。
+**Harness Runtime**（[`server/harness/runtime`](../../../server/harness/runtime/pom.xml) · [回合、分支与恢复](runtime.md)）：会话（Session）保存一棵历史树，对话分支（Thread）指向其中一个节点（Entry）。一次用户请求可以触发多个回合（Turn）。每个模型回合只有一次模型调用，随后处理该次响应发起的零到多个工具调用。续写另开回合。从已结束的回合处另开分支，可以换一种改法继续讨论；分支只隔离对话历史，不会复制工作目录（cwd）。
 
 例如，模型用相对路径请求修改项目说明时，Runtime 按回合开始时确定的工作目录解析路径。工作目录随工具绑定保存，Platform 不再查询当前目录。权限检查、审批、同文件串行判断和 Daemon 执行都使用同一份绝对路径，避免批准和写入指向不同位置。历史仍保留模型的原始调用。
 
