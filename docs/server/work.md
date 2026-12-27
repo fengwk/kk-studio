@@ -88,7 +88,7 @@ Platform 在认领事务内把本节点可服务的环境 ID 作为路由键集�
 | `wake_version` | `bigint` | `NOT NULL` | wake 计数（从 1 递增） |
 | `lease_token` | `uuid` | 可空 | 当前 lease token UUID（与 lease_until 同时存在或同时缺失） |
 | `lease_until` | `timestamptz(3)` | 可空 | 当前 lease 到期时间（毫秒精度） |
-| `route_key` | `uuid` | 可空 | 无外键：可选路由键，含义由调用方决定。非空时只允许可服务集合包含该键的节点认领 |
+| `route_key` | `uuid` | 可空 | 无外键：可选不透明 UUID 路由键，含义由平台适配器决定；非空时仅可服务集合包含该路由键的节点可认领 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 

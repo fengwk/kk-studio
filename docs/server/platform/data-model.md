@@ -163,9 +163,9 @@ block-beta
 
 | 列 | 类型 | 约束 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `bigint` | 主键，固定为 1 | 首次启动时并发插入只保留一行，各节点回读该行 |
-| `mux_static_key` | `bytea` | `NOT NULL`，32 字节 | Server X25519 静态私钥，不经设置接口、配置同步或日志输出 |
-| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 身份初始化时间，与设置版本无关 |
+| `id` | `bigint` | 主键，固定为 1 | 单行固定主键（`1`） |
+| `mux_static_key` | `bytea` | `NOT NULL`，32 字节 | Server 32 字节 X25519 静态私钥（仅内部读写） |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 身份首次写入时间（初始化后不再原地更新） |
 
 ### L2 个人能力目录（9 表）
 
@@ -455,10 +455,10 @@ block-beta
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 凭据所属用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
 | `payload` | `jsonb` | `NOT NULL` | 凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显 |
-| `auth_kind` | `varchar(16)` | `NOT NULL` | `STATIC_KEY` 无区域、到期及刷新时间；`DEEP_LINK` 三者必填，只有后者进入刷新队列 |
-| `region` | `varchar(64)` | 可空 | 外部授权路由区域（如 CN / EN），刷新必须与原区域匹配 |
-| `expires_at` | `timestamptz(3)` | 可空 | 访问令牌过期时刻 |
-| `next_refresh_at` | `timestamptz(3)` | 可空 | 下一次后台自动续期时刻 |
+| `auth_kind` | `varchar(16)` | `NOT NULL` | 凭据认证策略种类：STATIC_KEY 静态密钥不刷新，DEEP_LINK 交互凭据按策略刷新 |
+| `region` | `varchar(64)` | 可空 | 外部路由区域（如 CN / EN），仅作路由不作凭据种类判定 |
+| `expires_at` | `timestamptz(3)` | 可空 | 访问令牌过期时刻（仅 DEEP_LINK） |
+| `next_refresh_at` | `timestamptz(3)` | 可空 | 下一次后台自动续期时刻（仅 DEEP_LINK） |
 | `status` | `varchar(32)` | `NOT NULL` | 凭据状态：CONNECTED、REFRESH_FAILED、REFRESH_UNCERTAIN 或 REAUTH_REQUIRED |
 | `last_refreshed_at` | `timestamptz(3)` | 可空 | 最近成功刷新时刻 |
 | `last_refresh_error` | `text` | 可空 | 最近一次刷新失败诊断（已脱敏） |
@@ -475,8 +475,8 @@ block-beta
 | --- | --- | --- | --- |
 | `owner_user_id` | `uuid` | 复合 PK，FK `studio_user` | 发起授权的用户 ID |
 | `plugin_id` | `varchar(64)` | 复合 PK | 无外键：插件安装身份存于 classpath，不存于 PostgreSQL |
-| `nonce_hash` | `char(64)` | 可空 | 未认领的挑战摘要。认领时原子清空并写入 `claim_hash` |
-| `claim_hash` | `char(64)` | 可空，与 `nonce_hash` 恰一非空 | 内部认领摘要。按账号、插件、配置版本、有效期与摘要核对后删除，不能再次消费 |
+| `nonce_hash` | `char(64)` | 可空 | 公开挑战句柄 SHA-256 摘要（与 claim_hash 恰一项非空，认领后清空） |
+| `claim_hash` | `char(64)` | 可空，与 `nonce_hash` 恰一非空 | 内部认领句柄 SHA-256 摘要（与 nonce_hash 恰一项非空，仅认领后可消费，覆盖或消费即失效） |
 | `config_version` | `bigint` | `NOT NULL` | 发起授权时的配置版本号 |
 | `region` | `varchar(64)` | `NOT NULL` | 授权目标区域 |
 | `expires_at` | `timestamptz(3)` | `NOT NULL`，CHECK 晚于 created_at | 授权尝试过期时刻 |
