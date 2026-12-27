@@ -181,7 +181,7 @@ public class S3StorageConfiguration {
    *
    * <p>锁连接是专用 DriverManager 会话，绝不借用业务连接池（持会话锁的连接若来自业务池会耗尽池容量，让需要新连接的嵌套事务永久等待）；连接信息只从 {@link
    * JdbcConnectionDetails} 读取，不打印 URL 与凭据；每次 acquire 在打开物理连接前先经过独立有界并发准入限流，close
-   * 释放锁并关闭会话后再归还准入槽位。阻塞取锁总预算由准入等待与会话局部 {@code statement_timeout} 共同分摊，到点按「上传忙」失败而不是无限等待。
+   * 释放锁并关闭会话后再归还准入槽位。阻塞取锁总预算覆盖准入、登录及 SQL；只有准入或锁竞争才按「上传忙」处理。
    */
   @Bean
   public StorageUploadOperationLock storageUploadOperationLock(
@@ -195,7 +195,23 @@ public class S3StorageConfiguration {
       credentials.setProperty("password", connectionDetails.getPassword());
     }
     return new StorageUploadOperationLock(
-        () -> DriverManager.getConnection(jdbcUrl, credentials),
+        remainingMillis -> {
+          // pgjdbc 的 URL 参数优先于 Properties。由持有许可的任务限定整个登录时间；
+          // 非零 loginTimeout 会让驱动另起线程，超时返回时物理连接可能仍在创建。
+          int seconds = Math.ceilDiv(remainingMillis, 1000);
+          String boundedUrl =
+              jdbcUrl
+                  + (jdbcUrl.contains("?") ? "&" : "?")
+                  + "loginTimeout=0&connectTimeout="
+                  + seconds
+                  + "&socketTimeout="
+                  + seconds
+                  + "&sslResponseTimeout="
+                  + remainingMillis
+                  + "&gssResponseTimeout="
+                  + remainingMillis;
+          return DriverManager.getConnection(boundedUrl, credentials);
+        },
         UPLOAD_LOCK_ACQUIRE_TIMEOUT,
         StorageUploadOperationLock.DEFAULT_MAX_CONCURRENT_CONNECTIONS);
   }

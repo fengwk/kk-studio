@@ -38,6 +38,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 
@@ -56,7 +57,7 @@ class StorageUploadOperationLockTest {
 
   private final StorageUploadOperationLock lock =
       new StorageUploadOperationLock(
-          this::openConnection,
+          millis -> openConnection(),
           ACQUIRE_TIMEOUT,
           StorageUploadOperationLock.DEFAULT_MAX_CONCURRENT_CONNECTIONS);
 
@@ -84,7 +85,7 @@ class StorageUploadOperationLockTest {
   @Test
   void closeIsIdempotentAndReleasesPermitExactlyOnce() throws Exception {
     StorageUploadOperationLock singleSlotLock =
-        new StorageUploadOperationLock(this::openConnection, ACQUIRE_TIMEOUT, 1);
+        new StorageUploadOperationLock(millis -> openConnection(), ACQUIRE_TIMEOUT, 1);
     UUID uploadId = UUID.randomUUID();
     StorageUploadOperationLock.Handle handle = singleSlotLock.acquire(uploadId);
 
@@ -121,7 +122,7 @@ class StorageUploadOperationLockTest {
   void blockedAcquireFailsBoundedInsteadOfHanging() {
     UUID uploadId = UUID.randomUUID();
     StorageUploadOperationLock shortTimeoutLock =
-        new StorageUploadOperationLock(this::openConnection, Duration.ofMillis(400), 2);
+        new StorageUploadOperationLock(millis -> openConnection(), Duration.ofMillis(400), 2);
     try (StorageUploadOperationLock.Handle held = lock.acquire(uploadId)) {
       long startedAt = System.nanoTime();
       DomainException error =
@@ -142,7 +143,7 @@ class StorageUploadOperationLockTest {
     AtomicInteger attempt = new AtomicInteger();
     StorageUploadOperationLock flakyLock =
         new StorageUploadOperationLock(
-            () -> {
+            millis -> {
               int step = attempt.getAndIncrement();
               if (step == 0) {
                 throw new SQLException("lock connection unavailable");
@@ -201,19 +202,19 @@ class StorageUploadOperationLockTest {
         NullPointerException.class, () -> new StorageUploadOperationLock(null, ACQUIRE_TIMEOUT, 1));
     assertThrows(
         NullPointerException.class,
-        () -> new StorageUploadOperationLock(this::openConnection, null, 1));
+        () -> new StorageUploadOperationLock(millis -> openConnection(), null, 1));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new StorageUploadOperationLock(this::openConnection, Duration.ZERO, 1));
+        () -> new StorageUploadOperationLock(millis -> openConnection(), Duration.ZERO, 1));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new StorageUploadOperationLock(this::openConnection, Duration.ofMillis(-1), 1));
+        () -> new StorageUploadOperationLock(millis -> openConnection(), Duration.ofMillis(-1), 1));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new StorageUploadOperationLock(this::openConnection, ACQUIRE_TIMEOUT, 0));
+        () -> new StorageUploadOperationLock(millis -> openConnection(), ACQUIRE_TIMEOUT, 0));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new StorageUploadOperationLock(this::openConnection, ACQUIRE_TIMEOUT, -1));
+        () -> new StorageUploadOperationLock(millis -> openConnection(), ACQUIRE_TIMEOUT, -1));
   }
 
   /** 测试意图：会话上的 SQL 失败必须上报为锁基础设施失败，且失败会话立即关闭并归还准入许可。 */
@@ -225,7 +226,7 @@ class StorageUploadOperationLockTest {
     AtomicBoolean failFirst = new AtomicBoolean(true);
     StorageUploadOperationLock failingLock =
         new StorageUploadOperationLock(
-            () -> failFirst.getAndSet(false) ? failing : openConnection(), ACQUIRE_TIMEOUT, 1);
+            millis -> failFirst.getAndSet(false) ? failing : openConnection(), ACQUIRE_TIMEOUT, 1);
 
     assertThrows(IllegalStateException.class, () -> failingLock.tryAcquire(UUID.randomUUID()));
     assertTrue(real.isClosed(), "a failed acquisition must close its dedicated session");
@@ -245,7 +246,7 @@ class StorageUploadOperationLockTest {
     AtomicBoolean failFirst = new AtomicBoolean(true);
     StorageUploadOperationLock failingLock =
         new StorageUploadOperationLock(
-            () -> failFirst.getAndSet(false) ? failing : openConnection(), ACQUIRE_TIMEOUT, 1);
+            millis -> failFirst.getAndSet(false) ? failing : openConnection(), ACQUIRE_TIMEOUT, 1);
 
     IllegalStateException error =
         assertThrows(IllegalStateException.class, () -> failingLock.acquire(UUID.randomUUID()));
@@ -268,7 +269,7 @@ class StorageUploadOperationLockTest {
         intercept(realRuntimeFail, "close", new IllegalStateException("close runtime boom"));
     StorageUploadOperationLock singleSlotLock =
         new StorageUploadOperationLock(
-            () -> {
+            millis -> {
               int current = step.getAndIncrement();
               if (current == 0) {
                 return failingSqlClose;
@@ -286,8 +287,7 @@ class StorageUploadOperationLockTest {
     assertDoesNotThrow(
         sqlFailHandle::close, "a failing session close must not surface to the caller");
     sqlFailHandle.close();
-    assertFalse(realSqlFail.isClosed(), "the intercepted session close failed as intended");
-    realSqlFail.close();
+    assertTrue(realSqlFail.isClosed(), "failed close must abort the session");
 
     StorageUploadOperationLock.Handle runtimeFailHandle =
         singleSlotLock.tryAcquire(UUID.randomUUID());
@@ -297,7 +297,7 @@ class StorageUploadOperationLockTest {
     assertEquals("close runtime boom", closeBoom.getMessage());
     assertDoesNotThrow(
         runtimeFailHandle::close, "repeat close after failure must be idempotent no-op");
-    realRuntimeFail.close();
+    assertTrue(realRuntimeFail.isClosed(), "failed close must abort the session");
 
     UUID uploadId = UUID.randomUUID();
     try (StorageUploadOperationLock.Handle third = singleSlotLock.tryAcquire(uploadId)) {
@@ -319,7 +319,7 @@ class StorageUploadOperationLockTest {
     AtomicBoolean failFirst = new AtomicBoolean(true);
     StorageUploadOperationLock failingLock =
         new StorageUploadOperationLock(
-            () -> failFirst.getAndSet(false) ? unlockFailing : openConnection(),
+            millis -> failFirst.getAndSet(false) ? unlockFailing : openConnection(),
             ACQUIRE_TIMEOUT,
             1);
 
@@ -346,7 +346,7 @@ class StorageUploadOperationLockTest {
     AtomicInteger peakHolders = new AtomicInteger();
     StorageUploadOperationLock boundedLock =
         new StorageUploadOperationLock(
-            () -> openTrackedConnection(appName, currentOpen, peakOpen),
+            millis -> openTrackedConnection(appName, currentOpen, peakOpen),
             Duration.ofSeconds(10),
             maxConnections);
 
@@ -419,7 +419,7 @@ class StorageUploadOperationLockTest {
     List<UUID> uploadIds = distinctKeyUploadIds(tasks);
     StorageUploadOperationLock boundedLock =
         new StorageUploadOperationLock(
-            () -> openTrackedConnection(appName, currentOpen, peakOpen),
+            millis -> openTrackedConnection(appName, currentOpen, peakOpen),
             Duration.ofSeconds(10),
             maxConnections);
 
@@ -477,7 +477,7 @@ class StorageUploadOperationLockTest {
     AtomicInteger openCalls = new AtomicInteger();
     StorageUploadOperationLock boundedLock =
         new StorageUploadOperationLock(
-            () -> {
+            millis -> {
               openCalls.incrementAndGet();
               return openConnection();
             },
@@ -522,7 +522,7 @@ class StorageUploadOperationLockTest {
     AtomicInteger openCalls = new AtomicInteger();
     StorageUploadOperationLock boundedLock =
         new StorageUploadOperationLock(
-            () -> {
+            millis -> {
               openCalls.incrementAndGet();
               return openConnection();
             },
@@ -566,7 +566,7 @@ class StorageUploadOperationLockTest {
     AtomicInteger openCalls = new AtomicInteger();
     StorageUploadOperationLock singleSlotLock =
         new StorageUploadOperationLock(
-            () -> {
+            millis -> {
               openCalls.incrementAndGet();
               return openConnection();
             },
@@ -636,7 +636,7 @@ class StorageUploadOperationLockTest {
     List<Long> recordedTimeouts = new CopyOnWriteArrayList<>();
     StorageUploadOperationLock boundedLock =
         new StorageUploadOperationLock(
-            () -> recordStatementTimeouts(openConnection(), recordedTimeouts),
+            millis -> recordStatementTimeouts(openConnection(), recordedTimeouts),
             Duration.ofMillis(1_000),
             2);
 
@@ -696,25 +696,22 @@ class StorageUploadOperationLockTest {
     assertAllSessionsClosed();
   }
 
-  /** 测试意图：若在打开物理连接期间总预算已耗尽，必须立即抛 STORAGE_CONFLICT 且绝不向 PostgreSQL 传入 statement_timeout=0。 */
+  /** 慢建连属于设施故障；即使调用方已超时，也必须保留许可直到迟到会话真正关闭。 */
   @Test
-  void expiredDeadlineAfterConnectionOpenThrowsConflictWithoutSettingZeroTimeout()
+  void expiredDeadlineAfterConnectionOpenClosesLateSessionWithoutSettingZeroTimeout()
       throws Exception {
     AtomicBoolean prepareStatementCalled = new AtomicBoolean();
     AtomicBoolean slowFirst = new AtomicBoolean(true);
+    CountDownLatch resume = new CountDownLatch(1);
+    Connection delayed = openConnection();
     StorageUploadOperationLock slowOpenLock =
         new StorageUploadOperationLock(
-            () -> {
-              Connection real = openConnection();
+            millis -> {
               if (slowFirst.getAndSet(false)) {
-                try {
-                  Thread.sleep(200);
-                } catch (InterruptedException interrupted) {
-                  Thread.currentThread().interrupt();
-                  throw new IllegalStateException(interrupted);
-                }
+                assertTrue(millis > 0 && millis <= 120);
+                awaitResume(resume);
                 return proxy(
-                    real,
+                    delayed,
                     (called, args) -> {
                       if ("prepareStatement".equals(called.getName())) {
                         prepareStatementCalled.set(true);
@@ -724,23 +721,144 @@ class StorageUploadOperationLockTest {
                     },
                     new AssertionError("must not issue SQL once acquireTimeout is exhausted"));
               }
-              return real;
+              return openConnection();
             },
             Duration.ofMillis(120),
             1);
 
-    DomainException error =
-        assertThrows(DomainException.class, () -> slowOpenLock.acquire(UUID.randomUUID()));
-    assertEquals(DomainErrorCode.CONFLICT, error.code());
-    assertEquals("STORAGE_CONFLICT", error.reason());
+    long start = System.nanoTime();
+    try {
+      assertThrows(IllegalStateException.class, () -> slowOpenLock.acquire(UUID.randomUUID()));
+      assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(1));
+      assertNull(slowOpenLock.tryAcquire(UUID.randomUUID()));
+    } finally {
+      resume.countDown();
+    }
+    waitUntilCondition(() -> isClosed(delayed), Duration.ofSeconds(2));
+    assertTrue(delayed.isClosed());
     assertFalse(
         prepareStatementCalled.get(),
         "must never call set_config('statement_timeout', '0', false) after deadline expiry");
 
-    try (StorageUploadOperationLock.Handle recovered = slowOpenLock.tryAcquire(UUID.randomUUID())) {
+    try (StorageUploadOperationLock.Handle recovered = slowOpenLock.acquire(UUID.randomUUID())) {
       assertNotNull(recovered, "expired slow-open attempt must close session and return permit");
     }
     assertAllSessionsClosed();
+  }
+
+  @Test
+  void canceledQueryIsNotLockContention() throws Exception {
+    Connection real = openConnection();
+    Connection canceled =
+        proxy(
+            real,
+            (method, args) ->
+                method.getName().equals("prepareStatement")
+                    && args[0].toString().contains("pg_advisory_lock"),
+            new SQLException("statement timeout", "57014"));
+    StorageUploadOperationLock bounded =
+        new StorageUploadOperationLock(millis -> canceled, ACQUIRE_TIMEOUT, 1);
+    IllegalStateException failure =
+        assertThrows(IllegalStateException.class, () -> bounded.acquire(UUID.randomUUID()));
+    assertEquals("57014", ((SQLException) failure.getCause()).getSQLState());
+    assertAllSessionsClosed();
+  }
+
+  @Test
+  void backgroundSqlTimeoutDoesNotReturnBusyOrReuseLateSession() throws Exception {
+    Connection real = openConnection();
+    CountDownLatch resume = new CountDownLatch(1);
+    AtomicInteger networkTimeout = new AtomicInteger();
+    Connection slow =
+        proxy(
+            real,
+            (method, args) -> {
+              if (method.getName().equals("setNetworkTimeout")) {
+                networkTimeout.set((int) args[1]);
+              }
+              if (method.getName().equals("prepareStatement")
+                  && args[0].toString().contains("pg_try_advisory_lock")) {
+                awaitResume(resume);
+              }
+              return false;
+            },
+            new AssertionError());
+    AtomicBoolean first = new AtomicBoolean(true);
+    StorageUploadOperationLock bounded =
+        new StorageUploadOperationLock(
+            millis -> first.getAndSet(false) ? slow : openConnection(), ACQUIRE_TIMEOUT, 1);
+    UUID id = UUID.randomUUID();
+    long start = System.nanoTime();
+    try {
+      assertThrows(IllegalStateException.class, () -> bounded.tryAcquire(id));
+      assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2));
+      assertTrue(networkTimeout.get() > 0 && networkTimeout.get() <= 1000);
+      assertNull(bounded.tryAcquire(id));
+      assertFalse(real.isClosed());
+    } finally {
+      resume.countDown();
+    }
+    try (StorageUploadOperationLock.Handle recovered = bounded.acquire(id)) {
+      assertTrue(real.isClosed());
+      assertNotNull(recovered);
+    }
+    assertAllSessionsClosed();
+  }
+
+  @Test
+  void stalledCleanupRetainsPermitAndAllowsReentrantClose() throws Exception {
+    Connection real = openConnection();
+    CountDownLatch resume = new CountDownLatch(1);
+    AtomicReference<StorageUploadOperationLock.Handle> handle = new AtomicReference<>();
+    AtomicInteger unlocks = new AtomicInteger();
+    Connection slow =
+        proxy(
+            real,
+            (method, args) -> {
+              if (method.getName().equals("prepareStatement")
+                  && args[0].toString().contains("pg_advisory_unlock")) {
+                handle.get().close();
+                unlocks.incrementAndGet();
+                return true;
+              }
+              if (method.getName().equals("close")) {
+                awaitResume(resume);
+              }
+              return false;
+            },
+            new SQLException("unlock failed"));
+    AtomicBoolean first = new AtomicBoolean(true);
+    StorageUploadOperationLock bounded =
+        new StorageUploadOperationLock(
+            millis -> first.getAndSet(false) ? slow : openConnection(), ACQUIRE_TIMEOUT, 1);
+    UUID id = UUID.randomUUID();
+    handle.set(bounded.acquire(id));
+    long start = System.nanoTime();
+    try {
+      handle.get().close();
+      handle.get().close();
+      assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2));
+      assertEquals(1, unlocks.get());
+      assertNull(bounded.tryAcquire(id));
+      assertFalse(real.isClosed());
+    } finally {
+      resume.countDown();
+    }
+    try (StorageUploadOperationLock.Handle recovered = bounded.acquire(id)) {
+      assertTrue(real.isClosed());
+      assertNotNull(recovered);
+      assertNull(bounded.tryAcquire(differentKey(id)));
+    }
+    assertAllSessionsClosed();
+  }
+
+  private static void awaitResume(CountDownLatch resume) {
+    try {
+      assertTrue(resume.await(5, TimeUnit.SECONDS));
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(interrupted);
+    }
   }
 
   /** 测试意图：真实 PostgreSQL 17 会话异常断开（崩溃恢复）后，advisory lock 立即由数据库释放；关闭失效句柄也不泄漏许可。 */
@@ -748,7 +866,7 @@ class StorageUploadOperationLockTest {
   void crashedPostgresSessionReleasesAdvisoryLockAndCleanupReturnsPermit() throws Exception {
     String appName = "kk-upload-lock-crash-" + UUID.randomUUID();
     StorageUploadOperationLock boundedLock =
-        new StorageUploadOperationLock(() -> openConnection(appName), ACQUIRE_TIMEOUT, 2);
+        new StorageUploadOperationLock(millis -> openConnection(appName), ACQUIRE_TIMEOUT, 2);
 
     UUID uploadId = UUID.randomUUID();
     StorageUploadOperationLock.Handle crashed = boundedLock.acquire(uploadId);
