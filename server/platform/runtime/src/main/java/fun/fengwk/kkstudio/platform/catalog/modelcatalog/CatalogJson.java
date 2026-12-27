@@ -8,6 +8,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 
 import java.math.BigDecimal;
+import java.util.Set;
 
 /** 模型目录适配器共享的只读 JSON 工具；错误消息只描述字段，不回显整份外部数据。 */
 final class CatalogJson {
@@ -74,5 +75,13 @@ final class CatalogJson {
       throw new CatalogPriceException(name + " must be a boolean");
     }
     return value.booleanValue();
+  }
+
+  static void validateKeys(JsonNode node, Set<String> allowed, String path) {
+    for (String key : node.propertyNames()) {
+      if (!allowed.contains(key)) {
+        throw new CatalogPriceException("unsupported v2 field at " + path + ": " + key);
+      }
+    }
   }
 }

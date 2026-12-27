@@ -6,4 +6,11 @@ final class CatalogPriceException extends RuntimeException {
   CatalogPriceException(String message) {
     super(message);
   }
+
+  static CatalogPriceException unsupportedRules(String reason) {
+    return new CatalogPriceException(
+        "token pricing rules cannot be represented exactly: "
+            + reason
+            + "; complete price not imported");
+  }
 }
