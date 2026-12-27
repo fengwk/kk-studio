@@ -125,6 +125,82 @@ func (api *failingWindowsProcessTerminationAPI) CloseHandle(handle windows.Handl
 	return api.closeErr
 }
 
+type blockedWindowsDrainAPI struct {
+	failingWindowsProcessTerminationAPI
+	entered chan struct{}
+	resume  chan struct{}
+}
+
+func (api *blockedWindowsDrainAPI) AwaitJobEmpty(ctx context.Context, job windows.Handle, budget time.Duration) error {
+	close(api.entered)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-api.resume:
+		return api.failingWindowsProcessTerminationAPI.AwaitJobEmpty(ctx, job, budget)
+	}
+}
+
+// Cancel only after Job termination starts; the shared worker still needs helper exit proof.
+func TestWindowsSupervisor_CancelDuringDrainKeepsTerminationRunning(t *testing.T) {
+	process := newWindowsScopeTestProcess(t)
+	process.helper = startTerminatedWindowsFixture(t)
+	process.job = 42
+	process.supervisor.processes[process.pid] = process
+	api := &blockedWindowsDrainAPI{entered: make(chan struct{}), resume: make(chan struct{})}
+	process.terminationAPI = api
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := make(chan error, 1)
+	go func() { first <- process.Terminate(ctx, time.Hour) }()
+	select {
+	case <-api.entered:
+	case <-time.After(time.Second):
+		t.Fatal("did not start immediate Job drain")
+	}
+	cancel()
+	select {
+	case err := <-first:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled termination = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled caller waited for Job drain")
+	}
+	deadline, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer stop()
+	if err := process.Terminate(deadline, 0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("concurrent caller before drain = %v", err)
+	}
+	select {
+	case <-process.terminationDone:
+		t.Fatal("cancellation settled the scope before drain")
+	default:
+	}
+	retry := make(chan error, 1)
+	go func() { retry <- process.Terminate(t.Context(), 0) }()
+	close(api.resume)
+	select {
+	case err := <-retry:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(windowsDrainBudget):
+		t.Fatal("retry did not observe completed cleanup")
+	}
+	select {
+	case <-process.done:
+	default:
+		t.Fatal("missing helper exit evidence")
+	}
+	if !process.settled || process.helper != 0 || process.job != 0 || len(process.supervisor.processes) != 0 {
+		t.Fatal("termination did not release scope ownership")
+	}
+	if !reflect.DeepEqual(api.terminatedJobs, []windows.Handle{42}) || !reflect.DeepEqual(api.drainedJobs, []windows.Handle{42}) || !reflect.DeepEqual(api.closedResources, []windows.Handle{42}) {
+		t.Fatalf("unexpected Job calls: %+v", api)
+	}
+}
+
 // Verify unproven termination is cached and aggregates injected drain/close errors.
 func TestWindowsSupervisor_UnprovenTerminationPreservesScopeAndAggregatesCleanupFailure(t *testing.T) {
 	process := newWindowsScopeTestProcess(t)

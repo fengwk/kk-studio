@@ -105,7 +105,7 @@ func (s *windowsSupervisor) Start(ctx context.Context, spec ProcessSpec) (Manage
 	if threadCloseErr == nil {
 		p.helperThread = 0
 	}
-	go p.waitHelper()
+	p.helperWatcher.Go(p.waitHelper)
 	if err := errors.Join(threadCloseErr, pipesCloseErr); err != nil {
 		return nil, p.cleanupFailedStart(err)
 	}

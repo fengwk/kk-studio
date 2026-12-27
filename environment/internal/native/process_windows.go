@@ -34,7 +34,11 @@ type windowsProcess struct {
 	helperMu         sync.Mutex
 	helperCode       uint32
 	helperWaitErr    error
-	mu               sync.Mutex
+	helperWatcher    sync.WaitGroup
+	gateOnce         sync.Once
+	settlementGate   chan struct{}
+	terminationOnce  sync.Once
+	terminationDone  chan struct{}
 	settled          bool
 	exit             ProcessExit
 	waitErr          error
@@ -146,6 +150,12 @@ func (p *windowsProcess) helperFailure() error {
 	return fmt.Errorf("the process scope helper exited with code %d before establishing the OS scope", code)
 }
 
+// Wait and forced termination share exclusive ownership of settlement and handles.
+func (p *windowsProcess) gate() chan struct{} {
+	p.gateOnce.Do(func() { p.settlementGate = make(chan struct{}, 1) })
+	return p.settlementGate
+}
+
 func (p *windowsProcess) Wait(ctx context.Context) (ProcessExit, error) {
 	select {
 	case <-ctx.Done():
@@ -157,8 +167,12 @@ func (p *windowsProcess) Wait(ctx context.Context) (ProcessExit, error) {
 		p.helperMu.Unlock()
 		return ProcessExit{}, fmt.Errorf("cannot wait for the process scope helper: %w", waitErr)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	select {
+	case p.gate() <- struct{}{}:
+		defer func() { <-p.settlementGate }()
+	case <-ctx.Done():
+		return ProcessExit{}, ctx.Err()
+	}
 	if p.terminationErr != nil {
 		return ProcessExit{}, p.terminationErr
 	}
@@ -173,6 +187,9 @@ func (p *windowsProcess) Wait(ctx context.Context) (ProcessExit, error) {
 		return ProcessExit{}, p.cacheConvergenceError(errors.New("the process scope job handle is missing"))
 	}
 	if err := awaitWindowsJobEmpty(ctx, p.job, windowsDrainBudget); err != nil {
+		if ctx.Err() != nil {
+			return ProcessExit{}, ctx.Err()
+		}
 		return ProcessExit{}, p.cacheConvergenceError(err)
 	}
 	p.exit = p.readExitFallback()
@@ -213,26 +230,44 @@ func (p *windowsProcess) helperStatus() (uint32, error) {
 	return p.helperCode, p.helperWaitErr
 }
 
+// Windows has no graceful Job signal: grace does not delay forced termination.
+// Once started, cleanup belongs to the process, not to any one caller's deadline.
 func (p *windowsProcess) Terminate(ctx context.Context, _ time.Duration) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.terminationErr != nil {
-		return p.terminationErr
-	}
-	if p.settled {
-		return p.closeErr
-	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	p.terminationOnce.Do(func() {
+		p.terminationDone = make(chan struct{})
+		go p.terminate()
+	})
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.terminationDone:
+		if p.terminationErr != nil {
+			return p.terminationErr
+		}
+		return p.closeErr
+	}
+}
+
+func (p *windowsProcess) terminate() {
+	defer close(p.terminationDone)
+	p.gate() <- struct{}{}
+	defer func() { <-p.settlementGate }()
+	if p.terminationErr != nil || p.settled {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), windowsDrainBudget+2*windowsForceKillBudget)
+	defer cancel()
 	api := p.terminationAPI
 	if api == nil {
 		api = nativeWindowsProcessTerminationAPI{}
 	}
 	resourceErrors := p.closeOwnerPipe()
-	converged, convergenceErrors := p.convergeJobScope(api)
+	converged, convergenceErrors := p.convergeJobScope(ctx, api)
 	resourceErrors = append(resourceErrors, p.releaseJobHandle(api))
-	convergenceErrors = append(convergenceErrors, p.awaitHelperExitWithKill(api, converged)...)
+	convergenceErrors = append(convergenceErrors, p.awaitHelperExitWithKill(ctx, api, converged)...)
 	if !converged || p.helperStillAlive() {
 		if len(convergenceErrors) == 0 {
 			convergenceErrors = append(convergenceErrors, errors.New("the process scope could not be proven converged"))
@@ -241,20 +276,19 @@ func (p *windowsProcess) Terminate(ctx context.Context, _ time.Duration) error {
 	if len(convergenceErrors) > 0 {
 		failures := append(convergenceErrors, resourceErrors...)
 		p.terminationErr = &ProcessScopeNotConvergedError{Cause: errors.Join(failures...)}
-		return p.terminationErr
+		return
 	}
 	p.settled = true
 	resourceErrors = append(resourceErrors, p.closeResources())
 	if err := errors.Join(resourceErrors...); err != nil {
 		p.terminationErr = err
-		return err
+		return
 	}
 	if err := removeStateDir(p.stateDir); err != nil {
 		p.terminationErr = err
-		return err
+		return
 	}
 	p.supervisor.remove(p.pid)
-	return nil
 }
 
 func (p *windowsProcess) closeOwnerPipe() []error {
@@ -268,18 +302,18 @@ func (p *windowsProcess) closeOwnerPipe() []error {
 	return failures
 }
 
-func (p *windowsProcess) convergeJobScope(api windowsProcessTerminationAPI) (bool, []error) {
+func (p *windowsProcess) convergeJobScope(ctx context.Context, api windowsProcessTerminationAPI) (bool, []error) {
 	var failures []error
 	converged := false
 	if p.job != 0 {
 		_ = api.TerminateJobObject(p.job, 1)
-		err := api.AwaitJobEmpty(context.Background(), p.job, windowsDrainBudget)
+		err := api.AwaitJobEmpty(ctx, p.job, windowsDrainBudget)
 		if err != nil {
 			failures = append(failures, err)
 		} else {
 			converged = true
 		}
-	} else if err := terminateWindowsProcessWithAPI(context.Background(), p.helper, windowsForceKillBudget, api); err != nil {
+	} else if err := terminateWindowsProcessWithAPI(ctx, p.helper, windowsForceKillBudget, api); err != nil {
 		failures = append(failures, err)
 	} else {
 		converged = true
@@ -299,14 +333,14 @@ func (p *windowsProcess) releaseJobHandle(api windowsProcessTerminationAPI) erro
 	return nil
 }
 
-func (p *windowsProcess) awaitHelperExitWithKill(api windowsProcessTerminationAPI, converged bool) []error {
+func (p *windowsProcess) awaitHelperExitWithKill(ctx context.Context, api windowsProcessTerminationAPI, converged bool) []error {
 	var failures []error
 	if converged {
-		if err := p.awaitHelperExit(context.Background(), windowsForceKillBudget); err != nil {
+		if err := p.awaitHelperExit(ctx, windowsForceKillBudget); err != nil {
 			if p.helper != 0 {
 				_ = api.TerminateProcess(p.helper, 1)
 			}
-			if err := p.awaitHelperExit(context.Background(), windowsForceKillBudget); err != nil {
+			if err := p.awaitHelperExit(ctx, windowsForceKillBudget); err != nil {
 				failures = append(failures, err)
 			}
 		}
@@ -364,6 +398,8 @@ func (p *windowsProcess) closeResources() error {
 	if p.helperStillAlive() {
 		failures = append(failures, errors.New("cannot close helper process handle before exit is proven"))
 	} else if p.helper != 0 {
+		// Never close a handle still being observed by WaitForSingleObject.
+		p.helperWatcher.Wait()
 		if err := windows.CloseHandle(p.helper); err != nil {
 			failures = append(failures, fmt.Errorf("cannot close helper process handle: %w", err))
 		} else {
