@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.plugin.opencli;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -675,8 +674,6 @@ class OpenCliHubClientContractTest {
         OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(apiKey), stubHttp);
 
     client.execute(List.of("bilibili", "hot"), 1000L);
-    // 取消先查询 PENDING 再 POST，连同上传与下载覆盖全部五类端点。
-    client.cancelPendingBestEffort("exec-1");
     client.upload(
         "test.bin", "application/octet-stream", 4L, new ByteArrayInputStream(new byte[4]));
     try (InputStream stream =
@@ -685,13 +682,7 @@ class OpenCliHubClientContractTest {
       assertNotNull(stream);
     }
 
-    assertEquals(5, capturedRequests.size());
-    assertTrue(
-        capturedRequests.stream()
-            .anyMatch(
-                request ->
-                    request.method().equals("POST")
-                        && request.uri().getPath().equals("/api/executions/exec-1/cancel")));
+    assertEquals(3, capturedRequests.size());
     for (HttpRequest request : capturedRequests) {
       assertEquals("Bearer " + apiKey, request.headers().firstValue("Authorization").orElse(null));
     }
@@ -1404,18 +1395,6 @@ class OpenCliHubClientContractTest {
     OpenCliHubException error =
         assertThrows(OpenCliHubException.class, () -> client.getExecution("exec-1", 0));
     assertEquals("OpenCLI Hub HTTP 302", error.getMessage());
-  }
-
-  @Test
-  void cancelPendingBestEffortHandlesTransportFailureGracefully() {
-    StubHttpClient stubHttp =
-        new StubHttpClient(
-            request -> {
-              throw new IOException("network disconnected during cancel");
-            });
-    OpenCliHubClient client =
-        OpenCliHubClientTestFixture.client(hub(), validCredentialAccess(DEFAULT_KEY), stubHttp);
-    assertDoesNotThrow(() -> client.cancelPendingBestEffort("exec-1"));
   }
 
   @Test

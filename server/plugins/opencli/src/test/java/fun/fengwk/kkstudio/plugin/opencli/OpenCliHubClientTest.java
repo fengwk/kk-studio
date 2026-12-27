@@ -39,7 +39,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** JDK HttpServer 验证 Hub wire、媒体流式边界、URL 同源约束和 cancel 语义。 */
@@ -214,9 +213,8 @@ class OpenCliHubClientTest {
   }
 
   @Test
-  void sendsExecutePollsStrictStatusesAndCancelsOnlyPending() {
+  void sendsExecuteWithConfiguredInstanceIdentityAndTimeout() {
     AtomicReference<JsonNode> executeBody = new AtomicReference<>();
-    AtomicInteger cancelCalls = new AtomicInteger();
     server.createContext(
         "/api/opencli/execute",
         exchange -> {
@@ -224,29 +222,14 @@ class OpenCliHubClientTest {
           executeBody.set(mapper.readTree(exchange.getRequestBody()));
           respond(exchange, 202, envelope(execution("exec-1", "PENDING", "", "[]")));
         });
-    server.createContext(
-        "/api/executions/exec-1",
-        exchange -> {
-          assertEquals("Bearer " + API_KEY, exchange.getRequestHeaders().getFirst("Authorization"));
-          if (exchange.getRequestURI().getPath().endsWith("/cancel")) {
-            cancelCalls.incrementAndGet();
-            respond(exchange, 200, envelope(execution("exec-1", "CANCELLED", "", "[]")));
-          } else if ("POST".equals(exchange.getRequestMethod())) {
-            throw new AssertionError("unexpected POST");
-          } else {
-            respond(exchange, 200, envelope(execution("exec-1", "PENDING", "", "[]")));
-          }
-        });
 
     Execution submitted = client.execute(List.of("bilibili", "hot"), 1000L);
-    client.cancelPendingBestEffort(submitted.id());
 
     assertEquals(ExecutionStatus.PENDING, submitted.status());
     // 私有身份与 apiKey 同属一次 snapshot：这里只验证请求体确实携带了已配置的实例身份
     assertEquals("instance-1", executeBody.get().get("instanceId").textValue());
     assertEquals(1000L, executeBody.get().get("timeoutMillis").longValue());
     assertEquals("bilibili", executeBody.get().get("argv").get(0).textValue());
-    assertEquals(1, cancelCalls.get());
   }
 
   /** 未配置私有身份时不发送 instanceId，由 Hub 自由路由。 */
@@ -272,19 +255,7 @@ class OpenCliHubClientTest {
   }
 
   @Test
-  void doesNotCancelRunningAndRejectsAnUnknownStatus() {
-    AtomicInteger cancelCalls = new AtomicInteger();
-    server.createContext(
-        "/api/executions/running",
-        exchange -> {
-          if ("POST".equals(exchange.getRequestMethod())) {
-            cancelCalls.incrementAndGet();
-          }
-          respond(exchange, 200, envelope(execution("running", "RUNNING", "", "[]")));
-        });
-    client.cancelPendingBestEffort("running");
-    assertEquals(0, cancelCalls.get());
-
+  void rejectsAnUnknownStatusAndInvalidWaitBounds() {
     server.createContext(
         "/api/executions/unknown",
         exchange -> respond(exchange, 200, envelope(execution("unknown", "RETRYING", "", "[]"))));

@@ -159,23 +159,6 @@ public class OpenCliHubClient implements AutoCloseable {
     return parseExecution(transport.sendEnvelope(request, timeout));
   }
 
-  /** 仅尝试取消 PENDING 作业；Hub 查询或取消失败不会改变调用方的本地终态。 */
-  public void cancelPendingBestEffort(String executionId) {
-    try {
-      Execution execution = getExecution(executionId, 0);
-      if (execution.status() != ExecutionStatus.PENDING) {
-        return;
-      }
-      HttpRequest.Builder request =
-          transport
-              .request("/api/executions/" + validateExecutionId(executionId) + "/cancel")
-              .POST(HttpRequest.BodyPublishers.noBody());
-      parseExecution(transport.sendEnvelope(request, requestTimeout()));
-    } catch (RuntimeException ignored) {
-      log.debug("OpenCLI Hub cancel failed type={}", ignored.getClass().getSimpleName());
-    }
-  }
-
   /**
    * 显式只读连接检查：用与其它端点完全相同的 scoped 凭据解析、Bearer、redirect NEVER、有界正文与 deadline 发送 {@code GET
    * /api/resources/dates}，并要求返回合法信封且 {@code data} 是数组。
