@@ -1,12 +1,9 @@
 package fun.fengwk.kkstudio.harness.api.session;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
-
-import java.util.UUID;
 
 /** Names 名称规范化 / 派生工具的白盒单元测试。 */
 class NamesTest {
@@ -43,31 +40,8 @@ class NamesTest {
   }
 
   @Test
-  void defaultSessionNameUsesFirstEightCharsOfCanonicalUuid() {
-    // session- 回退名 = "session-" + canonical UUID 前 8 位。
-    UUID id = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff");
-    assertEquals("session-00112233", Names.defaultSessionName(id));
-  }
-
-  @Test
   void rootThreadNameIsStable() {
     // NEW_SESSION 创建的 ROOT Thread 固定名 main；分支 Thread 名称由调用方显式给出。
     assertEquals("main", Names.rootThreadName());
-  }
-
-  @Test
-  void sessionNameFromUserTextCollapsesNormalizesAndTruncatesAtForty() {
-    // Session 文本名（自动命名路径，不设 256 上限）：null / 空白文本返回 null（调用方回退）；否则折叠单行 + 前 40 码点，无省略号。
-    assertNull(Names.sessionNameFromUserText(null));
-    assertNull(Names.sessionNameFromUserText("   \t "));
-    assertNull(Names.sessionNameFromUserText("\u3000\u00a0"));
-    assertEquals("hi there", Names.sessionNameFromUserText("  hi \n there  "));
-    assertEquals("a b", Names.sessionNameFromUserText(" a\u3000\u00a0 b "));
-    String over = "a".repeat(60);
-    String truncated = Names.sessionNameFromUserText(over);
-    assertEquals(40, truncated.codePointCount(0, truncated.length()));
-    assertEquals("a".repeat(40), truncated);
-    // 60 个字符既可在自动命名路径截到 40，也可完整作为手工名称（未超 256 上限）。
-    assertEquals(over, Names.normalize(over));
   }
 }

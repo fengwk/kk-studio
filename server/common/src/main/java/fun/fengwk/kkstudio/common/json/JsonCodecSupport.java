@@ -181,19 +181,6 @@ public final class JsonCodecSupport {
     return value.longValue();
   }
 
-  /** 读取可空正 long 字段：缺失或 JSON null 返回 null；其他非整数、越界或非正值按上下文拒绝。 */
-  public static Long nullablePositiveLong(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null || value.isNull()) {
-      return null;
-    }
-    if (!isLong(value) || value.longValue() <= 0) {
-      throw new IllegalArgumentException(
-          context + "." + field + " must be a positive integer or null");
-    }
-    return value.longValue();
-  }
-
   private static boolean isInt(JsonNode value) {
     return value != null && value.isIntegralNumber() && value.canConvertToInt();
   }

@@ -1,16 +1,13 @@
 package fun.fengwk.kkstudio.harness.api.session;
 
 import java.util.Objects;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Harness 名称（Session / Thread 显示名）的集中规范化与派生工具，Spring-free 的纯字符串工具。
+ * Harness 名称（Session / Thread 显示名）的集中规范化工具，Spring-free 的纯字符串工具。
  *
  * <p>所有手工名称与构造器入参统一经 {@link #normalize}：先把任意 Unicode 空白折叠为单个空格、再去掉首尾空格；结果必须非空且至多 {@value
- * #MAX_CODE_POINTS} 个 Unicode 码点，超长直接抛 {@link IllegalArgumentException}（不截断，长度非法是调用方错误）。 {@link
- * #sessionNameFromUserText} 是自动默认名路径，允许任意长文本并截前 {@value #SESSION_NAME_TEXT_CODE_POINTS} 个码点（无省略号）。
- * {@link #defaultSessionName} 派生「无文本时的回退名」。
+ * #MAX_CODE_POINTS} 个 Unicode 码点，超长直接抛 {@link IllegalArgumentException}（不截断，长度非法是调用方错误）。
  */
 public final class Names {
 
@@ -19,12 +16,6 @@ public final class Names {
    * varchar(256) 一致）。
    */
   public static final int MAX_CODE_POINTS = 256;
-
-  /** Session 默认名派生时使用的文本码点上限（前 40 个码点，无省略号）。 */
-  private static final int SESSION_NAME_TEXT_CODE_POINTS = 40;
-
-  /** 规范 UUID 文本（含连字符）的前缀截取长度，用于「session-/branch- + UUID 前 8 位」回退名。 */
-  private static final int UUID_PREFIX_LENGTH = 8;
 
   private static final String ROOT_THREAD_NAME = "main";
 
@@ -54,29 +45,9 @@ public final class Names {
     return collapsed;
   }
 
-  /** 派生新 Session 的默认回退名：{@code session-} + canonical session UUID 前 8 位（无文本内容时使用）。 */
-  public static String defaultSessionName(UUID sessionId) {
-    return "session-" + uuidPrefix(sessionId);
-  }
-
   /** 新创建 Thread 的 ROOT Thread 固定名称。 */
   public static String rootThreadName() {
     return ROOT_THREAD_NAME;
-  }
-
-  /**
-   * 从初始 terminal user-like message 的首个文本内容派生 Session 默认名（自动命名路径，不设 256 上限）：折叠为单行后取前 {@value
-   * #SESSION_NAME_TEXT_CODE_POINTS} 个 Unicode 码点（无省略号）；空白文本返回 null（由调用方回退）。
-   */
-  public static String sessionNameFromUserText(String firstText) {
-    if (firstText == null) {
-      return null;
-    }
-    String collapsed = collapseWhitespace(firstText);
-    if (collapsed.isEmpty()) {
-      return null;
-    }
-    return truncateCodePoints(collapsed, SESSION_NAME_TEXT_CODE_POINTS);
   }
 
   /** 折叠任意 Unicode 空白为单空格后去掉首尾空格；结果可能为空串（调用方决定空串语义）。 */
@@ -91,18 +62,5 @@ public final class Names {
       end--;
     }
     return collapsed.substring(begin, end);
-  }
-
-  private static String truncateCodePoints(String value, int maxCodePoints) {
-    return value
-        .codePoints()
-        .limit(maxCodePoints)
-        .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
-        .toString();
-  }
-
-  private static String uuidPrefix(UUID id) {
-    Objects.requireNonNull(id, "id");
-    return id.toString().substring(0, UUID_PREFIX_LENGTH);
   }
 }
