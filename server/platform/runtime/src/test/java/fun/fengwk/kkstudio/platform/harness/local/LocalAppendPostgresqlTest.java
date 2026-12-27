@@ -705,9 +705,11 @@ class LocalAppendPostgresqlTest {
         "CANCELLED",
         store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));
     var stopped = history();
+    var stoppedJournal = turnJournal();
 
     assertFalse(journal.recordSteer(claim, route, original, snapshot("{\"kind\":\"accepted\"}")));
     assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    assertEquals(stoppedJournal, turnJournal());
     sequence++;
     journal.commitEvents(
         claim,
@@ -727,6 +729,36 @@ class LocalAppendPostgresqlTest {
         claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
     assertEquals(stopped, history());
     assertEquals(List.of("append-1"), appliedTexts());
+  }
+
+  @Test
+  void pendingOnlySteerWithoutReceiptMaterializesOnceAtTurnEnd() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    assertNotNull(journal.reserveSteer(claim, route, snapshot("")));
+    assertTrue(turnJournal().path("steerReceipts").isMissingNode());
+
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    applied(1, 2);
+    assertEquals(List.of("append-1"), appliedTexts());
+    assertEquals(
+        1,
+        history().stream()
+            .filter(
+                e ->
+                    e.payload() instanceof AssistantErrorPayload error
+                        && error.error().code().equals("LOCAL_INPUT_UNCERTAIN"))
+            .count());
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    assertEquals(
+        0L,
+        jdbc()
+            .queryForObject(
+                "select count(*) from harness_thread_command where thread_id = ? and applied_entry_id is null and cancelled_at is null",
+                Long.class,
+                seed.threadId()));
   }
 
   @Test
