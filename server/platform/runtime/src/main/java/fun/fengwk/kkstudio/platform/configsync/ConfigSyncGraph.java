@@ -151,7 +151,7 @@ public final class ConfigSyncGraph {
     }
     Set<ConfigSyncRef> deps = new LinkedHashSet<>();
     modelGroupConfigCodec
-        .decode(model.groupConfigJson(), model.groupMembers())
+        .decode(model.groupConfigJson(), ModelGroupConfigCodec.toMemberDtos(model.groupMembers()))
         .getMembers()
         .forEach(member -> deps.add(ConfigSyncRefs.model(member.getModelName())));
     return List.copyOf(deps);

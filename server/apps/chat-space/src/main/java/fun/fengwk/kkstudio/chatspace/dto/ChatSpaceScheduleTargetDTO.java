@@ -2,17 +2,13 @@ package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
+
 import java.util.UUID;
 
 public record ChatSpaceScheduleTargetDTO(
-    Type type,
+    ScheduleTargetType type,
     @Nullable UUID threadId,
     @Nullable UUID groupId,
     @Nullable UUID environmentId,
-    @Nullable String cwd) {
-  public enum Type {
-    NEW_SESSION,
-    CONTINUE,
-    BRANCH
-  }
-}
+    @Nullable String cwd) {}

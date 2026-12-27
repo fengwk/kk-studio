@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupMember;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -41,6 +42,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
@@ -203,7 +205,17 @@ final class ConfigSyncFixtures {
         .kind(ModelKind.GROUP)
         .name(name)
         .groupConfigJson(GROUP_CONFIG_CODEC.encode(group))
-        .groupMembers(members)
+        .groupMembers(
+            members.stream()
+                .map(
+                    member ->
+                        new ModelGroupMember(
+                            UUID.nameUUIDFromBytes(
+                                ("member-" + member.getModelName())
+                                    .getBytes(StandardCharsets.UTF_8)),
+                            member.getModelName(),
+                            member.getVariant()))
+                .toList())
         .version(0L)
         .build();
   }
@@ -239,7 +251,7 @@ final class ConfigSyncFixtures {
     environment.setRegistrationTokenHash(RegistrationTokens.hash("token-" + name));
     DaemonConfigDTO config = new DaemonConfigDTO();
 
-    environment.setDaemonConfig(config);
+    environment.setConfigJson(DaemonConfigCodec.write(config));
     return environment;
   }
 

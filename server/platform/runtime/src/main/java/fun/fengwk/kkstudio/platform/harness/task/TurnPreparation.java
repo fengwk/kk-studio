@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -143,7 +144,10 @@ public class TurnPreparation {
             .map(EnvironmentConnection::readyMetadata)
             .map(ready -> ready.hostInfo())
             .orElse(null);
-    var config = environment.getDaemonConfig();
+    var config =
+        environment.getConfigJson() == null
+            ? null
+            : DaemonConfigCodec.read(environment.getConfigJson());
     var facts =
         new EnvironmentFacts(
             environment.getVersion(),

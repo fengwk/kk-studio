@@ -207,7 +207,11 @@ public class ModelService {
     ModelGroupConfigDTO group = mutation.group();
     boolean membersChanged =
         group != null
-            && !group.getMembers().equals(repository.listGroupMembers(ownerUserId, model.id()));
+            && !group
+                .getMembers()
+                .equals(
+                    ModelGroupConfigCodec.toMemberDtos(
+                        repository.listGroupMembers(ownerUserId, model.id())));
     persist(ownerUserId, model, expected);
     if (membersChanged) {
       persistMembers(ownerUserId, model.id(), group, members);
@@ -448,7 +452,9 @@ public class ModelService {
   private ModelGroupConfigDTO decodeGroup(Model model) {
     try {
       return groupCodec.decode(
-          model.groupConfigJson(), repository.listGroupMembers(model.ownerUserId(), model.id()));
+          model.groupConfigJson(),
+          ModelGroupConfigCodec.toMemberDtos(
+              repository.listGroupMembers(model.ownerUserId(), model.id())));
     } catch (DomainException error) {
       throw new IllegalStateException(
           "stored model group config is invalid: " + model.name(), error);

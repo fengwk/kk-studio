@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.platform.environment.dto;
+package fun.fengwk.kkstudio.platform.environment.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -23,6 +23,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigProtocolMapper;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
+import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.Collections;
@@ -95,7 +102,7 @@ class DaemonConfigCodecTest {
         configured.getBuiltinAgentsMdPaths(),
         DaemonConfigCodec.read(DaemonConfigCodec.write(configured)).getBuiltinAgentsMdPaths());
 
-    DaemonConfigDTO copied = DaemonConfigCodec.redactForOwner(configured);
+    DaemonConfigDTO copied = DaemonConfigCodec.validate(configured);
     assertEquals(configured.getBuiltinAgentsMdPaths(), copied.getBuiltinAgentsMdPaths());
     assertTrue(copied.getBuiltinAgentsMdPaths() != configured.getBuiltinAgentsMdPaths());
     assertEquals(
@@ -478,7 +485,7 @@ class DaemonConfigCodecTest {
   }
 
   @Test
-  void redactsAllMcpSecretsWithoutMutatingPersistedConfig() throws Exception {
+  void writeRejectsRedactedViewAndReadRejectsSecretConfiguredField() {
     DaemonConfigDTO config =
         DaemonConfigCodec.read(
             "{\"mcpServers\":{"
@@ -486,22 +493,20 @@ class DaemonConfigCodecTest {
                 + "\"env\":{\"TOKEN\":\"private-env\"}},"
                 + "\"api\":{\"type\":\"http\",\"url\":\"https://mcp.example/api\","
                 + "\"headers\":{\"Authorization\":\"private-header\"}}}}");
-    DaemonConfigDTO publicConfig = DaemonConfigCodec.redactForOwner(config);
-    assertNull(publicConfig.getMcpServers().get("search").getEnv());
-    assertNull(publicConfig.getMcpServers().get("api").getHeaders());
-    assertEquals(
-        Map.of("env.TOKEN", true),
-        publicConfig.getMcpServers().get("search").getSecretConfigured());
-    assertEquals(
-        Map.of("headers.Authorization", true),
-        publicConfig.getMcpServers().get("api").getSecretConfigured());
-    assertEquals("private-env", config.getMcpServers().get("search").getEnv().get("TOKEN"));
-    assertEquals(
-        "private-header", config.getMcpServers().get("api").getHeaders().get("Authorization"));
-    String publicJson = MAPPER.valueToTree(publicConfig).toString();
-    assertFalse(publicJson.contains("private-env"));
-    assertFalse(publicJson.contains("private-header"));
     assertTrue(DaemonConfigCodec.write(config).contains("private-env"));
+    assertFalse(DaemonConfigCodec.write(config).contains("secretConfigured"));
+
+    DaemonConfigDTO view = DaemonConfigCodec.validate(config);
+    view.getMcpServers()
+        .values()
+        .forEach(server -> server.setSecretConfigured(Map.of("env.TOKEN", true)));
+    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.write(view));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            DaemonConfigCodec.read(
+                "{\"mcpServers\":{\"search\":{\"type\":\"stdio\",\"command\":\"mcp\","
+                    + "\"secretConfigured\":{\"env.TOKEN\":true}}}}"));
   }
 
   @Test

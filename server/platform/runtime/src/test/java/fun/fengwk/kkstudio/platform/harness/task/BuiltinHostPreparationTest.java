@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -204,7 +205,7 @@ class BuiltinHostPreparationTest {
     if (builtinAgentsMdPaths != null) {
       DaemonConfigDTO daemonConfig = new DaemonConfigDTO();
       daemonConfig.setBuiltinAgentsMdPaths(builtinAgentsMdPaths);
-      environment.setDaemonConfig(daemonConfig);
+      environment.setConfigJson(DaemonConfigCodec.write(daemonConfig));
     }
     when(environments.getById(ENVIRONMENT_UUID)).thenReturn(environment);
     DaemonHostInfo host =

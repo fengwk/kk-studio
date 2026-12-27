@@ -3,9 +3,9 @@ package fun.fengwk.kkstudio.chatspace;
 import org.jspecify.annotations.Nullable;
 import org.springframework.scheduling.support.CronExpression;
 
-import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Frequency;
-import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Type;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -21,11 +21,11 @@ final class ScheduleTiming {
   private ScheduleTiming() {}
 
   /** Enumerate local minutes first: gaps have no instant, overlaps use the earlier instant. */
-  static Optional<Instant> next(ScheduleTriggerDTO trigger, String zone, Instant after) {
+  static Optional<Instant> next(ScheduleTrigger trigger, String zone, Instant after) {
     return search(trigger, zone, after, null);
   }
 
-  static Optional<Instant> previous(ScheduleTriggerDTO trigger, String zone, Instant at) {
+  static Optional<Instant> previous(ScheduleTrigger trigger, String zone, Instant at) {
     int minutes = catchUpMinutes(trigger);
     Instant start =
         minutes == 0 ? at.truncatedTo(ChronoUnit.MINUTES) : at.minus(Duration.ofMinutes(minutes));
@@ -34,7 +34,7 @@ final class ScheduleTiming {
 
   // With an upper bound keep only the latest match in (after, through].
   private static Optional<Instant> search(
-      ScheduleTriggerDTO trigger, String zone, Instant after, @Nullable Instant through) {
+      ScheduleTrigger trigger, String zone, Instant after, @Nullable Instant through) {
     require(
         trigger != null
             && trigger.type() != null
@@ -42,7 +42,7 @@ final class ScheduleTiming {
             && ZoneId.getAvailableZoneIds().contains(zone));
     ZoneId zoneId = ZoneId.of(zone);
     catchUpMinutes(trigger);
-    if (trigger.type() == Type.ONCE) {
+    if (trigger.type() == ScheduleTriggerType.ONCE) {
       require(
           trigger.localDate() != null
               && trigger.frequency() == null
@@ -91,7 +91,7 @@ final class ScheduleTiming {
     return Optional.ofNullable(latest);
   }
 
-  private static int catchUpMinutes(ScheduleTriggerDTO trigger) {
+  private static int catchUpMinutes(ScheduleTrigger trigger) {
     int catchUpMinutes = trigger.catchUpMinutes();
     require(catchUpMinutes >= 0 && catchUpMinutes <= 1440);
     return catchUpMinutes;
@@ -101,21 +101,22 @@ final class ScheduleTiming {
     return zone.getRules().getValidOffsets(local).stream().findFirst().map(local::toInstant);
   }
 
-  private static CronExpression repeat(ScheduleTriggerDTO t) {
-    Frequency f = t.frequency();
+  private static CronExpression repeat(ScheduleTrigger t) {
+    ScheduleTriggerFrequency f = t.frequency();
     require(
         f != null
             && t.localDate() == null
-            && (t.time() != null) == (f != Frequency.HOURLY && f != Frequency.CRON)
-            && (t.weekday() != null) == (f == Frequency.WEEKLY)
-            && (t.minute() != null) == (f == Frequency.HOURLY)
-            && (t.cron() != null) == (f == Frequency.CRON));
-    if (f == Frequency.CRON) {
+            && (t.time() != null)
+                == (f != ScheduleTriggerFrequency.HOURLY && f != ScheduleTriggerFrequency.CRON)
+            && (t.weekday() != null) == (f == ScheduleTriggerFrequency.WEEKLY)
+            && (t.minute() != null) == (f == ScheduleTriggerFrequency.HOURLY)
+            && (t.cron() != null) == (f == ScheduleTriggerFrequency.CRON));
+    if (f == ScheduleTriggerFrequency.CRON) {
       String expression = t.cron().strip();
       require(expression.split("\\s+").length == 5);
       return CronExpression.parse("0 " + expression);
     }
-    if (f == Frequency.HOURLY) {
+    if (f == ScheduleTriggerFrequency.HOURLY) {
       return CronExpression.parse("0 " + t.minute() + " * * * *");
     }
     LocalTime time = time(t.time());

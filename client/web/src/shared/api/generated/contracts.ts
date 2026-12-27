@@ -285,7 +285,7 @@ export interface ChatSpaceScheduleRunPageDTO {
   olderCursor?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO.Result */
+/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome */
 export type ChatSpaceScheduleRunResult =
   | 'SUBMITTED'
   | 'SKIPPED'
@@ -306,7 +306,7 @@ export interface ChatSpaceScheduleTargetDTO {
   cwd?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type */
+/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType */
 export type ChatSpaceScheduleTargetType =
   | 'NEW_SESSION'
   | 'CONTINUE'
@@ -645,7 +645,7 @@ export interface EnvironmentEventDTO {
   message: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel */
+/** Java：fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventLevel */
 export type EnvironmentEventLevel =
   | 'INFO'
   | 'WARN'
@@ -655,7 +655,7 @@ export const ENVIRONMENT_EVENT_LEVEL_VALUES: readonly EnvironmentEventLevel[] = 
   'WARN',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType */
+/** Java：fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventType */
 export type EnvironmentEventType =
   | 'CONNECTING'
   | 'READY'
@@ -2099,7 +2099,7 @@ export interface ScheduleTriggerDTO {
   catchUpMinutes?: number | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Frequency */
+/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency */
 export type ScheduleTriggerFrequency =
   | 'DAILY'
   | 'WEEKDAYS'
@@ -2115,7 +2115,7 @@ export const SCHEDULE_TRIGGER_FREQUENCY_VALUES: readonly ScheduleTriggerFrequenc
   'CRON',
 ]
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Type */
+/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType */
 export type ScheduleTriggerType =
   | 'REPEAT'
   | 'ONCE'
@@ -2323,7 +2323,7 @@ export interface StudioPasswordRequestDTO {
   newPassword: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.account.dto.StudioRole */
+/** Java：fun.fengwk.kkstudio.platform.account.role.StudioRole */
 export type StudioRole =
   | 'ADMIN'
   | 'USER'

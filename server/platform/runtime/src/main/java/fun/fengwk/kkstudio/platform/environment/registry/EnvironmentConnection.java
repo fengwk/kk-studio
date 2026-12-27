@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.environment.registry;
 
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 
 import java.time.Instant;
 import java.util.List;
@@ -23,7 +22,7 @@ public record EnvironmentConnection(
     Instant lastSeenAt,
     Instant leaseUntil,
     List<String> enabledCapabilities,
-    List<EnvironmentConfigurationProblemDTO> configurationProblems) {
+    List<EnvironmentConfigurationProblem> configurationProblems) {
 
   public EnvironmentConnection(
       UUID ownerNodeId,

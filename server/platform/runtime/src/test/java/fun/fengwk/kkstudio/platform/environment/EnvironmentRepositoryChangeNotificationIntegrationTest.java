@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
@@ -141,7 +142,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       created.setId(UUID.randomUUID());
       created.setOwnerUserId(OWNER_ID);
       created.setName("notify-failure-created");
-      created.setDaemonConfig(daemonConfig());
+      created.setConfigJson(DaemonConfigCodec.write(daemonConfig()));
       created.setRegistrationTokenHash(RegistrationTokens.hash("notify-failure-created-token"));
       assertThrows(
           DataAccessResourceFailureException.class,

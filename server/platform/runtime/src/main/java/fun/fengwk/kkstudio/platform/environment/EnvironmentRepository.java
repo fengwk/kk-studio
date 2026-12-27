@@ -5,7 +5,6 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 import fun.fengwk.kkstudio.work.DurableWorkQueries;
@@ -101,7 +100,7 @@ public class EnvironmentRepository {
                 .param("name", environment.getName())
                 .param("note", environment.getNote())
                 .param("relayOnly", environment.isRelayOnly())
-                .param("config", DaemonConfigCodec.write(environment.getDaemonConfig()))
+                .param("config", environment.getConfigJson())
                 .param("hash", environment.getRegistrationTokenHash())
                 .update()
             == 1;
@@ -125,7 +124,7 @@ public class EnvironmentRepository {
                 .param("owner", environment.getOwnerUserId())
                 .param("note", environment.getNote())
                 .param("relayOnly", environment.isRelayOnly())
-                .param("config", DaemonConfigCodec.write(environment.getDaemonConfig()))
+                .param("config", environment.getConfigJson())
                 .param("version", expectedVersion)
                 .update()
             == 1;
@@ -263,7 +262,7 @@ public class EnvironmentRepository {
     environment.setNote(rs.getString("description"));
     environment.setRelayOnly(rs.getBoolean("relay_only"));
     environment.setRegistrationTokenHash(rs.getString("registration_token_hash"));
-    environment.setDaemonConfig(DaemonConfigCodec.read(rs.getString("config_json")));
+    environment.setConfigJson(rs.getString("config_json"));
     environment.setVersion(rs.getLong("version"));
     environment.setDeletedAt(instant(rs, "deleted_at"));
     environment.setCreatedAt(instant(rs, "created_at"));
