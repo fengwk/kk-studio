@@ -673,7 +673,7 @@ block-beta
 | `execution_id` | `uuid` | PK，`NOT NULL`，FK `harness_execution_exit` | 稳定操作 UUID，与通用 REMOTE 退出事实共用主键 |
 | `kind` | `varchar(8)` | `NOT NULL` | 受管命令 EXEC 或文件发布 COPY |
 | `source_execution_id` | `uuid` | `NOT NULL`，FK `harness_execution_exit` | 发起操作的原受管执行 UUID，不从父退出事实推断 |
-| `turn_id` | `uuid` | `NOT NULL` | 无外键：回合身份无独立数据表；发起时冻结的回合 UUID |
+| `control_id` | `uuid` | `NOT NULL` | 无外键：源执行的控制目标 UUID，跨回合保持不变，不是历史条目 ID |
 | `copy_from_environment_id` | `uuid` | 可空，FK `environment` | COPY 的文件来源 Environment；EXEC 为空 |
 | `receipt_environment_id` | `uuid` | `NOT NULL`，FK `environment` | 实际执行命令或发布文件的证据宿主 Environment |
 | `receipt_daemon_instance_id` | `uuid` | `NOT NULL` | 无外键：Daemon 实例不存储于 PostgreSQL；受理时所绑定的 Daemon 进程实例 UUID，连接代次变化不改写 |
