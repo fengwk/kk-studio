@@ -28,7 +28,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TempAttachmentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
-import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -467,7 +467,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                 actor,
                 space,
                 null,
-                TempCreationBindingHash.sha256(actor, space, creationKey),
+                TempRelayAuthorization.creationKeyHash(actor, space, creationKey),
                 environment,
                 "/work"),
             receiptId,
