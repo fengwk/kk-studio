@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.thread.command;
 
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -46,7 +45,7 @@ final class TurnModelSelectionResolver {
     if (!ownerUserId.equals(model.ownerUserId())) {
       throw TurnRejection.of("current model owner does not match Agent owner");
     }
-    String modelIdentity = new FrozenModelIdentity(ownerUserId, model.id()).encode();
+    String modelIdentity = model.id().toString();
     if (model.kind() == ModelKind.GROUP) {
       return resolveGroup(ownerUserId, model, modelIdentity);
     }
@@ -122,7 +121,7 @@ final class TurnModelSelectionResolver {
     ModelDescriptor first = members.getFirst().descriptor();
     ModelDescriptor descriptor =
         new ModelDescriptor(
-            first.providerName(),
+            first.providerRef(),
             groupIdentity,
             first.modelId(),
             modalities,
@@ -149,15 +148,15 @@ final class TurnModelSelectionResolver {
       throw TurnRejection.of(
           "model variant not found: " + reference.modelName() + " variant=" + variantName);
     }
-    String providerName = new FrozenModelIdentity(ownerUserId, reference.providerId()).encode();
-    String modelName = new FrozenModelIdentity(ownerUserId, reference.modelId()).encode();
+    String providerRef = reference.providerId().toString();
+    String modelRef = reference.modelId().toString();
     if (reference.wireModelId() == null || reference.wireModelId().isBlank()) {
       throw TurnRejection.of("invalid model wire ID: " + reference.modelName());
     }
     ModelDescriptor descriptor =
         new ModelDescriptor(
-            providerName,
-            modelName,
+            providerRef,
+            modelRef,
             reference.wireModelId(),
             parsed.inputModalities(),
             parsed.tools(),
@@ -197,7 +196,7 @@ final class TurnModelSelectionResolver {
 
   /** 一个单 Model 的已解析执行身份；模型组的每个成员各有一份。 */
   record MemberRuntime(
-      String modelName,
+      String modelDisplayName,
       ProviderType providerType,
       ParsedAgentModelConfig parsed,
       ModelDescriptor descriptor,

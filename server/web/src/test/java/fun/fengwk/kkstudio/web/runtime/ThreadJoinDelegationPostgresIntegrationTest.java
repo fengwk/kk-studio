@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -57,14 +58,17 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
@@ -82,6 +86,7 @@ import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -93,6 +98,7 @@ import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinCompletion;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -114,6 +120,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
@@ -564,9 +571,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                         AgentRuntimeAdapter.ref(child),
                         parent.placement(),
                         childDelegationPath(parent),
-                        thread.headEntryId(),
                         epoch),
-                    null,
                     new BranchSettings(child.agentId(), child.executionOverride()),
                     null)));
   }
@@ -598,7 +603,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 new StopCommand(
                     parentThreadId, stopRequestId, threadState(parentThreadId).version())));
     assertFalse(stop.replayed());
-    UUID parentStopBoundary = stoppedTurnEndEntryId(stop, parentThreadId);
+    UUID parentStopBoundary = stopBoundaryEntryId(stop, parentThreadId);
     assertNotNull(parentStopBoundary);
     assertStoppedHead(parentThreadId, parentStopBoundary);
 
@@ -632,14 +637,14 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         derivedChildStopRequestId(stopRequestId, childThreadId),
         childReceipt.stopRequestId(),
         "child receipt carries the deterministic root+child derived stop id");
-    assertEquals(parentStopBoundary, parentReceipt.stoppedTurnEndEntryId());
+    assertEquals(parentStopBoundary, parentReceipt.stopBoundaryEntryId());
     assertEquals(1, parentReceipt.cancelledCommandCount());
     assertEquals(
         "coordinate the work",
         messageText(
             ((UserMessageCommandPayload) parentReceipt.cancelledInputs().getFirst().payload())
                 .message()));
-    assertEquals(threadState(childThreadId).headEntryId(), childReceipt.stoppedTurnEndEntryId());
+    assertEquals(threadState(childThreadId).headEntryId(), childReceipt.stopBoundaryEntryId());
     assertEquals(1, childReceipt.cancelledCommandCount());
     assertEquals(1, childReceipt.cancelledInputs().size());
     assertEquals(
@@ -675,12 +680,21 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(ThreadExecutionControl.STOPPED, threadState(parentThreadId).executionControl());
 
     // 重放同一 stop：返回持久回执集合，不产生第二次通知，也不遗留 Work。
+    var cancelledInput =
+        store.transaction(
+            tx -> {
+              var command =
+                  tx.commands().loadCancelledByRequest(parentThreadId, stopRequestId).getFirst();
+              return ((UserMessageCommandPayload) command.payload()).identity();
+            });
     StopResult replayedStop =
         runtime.stopTurn(
-            TurnControlCommands.stop(
-                runtime,
-                new StopCommand(
-                    parentThreadId, stopRequestId, threadState(parentThreadId).version())));
+            new TurnStopCommand(
+                parentThreadId,
+                cancelledInput.actorId(),
+                cancelledInput.turnId(),
+                stopRequestId,
+                threadState(parentThreadId).version()));
     assertTrue(replayedStop.replayed());
     assertEquals(
         Set.of(parentThreadId, childThreadId),
@@ -1313,7 +1327,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   @Test
-  void cancellingLeafSettlesIntermediateJoinWithoutAnotherModelStep() {
+  void cancellingLeafUnderWaitingSubagentLetsItContinueAndReport() {
     runProductionScenario("NESTED_CANCEL");
   }
 
@@ -1404,6 +1418,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     null,
                     environmentId,
                     "/workspace",
+                    WorkspaceMode.EXISTING,
                     coordinator.getId(),
                     List.of(new HarnessUserMessageContentDTO.TextDTO(rootPrompt))))
             .threadId();
@@ -1785,7 +1800,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
           assertEquals(replay, productionRunner.accept(appendedRequest));
         } else {
           var message = assertInstanceOf(UserMessageCommandPayload.class, appended.payload());
-          assertEquals(message.identity().turnId(), message.appendToTurnId());
+          assertTrue(message.isAppend());
           assertEquals("added direction", messageText(message.message()));
         }
       }
@@ -1813,7 +1828,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                         .filter(
                             command ->
                                 command.payload() instanceof UserMessageCommandPayload message
-                                    && message.appendToTurnId() != null)
+                                    && message.isAppend())
                         .count()
                     == 2,
             "both appends must be queued");
@@ -1822,7 +1837,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 .filter(
                     command ->
                         command.payload() instanceof UserMessageCommandPayload message
-                            && message.appendToTurnId() != null)
+                            && message.isAppend())
                 .map(
                     command -> ((UserMessageCommandPayload) command.payload()).message().toString())
                 .toList();
@@ -1851,7 +1866,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 .filter(
                     command ->
                         command.payload() instanceof UserMessageCommandPayload message
-                            && message.appendToTurnId() != null)
+                            && message.isAppend())
                 .toList();
         assertEquals(1, appends.size());
         assertEquals(ThreadCommandState.CANCELLED, appends.getFirst().state());
@@ -1942,17 +1957,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             "non-waking cancellation must be recorded at the closed-step boundary");
         assertEquals(ThreadJoinOutcome.CANCELLED, requireJoinReceipt(store, jobId).outcome());
         assertEquals(
-            before.stream()
-                .filter(
-                    entry ->
-                        entry.payload() instanceof TurnStartPayload turn
-                            && turn.reason() != TurnStartReason.STOP)
-                .count(),
+            before.stream().filter(entry -> entry.payload() instanceof TurnStartPayload).count(),
             runtime.getThreadHistory(parentId).path().entries().stream()
-                .filter(
-                    entry ->
-                        entry.payload() instanceof TurnStartPayload turn
-                            && turn.reason() != TurnStartReason.STOP)
+                .filter(entry -> entry.payload() instanceof TurnStartPayload)
                 .count());
         assertEquals(1, resultCommands(parentId).size());
         assertEquals(ThreadCommandState.APPLIED, resultCommands(parentId).getFirst().state());
@@ -2058,19 +2065,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
               parentId));
       if (!mode.equals("COMPACTION")) {
         long beforeSteps =
-            before.stream()
-                .filter(
-                    entry ->
-                        entry.payload() instanceof TurnStartPayload turn
-                            && turn.reason() != TurnStartReason.STOP)
-                .count();
+            before.stream().filter(entry -> entry.payload() instanceof TurnStartPayload).count();
         long afterSteps =
-            after.stream()
-                .filter(
-                    entry ->
-                        entry.payload() instanceof TurnStartPayload turn
-                            && turn.reason() != TurnStartReason.STOP)
-                .count();
+            after.stream().filter(entry -> entry.payload() instanceof TurnStartPayload).count();
         assertEquals(
             beforeSteps
                 + (mode.equals("TASK_APPEND_TWO")
@@ -2093,8 +2090,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             runtime.getThreadSnapshot(job.childThreadId()).runtimeStatus());
       }
       if (mode.equals("NESTED_CANCEL")) {
+        // 用户取消叶子时，其直接上级是仍在等待结果的内部子 Agent：继续运行一步完成正常汇报（不直接打扰 root）。
         assertEquals(
-            middleSteps,
+            middleSteps + 1,
             runtime.getThreadHistory(job.childThreadId()).path().entries().stream()
                 .filter(entry -> entry.payload() instanceof TurnStartPayload)
                 .count());
@@ -2221,7 +2219,6 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                       AgentRuntimeAdapter.ref(agent),
                       grant.placement(),
                       List.of(),
-                      headEntryId(threadId),
                       jdbc.queryForObject(
                           "select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 0)",
                           Long.class));
@@ -2271,9 +2268,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             ignored ->
                 jdbc.update(
                     """
-                    insert into chat_space_session (
+                    insert into chat_space_session (workspace_mode,
                         space_id, session_id, position, environment_id, cwd, created_by_user_id)
-                    values (?, ?, ?, ?, '/workspace', ?)
+                    values ('EXISTING',?, ?, ?, ?, '/workspace', ?)
                     """,
                     spaceId,
                     sessionId,
@@ -2288,11 +2285,14 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     var request = commandsOf(threadId).getFirst().stopRequestId();
     UUID boundaryId =
         store.readSnapshot(
-            tx -> tx.stops().findReceipt(threadId, request).orElseThrow().stoppedTurnEndEntryId());
+            tx -> tx.stops().findReceipt(threadId, request).orElseThrow().stopBoundaryEntryId());
     assertStoppedHead(threadId, boundaryId);
     var boundary = store.readSnapshot(tx -> tx.entries().find(boundaryId).orElseThrow().payload());
-    assertEquals(
-        TurnEndReason.ACCESS_REVOKED, assertInstanceOf(TurnEndPayload.class, boundary).reason());
+    TurnEndReason reason =
+        boundary instanceof StopPayload stop
+            ? stop.reason()
+            : assertInstanceOf(TurnEndPayload.class, boundary).reason();
+    assertEquals(TurnEndReason.ACCESS_REVOKED, reason);
   }
 
   /** 接受一个根 Session（无执行父关系）。 */
@@ -2409,12 +2409,10 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             AgentRuntimeAdapter.ref(frozenAgent),
             null,
             List.of(),
-            thread.headEntryId(),
             epoch);
     return new UserMessageCommandPayload(
         AgentMessage.user(prompt),
         identity,
-        null,
         new BranchSettings(frozenAgent.agentId(), frozenAgent.executionOverride()),
         null);
   }
@@ -2524,30 +2522,30 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   /**
-   * 断言停止边界是当前 head 路径上的 {@code STOPPED} 非 continuation TURN_END。停止后历史可继续 append（例如
-   * NOTIFICATION），因此边界只保证是 head 的祖先（含自身），不要求恰为当前 head。
+   * 断言停止边界是 Stop 回执给出的 STOP 控制 Entry 或 {@code STOPPED} 非 continuation TURN_END，且位于当前 head 路径上。
+   * 停止后历史可继续 append（例如 NOTIFICATION），因此边界只保证是 head 的祖先（含自身），不要求恰为当前 head。
    */
-  private void assertStoppedHead(UUID threadId, UUID expectedTurnEndEntryId) {
+  private void assertStoppedHead(UUID threadId, UUID expectedBoundaryEntryId) {
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().find(threadId).orElseThrow();
           assertTrue(
               tx.entries().loadPath(thread.headEntryId()).entries().stream()
-                  .anyMatch(entry -> entry.id().equals(expectedTurnEndEntryId)),
+                  .anyMatch(entry -> entry.id().equals(expectedBoundaryEntryId)),
               "stop boundary must be on the current head path");
-          TurnEndPayload boundary =
-              assertInstanceOf(
-                  TurnEndPayload.class,
-                  tx.entries().find(expectedTurnEndEntryId).orElseThrow().payload());
-          assertEquals(TurnEndOutcome.STOPPED, boundary.outcome());
-          assertFalse(boundary.continueModel());
+          var payload = tx.entries().find(expectedBoundaryEntryId).orElseThrow().payload();
+          if (!(payload instanceof StopPayload)) {
+            TurnEndPayload boundary = assertInstanceOf(TurnEndPayload.class, payload);
+            assertEquals(TurnEndOutcome.STOPPED, boundary.outcome());
+            assertFalse(boundary.continueModel());
+          }
           return null;
         });
   }
 
   /** 从一次 Stop 的完整受影响集合中取出目标 Thread 自己的停止边界。 */
-  private static UUID stoppedTurnEndEntryId(StopResult stop, UUID threadId) {
-    return receipt(stop, threadId).stoppedTurnEndEntryId();
+  private static UUID stopBoundaryEntryId(StopResult stop, UUID threadId) {
+    return receipt(stop, threadId).stopBoundaryEntryId();
   }
 
   /** 取出某个节点的停止回执；缺失即断言失败。 */
@@ -2658,5 +2656,176 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
       }
     }
     throw new AssertionError("timed out waiting for: " + message);
+  }
+
+  @Test
+  void userCancelOfChildUnderMainAgentWritesOnlyNonWakingEntryAndNeverCreatesTurn()
+      throws Exception {
+    UUID rootSessionId = UUID.randomUUID();
+    UUID rootThreadId = UUID.randomUUID();
+    acceptRootSession(rootSessionId, rootThreadId, "root initial");
+    startTestDispatcher();
+    awaitTrue(
+        () -> runtime.getThreadSnapshot(rootThreadId).runtimeStatus() == ThreadRuntimeStatus.IDLE,
+        "root initial turn completes before child is created");
+    stopTestDispatchers();
+
+    UUID childInvocation = UUID.randomUUID();
+    UUID childThreadId = derivedChildThreadId(childInvocation);
+    acceptChildSession(rootThreadId, childInvocation, headEntryId(rootThreadId), "child work");
+    long rootTurnStartsBefore = countTurnStarts(rootThreadId);
+    long rootMessagesBefore = countMessages(rootThreadId);
+
+    var activeRoot = runtime.findActiveThreadTurn(rootThreadId).orElseThrow();
+    runtime.cancelJob(
+        rootThreadId, childInvocation.toString(), activeRoot.actorId(), activeRoot.turnId());
+
+    assertEquals(ThreadExecutionControl.STOPPED, threadState(childThreadId).executionControl());
+    assertEquals(ThreadExecutionControl.RUNNABLE, threadState(rootThreadId).executionControl());
+    assertEquals(
+        JobCancelReason.USER,
+        stopReasonFor(childThreadId),
+        "user cancel source persisted on receipt");
+    List<ThreadCommand> results = resultCommands(rootThreadId);
+    assertEquals(1, results.size());
+    NotificationPayload queuedNotice = notificationOf(results.getFirst());
+    assertEquals(JobStatus.CANCELLED, queuedNotice.job().status());
+    assertEquals(JobCancelReason.USER, queuedNotice.job().cancelReason());
+    assertFalse(queuedNotice.wakesModel(ThreadKind.USER));
+    assertFalse(
+        store.<Boolean>transaction(
+            tx ->
+                ThreadInputDemand.hasInputDemand(
+                    tx, tx.threads().find(rootThreadId).orElseThrow())));
+
+    // 竞态/重复取消：Join 已冻结后再次取消直接按已完成返回，绝不产生第二条结果。
+    assertEquals(
+        "Already finished.", runtime.cancelOwnJob(rootThreadId, childInvocation.toString()));
+    assertEquals(1, resultCommands(rootThreadId).size());
+
+    startTestDispatcher();
+    awaitTrue(
+        () ->
+            resultCommands(rootThreadId).stream()
+                .allMatch(c -> c.state() == ThreadCommandState.APPLIED),
+        "passive cancellation receipt is written to history");
+    EntryPath rootPath = runtime.getThreadHistory(rootThreadId).path();
+    assertEquals(
+        rootTurnStartsBefore, countTurnStarts(rootThreadId), "cancel must not open a Turn");
+    assertTrue(
+        rootPath.entries().stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof NotificationPayload n
+                        && n.job() != null
+                        && n.job().cancelReason() == JobCancelReason.USER));
+    assertEquals(
+        rootMessagesBefore, countMessages(rootThreadId), "cancel Entry is not an assistant reply");
+  }
+
+  @Test
+  void userCancelOfGrandchildOnlyNotifiesDirectSubagentParentWhichContinuesToReport() {
+    UUID rootThreadId = UUID.randomUUID();
+    acceptRootSession(UUID.randomUUID(), rootThreadId, "root work");
+    UUID midInvocation = UUID.randomUUID();
+    UUID midThreadId = derivedChildThreadId(midInvocation);
+    acceptChildSession(rootThreadId, midInvocation, headEntryId(rootThreadId), "mid work");
+    UUID leafInvocation = UUID.randomUUID();
+    UUID leafThreadId = derivedChildThreadId(leafInvocation);
+    acceptChildSession(midThreadId, leafInvocation, headEntryId(midThreadId), "leaf work");
+
+    var midActive = runtime.findActiveThreadTurn(midThreadId).orElseThrow();
+    runtime.cancelJob(
+        midThreadId, leafInvocation.toString(), midActive.actorId(), midActive.turnId());
+
+    assertEquals(ThreadExecutionControl.STOPPED, threadState(leafThreadId).executionControl());
+    assertEquals(ThreadExecutionControl.RUNNABLE, threadState(midThreadId).executionControl());
+    assertEquals(ThreadExecutionControl.RUNNABLE, threadState(rootThreadId).executionControl());
+    assertEquals(JobCancelReason.USER, stopReasonFor(leafThreadId));
+
+    List<ThreadCommand> midResults = resultCommands(midThreadId);
+    assertEquals(1, midResults.size());
+    NotificationPayload midNotice = notificationOf(midResults.getFirst());
+    assertEquals(JobCancelReason.USER, midNotice.job().cancelReason());
+    assertEquals(leafThreadId, midNotice.sourceThreadId());
+    assertTrue(midNotice.wakesModel(ThreadKind.SUBAGENT));
+
+    // 不越级通知：root 没有收到 leaf 的结果，mid 对 root 的 Join 也尚未结算。
+    assertTrue(resultCommands(rootThreadId).isEmpty());
+    assertFalse(requireJoin(store, midInvocation).matched());
+
+    startTestDispatcher();
+    awaitTrue(
+        () -> resultCommands(rootThreadId).size() == 1,
+        "mid continues after grandchild user-cancel and delivers its own normal report to root");
+    ThreadCommand rootDelivery = resultCommands(rootThreadId).getFirst();
+    NotificationPayload rootNotice = notificationOf(rootDelivery);
+    assertEquals(midThreadId, rootNotice.sourceThreadId());
+    assertEquals(JobStatus.COMPLETED, rootNotice.job().status());
+    assertNull(rootNotice.job().cancelReason());
+    assertTrue(requireJoin(store, leafInvocation).matched());
+  }
+
+  @Test
+  void modelCancelOfSubagentDoesNotWakeSubagentParentAndCascadeReceiptsDoNotWake() {
+    UUID rootThreadId = UUID.randomUUID();
+    acceptRootSession(UUID.randomUUID(), rootThreadId, "root work");
+    UUID midInvocation = UUID.randomUUID();
+    UUID midThreadId = derivedChildThreadId(midInvocation);
+    acceptChildSession(rootThreadId, midInvocation, headEntryId(rootThreadId), "mid work");
+    UUID leafInvocation = UUID.randomUUID();
+    UUID leafThreadId = derivedChildThreadId(leafInvocation);
+    acceptChildSession(midThreadId, leafInvocation, headEntryId(midThreadId), "leaf work");
+    UUID grandInvocation = UUID.randomUUID();
+    UUID grandThreadId = derivedChildThreadId(grandInvocation);
+    acceptedChildSession(
+        leafThreadId, grandInvocation, headEntryId(leafThreadId), "grandchild work", MAX_DEPTH + 1);
+
+    assertEquals(
+        "Cancellation requested.", runtime.cancelOwnJob(midThreadId, leafInvocation.toString()));
+
+    assertEquals(ThreadExecutionControl.STOPPED, threadState(leafThreadId).executionControl());
+    assertEquals(ThreadExecutionControl.STOPPED, threadState(grandThreadId).executionControl());
+    assertEquals(ThreadExecutionControl.RUNNABLE, threadState(midThreadId).executionControl());
+    assertEquals(JobCancelReason.MODEL, stopReasonFor(leafThreadId));
+    assertEquals(JobCancelReason.OWNER_STOPPED, stopReasonFor(grandThreadId));
+
+    // 模型取消给直接上级子 Agent：写通知事实但不唤醒；用户/模型语义一致由 JobReceipt.cancelReason 承载。
+    List<ThreadCommand> midResults = resultCommands(midThreadId);
+    assertEquals(1, midResults.size());
+    NotificationPayload midNotice = notificationOf(midResults.getFirst());
+    assertEquals(JobCancelReason.MODEL, midNotice.job().cancelReason());
+    assertFalse(midNotice.wakesModel(ThreadKind.SUBAGENT));
+
+    // 级联停止孙任务：其直接上级 leaf 已 STOPPED，结果直接物化为历史 Entry 而不唤醒。
+    EntryPath leafPath = runtime.getThreadHistory(leafThreadId).path();
+    assertTrue(
+        leafPath.entries().stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof NotificationPayload n
+                        && n.job() != null
+                        && n.job().cancelReason() == JobCancelReason.OWNER_STOPPED));
+    assertEquals(
+        0, countTurnStarts(leafThreadId), "stopped leaf receives cascade result only as Entry");
+
+    // 不越级通知 root。
+    assertTrue(resultCommands(rootThreadId).isEmpty());
+  }
+
+  private long countTurnStarts(UUID threadId) {
+    return runtime.getThreadHistory(threadId).path().entries().stream()
+        .filter(e -> e.payload() instanceof TurnStartPayload)
+        .count();
+  }
+
+  private long countMessages(UUID threadId) {
+    return runtime.getThreadHistory(threadId).path().entries().stream()
+        .filter(e -> e.payload() instanceof MessagePayload)
+        .count();
+  }
+
+  private JobCancelReason stopReasonFor(UUID threadId) {
+    return store.transaction(tx -> tx.stops().loadByThread(threadId).getLast().cancelReason());
   }
 }

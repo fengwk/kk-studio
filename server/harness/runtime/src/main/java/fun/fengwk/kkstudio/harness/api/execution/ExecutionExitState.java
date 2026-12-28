@@ -36,7 +36,7 @@ public enum ExecutionExitState {
   /**
    * 要求本证据适用于该执行种类。
    *
-   * <p>外部执行（REMOTE、LOCAL_TURN、JOB）的退出只能由远端确认，不能用 Studio 退出或本地所有者退出结算；本地 DRIVER/TOOL 不能使用远端确认。
+   * <p>外部执行（REMOTE、LOCAL_EXECUTION、JOB）的退出只能由远端确认，不能用 Studio 退出或本地所有者退出结算；本地 DRIVER/TOOL 不能使用远端确认。
    */
   public void requireApplicableTo(ExecutionExitKind kind) {
     if (this == REMOTE_ACKNOWLEDGED && !kind.external()) {

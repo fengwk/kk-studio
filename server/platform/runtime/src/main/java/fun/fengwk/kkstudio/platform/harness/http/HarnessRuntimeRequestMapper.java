@@ -124,7 +124,6 @@ public final class HarnessRuntimeRequestMapper {
                     answer.turnId(),
                     answer.questionId(),
                     requireRequired(answer.submissionId(), "submissionId"),
-                    actorId.toString(),
                     false,
                     requireList(answer.answers(), "answers"));
               }
@@ -134,7 +133,6 @@ public final class HarnessRuntimeRequestMapper {
                   requireRequired(decline.turnId(), "turnId"),
                   invocationId,
                   requireRequired(decline.submissionId(), "submissionId"),
-                  actorId.toString(),
                   true,
                   List.of());
             });
@@ -149,15 +147,15 @@ public final class HarnessRuntimeRequestMapper {
 
   /** 把审批请求映射为命令。操作者身份由调用方从认证上下文解析后显式传入，绝不读取请求体中的身份字段。 */
   public static TurnToolApprovalCommand toTurnToolApprovalCommand(
-      String threadId, String toolInvocationId, HarnessToolApprovalDTO dto, String actor) {
+      String threadId, String toolInvocationId, HarnessToolApprovalDTO dto, UUID actorId) {
     return new TurnToolApprovalCommand(
-        parseUuid(actor, "actor"),
+        actorId,
         parseUuid(dto == null ? null : dto.getTurnId(), "turnId"),
-        toToolApprovalCommand(threadId, toolInvocationId, dto, actor));
+        toToolApprovalCommand(threadId, toolInvocationId, dto));
   }
 
   public static ToolApprovalCommand toToolApprovalCommand(
-      String threadId, String toolInvocationId, HarnessToolApprovalDTO dto, String actor) {
+      String threadId, String toolInvocationId, HarnessToolApprovalDTO dto) {
     requireNonNull(dto, "approvalDTO");
     ToolApprovalDecision parsed =
         switch (requireNonNull(dto.getDecision(), "decision")) {
@@ -172,7 +170,6 @@ public final class HarnessRuntimeRequestMapper {
                 parseUuid(toolInvocationId, "toolInvocationId"),
                 parsed,
                 parseUuid(dto.getDecisionId(), "decisionId"),
-                requireText(actor, "actor"),
                 dto.getReason()));
   }
 

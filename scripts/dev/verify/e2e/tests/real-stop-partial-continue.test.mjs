@@ -120,7 +120,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
   let phase = 'idle'
   let agentRecord = null
   let firstStopRequest = null
-  let stoppedTurnEndEntryId = null
+  let stopBoundaryEntryId = null
   let abortedEntryId = null
   let postStopReads = 0
   let followUpMarker = null
@@ -162,7 +162,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     return {
       threadId,
       stopRequestId: firstStopRequest.stopRequestId,
-      stoppedTurnEndEntryId,
+      stopBoundaryEntryId,
       cancelledCommandCount: 0,
       cancelledInputs: [],
     }
@@ -243,6 +243,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         assert.match(options.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/i)
         assert.equal(options.body.agentId, agentId)
         assert.equal(options.body.expectedHeadEntryId, thread.headEntryId)
+        assert.equal(Object.hasOwn(options.body, 'controlId'), false)
         assert.equal(Object.hasOwn(options.body, 'turnId'), false)
         assert.equal(options.body.contents.length, 1)
         const text = options.body.contents[0].text
@@ -292,7 +293,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         }
         return {
           status: 200,
-          json: { sessionId, threadId, turnId: randomUUID(), commandSequence: sequence },
+          json: { sessionId, threadId, controlId: randomUUID(), commandSequence: sequence },
         }
       }
       throw new Error(`Unexpected mock request: ${method} ${url}`)
@@ -382,7 +383,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           }
           stopRequests.push(firstStopRequest)
           abortedEntryId = randomUUID()
-          stoppedTurnEndEntryId = randomUUID()
+          stopBoundaryEntryId = randomUUID()
           entries.push(
             {
               ...sessionEntry('ASSISTANT_ABORTED', {
@@ -395,12 +396,12 @@ function createStopCaseContext({ exitConverges = true } = {}) {
             },
             {
               ...sessionEntry('TURN_END', { outcome: 'STOPPED' }),
-              entryId: stoppedTurnEndEntryId,
+              entryId: stopBoundaryEntryId,
             },
           )
           thread = {
             ...thread,
-            headEntryId: stoppedTurnEndEntryId,
+            headEntryId: stopBoundaryEntryId,
             version: (BigInt(thread.version) + 1n).toString(),
             executionControl: 'STOPPED',
             status: 'RUNNING',

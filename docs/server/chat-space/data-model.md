@@ -1,8 +1,8 @@
 # ChatSpace 数据模型
 
-[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 9 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
+[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 11 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
 
-## 9 张表结构关系
+## 11 张表结构关系
 
 ```mermaid
 ---
@@ -20,10 +20,12 @@ block-beta
     SA["chat_space_agent"]
   end
 
-  block:tree["目录树（2 表）"]
+  block:tree["目录与分支操作（4 表）"]
     columns 2
     G["chat_space_group"]:::info
     I["chat_space_session"]:::info
+    OP["chat_space_thread_operation"]
+    WS["chat_space_thread_workspace"]
   end
 
   block:sched["定时排期（3 表）"]
@@ -47,7 +49,9 @@ block-beta
 | `chat_space_environment` | `(space_id, environment_id)` | 复合外键同时校验分享人是空间成员且为环境所有者；环境物理删时级联清理 |
 | `chat_space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
 | `chat_space_group` | `id`；`(space_id, id)` 唯一；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；数据库禁止以自身为父，应用持空间锁沿父链排除间接环 |
-| `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `cwd`；可选保存创建幂等摘要 |
+| `chat_space_thread_workspace` | `thread_id` 主键；与 `session_id` 组成复合外键 | 记录托管分支的实际工作目录和初始提交 |
+| `chat_space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用一个分支，合并同时占用两个分支 |
+| `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `workspace_mode`，仅已有目录填写 `cwd`；可选保存创建幂等摘要 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 为创建时分配的随机 UUID，不保存创建请求摘要 |
 | `chat_space_schedule_creation` | `schedule_id`；`uk_chat_space_schedule_creation_request (actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果排期 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，排期删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`，`space_id` 有索引 `idx_chat_space_schedule_creation_space`；`request_hash` 限 64 位小写十六进制 |
 | `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；保留本次写入及其余按 `(created_at, id)` 降序的前 99 条；查询则按 `(scheduled_at, id)` 降序。因归档或账号停用跳过的触发点不写行 |
@@ -58,7 +62,7 @@ block-beta
 
 ## 逐表字段结构
 
-以下列出 ChatSpace 9 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
+以下列出 ChatSpace 11 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
 
 ### `chat_space`
 
@@ -127,12 +131,34 @@ block-beta
 | `group_id` | `uuid` | 可空，复合 FK 同空间分组 | 同一空间内的分组；为空表示根级 |
 | `position` | `integer` | `NOT NULL` | 分组内 Session 序列中从零开始的顺序 |
 | `environment_id` | `uuid` | `NOT NULL`，FK `environment` | Session 创建时绑定的环境；删除被引用的环境受限 |
-| `cwd` | `text` | `NOT NULL` | Session 创建时绑定的工作目录；路径一致性在发送事务校验 |
+| `cwd` | `text` | 可空 | EXISTING 绑定的共享工作目录；MANAGED 恒为 NULL，实际目录按公开 Thread 记录 |
+| `workspace_mode` | `varchar(16)` | `NOT NULL` | 目录模式：MANAGED 托管分支目录，EXISTING 共享已有目录 |
 | `created_by_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 创建该放置的账号 |
 | `request_hash` | `char(64)` | 可空，64 位小写十六进制，配对版本须为正数 | 可选创建请求摘要，与 created_tree_version 成对保存 |
 | `created_tree_version` | `bigint` | 可空 | 创建请求首次提交后的树版本 |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 更新时间 |
+
+### `chat_space_thread_workspace`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `session_id` | `uuid` | `NOT NULL`，FK `chat_space_session`，复合 FK `harness_thread` | 所属 Session UUID；与 Thread 复合外键强制同 Session |
+| `thread_id` | `uuid` | PK，复合 FK `harness_thread` | 公开根 Thread UUID；每个 Thread 一棵托管工作树 |
+| `cwd` | `text` | `NOT NULL`，非空白 | Daemon 返回并冻结的实际绝对工作目录 |
+| `initial_commit` | `text` | `NOT NULL`，40 或 64 位小写十六进制 | 该公开 Thread 工作树准备完成时的初始 Git 提交 ID |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+
+### `chat_space_thread_operation`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `thread_id` | `uuid` | PK，FK `harness_thread` | 被占用的公开根 Thread UUID；主键保证同一 Thread 同时只属于一个未释放操作 |
+| `operation_id` | `uuid` | `NOT NULL` | 无外键：一次操作实例的 UUID，无独立操作父表；同次多目标占用共享该值并按其删除释放，无操作行即未占用 |
+| `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 操作所属 ChatSpace；空间删除时释放残留占用 |
+| `kind` | `varchar(32)` | `NOT NULL` | 占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并 |
+| `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 发起并授权本次占用的账号 UUID |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 占用创建时间（毫秒精度） |
 
 ### `chat_space_schedule`
 

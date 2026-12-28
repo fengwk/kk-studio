@@ -89,7 +89,7 @@ class ToolGatewayTest {
             true,
             ToolApprovalDecision.ALLOWED,
             UUID.fromString("00000000-0000-0000-0000-000000000002"),
-            "user",
+            UUID.fromString("00000000-0000-0000-0000-0000000000aa"),
             "approved",
             Instant.parse("2026-07-01T00:00:00Z"),
             Instant.parse("2026-07-01T00:00:01Z"),

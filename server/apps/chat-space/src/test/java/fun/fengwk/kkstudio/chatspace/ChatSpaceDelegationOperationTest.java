@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.ArrayList;
@@ -75,6 +76,20 @@ class ChatSpaceDelegationOperationTest {
     verifyNoInteractions(service);
 
     assertInvalid(create, List.of("--key", key.toString()));
+    assertInvalid(
+        create,
+        List.of(
+            "--key", key.toString(),
+            "--agent", id.toString(),
+            "--environment", id.toString(),
+            "--title", "t",
+            "--message", "m"));
+    List<String> badMode = new ArrayList<>(sessionArgs(key, id));
+    badMode.set(badMode.size() - 1, "UNKNOWN");
+    assertInvalid(create, badMode);
+    List<String> badUseCurrent = new ArrayList<>(branchBase(key, id, "--head"));
+    badUseCurrent.set(badUseCurrent.size() - 1, "yes");
+    assertInvalid(branch, badUseCurrent);
     assertInvalid(create, concat(sessionArgs(key, id), List.of("--cwd", "/tmp", "--cwd", "/var")));
     assertInvalid(
         branch,
@@ -132,6 +147,8 @@ class ChatSpaceDelegationOperationTest {
             "Title",
             "--message",
             message,
+            "--workspace-mode",
+            "EXISTING",
             "--cwd",
             "/abs/path");
     assertTrue(create.execute(execution, validCreate).hasResultJson());
@@ -139,7 +156,7 @@ class ChatSpaceDelegationOperationTest {
         .sessionCreate(
             execution,
             new ChatSpaceDelegationService.SessionCreate(
-                key, agent, env, "Title", message, "/abs/path"));
+                key, agent, env, "Title", message, WorkspaceMode.EXISTING, "/abs/path"));
 
     when(service.threadWait(eq(execution), any(), any())).thenReturn(Map.of("status", "QUEUED"));
     for (String timeout : List.of("0", "15")) {
@@ -203,7 +220,9 @@ class ChatSpaceDelegationOperationTest {
             "--title",
             "t",
             "--message",
-            "m"));
+            "m",
+            "--workspace-mode",
+            "MANAGED"));
   }
 
   private static List<String> branchBase(UUID key, UUID thread, String cutFlag) {
@@ -220,7 +239,9 @@ class ChatSpaceDelegationOperationTest {
             "--message",
             "m",
             cutFlag,
-            UUID.randomUUID().toString()));
+            UUID.randomUUID().toString(),
+            "--use-current-files",
+            "false"));
   }
 
   private static List<String> sendBase(UUID key, UUID thread, List<String> mode) {

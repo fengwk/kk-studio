@@ -37,10 +37,10 @@ it('renders environment waits read-only without approval or questionnaire action
 it('renders and submits a long questionnaire without truncating questions, options or answers', async () => {
   const submit = vi.spyOn(interactionService, 'submitToolInput').mockResolvedValue({
     threadId: 'th-1', toolInvocationId: 'int-long', submissionId: 'sub-long',
-    actor: 'local-user', acceptedAt: 1790467200000, materialized: false,
+    actorId: '00000000-0000-4000-8000-000000000001', acceptedAt: 1790467200000, materialized: false,
   })
   vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue({
-    activeTurnId: 'turn-th-1',
+    activeControlId: 'turn-th-1',
   } as never)
   const item: InteractionDTO = {
     type: 'INPUT', rootThreadId: 'root',
@@ -92,7 +92,7 @@ it('renders and submits a long questionnaire without truncating questions, optio
   expect(threadId).toBe('th-1')
   expect(toolInvocationId).toBe('int-long')
   expect(body).toMatchObject({
-    type: 'ANSWER', questionId: 'int-long', turnId: 'turn-th-1',
+    type: 'ANSWER', questionId: 'int-long', controlId: 'turn-th-1',
   })
   const answers = body.type === 'ANSWER' ? body.answers : []
   expect(answers).toHaveLength(LONG_QUESTION_COUNT)

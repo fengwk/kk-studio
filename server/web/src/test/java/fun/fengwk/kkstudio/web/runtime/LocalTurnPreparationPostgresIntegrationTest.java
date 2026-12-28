@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 
 import java.net.URI;
@@ -53,6 +54,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
                             null,
                             environment,
                             "/work",
+                            WorkspaceMode.EXISTING,
                             agent,
                             List.of(new TextDTO("queued Local turn"))))))
             .build();
@@ -65,8 +67,9 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
     assertEquals(
         actor,
         jdbc.queryForObject(
-            "select (payload #>> '{identity,agent,ownerId}')::uuid"
-                + " from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'",
+            "select a.agent_owner_id from harness_thread_command c"
+                + " join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as uuid)"
+                + " where c.thread_id = ? and c.kind = 'USER_MESSAGE'",
             UUID.class,
             threadId));
     assertEquals(

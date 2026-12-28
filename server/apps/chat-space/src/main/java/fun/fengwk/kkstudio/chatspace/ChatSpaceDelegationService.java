@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.OpenTur
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadControlRow;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper.TurnSubmission;
@@ -59,6 +60,7 @@ public class ChatSpaceDelegationService {
       UUID environmentId,
       String title,
       String message,
+      WorkspaceMode workspaceMode,
       @Nullable String cwd) {}
 
   public record Branch(
@@ -68,7 +70,8 @@ public class ChatSpaceDelegationService {
       String title,
       String message,
       @Nullable UUID head,
-      @Nullable UUID entry) {}
+      @Nullable UUID entry,
+      boolean useCurrentFiles) {}
 
   public record Send(
       UUID key,
@@ -118,6 +121,9 @@ public class ChatSpaceDelegationService {
   }
 
   public Map<String, Object> sessionCreate(Execution execution, SessionCreate request) {
+    if (request.workspaceMode() == null) {
+      throw DomainException.validation("workspaceMode", "Explicit workspaceMode is required");
+    }
     String hash =
         requestHash(
             "session.create",
@@ -125,6 +131,7 @@ public class ChatSpaceDelegationService {
             request.agentId(),
             request.environmentId(),
             request.title(),
+            request.workspaceMode(),
             request.cwd() == null ? "-" : request.cwd(),
             request.message());
     UUID targetThread =
@@ -132,28 +139,29 @@ public class ChatSpaceDelegationService {
             "thread", execution.actor().toString() + execution.space() + request.key());
     String sessionName = request.title();
     BiConsumer<Runnable, Runnable> action =
-        (before, after) -> {
-          if (request.cwd() == null || request.cwd().isEmpty()) {
-            createManaged(execution, request);
-          }
-          sessionCreation.create(
-              execution.actor(),
-              execution.space(),
-              request.key(),
-              new ChatSpaceSessionCreateDTO(
-                  sessionName,
-                  null,
-                  request.environmentId(),
-                  request.cwd(),
-                  request.agentId(),
-                  textContents(request.message())),
-              before,
-              after);
-        };
+        (before, after) ->
+            sessionCreation.create(
+                execution.actor(),
+                execution.space(),
+                request.key(),
+                new ChatSpaceSessionCreateDTO(
+                    sessionName,
+                    null,
+                    request.environmentId(),
+                    request.cwd(),
+                    request.workspaceMode(),
+                    request.agentId(),
+                    textContents(request.message())),
+                before,
+                after);
     return runDispatch(execution, request.key(), hash, targetThread, true, () -> {}, action);
   }
 
   public Map<String, Object> threadBranch(Execution execution, Branch request) {
+    if (request.useCurrentFiles()) {
+      throw DomainException.validation(
+          "useCurrentFiles", "Delegated branches cannot fall back to current files");
+    }
     String hash =
         requestHash(
             "thread.branch",
@@ -163,7 +171,8 @@ public class ChatSpaceDelegationService {
             request.title(),
             request.head() == null ? "-" : request.head(),
             request.entry() == null ? "-" : request.entry(),
-            request.message());
+            request.message(),
+            request.useCurrentFiles());
     UUID targetThread =
         ChatSpaceSessionCreation.id(
             "branch-thread",
@@ -180,7 +189,8 @@ public class ChatSpaceDelegationService {
                     request.head(),
                     request.entry(),
                     request.agentId(),
-                    textContents(request.message())),
+                    textContents(request.message()),
+                    request.useCurrentFiles()),
                 before,
                 after);
     return runDispatch(
@@ -430,6 +440,7 @@ public class ChatSpaceDelegationService {
             .openTurnRow(execution.rootThread())
             .filter(turn -> turn.controlId().equals(execution.turnId()))
             .filter(turn -> turn.ownerThreadId().equals(execution.rootThread()))
+            .filter(turn -> turn.actorId().equals(execution.actor()))
             .filter(turn -> turn.delegationDepth() == 0)
             .orElseThrow(
                 () -> DomainException.forbidden("SOURCE_INACTIVE", "Source control is not active"));
@@ -516,11 +527,6 @@ public class ChatSpaceDelegationService {
 
   private UUID threadSessionId(UUID threadId) {
     return placements.threadControlRow(threadId).orElseThrow().sessionId();
-  }
-
-  private void createManaged(Execution execution, SessionCreate request) {
-    throw DomainException.unavailable(
-        "WORKSPACE_MANAGED_UNAVAILABLE", "MANAGED workspace creation is not integrated yet");
   }
 
   private static Map<String, Object> receiptMap(

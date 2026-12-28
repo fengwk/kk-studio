@@ -133,7 +133,7 @@ function snapshotOf(
   return {
     jobs: [],
     thread: currentThread,
-    activeTurnId: 'turn-1',
+    activeControlId: 'turn-1',
     baseEntryId: null,
     entries: [],
     queuedCommands: [],
@@ -257,7 +257,7 @@ describe('useBoundBranchPanel', () => {
       snapshotOf(threadFixture(THREAD_ID)),
     )
     vi.mocked(harnessService.sendThreadTurn).mockResolvedValue({
-      sessionId: 's1', threadId: THREAD_ID, commandSequence: '1', turnId: 'turn-1',
+      sessionId: 's1', threadId: THREAD_ID, commandSequence: '1', controlId: 'turn-1',
     })
     // 直接控制面默认回显请求值（同值 no-op 由服务端保证，这里仅回显）。
     vi.mocked(harnessService.setThreadYolo).mockImplementation((threadId, data) =>
@@ -286,7 +286,7 @@ describe('useBoundBranchPanel', () => {
     expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
     const [sentThreadId, request, idempotencyKey] = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]!
     expect(sentThreadId).toBe(THREAD_ID)
-    expect(request).toEqual({ turnId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello world' }] })
+    expect(request).toEqual({ controlId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello world' }] })
     expect(idempotencyKey).toBeTruthy()
     expect(request).not.toHaveProperty('agentId')
     expect(request).not.toHaveProperty('modelOverride')
@@ -392,13 +392,13 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.yoloError).toBeNull()
     expect(harnessService.setThreadYolo).toHaveBeenCalledWith(THREAD_ID, {
       yoloEnabled: true,
-      turnId: 'turn-1',
+      controlId: 'turn-1',
     })
 
     await send(result)
     expect(harnessService.sendThreadTurn).toHaveBeenCalledWith(
       THREAD_ID,
-      { turnId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello world' }] },
+      { controlId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello world' }] },
       expect.any(String),
     )
     // 当前 turn 的 Agent/model configuration 由服务端拥有，不接受客户端 overrides。
@@ -450,9 +450,9 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.draft?.yoloEnabled).toBe(false)
   })
 
-  it('updates permission while idle with a null turnId and adopts the authoritative response', async () => {
+  it('updates permission while idle with a null controlId and adopts the authoritative response', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture(THREAD_ID), { activeTurnId: null }),
+      snapshotOf(threadFixture(THREAD_ID), { activeControlId: null }),
     )
     vi.mocked(harnessService.setThreadYolo).mockImplementation((threadId, data) =>
       Promise.resolve(threadFixture(threadId, { yoloEnabled: data.yoloEnabled, version: '1' })),
@@ -466,7 +466,7 @@ describe('useBoundBranchPanel', () => {
     await waitFor(() => expect(harnessService.setThreadYolo).toHaveBeenCalledTimes(1))
     expect(vi.mocked(harnessService.setThreadYolo).mock.calls[0]![1]).toEqual({
       yoloEnabled: true,
-      turnId: null,
+      controlId: null,
     })
     await waitFor(() => expect(result.current.branchState?.base.yoloEnabled).toBe(true))
     expect(result.current.draft?.yoloEnabled).toBe(true)
@@ -496,7 +496,7 @@ describe('useBoundBranchPanel', () => {
     })
     expect(vi.mocked(harnessService.setThreadYolo).mock.calls[0]![1]).toEqual({
       yoloEnabled: true,
-      turnId: 'turn-1',
+      controlId: 'turn-1',
     })
     expect(result.current.branchState?.base.yoloEnabled).toBe(true)
 
@@ -508,7 +508,7 @@ describe('useBoundBranchPanel', () => {
     })
     expect(vi.mocked(harnessService.setThreadYolo).mock.calls[1]![1]).toEqual({
       yoloEnabled: false,
-      turnId: 'turn-1',
+      controlId: 'turn-1',
     })
     expect(result.current.draft?.yoloEnabled).toBe(false)
     expect(result.current.branchState?.base.yoloEnabled).toBe(false)
@@ -628,7 +628,7 @@ describe('useBoundBranchPanel', () => {
     })
     expect(vi.mocked(harnessService.setThreadYolo).mock.calls[1]![1]).toEqual({
       yoloEnabled: false,
-      turnId: 'turn-1',
+      controlId: 'turn-1',
     })
     expect(result.current.branchState?.base.yoloEnabled).toBe(false)
   })
@@ -976,7 +976,7 @@ describe('useBoundBranchPanel', () => {
 
   it('records the explicit model override on the next branch head and stays clean once adopted', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture(THREAD_ID), { activeTurnId: null }),
+      snapshotOf(threadFixture(THREAD_ID), { activeControlId: null }),
     )
     const client = createClient()
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
@@ -1002,7 +1002,7 @@ describe('useBoundBranchPanel', () => {
             modelName: 'OneTurnModel',
             variant: 'thinking',
           }),
-        }), { activeTurnId: null }),
+        }), { activeControlId: null }),
       )
     })
     await waitFor(() => expect(result.current.branchState?.headEntryId).toBe('entry-after-override'))
@@ -1059,7 +1059,7 @@ describe('useBoundBranchPanel', () => {
   })
 
   it.each([null, 'RUNNING', 'WAITING'] as const)('sends an owned Local override only on turn start (status: %s)', async (status) => {
-    const turnId = status ? 'turn-1' : null
+    const controlId = status ? 'turn-1' : null
     const recordedExecution = createLocalExecution('sonnet', 'high')
     vi.mocked(agentService.listAgents).mockResolvedValue([{
       ...agents[0]!, id: 'agent-local', name: 'local', driver: 'local', model: 'sonnet', effort: 'high',
@@ -1067,7 +1067,7 @@ describe('useBoundBranchPanel', () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
       status: status ?? 'IDLE',
       branchSettings: branchSettings({ agentId: 'agent-local', agentName: 'local', driver: 'local', execution: recordedExecution }),
-    }), { activeTurnId: turnId }))
+    }), { activeControlId: controlId }))
     const client = createClient()
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(client),
@@ -1078,19 +1078,19 @@ describe('useBoundBranchPanel', () => {
     act(() => result.current.selectLocalModel('opus', 'low'))
     await send(result)
     expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).toEqual({
-      ...(turnId ? { turnId } : {
+      ...(controlId ? { controlId } : {
         expectedHeadEntryId: 'e-assistant', agentId: 'agent-local',
         modelOverride: { type: 'LOCAL', model: 'opus', effort: 'low' },
       }),
       contents: [{ type: 'TEXT', text: 'hello world' }],
     })
-    if (turnId) return
+    if (controlId) return
 
     const completedExecution = createLocalExecution('opus', 'low')
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
       version: '2', headEntryId: 'local-completed',
       branchSettings: branchSettings({ agentId: 'agent-local', agentName: 'local', driver: 'local', execution: completedExecution }),
-    }), { activeTurnId: null }))
+    }), { activeControlId: null }))
     await act(() => client.invalidateQueries({ queryKey: queryKeys.threads.snapshot(THREAD_ID) }))
     await waitFor(() => expect(result.current.branchState?.headEntryId).toBe('local-completed'))
     expect(result.current.draft?.execution).toEqual(completedExecution)
@@ -1099,7 +1099,7 @@ describe('useBoundBranchPanel', () => {
 
   it('starts a turn using the selected owned Agent ID and builtin model override', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture(THREAD_ID), { activeTurnId: null }),
+      snapshotOf(threadFixture(THREAD_ID), { activeControlId: null }),
     )
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
@@ -1127,7 +1127,7 @@ describe('useBoundBranchPanel', () => {
   it('clears the explicit override when returning to Agent default', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(threadFixture(THREAD_ID, {
       branchSettings: branchSettings({ execution: null }),
-    }), { activeTurnId: null }))
+    }), { activeControlId: null }))
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
     })
@@ -1151,7 +1151,7 @@ describe('useBoundBranchPanel', () => {
         agentName: 'shared',
         execution: createBuiltinExecution('model-shared', 'high', 'Shared model'),
       }),
-    }), { activeTurnId: null }))
+    }), { activeControlId: null }))
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
     })
@@ -1224,7 +1224,7 @@ describe('useBoundBranchPanel', () => {
         modelName: null,
         variant: null,
       }),
-    }), { activeTurnId: null }))
+    }), { activeControlId: null }))
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
     })

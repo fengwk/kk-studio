@@ -28,6 +28,7 @@ class PostgresqlHarnessSchemaTest {
    */
   private static final List<String> RUNTIME_TABLES =
       List.of(
+          "harness_control_authorization",
           "harness_entry",
           "harness_env_operation_exit",
           "harness_execution_exit",
@@ -452,7 +453,7 @@ class PostgresqlHarnessSchemaTest {
 
   @Test
   void threadStopReceiptTableStoresRootedReceiptSetOnly() {
-    // 测试意图：验证回执只持久化非空归组键、逐 Thread 身份与停止边界。
+    // 测试意图：验证回执只持久化非空归组键、逐 Thread 身份、停止边界与取消来源/显式目标对。
     List<String> columns =
         jdbc.queryForList(
             """
@@ -468,7 +469,10 @@ class PostgresqlHarnessSchemaTest {
             "stop_request_id",
             "root_thread_id",
             "root_stop_request_id",
-            "stopped_turn_end_entry_id",
+            "stop_boundary_entry_id",
+            "cancel_reason",
+            "actor_id",
+            "control_id",
             "created_at"),
         columns);
     List<String> groupingColumns =
@@ -496,9 +500,9 @@ class PostgresqlHarnessSchemaTest {
             String.class);
     assertEquals(
         List.of(
+            "fk_harness_thread_stop_receipt_boundary",
             "fk_harness_thread_stop_receipt_root_thread",
-            "fk_harness_thread_stop_receipt_thread",
-            "fk_harness_thread_stop_receipt_turn_end"),
+            "fk_harness_thread_stop_receipt_thread"),
         foreignKeys);
   }
 
@@ -520,7 +524,7 @@ class PostgresqlHarnessSchemaTest {
         List.of(
             "builtin_model_invocation.error",
             "builtin_model_invocation.failed_attempts",
-            "builtin_model_invocation.group_execution",
+            "builtin_model_invocation.group_progress",
             "builtin_model_invocation.request_spec",
             "builtin_model_invocation.result",
             "builtin_model_invocation.stream_checkpoint",
@@ -555,11 +559,16 @@ class PostgresqlHarnessSchemaTest {
             "idx_builtin_model_invocation_request_head",
             "idx_builtin_model_invocation_thread_nonterminal",
             "idx_builtin_model_invocation_turn_start",
-            "idx_harness_command_revocation_identity",
+            "idx_harness_control_authorization_actor",
+            "idx_harness_control_authorization_agent",
+            "idx_harness_control_authorization_agent_owner",
+            "idx_harness_control_authorization_delegation",
+            "idx_harness_control_authorization_environment",
+            "idx_harness_control_authorization_space",
+            "idx_harness_control_authorization_thread",
+            "idx_harness_entry_control_authorization",
             "idx_harness_entry_parent",
-            "idx_harness_entry_revocation_identity",
             "idx_harness_entry_session_sequence",
-            "idx_harness_entry_turn_actor",
             "idx_harness_entry_turn_end_start",
             "idx_harness_env_operation_exit_copy_from",
             "idx_harness_env_operation_exit_due",
@@ -579,8 +588,8 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_shell_job_live_thread",
             "idx_harness_shell_job_thread",
             "idx_harness_shell_job_turn",
-            "idx_harness_thread_command_actor",
             "idx_harness_thread_command_applied",
+            "idx_harness_thread_command_control_authorization",
             "idx_harness_thread_command_queued",
             "idx_harness_thread_command_stop_request",
             "idx_harness_thread_join_child_thread",
@@ -592,7 +601,6 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_thread_root",
             "idx_harness_thread_session",
             "idx_harness_thread_stop_receipt_root_request",
-            "idx_harness_thread_stop_receipt_turn_end",
             "idx_harness_tool_invocation_pending",
             "idx_harness_tool_invocation_thread",
             "idx_harness_tool_invocation_turn_start",
@@ -605,6 +613,7 @@ class PostgresqlHarnessSchemaTest {
             "uk_harness_thread_command_idempotency",
             "uk_harness_thread_root_name",
             "uk_harness_thread_session",
+            "uk_harness_thread_stop_receipt_boundary",
             "uk_harness_tool_invocation_call_index"),
         indexes);
 
@@ -651,9 +660,9 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(parentPending.contains("(parent_thread_id)"));
     assertTrue(parentPending.contains("WHERE (terminal_entry_id IS NULL)"));
     assertTrue(
-        indexDefinition("idx_local_turn_execution_thread_open")
+        indexDefinition("idx_local_execution_thread_open")
             .contains(
-                "ON public.local_turn_execution USING btree (thread_id) WHERE (terminal_status IS NULL)"));
+                "ON public.local_execution USING btree (thread_id) WHERE (terminal_status IS NULL)"));
     // 执行代次只增不删到 Thread 深删：按 thread_id 删除与 Thread 外键检查、以及自引用 parent 外键检查都必须走索引。
     assertTrue(indexDefinition("idx_harness_execution_exit_thread").contains("(thread_id)"));
     String exitParent = indexDefinition("idx_harness_execution_exit_parent");

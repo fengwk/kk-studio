@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
 import java.util.Map;
@@ -14,7 +15,7 @@ import java.util.function.BooleanSupplier;
 @Component
 public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperation {
   private static final Set<String> REQUIRED =
-      Set.of("--key", "--agent", "--environment", "--title", "--message");
+      Set.of("--key", "--agent", "--environment", "--title", "--message", "--workspace-mode");
   private static final Set<String> OPTIONAL = Set.of("--cwd");
 
   ExecutionSessionCreateOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
@@ -30,6 +31,7 @@ public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperatio
   protected Object invoke(Execution execution, List<String> args, BooleanSupplier authorized) {
     Map<String, String> flags = DelegationFlags.parse(args, REQUIRED, OPTIONAL);
     String cwd = flags.containsKey("--cwd") ? flags.get("--cwd") : null;
+    WorkspaceMode mode = WorkspaceMode.valueOf(flags.get("--workspace-mode"));
     return delegations.sessionCreate(
         execution,
         new ChatSpaceDelegationService.SessionCreate(
@@ -38,6 +40,7 @@ public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperatio
             DelegationFlags.uuid(flags, "--environment"),
             DelegationFlags.text(flags, "--title"),
             DelegationFlags.text(flags, "--message"),
+            mode,
             cwd == null || cwd.isEmpty() ? null : cwd));
   }
 }

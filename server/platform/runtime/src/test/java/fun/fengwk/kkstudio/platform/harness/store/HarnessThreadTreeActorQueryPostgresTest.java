@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Verifies frozen environment names used by public tree nodes. */
@@ -22,6 +23,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
   private static final UUID TURN_START_ID = id(4);
   private static final UUID ASSISTANT_ENTRY_ID = id(5);
   private static final UUID TURN_ACTOR_ID = id(8);
+  private static final UUID TURN_AUTH_ID = id(9);
 
   private JdbcTemplate jdbc;
   private HarnessThreadTreeActorQuery query;
@@ -35,8 +37,9 @@ class HarnessThreadTreeActorQueryPostgresTest {
   }
 
   @Test
-  void projectsFrozenLocalEnvironmentAndFollowsEnvironmentRename() {
+  void projectsFrozenLocalEnvironmentFromAuthorizationSnapshot() {
     UUID environment = id(80);
+    UUID agentId = id(81);
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,'environment-owner','test-hash','USER')",
         TURN_ACTOR_ID);
@@ -44,22 +47,36 @@ class HarnessThreadTreeActorQueryPostgresTest {
         "insert into environment(id,owner_user_id,name,config) values (?,?,'archlinux','{}'::jsonb)",
         environment,
         TURN_ACTOR_ID);
-    String identity =
-        "{\"agent\":{\"driverId\":\"local\"},\"placement\":{\"environmentId\":\""
-            + environment
-            + "\"}}";
     jdbc.update(
-        "update harness_entry set payload=jsonb_set(payload,'{identity}',?::jsonb) where id=?",
-        identity,
+        """
+        insert into harness_control_authorization (
+          control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
+          environment_id, environment_owner_id, cwd, delegation_path,
+          authorization_epoch)
+        values (?, ?, ?, ?, ?, ?, ?, 'local', ?, ?, '/work', '{}'::uuid[], 1)
+        """,
+        TURN_AUTH_ID,
+        SESSION_ID,
+        THREAD_ID,
+        TURN_ACTOR_ID,
+        id(82),
+        agentId,
+        TURN_ACTOR_ID,
+        environment,
+        TURN_ACTOR_ID);
+    jdbc.update(
+        "update harness_entry set payload=jsonb_set(payload,'{identity}',to_jsonb(cast(? as text))) where id=?",
+        TURN_AUTH_ID.toString(),
         TURN_START_ID);
     assertEquals(List.of(environment), query.placementEnvironments(THREAD_ID));
     assertEquals(
         "archlinux", query.agentEnvironmentNames(List.of(THREAD_ID, id(99))).get(THREAD_ID));
+    assertEquals(Map.of(THREAD_ID, agentId), query.currentAgentIds(List.of(THREAD_ID)));
     jdbc.update("update environment set name='mi-ubuntu' where id=?", environment);
     assertEquals("mi-ubuntu", query.agentEnvironmentNames(List.of(THREAD_ID)).get(THREAD_ID));
     jdbc.update(
-        "update harness_entry set payload=jsonb_set(payload,'{identity,agent,driverId}','\"builtin\"'::jsonb) where id=?",
-        TURN_START_ID);
+        "update harness_control_authorization set driver_id='builtin' where control_id=?",
+        TURN_AUTH_ID);
     assertTrue(query.placementEnvironments(THREAD_ID).isEmpty());
     assertTrue(query.agentEnvironmentNames(List.of(THREAD_ID)).isEmpty());
     assertTrue(query.agentEnvironmentNames(List.of()).isEmpty());
@@ -85,9 +102,9 @@ class HarnessThreadTreeActorQueryPostgresTest {
         ROOT_ENTRY_ID,
         "{\"reason\":\"INPUT\",\"ownerThreadId\":\""
             + THREAD_ID
-            + "\",\"identity\":{\"actorId\":\""
-            + TURN_ACTOR_ID
-            + "\"}}",
+            + "\",\"identity\":\""
+            + TURN_AUTH_ID
+            + "\"}",
         now);
     jdbc.update(
         "insert into harness_entry(id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at) "

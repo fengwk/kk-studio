@@ -29,6 +29,7 @@ import {
 import { loadPendingStop, pendingStopStorageKey } from '@/features/thread/runtime/state/pending-stop-sidecar'
 import { canSubmitParts } from '@/features/thread/composer/attachment-uploads'
 import { loadBoundPendingMessage, saveBoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
+import { openThreadDatabase, PENDING_STORE } from '@/features/thread/runtime/state/thread-database'
 import { setLocale, translate as t } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { draftText } from '@/test-support/composer-fixtures'
@@ -68,7 +69,7 @@ import type {
 const THREAD_ID = '11111111-2222-4333-8444-555555555555'
 const THREAD_ID_2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 const WIRE_HEAD_ID = '11111111-2222-4333-8444-555555555556'
-const WIRE_ACTIVE_TURN_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const WIRE_ACTIVE_CONTROL_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const ASSISTANT_AGENT_ID = '11111111-2222-4333-8444-555555555558'
 const MODEL_ID = '11111111-2222-4333-8444-555555555559'
 
@@ -153,7 +154,7 @@ function snapshotOf(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    activeControlId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     thread: currentThread,
     baseEntryId: null,
     entries: [],
@@ -197,7 +198,7 @@ function acceptedResponse(currentThread = threadFixture()): HarnessTurnReceiptDT
     sessionId: currentThread.sessionId,
     threadId: currentThread.threadId,
     commandSequence: '1',
-    turnId: 'turn-1',
+    controlId: 'turn-1',
   }
 }
 
@@ -324,7 +325,7 @@ function stopReceipt(
   return {
     threadId: forThreadId,
     stopRequestId,
-    stoppedTurnEndEntryId: '99999999-9999-4999-8999-999999999999',
+    stopBoundaryEntryId: '99999999-9999-4999-8999-999999999999',
     cancelledCommandCount: cancelledInputs.length,
     cancelledInputs,
   }
@@ -427,7 +428,7 @@ async function resetControllerTestEnvironment() {
   )
   vi.mocked(harnessService.compactThread).mockResolvedValue({
     thread: threadFixture({ version: '1' }),
-    turnId: 'manual-compact-turn',
+    controlId: 'manual-compact-turn',
     turnStartEntryId: 't1',
     childThreadId: null,
   })
@@ -745,14 +746,14 @@ describe('useAgentThreadController', () => {
     const first = send.mock.calls[0]!
     expect(first[2]).toBeTruthy()
     for (let retry = 1; retry <= 4; retry++) {
-      expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toMatchObject({
+      expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toMatchObject({
         turnRequest: first[1], idempotencyKey: first[2], unknownOutcome: true,
       })
       await act(() => result.current.retryPendingMessage())
       expect(send.mock.calls[retry]).toStrictEqual(first)
     }
     expect(result.current.pendingMessage).toBeNull()
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     expect(draftText(result.current.draft)).toBe('retry after sign-in')
   })
 
@@ -776,7 +777,7 @@ describe('useAgentThreadController', () => {
       expect(fetchMock).not.toHaveBeenCalled()
       expect(result.current.actionError).toBeNull()
       expect(result.current.pendingMessage).toBeNull()
-      expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+      expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
       expect(draftText(result.current.draft)).toBe('never sent')
     } finally {
       vi.unstubAllGlobals()
@@ -820,7 +821,7 @@ describe('useAgentThreadController', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(result.current.actionError).toBeNull()
       expect(result.current.pendingMessage).toEqual(original)
-      expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual(original)
+      expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toEqual(original)
       expect(draftText(result.current.draft)).toBe('in flight')
     } finally {
       vi.unstubAllGlobals()
@@ -873,7 +874,7 @@ describe('useAgentThreadController', () => {
       expect(first.result.current.pendingMessage).toBeNull()
       await act(() => first.result.current.retryPendingMessage())
       expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
-      expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+      expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
       return
     }
 
@@ -934,7 +935,7 @@ describe('useAgentThreadController', () => {
     expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[2])
       .toBe(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[2])
     expect(result.current.draft).toEqual([])
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual([])
     await act(() => result.current.submitMessage())
     expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2)
@@ -1126,7 +1127,7 @@ describe('useAgentThreadController', () => {
           {
             threadId: THREAD_ID,
             stopRequestId: 'stop-replay',
-            stoppedTurnEndEntryId: null,
+            stopBoundaryEntryId: null,
             cancelledCommandCount: 2,
             cancelledInputs: [
               {
@@ -1190,7 +1191,7 @@ describe('useAgentThreadController', () => {
         {
           threadId: THREAD_ID,
           stopRequestId: 'stop-concurrent',
-          stoppedTurnEndEntryId: 'e-turn-end',
+          stopBoundaryEntryId: 'e-turn-end',
           cancelledCommandCount: 1,
           cancelledInputs: [
             {
@@ -1260,7 +1261,7 @@ describe('useAgentThreadController', () => {
     // 已前进的 Turn 2 snapshot（说明那次含糊的 Stop 实际上已经在服务端落地）。
     vi.mocked(harnessService.getThreadSnapshot)
       .mockResolvedValueOnce(wireSnapshotOf(turn1))
-      .mockResolvedValue(wireSnapshotOf(turn2, { activeTurnId: WIRE_ACTIVE_TURN_ID }))
+      .mockResolvedValue(wireSnapshotOf(turn2, { activeControlId: WIRE_ACTIVE_CONTROL_ID }))
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
@@ -1356,7 +1357,7 @@ describe('useAgentThreadController', () => {
     const pending = {
       stopRequestId: 's-1',
       expectedVersion: '0',
-      turnId: 'turn-1',
+      controlId: 'turn-1',
       requestHeadEntryId: 'h1',
       basisVersion: '0',
     }
@@ -1385,7 +1386,7 @@ describe('useAgentThreadController', () => {
     const turn2 = threadFixture({ headEntryId: 'e-turn1-end', version: '2' })
     vi.mocked(harnessService.getThreadSnapshot)
       .mockResolvedValueOnce(wireSnapshotOf(turn1))
-      .mockResolvedValue(wireSnapshotOf(turn2, { activeTurnId: WIRE_ACTIVE_TURN_ID }))
+      .mockResolvedValue(wireSnapshotOf(turn2, { activeControlId: WIRE_ACTIVE_CONTROL_ID }))
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
@@ -1635,7 +1636,7 @@ describe('useAgentThreadController', () => {
 
   it('targets the active execution while WAITING and disallows compaction', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(
-      threadFixture({ status: 'WAITING' }), { activeTurnId: 'waiting-turn' },
+      threadFixture({ status: 'WAITING' }), { activeControlId: 'waiting-turn' },
     ))
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
@@ -1643,7 +1644,7 @@ describe('useAgentThreadController', () => {
     expect(harnessService.compactThread).not.toHaveBeenCalled()
     await act(async () => { await result.current.stopThread() })
     expect(harnessService.stopThread).toHaveBeenCalledWith(THREAD_ID,
-      expect.objectContaining({ turnId: 'waiting-turn' }))
+      expect.objectContaining({ controlId: 'waiting-turn' }))
   })
 
   it('keeps stopPending in accepted phase until the authoritative snapshot catches up', async () => {
@@ -1673,7 +1674,7 @@ describe('useAgentThreadController', () => {
     expect(result.current.stopPending).toBe(true)
 
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValueOnce(
-      wireSnapshotOf(acceptedThread, { activeTurnId: null }),
+      wireSnapshotOf(acceptedThread, { activeControlId: null }),
     )
     realtimeSockets.openLatest()
     act(() => realtimeSockets.latest?.emitServer({
@@ -1770,7 +1771,7 @@ describe('useAgentThreadController', () => {
     unmount()
     await submit
     expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual(parts)
   })
 
@@ -1790,7 +1791,7 @@ describe('useAgentThreadController', () => {
       expect.objectContaining({ contents: [{ type: 'TEXT', text: 'sent' }] }), expect.any(String))
     expect(result.current.draft).toEqual(edited)
     expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual(edited)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
   })
 
   it('preserves input and the retry identity when storage fails at send, retry or abandon', async () => {
@@ -1826,7 +1827,7 @@ describe('useAgentThreadController', () => {
     } finally {
       vi.unstubAllGlobals()
     }
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual(pending)
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toEqual(pending)
   })
 
   it('blocks overlapping in-flight submission and prevents second submit from overwriting first pending', async () => {
@@ -1902,6 +1903,260 @@ describe('useAgentThreadController', () => {
     })
   })
 
+  it('atomically drops an incompatible legacy pending record, warns about unknown outcome, and allows a deliberate new send without touching the draft', async () => {
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const contents = [{ type: 'TEXT' as const, text: 'legacy append' }]
+    await saveBoundPendingMessage(TEST_USER_ID, THREAD_ID, {
+      threadId: THREAD_ID,
+      turnRequest: { controlId: 'control-legacy', contents },
+      idempotencyKey: 'legacy-key',
+      localDraft: [createTextPart('legacy append')],
+    })
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { turnId: 'control-legacy', contents },
+        idempotencyKey: 'legacy-key',
+        localDraft: [createTextPart('legacy append')],
+        attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('put failed'))
+    })
+    await saveThreadDraftParts(TEST_USER_ID, THREAD_ID, [createTextPart('independent draft')], [])
+
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.actionError).toBe(
+      t('ai.runtime.action.pendingDiscardedCheckHistory'),
+    ))
+    expect(result.current.actionError).toMatch(/outcome is unknown/i)
+    expect(result.current.actionError).toMatch(/history/i)
+    await waitFor(() => expect(draftText(result.current.draft)).toBe('independent draft'))
+
+    // 挂载清理绝不自动重发旧追加，也不立即生成新请求。
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+    expect(result.current.replayPending).toBe(false)
+    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual({ pending: null, discardedInvalid: false })
+
+    // 清理完成后，用户显式发送新消息即可正常提交，且发送的是当前输入而非旧追加。
+    await act(async () => result.current.submitMessage())
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledExactlyOnceWith(
+      THREAD_ID,
+      expect.objectContaining({
+        expectedHeadEntryId: 'h1',
+        contents: [{ type: 'TEXT', text: 'independent draft' }],
+      }),
+      expect.any(String),
+    )
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).not.toHaveProperty('controlId')
+  })
+
+  it('restores the draft and explains unknown outcome when send-failure reconciliation discards an incompatible clear target', async () => {
+    let rejectSend!: (error: unknown) => void
+    vi.mocked(harnessService.sendThreadTurn).mockImplementationOnce(
+      () => new Promise<HarnessTurnReceiptDTO>((_resolve, reject) => { rejectSend = reject }),
+    )
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    act(() => result.current.setDraft([createTextPart('draft lost by clear')]))
+    let submission!: Promise<void>
+    act(() => { submission = result.current.submitMessage() })
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
+
+    // 在途期间其他标签页把 sidecar 写成不兼容形状：本次 definite 失败的 clear 会删掉它并报告 discardedInvalid。
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { turnId: 'other-incompatible', contents: [{ type: 'TEXT', text: 'other' }] },
+        idempotencyKey: 'other-key', localDraft: [], attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+    await act(async () => {
+      rejectSend(new ApiError('rejected', 400))
+      await submission
+    })
+
+    expect(result.current.pendingMessage).toBeNull()
+    expect(result.current.replayPending).toBe(false)
+    expect(result.current.actionError).toBe(t('ai.runtime.action.pendingDiscardedCheckHistory'))
+    expect(draftText(result.current.draft)).toBe('draft lost by clear')
+    await waitFor(async () => expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('draft lost by clear'))
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores the draft and explains unknown outcome when post-failure load discards an incompatible pending record', async () => {
+    let rejectSend!: (error: unknown) => void
+    vi.mocked(harnessService.sendThreadTurn).mockImplementationOnce(
+      () => new Promise<HarnessTurnReceiptDTO>((_resolve, reject) => { rejectSend = reject }),
+    )
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    act(() => result.current.setDraft([createTextPart('draft lost by load')]))
+    let submission!: Promise<void>
+    act(() => { submission = result.current.submitMessage() })
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
+
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { controlId: 'mixed', turnId: 'legacy', contents: [{ type: 'TEXT', text: 'mixed' }] },
+        idempotencyKey: 'mixed-key', localDraft: [], attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+    await act(async () => {
+      rejectSend(new Error('network lost'))
+      await submission
+    })
+
+    expect(result.current.pendingMessage).toBeNull()
+    expect(result.current.replayPending).toBe(false)
+    expect(result.current.actionError).toBe(t('ai.runtime.action.pendingDiscardedCheckHistory'))
+    expect(draftText(result.current.draft)).toBe('draft lost by load')
+    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual({ pending: null, discardedInvalid: false })
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the incompatible-cleanup warning across StrictMode remount and consumes it once', async () => {
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { turnId: 'strict-old', contents: [{ type: 'TEXT', text: 'old' }] },
+        idempotencyKey: 'strict-key', localDraft: [], attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+    await saveThreadDraftParts(TEST_USER_ID, THREAD_ID, [createTextPart('strict draft')], [])
+
+    const base = branchDraftFromThread(currentThread)
+    const { result, rerender } = renderHook(
+      ({ tid }: { tid: string }) => useTestController(tid, [], buildBatchFor(currentThread, base, base)),
+      { wrapper, reactStrictMode: true, initialProps: { tid: THREAD_ID } },
+    )
+    await waitFor(() => expect(result.current.actionError).toBe(
+      t('ai.runtime.action.pendingDiscardedCheckHistory'),
+    ))
+    expect(draftText(result.current.draft)).toBe('strict draft')
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+
+    rerender({ tid: THREAD_ID_2 })
+    await waitFor(() => expect(result.current.actionError).toBeNull())
+    rerender({ tid: THREAD_ID })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    await act(async () => { await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID) })
+    expect(result.current.actionError).toBeNull()
+  })
+
+  it('hands the warning to a later active binding when the cleanup effect became inactive while viewing another thread', async () => {
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { turnId: 'switch-old', contents: [{ type: 'TEXT', text: 'old' }] },
+        idempotencyKey: 'switch-key', localDraft: [], attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+
+    const base = branchDraftFromThread(currentThread)
+    const { result, rerender } = renderHook(
+      ({ tid }: { tid: string }) => useTestController(tid, [], buildBatchFor(currentThread, base, base)),
+      { wrapper, initialProps: { tid: THREAD_ID } },
+    )
+    // 在 A 的异步读取落定前切到 B，使 A 的旧 effect 在清理提交时已处于 inactive。
+    rerender({ tid: THREAD_ID_2 })
+    await waitFor(async () => expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual({ pending: null, discardedInvalid: false }))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+
+    rerender({ tid: THREAD_ID })
+    await waitFor(() => expect(result.current.actionError).toBe(
+      t('ai.runtime.action.pendingDiscardedCheckHistory'),
+    ))
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+  })
+
+  it('retries a controlId append verbatim when activeControlId is gone and never converts its rejection to a Start', async () => {
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const appendRequest = {
+      controlId: 'control-1',
+      contents: [{ type: 'TEXT' as const, text: 'pending append' }],
+    }
+    await saveBoundPendingMessage(TEST_USER_ID, THREAD_ID, {
+      threadId: THREAD_ID,
+      turnRequest: appendRequest,
+      idempotencyKey: 'append-key',
+      localDraft: [createTextPart('pending append')],
+    })
+
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.replayPending).toBe(true))
+
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(new Error('offline again'))
+    await act(async () => result.current.retryPendingMessage())
+    expect(harnessService.sendThreadTurn).toHaveBeenNthCalledWith(1, THREAD_ID, appendRequest, 'append-key')
+    expect(result.current.replayPending).toBe(true)
+
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
+      new ApiError('control inactive', 409, 'conflict', undefined, 'TURN_TARGET_INACTIVE'),
+    )
+    await act(async () => result.current.retryPendingMessage())
+    expect(harnessService.sendThreadTurn).toHaveBeenNthCalledWith(2, THREAD_ID, appendRequest, 'append-key')
+    expect(result.current.replayPending).toBe(false)
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
+  })
+
   it('persists edit drafts to the thread record and skips persistence for history sources', async () => {
     const currentThread = threadFixture()
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(currentThread))
@@ -1943,7 +2198,7 @@ describe('useAgentThreadController', () => {
 
   it('runs manual compaction with the bound Thread head, blocks busy, non-root and concurrent calls, and surfaces localized 409 conflict', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture({ version: '7' }), { activeTurnId: null }),
+      snapshotOf(threadFixture({ version: '7' }), { activeControlId: null }),
     )
     let resolveCompact!: (value: HarnessThreadCompactResultDTO) => void
     vi.mocked(harnessService.compactThread).mockImplementationOnce(
@@ -1977,7 +2232,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       resolveCompact({
         thread: threadFixture({ version: '8' }),
-        turnId: 'turn-id-8',
+        controlId: 'turn-id-8',
         turnStartEntryId: 'turn-8',
         childThreadId: null,
       })
@@ -2027,7 +2282,7 @@ describe('useAgentThreadController', () => {
 
     // 非执行根 Thread 不允许触发压缩。
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture({ threadId: THREAD_ID_2, parentThreadId: THREAD_ID }), { activeTurnId: null }),
+      snapshotOf(threadFixture({ threadId: THREAD_ID_2, parentThreadId: THREAD_ID }), { activeControlId: null }),
     )
     const child = renderHook(() => useTestController(THREAD_ID_2), {
       wrapper: clientWrapper(client),
@@ -2223,7 +2478,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
     expect(result.current.pending).toBe(true)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).not.toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).not.toBeNull()
 
     // 切换至 Thread B
     rerender({ tid: THREAD_ID_2 })
@@ -2240,7 +2495,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2))
     expect(result.current.pending).toBe(true)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).not.toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).pending).not.toBeNull()
 
     // 此时 Thread A 的请求迟到返回成功
     await act(async () => {
@@ -2250,10 +2505,10 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. Thread A 的 sidecar 成功被清理
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     // 2. Thread B 的 pending 状态与草稿绝未被 Thread A 的迟到成功清除或破坏
     expect(result.current.pending).toBe(true)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).not.toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).pending).not.toBeNull()
 
     // 解决 Thread B 的请求
     await act(async () => {
@@ -2261,7 +2516,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseB
     })
     expect(result.current.pending).toBe(false)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).pending).toBeNull()
   })
 
   it('deferred send definite failure: switches to thread B, late definite failure clears origin sidecar and preserves origin draft without polluting B', async () => {
@@ -2324,7 +2579,7 @@ describe('useAgentThreadController', () => {
     // 2. Thread B 的草稿仍是 active draft on B，未被 Thread A 失败草稿覆盖
     expect(draftText(result.current.draft)).toBe('active draft on B')
     // 3. Thread A 的 pending sidecar 被清除
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     // 4. Thread A 自己的持久记录中安全写回了失败草稿（不污染 Thread B）
     await waitFor(async () =>
       expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('failed msg A'),
@@ -2389,7 +2644,7 @@ describe('useAgentThreadController', () => {
     // 2. Thread B 草稿完好
     expect(draftText(result.current.draft)).toBe('B draft text')
     // 3. Thread A sidecar 标记 unknownOutcome
-    const pendingA = await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
+    const pendingA = (await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending
     expect(pendingA).not.toBeNull()
     expect(pendingA?.unknownOutcome).toBe(true)
   })
@@ -2505,7 +2760,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2))
     expect(result.current.pending).toBe(true)
-    const newSidecar = await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
+    const newSidecar = (await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending
     expect(newSidecar).not.toBeNull()
     expect(draftText(newSidecar?.localDraft ?? [])).toBe('message in epoch 2')
 
@@ -2517,7 +2772,7 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. 旧 operation 成功绝不能清除 epoch 2 的新 sidecar (storage 清理比较了 request identity)
-    const preservedSidecar = await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
+    const preservedSidecar = (await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending
     expect(preservedSidecar).not.toBeNull()
     expect(draftText(preservedSidecar?.localDraft ?? [])).toBe('message in epoch 2')
     // 2. 旧 operation 的 finally 绝不能释放 epoch 2 的新 lock 或误扣减 counter
@@ -2530,7 +2785,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseEpoch2
     })
     expect(result.current.pending).toBe(false)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
   })
 
   it('A -> B -> A switching: stale failed operation does not overwrite new sidecar or new stored draft', async () => {
@@ -2603,7 +2858,7 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. 旧 unknown 失败绝不覆盖同 Thread 正在在途的新 sidecar
-    const storedSidecar = await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
+    const storedSidecar = (await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending
     expect(storedSidecar).not.toBeNull()
     expect(draftText(storedSidecar?.localDraft ?? [])).toBe('new message in epoch 2')
     // 2. 当前 UI 内存中的新在途 pending 依然处于正常在途状态，未被旧 failure 污染
@@ -2618,7 +2873,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseEpoch2
     })
     expect(result.current.pending).toBe(false)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
   })
 
   it('A -> B -> A switching: stale compact success from epoch 0 does not clear current conflict in epoch 2', async () => {
@@ -2626,7 +2881,7 @@ describe('useAgentThreadController', () => {
     const threadB = threadFixture({ threadId: THREAD_ID_2 })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) => {
-      return snapshotOf(tid === THREAD_ID ? threadA : threadB, { activeTurnId: null })
+      return snapshotOf(tid === THREAD_ID ? threadA : threadB, { activeControlId: null })
     })
 
     let resolveCompactEpoch0!: (res: HarnessThreadCompactResultDTO) => void
@@ -2661,7 +2916,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       resolveCompactEpoch0({
         thread: threadFixture({ threadId: THREAD_ID, version: '1' }),
-        turnId: 'manual-compact-turn',
+        controlId: 'manual-compact-turn',
         turnStartEntryId: 't1',
         childThreadId: null,
       })

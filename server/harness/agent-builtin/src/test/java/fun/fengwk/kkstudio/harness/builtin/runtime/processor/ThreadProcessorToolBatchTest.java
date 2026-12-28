@@ -252,7 +252,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                   tool.decideApproval(
                       ToolApprovalDecision.DENIED,
                       UUID.randomUUID(),
-                      "tester",
+                      UUID.randomUUID(),
                       "rejected",
                       NOW,
                       NOW));
@@ -415,7 +415,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                       approved.decideApproval(
                           ToolApprovalDecision.ALLOWED,
                           UUID.randomUUID(),
-                          "tester",
+                          UUID.randomUUID(),
                           null,
                           NOW,
                           NOW)));
@@ -489,7 +489,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
               var thread = tx.threads().lock(turn.threadId()).orElseThrow();
               UUID id = tx.nextId();
               ModelSelection selection =
-                  ModelSelection.model(requestSpec.model().modelName(), requestSpec.variant().id());
+                  ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
               tx.entries()
                   .insert(
                       new Entry(
@@ -907,7 +907,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                     response,
                     requestSpec.toolBindings(),
                     ModelSelection.model(
-                        requestSpec.model().modelName(), requestSpec.variant().id()),
+                        requestSpec.model().modelRef(), requestSpec.variant().id()),
                     NOW,
                     null));
     transitionModel(

@@ -17,8 +17,12 @@ import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -116,68 +120,44 @@ final class PostgresqlEntryStore implements EntryStore {
    * <p>head、非控制锚点、open 或已关闭 Turn 引用、以及最近真实 settings 齐备后立即停止。COMPACTION 是回合而不是控制 Entry，其 settings
    * 不参与真实模型。最终 join 只返回 head 与锚点行的完整列，按 depth 升序（head 在前），结果不回填完整路径缓存。
    */
-  private static final String LOAD_CURRENT =
+  private static final String LOAD_CURRENT_BATCH =
       """
       with recursive current_anchor as (
           select
+              v.head_id as query_head_id,
               cast(null as uuid) as id,
-              cast(? as uuid) as parent_entry_id,
+              v.head_id as parent_entry_id,
               -1 as depth,
               cast(null as uuid) as non_control_id,
               cast(null as uuid) as turn_id,
               cast(null as uuid) as settings_id,
               cast(null as uuid) as needed_ref,
               cast(null as uuid) as reference_id
+          from (values %s) as v(head_id)
           union all
           select
+              a.query_head_id,
               e.id,
               e.parent_entry_id,
               a.depth + 1,
-              coalesce(
-                  a.non_control_id,
-                  case
-                      when e.kind not in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION') then e.id
-                  end
-              ),
-              coalesce(
-                  a.turn_id,
-                  case
-                      when e.kind in ('TURN_START', 'TURN_END') then e.id
-                  end
-              ),
-              coalesce(
-                  a.settings_id,
-                  case
-                      when e.kind in ('ROOT', 'SETTINGS')
-                        or (e.kind = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id
-                  end
-              ),
-              coalesce(
-                  a.needed_ref,
-                  case
-                      when a.non_control_id is null and e.kind = 'TURN_END'
-                          then cast(e.payload ->> 'turnStartEntryId' as uuid)
-                  end
-              ),
-              coalesce(
-                  a.reference_id,
-                  case
-                      when a.needed_ref is not null and e.id = a.needed_ref and e.kind = 'TURN_START'
-                          then e.id
-                  end
-              )
+              coalesce(a.non_control_id, case when e.kind not in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION') then e.id end),
+              coalesce(a.turn_id, case when e.kind in ('TURN_START', 'TURN_END') then e.id end),
+              coalesce(a.settings_id, case
+                  when e.kind in ('ROOT', 'SETTINGS') or (e.kind = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id end),
+              coalesce(a.needed_ref, case
+                  when a.non_control_id is null and e.kind = 'TURN_END' then cast(e.payload ->> 'turnStartEntryId' as uuid) end),
+              coalesce(a.reference_id, case
+                  when a.needed_ref is not null and e.id = a.needed_ref and e.kind = 'TURN_START' then e.id end)
           from current_anchor a
           join lateral (
-              select id, parent_entry_id, kind, payload
-              from harness_entry
-              where id = a.parent_entry_id
+              select id, parent_entry_id, kind, payload from harness_entry where id = a.parent_entry_id
           ) e on true
           where a.non_control_id is null
              or a.turn_id is null
              or a.settings_id is null
              or (a.needed_ref is not null and a.reference_id is null)
       )
-      select e.id, e.session_id, e.parent_entry_id, e.kind, e.payload, e.created_at
+      select a.query_head_id, e.id, e.session_id, e.parent_entry_id, e.kind, e.payload, e.created_at
       from current_anchor a
       join harness_entry e on e.id = a.id
       where a.depth = 0
@@ -185,7 +165,7 @@ final class PostgresqlEntryStore implements EntryStore {
          or a.id = a.turn_id
          or a.id = a.settings_id
          or a.id = a.reference_id
-      order by a.depth asc
+      order by a.query_head_id, a.depth asc
       """;
 
   /**
@@ -259,6 +239,13 @@ final class PostgresqlEntryStore implements EntryStore {
     List<Entry> nextPath = new ArrayList<>(parentPath.entries());
     nextPath.add(entry);
     EntryPath candidatePath = new EntryPath(nextPath);
+    if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+      TurnAuthorizationStore.persist(
+          tx,
+          List.of(
+              new TurnAuthorizationStore.Source(
+                  entry.sessionId(), start.ownerThreadId(), start.identity())));
+    }
     EntryPathMetrics increment = EntryPathMetrics.increment(entry);
     int inserted =
         tx.updateJdbc(
@@ -284,6 +271,9 @@ final class PostgresqlEntryStore implements EntryStore {
       throw new IllegalArgumentException("entry " + entry.parentEntryId() + " does not exist");
     }
     tx.entryPathCache().put(entry.id(), candidatePath);
+    if (tx.checkpointHook() != null) {
+      tx.checkpointHook().afterEntryInserted(tx, entry);
+    }
   }
 
   @Override
@@ -293,6 +283,15 @@ final class PostgresqlEntryStore implements EntryStore {
     candidate.add(loadPath(rootEntryId).head());
     candidate.addAll(entries);
     EntryPath path = new EntryPath(candidate);
+    List<TurnAuthorizationStore.Source> forkSources = new ArrayList<>();
+    for (Entry entry : entries) {
+      if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+        forkSources.add(
+            new TurnAuthorizationStore.Source(
+                entry.sessionId(), start.ownerThreadId(), start.identity()));
+      }
+    }
+    TurnAuthorizationStore.persist(tx, forkSources);
     int turns = 0;
     int tools = 0;
     List<Object[]> batch = new ArrayList<>(FORK_BATCH_SIZE);
@@ -330,7 +329,7 @@ final class PostgresqlEntryStore implements EntryStore {
   @Override
   public Optional<Entry> find(UUID id) {
     tx.checkOpen();
-    return tx.queryOne("select * from harness_entry where id = ?", PostgresqlHarnessRows.ENTRY, id);
+    return TurnAuthorizationStore.queryEntry(tx, "select * from harness_entry where id = ?", id);
   }
 
   /**
@@ -349,13 +348,13 @@ final class PostgresqlEntryStore implements EntryStore {
       }
     }
     Optional<Entry> found =
-        tx.queryOne(
+        TurnAuthorizationStore.queryEntry(
+            tx,
             """
             select *
             from harness_entry
             where session_id = ? and kind = 'ROOT'
             """,
-            PostgresqlHarnessRows.ENTRY,
             sessionId);
     found.ifPresent(
         root -> tx.entryPathCache().putIfAbsent(root.id(), new EntryPath(List.of(root))));
@@ -375,7 +374,7 @@ final class PostgresqlEntryStore implements EntryStore {
     if (cached != null) {
       return cached;
     }
-    List<Entry> entries = tx.queryList(LOAD_ENTRY_PATH, PostgresqlHarnessRows.ENTRY, headEntryId);
+    List<Entry> entries = TurnAuthorizationStore.queryEntries(tx, LOAD_ENTRY_PATH, headEntryId);
     if (entries.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
@@ -404,15 +403,32 @@ final class PostgresqlEntryStore implements EntryStore {
     if (cached != null) {
       return EntryCurrentState.from(cached);
     }
-    return loadUncachedCurrent(headEntryId);
+    return loadCurrentBatch(List.of(headEntryId)).get(headEntryId);
   }
 
-  /** 冷缓存分类：锚点行由递归定位，这里只按行首 head 与三个首命中锚点还原当前状态。 */
-  private EntryCurrentState loadUncachedCurrent(UUID headEntryId) {
-    List<Entry> rows = tx.queryList(LOAD_CURRENT, PostgresqlHarnessRows.ENTRY, headEntryId);
-    if (rows.isEmpty()) {
-      throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
+  @Override
+  public Map<UUID, EntryCurrentState> loadCurrentBatch(Collection<UUID> headEntryIds) {
+    tx.checkOpen();
+    List<UUID> heads = headEntryIds.stream().distinct().toList();
+    if (heads.isEmpty()) {
+      return Map.of();
     }
+    String values = String.join(", ", Collections.nCopies(heads.size(), "(cast(? as uuid))"));
+    Map<UUID, List<Entry>> grouped =
+        TurnAuthorizationStore.queryEntriesByHead(
+            tx, LOAD_CURRENT_BATCH.formatted(values), heads.toArray());
+    Map<UUID, EntryCurrentState> result = new LinkedHashMap<>();
+    for (UUID head : heads) {
+      List<Entry> rows = grouped.get(head);
+      if (rows == null) {
+        throw new IllegalArgumentException("entry " + head + " does not exist");
+      }
+      result.put(head, toCurrentState(rows));
+    }
+    return result;
+  }
+
+  private static EntryCurrentState toCurrentState(List<Entry> rows) {
     Entry nonControl = firstMatching(rows, entry -> !entry.payload().type().isControl());
     Entry turnAnchor =
         firstMatching(
@@ -518,7 +534,7 @@ final class PostgresqlEntryStore implements EntryStore {
       return new EntrySlice(null, loadPath(headEntryId).entries());
     }
     List<Entry> rows =
-        tx.queryList(LOAD_ENTRY_SLICE, PostgresqlHarnessRows.ENTRY, headEntryId, afterEntryId);
+        TurnAuthorizationStore.queryEntries(tx, LOAD_ENTRY_SLICE, headEntryId, afterEntryId);
     if (rows.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
@@ -553,7 +569,7 @@ final class PostgresqlEntryStore implements EntryStore {
     if (cached != null) {
       return cached.baseSettings();
     }
-    List<Entry> rows = tx.queryList(LOAD_BRANCH_SETTINGS, PostgresqlHarnessRows.ENTRY, headEntryId);
+    List<Entry> rows = TurnAuthorizationStore.queryEntries(tx, LOAD_BRANCH_SETTINGS, headEntryId);
     if (rows.isEmpty()) {
       throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
     }
@@ -584,7 +600,8 @@ final class PostgresqlEntryStore implements EntryStore {
       throw new IllegalArgumentException("session " + sessionId + " does not exist");
     }
     if (afterEntryId == null) {
-      return tx.queryList(
+      return TurnAuthorizationStore.queryEntries(
+          tx,
           """
           select *
           from harness_entry
@@ -592,7 +609,6 @@ final class PostgresqlEntryStore implements EntryStore {
           order by sequence
           limit ?
           """,
-          PostgresqlHarnessRows.ENTRY,
           sessionId,
           limit);
     }
@@ -613,7 +629,8 @@ final class PostgresqlEntryStore implements EntryStore {
                             + afterEntryId
                             + " does not belong to session "
                             + sessionId));
-    return tx.queryList(
+    return TurnAuthorizationStore.queryEntries(
+        tx,
         """
         select *
         from harness_entry
@@ -621,7 +638,6 @@ final class PostgresqlEntryStore implements EntryStore {
         order by sequence
         limit ?
         """,
-        PostgresqlHarnessRows.ENTRY,
         sessionId,
         afterSequence,
         limit);
@@ -632,7 +648,8 @@ final class PostgresqlEntryStore implements EntryStore {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(invocationId, "invocationId");
-    return tx.queryOne(
+    return TurnAuthorizationStore.queryEntry(
+        tx,
         """
         select *
         from harness_entry
@@ -640,7 +657,6 @@ final class PostgresqlEntryStore implements EntryStore {
           and kind = 'MESSAGE'
           and payload -> 'toolResultMetadata' ->> 'invocationId' = ?
         """,
-        PostgresqlHarnessRows.ENTRY,
         sessionId,
         invocationId.toString());
   }

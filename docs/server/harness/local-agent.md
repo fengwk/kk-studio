@@ -6,10 +6,10 @@ Local Agent 把回合交给执行环境（Environment）上的原生程序，如
 
 ```mermaid
 ---
-title: LOCAL_TURN 对账流程
+title: LOCAL_EXECUTION 对账流程
 ---
 flowchart TD
-  Prep["认领 LOCAL_TURN<br>读取本地账本"] --> Attach["向 Daemon 发 ATTACH 对账"]
+  Prep["认领 LOCAL_EXECUTION<br>读取本地账本"] --> Attach["向 Daemon 发 ATTACH 对账"]
   Attach -- "首次且明确未启动" --> Start["落盘标记<br>发单次 START"]
   Attach -- "运行中或已结束" --> Live["下发 StopJob / Steer / Abort / Answer<br>消费 ≤ 128 事件并 ACK"]
   Start & Live --> Yield["挂起复查<br>500ms 或指数退避"]
@@ -22,7 +22,7 @@ flowchart TD
 - **环境绑定**：Agent 必须指定环境，执行目标必须与绑定一致。可选类型见 [Bridge 接入目录](../../../environment/localagent-bridge/runtime-ids.json)。主机实际安装、版本、工作目录和握手决定本次可用能力；不跨环境替换同名程序。
 - **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力、平台说明与技能提示词）保存在 `local_thread_binding` 的 `preparation` 列；同一行的其他列记录最近可复用的原生会话及其历史位置。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。
 - **启动限制**：Server 先按 UTF-8 字节数检查输入与交接上下文。Daemon 对整个启动计划按 Protobuf 编码大小执行 **256 KiB** 上限，因此预检通过的请求仍可能因附加字段超限被拒绝。每台宿主并发会话数默认 **4**（允许范围 `1–128`），只计入尚未终止的存活运行。
-- **任务调度**：使用 `LOCAL_TURN` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。Worker 在持有租约期间定期续租，停机前移交已认领任务，并在发出外部控制请求前复核租约资格。
+- **任务调度**：使用 `LOCAL_EXECUTION` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。Worker 在持有租约期间定期续租，停机前移交已认领任务，并在发出外部控制请求前复核租约资格。
 
 本地平台上下文只包含平台说明、`kk-cli` 用法、Session/Thread 标识、环境 ID 与系统架构和工作目录，不包含 ChatSpace 名称、环境名称、MCP 或插件清单；当前信息通过 `kk-cli space inspect`、`kk-cli env list`、`kk-cli mcp list`、`kk-cli plugin list` 查询。
 
@@ -33,18 +33,18 @@ flowchart TD
 Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`Answer`、`Steer`、`StopJob`）与 6 种运行态（`UNKNOWN`、`NOT_STARTED`、`ACCEPTED`、`RUNNING`、`LOGICAL_END`、`EXITED`），围绕三条硬约束保证幂等：
 
 1. **先 `ATTACH` 对账、至多一次 `START`**：Worker 连上目标 Environment 后先向 Daemon 发 `ATTACH` 查现场。只有在从未发过启动请求、授权/实例/路由代次完全匹配且现场无任何历史或退出事实时，才先落盘启动意图再发送至多一次 `START`。若曾发过但未收到确认，则在原路由上发 `ATTACH(seal=true)`，要求阻止迟到的启动请求并核对未启动证据（`DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE`），绝不盲目重发。
-2. **逻辑结束 ≠ 进程已退出**：模型回复完毕进入 `LOGICAL_END` 后，只有收到 Daemon 的正向进程退出回执才确认 `LOCAL_TURN` 物理退出；用户点停止时驱动在可证明尚未物理启动时同事务清理记录，否则**保留并同事务唤醒 `LOCAL_TURN` 任务**（清除退避等待）持续对账，直到拿到真实退出证明。
+2. **逻辑结束 ≠ 进程已退出**：模型回复完毕进入 `LOGICAL_END` 后，只有收到 Daemon 的正向进程退出回执才确认 `LOCAL_EXECUTION` 物理退出；用户点停止时驱动在可证明尚未物理启动时同事务清理记录，否则**保留并同事务唤醒 `LOCAL_EXECUTION` 任务**（清除退避等待）持续对账，直到拿到真实退出证明。
 3. **固定轮询与退避窗口**：同代次健康运行且无未决控制指令时每 **500 ms** 复查一次；无新权威证据时按 `1 / 2 / 4 / 8 / 16 / 30 秒` 指数退避。Daemon 侧启动窗口 **5 分钟**（要求数据库与宿主机时钟差 ≤ **10 秒**），日志保留 **24 小时**，每台宿主最多 **128** 次运行；每次运行的未 ACK 事件 ≤ **1 MiB**，记录 ≤ **4 MiB**，累计受理的控制请求 ≤ **32** 个（停止另留一个名额）。
 
 仅剩原生后台任务时，Bridge 进入等待。连续 **2 小时**没有原生事件，Bridge 尝试以 `TIMED_OUT` 停止这些任务。停止成功时运行以 `completed / idle_timeout` 结束，停止失败则以 `failed / stop_failed` 结束。恢复生成会取消等待计时。
 
 ## 流式投影、历史交接与原生交互
 
-一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_turn_execution.id`）。运行行通过 `thread_id` 与 `turn_start_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_TURN` 退出记录都使用运行 ID；执行授权登记与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
+一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_execution.id`）。运行行通过 `thread_id` 与 `launch_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_EXECUTION` 退出记录都使用运行 ID；执行授权登记与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
 
-运行结束或停止后，Server 在确认进程已退出或从未启动时，一并删除 `local_turn_execution` 和对应的 `LOCAL_TURN` 工作。用户放弃等待不算确认退出。删除后再提交该次运行的问卷答案，返回 `409 LOCAL_QUESTION_NOT_ACTIVE`。空闲时续接和压缩读取 `local_thread_binding`，不依赖执行记录。
+运行结束或停止后，Server 在确认进程已退出或从未启动时，一并删除 `local_execution` 和对应的 `LOCAL_EXECUTION` 工作。用户放弃等待不算确认退出。删除后再提交该次运行的问卷答案，返回 `409 LOCAL_QUESTION_NOT_ACTIVE`。空闲时续接和压缩读取 `local_thread_binding`，不依赖执行记录。
 
-恢复同一次运行与下一个步骤复用原生会话是两件事。前者核对运行 ID、执行代次和连续的事件序号，先提交事件再向 Daemon 确认（ACK）。如果提交后 ACK 丢失，下次连接可补发确认。后者以本次运行首个 `TURN_START` 的父条目为历史切点，忽略尾部控制条目，与成功退出后保存的绑定 head 比较；不使用执行开始时冻结的 `acceptedHeadEntryId`。因此同一执行的后续步骤可以复用原生会话，另开分支不会直接沿用原分支的原生会话。
+恢复同一次运行与下一个步骤复用原生会话是两件事。前者核对运行 ID、执行代次和连续的事件序号，先提交事件再向 Daemon 确认（ACK）。如果提交后 ACK 丢失，下次连接可补发确认。后者以本次运行首个 `TURN_START` 的父条目为历史切点，忽略尾部控制条目，与成功退出后保存的绑定 head 比较。因此同一执行的后续步骤可以复用原生会话，另开分支不会直接沿用原分支的原生会话。
 
 追加消息按命令序号投递。Steer 只是运行期间的投递方式，回执不等于消息已进入历史。
 

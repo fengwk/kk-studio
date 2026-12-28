@@ -84,7 +84,6 @@ class HarnessRuntimeJoinAcceptanceTest {
                     TurnControlCommands.identity(
                         request.invocationId(), thread.id(), thread.headEntryId(), settings),
                     null,
-                    null,
                     null));
   }
 

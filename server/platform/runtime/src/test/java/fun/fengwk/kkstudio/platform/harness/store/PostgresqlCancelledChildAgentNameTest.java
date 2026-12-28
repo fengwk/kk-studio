@@ -71,10 +71,9 @@ class PostgresqlCancelledChildAgentNameTest {
             new TurnIdentity.AgentRef(AGENT_ID, actor, "builtin"),
             null,
             List.of(),
-            parent.rootEntryId(),
             0);
     var prompt =
-        new UserMessageCommandPayload(AgentMessage.user("child work"), identity, null, null, null);
+        new UserMessageCommandPayload(AgentMessage.user("child work"), identity, null, null);
     UUID invocation = UUID.randomUUID();
     UUID childThread = SpawnTestSupport.childThreadIdOf(invocation);
     SpawnTestSupport.acceptAndJoin(

@@ -88,7 +88,7 @@ class ChatSpaceScheduleTargets {
     var placement = grant.placement();
     if (!spaceId.equals(locked.spaceId())
         || !placement.environmentId().equals(locked.environmentId())
-        || !placement.cwd().equals(locked.cwd())) {
+        || (locked.cwd() != null && !placement.cwd().equals(locked.cwd()))) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Schedule placement changed");
     }
     return grant;

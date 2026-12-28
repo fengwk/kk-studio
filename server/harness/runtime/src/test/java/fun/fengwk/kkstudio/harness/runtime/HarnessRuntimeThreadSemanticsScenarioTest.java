@@ -203,7 +203,6 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
                                   terminalEntryId,
                                   HarnessRuntimeTestSupport.settings()),
                               null,
-                              null,
                               null),
                           TestIds.id(31),
                           CREATION_REQUEST_HASH,

@@ -66,7 +66,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 		registered[declaration.ID] = true
 	}
 	for _, id := range []string{
-		"agent.context", "host.directories",
+		"agent.context", "host.directories", "host.workspace",
 		"fs.read", "fs.write", "fs.write.preview", "fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep",
 		"process.exec",
 	} {
@@ -234,6 +234,7 @@ func productionCapabilityArguments(t *testing.T, fixture productionCapabilityFix
 	t.Helper()
 	return map[string]string{
 		"agent.context":    productionArguments(t, map[string]any{"cwd": fixture.root, "builtinAgentsMdPaths": []string{}, "skillIds": []string{}, "useProjectSkills": false}),
+		"host.workspace":   productionArguments(t, map[string]any{"op": "AVAILABLE"}),
 		"fs.read":          productionArguments(t, map[string]any{"path": fixture.readFile}),
 		"fs.write":         productionArguments(t, map[string]any{"path": fixture.writeFile, "content": "written\n"}),
 		"fs.write.preview": productionArguments(t, map[string]any{"path": fixture.writePreview, "content": "preview\n"}),
@@ -320,7 +321,11 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capabilities := productionCapabilities(facade, temporaryResources, skills)
+	workspaces, err := openWorkspaceManager(initial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capabilities := productionCapabilities(facade, temporaryResources, skills, workspaces)
 	declarations, err := capability.Declare(capabilities)
 	if err != nil {
 		t.Fatal(err)

@@ -124,10 +124,10 @@ describe('turn submission identity', () => {
 
   it('appends to the active turn without sending an agent id, cursor or override', () => {
     const result = plan({
-      activeTurnId: 'turn-1',
+      activeControlId: 'turn-1',
       draft: draftOf({ execution: createLocalExecution(null, 'high') }),
     })
-    expect(result.turnRequest).toEqual({ turnId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello' }] })
+    expect(result.turnRequest).toEqual({ controlId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello' }] })
     expect(result.turnRequest).not.toHaveProperty('agentId')
     expect(result.turnRequest).not.toHaveProperty('expectedHeadEntryId')
   })

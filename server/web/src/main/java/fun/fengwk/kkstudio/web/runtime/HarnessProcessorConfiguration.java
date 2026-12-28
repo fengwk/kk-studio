@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
-import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
@@ -80,17 +79,12 @@ public class HarnessProcessorConfiguration {
   @Bean
   public Function<String, ModelHttpErrorPolicy> modelHttpErrorPolicyProvider(
       SystemSettingsSnapshot systemSettingsSnapshot, ProviderRepository agentProviderRepository) {
-    return providerKey -> {
+    return providerRef -> {
       SystemSettings.AiRuntime aiRuntime = systemSettingsSnapshot.get().aiRuntime();
       List<Integer> effective = aiRuntime.modelHttpRetryStatusCodes();
-      Provider provider = agentProviderRepository.getByFrozenKey(providerKey);
-      if (provider != null) {
-        List<Integer> override = provider.httpRetryStatusCodes();
-        if (override != null) {
-          effective = override;
-        }
-      }
-      return new ModelHttpErrorPolicy(effective);
+      return agentProviderRepository
+          .findHttpRetryPolicy(providerRef)
+          .orElseGet(() -> new ModelHttpErrorPolicy(effective));
     };
   }
 

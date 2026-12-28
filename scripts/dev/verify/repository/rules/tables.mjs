@@ -9,6 +9,7 @@ import { schemaSqlPath } from './support/schema.mjs'
  */
 const tableOwners = [
   ['temp_upload', `${platformRoot}/temp`],
+  ['workspace_checkpoint', `${platformRoot}/harness/store`],
   ['studio_user', `${platformRoot}/account`],
   ['login_session', `${platformRoot}/account`],
   ['agent', `${platformRoot}/catalog/definition`],

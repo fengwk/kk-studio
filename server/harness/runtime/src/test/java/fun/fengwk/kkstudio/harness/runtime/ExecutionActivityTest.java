@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -34,11 +35,11 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -155,7 +156,7 @@ class ExecutionActivityTest {
     f.child();
     assertEquals(ThreadRuntimeStatus.WAITING, f.read().status());
     assertEquals(closed, f.read().identity(), "最近关闭的自有步骤");
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_TURN);
+    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
     assertEquals(ThreadRuntimeStatus.WAITING, f.read().status(), "后台任务优先于退出待确认");
     var queued = f.queue();
     assertEquals(ThreadRuntimeStatus.RUNNING, f.read().status());
@@ -204,7 +205,7 @@ class ExecutionActivityTest {
         tx -> {
           tx.threads().lock(f.baseline.threadId()).orElseThrow();
           var job = tx.shellJobs().lockForUpdate(id).orElseThrow();
-          tx.shellJobs().update(job.requestCancellation(ShellJobCancelReason.USER, T1));
+          tx.shellJobs().update(job.requestCancellation(JobCancelReason.USER, T1));
           return null;
         });
     assertEquals(
@@ -233,7 +234,7 @@ class ExecutionActivityTest {
     var f = new Fixture();
     f.start(true);
     f.close(false);
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_TURN);
+    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
     f.stop();
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, f.read().status());
     assertNull(f.read().identity());
@@ -250,7 +251,7 @@ class ExecutionActivityTest {
     var runStart = f.start;
     f.close(false);
     UUID run = UUID.randomUUID();
-    f.exit(run, null, ExecutionExitKind.LOCAL_TURN, runStart);
+    f.exit(run, null, ExecutionExitKind.LOCAL_EXECUTION, runStart);
     f.exit(UUID.randomUUID(), run, ExecutionExitKind.REMOTE, runStart);
     var jobs =
         List.of(
@@ -284,6 +285,65 @@ class ExecutionActivityTest {
         .when(f.driver)
         .liveExecution(any(), any());
     assertEquals(ThreadRuntimeStatus.RUNNING, f.read().status());
+  }
+
+  @Test
+  void batchStatusesMatchSingleReadsIncludingNativeDriverWaiting() {
+    var f = new Fixture();
+    f.start(true);
+    f.close(false);
+    UUID idleChild =
+        f.store.transaction(
+            tx -> {
+              UUID id = tx.nextId();
+              var root = tx.threads().find(f.baseline.threadId()).orElseThrow();
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          id,
+                          root.sessionId(),
+                          root.id(),
+                          f.baseline.rootEntryId(),
+                          null,
+                          "idle-child",
+                          root.rootThreadId(),
+                          null,
+                          ThreadKind.SUBAGENT,
+                          null,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          T0,
+                          T0));
+              return id;
+            });
+    doAnswer(
+            invocation -> {
+              ThreadState thread = invocation.getArgument(1);
+              if (thread.id().equals(f.baseline.threadId())) {
+                return Optional.of(
+                    new DriverExecution(UUID.randomUUID(), thread.headEntryId(), true, List.of()));
+              }
+              return Optional.empty();
+            })
+        .when(f.driver)
+        .liveExecution(any(), any());
+
+    f.store.readSnapshot(
+        tx -> {
+          List<ThreadState> threads =
+              List.of(
+                  tx.threads().find(f.baseline.threadId()).orElseThrow(),
+                  tx.threads().find(idleChild).orElseThrow());
+          List<ThreadRuntimeStatus> single =
+              threads.stream().map(t -> ExecutionActivity.read(tx, t, f.drivers).status()).toList();
+          var batch = ExecutionActivity.readStatuses(tx, threads, f.drivers);
+          assertEquals(single, batch);
+          assertEquals(ThreadRuntimeStatus.WAITING, batch.get(0));
+          assertEquals(ThreadRuntimeStatus.IDLE, batch.get(1));
+          return null;
+        });
   }
 
   @Test
@@ -358,7 +418,7 @@ class ExecutionActivityTest {
     var f = new Fixture();
     var identity = f.start(true);
     f.close(false);
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_TURN);
+    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
     var runtime =
         new HarnessRuntime(
             f.store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);
@@ -480,8 +540,7 @@ class ExecutionActivityTest {
                     tx.nextId(),
                     thread.sessionId(),
                     assistant.id(),
-                    new TurnEndPayload(
-                        start.id(), TurnEndOutcome.COMPLETED, continuation, null, null),
+                    new TurnEndPayload(start.id(), TurnEndOutcome.COMPLETED, continuation, null),
                     T1);
             tx.entries().insert(end);
             tx.threads().update(thread.advanceHead(end.id(), T1));
@@ -503,7 +562,7 @@ class ExecutionActivityTest {
                             thread.id(),
                             thread.nextCommandSequence(),
                             new UserMessageCommandPayload(
-                                userMessagePayload("append").message(), identity, null, null, null),
+                                userMessagePayload("append").message(), identity, null, null),
                             tx.nextId(),
                             CREATION_REQUEST_HASH,
                             null,

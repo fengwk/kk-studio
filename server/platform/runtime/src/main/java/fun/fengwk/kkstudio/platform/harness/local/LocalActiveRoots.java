@@ -20,7 +20,7 @@ public class LocalActiveRoots implements DriverActivity {
   public List<UUID> activeRootsAfter(UUID after, int limit) {
     return jdbc.sql(
             """
-        select distinct t.root_thread_id from local_turn_execution x
+        select distinct t.root_thread_id from local_execution x
         join harness_thread t on t.id = x.thread_id
         where x.terminal_status is null and t.root_thread_id > :after
         order by t.root_thread_id limit :limit
@@ -34,7 +34,7 @@ public class LocalActiveRoots implements DriverActivity {
   @Override
   public String waitingThreadsSql() {
     return """
-      select thread_id from local_turn_execution
+      select thread_id from local_execution
       where terminal_status is null and journal ->> 'stop' is distinct from 'true'
         and journal #>> '{checkpoint,waiting}' = 'true'
       """;

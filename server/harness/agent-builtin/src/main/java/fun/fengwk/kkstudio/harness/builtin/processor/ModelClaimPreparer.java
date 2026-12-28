@@ -128,7 +128,7 @@ final class ModelClaimPreparer {
         model.fail(
             new ModelInvocationError(
                 ProviderErrorKind.NO_AVAILABLE_MODEL,
-                "no available model in group: " + group.groupName()),
+                "no available model in group: " + group.groupRef()),
             now));
     tx.touchThread();
     tx.complete();
@@ -159,9 +159,9 @@ final class ModelClaimPreparer {
     int index = fromIndex;
     while (index < group.members().size()
         && cooldowns.isCooling(
-            group.groupName(),
+            group.groupRef(),
             group.groupVersion(),
-            group.members().get(index).model().modelName(),
+            group.members().get(index).model().modelRef(),
             group.members().get(index).variant().id())) {
       index++;
     }

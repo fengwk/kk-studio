@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -339,7 +340,8 @@ public final class ExecutionExitLedger {
             .find(fact.parentExecutionId())
             .filter(
                 parent ->
-                    parent.kind() == ExecutionExitKind.LOCAL_TURN && parent.state().confirmed())
+                    parent.kind() == ExecutionExitKind.LOCAL_EXECUTION
+                        && parent.state().confirmed())
             .isPresent()
         && !hasUnconfirmed(tx, fact.threadId());
   }
@@ -415,19 +417,23 @@ public final class ExecutionExitLedger {
         return;
       }
       // 停止边界的先后由当前 head 的历史路径确定；回执时间与 UUID 顺序都不能表达 Entry 历史先后。
+      // 纯停止锚点是 STOP 控制 Entry，在途 Turn 收尾锚点是 STOPPED TURN_END，其后均允许尾部通知 / SETTINGS。
       Entry terminal =
           tx.entries().loadPath(thread.headEntryId()).headIgnoringTrailingControlEntries();
-      if (!(terminal.payload() instanceof TurnEndPayload end)
-          || end.outcome() != TurnEndOutcome.STOPPED) {
+      boolean stopBoundary =
+          terminal.payload() instanceof StopPayload
+              || (terminal.payload() instanceof TurnEndPayload end
+                  && end.outcome() == TurnEndOutcome.STOPPED);
+      if (!stopBoundary) {
         return;
       }
       StoppedThreadReceipt receipt =
-          tx.stops().findReceipt(thread.id(), end.closeRequestId()).orElse(null);
-      if (receipt == null || !terminal.id().equals(receipt.stoppedTurnEndEntryId())) {
+          tx.stops().findByBoundary(thread.id(), terminal.id()).orElse(null);
+      if (receipt == null) {
         return;
       }
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, thread, receipt.stoppedTurnEndEntryId(), null, tx.now(), true, drivers);
+          tx, thread, receipt.stopBoundaryEntryId(), null, tx.now(), true, drivers);
     }
   }
 }

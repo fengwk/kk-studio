@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 携带一条标准 USER AgentMessage 的 typed USER_MESSAGE payload。
@@ -20,7 +19,6 @@ import java.util.UUID;
 public record UserMessageCommandPayload(
     AgentMessage message,
     TurnIdentity identity,
-    UUID appendToTurnId,
     @Nullable BranchSettings settings,
     @Nullable String preparationJson)
     implements ThreadCommandPayload {
@@ -29,16 +27,13 @@ public record UserMessageCommandPayload(
   public static final int MAX_PREPARATION_JSON_CHARS = 4 * 1024 * 1024;
 
   public UserMessageCommandPayload(AgentMessage message) {
-    this(message, null, null, null, null);
+    this(message, null, null, null);
   }
 
   public UserMessageCommandPayload {
     message = Objects.requireNonNull(message, "message");
-    if (appendToTurnId != null && identity == null) {
-      throw new IllegalArgumentException("append requires a frozen execution identity");
-    }
-    if (appendToTurnId != null && !appendToTurnId.equals(identity.turnId())) {
-      throw new IllegalArgumentException("appendToTurnId must equal the identity turnId");
+    if (identity != null && settings == null && preparationJson != null) {
+      throw new IllegalArgumentException("appended input cannot change the frozen preparation");
     }
     if (message.role() != AgentMessageRole.USER) {
       throw new IllegalArgumentException("USER_MESSAGE requires a USER AgentMessage");
@@ -47,6 +42,11 @@ public record UserMessageCommandPayload(
       JsonObjects.requireCanonicalObjectJson(
           preparationJson, "preparationJson", MAX_PREPARATION_JSON_CHARS);
     }
+  }
+
+  /** 已接纳的启动消息冻结分支设置；追加消息只引用当前控制目标，不改变设置。 */
+  public boolean isAppend() {
+    return identity != null && settings == null;
   }
 
   @Override

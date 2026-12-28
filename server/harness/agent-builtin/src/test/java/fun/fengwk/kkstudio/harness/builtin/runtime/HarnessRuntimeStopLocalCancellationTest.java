@@ -276,6 +276,6 @@ class HarnessRuntimeStopLocalCancellationTest {
       assertEquals(ToolResultStatus.CANCELLED, results.getFirst().toolResultMetadata().status());
     }
 
-    assertEquals(result.thread().headEntryId(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(result.thread().headEntryId(), targetReceipt(result).stopBoundaryEntryId());
   }
 }

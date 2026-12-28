@@ -26,7 +26,7 @@ export function buildMessageBatchPlan(options: {
   draft: BranchDraft
   parts: ComposerPart[]
   createCommandId?: () => string
-  activeTurnId?: string | null
+  activeControlId?: string | null
 }): CommandBatchPlan {
   const createId = options.createCommandId ?? createUuid
   const payloadParts = trimMessageParts(options.parts)
@@ -38,15 +38,15 @@ export function buildMessageBatchPlan(options: {
     throw new Error('A turn submission requires non-empty contents')
   }
   const idempotencyKey = createId()
-  const activeTurnId = options.activeTurnId
-  const modelOverride: HarnessModelOverrideDTO | undefined = activeTurnId
+  const activeControlId = options.activeControlId
+  const modelOverride: HarnessModelOverrideDTO | undefined = activeControlId
     ? undefined
     : modelOverrideOfExecution(options.draft.execution)
-  if (!activeTurnId && !options.draft.agentId) {
+  if (!activeControlId && !options.draft.agentId) {
     throw new Error('A turn start requires an Agent ID')
   }
-  const turnRequest: HarnessThreadTurnRequest = activeTurnId
-    ? { turnId: activeTurnId, contents }
+  const turnRequest: HarnessThreadTurnRequest = activeControlId
+    ? { controlId: activeControlId, contents }
     : {
         expectedHeadEntryId: options.thread.headEntryId,
         agentId: options.draft.agentId,

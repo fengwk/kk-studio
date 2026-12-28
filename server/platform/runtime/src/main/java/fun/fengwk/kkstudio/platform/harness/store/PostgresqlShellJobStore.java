@@ -3,8 +3,8 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import org.springframework.jdbc.core.RowMapper;
 
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits.Admission;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
@@ -16,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -35,7 +36,7 @@ final class PostgresqlShellJobStore implements ShellJobStore {
               ShellJobStatus.valueOf(rs.getString("status")),
               rs.getString("cancel_reason") == null
                   ? null
-                  : ShellJobCancelReason.valueOf(rs.getString("cancel_reason")),
+                  : JobCancelReason.valueOf(rs.getString("cancel_reason")),
               rs.getString("result"),
               rs.getObject("delivery_command_sequence", Long.class),
               time(rs, "created_at"),
@@ -122,6 +123,21 @@ final class PostgresqlShellJobStore implements ShellJobStore {
       tx.lockResource(LockKey.shellJob(id));
     }
     return locked;
+  }
+
+  @Override
+  public List<ShellJob> loadUnfinishedByThreads(Collection<UUID> threadIds) {
+    tx.checkOpen();
+    List<UUID> ids = threadIds.stream().distinct().toList();
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return tx.queryList(
+        "select * from harness_shell_job where thread_id in ("
+            + PostgresqlHarnessTransaction.placeholders(ids.size())
+            + ") and status in ('READY','RUNNING') order by thread_id, id",
+        ROW,
+        ids.toArray());
   }
 
   @Override

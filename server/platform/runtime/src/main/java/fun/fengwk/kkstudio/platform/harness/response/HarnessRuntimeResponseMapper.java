@@ -230,7 +230,7 @@ public final class HarnessRuntimeResponseMapper {
         && message.message().role() == AgentMessageRole.ASSISTANT) {
       AssistantMessageMetadata metadata = message.assistantMetadata();
       if (metadata != null && metadata.model() != null) {
-        String name = lookup.modelName(metadata.model().modelName());
+        String name = lookup.modelName(metadata.model().modelRef());
         if (name == null) {
           payload.putNull("modelName");
         } else {
@@ -262,7 +262,8 @@ public final class HarnessRuntimeResponseMapper {
     if (!(target instanceof ObjectNode node) || selection == null) {
       return;
     }
-    String name = lookup.modelName(selection.modelName());
+    String name = lookup.modelName(selection.modelRef());
+    node.remove("modelRef");
     if (name == null) {
       node.putNull("modelName");
     } else {
@@ -315,7 +316,6 @@ public final class HarnessRuntimeResponseMapper {
     dto.setIdempotencyKey(command.idempotencyKey().toString());
     var payload = COMMAND_PAYLOADS.encodeNode(command.payload());
     payload.remove("identity");
-    payload.remove("appendToTurnId");
     payload.remove("settings");
     payload.remove("preparation");
     dto.setPayload(payload);
@@ -594,7 +594,6 @@ public final class HarnessRuntimeResponseMapper {
     inputDto.setType(input.payload().type());
     var payload = COMMAND_PAYLOADS.encodeNode(input.payload());
     payload.remove("identity");
-    payload.remove("appendToTurnId");
     payload.remove("settings");
     payload.remove("preparation");
     inputDto.setPayload(payload);
@@ -630,10 +629,8 @@ public final class HarnessRuntimeResponseMapper {
     HarnessStoppedThreadReceiptDTO dto = new HarnessStoppedThreadReceiptDTO();
     dto.setThreadId(receipt.threadId().toString());
     dto.setStopRequestId(receipt.stopRequestId().toString());
-    dto.setStoppedTurnEndEntryId(
-        receipt.stoppedTurnEndEntryId() == null
-            ? null
-            : receipt.stoppedTurnEndEntryId().toString());
+    dto.setStopBoundaryEntryId(
+        receipt.stopBoundaryEntryId() == null ? null : receipt.stopBoundaryEntryId().toString());
     dto.setCancelledCommandCount(receipt.cancelledCommandCount());
     dto.setCancelledInputs(
         mapAll(receipt.cancelledInputs(), HarnessRuntimeResponseMapper::toCancelledInputDto));

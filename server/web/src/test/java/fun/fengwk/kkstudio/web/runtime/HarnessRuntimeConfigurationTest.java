@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.RequestSummaryService;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessDispatcherProperties;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessRuntimeProperties;
@@ -131,6 +132,7 @@ class HarnessRuntimeConfigurationTest {
   @Autowired private HarnessDispatcherProperties harnessDispatcherProperties;
   @Autowired private HarnessCatalog harnessCatalog;
   @Autowired private ApplicationContext applicationContext;
+  @Autowired private WorkspaceVersions workspaceVersions;
 
   @Autowired private PostgresNotificationBus notificationBus;
 
@@ -174,6 +176,7 @@ class HarnessRuntimeConfigurationTest {
     assertInstanceOf(BuiltinAgentDriver.class, agentDriver);
     assertNotNull(requestSummaryService);
     assertNotNull(harnessWorkDispatcher);
+    assertNotNull(workspaceVersions);
     assertNotNull(shellJobProcessor);
     assertNotNull(harnessDispatcherProperties);
     assertNotNull(harnessCatalog.findTool("read").orElse(null));

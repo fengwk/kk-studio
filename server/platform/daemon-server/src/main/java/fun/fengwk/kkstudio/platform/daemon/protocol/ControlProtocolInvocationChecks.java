@@ -11,8 +11,13 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 final class ControlProtocolInvocationChecks {
 
@@ -157,7 +162,11 @@ final class ControlProtocolInvocationChecks {
     for (int i = 0; i < call.getArgsCount(); i++) {
       String argument = call.getArgs(i);
       requireText(true, argument, "executionCall.args", 4096, false);
-      boolean multiline = i > 0 && "plugin.call".equals(call.getOperation());
+      boolean multiline =
+          (i > 0 && "plugin.call".equals(call.getOperation()))
+              || (i % 2 == 1
+                  && "--message".equals(call.getArgs(i - 1))
+                  && delegateMessageOperation(call.getOperation()));
       if (argument
           .codePoints()
           .anyMatch(
@@ -166,6 +175,177 @@ final class ControlProtocolInvocationChecks {
                       && !(multiline && (c == '\r' || c == '\n' || c == '\t')))) {
         throw new ControlProtocolException("executionCall.args contains an invalid argument");
       }
+    }
+    validateDelegateExecutionArguments(call.getOperation(), call.getArgsList());
+  }
+
+  private static boolean delegateMessageOperation(String operation) {
+    return "session.create".equals(operation)
+        || "thread.branch".equals(operation)
+        || "thread.send".equals(operation);
+  }
+
+  private static void validateDelegateExecutionArguments(String operation, List<String> args) {
+    boolean known =
+        switch (operation) {
+          case "workspace.inspect",
+              "workspace.checkpoint",
+              "workspace.diff",
+              "session.create",
+              "thread.branch",
+              "thread.send",
+              "thread.stop",
+              "thread.wait" -> true;
+          default -> false;
+        };
+    if (!known) {
+      return;
+    }
+    Map<String, String> flags = new HashMap<>();
+    boolean pairs = args.size() % 2 == 0;
+    if (pairs) {
+      for (int i = 0; i < args.size(); i += 2) {
+        String name = args.get(i);
+        String value = args.get(i + 1);
+        if (!name.startsWith("--")
+            || name.length() <= 2
+            || value.isEmpty()
+            || flags.put(name, value) != null) {
+          pairs = false;
+          break;
+        }
+      }
+    }
+    boolean valid = pairs && validDelegateGrammar(operation, flags);
+    if (!valid) {
+      throw new ControlProtocolException(operation + " executionCall.args have invalid flags");
+    }
+  }
+
+  private static boolean validDelegateGrammar(String operation, Map<String, String> f) {
+    switch (operation) {
+      case "workspace.inspect" -> {
+        return f.size() == 1 && uuidFlag(f, "--thread");
+      }
+      case "workspace.checkpoint" -> {
+        return f.size() == 2 && uuidFlag(f, "--thread") && uuidFlag(f, "--entry");
+      }
+      case "workspace.diff" -> {
+        return f.size() == 3
+            && uuidFlag(f, "--thread")
+            && uuidFlag(f, "--from")
+            && uuidFlag(f, "--to");
+      }
+      case "session.create" -> {
+        boolean shape = f.size() == 5 || (f.size() == 6 && f.containsKey("--cwd"));
+        return shape
+            && f.keySet()
+                .containsAll(List.of("--key", "--agent", "--environment", "--title", "--message"))
+            && uuidFlag(f, "--key")
+            && uuidFlag(f, "--agent")
+            && uuidFlag(f, "--environment")
+            && nonBlank(f.get("--title"))
+            && nonBlank(f.get("--message"))
+            && (!f.containsKey("--cwd") || absoluteCwd(f.get("--cwd")));
+      }
+      case "thread.branch" -> {
+        boolean head = f.containsKey("--head");
+        boolean entry = f.containsKey("--entry");
+        return f.size() == 6
+            && f.keySet()
+                .containsAll(List.of("--key", "--thread", "--agent", "--title", "--message"))
+            && uuidFlag(f, "--key")
+            && uuidFlag(f, "--thread")
+            && uuidFlag(f, "--agent")
+            && nonBlank(f.get("--title"))
+            && nonBlank(f.get("--message"))
+            && (head != entry)
+            && (!head || uuidFlag(f, "--head"))
+            && (!entry || uuidFlag(f, "--entry"));
+      }
+      case "thread.send" -> {
+        boolean control = f.containsKey("--control");
+        boolean head = f.containsKey("--head");
+        boolean agent = f.containsKey("--agent");
+        return f.keySet().containsAll(List.of("--key", "--thread", "--message"))
+            && uuidFlag(f, "--key")
+            && uuidFlag(f, "--thread")
+            && nonBlank(f.get("--message"))
+            && (!control || (f.size() == 4 && !head && !agent && uuidFlag(f, "--control")))
+            && (control
+                || (f.size() == 5
+                    && head
+                    && agent
+                    && uuidFlag(f, "--head")
+                    && uuidFlag(f, "--agent")));
+      }
+      case "thread.stop" -> {
+        return f.size() == 3
+            && uuidFlag(f, "--key")
+            && uuidFlag(f, "--thread")
+            && uuidFlag(f, "--control");
+      }
+      case "thread.wait" -> {
+        boolean shape = f.size() == 2 || (f.size() == 3 && f.containsKey("--timeout"));
+        return shape
+            && uuidFlag(f, "--thread")
+            && positiveInt64(f.get("--sequence"))
+            && (!f.containsKey("--timeout") || waitTimeoutSeconds(f.get("--timeout")));
+      }
+      default -> {
+        return false;
+      }
+    }
+  }
+
+  private static boolean uuidFlag(Map<String, String> flags, String name) {
+    String value = flags.get(name);
+    return value != null && Uuids.parseCanonicalOrNull(value) != null;
+  }
+
+  private static boolean nonBlank(String value) {
+    return value != null && !value.isBlank();
+  }
+
+  private static boolean absoluteCwd(String value) {
+    try {
+      requireAbsoluteCwd(value, "cwd");
+      return true;
+    } catch (ControlProtocolException invalid) {
+      return false;
+    }
+  }
+
+  private static boolean positiveInt64(String value) {
+    return !"0".equals(value) && nonNegativeInt64(value);
+  }
+
+  private static boolean waitTimeoutSeconds(String value) {
+    if (!nonNegativeInt64(value)) {
+      return false;
+    }
+    try {
+      return Long.parseLong(value) <= 15;
+    } catch (NumberFormatException overflow) {
+      return false;
+    }
+  }
+
+  private static boolean nonNegativeInt64(String value) {
+    if (value == null || value.isEmpty() || (value.length() > 1 && value.charAt(0) == '0')) {
+      return false;
+    }
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c < '0' || c > '9') {
+        return false;
+      }
+    }
+    try {
+      Long.parseLong(value);
+      return true;
+    } catch (NumberFormatException overflow) {
+      return false;
     }
   }
 

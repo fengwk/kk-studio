@@ -288,9 +288,9 @@ class ChatOwnTable {
 
 test('table ownership includes every production module, but not test fixtures', () => {
   const root = createRoot({
-    'server/schema/src/main/resources/db/migration/V1__schema.sql': `${schema}create table local_turn_execution (id uuid primary key);`,
+    'server/schema/src/main/resources/db/migration/V1__schema.sql': `${schema}create table local_execution (id uuid primary key);`,
     'server/harness/runtime/src/main/java/example/Driver.java':
-      'class Driver { String sql = "select * from local_turn_execution"; }',
+      'class Driver { String sql = "select * from local_execution"; }',
     'server/common/src/main/java/example/Helper.java':
       'class Helper { String sql = "delete from harness_thread"; }',
     'server/mux/src/test/java/example/Fixture.java':
@@ -300,7 +300,7 @@ test('table ownership includes every production module, but not test fixtures', 
     const violations = diagnostics(root).filter(message => message.includes(' is owned by '))
     assert.deepEqual(violations.map(message => message.split(' is owned by ')[0]).sort(), [
       'server/common/src/main/java/example/Helper.java:1: harness_thread',
-      'server/harness/runtime/src/main/java/example/Driver.java:1: local_turn_execution',
+      'server/harness/runtime/src/main/java/example/Driver.java:1: local_execution',
     ])
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -502,7 +502,7 @@ test('private tables reject cross-package reads while owners keep access', () =>
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': `
 create table builtin_model_invocation (id uuid primary key);
-create table local_turn_execution (id uuid primary key);
+create table local_execution (id uuid primary key);
 create table login_session (token_hash char(64) primary key);
 create table harness_thread (id uuid primary key);
 `,
@@ -514,7 +514,7 @@ class OwnerPrivateRead {
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/OwnerPrivateRead.java': `package fun.fengwk.kkstudio.platform.harness.local;
 class OwnerPrivateRead {
-  static final String SQL = "select * from local_turn_execution";
+  static final String SQL = "select * from local_execution";
 }
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/OwnerLoginRead.java': `package fun.fengwk.kkstudio.platform.account;
@@ -529,7 +529,7 @@ class BuiltinPrivateLeak {
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/LocalPrivateLeak.java': `package fun.fengwk.kkstudio.platform.harness.store;
 class LocalPrivateLeak {
-  static final String SQL = "select * from local_turn_execution";
+  static final String SQL = "select * from local_execution";
 }
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/LoginPrivateLeak.java': `package fun.fengwk.kkstudio.platform.catalog.model;
@@ -555,7 +555,7 @@ class BuiltinPrivateWriteLeak {
     )
     assert.equal(
       messages.includes(
-        `${owner}/harness/store/LocalPrivateLeak.java:3: local_turn_execution is owned by ${owner}/harness/local and cannot be used here (from)`,
+        `${owner}/harness/store/LocalPrivateLeak.java:3: local_execution is owned by ${owner}/harness/local and cannot be used here (from)`,
       ),
       true,
       'local private table must reject cross-package read',

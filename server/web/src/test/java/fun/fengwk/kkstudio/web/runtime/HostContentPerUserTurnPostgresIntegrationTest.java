@@ -73,6 +73,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
@@ -272,7 +273,8 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
             actorId,
             space.id(),
             UUID.randomUUID(),
-            new ChatSpaceSessionCreateDTO("host content", null, environmentId, CWD, agentId, null));
+            new ChatSpaceSessionCreateDTO(
+                "host content", null, environmentId, CWD, WorkspaceMode.EXISTING, agentId, null));
     return result.threadId();
   }
 
@@ -330,6 +332,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
                   "call-job-list",
                   null,
                   text,
+                  null,
                   null);
           NotificationCommandPayload payload =
               new NotificationCommandPayload(

@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -176,7 +177,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           UUID childCommandKey = tx.nextId();
           UserMessageCommandPayload cmdPayload =
               new UserMessageCommandPayload(
-                  AgentMessage.user("calculate 1+1"), identity, null, null, null);
+                  AgentMessage.user("calculate 1+1"), identity, null, null);
           ThreadCommand childCmd =
               new ThreadCommand(
                   childThreadId,
@@ -397,8 +398,8 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
       NotificationPayload parentNotification =
           assertInstanceOf(NotificationPayload.class, parentPath.head().payload());
       assertEquals(fixture.childThreadId(), parentNotification.sourceThreadId());
-      TurnEndPayload parentEnd = stoppedBoundary(parentPath);
-      assertEquals(TurnEndReason.USER_STOP, parentEnd.reason());
+      Entry parentBoundary = stoppedBoundary(parentPath);
+      assertEquals(TurnEndReason.USER_STOP, boundaryReason(parentBoundary));
 
       // 子线程同样被递归 Stop
       ThreadState childState =
@@ -510,8 +511,16 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     NotificationPayload parentNotification =
         assertInstanceOf(NotificationPayload.class, parentPath.head().payload());
     assertEquals(fixture.childThreadId(), parentNotification.sourceThreadId());
-    TurnEndPayload parentEnd = stoppedBoundary(parentPath);
-    assertEquals(stopRequestId, parentEnd.closeRequestId());
+    Entry parentBoundary = stoppedBoundary(parentPath);
+    assertEquals(TurnEndReason.USER_STOP, boundaryReason(parentBoundary));
+    assertEquals(
+        parentBoundary.id(),
+        store.transaction(
+            tx ->
+                tx.stops()
+                    .findReceipt(fixture.parentThreadId(), stopRequestId)
+                    .orElseThrow()
+                    .stopBoundaryEntryId()));
 
     ThreadCommand appliedCmd =
         store.transaction(
@@ -740,15 +749,22 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
   }
 
   /** 返回路径上最后一个 STOPPED TURN_END；不存在则断言失败。 */
-  private static TurnEndPayload stoppedBoundary(EntryPath path) {
-    TurnEndPayload boundary = null;
+  private static Entry stoppedBoundary(EntryPath path) {
+    Entry boundary = null;
     for (Entry entry : path.entries()) {
-      if (entry.payload() instanceof TurnEndPayload end
-          && end.outcome() == TurnEndOutcome.STOPPED) {
-        boundary = end;
+      if (entry.payload() instanceof StopPayload
+          || (entry.payload() instanceof TurnEndPayload end
+              && end.outcome() == TurnEndOutcome.STOPPED)) {
+        boundary = entry;
       }
     }
-    assertNotNull(boundary, "path must retain a STOPPED TURN_END boundary");
+    assertNotNull(boundary, "path must retain a STOP control or STOPPED TurnEnd boundary");
     return boundary;
+  }
+
+  private static TurnEndReason boundaryReason(Entry entry) {
+    return entry.payload() instanceof StopPayload stop
+        ? stop.reason()
+        : ((TurnEndPayload) entry.payload()).reason();
   }
 }

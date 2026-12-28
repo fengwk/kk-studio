@@ -23,11 +23,11 @@ public class HarnessStoppedThreadReceiptDTO {
   private String stopRequestId;
 
   /**
-   * 该 Thread 自己停止边界 TURN_END 的主键：canonical UUID string；没有可写的停止边界时为
+   * 该 Thread 自己停止边界 Entry（STOP 控制 Entry 或 STOPPED TURN_END）的主键：canonical UUID string；没有可写的停止边界时为
    * null（{@code @JsonInclude(ALWAYS)}）。
    */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  private @Nullable String stoppedTurnEndEntryId;
+  private @Nullable String stopBoundaryEntryId;
 
   /** 该 Thread 本次取消的命令总数（非负整数）。 */
   private Integer cancelledCommandCount;

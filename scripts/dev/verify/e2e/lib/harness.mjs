@@ -132,15 +132,16 @@ const THREAD_RUNTIME_STATUSES = new Set(['RUNNING', 'EXIT_PENDING', 'WAITING', '
 
 // ---------- 唯一产品写入口 ----------
 
-/** Submit a head-bound Start or an explicitly turn-bound Append and validate its durable receipt. */
+/** Submit a head-bound Start or a controlId-bound Append to /turns and validate its durable receipt. */
 export async function submitTurn(ctx, threadId, { idempotencyKey, ...body }) {
   canonicalUuid(threadId, 'threadId')
   canonicalUuid(idempotencyKey, 'idempotencyKey')
   assert(Array.isArray(body.contents) && body.contents.length > 0, 'turn contents must be a non-empty array')
-  const append = body.turnId != null
+  assert(!Object.hasOwn(body, 'turnId'), 'Legacy turnId append target is not accepted; use controlId')
+  const append = body.controlId != null
   if (append) {
-    canonicalUuid(body.turnId, 'turnId')
-    assertExactFields(body, ['turnId', 'contents'], 'Append request')
+    canonicalUuid(body.controlId, 'controlId')
+    assertExactFields(body, ['controlId', 'contents'], 'Append request')
   } else {
     canonicalUuid(body.expectedHeadEntryId, 'expectedHeadEntryId')
     canonicalUuid(body.agentId, 'agentId')
@@ -159,10 +160,10 @@ export async function submitTurn(ctx, threadId, { idempotencyKey, ...body }) {
     body,
   })
   assert(status === 200, `submit Turn status ${status}: ${JSON.stringify(json)}`)
-  assertExactFields(json, ['sessionId', 'threadId', 'turnId', 'commandSequence'], 'Turn receipt')
+  assertExactFields(json, ['sessionId', 'threadId', 'controlId', 'commandSequence'], 'Turn receipt')
   canonicalUuid(json.sessionId, 'receipt.sessionId')
   assert(json.threadId === threadId, `receipt threadId ${json.threadId} != ${threadId}`)
-  canonicalUuid(json.turnId, 'receipt.turnId')
+  canonicalUuid(json.controlId, 'receipt.controlId')
   positiveDecimal(json.commandSequence, 'receipt.commandSequence')
   return json
 }
@@ -416,15 +417,15 @@ export async function listEnvironments(ctx) {
 }
 
 /**
- * 更新活动 Turn 的 YOLO 开关，不携带 Thread version。返回权威 Thread DTO。
+ * 更新活动控制目标的 YOLO 开关，不携带 Thread version。返回权威 Thread DTO。
  */
-export async function setThreadYolo(ctx, threadId, { turnId, yoloEnabled }) {
-  canonicalUuid(turnId, 'turnId')
+export async function setThreadYolo(ctx, threadId, { controlId, yoloEnabled }) {
+  canonicalUuid(controlId, 'controlId')
   assert(typeof yoloEnabled === 'boolean', 'yoloEnabled must be boolean')
   const { status, json } = await ctx.call(
     'PUT',
     `/api/harness/threads/${encodeURIComponent(threadId)}/yolo`,
-    { turnId, yoloEnabled },
+    { controlId, yoloEnabled },
   )
   assert(status === 200, `set thread yolo status ${status}: ${JSON.stringify(json)}`)
   const updated = json
@@ -436,8 +437,8 @@ export async function setThreadYolo(ctx, threadId, { turnId, yoloEnabled }) {
 function assertStoppedThreadReceipt(receipt) {
   canonicalUuid(receipt?.threadId, 'receipt.threadId')
   canonicalUuid(receipt.stopRequestId, 'receipt.stopRequestId')
-  if (receipt.stoppedTurnEndEntryId != null) {
-    canonicalUuid(receipt.stoppedTurnEndEntryId, 'receipt.stoppedTurnEndEntryId')
+  if (receipt.stopBoundaryEntryId != null) {
+    canonicalUuid(receipt.stopBoundaryEntryId, 'receipt.stopBoundaryEntryId')
   }
   assert(
     Number.isSafeInteger(receipt.cancelledCommandCount) && receipt.cancelledCommandCount >= 0,
@@ -468,16 +469,16 @@ function assertStoppedThreadReceipt(receipt) {
 }
 
 /** 原子 stop（stopRequestId 幂等 replay；version CAS）。返回 {status, thread, stoppedThreads[]}。 */
-export async function stopThread(ctx, threadId, { turnId, stopRequestId, expectedVersion }) {
+export async function stopThread(ctx, threadId, { controlId, stopRequestId, expectedVersion }) {
   const targetThreadId = canonicalUuid(threadId, 'threadId')
-  canonicalUuid(turnId, 'turnId')
+  canonicalUuid(controlId, 'controlId')
   canonicalUuid(stopRequestId, 'stopRequestId')
   const path = `/api/harness/threads/${targetThreadId}/stop`
   const { status, json } = await ctx.call(
     'POST',
     path,
     {
-      turnId,
+      controlId,
       stopRequestId,
       expectedVersion: nonNegativeDecimal(expectedVersion, 'expectedVersion'),
     },
@@ -522,12 +523,12 @@ export async function stopThreadForCleanup(
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     const snapshot = await getThreadSnapshot(ctx, threadId)
     // STOPPED 只表示停止已请求；cleanup 不把请求当作物理退出，也不重复发 stop。
-    if (snapshot.thread.executionControl === 'STOPPED' || snapshot.activeTurnId == null) {
+    if (snapshot.thread.executionControl === 'STOPPED' || snapshot.activeControlId == null) {
       return
     }
     try {
       await stopThread(ctx, threadId, {
-        turnId: snapshot.activeTurnId,
+        controlId: snapshot.activeControlId,
         stopRequestId,
         expectedVersion: snapshot.thread.version,
       })
@@ -554,7 +555,7 @@ export async function stopThreadForCleanup(
 
 /**
  * 决定一次 Tool approval（decisionId 幂等；冲突 decision 409）。返回当前 ToolInvocationDTO。
- * Java 事实：HarnessToolApprovalDTO {turnId, decision: ALLOW|DENY, decisionId, reason}；actor 由服务端从认证主体解析，
+ * Java 事实：HarnessToolApprovalDTO {controlId, decision: ALLOW|DENY, decisionId, reason}；actor 由服务端从认证主体解析，
  * 请求体绝不允许携带身份字段（携带即未知字段 → 400）。
  * ALLOWED 恢复为 READY 并请求 TOOL Work，DENIED 终止为 FAILED；Thread version touch 一次。
  */
@@ -562,16 +563,16 @@ export async function approveToolInvocation(
   ctx,
   threadId,
   toolInvocationId,
-  { turnId, decision, decisionId, reason = null },
+  { controlId, decision, decisionId, reason = null },
 ) {
-  const targetTurnId = canonicalUuid(turnId, 'turnId')
+  const targetControlId = canonicalUuid(controlId, 'controlId')
   assert(decision === 'ALLOW' || decision === 'DENY', `decision must be ALLOW|DENY: ${decision}`)
   assert(decisionId && typeof decisionId === 'string', 'decisionId required')
   assert(reason == null || typeof reason === 'string', 'reason must be string|null')
   const { status, json } = await ctx.call(
     'PUT',
     `/api/harness/threads/${encodeURIComponent(threadId)}/tool-invocations/${encodeURIComponent(toolInvocationId)}/approval`,
-    { turnId: targetTurnId, decision, decisionId, reason },
+    { controlId: targetControlId, decision, decisionId, reason },
   )
   assert(status === 200, `approval status ${status}: ${JSON.stringify(json)}`)
   const invocation = json
@@ -631,9 +632,9 @@ export async function waitForQuiescentAllowingTool(
         && !approved.has(invocation.id),
     )
     if (waiting) {
-      assert(snapshot.activeTurnId, `WAITING_APPROVAL ${toolName} missing activeTurnId: ${JSON.stringify(snapshot)}`)
+      assert(snapshot.activeControlId, `WAITING_APPROVAL ${toolName} missing activeControlId: ${JSON.stringify(snapshot)}`)
       await approveToolInvocation(ctx, threadId, waiting.id, {
-        turnId: snapshot.activeTurnId,
+        controlId: snapshot.activeControlId,
         decision: 'ALLOW',
         decisionId: cid(),
         reason: null,

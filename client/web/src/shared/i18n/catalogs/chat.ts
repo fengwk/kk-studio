@@ -760,7 +760,7 @@ export const chatCatalog = {
   'ai.runtime.unconfirmedExecutions.kind.DRIVER': { 'en-US': 'Model request', 'zh-CN': '模型请求' },
   'ai.runtime.unconfirmedExecutions.kind.TOOL': { 'en-US': 'Tool call', 'zh-CN': '工具调用' },
   'ai.runtime.unconfirmedExecutions.kind.REMOTE': { 'en-US': 'Environment command', 'zh-CN': '环境命令' },
-  'ai.runtime.unconfirmedExecutions.kind.LOCAL_TURN': { 'en-US': 'Local Agent', 'zh-CN': '本地 Agent' },
+  'ai.runtime.unconfirmedExecutions.kind.LOCAL_EXECUTION': { 'en-US': 'Local Agent', 'zh-CN': '本地 Agent' },
   'ai.runtime.unconfirmedExecutions.kind.JOB': { 'en-US': 'Background command', 'zh-CN': '后台命令' },
   'ai.runtime.unconfirmedExecutions.abandon': {
     'en-US': 'Abandon waiting',
@@ -1475,6 +1475,10 @@ export const chatCatalog = {
   'ai.runtime.action.storageClearFailed': {
     'en-US': 'Could not clear the pending message record. Please retry.',
     'zh-CN': '清除未确认的消息记录失败，请重试。',
+  },
+  'ai.runtime.action.pendingDiscardedCheckHistory': {
+    'en-US': 'The previous operation outcome is unknown. It was not resent automatically; check the conversation history before sending a new message.',
+    'zh-CN': '上次操作结果未知，未自动重发。请先检查会话历史，确认后再发送新消息。',
   },
   'ai.runtime.action.operationPending': {
     'en-US': 'This Thread has a pending operation; wait for it to finish or retry the original operation',

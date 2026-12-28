@@ -26,9 +26,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.*;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
@@ -173,7 +171,6 @@ class LocalAppendPostgresqlTest {
                                   AgentMessageRole.USER,
                                   List.of(new TextMessageContent("append-" + number))),
                               identity,
-                              identity.turnId(),
                               null,
                               null),
                           UUID.randomUUID(),
@@ -524,7 +521,7 @@ class LocalAppendPostgresqlTest {
         tx -> {
           for (int i = 1; i <= 2; i++) {
             assertEquals(
-                next.startEntryId(),
+                next.launchEntryId(),
                 tx.commands().find(seed.threadId(), i).orElseThrow().appliedEntryId());
           }
           return null;
@@ -647,7 +644,7 @@ class LocalAppendPostgresqlTest {
     var next = advanceThread();
     assertEquals(List.of("append-1", "append-2"), appliedTexts());
     assertEquals(
-        next.startEntryId(),
+        next.launchEntryId(),
         store.readSnapshot(
             tx -> tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId()));
   }
@@ -880,17 +877,17 @@ class LocalAppendPostgresqlTest {
                 before.thread().version()));
 
     var stopped = history();
+    UUID boundaryId = result.stoppedThreads().getFirst().stopBoundaryEntryId();
     var boundaries =
         stopped.stream()
             .filter(
                 e ->
-                    e.payload() instanceof TurnEndPayload end
-                        && end.outcome() == TurnEndOutcome.STOPPED
-                        && stopRequestId.equals(end.closeRequestId()))
+                    e.id().equals(boundaryId)
+                        && (e.payload() instanceof StopPayload
+                            || e.payload() instanceof TurnEndPayload end
+                                && end.outcome() == TurnEndOutcome.STOPPED))
             .toList();
     assertEquals(1, boundaries.size());
-    assertEquals(
-        boundaries.getFirst().id(), result.stoppedThreads().getFirst().stoppedTurnEndEntryId());
     assertEquals(
         1,
         stopped.stream()
@@ -1009,7 +1006,7 @@ class LocalAppendPostgresqlTest {
         store.readSnapshot(
             tx ->
                 tx.entries()
-                    .find(privateStore(tx).find(childRun).orElseThrow().endEntryId())
+                    .find(privateStore(tx).find(childRun).orElseThrow().terminalEntryId())
                     .orElseThrow()
                     .payload());
     assertEquals(TurnEndReason.ACCESS_REVOKED, ((TurnEndPayload) childEnd).reason());
@@ -1030,7 +1027,7 @@ class LocalAppendPostgresqlTest {
         claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
   }
 
-  private LocalTurnStore.Turn advanceThread() {
+  private LocalExecutionStore.Execution advanceThread() {
     var driver = new LocalAgentDriver(mock(LocalTurnWorker.class));
     var registry = new DriverRegistry(driver);
     var nextClaim =
@@ -1045,7 +1042,7 @@ class LocalAppendPostgresqlTest {
             registry,
             new ThreadProcessorConfig(() -> Duration.ofMillis(1), () -> new CompactionConfig(1024)))
         .process(nextClaim);
-    return store.readSnapshot(tx -> privateStore(tx).openTurns(seed.threadId()).getFirst());
+    return store.readSnapshot(tx -> privateStore(tx).openExecutions(seed.threadId()).getFirst());
   }
 
   @Test
@@ -1070,10 +1067,10 @@ class LocalAppendPostgresqlTest {
         tx -> {
           var original = (TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload();
           var restarted =
-              (TurnStartPayload) tx.entries().find(next.startEntryId()).orElseThrow().payload();
+              (TurnStartPayload) tx.entries().find(next.launchEntryId()).orElseThrow().payload();
           assertEquals(original.identity().turnId(), restarted.identity().turnId());
           assertEquals(
-              next.startEntryId(),
+              next.launchEntryId(),
               tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId());
           return null;
         });
@@ -1100,7 +1097,7 @@ class LocalAppendPostgresqlTest {
     var compactionTurn =
         store.readSnapshot(
             tx ->
-                privateStore(tx).openTurns(seed.threadId()).stream()
+                privateStore(tx).openExecutions(seed.threadId()).stream()
                     .filter(turn -> LocalAgentDriver.decodePlan(turn.plan()).compact())
                     .findFirst()
                     .orElseThrow());
@@ -1128,7 +1125,7 @@ class LocalAppendPostgresqlTest {
           tx -> {
             var thread = tx.threads().lock(seed.threadId()).orElseThrow();
             var compactionRun =
-                privateStore(tx).openTurns(seed.threadId()).stream()
+                privateStore(tx).openExecutions(seed.threadId()).stream()
                     .filter(turn -> LocalAgentDriver.decodePlan(turn.plan()).compact())
                     .findFirst()
                     .orElseThrow();
@@ -1171,12 +1168,7 @@ class LocalAppendPostgresqlTest {
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
     assertTrue(path.openTurnStart().isEmpty());
     assertEquals(
-        0,
-        path.entries().stream()
-            .filter(
-                e ->
-                    e.payload() instanceof TurnStartPayload s && s.reason() == TurnStartReason.STOP)
-            .count());
+        0, path.entries().stream().filter(e -> e.payload() instanceof StopPayload).count());
     Entry compactionEndEntry =
         path.entries().stream()
             .filter(
@@ -1189,14 +1181,13 @@ class LocalAppendPostgresqlTest {
     TurnEndPayload end = (TurnEndPayload) compactionEndEntry.payload();
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
-    assertEquals(stopRequestId, end.closeRequestId());
     assertEquals(
         compactionEndEntry.id(),
         stopped.stoppedThreads().stream()
             .filter(r -> r.threadId().equals(seed.threadId()))
             .findFirst()
             .orElseThrow()
-            .stoppedTurnEndEntryId());
+            .stopBoundaryEntryId());
   }
 
   @Test
@@ -1279,7 +1270,7 @@ class LocalAppendPostgresqlTest {
         () -> new CompactionConfig(1024));
   }
 
-  private LocalTurnStore.Binding binding() {
+  private LocalExecutionStore.Binding binding() {
     return store.readSnapshot(tx -> privateStore(tx).binding(seed.threadId()).orElseThrow());
   }
 
@@ -1337,7 +1328,6 @@ class LocalAppendPostgresqlTest {
                                   AgentMessageRole.USER,
                                   List.of(new TextMessageContent("append-" + number))),
                               start.identity(),
-                              null,
                               start.settings(),
                               canonical),
                           UUID.randomUUID(),
@@ -1639,7 +1629,6 @@ class LocalAppendPostgresqlTest {
     var end = (TurnEndPayload) entries.getLast().payload();
     assertEquals(TurnEndOutcome.CANCELLED, end.outcome());
     assertEquals(TurnEndReason.CANCELLED, end.reason());
-    assertNull(end.closeRequestId());
     if (position.equals("unanswered input")) {
       applied(1, 2);
     }

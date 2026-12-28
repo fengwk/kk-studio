@@ -9,7 +9,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
@@ -65,11 +64,8 @@ class TurnFrozenModelSelectionTest {
         resolver.resolve(OWNER_ID, model(OWNER_ID, PROVIDER_ID, "upstream-model-v7"), "default");
 
     TurnModelSelectionResolver.MemberRuntime member = selection.members().getFirst();
-    assertEquals(
-        new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), selection.descriptor().modelName());
-    assertEquals(
-        new FrozenModelIdentity(OWNER_ID, PROVIDER_ID).encode(),
-        selection.descriptor().providerName());
+    assertEquals(MODEL_ID.toString(), selection.descriptor().modelRef());
+    assertEquals(PROVIDER_ID.toString(), selection.descriptor().providerRef());
     assertEquals("upstream-model-v7", selection.descriptor().modelId());
     assertEquals(ProviderType.OPENAI_RESPONSES, member.providerType());
     assertEquals("default", member.variant().id());
@@ -161,8 +157,7 @@ class TurnFrozenModelSelectionTest {
         selection.members().stream().map(member -> member.variant().id()).toList());
     assertEquals(4096, selection.contextWindow());
     assertEquals(Set.of(ModelInputModality.TEXT), selection.descriptor().inputModalities());
-    assertEquals(
-        new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), selection.descriptor().modelName());
+    assertEquals(MODEL_ID.toString(), selection.descriptor().modelRef());
     assertEquals(30, selection.group().cooldownSeconds());
   }
 

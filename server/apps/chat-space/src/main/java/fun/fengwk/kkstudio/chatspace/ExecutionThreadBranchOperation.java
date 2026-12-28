@@ -15,7 +15,7 @@ import java.util.function.BooleanSupplier;
 @Component
 public class ExecutionThreadBranchOperation extends ChatSpaceDelegationOperation {
   private static final Set<String> REQUIRED =
-      Set.of("--key", "--thread", "--agent", "--title", "--message");
+      Set.of("--key", "--thread", "--agent", "--title", "--message", "--use-current-files");
   private static final Set<String> OPTIONAL = Set.of("--head", "--entry");
 
   ExecutionThreadBranchOperation(ChatSpaceDelegationService delegations, ObjectMapper json) {
@@ -35,6 +35,10 @@ public class ExecutionThreadBranchOperation extends ChatSpaceDelegationOperation
     if ((head == null) == (entry == null)) {
       throw new IllegalArgumentException("Exactly one of --head or --entry is required");
     }
+    String useCurrent = flags.get("--use-current-files");
+    if (!"true".equals(useCurrent) && !"false".equals(useCurrent)) {
+      throw new IllegalArgumentException("--use-current-files must be true or false");
+    }
     return delegations.threadBranch(
         execution,
         new ChatSpaceDelegationService.Branch(
@@ -44,6 +48,7 @@ public class ExecutionThreadBranchOperation extends ChatSpaceDelegationOperation
             DelegationFlags.text(flags, "--title"),
             DelegationFlags.text(flags, "--message"),
             head,
-            entry));
+            entry,
+            Boolean.parseBoolean(useCurrent)));
   }
 }

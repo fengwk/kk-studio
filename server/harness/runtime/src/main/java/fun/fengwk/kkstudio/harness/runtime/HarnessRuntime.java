@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
@@ -66,6 +67,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Root Harness command/control/query 平面：durable Agent Runtime 的同步公共入口。
@@ -193,12 +195,30 @@ public final class HarnessRuntime implements JobOperations {
           if (active != null && turnId.equals(active.turnId())) {
             return active;
           }
-          for (var entry : tx.entries().loadPath(thread.headEntryId()).entries()) {
+          var pathEntries = tx.entries().loadPath(thread.headEntryId()).entries();
+          for (var entry : pathEntries) {
             if (entry.payload() instanceof TurnStartPayload start
                 && threadId.equals(start.ownerThreadId())
                 && start.identity() != null
                 && turnId.equals(start.identity().turnId())) {
               return start.identity();
+            }
+          }
+          // 首轮前的纯控制 Stop 不产生 TURN_START：由 root 回执精确目标对定位该次 Stop，再从对应取消输入还原冻结身份用于授权锁。
+          var pathIds = pathEntries.stream().map(Entry::id).collect(Collectors.toSet());
+          for (var receipt : tx.stops().loadByThread(threadId)) {
+            if (receipt.actorId() == null
+                || !turnId.equals(receipt.controlId())
+                || receipt.stopBoundaryEntryId() == null
+                || !pathIds.contains(receipt.stopBoundaryEntryId())) {
+              continue;
+            }
+            for (var cancelled :
+                tx.commands().loadCancelledByRequest(threadId, receipt.stopRequestId())) {
+              TurnIdentity identity = CommandTurns.identity(tx, cancelled);
+              if (identity != null && turnId.equals(identity.turnId())) {
+                return identity;
+              }
             }
           }
           throw DomainException.conflict(
@@ -387,6 +407,27 @@ public final class HarnessRuntime implements JobOperations {
       String threadName,
       OpeningTurn firstTurn,
       AcceptancePreflight preflight) {
+    return createExecutionBranch(
+        sourceThreadId,
+        expectedHeadEntryId,
+        turnEndEntryId,
+        threadId,
+        threadName,
+        firstTurn,
+        preflight,
+        null);
+  }
+
+  /** Uses the product's complete branch intent digest as the durable creation identity. */
+  public TurnReceipt createExecutionBranch(
+      UUID sourceThreadId,
+      UUID expectedHeadEntryId,
+      UUID turnEndEntryId,
+      UUID threadId,
+      String threadName,
+      OpeningTurn firstTurn,
+      AcceptancePreflight preflight,
+      String creationRequestHash) {
     return store.transaction(
         tx ->
             NewExecutionRoots.createBranch(
@@ -398,7 +439,43 @@ public final class HarnessRuntime implements JobOperations {
                 threadName,
                 firstTurn,
                 preflight,
-                driverRegistry));
+                driverRegistry,
+                creationRequestHash));
+  }
+
+  /** Finds an already accepted command's immutable receipt without creating or advancing work. */
+  public Optional<TurnReceipt> findTurnReceipt(UUID threadId, UUID idempotencyKey) {
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(idempotencyKey, "idempotencyKey");
+    return store.transaction(
+        tx -> {
+          var command = tx.commands().findByIdempotencyKey(threadId, idempotencyKey).orElse(null);
+          var thread = tx.threads().find(threadId).orElse(null);
+          return command == null || thread == null
+              ? Optional.empty()
+              : Optional.of(TurnAdmission.receipt(tx, thread, command));
+        });
+  }
+
+  /** Checks the immutable Entry cut without requiring a history-wide read snapshot. */
+  public boolean isTurnEndOnPath(UUID threadId, UUID cutId) {
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(cutId, "cutId");
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().find(threadId).orElse(null);
+          if (thread == null) {
+            return false;
+          }
+          var cut =
+              tx.entries()
+                  .find(cutId)
+                  .filter(
+                      entry ->
+                          entry.sessionId().equals(thread.sessionId())
+                              && entry.payload() instanceof TurnEndPayload);
+          return cut.isPresent() && tx.entries().isAncestor(thread.headEntryId(), cut.get().id());
+        });
   }
 
   /** Thread 的不可变执行根；Thread 不存在时为空。 */
@@ -581,7 +658,8 @@ public final class HarnessRuntime implements JobOperations {
     return store.readSnapshot(
         tx -> {
           ThreadState thread = tx.threads().find(threadId).orElseThrow();
-          return LiveJobs.read(tx, thread, ExecutionActivity.read(tx, thread, driverRegistry));
+          return LiveJobs.read(
+              tx, thread, ExecutionActivity.read(tx, thread, driverRegistry), driverRegistry);
         });
   }
 

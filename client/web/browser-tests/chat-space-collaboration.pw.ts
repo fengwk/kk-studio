@@ -56,7 +56,7 @@ function treeSnapshot(state: CollaborationState) {
   return {
     treeVersion: state.movedSession ? '2' : '1',
     groups: state.emptyDirectory ? [] : [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', threads: [],
+    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', threads: [], workspaceMode: 'MANAGED',
       environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
   }
 }
@@ -123,9 +123,9 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/harness/actor-threads' && method === 'GET') {
       await route.fulfill({ json: [
-          { threadId: 'f5000000-0000-4000-8000-000000000001', name: 'Running analysis', status: state.analysisCompleted ? 'COMPLETED' : 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767225600000 },
-          { threadId: 'f5000000-0000-4000-8000-000000000002', name: 'Failed run', status: 'FAILED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767222000000 },
-          { threadId: 'f5000000-0000-4000-8000-000000000003', name: 'Completed run', status: 'COMPLETED', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767218400000 },
+          { threadId: 'f5000000-0000-4000-8000-000000000001', name: 'Running analysis', status: state.analysisCompleted ? 'IDLE' : 'RUNNING', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767225600000, lastExecution: state.analysisCompleted ? { turnStartEntryId: 'e5000000-0000-4000-8000-000000000001', endEntryId: 'e6000000-0000-4000-8000-000000000001', outcome: 'COMPLETED', endedAt: 1767225600000 } : null },
+          { threadId: 'f5000000-0000-4000-8000-000000000002', name: 'Failed run', status: 'IDLE', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767222000000, lastExecution: { turnStartEntryId: 'e5000000-0000-4000-8000-000000000002', endEntryId: 'e6000000-0000-4000-8000-000000000002', outcome: 'FAILED', endedAt: 1767222000000 } },
+          { threadId: 'f5000000-0000-4000-8000-000000000003', name: 'Completed run', status: 'IDLE', currentActorId: null, chatSpaceId: SPACE_ID, chatSpaceName: SPACE_TITLE, updatedAt: 1767218400000, lastExecution: { turnStartEntryId: 'e5000000-0000-4000-8000-000000000003', endEntryId: 'e6000000-0000-4000-8000-000000000003', outcome: 'COMPLETED', endedAt: 1767218400000 } },
         ] })
       return
     }

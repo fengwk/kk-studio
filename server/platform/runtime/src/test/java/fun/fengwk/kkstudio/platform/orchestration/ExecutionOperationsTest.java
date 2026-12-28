@@ -30,6 +30,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
 import java.util.Map;
@@ -54,6 +56,7 @@ class ExecutionOperationsTest {
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final SpaceDirectoryInputs directory = mock(SpaceDirectoryInputs.class);
   private final SpaceRelations spaces = mock(SpaceRelations.class);
+  private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
   private final EnvironmentService environmentService = mock(EnvironmentService.class);
   private final ObjectMapper json = new ObjectMapper();
   private HarnessExecutionLookup lookup;
@@ -62,7 +65,12 @@ class ExecutionOperationsTest {
   @BeforeEach
   void setUp() {
     when(runtimes.getObject()).thenReturn(runtime);
-    lookup = new HarnessExecutionLookup(runtimes, access, mock(HarnessPlacementQuery.class));
+    lookup =
+        new HarnessExecutionLookup(runtimes, access, mock(HarnessPlacementQuery.class), workspaces);
+    when(workspaces.find(ROOT))
+        .thenReturn(
+            Optional.of(
+                new ThreadWorkspaces.Directory(SESSION, ENVIRONMENT, WorkspaceMode.EXISTING, CWD)));
     operations =
         new ExecutionOperations(
             lookup,
@@ -259,7 +267,6 @@ class ExecutionOperationsTest {
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT, ACTOR, CWD),
             List.of(),
-            UUID.randomUUID(),
             0);
     return new ActiveExecution(
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));

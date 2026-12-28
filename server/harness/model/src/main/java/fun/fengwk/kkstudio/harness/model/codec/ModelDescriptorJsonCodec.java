@@ -64,8 +64,8 @@ public final class ModelDescriptorJsonCodec {
   /** descriptor 字段顺序。 */
   private static final Set<String> DESCRIPTOR_FIELDS =
       orderedSet(
-          "providerName",
-          "modelName",
+          "providerRef",
+          "modelRef",
           "modelId",
           "inputModalities",
           "tools",
@@ -107,8 +107,8 @@ public final class ModelDescriptorJsonCodec {
 
   private static ObjectNode writeDescriptor(ModelDescriptor descriptor) {
     ObjectNode node = NODES.objectNode();
-    node.put("providerName", descriptor.providerName());
-    node.put("modelName", descriptor.modelName());
+    node.put("providerRef", descriptor.providerRef());
+    node.put("modelRef", descriptor.modelRef());
     node.put("modelId", descriptor.modelId());
     ArrayNode inputModalities = node.putArray("inputModalities");
     for (ModelInputModality modality :
@@ -124,8 +124,8 @@ public final class ModelDescriptorJsonCodec {
 
   private static ModelDescriptor readDescriptor(ObjectNode node) {
     requireFields(node, DESCRIPTOR_FIELDS, "model");
-    String providerName = text(node, "providerName");
-    String modelName = text(node, "modelName");
+    String providerRef = text(node, "providerRef");
+    String modelRef = text(node, "modelRef");
     String modelId = text(node, "modelId");
     Set<ModelInputModality> inputModalities = readInputModalities(node);
     boolean tools = bool(node, "tools");
@@ -133,8 +133,8 @@ public final class ModelDescriptorJsonCodec {
     boolean midConversationSystemMessages = bool(node, "midConversationSystemMessages");
     boolean messageLevelEffort = bool(node, "messageLevelEffort");
     return new ModelDescriptor(
-        providerName,
-        modelName,
+        providerRef,
+        modelRef,
         modelId,
         inputModalities,
         tools,

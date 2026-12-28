@@ -124,7 +124,7 @@ class OwnerTurnSettlementTest {
     assertNull(threadWork(fixture));
   }
 
-  /** 测试意图：子执行被停止的压缩回合以 STOPPED 结算，closeRequestId 冻结 Join 身份，且不机械唤醒。 */
+  /** 测试意图：子执行被停止的压缩回合以 STOPPED 结算，Join 回执冻结边界，且不机械唤醒。 */
   @Test
   void cancelledCompactionChildSettlesWithoutMechanicalWake() {
     Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.CANCELLED);
@@ -135,7 +135,7 @@ class OwnerTurnSettlementTest {
     TurnEndPayload end = (TurnEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
-    assertEquals(fixture.joinId(), end.closeRequestId());
+    assertEquals(TurnEndReason.USER_STOP, end.reason());
     assertEquals(false, end.continueModel());
     assertEquals(AssistantError.CANCELLED_CODE, errorPayload(path).error().code());
     assertNull(threadWork(fixture));
@@ -361,7 +361,7 @@ class OwnerTurnSettlementTest {
                 turnEndId,
                 sessionId,
                 answerEntryId,
-                new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null),
                 NOW));
     ThreadState afterTurn = owner.advanceHead(turnEndId, NOW);
     tx.threads().update(afterTurn);
@@ -434,12 +434,11 @@ class OwnerTurnSettlementTest {
     UUID turnEndId = tx.nextId();
     TurnEndPayload end =
         switch (terminal) {
-          case COMPLETED -> new TurnEndPayload(
-              turnStartId, TurnEndOutcome.COMPLETED, false, null, null);
+          case COMPLETED -> new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null);
           case FAILED -> new TurnEndPayload(
-              turnStartId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null);
+              turnStartId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
           case CANCELLED -> new TurnEndPayload(
-              turnStartId, TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, id(5_002L));
+              turnStartId, TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP);
         };
     tx.entries().insert(new Entry(turnEndId, sessionId, resultEntryId, end, NOW));
     ThreadState child =

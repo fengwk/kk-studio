@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
 import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
 import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClient;
 import fun.fengwk.kkstudio.platform.daemon.localturn.LocalTurnRouteIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalNoStartEvidence;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
@@ -108,5 +111,98 @@ class DaemonLocalTurnGatewayTest {
             false,
             LocalTurnGateway.NoStart.DEFINITIVE_REJECTION),
         snapshot);
+  }
+
+  @Test
+  void exchangeSubscribeAndEventsUseRunIdWhileAuthorizationUsesControlId() throws Exception {
+    UUID environmentId = UUID.randomUUID();
+    UUID daemonInstanceId = UUID.randomUUID();
+    UUID routeGeneration = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
+    UUID executionId = UUID.randomUUID();
+    AtomicReference<LocalTurnControl> sentControl = new AtomicReference<>();
+    AtomicReference<AgentTurnOpen> sentOpen = new AtomicReference<>();
+    AtomicReference<String> eventRunId = new AtomicReference<>(runId.toString());
+
+    EnvironmentLocalTurnClient client =
+        new EnvironmentLocalTurnClient() {
+          @Override
+          public LocalTurnRouteIdentity routeIdentity() {
+            return new LocalTurnRouteIdentity(
+                environmentId, daemonInstanceId.toString(), routeGeneration);
+          }
+
+          @Override
+          public CompletableFuture<LocalTurnResult> exchange(
+              LocalTurnControl control, Duration timeout) {
+            sentControl.set(control);
+            return CompletableFuture.completedFuture(
+                LocalTurnResult.newBuilder()
+                    .setRunId(control.getRunId())
+                    .setRequestId(control.getRequestId())
+                    .setExecutionId(control.getStart().getAuthorization().getExecutionId())
+                    .setState(LocalTurnState.LOCAL_TURN_RUNNING)
+                    .build());
+          }
+
+          @Override
+          public AgentTurnSubscription subscribe(AgentTurnOpen open) {
+            sentOpen.set(open);
+            return new AgentTurnSubscription() {
+              @Override
+              public AgentTurnEvent readEvent() {
+                return AgentTurnEvent.newBuilder()
+                    .setRunId(eventRunId.get())
+                    .setStreamEpoch(open.getStreamEpoch())
+                    .setCursor(1)
+                    .setRuntimeEventJson("{}")
+                    .build();
+              }
+
+              @Override
+              public void acknowledge(long committedCursor) {}
+
+              @Override
+              public void finish() {}
+
+              @Override
+              public void close() {}
+            };
+          }
+        };
+    DaemonLocalTurnGateway gateway = new DaemonLocalTurnGateway(id -> Optional.of(client));
+    LocalTurnGateway.Connection connection = gateway.connect(environmentId).orElseThrow();
+    LocalTurnGateway.Authorization authorization =
+        new LocalTurnGateway.Authorization(
+            executionId, controlId, daemonInstanceId, routeGeneration, System.currentTimeMillis());
+    LocalTurnPlan plan =
+        new LocalTurnPlan(
+            "claude", "model", "", "", List.of(), "/work", "", "", "", List.of(), false);
+    LocalTurnGateway.PreparedPlan prepared =
+        new LocalTurnGateway.PreparedPlan(
+            plan, new LocalTurnGateway.Input("hi", List.of()), null, List.of());
+
+    connection.exchange(
+        runId, "req-1", executionId, new LocalTurnGateway.Start(authorization, prepared));
+
+    assertEquals(runId.toString(), sentControl.get().getRunId());
+    assertNotEquals(controlId.toString(), sentControl.get().getRunId());
+    assertEquals(controlId.toString(), authorization.controlId().toString());
+    assertEquals(
+        controlId.toString(), sentControl.get().getStart().getAuthorization().getControlId());
+
+    try (LocalTurnGateway.Stream stream = connection.subscribe(runId, executionId, "epoch-1", 0)) {
+      assertEquals(runId.toString(), sentOpen.get().getRunId());
+      assertEquals(executionId.toString(), sentOpen.get().getExecutionId());
+      LocalTurnGateway.Event event = stream.read();
+      assertEquals(runId, event.runId());
+      assertNotEquals(controlId, event.runId());
+    }
+
+    eventRunId.set(controlId.toString());
+    try (LocalTurnGateway.Stream stream = connection.subscribe(runId, executionId, "epoch-1", 1)) {
+      assertThrows(IOException.class, stream::read);
+    }
   }
 }

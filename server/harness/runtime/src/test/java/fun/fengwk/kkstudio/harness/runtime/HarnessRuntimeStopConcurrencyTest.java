@@ -235,12 +235,7 @@ class HarnessRuntimeStopConcurrencyTest {
 
   private static ToolApprovalCommand allow(HarnessRuntimeTestSupport.ToolBaseline baseline) {
     return new ToolApprovalCommand(
-        baseline.threadId(),
-        baseline.toolId(),
-        ToolApprovalDecision.ALLOWED,
-        TestIds.id(1),
-        "alice",
-        null);
+        baseline.threadId(), baseline.toolId(), ToolApprovalDecision.ALLOWED, TestIds.id(1), null);
   }
 
   private static Callable<Attempt> attempt(CyclicBarrier barrier, Callable<?> action) {

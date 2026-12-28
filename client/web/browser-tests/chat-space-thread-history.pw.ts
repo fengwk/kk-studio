@@ -47,7 +47,7 @@ function snapshot(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    activeTurnId: null,
+    activeControlId: null,
     currentActorId: null,
     thread: {
       threadId,
@@ -100,7 +100,7 @@ async function mockHistorySpace(context: BrowserContext) {
     treeVersion: '1',
     groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
     sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session',
-      threads: [{ id: THREAD_ID, title: 'Main' }], environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
+      threads: [{ id: THREAD_ID, title: 'Main' }], workspaceMode: 'MANAGED', environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
   }
   const snapshots = new Map([[THREAD_ID, snapshot(THREAD_ID, SESSION_ID)]])
   const branchRequests: Array<{ spaceId: string; sourceId: string; body: ChatSpaceBranchCreateDTO }> = []
@@ -145,6 +145,7 @@ async function mockHistorySpace(context: BrowserContext) {
       { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') return json(tree)
+    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/merge$/.test(path) && method === 'GET') return json({ active: null, last: null })
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const environments: ChatSpaceEnvironmentDTO[] = [
         testChatSpaceEnvironment({ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID }),
@@ -192,7 +193,7 @@ async function mockHistorySpace(context: BrowserContext) {
     if (branchMatch && method === 'POST') {
       branchRequests.push({ spaceId: branchMatch[1]!, sourceId: branchMatch[2]!, body: request.postDataJSON() as ChatSpaceBranchCreateDTO })
       snapshots.set(BRANCHED_THREAD_ID, snapshot(BRANCHED_THREAD_ID, SESSION_ID))
-      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', turnId: 'f9000000-0000-4000-8000-000000000001' })
+      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', controlId: 'f9000000-0000-4000-8000-000000000001' })
     }
     const threadMatch = path.match(/^\/api\/harness\/threads\/([^/]+)(?:\/(tree|compaction-availability))?$/)
     if (threadMatch) {

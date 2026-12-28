@@ -30,8 +30,8 @@ class EnvironmentCapabilityRegistryTest {
 
   @Test
   void negotiationRequiresRegisteredVersionAndExactIdeBuild() {
-    int mcpVersion = 1;
-    int ideVersion = 3;
+    int mcpVersion = 2;
+    int ideVersion = 4;
 
     assertTrue(EnvironmentCapabilityRegistry.matches(mcpVersion, "mcp", null, "trusted-build"));
     assertFalse(

@@ -231,6 +231,56 @@ class PostgresqlNewExecutionRootsTest {
         store.transaction(tx -> tx.threads().find(targetThreadId).orElseThrow().headEntryId()));
   }
 
+  @Test
+  void branchReplayWithoutOriginalCommandRejectsInsteadOfUsingCurrentHead() {
+    var source = seedThreadBaseline(store);
+    UUID firstStart = new UUID(19, 1);
+    UUID firstEnd = new UUID(19, 2);
+    UUID secondStart = new UUID(19, 3);
+    UUID secondEnd = new UUID(19, 4);
+    seedClosedTurns(
+        source.sessionId(),
+        source.threadId(),
+        source.rootEntryId(),
+        firstStart,
+        firstEnd,
+        secondStart,
+        secondEnd);
+    UUID targetThread = new UUID(19, 5);
+    UUID key = new UUID(19, 6);
+    var opening = opening(key, "historical branch");
+    runtime.createExecutionBranch(
+        source.threadId(),
+        null,
+        firstEnd,
+        targetThread,
+        "historical",
+        opening,
+        AcceptancePreflight.IDENTITY);
+
+    // Simulate a durable root whose command was never successfully retained.
+    assertEquals(
+        1, jdbc.update("delete from harness_thread_command where thread_id = ?", targetThread));
+    DomainException failure =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.createExecutionBranch(
+                    source.threadId(),
+                    null,
+                    firstEnd,
+                    targetThread,
+                    "historical",
+                    opening,
+                    AcceptancePreflight.IDENTITY));
+
+    assertEquals("IDEMPOTENCY_KEY_REUSED", failure.reason());
+    var before = store.transaction(tx -> tx.threads().find(targetThread).orElseThrow());
+    var unchanged = store.transaction(tx -> tx.threads().find(targetThread).orElseThrow());
+    assertEquals(firstEnd, unchanged.headEntryId());
+    assertEquals(before.nextCommandSequence(), unchanged.nextCommandSequence());
+  }
+
   private void seedClosedTurns(
       UUID sessionId,
       UUID threadId,
@@ -277,7 +327,7 @@ class PostgresqlNewExecutionRootsTest {
                 end,
                 session,
                 answer,
-                new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null, null),
+                new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null),
                 now));
   }
 

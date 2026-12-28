@@ -5,7 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -13,6 +14,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -39,7 +41,6 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
@@ -60,8 +61,12 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -94,6 +99,18 @@ class UsageCostProjectionServiceTest {
   private static final ModelSelection MODEL_B = executionModel(OWNER_ID, "model-b");
 
   private final ModelRepository modelRepository = mock(ModelRepository.class);
+  private final Map<UUID, Model> modelsById = new HashMap<>();
+
+  @BeforeEach
+  void stubCatalogReads() {
+    when(modelRepository.listByIds(anyCollection()))
+        .thenAnswer(
+            invocation -> {
+              Collection<UUID> ids = invocation.getArgument(0);
+              return ids.stream().map(modelsById::get).filter(Objects::nonNull).toList();
+            });
+  }
+
   private final ModelRuntimeConfigParser configParser =
       new ModelRuntimeConfigParser(JsonMapper.builder().build());
 
@@ -149,8 +166,7 @@ class UsageCostProjectionServiceTest {
     assertThrows(UnsupportedOperationException.class, () -> costs.put(USER_A_ID, costA));
 
     // 每个出现过的模型只查一次 catalog，且绝不写入。
-    verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
-    verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
+    verify(modelRepository).listByIds(eq(Set.of(modelId("model-a"), modelId("model-b"))));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -172,7 +188,7 @@ class UsageCostProjectionServiceTest {
                 configParser.encode(
                     config(pricing(new BigDecimal("1"), new BigDecimal("2"), BigDecimal.ZERO))))
             .build();
-    when(modelRepository.getById(OWNER_ID, modelId("model-b"))).thenReturn(modelB);
+    putModel(modelId("model-b"), modelB);
     List<Entry> entries =
         List.of(
             root(settings("model-a")),
@@ -195,7 +211,7 @@ class UsageCostProjectionServiceTest {
     assertEquals("18.3", before.get(ASSISTANT_A_ID).getAmount());
     assertEquals("2", before.get(ASSISTANT_B_ID).getAmount());
 
-    when(modelRepository.getById(OWNER_ID, modelId("model-b"))).thenReturn(null);
+    putModel(modelId("model-b"), null);
     Map<UUID, HarnessUsageCostDTO> afterDelete = service.project(entries);
     assertEquals("18.3", afterDelete.get(ASSISTANT_A_ID).getAmount());
     assertFalse(afterDelete.get(ASSISTANT_A_ID).isEstimated());
@@ -229,7 +245,7 @@ class UsageCostProjectionServiceTest {
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
     assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
-    verify(modelRepository).getById(OWNER_ID, modelId("member-a"));
+    verify(modelRepository).listByIds(eq(Set.of(modelId("member-a"))));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -237,7 +253,7 @@ class UsageCostProjectionServiceTest {
   @Test
   void keepsUnpricedEntriesAbsentInsteadOfFakingZero() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
-    when(modelRepository.getById(OWNER_ID, modelId("model-b"))).thenReturn(null);
+    putModel(modelId("model-b"), null);
 
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
@@ -268,14 +284,14 @@ class UsageCostProjectionServiceTest {
   @Test
   void keepsEntriesAbsentWhenTheExecutedModelNameNowBelongsToAGroup() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
-    when(modelRepository.getById(OWNER_ID, modelId("model-b")))
-        .thenReturn(
-            Model.builder()
-                .id(modelId("model-b"))
-                .ownerUserId(OWNER_ID)
-                .kind(ModelKind.GROUP)
-                .name("model-b")
-                .build());
+    putModel(
+        modelId("model-b"),
+        Model.builder()
+            .id(modelId("model-b"))
+            .ownerUserId(OWNER_ID)
+            .kind(ModelKind.GROUP)
+            .name("model-b")
+            .build());
 
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
@@ -326,7 +342,7 @@ class UsageCostProjectionServiceTest {
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
     assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
-    verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
+    verify(modelRepository).listByIds(eq(Set.of(modelId("model-b"))));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -356,7 +372,7 @@ class UsageCostProjectionServiceTest {
     assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
     assertNull(costs.get(ASSISTANT_B_ID));
     assertEquals(1, costs.size());
-    verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
+    verify(modelRepository).listByIds(eq(Set.of(modelId("model-b"))));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -379,13 +395,13 @@ class UsageCostProjectionServiceTest {
     assertEquals(1, costs.size());
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
     assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
-    verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
+    verify(modelRepository).listByIds(eq(Set.of(modelId("model-a"))));
     verifyNoMoreInteractions(modelRepository);
   }
 
   /** 记录的型号无法解码属于数据损坏：显示为「未计价」会让用户误以为这次调用没有费用。 */
   @Test
-  void failsClosedWhenTheRecordedModelIsNotAFrozenIdentity() {
+  void failsClosedWhenTheRecordedModelRefIsNotCanonical() {
     List<Entry> entries =
         List.of(
             turnStart(TURN_A_ID, ROOT_ID, settings("model-a")),
@@ -397,7 +413,7 @@ class UsageCostProjectionServiceTest {
 
     IllegalArgumentException error =
         assertThrows(IllegalArgumentException.class, () -> service.project(entries));
-    assertEquals("invalid frozen model identity", error.getMessage());
+    assertEquals("modelRef must be a canonical UUID: model-a", error.getMessage());
     verifyNoInteractions(modelRepository);
   }
 
@@ -405,7 +421,7 @@ class UsageCostProjectionServiceTest {
   void skipsForeignOwnersUnselectedAssetsAndGroupIdsBeforeLookup() {
     Entry single = turnStart(TURN_A_ID, ROOT_ID, settings("model-a"));
     Entry group = turnStart(TURN_B_ID, ROOT_ID, settings("model-group"));
-    ModelSelection foreign = executionModel(new UUID(0L, 92L), "model-a");
+    ModelSelection foreign = ModelSelection.model(modelId("foreign-model").toString(), "default");
     ModelSelection groupId = executionModel(OWNER_ID, "model-group");
 
     assertTrue(
@@ -424,7 +440,7 @@ class UsageCostProjectionServiceTest {
                     assistant(ASSISTANT_A_ID, TURN_B_ID, groupId, oneMillionInputTokens()),
                     assistant(ASSISTANT_B_ID, ASSISTANT_A_ID, MODEL_A, oneMillionInputTokens())))
             .isEmpty());
-    verify(modelRepository, times(4)).getById(any(), any());
+    verify(modelRepository, times(2)).listByIds(anyCollection());
   }
 
   @Test
@@ -436,7 +452,7 @@ class UsageCostProjectionServiceTest {
             assistant(ASSISTANT_B_ID, ASSISTANT_A_ID, MODEL_A, oneMillionInputTokens()));
 
     assertTrue(service.project(entries).isEmpty());
-    verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
+    verify(modelRepository).listByIds(eq(Set.of(modelId("model-a"))));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -466,7 +482,7 @@ class UsageCostProjectionServiceTest {
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
     assertFalse(costs.get(ASSISTANT_A_ID).isEstimated());
     assertEquals("2", costs.get(ASSISTANT_B_ID).getAmount());
-    verify(modelRepository, times(1)).getById(OWNER_ID, modelId("model-a"));
+    verify(modelRepository).listByIds(eq(Set.of(modelId("model-a"))));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -536,7 +552,6 @@ class UsageCostProjectionServiceTest {
                     new TurnIdentity.AgentRef(LOCAL_SETTINGS.agentId(), OWNER_ID, "local"),
                     null,
                     List.of(),
-                    ROOT_ID,
                     0)),
             NOW);
     Entry user = user(USER_A_ID, TURN_A_ID);
@@ -636,7 +651,7 @@ class UsageCostProjectionServiceTest {
             .name("model-a")
             .configJson("{}")
             .build();
-    when(modelRepository.getById(OWNER_ID, modelId("model-a"))).thenReturn(broken);
+    putModel(modelId("model-a"), broken);
 
     List<Entry> entries =
         List.of(
@@ -742,7 +757,7 @@ class UsageCostProjectionServiceTest {
         id,
         SESSION_ID,
         parentEntryId,
-        new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+        new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null),
         NOW);
   }
 
@@ -769,7 +784,15 @@ class UsageCostProjectionServiceTest {
             .name(modelName)
             .configJson(configParser.encode(config(pricing)))
             .build();
-    when(modelRepository.getById(OWNER_ID, modelId(modelName))).thenReturn(model);
+    putModel(modelId(modelName), model);
+  }
+
+  private void putModel(UUID id, Model model) {
+    if (model == null) {
+      modelsById.remove(id);
+    } else {
+      modelsById.put(id, model);
+    }
   }
 
   private static ModelPricingDTO pricing(
@@ -855,12 +878,11 @@ class UsageCostProjectionServiceTest {
   private static TurnIdentity turnIdentity(BranchSettings settings) {
     TurnIdentity.AgentRef agent =
         new TurnIdentity.AgentRef(settings.agentId(), OWNER_ID, "builtin");
-    return new TurnIdentity(
-        TURN_A_ID, OWNER_ID, new UUID(0L, 999L), agent, null, List.of(), ROOT_ID, 0);
+    return new TurnIdentity(TURN_A_ID, OWNER_ID, new UUID(0L, 999L), agent, null, List.of(), 0);
   }
 
   private static ModelSelection executionModel(UUID owner, String name) {
-    return new ModelSelection(new FrozenModelIdentity(owner, modelId(name)).encode(), "default");
+    return new ModelSelection(modelId(name).toString(), "default");
   }
 
   private static UUID modelId(String name) {

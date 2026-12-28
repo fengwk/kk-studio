@@ -1217,7 +1217,7 @@ registerCase({
   level: 'L2',
   title: '真实流式 /stop 持久化 partial、exact replay 并继续新一轮',
   requires: ['real'],
-  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：创建显式绑定所选模型的无工具 Agent 与空闲 ChatSpace Thread（不调用真实 Provider）；随后经 POST /api/harness/threads/{threadId}/turns 以 Thread head、Agent 和 initialPrompt 启动真实 turn；首个非空 text/thinking delta 后 stop（stopRequestId + version CAS）=> stop status STOPPED、thread.executionControl STOPPED（Thread status 保持活动三态）、version+1、stoppedThreads[] 目标回执 stoppedTurnEndEntryId 非空、durable ASSISTANT_ABORTED 关闭旧 turn；用例等待异步退出确认及两次稳定 IDLE 快照，以 IDLE + STOPPED 建立退出基线（确认可独立推进 version，不改变 barrier head）；再以同 stopRequestId + 原 expectedVersion exact replay => status REPLAYED、同回执 stoppedTurnEndEntryId、相对退出基线 head/version 不变；API 本身允许收敛前重放，但新 USER 续写须等收敛；真实 turn 区间（initialMarker 之后）无 ASSISTANT_ERROR/无 normal assistant；follow-up 位于收敛基线后并仅产生一个新 assistant MESSAGE',
+  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：创建显式绑定所选模型的无工具 Agent 与空闲 ChatSpace Thread（不调用真实 Provider）；随后经 POST /api/harness/threads/{threadId}/turns 以 Thread head、Agent 和 initialPrompt 启动真实 turn；首个非空 text/thinking delta 后 stop（stopRequestId + version CAS）=> stop status STOPPED、thread.executionControl STOPPED（Thread status 保持活动三态）、version+1、stoppedThreads[] 目标回执 stopBoundaryEntryId 非空、durable ASSISTANT_ABORTED 关闭旧 turn；用例等待异步退出确认及两次稳定 IDLE 快照，以 IDLE + STOPPED 建立退出基线（确认可独立推进 version，不改变 barrier head）；再以同 stopRequestId + 原 expectedVersion exact replay => status REPLAYED、同回执 stopBoundaryEntryId、相对退出基线 head/version 不变；API 本身允许收敛前重放，但新 USER 续写须等收敛；真实 turn 区间（initialMarker 之后）无 ASSISTANT_ERROR/无 normal assistant；follow-up 位于收敛基线后并仅产生一个新 assistant MESSAGE',
   async run(ctx) {
     const selectedModel = await requireSharedRealModel(ctx)
 
@@ -1281,7 +1281,7 @@ registerCase({
           { timeoutMs: 90_000 },
         )
       assert(
-        startResult?.threadId === tid && startResult.turnId,
+        startResult?.threadId === tid && startResult.controlId,
         `initial turn receipt: ${safeDiagnosticJson(startResult)}`,
       )
       assert(firstDelta.text.trim(), `expected non-empty text delta: ${safeDiagnosticJson(firstDelta)}`)
@@ -1290,7 +1290,7 @@ registerCase({
       const stopRequestId = cid()
       const expectedVersion = beforeStop.version
       const stop = await stopThread(ctx, tid, {
-        turnId: startResult.turnId,
+        controlId: startResult.controlId,
         stopRequestId,
         expectedVersion,
       })
@@ -1300,7 +1300,7 @@ registerCase({
       assert(stopReceipt, `target stop receipt missing: ${safeDiagnosticJson(stop)}`)
       assert(stopReceipt.stopRequestId === stopRequestId, safeDiagnosticJson(stopReceipt))
       assert(
-        stopReceipt.stoppedTurnEndEntryId != null,
+        stopReceipt.stopBoundaryEntryId != null,
         safeDiagnosticJson(stopReceipt),
       )
       assert(
@@ -1360,7 +1360,7 @@ registerCase({
       )
 
       const replay = await stopThread(ctx, tid, {
-        turnId: startResult.turnId,
+        controlId: startResult.controlId,
         stopRequestId,
         expectedVersion,
       })
@@ -1368,7 +1368,7 @@ registerCase({
       const replayReceipt = replay.stoppedThreads.find((receipt) => receipt.threadId === tid)
       assert(replayReceipt, `replay target receipt missing: ${safeDiagnosticJson(replay)}`)
       assert(
-        String(replayReceipt.stoppedTurnEndEntryId) === String(stopReceipt.stoppedTurnEndEntryId),
+        String(replayReceipt.stopBoundaryEntryId) === String(stopReceipt.stopBoundaryEntryId),
         `replay must identify the same stopped TURN_END: ${safeDiagnosticJson({ stop, replay })}`,
       )
       assert(replayReceipt.cancelledCommandCount === 0, safeDiagnosticJson(replayReceipt))
@@ -1392,7 +1392,7 @@ registerCase({
         agentId: tempAgent.id,
         contents: [{ type: 'TEXT', text: followUpPrompt }],
       })
-      assert(followUp.threadId === tid && followUp.turnId, `follow-up turn receipt: ${safeDiagnosticJson(followUp)}`)
+      assert(followUp.threadId === tid && followUp.controlId, `follow-up turn receipt: ${safeDiagnosticJson(followUp)}`)
       const finalThread = await waitForQuiescentThread(ctx, tid, {
         timeoutMs: 120_000,
         intervalMs: 500,
@@ -1539,7 +1539,7 @@ registerCase({
       assert(String(branched.sessionId) === String(sessionId), safeDiagnosticJson(branched))
       const branchThreadId = canonicalUuid(branched.threadId, 'branched.threadId')
       assert(/^[1-9]\d*$/.test(String(branched.commandSequence)), safeDiagnosticJson(branched))
-      canonicalUuid(branched.turnId, 'branched.turnId')
+      canonicalUuid(branched.controlId, 'branched.controlId')
       const branchThread = await getThread(ctx, branchThreadId)
       assert(
         String(branchThread.sessionId) === String(sessionId)
@@ -1552,7 +1552,7 @@ registerCase({
         replay.threadId === branchThreadId
           && replay.sessionId === sessionId
           && replay.commandSequence === branched.commandSequence
-          && replay.turnId === branched.turnId,
+          && replay.controlId === branched.controlId,
         safeDiagnosticJson({ branched, replay }),
       )
       const mainAfter = await getThread(ctx, mainTid)
@@ -1605,7 +1605,7 @@ registerCase({
   level: 'L4',
   title: 'Environment GET capability 投影与 canonical 路由名称',
   requires: ['tools'],
-  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name；卡片投影完整 daemonConfig，并投影 13 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 4 项是 fs.edit.preview、fs.write.preview、agent.context 与 host.directories）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
+  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name；卡片投影完整 daemonConfig，并投影全部 capability（find 映射到 fs.find-files；内部能力含 fs.edit.preview、fs.write.preview、agent.context、host.directories 与 host.workspace，均非模型工具）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
   async run(ctx) {
     // 控制连接可能在重连窗口短暂显示 CONNECTING；在有限预算内等待权威 READY，再断言能力投影。
     let match = (await listEnvironments(ctx)).find(
@@ -1630,7 +1630,7 @@ registerCase({
     // READY 环境公布全部细粒度能力和能力分组；ide 取决于宿主是否安装扩展，只核对存在。
     const expectedNames = [
       'agent.context', 'exec', 'file', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep',
-      'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'ide', 'local-agent', 'lsp',
+      'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'host.workspace', 'ide', 'local-agent', 'lsp',
       'mcp', 'process.exec',
     ]
     const capabilities = match.capabilities || []
@@ -1668,7 +1668,7 @@ registerCase({
   level: 'L4',
   title: '非 YOLO tool turn：WAITING_APPROVAL、ALLOW 后 read 内联结果',
   requires: ['real', 'tools', 'storage'],
-  docs: '要求 backend S3 enabled（GlobalStorageToolResultHistoryMaterializer bean，否则 Resource 引用 fail-closed 无法进入 durable history）：Agent definition 不携带任何 Environment 绑定（environmentId 不是 Agent 字段），会话创建请求通过 environmentId 绑定 Daemon 所属环境；yolo=false 时 read ToolInvocation 进入 WAITING_APPROVAL（Thread status 为 RUNNING，审批等待不是 Thread 活动状态；ToolInvocationDTO 只暴露扁平 environmentId，无 location/environment wrapper）；approval ALLOW 指向等待审批快照的 activeTurnId（同一 turnId 与 decisionId 重放）后执行；daemon 投影 32 行文本窗口，durable tool_result.contents 内联完整 canonical 文本（path/ends_with_newline/range header 与编号正文，无 lsp 行、无截断元数据）且不产生 resource；后续模型轮次在结果内联后成功返回非空 Assistant 回复并以 TURN_END(COMPLETED, continueModel=false) 收束；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
+  docs: '要求 backend S3 enabled（GlobalStorageToolResultHistoryMaterializer bean，否则 Resource 引用 fail-closed 无法进入 durable history）：Agent definition 不携带任何 Environment 绑定（environmentId 不是 Agent 字段），会话创建请求通过 environmentId 绑定 Daemon 所属环境；yolo=false 时 read ToolInvocation 进入 WAITING_APPROVAL（Thread status 为 RUNNING，审批等待不是 Thread 活动状态；ToolInvocationDTO 只暴露扁平 environmentId，无 location/environment wrapper）；approval ALLOW 指向等待审批快照的 activeControlId（同一 controlId 与 decisionId 重放）后执行；daemon 投影 32 行文本窗口，durable tool_result.contents 内联完整 canonical 文本（path/ends_with_newline/range header 与编号正文，无 lsp 行、无截断元数据）且不产生 resource；后续模型轮次在结果内联后成功返回非空 Assistant 回复并以 TURN_END(COMPLETED, continueModel=false) 收束；模型由 --real-model 显式选择；未指定时来自 E2E_BUILTIN_MODEL（默认 minimax_anthropic），实际选择写入 artifact',
   async run(ctx) {
     await getCase('daemon.ready').run(ctx)
     const model = await requireBuiltinModel(ctx)
@@ -1831,7 +1831,7 @@ registerCase({
 
       const decisionId = cid()
       // 审批和重放都指向观测到 WAITING_APPROVAL 的同一回合。
-      const decision = { turnId: waiting.activeTurnId, decision: 'ALLOW', decisionId, reason: null }
+      const decision = { controlId: waiting.activeControlId, decision: 'ALLOW', decisionId, reason: null }
       const decided = await approveToolInvocation(ctx, tid, readInvocation.id, decision)
       assert(String(decided.id) === String(readInvocation.id), safeDiagnosticJson(decided))
       assert(decided.status === 'READY', safeDiagnosticJson(decided))

@@ -23,11 +23,12 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.AssistantError;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -37,17 +38,20 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContext;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadContextClassifier;
+import fun.fengwk.kkstudio.harness.spi.driver.NoDriverState;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 
 /**
- * Stop 在 CONTINUATION_DUE 上：恰好三条 Entry（TURN_START(CONTINUATION, baseSettings)、
- * ASSISTANT_ERROR(CANCELLED)、带复合 key 的 STOPPED TURN_END），无 ModelInvocation， 不应用 queued config，所有
- * Command 被取消，且冻结的 YOLO 策略被保留。
+ * Stop 在 CONTINUATION_DUE 上：只追加一条非模型 STOP 控制 Entry 终止续写义务，不伪造 TURN_START/TURN_END， 无
+ * ModelInvocation、不应用 queued config、取消排队 Command，并保留冻结的 YOLO 策略与精确重放。
  */
 class HarnessRuntimeStopContinuationTest {
 
@@ -61,7 +65,7 @@ class HarnessRuntimeStopContinuationTest {
   }
 
   @Test
-  void continuationStopAppendsExactlyThreeEntriesWithBaseSettingsAndCancelsConfigCommands() {
+  void continuationStopAppendsSingleControlBoundaryAndCancelsQueuedCommands() {
     HarnessRuntimeTestSupport.ContinuationBaseline chain = seedContinuationChain(store, true);
     // chain.threadId 是 owner-aware 分类器下该 CONTINUATION obligation 的唯一 owner；直接在其上冻结 YOLO。
     UUID threadId = chain.threadId();
@@ -90,28 +94,19 @@ class HarnessRuntimeStopContinuationTest {
 
     ThreadState stored = store.transaction(tx -> tx.threads().lock(threadId).orElseThrow());
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(stored.headEntryId()));
-    assertEquals(8, path.entries().size());
-    Entry turnStart = path.entries().get(5);
-    Entry barrier = path.entries().get(6);
-    Entry turnEnd = path.entries().get(7);
-    assertTrue(turnStart.payload() instanceof TurnStartPayload);
-    TurnStartPayload startPayload = (TurnStartPayload) turnStart.payload();
-    assertEquals(TurnStartReason.CONTINUATION, startPayload.reason());
-    // baseSettings 原样进入新的 TURN_START。
-    assertEquals(settings(), startPayload.settings());
-    assertEquals(chain.turnEndEntryId(), turnStart.parentEntryId());
-    assertTrue(barrier.payload() instanceof AssistantErrorPayload);
-    AssistantError barrierError = ((AssistantErrorPayload) barrier.payload()).error();
-    assertEquals("CANCELLED", barrierError.code());
-    assertEquals(turnStart.id(), barrier.parentEntryId());
-    assertTrue(turnEnd.payload() instanceof TurnEndPayload);
-    TurnEndPayload endPayload = (TurnEndPayload) turnEnd.payload();
-    assertEquals(TurnEndOutcome.STOPPED, endPayload.outcome());
-    assertEquals(TurnEndReason.USER_STOP, endPayload.reason());
-    assertEquals(TestIds.id(1), endPayload.closeRequestId());
-    assertEquals(turnStart.id(), endPayload.turnStartEntryId());
-    assertEquals(barrier.id(), turnEnd.parentEntryId());
-    assertEquals(turnEnd.id(), stored.headEntryId());
+    assertEquals(6, path.entries().size());
+    Entry boundary = path.head();
+    assertEquals(chain.turnEndEntryId(), boundary.parentEntryId());
+    StopPayload stop = (StopPayload) boundary.payload();
+    assertEquals(TurnEndReason.USER_STOP, stop.reason());
+    assertEquals(boundary, path.headIgnoringTrailingControlEntries());
+    assertTrue(path.openTurn().isEmpty());
+    assertEquals(boundary.id(), targetReceipt(result).stopBoundaryEntryId());
+    assertEquals(boundary.id(), stored.headEntryId());
+    assertEquals(
+        1, path.entries().stream().filter(e -> e.payload() instanceof TurnStartPayload).count());
+    assertEquals(
+        1, path.entries().stream().filter(e -> e.payload() instanceof TurnEndPayload).count());
 
     ThreadCommand command =
         store.transaction(
@@ -135,7 +130,18 @@ class HarnessRuntimeStopContinuationTest {
     ThreadState stored = store.transaction(tx -> tx.threads().lock(chain.threadId()).orElseThrow());
     assertEquals(2L, stored.version());
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(stored.headEntryId()));
-    assertEquals(8, path.entries().size());
+    assertEquals(6, path.entries().size());
+    assertTrue(path.head().payload() instanceof StopPayload);
+    assertEquals(path.head(), path.headIgnoringTrailingControlEntries());
+    EntryPathMetrics metrics =
+        store.transaction(tx -> tx.entries().loadPathMetrics(stored.headEntryId()));
+    assertEquals(new EntryPathMetrics(1, 0), metrics);
+    var context =
+        new ThreadContextClassifier()
+            .classify(stored, EntryCurrentState.from(path), NoDriverState.INSTANCE, List.of());
+    assertTrue(
+        context instanceof ThreadContext.IdleOrHistorical,
+        "STOP boundary must terminate continuation obligation");
   }
 
   @Test
@@ -173,8 +179,7 @@ class HarnessRuntimeStopContinuationTest {
                           inputEndId,
                           sessionId,
                           assistantId,
-                          new TurnEndPayload(
-                              inputStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                          new TurnEndPayload(inputStartId, TurnEndOutcome.COMPLETED, false, null),
                           T5));
               CompactionStart compaction =
                   CompactionStart.pending(CompactionTrigger.THRESHOLD, assistantId);
@@ -206,8 +211,7 @@ class HarnessRuntimeStopContinuationTest {
                           historyEndId,
                           sessionId,
                           historyResultId,
-                          new TurnEndPayload(
-                              historyStartId, TurnEndOutcome.COMPLETED, true, null, null),
+                          new TurnEndPayload(historyStartId, TurnEndOutcome.COMPLETED, true, null),
                           T5));
               tx.threads()
                   .insert(HarnessRuntimeTestSupport.thread(threadId, sessionId, historyEndId));
@@ -221,20 +225,19 @@ class HarnessRuntimeStopContinuationTest {
     assertStopped(first);
     ThreadState stored = store.transaction(tx -> tx.threads().lock(ids[0]).orElseThrow());
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(stored.headEntryId()));
-    assertEquals(11, path.entries().size());
-    TurnStartPayload barrierStart = (TurnStartPayload) path.entries().get(8).payload();
-    assertEquals(TurnStartReason.CONTINUATION, barrierStart.reason());
-    assertNull(barrierStart.compaction());
-    TurnEndPayload barrierEnd = (TurnEndPayload) path.head().payload();
-    assertEquals(TurnEndOutcome.STOPPED, barrierEnd.outcome());
-    assertEquals(stopRequestId, barrierEnd.closeRequestId());
+    assertEquals(9, path.entries().size());
+    StopPayload stopBoundary = (StopPayload) path.head().payload();
+    assertEquals(TurnEndReason.USER_STOP, stopBoundary.reason());
+    assertEquals(ids[1], path.head().parentEntryId());
+    assertEquals(path.head().id(), targetReceipt(first).stopBoundaryEntryId());
+    assertEquals(
+        2, path.entries().stream().filter(e -> e.payload() instanceof TurnStartPayload).count());
 
     StopResult replay =
         runtime.stopTurn(
             TurnControlCommands.stop(runtime, new StopCommand(ids[0], stopRequestId, 0)));
     assertTrue(replay.replayed());
     assertEquals(
-        targetReceipt(first).stoppedTurnEndEntryId(),
-        targetReceipt(replay).stoppedTurnEndEntryId());
+        targetReceipt(first).stopBoundaryEntryId(), targetReceipt(replay).stopBoundaryEntryId());
   }
 }

@@ -48,7 +48,7 @@ final class LocalTurnEventWriter {
     Event last = null;
     long cursor = work.turn.cursor();
     for (Event event : List.copyOf(events)) {
-      if (!work.turn.id().equals(event.turnId())
+      if (!work.turn.id().equals(event.runId())
           || event.cursor() != ++cursor
           || work.turn.epoch() != null && !work.turn.epoch().equals(event.epoch())) {
         throw new IllegalArgumentException("Unexpected local run event coordinate");

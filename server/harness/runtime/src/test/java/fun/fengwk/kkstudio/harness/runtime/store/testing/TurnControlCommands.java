@@ -15,21 +15,24 @@ import java.util.UUID;
 
 /** Frozen identities and caller commands for seeded executable turns. */
 public final class TurnControlCommands {
+  public static final UUID ACCOUNT_ACTOR = new UUID(0L, 9101L);
+  public static final UUID ACCOUNT_AGENT_OWNER = new UUID(0L, 9102L);
+  public static final UUID ACCOUNT_ENV_OWNER = new UUID(0L, 9103L);
+
   private TurnControlCommands() {}
 
   public static TurnIdentity identity(
       UUID entryId, UUID threadId, UUID acceptedHead, BranchSettings settings) {
     return new TurnIdentity(
         entryId,
-        threadId,
+        ACCOUNT_ACTOR,
         new UUID(0L, 999L),
         new TurnIdentity.AgentRef(
             settings.agentId(),
-            threadId,
+            ACCOUNT_AGENT_OWNER,
             settings.execution() == null ? "fake" : settings.execution().driver()),
-        new TurnIdentity.Placement(threadId, new UUID(0L, 998L), "/"),
+        new TurnIdentity.Placement(threadId, ACCOUNT_ENV_OWNER, "/"),
         List.of(),
-        acceptedHead,
         0);
   }
 
@@ -82,7 +85,6 @@ public final class TurnControlCommands {
         identity.turnId(),
         command.questionId(),
         command.submissionId(),
-        command.actor(),
         command.declined(),
         command.answers());
   }

@@ -22,7 +22,7 @@ public final class LocalHistoryWriter {
 
   public Result write(
       HarnessStore.Transaction tx,
-      LocalTurnStore.Turn run,
+      LocalExecutionStore.Execution run,
       ThreadState thread,
       List<LocalStepAction> actions,
       Function<String, ThreadCommand> steerCommands,
@@ -33,7 +33,7 @@ public final class LocalHistoryWriter {
 
   public Result write(
       HarnessStore.Transaction tx,
-      LocalTurnStore.Turn run,
+      LocalExecutionStore.Execution run,
       ThreadState thread,
       List<LocalStepAction> actions,
       Function<String, ThreadCommand> steerCommands,
@@ -95,8 +95,8 @@ public final class LocalHistoryWriter {
           }
         }
         switch (close.outcome()) {
-          case COMPLETED -> writer.end(TurnEndOutcome.COMPLETED, close.continues(), null, null);
-          case FAILED -> writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null);
+          case COMPLETED -> writer.end(TurnEndOutcome.COMPLETED, close.continues(), null);
+          case FAILED -> writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
           case STOPPED -> writer.endStopped(closeRequestId, stopReason);
         }
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
@@ -139,7 +139,7 @@ public final class LocalHistoryWriter {
                               writer.runtime, null, null, null, null, null, null, false, false)),
                       null));
             }
-            writer.end(TurnEndOutcome.COMPLETED, false, null, null);
+            writer.end(TurnEndOutcome.COMPLETED, false, null);
           } else if (kind.equals("aborted")) {
             if (!compact || (closeRequestId != null && !writer.compacted)) {
               writer.add(
@@ -171,9 +171,9 @@ public final class LocalHistoryWriter {
   }
 
   private static final class Batch {
-    final LocalTurnStore.Turn run;
+    final LocalExecutionStore.Execution run;
     final DriverCommit commit;
-    final LocalTurnStore local;
+    final LocalExecutionStore local;
     final TurnStartPayload first;
     UUID head;
     UUID start;
@@ -183,11 +183,14 @@ public final class LocalHistoryWriter {
     boolean compacted;
 
     Batch(
-        HarnessStore.Transaction tx, LocalTurnStore.Turn run, ThreadState thread, String runtime) {
+        HarnessStore.Transaction tx,
+        LocalExecutionStore.Execution run,
+        ThreadState thread,
+        String runtime) {
       this.run = run;
       commit = DriverCommits.of(tx, LocalAgentDriver.ID);
-      local = commit.privateStorage(LocalTurnStore.class);
-      first = (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
+      local = commit.privateStorage(LocalExecutionStore.class);
+      first = (TurnStartPayload) tx.entries().find(run.launchEntryId()).orElseThrow().payload();
       this.runtime = runtime == null ? LocalAgentDriver.decodePlan(run.plan()).runtime() : runtime;
       head = thread.headEntryId();
       var open = tx.entries().loadCurrent(head).openTurnStartEntry();
@@ -200,7 +203,7 @@ public final class LocalHistoryWriter {
           compacted |= current && entry.payload() instanceof NativeCompactionPayload;
         }
       }
-      lastEnd = run.lastStepEntryId();
+      lastEnd = run.lastTurnEndEntryId();
     }
 
     UUID add(EntryPayload payload) {
@@ -215,14 +218,14 @@ public final class LocalHistoryWriter {
      */
     void endStopped(UUID request, TurnEndReason reason) {
       if (request == null) {
-        end(TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, null);
+        end(TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED);
       } else {
-        end(TurnEndOutcome.STOPPED, false, reason, request);
+        end(TurnEndOutcome.STOPPED, false, reason);
       }
     }
 
-    void end(TurnEndOutcome outcome, boolean continues, TurnEndReason reason, UUID request) {
-      lastEnd = add(new TurnEndPayload(start, outcome, continues, reason, request));
+    void end(TurnEndOutcome outcome, boolean continues, TurnEndReason reason) {
+      lastEnd = add(new TurnEndPayload(start, outcome, continues, reason));
       local.closeStep(run.id(), lastEnd);
       start = null;
     }

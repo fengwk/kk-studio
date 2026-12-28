@@ -1,36 +1,42 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 /** LocalAgent's private rows. Public history and Work are written through the Harness. */
-public interface LocalTurnStore {
-  Optional<Turn> find(UUID id);
+public interface LocalExecutionStore {
+  Optional<Execution> find(UUID id);
 
-  Optional<Turn> lock(UUID id);
+  Optional<Execution> lock(UUID id);
 
-  List<Turn> forThread(UUID threadId);
+  List<Execution> forThread(UUID threadId);
 
-  /** Turns without a recorded end Entry. */
-  List<Turn> openTurns(UUID threadId);
+  /** Executions without a recorded terminal Entry. */
+  List<Execution> openExecutions(UUID threadId);
 
-  /** First live run projecting an open, unstopped step, in openTurns order. */
+  /** 批量读取多个 Thread 的未结束的原生执行，各 Thread 内按 id 升序；默认逐个回退。 */
+  default List<Execution> openExecutionsBatch(Collection<UUID> threadIds) {
+    return threadIds.stream().distinct().flatMap(id -> openExecutions(id).stream()).toList();
+  }
+
+  /** First live run projecting an open, unstopped step, in openExecutions order. */
   Optional<UUID> activeStepRunId(UUID threadId);
 
-  void insert(Turn turn);
+  void insert(Execution execution);
 
   void authorize(UUID id, UUID daemonInstanceId, UUID routeGeneration);
 
   void accept(UUID id);
 
-  void closeStep(UUID id, UUID endEntryId);
+  void closeStep(UUID id, UUID lastTurnEndEntryId);
 
   void advanceBatch(
       UUID id, String epoch, long previousCursor, long cursor, String nativeSessionId);
 
-  void end(UUID id, UUID endEntryId, String terminalStatus);
+  void end(UUID id, UUID terminalEntryId, String terminalStatus);
 
   void journal(UUID id, String json);
 
@@ -45,11 +51,11 @@ public interface LocalTurnStore {
 
   void deleteThread(UUID threadId);
 
-  record Turn(
+  record Execution(
       UUID id,
       UUID sessionId,
       UUID threadId,
-      UUID startEntryId,
+      UUID launchEntryId,
       UUID environmentId,
       String plan,
       String journal,
@@ -59,8 +65,8 @@ public interface LocalTurnStore {
       String epoch,
       long cursor,
       String nativeSessionId,
-      UUID endEntryId,
-      UUID lastStepEntryId,
+      UUID terminalEntryId,
+      UUID lastTurnEndEntryId,
       String terminalStatus) {}
 
   /**

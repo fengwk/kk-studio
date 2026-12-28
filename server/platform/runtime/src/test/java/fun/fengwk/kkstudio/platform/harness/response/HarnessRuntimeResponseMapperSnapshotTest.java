@@ -60,7 +60,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -211,7 +210,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
   void publicPayloadReplacesFrozenModelIdentitiesWithCurrentNames() {
     UUID owner = id(90);
     UUID modelId = id(91);
-    String frozen = new FrozenModelIdentity(owner, modelId).encode();
+    String frozen = modelId.toString();
     Entry assistant =
         new Entry(
             id(82),
@@ -299,7 +298,6 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             new TurnIdentity.AgentRef(settings.agentId(), id(70), "builtin"),
             null,
             List.of(),
-            root.id(),
             1L);
     Entry start =
         new Entry(
@@ -530,7 +528,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             .decide(
                 ToolApprovalDecision.ALLOWED,
                 id(80),
-                "user",
+                id(81),
                 "requires approval",
                 NOW.plusSeconds(1));
     ToolResult result =

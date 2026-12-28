@@ -82,12 +82,12 @@ class ToolInvocationTransitionTest {
 
   private static ToolApproval allowed() {
     return new ToolApproval(
-        true, ToolApprovalDecision.ALLOWED, id(1L), "actor", null, REQUESTED, DECIDED);
+        true, ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, REQUESTED, DECIDED);
   }
 
   private static ToolApproval denied() {
     return new ToolApproval(
-        true, ToolApprovalDecision.DENIED, id(2L), "actor", null, REQUESTED, DECIDED);
+        true, ToolApprovalDecision.DENIED, id(2L), id(50L), null, REQUESTED, DECIDED);
   }
 
   private static ToolResult result() {
@@ -125,7 +125,7 @@ class ToolInvocationTransitionTest {
   @Test
   void decideApprovalAllowsBackToReady() {
     ToolInvocation next =
-        waiting().decideApproval(ToolApprovalDecision.ALLOWED, id(1L), "actor", null, DECIDED, T1);
+        waiting().decideApproval(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED, T1);
     assertEquals(ToolInvocationStatus.READY, next.status());
     assertEquals(ToolApprovalDecision.ALLOWED, next.approval().decision());
     assertEquals(id(1L), next.approval().decisionId());
@@ -139,7 +139,7 @@ class ToolInvocationTransitionTest {
     ToolInvocation next =
         waiting()
             .decideApproval(
-                ToolApprovalDecision.DENIED, id(2L), "actor", "not allowed", DECIDED, T1);
+                ToolApprovalDecision.DENIED, id(2L), id(50L), "not allowed", DECIDED, T1);
     assertEquals(ToolInvocationStatus.FAILED, next.status());
     assertEquals(ToolApprovalDecision.DENIED, next.approval().decision());
     assertEquals("DENIED", next.error().kind());
@@ -151,17 +151,17 @@ class ToolInvocationTransitionTest {
   void decideApprovalUsesModelVisibleDefaultWhenDenialReasonIsMissing() {
     // 缺少可选拒绝原因时，终态错误会以固定默认文本进入工具结果。
     ToolInvocation next =
-        waiting().decideApproval(ToolApprovalDecision.DENIED, id(2L), "actor", null, DECIDED, T1);
+        waiting().decideApproval(ToolApprovalDecision.DENIED, id(2L), id(50L), null, DECIDED, T1);
     assertEquals("denied by user", next.error().message());
   }
 
   @Test
   void decideApprovalIsExactIdempotentAndConflictsOnRewrites() {
     ToolInvocation decided =
-        waiting().decideApproval(ToolApprovalDecision.ALLOWED, id(1L), "actor", null, DECIDED, T1);
+        waiting().decideApproval(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED, T1);
     // 完全相同的 decision payload 重放是 idempotent 的
     ToolInvocation replay =
-        decided.decideApproval(ToolApprovalDecision.ALLOWED, id(1L), "actor", null, DECIDED, T2);
+        decided.decideApproval(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED, T2);
     assertEquals(decided.approval(), replay.approval());
     assertEquals(ToolInvocationStatus.READY, replay.status());
     // 相同 decisionId 但不同 payload 视为冲突
@@ -169,20 +169,20 @@ class ToolInvocationTransitionTest {
         IllegalArgumentException.class,
         () ->
             decided.decideApproval(
-                ToolApprovalDecision.ALLOWED, id(1L), "other-actor", null, DECIDED, T2));
+                ToolApprovalDecision.ALLOWED, id(1L), id(51L), null, DECIDED, T2));
     // 已存在但不同的 decision 视为冲突
     assertThrows(
         IllegalArgumentException.class,
         () ->
             decided.decideApproval(
-                ToolApprovalDecision.DENIED, id(9L), "actor", null, DECIDED, T2));
+                ToolApprovalDecision.DENIED, id(9L), id(50L), null, DECIDED, T2));
     // DENIED 终态下的 replay 也是 idempotent 的：每个 decision 事实都保持冻结，只有
     // invocation 的 updatedAt 前进到 replay 时间
     ToolInvocation deniedTerminal =
-        waiting().decideApproval(ToolApprovalDecision.DENIED, id(2L), "actor", null, DECIDED, T1);
+        waiting().decideApproval(ToolApprovalDecision.DENIED, id(2L), id(50L), null, DECIDED, T1);
     ToolInvocation deniedReplay =
         deniedTerminal.decideApproval(
-            ToolApprovalDecision.DENIED, id(2L), "actor", null, DECIDED, T2);
+            ToolApprovalDecision.DENIED, id(2L), id(50L), null, DECIDED, T2);
     assertEquals(deniedTerminal.status(), deniedReplay.status());
     assertEquals(deniedTerminal.attempt(), deniedReplay.attempt());
     assertEquals(deniedTerminal.approval(), deniedReplay.approval());
@@ -193,7 +193,7 @@ class ToolInvocationTransitionTest {
         IllegalArgumentException.class,
         () ->
             ready(0, null)
-                .decideApproval(ToolApprovalDecision.ALLOWED, id(1L), "actor", null, DECIDED, T1));
+                .decideApproval(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED, T1));
   }
 
   @Test
@@ -280,9 +280,9 @@ class ToolInvocationTransitionTest {
   void undecidedDecisionMustMatchItsStatus() {
     ToolInvocation stored = waiting();
     ToolApproval allowedDecision =
-        stored.approval().decide(ToolApprovalDecision.ALLOWED, id(1L), "actor", null, DECIDED);
+        stored.approval().decide(ToolApprovalDecision.ALLOWED, id(1L), id(50L), null, DECIDED);
     ToolApproval deniedDecision =
-        stored.approval().decide(ToolApprovalDecision.DENIED, id(2L), "actor", null, DECIDED);
+        stored.approval().decide(ToolApprovalDecision.DENIED, id(2L), id(50L), null, DECIDED);
     // ALLOWED 必须恢复为 READY，DENIED 必须以 FAILED 终止
     assertThrows(
         IllegalArgumentException.class,
@@ -371,7 +371,7 @@ class ToolInvocationTransitionTest {
     // 已决定 approval 即使 decision 相同但 reason 不同也视为不可变
     ToolApproval otherAllowed =
         new ToolApproval(
-            true, ToolApprovalDecision.ALLOWED, id(1L), "actor", "new reason", REQUESTED, DECIDED);
+            true, ToolApprovalDecision.ALLOWED, id(1L), id(50L), "new reason", REQUESTED, DECIDED);
     assertThrows(
         IllegalArgumentException.class,
         () -> ToolInvocation.validateTransition(ready(0, allowed()), ready(0, otherAllowed)));

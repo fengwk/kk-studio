@@ -262,7 +262,7 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		if utf16Length(arg) > 4096 {
 			return invalid("executionCall.args exceeds its limit")
 		}
-		multiline := operation == "plugin.call" && i > 0
+		multiline := (operation == "plugin.call" && i > 0) || (i%2 == 1 && delegateMultilineValue(operation, args[i-1]))
 		for _, c := range arg {
 			if unicode.IsControl(c) && !(multiline && (c == '\r' || c == '\n' || c == '\t')) {
 				return invalid("executionCall.args contains an invalid argument")
@@ -302,6 +302,9 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		default:
 			return invalid("env.cp command is not allowed")
 		}
+	case "workspace.inspect", "workspace.checkpoint", "workspace.diff", "session.create",
+		"thread.branch", "thread.send", "thread.stop", "thread.wait":
+		return validateDelegateExecutionArguments(operation, args)
 	}
 	return nil
 }

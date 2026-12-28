@@ -177,11 +177,7 @@ class HarnessRuntimeManualCompactionTest {
                       owner.sessionId(),
                       failedError,
                       new TurnEndPayload(
-                          failedStart,
-                          TurnEndOutcome.FAILED,
-                          false,
-                          TurnEndReason.TURN_FAILED,
-                          null),
+                          failedStart, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
                       NOW));
           tx.threads().update(owner.advanceHead(failedEnd, NOW));
         });
@@ -469,7 +465,6 @@ class HarnessRuntimeManualCompactionTest {
             command.agent(),
             command.placement(),
             List.of(),
-            before.headEntryId(),
             0),
         start.identity());
     assertNull(result.childThreadId());
@@ -1501,7 +1496,7 @@ class HarnessRuntimeManualCompactionTest {
         id,
         sessionId,
         parentId,
-        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null),
         NOW);
   }
 

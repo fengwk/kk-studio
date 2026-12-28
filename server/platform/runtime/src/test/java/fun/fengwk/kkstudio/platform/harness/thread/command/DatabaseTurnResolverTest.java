@@ -53,7 +53,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -199,7 +198,6 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
             List.of(),
-            id(1),
             0);
     EntryPath otherSessionPath =
         new EntryPath(
@@ -356,7 +354,6 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
             List.of(),
-            id(1),
             0);
     EntryPath path =
         new EntryPath(
@@ -407,7 +404,6 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
             List.of(),
-            id(1),
             0);
     EntryPath path =
         new EntryPath(
@@ -436,7 +432,7 @@ class DatabaseTurnResolverTest {
                     id(6),
                     SESSION_ID,
                     id(5),
-                    new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null, null),
+                    new TurnEndPayload(id(3), TurnEndOutcome.COMPLETED, false, null),
                     NOW),
                 new Entry(
                     id(7),
@@ -478,8 +474,8 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec spec = fixture.resolved(fixture.path());
 
     assertEquals(ProviderType.OPENAI, spec.providerType());
-    assertEquals(OWNER_ID + ":" + MODEL_ID, spec.model().modelName());
-    assertEquals(OWNER_ID + ":" + PROVIDER_ID, spec.model().providerName());
+    assertEquals(MODEL_ID.toString(), spec.model().modelRef());
+    assertEquals(PROVIDER_ID.toString(), spec.model().providerRef());
     assertEquals("wire-model", spec.model().modelId());
     assertEquals("custom", spec.variant().id());
     assertEquals(1024, spec.outputTokens());
@@ -544,7 +540,7 @@ class DatabaseTurnResolverTest {
 
     ModelRequestSpec spec = fixture.resolved(fixture.path(new BranchSettings(AGENT_ID, override)));
 
-    assertEquals(OWNER_ID + ":" + SECOND_MODEL_ID, spec.model().modelName());
+    assertEquals(SECOND_MODEL_ID.toString(), spec.model().modelRef());
     assertEquals("wire-second", spec.model().modelId());
     assertEquals(2048, spec.outputTokens());
   }
@@ -667,7 +663,7 @@ class DatabaseTurnResolverTest {
         fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
     ModelRequestSpec first = assertInstanceOf(TurnResolver.Resolved.class, firstResult).spec();
     assertTrue(first.systemInstruction().contains("first prompt"));
-    assertEquals(OWNER_ID + ":" + MODEL_ID, first.model().modelName());
+    assertEquals(MODEL_ID.toString(), first.model().modelRef());
     assertEquals(
         List.of("read"),
         first.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
@@ -689,13 +685,13 @@ class DatabaseTurnResolverTest {
         fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
     ModelRequestSpec second = assertInstanceOf(TurnResolver.Resolved.class, secondResult).spec();
     assertTrue(second.systemInstruction().contains("second prompt"));
-    assertEquals(OWNER_ID + ":" + SECOND_MODEL_ID, second.model().modelName());
+    assertEquals(SECOND_MODEL_ID.toString(), second.model().modelRef());
     assertEquals("wire-second", second.model().modelId());
     assertEquals(
         List.of("shell", "job_list", "job_cancel"),
         second.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
     assertTrue(first.systemInstruction().contains("first prompt"));
-    assertEquals(OWNER_ID + ":" + MODEL_ID, first.model().modelName());
+    assertEquals(MODEL_ID.toString(), first.model().modelRef());
   }
 
   @Test
@@ -849,8 +845,7 @@ class DatabaseTurnResolverTest {
             false,
             PromptCacheRetention.NONE));
     fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
-    ModelSelection previous =
-        ModelSelection.model(new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), "default");
+    ModelSelection previous = ModelSelection.model(MODEL_ID.toString(), "default");
     EntryPath path = compactionPath("word ".repeat(200), previous);
 
     ModelRequestSpec spec =
@@ -859,7 +854,7 @@ class DatabaseTurnResolverTest {
                 fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path))
             .spec();
 
-    assertEquals(OWNER_ID + ":" + MODEL_ID, spec.model().modelName());
+    assertEquals(MODEL_ID.toString(), spec.model().modelRef());
     assertEquals("wire-large", spec.model().modelId());
     assertEquals("default", spec.variant().id());
     assertTrue(spec.outputTokens() > 0);
@@ -897,8 +892,7 @@ class DatabaseTurnResolverTest {
             PromptCacheRetention.NONE));
     fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
     fixture.removeModel(MODEL_ID);
-    ModelSelection previous =
-        ModelSelection.model(new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), "default");
+    ModelSelection previous = ModelSelection.model(MODEL_ID.toString(), "default");
     EntryPath path = compactionPath("word ".repeat(200), previous);
 
     TurnResolver.Rejected rejected =
@@ -942,7 +936,7 @@ class DatabaseTurnResolverTest {
     fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
     ModelSelection previous =
         ModelSelection.model(
-            new FrozenModelIdentity(UUID.randomUUID(), MODEL_ID).encode(), "default");
+            UUID.fromString("00000000-0000-0000-0000-000000000099").toString(), "default");
     EntryPath path = compactionPath("word ".repeat(200), previous);
 
     TurnResolver.Rejected rejected =
@@ -1068,12 +1062,12 @@ class DatabaseTurnResolverTest {
 
     ModelRequestSpec spec = fixture.resolved(fixture.path());
 
-    assertEquals(OWNER_ID + ":" + GROUP_ID, spec.model().modelName());
+    assertEquals(GROUP_ID.toString(), spec.model().modelRef());
     assertEquals("wire-model", spec.model().modelId());
     assertEquals(Set.of(ModelInputModality.TEXT), spec.model().inputModalities());
     assertEquals(256, spec.outputTokens());
     assertNotNull(spec.groupExecution());
-    assertEquals(OWNER_ID + ":" + GROUP_ID, spec.groupExecution().groupName());
+    assertEquals(GROUP_ID.toString(), spec.groupExecution().groupRef());
     assertEquals(2, spec.groupExecution().members().size());
     assertEquals(List.of(429, 503), List.copyOf(spec.groupExecution().fallbackStatusCodes()));
     assertEquals(31, spec.groupExecution().cooldownSeconds());
@@ -1590,7 +1584,6 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
             List.of(),
-            id(1),
             0);
     entries.add(
         new Entry(
@@ -1612,7 +1605,7 @@ class DatabaseTurnResolverTest {
             id(startNum + 2),
             SESSION_ID,
             resultId,
-            new TurnEndPayload(startId, TurnEndOutcome.COMPLETED, continueModel, null, null),
+            new TurnEndPayload(startId, TurnEndOutcome.COMPLETED, continueModel, null),
             NOW));
   }
 
@@ -1625,7 +1618,6 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
             List.of(),
-            id(1),
             0);
     return new Entry(
         id,
@@ -1657,7 +1649,6 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
             List.of(),
-            id(1),
             0);
     Entry root = new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW);
     Entry start =
@@ -1708,7 +1699,6 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
             List.of(),
-            id(1),
             0);
     return new EntryPath(
         List.of(
@@ -1755,7 +1745,6 @@ class DatabaseTurnResolverTest {
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
             List.of(),
-            id(1),
             0);
     List<Entry> entries = new ArrayList<>();
     entries.add(new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW));
@@ -1814,7 +1803,7 @@ class DatabaseTurnResolverTest {
         id,
         SESSION_ID,
         parent,
-        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null),
         NOW);
   }
 
@@ -2259,7 +2248,6 @@ class DatabaseTurnResolverTest {
                   new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
                   new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
                   List.of(),
-                  id(1),
                   0)
               : null;
       return new EntryPath(
@@ -2289,7 +2277,6 @@ class DatabaseTurnResolverTest {
               new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
               new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
               List.of(),
-              id(1),
               0);
       return new EntryPath(
           List.of(
@@ -2326,7 +2313,6 @@ class DatabaseTurnResolverTest {
               new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
               new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), CWD),
               List.of(),
-              id(1),
               0);
       return new EntryPath(
           List.of(
@@ -2350,7 +2336,6 @@ class DatabaseTurnResolverTest {
               new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
               null,
               List.of(),
-              id(1),
               0);
       return new EntryPath(
           List.of(

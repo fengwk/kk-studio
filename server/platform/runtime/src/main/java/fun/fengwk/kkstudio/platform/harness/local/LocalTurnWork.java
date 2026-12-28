@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
 import fun.fengwk.kkstudio.harness.local.LocalHistoryWriter;
 import fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint;
@@ -26,8 +27,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Turn;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
@@ -47,8 +46,8 @@ import java.util.stream.Collectors;
 final class LocalTurnWork {
   final HarnessStore.Transaction tx;
   final HarnessStore store;
-  final LocalTurnStore local;
-  Turn turn;
+  final LocalExecutionStore local;
+  LocalExecutionStore.Execution turn;
   ThreadState thread;
   final ExecutionExitFact fact;
   final ObjectNode data;
@@ -65,8 +64,8 @@ final class LocalTurnWork {
   LocalTurnWork(
       HarnessStore.Transaction tx,
       HarnessStore store,
-      LocalTurnStore local,
-      Turn turn,
+      LocalExecutionStore local,
+      LocalExecutionStore.Execution turn,
       ThreadState thread,
       List<ThreadCommand> queued,
       Supplier<DriverRegistry> drivers) {
@@ -87,7 +86,7 @@ final class LocalTurnWork {
     }
     var cut =
         LocalAgentDriver.runInputHead(
-            tx.entries().loadPath(turn.startEntryId()), turn.startEntryId());
+            tx.entries().loadPath(turn.launchEntryId()), turn.launchEntryId());
     if (tx.entries().find(cut).orElseThrow().payload() instanceof RootPayload) {
       return new StartPreparation(execution(), plan, null, "", List.of());
     }
@@ -125,7 +124,7 @@ final class LocalTurnWork {
     try {
       return LocalAgentDriver.decodePlan(turn.plan());
     } catch (IllegalStateException oldOrMalformedPlan) {
-      if (turn.endEntryId() == null && !stopped()) {
+      if (turn.terminalEntryId() == null && !stopped()) {
         data.put("incompatiblePlan", true);
         rejectAndWake("LOCAL_PLAN_INCOMPATIBLE");
       }
@@ -134,7 +133,7 @@ final class LocalTurnWork {
   }
 
   TurnStartPayload start() {
-    return (TurnStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload();
+    return (TurnStartPayload) tx.entries().find(turn.launchEntryId()).orElseThrow().payload();
   }
 
   TurnIdentity identity() {
@@ -142,7 +141,7 @@ final class LocalTurnWork {
   }
 
   ThreadCommand steerCommand() {
-    if (queued.isEmpty() || stopped() || turn.endEntryId() != null) {
+    if (queued.isEmpty() || stopped() || turn.terminalEntryId() != null) {
       return null;
     }
     for (var command : queued) {
@@ -155,7 +154,8 @@ final class LocalTurnWork {
         return null;
       }
       return command.payload() instanceof UserMessageCommandPayload message
-              && identity().turnId().equals(message.appendToTurnId())
+              && message.isAppend()
+              && identity().turnId().equals(message.identity().turnId())
           ? command
           : null;
     }
@@ -182,7 +182,8 @@ final class LocalTurnWork {
 
   /** 本轮已结束或停止，且执行已确认退出（或从未启动过进程）。 */
   boolean terminal() {
-    return (turn.endEntryId() != null || stopped()) && (fact == null || fact.state().confirmed());
+    return (turn.terminalEntryId() != null || stopped())
+        && (fact == null || fact.state().confirmed());
   }
 
   LocalAnswerJournal answers() {
@@ -207,7 +208,7 @@ final class LocalTurnWork {
   void failRejected(String code) {
     String safeCode = code == null || code.isBlank() ? "LOCAL_TURN_REJECTED" : code;
     String runtime =
-        local.binding(thread.id()).map(LocalTurnStore.Binding::runtime).orElse("unknown");
+        local.binding(thread.id()).map(LocalExecutionStore.Binding::runtime).orElse("unknown");
     terminateWithoutPlan(safeCode, "The Local turn was rejected: " + safeCode, runtime);
   }
 
@@ -278,7 +279,7 @@ final class LocalTurnWork {
 
   private void terminateWithProjector(
       String code, String message, LocalStepProjector projector, String runtime) {
-    if (turn.endEntryId() != null || stopped()) {
+    if (turn.terminalEntryId() != null || stopped()) {
       return;
     }
     writeProjection(
@@ -297,7 +298,7 @@ final class LocalTurnWork {
     }
     var ended = local.find(turn.id()).orElseThrow();
     if (!stopped()
-        && ended.endEntryId() != null
+        && ended.terminalEntryId() != null
         && ended.nativeSessionId() != null
         && !ended.nativeSessionId().isBlank()
         && "SUCCEEDED".equals(ended.terminalStatus())
@@ -315,13 +316,15 @@ final class LocalTurnWork {
                           .head()
                           .equals(
                               LocalAgentDriver.runInputHead(
-                                  tx.entries().loadPath(turn.startEntryId()), turn.startEntryId()))
+                                  tx.entries().loadPath(turn.launchEntryId()),
+                                  turn.launchEntryId()))
                       && ended.nativeSessionId().equals(binding.nativeSessionId())) {
-                    local.bind(binding.advanceHead(ended.lastStepEntryId()));
+                    local.bind(binding.advanceHead(ended.lastTurnEndEntryId()));
                   }
                 } else {
                   local.bind(
-                      binding.establishSession(ended.lastStepEntryId(), ended.nativeSessionId()));
+                      binding.establishSession(
+                          ended.lastTurnEndEntryId(), ended.nativeSessionId()));
                 }
               });
     }

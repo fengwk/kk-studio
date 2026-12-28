@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
@@ -39,6 +40,7 @@ class AgentListOperation implements ExecutionOperations.Operation {
   private record Response(List<AgentSharedProjection> items, @Nullable String nextCursor) {}
 
   private final SpaceAccess access;
+  private final ThreadWorkspaces workspaces;
   private final ChatSpaceShares shares;
   private final SpaceDirectoryInputs directory;
   private final AgentService agents;
@@ -46,11 +48,13 @@ class AgentListOperation implements ExecutionOperations.Operation {
 
   AgentListOperation(
       SpaceAccess access,
+      ThreadWorkspaces workspaces,
       ChatSpaceShares shares,
       SpaceDirectoryInputs directory,
       AgentService agents,
       ObjectMapper json) {
     this.access = access;
+    this.workspaces = workspaces;
     this.shares = shares;
     this.directory = directory;
     this.agents = agents;
@@ -71,7 +75,7 @@ class AgentListOperation implements ExecutionOperations.Operation {
     } catch (IllegalArgumentException ex) {
       return AgentDiscoverySupport.invalid();
     }
-    if (!AgentDiscoverySupport.hasPlacement(execution, access)) {
+    if (!AgentDiscoverySupport.hasPlacement(execution, access, workspaces)) {
       return AgentDiscoverySupport.forbidden();
     }
 

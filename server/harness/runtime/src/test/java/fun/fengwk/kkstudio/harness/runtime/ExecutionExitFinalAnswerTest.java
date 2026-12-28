@@ -162,7 +162,7 @@ class ExecutionExitFinalAnswerTest {
                   UUID.randomUUID(),
                   1,
                   UUID.randomUUID(),
-                  ExecutionExitKind.LOCAL_TURN,
+                  ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(UUID.randomUUID()),
                   ids.turnStartId());
@@ -246,7 +246,6 @@ class ExecutionExitFinalAnswerTest {
                       base.agent().agentId(), base.agent().ownerId(), driverId),
                   base.placement(),
                   base.delegationPath(),
-                  base.acceptedHeadEntryId(),
                   base.authorizationEpoch());
           Entry turnStart =
               new Entry(
@@ -321,7 +320,7 @@ class ExecutionExitFinalAnswerTest {
                       root.sessionId(),
                       toolResultId,
                       new TurnEndPayload(
-                          turnStartId, TurnEndOutcome.COMPLETED, continueModel, null, null),
+                          turnStartId, TurnEndOutcome.COMPLETED, continueModel, null),
                       T1));
           tx.threads()
               .insert(

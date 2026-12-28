@@ -88,7 +88,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     vi.restoreAllMocks()
     vi.spyOn(harnessService, 'getThreadSnapshot').mockImplementation(async (threadId) => ({
-      activeTurnId: `turn-${threadId}`,
+      activeControlId: `turn-${threadId}`,
     } as never))
   })
 
@@ -185,7 +185,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
   it.each(['PENDING', 'ACCEPTED'] as const)('submits Local answers and refreshes the pending list for a %s receipt', async (status) => {
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockImplementation(
-      async (_threadId, _turnId, body) => ({
+      async (_threadId, _controlId, body) => ({
         requestId: body.requestId,
         questionId: body.questionId,
         status,
@@ -266,7 +266,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     const requestIds: string[] = []
     const answers: unknown[] = []
     const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockImplementation(
-      async (_threadId, _turnId, body) => {
+      async (_threadId, _controlId, body) => {
         requestIds.push(body.requestId)
         answers.push(body.answer)
         if (requestIds.length === 1) throw new Error('Connection reset')
@@ -314,7 +314,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
 
   it('REJECTED permits a fresh request ID while keeping the existing answer draft', async () => {
     const submit = vi.spyOn(interactionService, 'submitLocalQuestion').mockImplementation(
-      async (_threadId, _turnId, body) => ({
+      async (_threadId, _controlId, body) => ({
         requestId: body.requestId,
         questionId: body.questionId,
         status: 'REJECTED',
@@ -574,7 +574,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
       threadId: 'thread-1',
       toolInvocationId: interactionId,
       submissionId: 'sub-invalid',
-      actor: 'local-user',
+      actorId: '00000000-0000-4000-8000-000000000001',
       acceptedAt: 1790467200000,
       materialized: false,
     })
@@ -589,7 +589,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     expect(submitSpy).toHaveBeenCalledWith('thread-1', interactionId, {
       type: 'DECLINE',
       submissionId: expect.any(String),
-      turnId: 'turn-thread-1',
+      controlId: 'turn-thread-1',
     })
     await waitFor(() =>
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.interactions.all }),

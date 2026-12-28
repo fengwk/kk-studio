@@ -154,9 +154,9 @@ public final class StoreTestSupport {
 
   private static ModelSelection actualSelection(ModelRequestSpec requestSpec) {
     if (requestSpec.groupExecution() == null) {
-      return ModelSelection.model(requestSpec.model().modelName(), requestSpec.variant().id());
+      return ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
     }
     var member = requestSpec.groupExecution().members().getFirst();
-    return ModelSelection.model(member.model().modelName(), member.variant().id());
+    return ModelSelection.model(member.model().modelRef(), member.variant().id());
   }
 }

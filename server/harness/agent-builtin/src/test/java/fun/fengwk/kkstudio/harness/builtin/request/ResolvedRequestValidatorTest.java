@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -145,7 +144,6 @@ class ResolvedRequestValidatorTest {
             new TurnIdentity.AgentRef(settings.agentId(), OWNER_ID, "builtin"),
             null,
             List.of(),
-            ROOT_ENTRY_ID,
             0);
     return new EntryPath(
         List.of(
@@ -188,7 +186,7 @@ class ResolvedRequestValidatorTest {
         ProviderType.OPENAI,
         new ModelDescriptor(
             "provider",
-            new FrozenModelIdentity(OWNER_ID, UUID.fromString(modelId)).encode(),
+            modelId,
             modelId,
             Set.of(ModelInputModality.TEXT),
             true,

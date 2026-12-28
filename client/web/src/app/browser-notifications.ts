@@ -30,7 +30,7 @@ export function newExecutionNotifications(
   const notify: HarnessActorThreadDTO[] = []
   for (const thread of threads) {
     const before = previous.get(thread.threadId)
-    const last = thread.lastExecution
+    const last = thread.status === 'IDLE' ? thread.lastExecution : null
     if (last != null) {
       if (last.endEntryId !== before?.lastKnownEndEntryId
         && (before?.lastKnownEndEntryId != null || before?.ownRunObserved)
@@ -39,7 +39,8 @@ export function newExecutionNotifications(
     } else {
       next.set(thread.threadId, {
         lastKnownEndEntryId: before?.lastKnownEndEntryId ?? null,
-        ownRunObserved: before?.ownRunObserved === true || (isAcceptingExecutionInput(thread.status) && thread.currentActorId === userId),
+        ownRunObserved: thread.status !== 'IDLE'
+          && (before?.ownRunObserved === true || (isAcceptingExecutionInput(thread.status) && thread.currentActorId === userId)),
       })
     }
   }

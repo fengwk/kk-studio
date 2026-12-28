@@ -59,7 +59,9 @@ public final class PlatformModelGateway implements ModelGateway {
     Objects.requireNonNull(execution, "execution");
     ProviderResolutionService.ResolvedExecution resolved;
     try {
-      resolved = providerResolution.resolve(execution.providerType(), execution.request());
+      resolved =
+          providerResolution.resolve(
+              execution.turnIdentity(), execution.providerType(), execution.request());
     } catch (IllegalArgumentException setupFailure) {
       // 发出请求前的确定性装配失败：终止 invocation，绝不重试。
       return new Rejected(
@@ -67,7 +69,8 @@ public final class PlatformModelGateway implements ModelGateway {
               ProviderErrorKind.INVALID_REQUEST,
               message(setupFailure, "cannot resolve provider for model invocation")));
     }
-    // Failure metadata is externally visible; do not place the frozen owner/asset key there.
+    // Failure metadata is externally visible; report the real upstream wire model, never catalog
+    // refs.
     String modelName = execution.request().model().modelId();
     Optional<ConcurrencyAdmission.Lease> acquired = admission.tryAcquire();
     if (acquired.isEmpty()) {

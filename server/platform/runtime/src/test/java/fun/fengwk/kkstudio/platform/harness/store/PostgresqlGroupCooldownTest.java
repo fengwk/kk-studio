@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -166,14 +165,25 @@ class PostgresqlGroupCooldownTest {
 
   @Test
   void cooldownRejectsCrossOwnerGroupMembers() {
-    String foreignMember =
-        new FrozenModelIdentity(UUID.fromString("00000000-0000-0000-0000-000000000099"), MODEL_ID)
-            .encode();
+    UUID foreignModel = UUID.fromString("00000000-0000-0000-0000-000000000099");
+    execute(
+        "insert into studio_user (id, username, password_hash, role)"
+            + " values ('00000000-0000-0000-0000-000000000098', 'other-cooldown-owner', 'test', 'USER')",
+        "insert into provider (id, owner_user_id, name, kind)"
+            + " values ('00000000-0000-0000-0000-000000000097', '00000000-0000-0000-0000-000000000098', 'other-provider', 'openai')",
+        "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config)"
+            + " values ('"
+            + foreignModel
+            + "', '00000000-0000-0000-0000-000000000098', 'foreign-model', 'MODEL', '00000000-0000-0000-0000-000000000097', 'model', '{}'::jsonb)");
+    String foreignMember = foreignModel.toString();
+    boolean foreignCooling =
+        store.transaction(tx -> cooldowns(tx).isCooling(groupIdentity(), 0L, foreignMember, "v1"));
+    assertFalse(foreignCooling);
     assertThrows(
-        IllegalArgumentException.class,
+        IllegalStateException.class,
         () ->
             store.transaction(
-                tx -> cooldowns(tx).isCooling(groupIdentity(), 0L, foreignMember, "v1")));
+                tx -> cooldowns(tx).lock(groupIdentity(), 0L, foreignMember, "v1").orElseThrow()));
   }
 
   /** 回滚事务不得留下组冷却，即使同一事务内已经能够读到它。 */
@@ -324,11 +334,11 @@ class PostgresqlGroupCooldownTest {
   }
 
   private static String groupIdentity() {
-    return new FrozenModelIdentity(OWNER_ID, GROUP_ID).encode();
+    return GROUP_ID.toString();
   }
 
   private static String memberIdentity(UUID id) {
-    return new FrozenModelIdentity(OWNER_ID, id).encode();
+    return id.toString();
   }
 
   private static UUID memberId(String member) {

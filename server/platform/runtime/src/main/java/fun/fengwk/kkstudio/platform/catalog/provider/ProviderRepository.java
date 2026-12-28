@@ -6,8 +6,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 
@@ -18,6 +18,7 @@ import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Owner-scoped JdbcClient repository for {@code provider}. */
@@ -81,10 +82,20 @@ public class ProviderRepository {
         name);
   }
 
-  /** Resolves a frozen owner-scoped Provider identity encoded in model requests. */
-  public Provider getByFrozenKey(String frozenKey) {
-    FrozenModelIdentity identity = FrozenModelIdentity.decode(frozenKey);
-    return getById(identity.ownerUserId(), identity.assetId());
+  /**
+   * Returns retry policy override only (never credentials) for a canonical Provider asset
+   * reference.
+   */
+  public Optional<ModelHttpErrorPolicy> findHttpRetryPolicy(String providerRef) {
+    UUID id = Uuids.parseCanonical(providerRef, "providerRef");
+    return jdbcClient
+        .sql("select http_retry_status_codes from provider where id = :id")
+        .param("id", id)
+        .query((rs, rowNum) -> Optional.ofNullable(readHttpRetryPolicy(rs)))
+        .list()
+        .stream()
+        .findFirst()
+        .orElseGet(Optional::empty);
   }
 
   public Provider getById(UUID ownerUserId, UUID id) {

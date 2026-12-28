@@ -28,7 +28,7 @@ public final class ToolApprovalJsonCodec {
     node.put("required", approval.required());
     node.put("decision", approval.decision() == null ? null : approval.decision().name());
     node.put("decisionId", approval.decisionId() == null ? null : approval.decisionId().toString());
-    node.put("actor", approval.actor());
+    node.put("actorId", approval.actorId() == null ? null : approval.actorId().toString());
     node.put("reason", approval.reason());
     node.put(
         "requestedAt", approval.requestedAt() == null ? null : approval.requestedAt().toString());
@@ -57,7 +57,7 @@ public final class ToolApprovalJsonCodec {
         "required",
         "decision",
         "decisionId",
-        "actor",
+        "actorId",
         "reason",
         "requestedAt",
         "decidedAt");
@@ -65,11 +65,11 @@ public final class ToolApprovalJsonCodec {
     ToolApprovalDecision decision =
         InvocationJsonSupport.nullableEnum(node, "decision", ToolApprovalDecision.class, CONTEXT);
     UUID decisionId = InvocationJsonSupport.nullableUuid(node, "decisionId", CONTEXT);
-    String actor = InvocationJsonSupport.nullableText(node, "actor", CONTEXT);
+    UUID actorId = InvocationJsonSupport.nullableUuid(node, "actorId", CONTEXT);
     String reason = InvocationJsonSupport.nullableText(node, "reason", CONTEXT);
     Instant requestedAt = InvocationJsonSupport.nullableInstant(node, "requestedAt", CONTEXT);
     Instant decidedAt = InvocationJsonSupport.nullableInstant(node, "decidedAt", CONTEXT);
     return new ToolApproval(
-        required, decision, decisionId, actor, reason, requestedAt, decidedAt, editReview);
+        required, decision, decisionId, actorId, reason, requestedAt, decidedAt, editReview);
   }
 }

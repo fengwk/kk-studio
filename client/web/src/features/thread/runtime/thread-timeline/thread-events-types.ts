@@ -16,6 +16,7 @@ type ThreadEventKind =
   | 'NATIVE_COMPACTION'
   | 'TURN_START'
   | 'SETTINGS'
+  | 'STOP'
   | 'USER_MESSAGE'
   | 'ASSISTANT_MESSAGE'
   | 'TOOL_CALL'
