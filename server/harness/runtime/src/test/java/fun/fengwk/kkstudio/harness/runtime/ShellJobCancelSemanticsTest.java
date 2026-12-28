@@ -58,8 +58,8 @@ class ShellJobCancelSemanticsTest {
           assertEquals(JobStatus.UNKNOWN, notification.job().status());
           assertEquals(JobCancelReason.USER, notification.job().cancelReason());
           assertTrue(notification.job().error().contains("stop could not be confirmed"));
-          assertFalse(notification.wakesModel(ThreadKind.USER));
-          assertTrue(notification.wakesModel(ThreadKind.SUBAGENT));
+          assertFalse(ThreadKind.USER.wakesModelFor(notification));
+          assertTrue(ThreadKind.SUBAGENT.wakesModelFor(notification));
           return null;
         });
   }
@@ -116,7 +116,7 @@ class ShellJobCancelSemanticsTest {
     NotificationPayload notification = notificationOf(commands.getFirst());
     assertNotNull(notification.job().cancelReason());
     assertEquals(JobCancelReason.MODEL, notification.job().cancelReason());
-    assertFalse(notification.wakesModel(ThreadKind.SUBAGENT));
+    assertFalse(ThreadKind.SUBAGENT.wakesModelFor(notification));
   }
 
   private static ShellJob newShellJob(UUID id, UUID threadId, UUID turnStartId) {

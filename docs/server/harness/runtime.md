@@ -176,7 +176,7 @@ flowchart TD
 - 取消使用句柄的协作 `cancel`，每次心跳重新读取取消意图并可重复发送。真实终态前保持 RUNNING；已有取消意图时真实结果保存不变，任务状态记 CANCELLED。宽限结束仍缺真实终态则记 UNKNOWN，不伪造退出证明。
 - 远端结果沿用工具结果 JSON，包括原始 `process.exec` details，编码后上限 **1 MiB**。退出确认独立调用公共确认器，不以任务结果或回执交付推断退出。
 
-每个节点每秒执行一次环境无关的清扫，按 deadline 顺序最多选择 32 项，条件为 deadline 加 1 分钟退出宽限、再加 1 分钟调度余量已过。每项独立事务按 Thread → ShellJob → Work 加锁，复核期限、状态与租约；有有效租约则跳过，否则 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN 并删除 Work。READY 的取消无需等环境上线，在取消事务内直接记 CANCELLED；确定未发送而回退的 READY 同样适用。READY 的未确认 JOB 退出记录一并确认为 NOT_STARTED，RUNNING 的 UNKNOWN 不提供退出证据。
+每个启用 `workers-enabled` 的节点每秒执行一次环境无关的清扫，按 deadline 顺序最多选择 32 项，条件为 deadline 加 1 分钟退出宽限、再加 1 分钟调度余量已过。每项独立事务按 Thread → ShellJob → Work 加锁，复核期限、状态与租约；有有效租约则跳过，否则 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN 并删除 Work。READY 的取消无需等环境上线，在取消事务内直接记 CANCELLED；确定未发送而回退的 READY 同样适用。READY 的未确认 JOB 退出记录一并确认为 NOT_STARTED，RUNNING 的 UNKNOWN 不提供退出证据。
 
 Processor、取消入口与清扫共用 `ShellJobs` 的静态方法完成调度、取消与终结。`ShellJobs.finish` 是唯一的终结入口，在同一事务内更新任务终态、删除 JOB Work、写入一条 `JOB_RESULT` 回执并推进或唤醒所属线程。任务行以 `delivery_command_sequence` 记录交付命令序号，未交付时为 `null`；回执投递且远端退出已确认后删除任务行。
 

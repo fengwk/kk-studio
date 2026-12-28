@@ -202,6 +202,7 @@ class HarnessRuntimeConfigurationTest {
     assertFalse(properties.isWorkersEnabled(), "web test profile must keep workers disabled");
     assertNotNull(harnessRuntime, "control/query plane must stay available");
     assertFalse(harnessRuntimeLifecycle.isRunning());
+    assertFalse(applicationContext.containsBean("shellJobExpiryTimer"));
     assertTrue(
         notificationBus.isRunning(),
         "application notification bus remains active independently of workers");

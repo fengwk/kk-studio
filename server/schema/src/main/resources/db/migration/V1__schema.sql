@@ -1072,8 +1072,8 @@ comment on column harness_thread_stop_receipt.root_thread_id is '本次 Stop 的
 comment on column harness_thread_stop_receipt.root_stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID';
 comment on column harness_thread_stop_receipt.stop_boundary_entry_id is '本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空';
 comment on column harness_thread_stop_receipt.cancel_reason is '该节点停止请求来源：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED；级联与撤权结果不唤醒';
-comment on column harness_thread_stop_receipt.actor_id is '首次显式目标停止的 actorId；仅 root 回执显式指定目标时非空，系统停止为 null';
-comment on column harness_thread_stop_receipt.control_id is '与 actor_id 成对的目标控制 ID（首次目标 turnId），成对可空';
+comment on column harness_thread_stop_receipt.actor_id is '无外键：由调用方提供的停止主体，仅用于显式停止请求的重放校验';
+comment on column harness_thread_stop_receipt.control_id is '无外键：停止目标可在控制授权持久化前取消；与 actor_id 成对保存原控制 ID';
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
 comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
 comment on index uk_harness_thread_stop_receipt_boundary is '同一停止边界至多绑定一条回执并支持按边界点查与删除 Entry 外键检查';

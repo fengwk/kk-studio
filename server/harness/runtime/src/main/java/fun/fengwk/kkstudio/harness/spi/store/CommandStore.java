@@ -38,8 +38,8 @@ public interface CommandStore {
   List<ThreadCommand> loadAppliedNotificationsAfter(UUID threadId, long afterSequence);
 
   /**
-   * 判断是否存在 sequence 大于给定值、且会唤醒该 Thread 的 APPLIED NOTIFICATION Command（与
-   * NotificationPayload.wakesModel 同一判据）。
+   * 判断是否存在 sequence 大于给定值、且会唤醒该 Thread 的 APPLIED NOTIFICATION Command（与 ThreadKind.wakesModelFor
+   * 同一判据）。
    */
   boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence);
 

@@ -2691,7 +2691,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     NotificationPayload queuedNotice = notificationOf(results.getFirst());
     assertEquals(JobStatus.CANCELLED, queuedNotice.job().status());
     assertEquals(JobCancelReason.USER, queuedNotice.job().cancelReason());
-    assertFalse(queuedNotice.wakesModel(ThreadKind.USER));
+    assertFalse(ThreadKind.USER.wakesModelFor(queuedNotice));
     assertFalse(
         store.<Boolean>transaction(
             tx ->
@@ -2748,7 +2748,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     NotificationPayload midNotice = notificationOf(midResults.getFirst());
     assertEquals(JobCancelReason.USER, midNotice.job().cancelReason());
     assertEquals(leafThreadId, midNotice.sourceThreadId());
-    assertTrue(midNotice.wakesModel(ThreadKind.SUBAGENT));
+    assertTrue(ThreadKind.SUBAGENT.wakesModelFor(midNotice));
 
     // 不越级通知：root 没有收到 leaf 的结果，mid 对 root 的 Join 也尚未结算。
     assertTrue(resultCommands(rootThreadId).isEmpty());
@@ -2795,7 +2795,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(1, midResults.size());
     NotificationPayload midNotice = notificationOf(midResults.getFirst());
     assertEquals(JobCancelReason.MODEL, midNotice.job().cancelReason());
-    assertFalse(midNotice.wakesModel(ThreadKind.SUBAGENT));
+    assertFalse(ThreadKind.SUBAGENT.wakesModelFor(midNotice));
 
     // 级联停止孙任务：其直接上级 leaf 已 STOPPED，结果直接物化为历史 Entry 而不唤醒。
     EntryPath leafPath = runtime.getThreadHistory(leafThreadId).path();

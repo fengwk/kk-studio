@@ -1538,7 +1538,7 @@ public abstract class HarnessStoreCommandContract {
             for (int i = 0; i < samples.size(); i++) {
               // Test each sample in isolation: a later budget reminder must not mask a bad wake.
               long after = i;
-              boolean expected = samples.get(i).wakesModel(recipientKind);
+              boolean expected = recipientKind.wakesModelFor(samples.get(i));
               String context = recipientKind + " at sample " + i;
               assertEquals(
                   expected,
@@ -1566,7 +1566,7 @@ public abstract class HarnessStoreCommandContract {
         final long after = watermark;
         boolean expected = false;
         for (int i = (int) watermark; i < samples.size(); i++) {
-          if (samples.get(i).wakesModel(recipientKind)) {
+          if (recipientKind.wakesModelFor(samples.get(i))) {
             expected = true;
             break;
           }
