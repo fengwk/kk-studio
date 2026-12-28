@@ -10,24 +10,14 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
-import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.spi.store.CommandStore;
-import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 
 import javax.sql.DataSource;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -37,7 +27,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -104,138 +93,8 @@ final class PostgresqlHarnessStoreFixture {
 
   static HarnessStore create(DataSource dataSource) {
     PlatformTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
-    HarnessStore store =
-        new PostgresqlBuiltinHarnessStore(
-            dataSource, transactionManager, idGenerator(), notificationBus(dataSource));
-    return withAccountFixtures(store, dataSource);
-  }
-
-  /** 为使用合成账号 UUID 的 Store 测试在同一事务内补齐真实 studio_user 行，使控制授权账号外键生效。 */
-  static HarnessStore withAccountFixtures(HarnessStore target, DataSource dataSource) {
-    return proxy(
-        HarnessStore.class,
-        (ignored, method, args) -> {
-          if (("transaction".equals(method.getName()) || "readSnapshot".equals(method.getName()))
-              && args != null
-              && args.length == 1
-              && args[0] instanceof Function<?, ?> callback) {
-            @SuppressWarnings("unchecked")
-            Function<Object, Object> typed = (Function<Object, Object>) callback;
-            Function<Object, Object> wrapped =
-                tx -> typed.apply(wrapTransaction((HarnessStore.Transaction) tx, dataSource));
-            return invoke(target, method, new Object[] {wrapped});
-          }
-          return invoke(target, method, args);
-        });
-  }
-
-  private static HarnessStore.Transaction wrapTransaction(
-      HarnessStore.Transaction tx, DataSource dataSource) {
-    return proxy(
-        HarnessStore.Transaction.class,
-        (ignored, method, args) -> {
-          if ("entries".equals(method.getName()) && (args == null || args.length == 0)) {
-            return wrapEntries(tx.entries(), dataSource);
-          }
-          if ("commands".equals(method.getName()) && (args == null || args.length == 0)) {
-            return wrapCommands(tx.commands(), dataSource);
-          }
-          return invoke(tx, method, args);
-        });
-  }
-
-  private static EntryStore wrapEntries(EntryStore entries, DataSource dataSource) {
-    return proxy(
-        EntryStore.class,
-        (ignored, method, args) -> {
-          if ("insert".equals(method.getName()) && args != null && args[0] instanceof Entry entry) {
-            TurnIdentity identity = identityOf(entry);
-            seedAccounts(dataSource, identity == null ? List.of() : List.of(identity));
-          } else if ("insertForkEntries".equals(method.getName()) && args != null) {
-            @SuppressWarnings("unchecked")
-            List<Entry> rows = (List<Entry>) args[1];
-            List<TurnIdentity> identities = new ArrayList<>();
-            for (Entry entry : rows) {
-              TurnIdentity identity = identityOf(entry);
-              if (identity != null) {
-                identities.add(identity);
-              }
-            }
-            seedAccounts(dataSource, identities);
-          }
-          return invoke(entries, method, args);
-        });
-  }
-
-  private static CommandStore wrapCommands(CommandStore commands, DataSource dataSource) {
-    return proxy(
-        CommandStore.class,
-        (ignored, method, args) -> {
-          if ("insert".equals(method.getName()) && args != null && args[0] instanceof List<?> rows) {
-            List<TurnIdentity> identities = new ArrayList<>();
-            for (Object row : rows) {
-              if (row instanceof ThreadCommand command && command.payload() != null) {
-                TurnIdentity identity =
-                    command.payload() instanceof UserMessageCommandPayload message
-                        ? message.identity()
-                        : command.payload() instanceof CustomMessageCommandPayload message
-                            ? message.identity()
-                            : null;
-                if (identity != null) {
-                  identities.add(identity);
-                }
-              }
-            }
-            seedAccounts(dataSource, identities);
-          }
-          return invoke(commands, method, args);
-        });
-  }
-
-  private static TurnIdentity identityOf(Entry entry) {
-    return entry.payload() instanceof TurnStartPayload start ? start.identity() : null;
-  }
-
-  private static void seedAccounts(DataSource dataSource, List<TurnIdentity> identities) {
-    Set<UUID> users = new LinkedHashSet<>();
-    for (TurnIdentity identity : identities) {
-      if (identity == null) {
-        continue;
-      }
-      users.add(identity.actorId());
-      users.add(identity.agent().ownerId());
-      if (identity.placement() != null) {
-        users.add(identity.placement().environmentOwnerId());
-      }
-    }
-    if (users.isEmpty()) {
-      return;
-    }
-    List<Object[]> batch =
-        users.stream()
-            .map(
-                user ->
-                    new Object[] {
-                      user, "u" + user.toString().replace("-", "").substring(0, 31)
-                    })
-            .toList();
-    new JdbcTemplate(dataSource)
-        .batchUpdate(
-            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER') on conflict (id) do nothing",
-            batch);
-  }
-
-  @SuppressWarnings("unchecked")
-  private static <T> T proxy(Class<T> type, InvocationHandler handler) {
-    return (T) Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, handler);
-  }
-
-  private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
-    try {
-      return method.invoke(target, args);
-    } catch (InvocationTargetException error) {
-      throw error.getTargetException();
-    }
+    return new PostgresqlBuiltinHarnessStore(
+        dataSource, transactionManager, idGenerator(), notificationBus(dataSource));
   }
 
   static NotificationBus notificationBus(DataSource dataSource) {
@@ -249,6 +108,37 @@ final class PostgresqlHarnessStoreFixture {
 
   static DataSource dataSource() {
     return DATA_SOURCE;
+  }
+
+  /** 显式为合成控制身份补齐真实 studio_user 行；须在 Store 事务或 SQL 计数前调用。 */
+  static void seedAccounts(TurnIdentity... identities) {
+    Set<UUID> users = new LinkedHashSet<>();
+    for (TurnIdentity identity : identities) {
+      users.add(identity.actorId());
+      users.add(identity.agent().ownerId());
+      if (identity.placement() != null) {
+        users.add(identity.placement().environmentOwnerId());
+      }
+    }
+    insertAccounts(users);
+  }
+
+  static void seedAccounts(UUID... userIds) {
+    insertAccounts(new LinkedHashSet<>(List.of(userIds)));
+  }
+
+  private static void insertAccounts(Set<UUID> users) {
+    List<Object[]> batch = new ArrayList<>();
+    for (UUID user : users) {
+      batch.add(
+          new Object[] {
+            user, "u" + user.toString().replace("-", "").substring(0, 31)
+          });
+    }
+    new JdbcTemplate(DATA_SOURCE)
+        .batchUpdate(
+            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER') on conflict (id) do nothing",
+            batch);
   }
 
   static String templateDatabaseName() {
@@ -269,6 +159,14 @@ final class PostgresqlHarnessStoreFixture {
         .validateMigrationNaming(true)
         .load()
         .migrate();
+    List<Object[]> accounts = new ArrayList<>();
+    accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ACTOR, "turn-ctrl-actor"});
+    accounts.add(new Object[] {TurnControlCommands.ACCOUNT_AGENT_OWNER, "turn-ctrl-agent-owner"});
+    accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ENV_OWNER, "turn-ctrl-env-owner"});
+    new JdbcTemplate(new DriverManagerDataSource(databaseUrl(TEMPLATE_DATABASE), POSTGRES.getUsername(), POSTGRES.getPassword()))
+        .batchUpdate(
+            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER')",
+            accounts);
     // CREATE DATABASE ... TEMPLATE 只复制文件，不需要连接模板库；禁止连接可防止测试误写模板。
     executeAdmin("ALTER DATABASE " + template + " ALLOW_CONNECTIONS false");
   }
