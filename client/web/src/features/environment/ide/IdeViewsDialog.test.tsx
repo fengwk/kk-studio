@@ -107,7 +107,7 @@ describe('IdeViewsDialog', () => {
     await waitFor(() => expect(listViewsMock).toHaveBeenCalledTimes(1))
     expect(listViewsMock).toHaveBeenCalledWith('env-1', expect.any(AbortSignal))
 
-    const currentItem = screen.getByText('view-current').closest('li')!
+    const currentItem = (await screen.findByText('view-current')).closest('li')!
     expect(within(currentItem).getByText('kk-studio')).toBeInTheDocument()
     expect(within(currentItem).getByText('已打开')).toBeInTheDocument()
     expect(within(currentItem).getByText('当前标签页')).toBeInTheDocument()

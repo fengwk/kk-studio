@@ -850,7 +850,7 @@ async function observe(context, config, lines) {
     await pane.and(page.locator('section[data-pane-active]')).waitFor({ state: 'visible' })
     return pane
   }
-  const runCommand = async (workbench, title, label) => {
+  const focusCommand = async (workbench, title, label) => {
     // The Studio pane header owns focus after activation. Click inside the workbench before F1.
     recordTrace('native-command-step', { command: title, step: 'click-editor' })
     await workbench.locator('.part.editor').click({ position: { x: 12, y: 40 } })
@@ -858,11 +858,24 @@ async function observe(context, config, lines) {
     await page.keyboard.press('F1')
     const commandInput = workbench.locator('.quick-input-widget input')
     recordTrace('native-command-step', { command: title, step: 'wait-for-input' })
-    await commandInput.waitFor({ state: 'visible' })
-    await commandInput.fill(`>${title}`)
+    await commandInput.waitFor({ state: 'visible', timeout: 10_000 })
+    await commandInput.fill(`>${title}`, { timeout: 10_000 })
     recordTrace('native-command-step', { command: title, step: 'wait-for-focused-command' })
     await workbench.locator('.quick-input-widget .monaco-list-row.focused a')
       .filter({ hasText: label }).waitFor({ state: 'visible', timeout: 10_000 })
+    return commandInput
+  }
+  const runCommand = async (workbench, title, label) => {
+    let commandInput
+    try {
+      commandInput = await focusCommand(workbench, title, label)
+    } catch (error) {
+      // Another IDE pane that finishes starting takes focus, which closes this palette. Nothing has
+      // run yet, so reopen it once; a palette that is still open failed for another reason.
+      if (await workbench.locator('.quick-input-widget input').isVisible()) throw error
+      recordTrace('native-command-step', { command: title, step: 'reopen-closed-palette' })
+      commandInput = await focusCommand(workbench, title, label)
+    }
     recordTrace('native-command-step', { command: title, step: 'press-enter' })
     await commandInput.press('Enter')
   }
