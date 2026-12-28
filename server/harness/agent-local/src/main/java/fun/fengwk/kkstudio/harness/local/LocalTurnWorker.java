@@ -40,7 +40,7 @@ import java.util.function.Supplier;
 /** Reconciles one immutable execution generation before offering or consuming any work. */
 @Slf4j
 public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseable {
-  public static final WorkTargetType TYPE = WorkTargetType.driver("LOCAL_TURN", true, 30);
+  public static final WorkTargetType TYPE = WorkTargetType.driver("LOCAL_EXECUTION", true, 30);
   private static final int MAX_EVENTS_PER_CLAIM = 128;
 
   private final HarnessStore store;
@@ -71,7 +71,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
   public void accept(ClaimedWork claim) {
     Objects.requireNonNull(claim, "claim");
     if (!TYPE.equals(claim.target().type()) || claim.requiredEnvironmentId() == null) {
-      throw new IllegalArgumentException("Expected an environment-affine LOCAL_TURN claim");
+      throw new IllegalArgumentException("Expected an environment-affine LOCAL_EXECUTION claim");
     }
     ClaimAdmissionGuard.Ticket<Execution> ticket;
     try {
@@ -202,13 +202,13 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
     if (launch == null) {
       return false;
     }
-    UUID turnId = claim.target().id();
+    UUID runId = claim.target().id();
     UUID executionId = launch.authorization().executionId();
     boolean seal = launch.offered() && !launch.accepted() && launch.authorization().original(route);
     requireEligibleAndOwned(execution);
     Snapshot snapshot =
         connection.exchange(
-            turnId,
+            runId,
             nonce(),
             executionId,
             new Attach(launch.authorization(), launch.epoch(), launch.cursor(), seal));
@@ -236,7 +236,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
         requireEligibleAndOwned(execution);
         Snapshot reply =
             connection.exchange(
-                turnId, nonce(), executionId, new Start(launch.authorization(), launch.plan()));
+                runId, nonce(), executionId, new Start(launch.authorization(), launch.plan()));
         requireEligible(execution);
         observe(execution, route, reply, recheck);
       }
@@ -254,7 +254,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
         requireEligibleAndOwned(execution);
         Snapshot reply =
             connection.exchange(
-                turnId,
+                runId,
                 jobStop.requestId(),
                 executionId,
                 new LocalTurnGateway.StopJob(jobStop.jobId()));
@@ -271,7 +271,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
         requireEligibleAndOwned(execution);
         Snapshot reply =
             connection.exchange(
-                turnId,
+                runId,
                 steer.requestId(),
                 executionId,
                 new LocalTurnGateway.Steer(steer.input(), steer.offered()));
@@ -294,7 +294,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
       requireEligible(execution);
       journal.beforeControl(claim, route, null);
       requireEligibleAndOwned(execution);
-      connection.exchange(turnId, "abort:" + executionId, executionId, new Abort());
+      connection.exchange(runId, "abort:" + executionId, executionId, new Abort());
       requireEligible(execution);
     }
     if (answer != null) {
@@ -313,7 +313,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
         requireEligibleAndOwned(execution);
         Snapshot reply =
             connection.exchange(
-                turnId,
+                runId,
                 answer.requestId().toString(),
                 executionId,
                 new LocalTurnGateway.Answer(answer.questionId(), answer.answerJson(), receiptOnly));
@@ -349,11 +349,10 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
             && snapshot.ackedCursor() >= launch.cursor())) {
       return;
     }
-    UUID turnId = claim.target().id();
+    UUID runId = claim.target().id();
     requireEligibleAndOwned(execution);
     try (var stream =
-        connection.subscribe(
-            turnId, launch.authorization().executionId(), epoch, launch.cursor())) {
+        connection.subscribe(runId, launch.authorization().executionId(), epoch, launch.cursor())) {
       execution.bindStream(stream);
       try {
         if (snapshot.ackedCursor() < launch.cursor()) {
@@ -367,7 +366,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
           requireEligible(execution);
           Event event = stream.read();
           requireEligible(execution);
-          if (!turnId.equals(event.turnId())
+          if (!runId.equals(event.runId())
               || !epoch.equals(event.epoch())
               || event.cursor() != cursor) {
             throw new IOException("Local journal returned a different stream or cursor");

@@ -300,7 +300,7 @@ function RootPane({
             disabled: true,
             disabledReasonKey: 'ai.runtime.stop.alreadyStopped',
           }
-        : { disabled: !activeControlId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN') }
+        : { disabled: !activeControlId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_EXECUTION') }
   const commands = buildThreadCommands({
     includeCompact: projection.isRoot === true && (canDiscoverLocalCompact || (threadDriver === 'builtin' && !(
       compactionState?.status === 'ready' && compactionState.availability.disabledReason === 'EXECUTION_UNSUPPORTED'
@@ -361,7 +361,7 @@ function RootPane({
 
   // 归档只卸载写入口，保留控制器中的草稿、待确认请求与停止回执。
   const ownsExecution = user != null && (currentActorId === user.id || projection.unconfirmedExecutions.some(
-    item => item.kind === 'LOCAL_TURN' && item.actorId === user.id,
+    item => item.kind === 'LOCAL_EXECUTION' && item.actorId === user.id,
   ))
   const showStop = controller.stopReplayPending || controller.stopPending || (ownsExecution && !stopAvailability.disabled)
   const archivedControls = <div className="thread-archived-actions">
@@ -401,7 +401,7 @@ function RootPane({
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
                 actionError: controller.actionError ?? controller.draftRestoreError,
                 onDismissActionError: controller.dismissActionError,
-                onStop: !archived && (activeControlId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN'))
+                onStop: !archived && (activeControlId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_EXECUTION'))
                   ? () => void controller.stopThread() : undefined,
                 stopPending: controller.stopPending,
                 stopPhase: controller.stopPhase,

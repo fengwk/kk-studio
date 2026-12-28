@@ -48,7 +48,7 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'environment_connection', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
         'harness_thread_join', 'harness_thread_stop_receipt', 'harness_tool_invocation',
-        'local_thread_binding', 'local_turn_execution', 'login_session', 'model',
+        'local_execution', 'local_thread_binding', 'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
         'session_blob_ref', 'skill', 'skill_repository', 'storage_blob', 'storage_image_model_view',
@@ -99,7 +99,7 @@ select pg_temp.assert_true('pending parent join and open local turn partial inde
         ('idx_harness_thread_join_parent_pending'::regclass, 'harness_thread_join'::regclass,
             '(terminal_entry_id IS NULL)',
             array['parent_thread_id']),
-        ('idx_local_turn_execution_thread_open'::regclass, 'local_turn_execution'::regclass,
+        ('idx_local_execution_thread_open'::regclass, 'local_execution'::regclass,
             '(terminal_status IS NULL)', array['thread_id'])
      ) expected(index_id, table_id, predicate, keys)
      join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
@@ -115,7 +115,7 @@ from (values
         '(((kind)::text = ''REMOTE''::text) AND ((status)::text = ANY ((ARRAY[''UNCONFIRMED''::character varying, ''ABANDONED''::character varying])::text[])) AND (access_revoked_at IS NULL))',
         array['environment_id']),
     ('idx_harness_execution_exit_unconfirmed_remote', 'harness_execution_exit'::regclass,
-        '(((kind)::text = ANY ((ARRAY[''LOCAL_TURN''::character varying, ''JOB''::character varying, ''REMOTE''::character varying])::text[])) AND ((status)::text = ''UNCONFIRMED''::text))',
+        '(((kind)::text = ANY ((ARRAY[''LOCAL_EXECUTION''::character varying, ''JOB''::character varying, ''REMOTE''::character varying])::text[])) AND ((status)::text = ''UNCONFIRMED''::text))',
         array['environment_id']),
     ('idx_harness_env_operation_exit_due', 'harness_env_operation_exit'::regclass,
         '(outcome IS NULL)',
@@ -652,7 +652,7 @@ select pg_temp.assert_true('deleting a session blob reference cascades only its 
     exists (select from temp_upload_archive where session_id=pg_temp.uid(108)
         and temp_upload_id=pg_temp.uid(100)));
 
--- A completed local turn carries a frozen plan; terminal success requires an end entry.
+-- A completed local execution carries a frozen plan; terminal success requires a terminal entry.
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at)
     values(pg_temp.uid(82),pg_temp.uid(70),pg_temp.uid(80),'TURN_START','{"reason":"INPUT"}',1,0,now()),
@@ -662,47 +662,51 @@ insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_c
           (pg_temp.uid(92),pg_temp.uid(70),pg_temp.uid(83),'TURN_START','{"reason":"INPUT"}',2,0,now()),
           (pg_temp.uid(93),pg_temp.uid(70),pg_temp.uid(92),'TURN_END','{}',2,0,now()),
           (pg_temp.uid(94),pg_temp.uid(70),pg_temp.uid(93),'TURN_START','{"reason":"INPUT"}',3,0,now());
-insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,turn_end_entry_id,
+insert into local_execution(id,session_id,thread_id,launch_entry_id,terminal_entry_id,
     environment_id,plan,terminal_status)
     values(pg_temp.uid(84),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(83),
         pg_temp.uid(40),'{}','SUCCEEDED');
-select pg_temp.rejects('local turn start entry must belong to its session',
-    $$insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,
+select pg_temp.rejects('local launch entry must belong to its session',
+    $$insert into local_execution(id,session_id,thread_id,launch_entry_id,
       environment_id,plan)
       values(pg_temp.uid(90),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(88),pg_temp.uid(40),'{}')$$,
-    '23503', 'fk_local_turn_execution_start');
-insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,environment_id,plan)
+    '23503', 'fk_local_execution_launch');
+insert into local_execution(id,session_id,thread_id,launch_entry_id,environment_id,plan)
     values(pg_temp.uid(91),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(92),pg_temp.uid(40),'{}');
-select pg_temp.rejects('local turn end entry must belong to its session',
-    $$update local_turn_execution set turn_end_entry_id=pg_temp.uid(89),terminal_status='SUCCEEDED'
+select pg_temp.rejects('local terminal entry must belong to its session',
+    $$update local_execution set terminal_entry_id=pg_temp.uid(89),terminal_status='SUCCEEDED'
       where id=pg_temp.uid(91)$$,
-    '23503', 'fk_local_turn_execution_end');
+    '23503', 'fk_local_execution_terminal');
 
-select pg_temp.rejects('local step end entry must belong to its session',
-    $$update local_turn_execution set last_step_entry_id=pg_temp.uid(89)
+select pg_temp.rejects('local last turn end entry must belong to its session',
+    $$update local_execution set last_turn_end_entry_id=pg_temp.uid(89)
       where id=pg_temp.uid(91)$$,
-    '23503', 'fk_local_turn_execution_last_step');
+    '23503', 'fk_local_execution_last_turn_end');
 
-select pg_temp.rejects('terminal local turn requires end entry',
-    $$insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,
+select pg_temp.rejects('terminal local execution requires terminal entry',
+    $$insert into local_execution(id,session_id,thread_id,launch_entry_id,
       environment_id,plan,terminal_status)
       values(pg_temp.uid(85),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(94),
         pg_temp.uid(40),'{}','SUCCEEDED')$$,
-    '23514', 'ck_local_turn_execution_terminal');
+    '23514', 'ck_local_execution_terminal');
+select pg_temp.rejects('terminal entry must differ from launch entry',
+    $$update local_execution set terminal_entry_id=launch_entry_id,terminal_status='CANCELLED'
+      where id=pg_temp.uid(91)$$,
+    '23514', 'ck_local_execution_terminal');
 select pg_temp.rejects('local turn terminal status rejects UNKNOWN',
-    $$update local_turn_execution set terminal_status='UNKNOWN' where id=pg_temp.uid(84)$$,
-    '23514', 'ck_local_turn_execution_terminal');
+    $$update local_execution set terminal_status='UNKNOWN' where id=pg_temp.uid(84)$$,
+    '23514', 'ck_local_execution_terminal');
 
 -- The mutable journal must retain its object shape.
 select pg_temp.rejects('local journal must be an object',
-    $$update local_turn_execution set journal='[]'::jsonb where id=pg_temp.uid(91)$$,
-    '23514', 'local_turn_execution_journal_check');
+    $$update local_execution set journal='[]'::jsonb where id=pg_temp.uid(91)$$,
+    '23514', 'local_execution_journal_check');
 
 -- A logical turn and each concrete exit are independently recorded.
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
     attempt,owner_lease_token,kind,parent_execution_id,environment_id,status,created_at)
     values(pg_temp.uid(110),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
-        'LOCAL_TURN',null,pg_temp.uid(40),'UNCONFIRMED',now()),
+        'LOCAL_EXECUTION',null,pg_temp.uid(40),'UNCONFIRMED',now()),
           (pg_temp.uid(112),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'REMOTE',pg_temp.uid(110),pg_temp.uid(41),'UNCONFIRMED',now());
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,

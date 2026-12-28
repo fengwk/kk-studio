@@ -13,7 +13,7 @@ import java.util.UUID;
  * <p>身份在登记后不可更换。逻辑 Invocation 被删除、Work 被 Stop 清掉，都不改变这一行；旧代确认也不能确认新代。
  *
  * <p>退出证据必须与种类相容：{@link ExecutionExitState#REMOTE_ACKNOWLEDGED} 只用于 Studio 之外的一方执行的
- * REMOTE、LOCAL_TURN 与 JOB，{@link ExecutionExitState#STUDIO_EXITED} 与 {@link
+ * REMOTE、LOCAL_EXECUTION 与 JOB，{@link ExecutionExitState#STUDIO_EXITED} 与 {@link
  * ExecutionExitState#OWNER_EXITED} 只用于 Studio 本地的 DRIVER 与 TOOL。
  */
 public record ExecutionExitFact(
@@ -103,7 +103,7 @@ public record ExecutionExitFact(
     return identity.capability();
   }
 
-  /** 远端事实只能挂在同 Thread / invocation / attempt / lease 的 TOOL、DRIVER 或 LOCAL_TURN 代次下。 */
+  /** 远端事实只能挂在同 Thread / invocation / attempt / lease 的 TOOL、DRIVER 或 LOCAL_EXECUTION 代次下。 */
   public void requireRemoteParent(ExecutionExitFact parent) {
     Objects.requireNonNull(parent, "parent");
     if (identity.kind() != ExecutionExitKind.REMOTE) {
@@ -111,7 +111,7 @@ public record ExecutionExitFact(
     }
     if ((parent.identity.kind() != ExecutionExitKind.TOOL
             && parent.identity.kind() != ExecutionExitKind.DRIVER
-            && parent.identity.kind() != ExecutionExitKind.LOCAL_TURN)
+            && parent.identity.kind() != ExecutionExitKind.LOCAL_EXECUTION)
         || !parent.identity.executionId().equals(identity.parentExecutionId())
         || !parent.identity.threadId().equals(identity.threadId())
         || !parent.identity.invocationId().equals(identity.invocationId())
@@ -119,7 +119,7 @@ public record ExecutionExitFact(
         || !parent.identity.ownerLeaseToken().equals(identity.ownerLeaseToken())
         || !Objects.equals(parent.identity.turnStartEntryId(), identity.turnStartEntryId())) {
       throw new IllegalArgumentException(
-          "remote execution parent must be the same generation's TOOL, DRIVER or LOCAL_TURN execution");
+          "remote execution parent must be the same generation's TOOL, DRIVER or LOCAL_EXECUTION execution");
     }
   }
 

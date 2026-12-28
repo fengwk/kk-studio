@@ -68,7 +68,7 @@ class LocalTurnRejectionWakePostgresqlTest {
     var next = store.readSnapshot(tx -> privateStore(tx).openTurns(child.threadId()).getFirst());
     assertNotEquals(run, next.id());
     assertEquals(
-        next.startEntryId(),
+        next.launchEntryId(),
         store.readSnapshot(
             tx -> tx.commands().find(child.threadId(), 2).orElseThrow().appliedEntryId()));
   }

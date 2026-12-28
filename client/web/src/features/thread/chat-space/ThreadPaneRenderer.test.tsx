@@ -1026,7 +1026,7 @@ describe('ThreadPaneRenderer', () => {
         executionControl: 'RUNNABLE',
       },
       unconfirmedExecutions: [
-        { executionId: 'exec-1', controlId: 'turn-running', actorId: 'u-test', expectedVersion: '4', kind: 'LOCAL_TURN', registeredAt: 0 },
+        { executionId: 'exec-1', controlId: 'turn-running', actorId: 'u-test', expectedVersion: '4', kind: 'LOCAL_EXECUTION', registeredAt: 0 },
       ],
     }
     const stoppedExitSnapshot: HarnessThreadSnapshotDTO = {

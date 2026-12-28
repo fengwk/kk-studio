@@ -146,7 +146,7 @@ function mockThreadSnapshot(
     ...(localTurn ? localEntries : tempAttachment ? tempEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
     unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, controlId: LOCAL_CONTROL_ID, actorId,
-      expectedVersion: '7', kind: 'LOCAL_TURN', registeredAt: 1 }] : [],
+      expectedVersion: '7', kind: 'LOCAL_EXECUTION', registeredAt: 1 }] : [],
   }
 }
 

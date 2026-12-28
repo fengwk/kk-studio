@@ -1060,7 +1060,7 @@ create table harness_execution_exit (
     constraint fk_harness_execution_exit_parent foreign key (parent_execution_id)
         references harness_execution_exit (execution_id) on delete no action,
     constraint ck_harness_execution_exit_kind check (
-        kind in ('DRIVER', 'TOOL', 'LOCAL_TURN', 'JOB', 'REMOTE')
+        kind in ('DRIVER', 'TOOL', 'LOCAL_EXECUTION', 'JOB', 'REMOTE')
     ),
     constraint ck_harness_execution_exit_status check (
         status in ('UNCONFIRMED', 'STUDIO_EXITED', 'OWNER_EXITED', 'REMOTE_ACKNOWLEDGED',
@@ -1068,7 +1068,7 @@ create table harness_execution_exit (
     ),
     constraint ck_harness_execution_exit_scope check (
         (kind in ('DRIVER', 'TOOL') and parent_execution_id is null and environment_id is null)
-        or (kind in ('LOCAL_TURN', 'JOB') and parent_execution_id is null and environment_id is not null)
+        or (kind in ('LOCAL_EXECUTION', 'JOB') and parent_execution_id is null and environment_id is not null)
         or (kind = 'REMOTE' and parent_execution_id is not null
             and parent_execution_id <> execution_id and environment_id is not null)
     ),
@@ -1082,7 +1082,7 @@ create table harness_execution_exit (
             else confirmed_at is not null
         end
         and (status not in ('STUDIO_EXITED', 'OWNER_EXITED') or kind in ('DRIVER', 'TOOL'))
-        and (status <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_TURN', 'JOB', 'REMOTE'))
+        and (status <> 'REMOTE_ACKNOWLEDGED' or kind in ('LOCAL_EXECUTION', 'JOB', 'REMOTE'))
     ),
     constraint ck_harness_execution_exit_time check (
         (confirmed_at is null or confirmed_at >= created_at)
@@ -1111,7 +1111,7 @@ create index idx_harness_execution_exit_invocation
     on harness_execution_exit (invocation_id, attempt);
 create index idx_harness_execution_exit_unconfirmed_remote
     on harness_execution_exit (environment_id)
-    where kind in ('LOCAL_TURN', 'JOB', 'REMOTE') and status = 'UNCONFIRMED';
+    where kind in ('LOCAL_EXECUTION', 'JOB', 'REMOTE') and status = 'UNCONFIRMED';
 -- An abandoned remote generation may still be running and must lose its operation grant.
 create index idx_harness_exit_revocation_environment on harness_execution_exit (environment_id)
     where kind = 'REMOTE' and status in ('UNCONFIRMED','ABANDONED') and access_revoked_at is null;
@@ -1123,7 +1123,7 @@ comment on column harness_execution_exit.turn_start_entry_id is '所属 TURN_STA
 comment on column harness_execution_exit.invocation_id is '无外键：关联多态的逻辑 Driver 或 Tool 调用';
 comment on column harness_execution_exit.attempt is '该 invocation 的具体执行代次，从 1 开始';
 comment on column harness_execution_exit.owner_lease_token is '登记时持有的 Work lease token UUID';
-comment on column harness_execution_exit.kind is 'DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN、后台 shell JOB 或跨环境 REMOTE';
+comment on column harness_execution_exit.kind is 'DRIVER、TOOL、Local 原生执行受管范围 LOCAL_EXECUTION、后台 shell JOB 或跨环境 REMOTE';
 comment on column harness_execution_exit.parent_execution_id is 'REMOTE 的父执行代次；调用方验证父范围与来源';
 comment on column harness_execution_exit.environment_id is 'Daemon 受管执行所在 Environment UUID；Studio 本地执行为空';
 comment on column harness_execution_exit.capability is 'REMOTE 或 JOB 调用能力标识；其他执行为空';
@@ -1954,85 +1954,85 @@ comment on index idx_local_thread_binding_agent is '删除 Agent 时检查本地
 comment on index idx_local_thread_binding_environment is '删除 Environment 时检查本地线程绑定的外键引用';
 comment on index idx_local_thread_binding_head is '删除历史 Entry 时检查本地线程绑定历史头节点的外键引用';
 
-create table local_turn_execution (
-    id                   uuid            primary key,
-    session_id           uuid            not null,
-    thread_id            uuid            not null,
-    turn_start_entry_id  uuid            not null,
-    turn_end_entry_id    uuid,
-    last_step_entry_id   uuid,
-    environment_id       uuid            not null,
-    plan                 jsonb           not null check (jsonb_typeof(plan) = 'object'),
-    journal              jsonb           not null default '{}'::jsonb check (jsonb_typeof(journal) = 'object'),
-    daemon_instance_id   uuid,
-    route_generation     uuid,
-    native_session_id    text            check (btrim(native_session_id) <> ''),
-    stream_epoch         text            check (btrim(stream_epoch) <> ''),
-    event_cursor         bigint          check (event_cursor >= 0),
-    start_status         varchar(16)     not null default 'READY',
-    terminal_status      varchar(16),
-    created_at           timestamptz(3)  not null default current_timestamp,
-    updated_at           timestamptz(3)  not null default current_timestamp,
-    constraint fk_local_turn_execution_environment foreign key (environment_id)
+create table local_execution (
+    id                     uuid            primary key,
+    session_id             uuid            not null,
+    thread_id              uuid            not null,
+    launch_entry_id        uuid            not null,
+    terminal_entry_id      uuid,
+    last_turn_end_entry_id uuid,
+    environment_id         uuid            not null,
+    plan                   jsonb           not null check (jsonb_typeof(plan) = 'object'),
+    journal                jsonb           not null default '{}'::jsonb check (jsonb_typeof(journal) = 'object'),
+    daemon_instance_id     uuid,
+    route_generation       uuid,
+    native_session_id      text            check (btrim(native_session_id) <> ''),
+    stream_epoch           text            check (btrim(stream_epoch) <> ''),
+    event_cursor           bigint          check (event_cursor >= 0),
+    start_status           varchar(16)     not null default 'READY',
+    terminal_status        varchar(16),
+    created_at             timestamptz(3)  not null default current_timestamp,
+    updated_at             timestamptz(3)  not null default current_timestamp,
+    constraint fk_local_execution_environment foreign key (environment_id)
         references environment (id) on delete restrict,
-    constraint uk_local_turn_execution_start unique (thread_id, turn_start_entry_id),
-    constraint fk_local_turn_execution_thread foreign key (session_id, thread_id)
+    constraint uk_local_execution_launch unique (thread_id, launch_entry_id),
+    constraint fk_local_execution_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete restrict,
-    constraint fk_local_turn_execution_start foreign key (session_id, turn_start_entry_id)
+    constraint fk_local_execution_launch foreign key (session_id, launch_entry_id)
         references harness_entry (session_id, id) on delete restrict,
-    constraint fk_local_turn_execution_end foreign key (session_id, turn_end_entry_id)
+    constraint fk_local_execution_terminal foreign key (session_id, terminal_entry_id)
         references harness_entry (session_id, id) on delete restrict,
-    constraint fk_local_turn_execution_last_step foreign key (session_id, last_step_entry_id)
+    constraint fk_local_execution_last_turn_end foreign key (session_id, last_turn_end_entry_id)
         references harness_entry (session_id, id) on delete restrict,
-    constraint ck_local_turn_execution_route check (
+    constraint ck_local_execution_route check (
         (start_status = 'READY' and daemon_instance_id is null and route_generation is null)
         or (start_status in ('STARTING', 'ACCEPTED') and daemon_instance_id is not null and route_generation is not null)
     ),
-    constraint ck_local_turn_execution_cursor check ((stream_epoch is null) = (event_cursor is null)),
-    constraint ck_local_turn_execution_terminal check (
-        (terminal_status is null and turn_end_entry_id is null)
+    constraint ck_local_execution_cursor check ((stream_epoch is null) = (event_cursor is null)),
+    constraint ck_local_execution_terminal check (
+        (terminal_status is null and terminal_entry_id is null)
         or (terminal_status is not null and terminal_status in ('SUCCEEDED', 'FAILED', 'CANCELLED')
-            and turn_end_entry_id is not null and turn_end_entry_id <> turn_start_entry_id)
+            and terminal_entry_id is not null and terminal_entry_id <> launch_entry_id)
     )
 );
 
-create index idx_local_turn_execution_thread_open
-    on local_turn_execution (thread_id) where terminal_status is null;
-create index idx_local_turn_execution_environment
-    on local_turn_execution (environment_id);
-create index idx_local_turn_execution_start_entry
-    on local_turn_execution (turn_start_entry_id);
-create index idx_local_turn_execution_end_entry
-    on local_turn_execution (turn_end_entry_id)
-    where turn_end_entry_id is not null;
-create index idx_local_turn_execution_last_step_entry
-    on local_turn_execution (last_step_entry_id)
-    where last_step_entry_id is not null;
+create index idx_local_execution_thread_open
+    on local_execution (thread_id) where terminal_status is null;
+create index idx_local_execution_environment
+    on local_execution (environment_id);
+create index idx_local_execution_launch_entry
+    on local_execution (launch_entry_id);
+create index idx_local_execution_terminal_entry
+    on local_execution (terminal_entry_id)
+    where terminal_entry_id is not null;
+create index idx_local_execution_last_turn_end_entry
+    on local_execution (last_turn_end_entry_id)
+    where last_turn_end_entry_id is not null;
 
-comment on table local_turn_execution is '稳定 turnId 对应 durable_work(LOCAL_TURN, id)；开始准入、消费游标与逻辑终态分别持久化，实际退出另记账';
-comment on column local_turn_execution.id is 'Local 原生回合执行唯一标识';
-comment on column local_turn_execution.session_id is '所属会话 ID';
-comment on column local_turn_execution.thread_id is '所属线程 ID';
-comment on column local_turn_execution.turn_start_entry_id is '所属回合起点节点 ID';
-comment on column local_turn_execution.turn_end_entry_id is '结算落盘的 TURN_END 节点 ID';
-comment on column local_turn_execution.last_step_entry_id is '最近一个已关闭步骤的 TURN_END 条目 ID';
-comment on column local_turn_execution.environment_id is '目标环境 ID';
-comment on column local_turn_execution.plan is '不可变启动计划快照；接受时由 Server 按文本量预估，协议计划序列化后 256 KiB 上限由 Daemon 校验';
-comment on column local_turn_execution.journal is '可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执';
-comment on column local_turn_execution.daemon_instance_id is '无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID';
-comment on column local_turn_execution.route_generation is '无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID';
-comment on column local_turn_execution.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID，检查点不重复保存';
-comment on column local_turn_execution.stream_epoch is '已提交事件流代次';
-comment on column local_turn_execution.event_cursor is '已持久化并 ACK 的最新事件游标';
-comment on column local_turn_execution.start_status is '启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录）';
-comment on column local_turn_execution.terminal_status is '回合终态结论';
-comment on column local_turn_execution.created_at is '创建时间';
-comment on column local_turn_execution.updated_at is '最近更新时间';
-comment on index idx_local_turn_execution_thread_open is '按线程检索 terminal_status 为空的 Local 回合执行';
-comment on index idx_local_turn_execution_environment is '删除 Environment 时检查 Local 回合执行的外键引用';
-comment on index idx_local_turn_execution_start_entry is '删除历史 Entry 时检查 Local 回合起点节点的外键引用';
-comment on index idx_local_turn_execution_end_entry is '删除历史 Entry 时检查 Local 回合终点节点的外键引用';
-comment on index idx_local_turn_execution_last_step_entry is '删除历史 Entry 时检查 Local 最近步骤节点的外键引用';
+comment on table local_execution is '原生执行 ID 对应 durable_work(LOCAL_EXECUTION, id)；一个原生进程可经历多轮；开始准入、消费游标与逻辑终态分别持久化，实际退出另记账';
+comment on column local_execution.id is 'Local 原生执行（原生进程运行）唯一标识与 runId，不是逻辑 TurnIdentity.turnId';
+comment on column local_execution.session_id is '所属会话 ID';
+comment on column local_execution.thread_id is '所属线程 ID';
+comment on column local_execution.launch_entry_id is '启动原生执行时的 TURN_START Entry ID';
+comment on column local_execution.terminal_entry_id is '执行结算落盘的最终事实 Entry ID（通常为 TURN_END，允许非 TURN_END 事实）';
+comment on column local_execution.last_turn_end_entry_id is '最近一个已关闭步骤的 TURN_END Entry ID';
+comment on column local_execution.environment_id is '目标环境 ID';
+comment on column local_execution.plan is '不可变启动计划快照；接受时由 Server 按文本量预估，协议计划序列化后 256 KiB 上限由 Daemon 校验';
+comment on column local_execution.journal is '可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执';
+comment on column local_execution.daemon_instance_id is '无外键：原生运行时或路由身份不存储于数据库；冻结的 Daemon 实例 ID';
+comment on column local_execution.route_generation is '无外键：原生运行时或路由身份不存储于数据库；冻结的路由代次 ID';
+comment on column local_execution.native_session_id is '无外键：原生运行时或路由身份不存储于数据库；宿主机返回的原生会话 ID，检查点不重复保存';
+comment on column local_execution.stream_epoch is '已提交事件流代次';
+comment on column local_execution.event_cursor is '已持久化并 ACK 的最新事件游标';
+comment on column local_execution.start_status is '启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录）';
+comment on column local_execution.terminal_status is '原生执行终态结论';
+comment on column local_execution.created_at is '创建时间';
+comment on column local_execution.updated_at is '最近更新时间';
+comment on index idx_local_execution_thread_open is '按线程检索 terminal_status 为空的 Local 原生执行';
+comment on index idx_local_execution_environment is '删除 Environment 时检查 Local 原生执行的外键引用';
+comment on index idx_local_execution_launch_entry is '删除历史 Entry 时检查 Local 启动位置的外键引用';
+comment on index idx_local_execution_terminal_entry is '删除历史 Entry 时检查 Local 最终事实位置的外键引用';
+comment on index idx_local_execution_last_turn_end_entry is '删除历史 Entry 时检查 Local 最近闭合位置的外键引用';
 
 -- 5. Product tables: ChatSpace
 

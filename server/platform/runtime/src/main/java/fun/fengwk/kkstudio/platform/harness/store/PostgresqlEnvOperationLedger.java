@@ -478,7 +478,7 @@ public final class PostgresqlEnvOperationLedger {
   }
 
   private static ExecutionExitFact parent(HarnessStore.Transaction tx, ExecutionExitFact source) {
-    if (source.kind() == ExecutionExitKind.LOCAL_TURN) {
+    if (source.kind() == ExecutionExitKind.LOCAL_EXECUTION) {
       return source;
     }
     if (source.kind() != ExecutionExitKind.REMOTE) {

@@ -16,8 +16,8 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -66,8 +66,8 @@ public final class LocalTurnStoreTestSupport {
         List.of(PostgresqlLocalTurnStorage.factory()));
   }
 
-  public static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID turnId) {
-    return seedLocalTurn(store, env, turnId, localPreparation(env));
+  public static Seed seedLocalTurn(HarnessStore store, EnvironmentId env, UUID runId) {
+    return seedLocalTurn(store, env, runId, localPreparation(env));
   }
 
   public static String localPreparation(EnvironmentId env) {
@@ -80,31 +80,27 @@ public final class LocalTurnStoreTestSupport {
       new ExecutionSelection("local", "{\"runtime\":\"claude\"}");
 
   public static Seed seedLocalTurn(
-      HarnessStore store, EnvironmentId env, UUID turnId, String preparationJson) {
-    return seedLocalTurn(store, env, turnId, preparationJson, turnId);
+      HarnessStore store, EnvironmentId env, UUID runId, String preparationJson) {
+    return seedLocalTurn(store, env, runId, preparationJson, runId);
   }
 
   public static Seed seedLocalTurn(
-      HarnessStore store,
-      EnvironmentId env,
-      UUID turnId,
-      String preparationJson,
-      UUID executionId) {
+      HarnessStore store, EnvironmentId env, UUID runId, String preparationJson, UUID controlId) {
     return seedLocalTurn(
         store,
         env,
-        turnId,
+        runId,
         preparationJson,
-        executionId,
+        controlId,
         LocalAgentDriver.configHash(preparationJson, LOCAL_EXECUTION));
   }
 
   public static Seed seedLocalTurn(
       HarnessStore store,
       EnvironmentId env,
-      UUID turnId,
+      UUID runId,
       String preparationJson,
-      UUID executionId,
+      UUID controlId,
       String configHash) {
     var plan =
         new LocalTurnPlan(
@@ -150,7 +146,7 @@ public final class LocalTurnStoreTestSupport {
           UUID input = tx.nextId();
           var identity =
               new TurnIdentity(
-                  executionId,
+                  controlId,
                   actor,
                   new UUID(0L, 999L),
                   new TurnIdentity.AgentRef(agent, actor, "local"),
@@ -174,7 +170,7 @@ public final class LocalTurnStoreTestSupport {
           tx.threads().insert(threadState(threadId, sessionId, input, 1, 0, tx.now(), tx.now()));
           privateStore(tx)
               .bind(
-                  new LocalTurnStore.Binding(
+                  new LocalExecutionStore.Binding(
                       threadId,
                       sessionId,
                       actor,
@@ -187,8 +183,8 @@ public final class LocalTurnStoreTestSupport {
                       null));
           privateStore(tx)
               .insert(
-                  new LocalTurnStore.Turn(
-                      turnId,
+                  new LocalExecutionStore.Execution(
+                      runId,
                       sessionId,
                       threadId,
                       start,
@@ -204,20 +200,20 @@ public final class LocalTurnStoreTestSupport {
                       null,
                       null,
                       null));
-          tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, turnId), env);
+          tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, runId), env);
           return new Seed(threadId, start, input, actor);
         });
   }
 
-  public static LocalTurnStore privateStore(HarnessStore.Transaction tx) {
-    return tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
+  public static LocalExecutionStore privateStore(HarnessStore.Transaction tx) {
+    return tx.driverStorage(LocalAgentDriver.ID, LocalExecutionStore.class);
   }
 
   public static void setNativeSessionId(
       HarnessStore.Transaction tx, UUID runId, String nativeSessionId) {
     ((PostgresqlHarnessTransaction) tx)
         .updateJdbc(
-            "update local_turn_execution set native_session_id = ? where id = ?",
+            "update local_execution set native_session_id = ? where id = ?",
             nativeSessionId,
             runId);
   }

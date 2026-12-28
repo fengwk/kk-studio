@@ -35,8 +35,8 @@ public class LocalPendingQuestionQuery {
                  l.journal #>> '{answerRequestId}' as attempt_id,
                  l.journal #> '{answerAttempts}'
                    -> (l.journal #>> '{answerRequestId}') ->> 'status' as answer_status
-          from local_turn_execution l
-          join harness_entry e on e.id = l.turn_start_entry_id
+          from local_execution l
+          join harness_entry e on e.id = l.launch_entry_id
           join harness_thread t on t.id = l.thread_id
           where l.terminal_status is null and t.execution_control = 'RUNNABLE'
             and e.payload #>> '{identity,actorId}' = ?

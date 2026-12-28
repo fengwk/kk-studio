@@ -970,7 +970,7 @@ class LocalTurnWorkerTest {
     }
 
     @Override
-    public Snapshot exchange(UUID turnId, String requestId, UUID executionId, Control control)
+    public Snapshot exchange(UUID runId, String requestId, UUID executionId, Control control)
         throws IOException, InterruptedException {
       controls.add(new Call(requestId, control));
       if (control instanceof Attach) {
@@ -1011,7 +1011,7 @@ class LocalTurnWorkerTest {
 
     @Override
     public LocalTurnGateway.Stream subscribe(
-        UUID turnId, UUID executionId, String epoch, long cursor) {
+        UUID runId, UUID executionId, String epoch, long cursor) {
       openCount++;
       openCursor = cursor;
       return new LocalTurnGateway.Stream() {

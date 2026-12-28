@@ -162,7 +162,7 @@ class ExecutionExitFinalAnswerTest {
                   UUID.randomUUID(),
                   1,
                   UUID.randomUUID(),
-                  ExecutionExitKind.LOCAL_TURN,
+                  ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(UUID.randomUUID()),
                   ids.turnStartId());

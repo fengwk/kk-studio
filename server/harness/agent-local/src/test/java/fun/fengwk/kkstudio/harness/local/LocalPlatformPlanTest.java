@@ -144,11 +144,11 @@ class LocalPlatformPlanTest {
                   }
                   if (method.getName().equals("privateStorage")) {
                     return Proxy.newProxyInstance(
-                        LocalTurnStore.class.getClassLoader(),
-                        new Class<?>[] {LocalTurnStore.class},
+                        LocalExecutionStore.class.getClassLoader(),
+                        new Class<?>[] {LocalExecutionStore.class},
                         (p, m, a) -> {
                           if (m.getName().equals("insert")) {
-                            frozen.set(((LocalTurnStore.Turn) a[0]).plan());
+                            frozen.set(((LocalExecutionStore.Execution) a[0]).plan());
                             return null;
                           }
                           if (m.getName().equals("bind")) {
@@ -169,7 +169,7 @@ class LocalPlatformPlanTest {
     assertEquals("original input", plan.path("inputs").get(0).path("value").asString());
     String configHash = LocalAgentDriver.configHash(preparationJson, settings.execution());
     var binding =
-        new LocalTurnStore.Binding(
+        new LocalExecutionStore.Binding(
             threadId,
             session,
             identity.actorId(),
@@ -186,8 +186,8 @@ class LocalPlatformPlanTest {
           public <T> T privateStorage(Class<T> type) {
             return type.cast(
                 Proxy.newProxyInstance(
-                    LocalTurnStore.class.getClassLoader(),
-                    new Class<?>[] {LocalTurnStore.class},
+                    LocalExecutionStore.class.getClassLoader(),
+                    new Class<?>[] {LocalExecutionStore.class},
                     (p, m, a) -> {
                       if (m.getName().equals("binding")) {
                         return Optional.of(binding);
