@@ -18,6 +18,7 @@ var allowedLocalConfigKeys = map[string]bool{
 	"core.logallrefupdates":        true,
 	"core.ignorecase":              true,
 	"core.precomposeunicode":       true,
+	"core.symlinks":                true,
 }
 
 func isExitCode(err error, code int) bool {

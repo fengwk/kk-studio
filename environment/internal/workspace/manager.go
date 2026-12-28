@@ -104,7 +104,36 @@ func NewManager(root string) (*Manager, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("inspect workspace root: %w", err)
 	}
+	// Git records resolved paths in worktree metadata, so every managed path must start from one too.
+	resolved, err := resolveExistingAncestor(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolve workspace root: %w", err)
+	}
+	m.root = resolved
 	return m, nil
+}
+
+// resolveExistingAncestor resolves symlinks in the part of path that already exists.
+func resolveExistingAncestor(path string) (string, error) {
+	var missing []string
+	current := path
+	for {
+		_, err := os.Lstat(current)
+		if err == nil {
+			break
+		}
+		parent := filepath.Dir(current)
+		if !errors.Is(err, os.ErrNotExist) || parent == current {
+			return "", err
+		}
+		missing = append([]string{filepath.Base(current)}, missing...)
+		current = parent
+	}
+	resolved, err := filepath.EvalSymlinks(current)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(append([]string{resolved}, missing...)...), nil
 }
 
 func (m *Manager) lockSession(sessionID string) func() {

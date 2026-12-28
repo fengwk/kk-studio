@@ -103,31 +103,11 @@ func symlinkTargetInside(rootResolved, linkPath string, rawTarget string) (bool,
 		return false, err
 	}
 	// Walk to the nearest existing ancestor so parent symlinks and dangling links are checked safely.
-	current := filepath.Clean(targetPath)
-	var missing []string
-	for {
-		_, statErr := os.Lstat(current)
-		if statErr == nil {
-			break
-		}
-		if !errors.Is(statErr, os.ErrNotExist) {
-			return false, statErr
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return false, nil
-		}
-		missing = append([]string{filepath.Base(current)}, missing...)
-		current = parent
-	}
-	base, err := filepath.EvalSymlinks(current)
+	resolved, err = resolveExistingAncestor(filepath.Clean(targetPath))
 	if err != nil {
 		return false, err
 	}
-	for _, part := range missing {
-		base = filepath.Join(base, part)
-	}
-	return pathInside(rootResolved, base), nil
+	return pathInside(rootResolved, resolved), nil
 }
 
 // scanWorktree returns slash-separated regular file and symlink paths. Nested repositories and

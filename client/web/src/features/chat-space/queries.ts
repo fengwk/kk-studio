@@ -81,7 +81,7 @@ export function threadMergePollInterval(state: ChatSpaceMergeStateDTO | undefine
   return state?.active ? THREAD_MERGE_POLL_MS : false
 }
 
-export function isMergeInProgress(status: ChatSpaceMergeDTO['status']): boolean {
+function isMergeInProgress(status: ChatSpaceMergeDTO['status']): boolean {
   return status === 'PREPARING' || status === 'EXECUTING'
 }
 
@@ -145,7 +145,7 @@ export function cachedActiveMergeThreadIds(queryClient: QueryClient, spaceId: st
   return [...ids].sort()
 }
 
-export type ThreadMergePendingAttempt = { body: ChatSpaceMergeCreateDTO; key: string }
+type ThreadMergePendingAttempt = { body: ChatSpaceMergeCreateDTO; key: string }
 
 export interface ThreadMergeDraftState {
   targetThreadId: string

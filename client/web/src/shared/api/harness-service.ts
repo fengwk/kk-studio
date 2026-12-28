@@ -25,14 +25,14 @@ export type HarnessThreadCompactRequest =
   | { expectedHeadEntryId: string; controlId?: never }
   | { controlId: string; expectedHeadEntryId?: never }
 
-export interface HarnessThreadStartRequest {
+interface HarnessThreadStartRequest {
   expectedHeadEntryId: string
   agentId: string
   modelOverride?: HarnessModelOverrideDTO
   contents: HarnessUserMessageContentDTO[]
 }
 
-export interface HarnessThreadAppendRequest {
+interface HarnessThreadAppendRequest {
   controlId: string
   contents: HarnessUserMessageContentDTO[]
 }

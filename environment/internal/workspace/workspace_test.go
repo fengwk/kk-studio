@@ -43,7 +43,7 @@ func testManager(t *testing.T, opts ...func(*Manager)) (*Manager, string) {
 	for _, opt := range opts {
 		opt(m)
 	}
-	return m, root
+	return m, m.root
 }
 
 func gitRaw(t *testing.T, dir string, args ...string) string {
@@ -103,6 +103,44 @@ func changeMap(changes []FileChange) map[string]ChangeKind {
 		result[change.Path] = change.Kind
 	}
 	return result
+}
+
+func TestPrepareAndRestartUnderSymlinkedParent(t *testing.T) {
+	base := t.TempDir()
+	if err := os.Mkdir(filepath.Join(base, "real"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "real"), filepath.Join(base, "alias")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	root := filepath.Join(base, "alias", "nested", "work-data")
+	m, err := NewManager(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := m.Prepare(context.Background(), sessionA, threadA)
+	if err != nil || !created.Healthy {
+		t.Fatalf("Prepare = %+v, %v", created, err)
+	}
+	restarted, err := NewManager(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := restarted.Inspect(context.Background(), sessionA, threadA)
+	if err != nil || !reopened.Healthy || reopened.Directory != created.Directory {
+		t.Fatalf("Inspect after restart = %+v, %v; created %+v", reopened, err, created)
+	}
+}
+
+func TestGitFilesystemCapabilityConfigIsAccepted(t *testing.T) {
+	m, _ := testManager(t)
+	if _, err := m.Prepare(context.Background(), sessionA, threadA); err != nil {
+		t.Fatal(err)
+	}
+	gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "config", "core.symlinks", "false")
+	if status, err := m.Inspect(context.Background(), sessionA, threadA); err != nil || !status.Healthy {
+		t.Fatalf("Inspect = %+v, %v", status, err)
+	}
 }
 
 func TestProbeAndPrepare(t *testing.T) {
