@@ -101,7 +101,7 @@ final class SessionForkCopy {
         if (entry.id().equals(latestCut)) {
           suffix = false;
         }
-        i = startIndex - 1;
+        i = startIndex;
         continue;
       }
       if (payload instanceof TurnEndPayload) {
@@ -112,7 +112,7 @@ final class SessionForkCopy {
         if (entry.id().equals(latestCut)) {
           suffix = false;
         }
-        i = startIndex - 1;
+        i = startIndex;
         continue;
       }
       included[i] |= suffix;

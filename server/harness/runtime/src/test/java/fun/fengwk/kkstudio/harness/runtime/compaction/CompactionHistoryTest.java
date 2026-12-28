@@ -114,7 +114,7 @@ class CompactionHistoryTest {
         () -> CompactionHistory.compactionAtStart(path, TURN_START_ID));
     assertEquals(
         continuationAssistantId,
-        CompactionHistory.turnResultEntry(path, path.entries().get(7)).id());
+        CompactionHistory.turnResultEntry(path, path.entries().get(8)).id());
     assertNull(CompactionHistory.turnResultEntry(path, path.entries().get(5)));
     assertNull(
         CompactionHistory.turnResultEntry(path, entry(id(998), null, new RootPayload(SETTINGS))));

@@ -114,7 +114,7 @@ public final class CompactionHistory {
         continue;
       }
       EntryPayload payload = entry.payload();
-      if (payload instanceof TurnEndPayload) {
+      if (payload instanceof TurnEndPayload || payload instanceof CompactionEndPayload) {
         return null;
       }
       if (payload instanceof MessagePayload message) {

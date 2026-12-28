@@ -518,7 +518,7 @@ class HistoryEntryPayloadJsonCodecTest {
             + "\",\"execution\":{\"driver\":\"fake\",\"settings\":{}}},"
             + "\"ownerThreadId\":\""
             + OWNER_THREAD_ID
-            + "\",\"compaction\":null}",
+            + "\"}",
         CODEC.encode(new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID)));
     assertEquals(
         "{\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"sys\"}]}}",
@@ -590,12 +590,11 @@ class HistoryEntryPayloadJsonCodecTest {
     assertTrue(encoded.contains("\"delegationPath\":[]"));
     assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded));
 
+    var extraNode = CODEC.encodeNode(payload);
+    extraNode.putNull("unexpected");
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_START,
-                encoded.replace("\"compaction\":null", "\"compaction\":null,\"unexpected\":null")));
+        () -> CODEC.decodeNode(EntryType.TURN_START, extraNode));
   }
 
   /** identity 及其嵌套对象沿用严格边界：未知字段与错误类型都是 IllegalArgumentException。 */

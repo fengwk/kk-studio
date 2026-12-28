@@ -137,6 +137,13 @@ public record ExecutionActivity(
       if (identity == null && continuation) {
         identity = ownIdentity(state.referencedTurnStartEntry(), thread.id());
       }
+      if (identity == null
+          && continuation
+          && state.headIgnoringTrailingControlEntries().payload()
+              instanceof fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload end) {
+        identity =
+            ownIdentity(tx.entries().find(end.compactionStartEntryId()).orElseThrow(), thread.id());
+      }
       if (identity == null && live != null) {
         identity =
             ownIdentity(tx.entries().find(live.turnStartEntryId()).orElseThrow(), thread.id());

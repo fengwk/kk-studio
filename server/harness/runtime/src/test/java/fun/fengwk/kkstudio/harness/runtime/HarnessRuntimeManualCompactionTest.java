@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -45,6 +46,8 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
@@ -1078,7 +1081,9 @@ class HarnessRuntimeManualCompactionTest {
         thread(fixture.store, baseline.threadId()).executionControl());
     EntryPath cancelled = path(fixture.store, baseline.threadId());
     assertTrue(cancelled.openTurnStart().isEmpty());
-    assertEquals(TurnEndOutcome.STOPPED, ((TurnEndPayload) cancelled.head().payload()).outcome());
+    assertTrue(cancelled.openCompactionStart().isEmpty());
+    assertInstanceOf(StopPayload.class, cancelled.head().payload());
+    assertTrue(cancelled.entries().stream().anyMatch(e -> e.payload() instanceof CompactionEndPayload end && end.outcome() == TurnEndOutcome.STOPPED));
     assertEquals(1, joins(fixture.store, compactionChild).size());
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
 

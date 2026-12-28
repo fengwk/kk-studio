@@ -102,6 +102,7 @@ final class StopTurnWrites {
               path.head().id(),
               new CompactionEndPayload(openCompaction.id(), TurnEndOutcome.STOPPED, false, reason),
               now);
+      tx.entries().insert(compactionEnd);
       List<Entry> entries = new ArrayList<>(path.entries());
       entries.add(compactionEnd);
       base = new EntryPath(entries);

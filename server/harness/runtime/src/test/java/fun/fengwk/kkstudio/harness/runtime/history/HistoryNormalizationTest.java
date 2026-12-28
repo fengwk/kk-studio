@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -61,23 +62,16 @@ class HistoryNormalizationTest {
   private static final Instant NOW = Instant.ofEpochMilli(1_000);
 
   @Test
-  void compactionResultPrefixReusesTheExistingResultInsteadOfAppendingAnAssistant() {
-    // 已有 compaction 成功结果、尚未 TURN_END 的历史前缀：它已经是唯一 assistant 结果，可直接按 STOPPED 关闭。
+  void openCompactionSpanIsNotAnOpenTurnAndHasNoHistoryCutSuffix() {
     PathBuilder path = new PathBuilder();
     Entry root = path.root();
-    Entry turn = path.compactionStart(root.id());
-    path.append(turn.id(), new CompactionPayload("summary", null));
+    Entry compactionStart = path.compactionStart(root.id());
+    path.append(compactionStart.id(), new CompactionPayload("summary", null));
     EntryPath entryPath = path.build();
 
-    assertEquals(
-        StopClose.REUSE_ASSISTANT_RESULT,
-        HistoryNormalization.stopClose(entryPath.openTurn().orElseThrow()));
-
-    // history cut suffix 只补 TURN_END，不写第二个 assistant 结果。
-    List<Entry> suffix = HistoryNormalization.suffix(entryPath, path.ids(), NOW);
-    assertEquals(1, suffix.size());
-    assertEquals(
-        TurnEndOutcome.CANCELLED, ((TurnEndPayload) suffix.getFirst().payload()).outcome());
+    assertTrue(entryPath.openTurn().isEmpty());
+    assertTrue(entryPath.openCompactionStart().isPresent());
+    assertEquals(List.of(), HistoryNormalization.suffix(entryPath, path.ids(), NOW));
   }
 
   @Test
@@ -152,9 +146,8 @@ class HistoryNormalizationTest {
     path.append(turn.id(), new NativeCompactionPayload("manual", 100L, 50L, null, 5L));
     EntryPath entryPath = path.build();
 
-    assertEquals(
-        StopClose.REUSE_ASSISTANT_RESULT,
-        HistoryNormalization.stopClose(entryPath.openTurn().orElseThrow()));
+    assertTrue(entryPath.openTurn().isEmpty());
+    assertTrue(entryPath.openCompactionStart().isPresent());
   }
 
   @Test

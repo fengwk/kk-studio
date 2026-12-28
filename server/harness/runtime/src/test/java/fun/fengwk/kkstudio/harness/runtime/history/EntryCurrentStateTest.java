@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -104,14 +105,16 @@ class EntryCurrentStateTest {
             end.id(),
             new BranchSettings(settings("poison").agentId(), new ExecutionSelection("s", "{}")));
     Entry summary = compactionResult(id(7L), compaction.id());
-    Entry compactionEnd = turnEnd(id(8L), summary.id(), compaction.id());
+    Entry compactionEnd = new Entry(id(8L), compaction.sessionId(), summary.id(),
+        new CompactionEndPayload(compaction.id(), TurnEndOutcome.COMPLETED, true, null), compaction.createdAt());
     Entry control = notification(id(9L), compactionEnd.id());
 
     EntryCurrentState openCompaction =
         EntryCurrentState.from(
             new EntryPath(List.of(root, start, user, assistant, end, compaction)));
     assertEquals(compaction, openCompaction.headIgnoringTrailingControlEntries());
-    assertEquals(compaction, openCompaction.openTurnStart().orElseThrow());
+    assertTrue(openCompaction.openTurnStart().isEmpty());
+    assertEquals(compaction, openCompaction.openCompactionStart().orElseThrow());
     assertNull(openCompaction.referencedTurnStartEntry());
     assertEquals(settings("live"), openCompaction.baseSettings());
 
@@ -131,7 +134,8 @@ class EntryCurrentStateTest {
 
     assertEquals(compactionEnd, state.headIgnoringTrailingControlEntries());
     assertTrue(state.openTurnStart().isEmpty());
-    assertEquals(compaction, state.referencedTurnStartEntry());
+    assertTrue(state.openCompactionStart().isEmpty());
+    assertNull(state.referencedTurnStartEntry());
     assertEquals(settings("live"), state.baseSettings());
   }
 

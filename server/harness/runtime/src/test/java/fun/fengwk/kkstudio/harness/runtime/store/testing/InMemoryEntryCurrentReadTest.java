@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -130,12 +131,13 @@ class InMemoryEntryCurrentReadTest {
             store,
             baseline.sessionId(),
             summary,
-            new TurnEndPayload(
-                compaction, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
+            new CompactionEndPayload(
+                compaction, TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED),
             6);
 
     EntryCurrentState open = store.transaction(tx -> tx.entries().loadCurrent(compaction));
-    assertEquals(compaction, open.openTurnStart().orElseThrow().id());
+    assertTrue(open.openTurnStart().isEmpty());
+    assertEquals(compaction, open.openCompactionStart().orElseThrow().id());
     assertNull(open.referencedTurnStartEntry());
     assertEquals(live, open.baseSettings());
 
@@ -143,7 +145,10 @@ class InMemoryEntryCurrentReadTest {
 
     assertEquals(compactionEnd, state.headIgnoringTrailingControlEntries().id());
     assertTrue(state.openTurnStart().isEmpty());
-    assertEquals(compaction, state.referencedTurnStartEntry().id());
+    assertTrue(state.openCompactionStart().isEmpty());
+    assertNull(state.referencedTurnStartEntry());
+    EntryCurrentState fromPath = store.transaction(tx -> EntryCurrentState.from(tx.entries().loadPath(compactionEnd)));
+    assertEquals(fromPath, state);
     assertEquals(live, state.baseSettings());
   }
 

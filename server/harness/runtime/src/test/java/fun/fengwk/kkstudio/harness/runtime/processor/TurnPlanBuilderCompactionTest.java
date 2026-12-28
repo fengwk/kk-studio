@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -56,7 +57,37 @@ class TurnPlanBuilderCompactionTest {
   void compactionBranchContinuationConsumesNoQueuedCommands() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
-    EntryPath sourcePath = path(store, baseline.threadId());
+    EntryPath base = path(store, baseline.threadId());
+    List<Entry> entries = new ArrayList<>(base.entries());
+    UUID sessionId = base.root().sessionId();
+    UUID branchStartId = TestIds.id(7770);
+    entries.add(
+        new Entry(
+            branchStartId,
+            sessionId,
+            entries.getLast().id(),
+            new TurnStartPayload(
+                TurnStartReason.COMPACTION_BRANCH_INPUT,
+                base.baseSettings(),
+                baseline.threadId(),
+                null),
+            NOW));
+    entries.add(
+        new Entry(
+            TestIds.id(7771),
+            sessionId,
+            branchStartId,
+            new CustomMessagePayload(
+                AgentMessage.user(CompactionBranchContract.INSTRUCTION_PREFIX + "summarize")),
+            NOW));
+    entries.add(
+        new Entry(
+            TestIds.id(7773),
+            sessionId,
+            TestIds.id(7771),
+            new TurnEndPayload(branchStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
+            NOW));
+    EntryPath sourcePath = new EntryPath(entries);
     ThreadCommand queuedUser =
         command(
             store,
