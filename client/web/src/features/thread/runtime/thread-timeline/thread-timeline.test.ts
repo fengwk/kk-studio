@@ -24,8 +24,8 @@ const MODEL_A = '11111111-1111-4111-8111-111111111111'
 const MODEL_B = '22222222-2222-4222-8222-222222222222'
 
 /**
- * 压缩卡的生命周期：卡片随 TURN_START 出现，状态只由 ASSISTANT_ERROR、COMPACTION 与匹配的
- * TURN_END 决定；失败与停止显示原因并提供重新压缩入口。
+ * 压缩卡的生命周期：卡片随 COMPACTION_START 出现，状态只由 ASSISTANT_ERROR、COMPACTION 与匹配的
+ * COMPACTION_END 决定；失败与停止显示原因并提供重新压缩入口。
  */
 describe('compaction summary projection', () => {
   const buildThreadTimeline = buildCompactionTimeline
@@ -112,7 +112,7 @@ describe('compaction summary projection', () => {
   it('shows a running card for a compaction turn that never closed', () => {
     const timeline = buildThreadTimeline(
       [
-        turnStart('cs1', 'COMPACTION'),
+        compactionStart('cs1'),
         compactionEntry('comp1', 'unclosed summary'),
       ],
       [],
@@ -129,12 +129,12 @@ describe('compaction summary projection', () => {
     ])
   })
 
-  it('keeps the card running when the TURN_END references another TURN_START', () => {
+  it('keeps the card running when COMPACTION_END references another COMPACTION_START', () => {
     const timeline = buildThreadTimeline(
       [
-        turnStart('cs1', 'COMPACTION'),
+        compactionStart('cs1'),
         compactionEntry('comp1', 'mismatched summary'),
-        turnEnd('cs-other', 'COMPLETED'),
+        compactionEnd('cs-other', 'COMPLETED'),
       ],
       [],
       [],
@@ -148,9 +148,9 @@ describe('compaction summary projection', () => {
   it('applies a saved summary without resuming the owner model', () => {
     const timeline = buildThreadTimeline(
       [
-        turnStart('cs1', 'COMPACTION'),
+        compactionStart('cs1'),
         compactionEntry('comp1', 'summary'),
-        turnEnd('cs1', 'COMPLETED'),
+        compactionEnd('cs1', 'COMPLETED'),
       ],
       [],
       [],
@@ -165,11 +165,11 @@ describe('compaction summary projection', () => {
     // CompactionPayload 保证非空 summaryText；空/未知形状不能伪装成成功。
     const timeline = buildThreadTimeline(
       [
-        turnStart('cs1', 'COMPACTION'),
+        compactionStart('cs1'),
         entry('empty', 'COMPACTION', { summaryText: '   ' }),
         entry('wrong-shape', 'COMPACTION', { summaryText: 42 }),
         entry('missing', 'COMPACTION', {}),
-        turnEnd('cs1', 'COMPLETED'),
+        compactionEnd('cs1', 'COMPLETED'),
       ],
       [],
       [],
@@ -193,11 +193,11 @@ describe('compaction summary projection', () => {
   it('uses the ASSISTANT_ERROR code as the failure reason', () => {
     const timeline = buildThreadTimeline(
       [
-        turnStart('cs1', 'COMPACTION'),
+        compactionStart('cs1'),
         entry('error-1', 'ASSISTANT_ERROR', {
           error: { code: 'COMPACTION_OUTPUT_TRUNCATED', message: 'summary was truncated' },
         }),
-        turnEnd('cs1', 'FAILED'),
+        compactionEnd('cs1', 'FAILED'),
       ],
       [],
       [],
@@ -279,7 +279,7 @@ describe('compaction summary projection', () => {
       [
         userEntry('old', 'entry-user-1'),
         turnEnd('old-turn', 'COMPLETED', false, 'end'),
-        turnStart('cs1', 'COMPACTION', 'end'),
+        compactionStart('cs1', 'end'),
       ],
       [],
       [],
@@ -292,7 +292,7 @@ describe('compaction summary projection', () => {
   it('keeps internal compaction streams and usage hidden', () => {
     const timeline = buildThreadTimeline(
       [
-        turnStart('cs1', 'COMPACTION'),
+        compactionStart('cs1'),
         entry('assistant', 'MESSAGE', {
           message: {
             role: 'ASSISTANT',
@@ -313,7 +313,7 @@ describe('compaction summary projection', () => {
           },
         }),
         compactionEntry('comp1', 'final summary'),
-        turnEnd('cs1', 'COMPLETED', true),
+        compactionEnd('cs1', 'COMPLETED', true),
       ],
       [],
       [],
@@ -324,6 +324,36 @@ describe('compaction summary projection', () => {
     ])
     expect(timeline.messages.some((message) => message.role === 'meta')).toBe(false)
     expect(timeline.messages.some((message) => message.role === 'assistant')).toBe(false)
+  })
+
+  it('never emits a TURN_END footer or turn fork from a compaction coordination span', () => {
+    const timeline = buildThreadTimeline([
+      turnStart('turn-1', 'INPUT'),
+      turnEnd('turn-1', 'COMPLETED', false, 'turn-1-end'),
+      compactionStart('cs1'),
+      entry('cs1-model', 'MESSAGE', {
+        message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'internal' }] },
+      }),
+      compactionEnd('cs1', 'COMPLETED', true),
+    ], [], [])
+    const endIds = timeline.messages
+      .filter((message) => message.role === 'meta')
+      .map((message) => (message as { endEntryId?: string }).endEntryId)
+    expect(endIds).toEqual(['turn-1-end'])
+    expect(compactionCards(timeline.messages)).toHaveLength(1)
+  })
+
+  it('does not open a compaction card for a legacy TURN_START compaction shape', () => {
+    const timeline = buildThreadTimeline([
+      entry('legacy', 'TURN_START', {
+        reason: 'COMPACTION',
+        settings: {},
+        compaction: { cutEntryId: 'cut-1', childThreadId: 'child-thread-1' },
+      }),
+      entry('legacy-summary', 'COMPACTION', { summaryText: 'orphan summary' }),
+      entry('legacy-close', 'TURN_END', { turnStartEntryId: 'legacy', outcome: 'COMPLETED' }),
+    ], [], [])
+    expect(compactionCards(timeline.messages)).toHaveLength(0)
   })
 
   function compactionCards(messages: ReturnType<typeof buildThreadTimeline>['messages']) {
@@ -340,16 +370,43 @@ describe('compaction summary projection', () => {
     cutEntryId = 'cut-1',
   ): HarnessSessionEntryDTO[] {
     return [
-      turnStart(startEntryId, 'COMPACTION', cutEntryId),
+      compactionStart(startEntryId, cutEntryId),
       ...body,
-      turnEnd(startEntryId, outcome, outcome === 'COMPLETED'),
+      compactionEnd(startEntryId, outcome, outcome === 'COMPLETED'),
     ]
+  }
+
+  function compactionStart(startEntryId: string, cutEntryId = 'cut-1'): HarnessSessionEntryDTO {
+    return entry(startEntryId, 'COMPACTION_START', {
+      compaction: {
+        mode: 'SUMMARY',
+        trigger: 'THRESHOLD',
+        cutEntryId,
+        childThreadId: 'child-thread-1',
+        joinInvocationId: 'join-1',
+      },
+      settings: {
+        agentId: 'agent-1',
+        agentName: 'coder',
+        execution: createBuiltinExecution(MODEL_A, 'high', 'm'),
+      },
+      ownerThreadId: 'thread-1',
+    })
+  }
+
+  function compactionEnd(
+    startEntryId: string,
+    outcome: string,
+    continueModel = false,
+  ): HarnessSessionEntryDTO {
+    return entry(`${startEntryId}-end`, 'COMPACTION_END', {
+      compactionStartEntryId: startEntryId, outcome, continueModel, reason: null,
+    })
   }
 
   function turnStart(
     startEntryId: string,
     reason: string,
-    cutEntryId = 'cut-1',
   ): HarnessSessionEntryDTO {
     return entry(startEntryId, 'TURN_START', {
       reason,
@@ -359,17 +416,6 @@ describe('compaction summary projection', () => {
         execution: createBuiltinExecution(MODEL_A, 'high', 'm'),
       },
       ownerThreadId: 'thread-1',
-      ...(reason === 'COMPACTION'
-        ? {
-            compaction: {
-              mode: 'SUMMARY',
-              trigger: 'THRESHOLD',
-              cutEntryId,
-              childThreadId: 'child-thread-1',
-              joinInvocationId: 'join-1',
-            },
-          }
-        : {}),
     })
   }
 
@@ -536,8 +582,10 @@ describe('thread timeline', () => {
     }
     const entries = [
       entry('root', 'ROOT', { settings: initial }),
-      entry('compact', 'TURN_START', { reason: 'COMPACTION', settings: changed }),
-      entry('compact-end', 'TURN_END', {}),
+      entry('compact', 'COMPACTION_START', {
+        compaction: { mode: 'SUMMARY', cutEntryId: 'root', childThreadId: null }, settings: changed, ownerThreadId: 'thread-1',
+      }),
+      entry('compact-end', 'COMPACTION_END', { compactionStartEntryId: 'compact', outcome: 'COMPLETED' }),
       entry('turn', 'TURN_START', { reason: 'CONTINUATION', settings: changed }),
       entry('failed', 'ASSISTANT_ERROR', { error: { message: 'failed' } }),
       entry('same', 'TURN_START', { reason: 'INPUT', settings: changed }),
@@ -675,12 +723,12 @@ describe('thread timeline', () => {
     }
     const messages = buildThreadTimeline([
       entry('baseline', 'SETTINGS', { settings }),
-      entry('compact', 'TURN_START', {
-        reason: 'COMPACTION', settings,
+      entry('compact', 'COMPACTION_START', {
+        compaction: { mode: 'SUMMARY', cutEntryId: 'cut-1', childThreadId: null }, settings, ownerThreadId: 'thread-1',
       }),
       entry('summary', 'COMPACTION', { summaryText: 'Earlier work' }),
-      entry('compact-end', 'TURN_END', {
-        outcome: 'COMPLETED', turnStartEntryId: 'compact', continueModel: true,
+      entry('compact-end', 'COMPACTION_END', {
+        outcome: 'COMPLETED', compactionStartEntryId: 'compact', continueModel: true,
       }),
       entry('changed', 'SETTINGS', {
         settings: { ...settings, execution: createBuiltinExecution(MODEL_A, 'xhigh', 'grok-4.7') },

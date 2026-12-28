@@ -917,7 +917,7 @@ test('production Thread compacts an idle shared Local root by head, not as a mes
     compactions.push(route.request().postDataJSON())
     await route.fulfill({ json: {
       thread: sharedLocalThread(mockThreadSnapshot(THREAD_ID, SESSION_ID), true).thread,
-      controlId: LOCAL_CONTROL_ID, turnStartEntryId: LOCAL_TURN_END_ENTRY_ID, childThreadId: null,
+      controlId: LOCAL_CONTROL_ID, compactionStartEntryId: LOCAL_TURN_END_ENTRY_ID, childThreadId: null,
     } })
   })
   await page.setViewportSize({ width: 1440, height: 960 })

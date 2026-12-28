@@ -429,7 +429,7 @@ async function resetControllerTestEnvironment() {
   vi.mocked(harnessService.compactThread).mockResolvedValue({
     thread: threadFixture({ version: '1' }),
     controlId: 'manual-compact-turn',
-    turnStartEntryId: 't1',
+    compactionStartEntryId: 't1',
     childThreadId: null,
   })
   vi.mocked(harnessService.stopThread).mockResolvedValue({
@@ -2233,7 +2233,7 @@ describe('useAgentThreadController', () => {
       resolveCompact({
         thread: threadFixture({ version: '8' }),
         controlId: 'turn-id-8',
-        turnStartEntryId: 'turn-8',
+        compactionStartEntryId: 'turn-8',
         childThreadId: null,
       })
       await Promise.all([p1, p2])
@@ -2917,7 +2917,7 @@ describe('useAgentThreadController', () => {
       resolveCompactEpoch0({
         thread: threadFixture({ threadId: THREAD_ID, version: '1' }),
         controlId: 'manual-compact-turn',
-        turnStartEntryId: 't1',
+        compactionStartEntryId: 't1',
         childThreadId: null,
       })
       await compactActionEpoch0

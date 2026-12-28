@@ -60,10 +60,7 @@ function compactionStart(
   childThreadId: string,
   cutEntryId: string,
 ): HarnessSessionEntryDTO {
-  return entry(startEntryId, 'TURN_START', {
-    reason: 'COMPACTION',
-    settings: BRANCH_SETTINGS,
-    ownerThreadId: 'thread-1',
+  return entry(startEntryId, 'COMPACTION_START', {
     compaction: {
       mode: 'SUMMARY',
       trigger: 'THRESHOLD',
@@ -71,12 +68,15 @@ function compactionStart(
       childThreadId,
       joinInvocationId: '00000000-0000-4000-8000-0000000000ff',
     },
+    settings: BRANCH_SETTINGS,
+    ownerThreadId: 'thread-1',
+    controlId: '00000000-0000-4000-8000-0000000000cc',
   })
 }
 
-function turnEnd(startEntryId: string, outcome: string, continueModel = false): HarnessSessionEntryDTO {
-  return entry(`${startEntryId}-end`, 'TURN_END', {
-    turnStartEntryId: startEntryId,
+function compactionEnd(startEntryId: string, outcome: string, continueModel = false): HarnessSessionEntryDTO {
+  return entry(`${startEntryId}-end`, 'COMPACTION_END', {
+    compactionStartEntryId: startEntryId,
     outcome,
     continueModel,
     reason: outcome === 'STOPPED' ? 'USER_STOP' : outcome === 'FAILED' ? 'TURN_FAILED' : null,
@@ -104,7 +104,7 @@ const HARNESS_ENTRIES: HarnessSessionEntryDTO[] = [
   entry('00000000-0000-4000-8000-000000000022', 'COMPACTION', {
     summaryText: '## 会话摘要\n\n- 已完成的压缩摘要内容。',
   }),
-  turnEnd('00000000-0000-4000-8000-000000000020', 'COMPLETED'),
+  compactionEnd('00000000-0000-4000-8000-000000000020', 'COMPLETED'),
   compactionStart(
     '00000000-0000-4000-8000-000000000030',
     '00000000-0000-4000-8000-000000000032',
@@ -113,7 +113,7 @@ const HARNESS_ENTRIES: HarnessSessionEntryDTO[] = [
   entry('00000000-0000-4000-8000-000000000031', 'ASSISTANT_ERROR', {
     error: { code: 'COMPACTION_OUTPUT_TRUNCATED', message: 'summary was truncated' },
   }),
-  turnEnd('00000000-0000-4000-8000-000000000030', 'FAILED'),
+  compactionEnd('00000000-0000-4000-8000-000000000030', 'FAILED'),
   compactionStart(
     '00000000-0000-4000-8000-000000000040',
     '00000000-0000-4000-8000-000000000041',
@@ -122,7 +122,7 @@ const HARNESS_ENTRIES: HarnessSessionEntryDTO[] = [
   entry('00000000-0000-4000-8000-000000000042', 'ASSISTANT_ERROR', {
     error: { code: 'CANCELLED', message: 'compaction branch was stopped' },
   }),
-  turnEnd('00000000-0000-4000-8000-000000000040', 'STOPPED'),
+  compactionEnd('00000000-0000-4000-8000-000000000040', 'STOPPED'),
   // 最后一条压缩回合保持打开：卡片显示进行中。
   compactionStart(
     '00000000-0000-4000-8000-000000000050',

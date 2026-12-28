@@ -24,12 +24,11 @@ function entry(
   }
 }
 
-function turnStart(startEntryId: string, cutEntryId: string): HarnessSessionEntryDTO {
-  return entry(startEntryId, 'TURN_START', {
-    reason: 'COMPACTION',
+function compactionStart(startEntryId: string, cutEntryId: string): HarnessSessionEntryDTO {
+  return entry(startEntryId, 'COMPACTION_START', {
     compaction: {
+      mode: 'SUMMARY',
       trigger: 'THRESHOLD',
-      execution: null,
       cutEntryId,
       childThreadId: `${startEntryId}-child`,
       joinInvocationId: `${startEntryId}-join`,
@@ -37,11 +36,12 @@ function turnStart(startEntryId: string, cutEntryId: string): HarnessSessionEntr
   })
 }
 
-function turnEnd(startEntryId: string, outcome: string, continueModel = false): HarnessSessionEntryDTO {
-  return entry(`${startEntryId}-end`, 'TURN_END', {
-    turnStartEntryId: startEntryId,
+function compactionEnd(startEntryId: string, outcome: string, continueModel = false): HarnessSessionEntryDTO {
+  return entry(`${startEntryId}-end`, 'COMPACTION_END', {
+    compactionStartEntryId: startEntryId,
     outcome,
     continueModel,
+    reason: null,
   })
 }
 
@@ -80,14 +80,14 @@ describe('latest retained anchor', () => {
     const entries = [
       entry('cut-1', 'TURN_END', {}),
       entry('retained-1', 'MESSAGE', {}),
-      turnStart('c1', 'cut-1'),
+      compactionStart('c1', 'cut-1'),
       entry('summary-1', 'COMPACTION', { summaryText: 'first' }),
-      turnEnd('c1', 'COMPLETED', true),
+      compactionEnd('c1', 'COMPLETED', true),
       entry('cut-2', 'TURN_END', {}),
       entry('retained-2', 'MESSAGE', {}),
-      turnStart('c2', 'cut-2'),
+      compactionStart('c2', 'cut-2'),
       entry('summary-2', 'COMPACTION', { summaryText: 'second' }),
-      turnEnd('c2', 'COMPLETED'),
+      compactionEnd('c2', 'COMPLETED'),
     ]
 
     expect(latestRetainedAnchor(entries)).toEqual({
@@ -104,38 +104,52 @@ describe('latest retained anchor', () => {
     expect(latestRetainedAnchor(base)).toBeNull()
     expect(latestRetainedAnchor([
       ...base,
-      turnStart('c1', 'cut'),
+      compactionStart('c1', 'cut'),
       entry('summary', 'COMPACTION', { summaryText: 'x' }),
-      turnEnd('c1', 'FAILED'),
+      compactionEnd('c1', 'FAILED'),
     ])).toBeNull()
     expect(latestRetainedAnchor([
       ...base,
-      turnStart('c1', 'cut'),
+      compactionStart('c1', 'cut'),
       entry('summary', 'COMPACTION', { summaryText: 'x' }),
-      turnEnd('c1', 'STOPPED'),
+      compactionEnd('c1', 'STOPPED'),
     ])).toBeNull()
-    expect(latestRetainedAnchor([...base, turnStart('c1', 'cut')])).toBeNull()
+    expect(latestRetainedAnchor([...base, compactionStart('c1', 'cut')])).toBeNull()
+  })
+
+  it('never treats a legacy TURN_START compaction shape as a coordination span', () => {
+    const legacy = entry('legacy', 'TURN_START', {
+      reason: 'COMPACTION',
+      compaction: { cutEntryId: 'cut' },
+    })
+    expect(latestRetainedAnchor([
+      entry('cut', 'TURN_END', {}),
+      entry('retained', 'MESSAGE', {}),
+      legacy,
+      entry('summary', 'COMPACTION', { summaryText: 'x' }),
+      compactionEnd('legacy', 'COMPLETED'),
+    ])).toBeNull()
   })
 
   it('does not recognize a completion without both summary and matching close', () => {
     const base = [
       entry('cut', 'TURN_END', {}),
       entry('retained', 'MESSAGE', {}),
-      turnStart('c1', 'cut'),
+      compactionStart('c1', 'cut'),
     ]
-    expect(latestRetainedAnchor([...base, turnEnd('c1', 'COMPLETED', true)])).toBeNull()
+    expect(latestRetainedAnchor([...base, compactionEnd('c1', 'COMPLETED', true)])).toBeNull()
     expect(latestRetainedAnchor([
       ...base,
       entry('summary', 'COMPACTION', { summaryText: 'candidate' }),
-      turnEnd('other', 'COMPLETED', true),
+      compactionEnd('other', 'COMPLETED', true),
     ])).toBeNull()
   })
 
   it('returns null when the cut entry is not on the loaded path', () => {
     expect(latestRetainedAnchor([
-      turnStart('c1', 'missing-cut'),
+      compactionStart('c1', 'missing-cut'),
       entry('summary', 'COMPACTION', { summaryText: 'x' }),
-      turnEnd('c1', 'COMPLETED', true),
+      compactionEnd('c1', 'COMPLETED', true),
     ])).toBeNull()
   })
 })

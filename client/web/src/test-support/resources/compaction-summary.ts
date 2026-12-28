@@ -11,7 +11,7 @@ export const FULL_COMPACTION_SUMMARY = [
   '## 关键决策',
   '',
   '- 只读取 `COMPACTION.payload.summaryText`',
-  '- 成功结果在 `COMPACTION` Entry 中保存，并匹配 `TURN_END`',
+  '- 成功结果在 `COMPACTION` Entry 中保存，并匹配 `COMPACTION_END`',
   '',
   '## 代码示例',
   '',

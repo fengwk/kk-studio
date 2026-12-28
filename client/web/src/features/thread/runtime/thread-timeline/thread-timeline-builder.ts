@@ -143,14 +143,20 @@ function assignDurableToolCardKeys(entriesById: ReadonlyMap<string, HarnessSessi
 }
 
 interface DurableProjectionSummary {
-  /** 最新 Turn 是否压缩回合：压缩回合内的失败/流式 overlay 不进入对话视图。 */
+  /** 最新区间是否压缩协调区间：压缩进行中的失败/流式 overlay 不进入对话视图。 */
   latestTurnIsCompaction: boolean
   compactionInProgress: boolean
 }
 
+interface OpenCompactionSpan {
+  startEntryId: string
+  /** SUMMARY 协调区间投影独立压缩卡；NATIVE 区间只保留事实，不伪造摘要卡。 */
+  card: CompactionTurnProjection | null
+}
+
 /**
- * 顺序投影 durable Entries：压缩回合的卡片在一开始出现、回合内事实在关闭时定稿，
- * 其余 Entry 走通用 durable 投影。
+ * 顺序投影 durable Entries：压缩卡在一开始（COMPACTION_START）出现、区间内事实在 COMPACTION_END
+ * 关闭时定稿；协调区间不产出 TURN_END 页脚或模型回合 overlay，其余 Entry 走通用 durable 投影。
  */
 function projectDurableEntries(
   entries: readonly HarnessSessionEntryDTO[],
@@ -159,8 +165,7 @@ function projectDurableEntries(
   projectionContext: EntryProjectionContext,
 ): DurableProjectionSummary {
   let latestTurnIsCompaction = false
-  // 压缩回合的生命周期投影：卡片在 TURN_START 立即出现，回合内事实在关闭时定稿。
-  let compactionTurn: CompactionTurnProjection | null = null
+  let openSpan: OpenCompactionSpan | null = null
   // 最新成功压缩的保留段起点：分隔线只出现一次，且在首条保留 Entry 之前。
   const retainedAnchor = latestRetainedAnchor(entries)
   let separatorPending = retainedAnchor != null
@@ -174,31 +179,46 @@ function projectDurableEntries(
       messages.push(projectCompactionSeparator(retainedAnchor.cutEntryId, entry.createdAt))
       separatorPending = false
     }
-    if (entry.entryType === 'TURN_START') {
-      const payload = asRecord(entry.payload)
-      latestTurnIsCompaction = getString(payload.reason) === 'COMPACTION'
-      compactionTurn = latestTurnIsCompaction ? beginCompactionTurn(entry) : null
-      if (compactionTurn != null) {
-        messages.push(compactionTurn.message)
+    if (entry.entryType === 'COMPACTION_START') {
+      latestTurnIsCompaction = true
+      const card = asRecord(asRecord(entry.payload).compaction).mode === 'NATIVE'
+        ? null
+        : beginCompactionTurn(entry)
+      if (card != null) {
+        messages.push(card.message)
       }
+      openSpan = { startEntryId: entry.entryId, card }
+      continue
+    }
+    if (openSpan != null) {
+      if (entry.entryType === 'COMPACTION_END') {
+        const payload = asRecord(entry.payload)
+        if (getString(payload.compactionStartEntryId) === openSpan.startEntryId) {
+          if (openSpan.card != null) {
+            closeCompactionTurn(openSpan.card, payload)
+          }
+          openSpan = null
+        }
+      } else if (openSpan.card != null) {
+        recordCompactionTurnEntry(openSpan.card, entry)
+        continue
+      } else {
+        projectDurableEntry(entry, messages, durableToolArguments, projectionContext)
+        continue
+      }
+      continue
+    }
+    if (entry.entryType === 'TURN_START') {
+      latestTurnIsCompaction = false
       projectDurableEntry(entry, messages, durableToolArguments, projectionContext)
       continue
     }
-    if (compactionTurn != null) {
-      if (entry.entryType === 'TURN_END') {
-        const payload = asRecord(entry.payload)
-        if (getString(payload.turnStartEntryId) === compactionTurn.startEntryId) {
-          closeCompactionTurn(compactionTurn, payload)
-          compactionTurn = null
-        }
-      } else {
-        recordCompactionTurnEntry(compactionTurn, entry)
-      }
+    if (entry.entryType === 'COMPACTION_END') {
       continue
     }
     projectDurableEntry(entry, messages, durableToolArguments, projectionContext)
   }
-  return { latestTurnIsCompaction, compactionInProgress: compactionTurn != null }
+  return { latestTurnIsCompaction, compactionInProgress: openSpan != null }
 }
 
 /**

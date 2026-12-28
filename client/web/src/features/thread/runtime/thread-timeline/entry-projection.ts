@@ -33,8 +33,8 @@ type DurableToolArguments = Map<string, string[]>
 
 /**
  * 一条 durable Entry 投影到对话消息：
- * 控制边界（TURN_START / COMPACTION / TURN_END）更新 turn 上下文但不产生对话行，
- * 其余 Entry 类型各自投影。
+ * 控制边界（TURN_START / TURN_END）更新 turn 上下文但不产生对话行；COMPACTION_START /
+ * COMPACTION_END / COMPACTION 协调区间事实不进入对话行，其余 Entry 类型各自投影。
  */
 export function projectDurableEntry(
   entry: HarnessSessionEntryDTO,
@@ -45,6 +45,10 @@ export function projectDurableEntry(
   const payload = asRecord(entry.payload)
   const entryType = entry.entryType
   if (entryType === 'TURN_START') context.turnStartEntryId = entry.entryId
+  if (entryType === 'COMPACTION' || entryType === 'COMPACTION_START' || entryType === 'COMPACTION_END') {
+    // 父 Thread 压缩协调区间由 builder 投影独立卡片；这里绝不产生回合页脚或 TURN_END 分叉入口。
+    return
+  }
   if (entryType === 'ROOT') {
     projectRootEntry(entry, payload, messages, context)
     return
@@ -53,7 +57,7 @@ export function projectDurableEntry(
     projectSettingsEntry(entry, payload, messages, context)
     return
   }
-  if (entryType === 'TURN_START' || entryType === 'COMPACTION' || entryType === 'TURN_END') {
+  if (entryType === 'TURN_START' || entryType === 'TURN_END') {
     projectTurnBoundary(entry, payload, messages, context)
     return
   }
@@ -130,8 +134,7 @@ function projectSettingsEntry(
 /**
  * 控制边界：不显示成 unknown entry，也不进入对话时间线。
  *
- * TURN_END 消费挂起的 TurnSummary；TURN_START / COMPACTION 丢弃上一 turn 未关闭的
- * 残留 usage，非压缩的 TURN_START 还会投影设置差值。
+ * TURN_END 消费挂起的 TurnSummary；TURN_START 丢弃上一 turn 未关闭的残留 usage 并投影设置差值。
  */
 function projectTurnBoundary(
   entry: HarnessSessionEntryDTO,
@@ -177,13 +180,13 @@ function projectTurnBoundary(
   context.stepStart = payload
   context.stepMetadata = null
   context.stepModelName = undefined
-  if (entry.entryType === 'TURN_START' && getString(payload.reason) !== 'COMPACTION') {
+  if (entry.entryType === 'TURN_START') {
     projectTurnStartSettings(entry, payload, messages, context)
   }
   context.stepContentIndex = messages.length
 }
 
-/** 非压缩 TURN_START 的设置差值，并推进 settings 基准。 */
+/** TURN_START 的设置差值，并推进 settings 基准。 */
 function projectTurnStartSettings(
   entry: HarnessSessionEntryDTO,
   payload: Record<string, unknown>,

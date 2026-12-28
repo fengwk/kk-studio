@@ -13,8 +13,9 @@ import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
  * 直接遍历**全部** Entry 的真实模型输出事实——MESSAGE / CUSTOM_MESSAGE 的 ASSISTANT
  * `assistantMetadata`，以及 COMPACTION 结果的 canonical `assistantMetadata`——并读取
  * 投影 `usageCost`，不依赖任何对话消息、卡片 visible、TURN_END 是否已投影，也不加入虚拟消息或
- * flags：因此 compaction 回合等被隐藏内容里真实发生的 token/费用同样进入累计，不会从事实漏计。
- * 无模型 metadata 的人工 ASSISTANT 不计；只累加已知部分，按已关闭步骤记录缺失用量数量，不创造零。
+ * flags：因此压缩协调区间内真实发生的 token/费用同样进入累计，不会从事实漏计。
+ * 无模型 metadata 的人工 ASSISTANT 不计；只累加已知部分，按已关闭模型步骤记录缺失用量数量（
+ * COMPACTION_END 不是模型步骤边界，不计入 closedSteps），不创造零。
  */
 export function aggregateEntryUsage(
   entries: readonly HarnessSessionEntryDTO[],
@@ -25,7 +26,7 @@ export function aggregateEntryUsage(
   let excludesJobs = false
   for (const entry of entries) {
     const payload = asRecord(entry.payload)
-    if (entry.entryType === 'TURN_START') { stepKnown = false }
+    if (entry.entryType === 'TURN_START' || entry.entryType === 'COMPACTION_START') { stepKnown = false }
     if (entry.entryType === 'TURN_END') { closedSteps++; if (!stepKnown) missingSteps++ }
     if (entry.entryType === 'NOTIFICATION' && payload.kind === 'JOB_RESULT') excludesJobs = true
     for (const content of getRecordList(asRecord(payload.message).contents)) {

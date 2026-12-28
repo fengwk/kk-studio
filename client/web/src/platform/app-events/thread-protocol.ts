@@ -14,6 +14,7 @@ import {
   TURN_END_OUTCOME_VALUES,
 } from '@/shared/api/generated/contracts'
 import type {
+  EntryType,
   HarnessActiveAssistantOutputDTO,
   HarnessActiveToolDTO,
   HarnessBranchSettingsDTO,
@@ -178,6 +179,7 @@ function isThreadSnapshotEntry(value: unknown): boolean {
     && isCanonicalUuid(value.sessionId)
     && (value.parentEntryId === null || isCanonicalUuid(value.parentEntryId))
     && ENTRY_TYPE_VALUES.includes(value.entryType as (typeof ENTRY_TYPE_VALUES)[number])
+    && isBoundaryEntryPayload(value.entryType as EntryType, value.payload)
     && isFiniteNumber(value.createdAt)
     && (value.usageCost === null
       || (hasDtoFields<HarnessUsageCostDTO>(value.usageCost, {
@@ -187,6 +189,23 @@ function isThreadSnapshotEntry(value: unknown): boolean {
         && typeof value.usageCost.currency === 'string'
         && typeof value.usageCost.amount === 'string'
         && typeof value.usageCost.estimated === 'boolean'))
+}
+
+// 压缩协调与模型回合边界只接受当前 wire 事实：拒绝私有 identity、旧 TURN_START 压缩形状与旧 close 引用。
+function isBoundaryEntryPayload(entryType: EntryType, payload: unknown): boolean {
+  if (entryType !== 'TURN_START' && entryType !== 'COMPACTION_START' && entryType !== 'COMPACTION_END') {
+    return true
+  }
+  if (!isRecord(payload) || Object.hasOwn(payload, 'identity')) {
+    return false
+  }
+  if (entryType === 'TURN_START') {
+    return payload.reason !== 'COMPACTION' && !Object.hasOwn(payload, 'compaction')
+  }
+  if (entryType === 'COMPACTION_START') {
+    return isRecord(payload.compaction)
+  }
+  return typeof payload.compactionStartEntryId === 'string' && !Object.hasOwn(payload, 'turnStartEntryId')
 }
 
 function isThreadCommand(value: unknown): boolean {

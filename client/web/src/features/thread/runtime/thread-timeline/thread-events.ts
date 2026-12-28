@@ -93,46 +93,73 @@ export function scanDurableEntries(entries: readonly HarnessSessionEntryDTO[]): 
   let currentTurnStartEntryId: string | null = null
   let currentTurnNumber = 0
   let pendingUsage: TurnUsage | null = null
+  let compactionUsage: TurnUsage | null = null
+  let openCompactionStartId: string | null = null
   let turnClosed = false
   for (const [index, entry] of entries.entries()) {
+    const payload = asRecord(entry.payload)
+    if (entry.entryType === 'COMPACTION_START') {
+      openCompactionStartId = entry.entryId
+      compactionUsage = null
+      turnClosed = true
+    }
     if (entry.entryType === 'TURN_START') {
       currentTurnStartEntryId = entry.entryId
       currentTurnNumber += 1
       scan.turnNumberByTurnStart.set(currentTurnStartEntryId, currentTurnNumber)
       turnClosed = false
-      // 新 turn 开始：丢弃上一 turn 未关闭的残留 usage。
+      // 新模型 turn 开始：丢弃上一 turn 未关闭的残留 usage 与未匹配压缩区间。
       pendingUsage = null
+      openCompactionStartId = null
     }
-    // 回合之间写入的 SYSTEM 由下一个 TURN_START 生效；下一轮尚未开始时不归属任何回合。
-    const betweenTurns = entry.entryType === 'SYSTEM' && (turnClosed || currentTurnStartEntryId == null)
+    const inCompactionSpan = openCompactionStartId != null
+    // 压缩协调区间不是模型回合：区间内 Entry 不归入前一个模型 Turn，也不递增 turnNumber。
+    const betweenTurns = !inCompactionSpan
+      && (entry.entryType === 'SYSTEM' && (turnClosed || currentTurnStartEntryId == null))
     const upcoming = betweenTurns
       ? entries.slice(index + 1).find(next => next.entryType === 'TURN_START')
       : undefined
-    const turnStartEntryId = betweenTurns ? upcoming?.entryId ?? null : currentTurnStartEntryId
-    const turnNumber = betweenTurns ? (upcoming ? currentTurnNumber + 1 : 0) : currentTurnNumber
+    const entryTurnStartId = inCompactionSpan
+      ? null
+      : betweenTurns ? upcoming?.entryId ?? null : currentTurnStartEntryId
+    const entryTurnNumber = inCompactionSpan
+      ? 0
+      : betweenTurns ? (upcoming ? currentTurnNumber + 1 : 0) : currentTurnNumber
     scan.indexById.set(entry.entryId, index)
-    scan.turnStartByEntryId.set(entry.entryId, turnStartEntryId)
-    const payload = asRecord(entry.payload)
+    scan.turnStartByEntryId.set(entry.entryId, entryTurnStartId)
+    const contextUsage = entry.entryType === 'COMPACTION_END'
+      ? compactionUsage
+      : inCompactionSpan ? null : pendingUsage
     scan.records.push(
       scan.withSkills(withRawPayload(
         projectEntryRecord(entry, payload, {
-          turnStartEntryId,
-          turnNumber,
-          pendingUsage,
+          turnStartEntryId: entryTurnStartId,
+          turnNumber: entryTurnNumber,
+          pendingUsage: contextUsage,
         }),
         entry,
       )),
     )
+    if (inCompactionSpan) {
+      if (entry.entryType === 'COMPACTION') {
+        compactionUsage = accumulateUsage(compactionUsage, payload, entry)
+      }
+      if (
+        entry.entryType === 'COMPACTION_END'
+        && getString(payload.compactionStartEntryId) === openCompactionStartId
+      ) {
+        openCompactionStartId = null
+        compactionUsage = null
+        turnClosed = true
+      }
+      continue
+    }
     if (entry.entryType === 'MODEL_ATTEMPT_FAILURE') {
       recordDurableFailureIdentity(scan, payload, currentTurnStartEntryId)
       continue
     }
     if (entry.entryType === 'MESSAGE' || entry.entryType === 'CUSTOM_MESSAGE') {
       pendingUsage = recordMessageFacts(scan, entry, payload, currentTurnStartEntryId, pendingUsage)
-    }
-    if (entry.entryType === 'COMPACTION') {
-      // 压缩结果是真实模型输出：其 canonical metadata 的 usage 同样归入该压缩 turn。
-      pendingUsage = accumulateUsage(pendingUsage, payload, entry)
     }
     if (entry.entryType === 'TURN_END') {
       // usage 已发射进 TURN_END 记录；防止后续重复 TURN_END 复用。

@@ -10,8 +10,8 @@ import { translate, type TranslationKey } from '@/shared/i18n'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
 /**
- * 压缩回合的时间线投影：卡片随 TURN_START 立即出现，回合内的错误与摘要补充事实，
- * TURN_END 决定最终状态。卡片只在真实 Entry 事实到达时改变，不做任何推测。
+ * 压缩协调区间的时间线投影：卡片随 COMPACTION_START 立即出现，区间内的错误与摘要补充事实，
+ * 匹配的 COMPACTION_END 决定最终状态。卡片只在真实 Entry 事实到达时改变，不做任何推测。
  */
 interface CompactionSummary {
   startEntryId: string
@@ -58,7 +58,7 @@ export function compactionFailureReasonKey(errorCode: string | null): Translatio
   return COMPACTION_FAILURE_KEYS[errorCode] ?? COMPACTION_FAILURE_KEYS.COMPACTION_FAILED
 }
 
-/** 打开中的压缩回合：卡片立即出现在回合开始的位置，状态为进行中。 */
+/** 打开中的压缩区间：卡片立即出现在 COMPACTION_START 的位置，状态为进行中。 */
 export function beginCompactionTurn(entry: HarnessSessionEntryDTO): CompactionTurnProjection {
   const compaction = asRecord(asRecord(entry.payload).compaction)
   const fact: CompactionCardFact = {
@@ -87,7 +87,7 @@ export function beginCompactionTurn(entry: HarnessSessionEntryDTO): CompactionTu
   }
 }
 
-/** 回合内的失败审计与摘要结果；其它 Entry 由 builder 屏蔽，不产生独立对话消息。 */
+/** 区间内的失败审计与摘要结果；其它 Entry 由 builder 屏蔽，不产生独立对话消息。 */
 export function recordCompactionTurnEntry(
   turn: CompactionTurnProjection,
   entry: HarnessSessionEntryDTO,
@@ -112,25 +112,25 @@ function recordSummary(turn: CompactionSummary, entry: HarnessSessionEntryDTO): 
 }
 
 function isCompleted(turn: CompactionSummary, payload: Record<string, unknown>): boolean {
-  return payload.turnStartEntryId === turn.startEntryId
+  return payload.compactionStartEntryId === turn.startEntryId
     && payload.outcome === 'COMPLETED' && turn.summaryText !== ''
 }
 
 /**
- * 关闭压缩回合：带摘要且匹配 COMPLETED 才是已压缩，与父模型是否续作无关；
+ * 关闭压缩区间：带摘要且匹配 COMPLETED 才是已压缩，与父模型是否续作无关；
  * STOPPED 是用户停止；其余关闭都按失败呈现，保证卡片不会停留在进行中。
  *
- * 卡片对象已经在 TURN_START 时进入 messages，因此这里原地更新而不是替换引用。
+ * 卡片对象已经在 COMPACTION_START 时进入 messages，因此这里原地更新而不是替换引用。
  */
 export function closeCompactionTurn(
   turn: CompactionTurnProjection,
-  turnEndPayload: Record<string, unknown>,
+  compactionEndPayload: Record<string, unknown>,
 ): void {
-  const outcome = getString(turnEndPayload.outcome)
+  const outcome = getString(compactionEndPayload.outcome)
   let state: CompactionCardState
   if (outcome === 'STOPPED') {
     state = 'stopped'
-  } else if (isCompleted(turn, turnEndPayload)) {
+  } else if (isCompleted(turn, compactionEndPayload)) {
     state = 'compacted'
   } else {
     state = 'failed'
@@ -163,9 +163,14 @@ export function latestRetainedAnchor(
   let anchor: CompactionRetainedAnchor | null = null
   for (const entry of entries) {
     if (entry.entryType === 'TURN_START') {
+      open = null
+      continue
+    }
+    if (entry.entryType === 'COMPACTION_START') {
       const payload = asRecord(entry.payload)
-      const cutEntryId = getString(asRecord(payload.compaction).cutEntryId)
-      open = getString(payload.reason) === 'COMPACTION' && cutEntryId !== ''
+      const compaction = asRecord(payload.compaction)
+      const cutEntryId = getString(compaction.cutEntryId)
+      open = compaction.mode !== 'NATIVE' && cutEntryId !== ''
         ? { startEntryId: entry.entryId, cutEntryId, summaryText: '' }
         : null
       continue
@@ -173,12 +178,12 @@ export function latestRetainedAnchor(
     if (open == null) {
       continue
     }
-    if (entry.entryType !== 'TURN_END') {
+    if (entry.entryType !== 'COMPACTION_END') {
       recordSummary(open, entry)
       continue
     }
     const payload = asRecord(entry.payload)
-    if (getString(payload.turnStartEntryId) !== open.startEntryId) {
+    if (getString(payload.compactionStartEntryId) !== open.startEntryId) {
       continue
     }
     if (open.cutEntryId != null && isCompleted(open, payload)) {

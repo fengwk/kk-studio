@@ -607,6 +607,8 @@ export type EntryType =
   | 'CUSTOM_MESSAGE'
   | 'ASSISTANT_ERROR'
   | 'ASSISTANT_ABORTED'
+  | 'COMPACTION_START'
+  | 'COMPACTION_END'
   | 'COMPACTION'
   | 'TURN_END'
   | 'NOTIFICATION'
@@ -623,6 +625,8 @@ export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'CUSTOM_MESSAGE',
   'ASSISTANT_ERROR',
   'ASSISTANT_ABORTED',
+  'COMPACTION_START',
+  'COMPACTION_END',
   'COMPACTION',
   'TURN_END',
   'NOTIFICATION',
@@ -1252,7 +1256,7 @@ export interface HarnessThreadCompactDTO {
 export interface HarnessThreadCompactResultDTO {
   thread: HarnessThreadDTO
   controlId: string
-  turnStartEntryId: string
+  compactionStartEntryId: string
   childThreadId: string | null
 }
 

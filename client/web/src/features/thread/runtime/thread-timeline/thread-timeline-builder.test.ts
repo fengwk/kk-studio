@@ -346,25 +346,29 @@ describe('thread timeline edge branches', () => {
   it('shows the durable summary but suppresses internal compaction and realtime output', () => {
     const timeline = buildThreadTimeline(
       [
-        entry('stopped-start', 'TURN_START', { reason: 'COMPACTION', settings: {} }),
+        entry('stopped-start', 'COMPACTION_START', {
+          compaction: { mode: 'SUMMARY', cutEntryId: 'cut-1' }, settings: {},
+        }),
         entry('aborted', 'ASSISTANT_ABORTED', {
           message: {
             role: 'ASSISTANT',
             contents: [{ type: 'text', text: 'internal partial summary' }],
           },
         }),
-        entry('stopped-end', 'TURN_END', {
-          turnStartEntryId: 'stopped-start',
+        entry('stopped-end', 'COMPACTION_END', {
+          compactionStartEntryId: 'stopped-start',
           outcome: 'STOPPED',
           continueModel: false,
           reason: 'USER_STOP',
         }),
-        entry('completed-start', 'TURN_START', { reason: 'COMPACTION', settings: {} }),
+        entry('completed-start', 'COMPACTION_START', {
+          compaction: { mode: 'SUMMARY', cutEntryId: 'cut-1' }, settings: {},
+        }),
         entry('compaction', 'COMPACTION', {
           summaryText: 'internal summary',
         }),
-        entry('completed-end', 'TURN_END', {
-          turnStartEntryId: 'completed-start',
+        entry('completed-end', 'COMPACTION_END', {
+          compactionStartEntryId: 'completed-start',
           outcome: 'COMPLETED',
           continueModel: true,
           reason: null,
@@ -408,9 +412,11 @@ describe('thread timeline edge branches', () => {
   it('shows the failed card without snapshot failure messages for a compaction turn', () => {
     const timeline = buildThreadTimeline(
       [
-        entry('compaction-start', 'TURN_START', { reason: 'COMPACTION', settings: {} }),
-        entry('compaction-end', 'TURN_END', {
-          turnStartEntryId: 'compaction-start',
+        entry('compaction-start', 'COMPACTION_START', {
+          compaction: { mode: 'SUMMARY', cutEntryId: 'cut-1' }, settings: {},
+        }),
+        entry('compaction-end', 'COMPACTION_END', {
+          compactionStartEntryId: 'compaction-start',
           outcome: 'COMPLETED',
           continueModel: false,
         }),
@@ -1274,10 +1280,11 @@ describe('Turn usage after TURN_END', () => {
   it('does not project usage inside compaction turns', () => {
     const timeline = buildThreadTimeline(
       [
-        turnStart('turn-1', 'COMPACTION'),
-        userMessage('summary'),
+        entry('compact-1', 'COMPACTION_START', { compaction: { mode: 'SUMMARY', cutEntryId: 'cut-1' } }),
         assistant('assistant-1', 'compact answer', usageMetadata(100, 50)),
-        turnEnd('end-1'),
+        entry('compact-end-1', 'COMPACTION_END', {
+          compactionStartEntryId: 'compact-1', outcome: 'COMPLETED', continueModel: false,
+        }),
         turnStart('turn-2'),
         userMessage('real'),
         assistant('assistant-2', 'real answer', usageMetadata(1, 2)),
@@ -1413,15 +1420,19 @@ describe('Turn usage after TURN_END', () => {
     expect(aggregated?.cost).toEqual({ currency: 'USD', amount: '0.25' })
   })
 
-  // compaction 回合里真实发生的 usage 也必须进入累计，不能因内容被隐藏而漏计
-  it('includes compaction turn facts in the footer aggregate', () => {
+  // 压缩协调区间里真实发生的 usage 也必须进入累计，不能因内容被隐藏而漏计
+  it('includes compaction span facts in the footer aggregate', () => {
     const entries = [
-      turnStart('compact', 'COMPACTION'),
+      entry('compact', 'COMPACTION_START', { compaction: { mode: 'SUMMARY', cutEntryId: 'cut-1' } }),
       {
-        ...assistant('assistant-compact', 'summary', usageMetadata(100, 50)),
+        ...entry('compaction-result', 'COMPACTION', {
+          summaryText: 'summary', assistantMetadata: usageMetadata(100, 50),
+        }),
         usageCost: { currency: 'USD', amount: '1', estimated: false },
       },
-      turnEnd('compact-end'),
+      entry('compact-end', 'COMPACTION_END', {
+        compactionStartEntryId: 'compact', outcome: 'COMPLETED', continueModel: false,
+      }),
       turnStart('turn-1'),
       {
         ...assistant('assistant-1', 'done', usageMetadata(10, 20)),
