@@ -56,7 +56,7 @@ function invalidPayload(
 
 it('decodes the Local runtime capability update and rejects a non-boolean capability', () => {
   const localRuntimeCapabilities = {
-    runtime: 'claude', version: '2.1.330', steer: true, answer: true, compact: true, nativeAgent: true,
+    runtime: 'claude', version: '2.1.330', steer: true, answer: true, approvals: true, compact: true, nativeAgent: true,
   }
   const frame = {
     type: 'event', resource: threadResource, name: 'snapshot',

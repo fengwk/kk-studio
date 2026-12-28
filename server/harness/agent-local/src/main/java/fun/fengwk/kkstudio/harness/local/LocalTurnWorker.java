@@ -42,6 +42,7 @@ import java.util.function.Supplier;
 public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseable {
   public static final WorkTargetType TYPE = WorkTargetType.driver("LOCAL_EXECUTION", true, 30);
   private static final int MAX_EVENTS_PER_CLAIM = 128;
+  private static final int MAX_DECISIONS_PER_CLAIM = 16;
 
   private final HarnessStore store;
   private final LocalTurnGateway gateway;
@@ -236,7 +237,10 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
         requireEligibleAndOwned(execution);
         Snapshot reply =
             connection.exchange(
-                runId, nonce(), executionId, new Start(launch.authorization(), launch.plan()));
+                runId,
+                nonce(),
+                executionId,
+                new Start(launch.authorization(), launch.plan(), launch.approvals()));
         requireEligible(execution);
         observe(execution, route, reply, recheck);
       }
@@ -287,6 +291,10 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
       }
     }
 
+    if (launch.approvals() && !launch.abort() && sameCommittedEpoch && snapshot.live()) {
+      decideApprovals(execution, connection, executionId, recheck);
+    }
+
     observe(execution, route, snapshot, recheck);
 
     Answer answer = launch.answer();
@@ -330,6 +338,37 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
         && snapshot.live()
         && snapshot.history() == History.COMPLETE
         && !uncertainControl;
+  }
+
+  /**
+   * Delivers recorded decisions. A decision whose reply was lost is sent again: the native side
+   * never reuses an approval ID, so repeating it cannot grant another request.
+   */
+  private void decideApprovals(
+      Execution execution, Connection connection, UUID executionId, Recheck recheck)
+      throws IOException, InterruptedException {
+    ClaimedWork claim = execution.claim();
+    Route route = connection.route();
+    for (int count = 0; count < MAX_DECISIONS_PER_CLAIM; count++) {
+      requireEligible(execution);
+      Decision decision = journal.nextDecision(claim, route);
+      if (decision == null) {
+        return;
+      }
+      requireEligibleAndOwned(execution);
+      Snapshot reply =
+          connection.exchange(
+              claim.target().id(),
+              nonce(),
+              executionId,
+              new LocalTurnGateway.Approve(
+                  decision.approvalId(), decision.allow(), decision.reason()));
+      requireEligible(execution);
+      if (!journal.recordDecision(claim, route, decision, reply)) {
+        return;
+      }
+      recheck.progressed = true;
+    }
   }
 
   private void observe(Execution execution, Route route, Snapshot snapshot, Recheck recheck) {
@@ -520,9 +559,12 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
       String epoch,
       long cursor,
       boolean abort,
-      Answer answer) {}
+      Answer answer,
+      boolean approvals) {}
 
   public record Answer(UUID requestId, String questionId, String answerJson, boolean offered) {}
+
+  public record Decision(String approvalId, boolean allow, String reason) {}
 
   public record JobStop(String jobId, String requestId) {}
 
@@ -539,6 +581,12 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
     boolean observe(ClaimedWork claim, Route route, Snapshot snapshot);
 
     boolean recordAnswer(ClaimedWork claim, Route route, Answer answer, Snapshot reply);
+
+    /** The next undelivered approval decision, including one implied by YOLO; null when none. */
+    Decision nextDecision(ClaimedWork claim, Route route);
+
+    /** Returns whether the reply settled this delivery. */
+    boolean recordDecision(ClaimedWork claim, Route route, Decision decision, Snapshot reply);
 
     default JobStop reserveJobStop(ClaimedWork claim, Route route) {
       return null;

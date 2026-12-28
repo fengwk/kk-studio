@@ -188,6 +188,15 @@ final class LocalTurnWork {
         && (fact == null || fact.state().confirmed());
   }
 
+  LocalApprovalJournal approvals() {
+    return new LocalApprovalJournal(data);
+  }
+
+  /** The YOLO switch of the execution root. */
+  boolean yolo() {
+    return tx.threads().find(thread.rootThreadId()).orElseThrow().yoloEnabled();
+  }
+
   LocalAnswerJournal answers() {
     return new LocalAnswerJournal(data);
   }
@@ -264,6 +273,7 @@ final class LocalTurnWork {
       data.remove("jobStops");
       data.remove("jobStopAttempts");
       answers().closeQuestion();
+      approvals().clear();
     }
   }
 

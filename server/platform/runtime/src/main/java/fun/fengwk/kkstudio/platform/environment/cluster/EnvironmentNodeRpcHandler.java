@@ -160,11 +160,12 @@ final class EnvironmentNodeRpcHandler {
                 true,
                 available.version(),
                 available.answer(),
+                available.approvals(),
                 available.compact(),
                 available.nativeAgent(),
                 available.steer());
           }
-          return new EnvironmentNodeRpc.RuntimeResponse(false, "", false, false, false, "");
+          return new EnvironmentNodeRpc.RuntimeResponse(false, "", false, false, false, false, "");
         });
   }
 

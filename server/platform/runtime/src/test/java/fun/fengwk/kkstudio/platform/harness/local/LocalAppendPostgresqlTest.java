@@ -144,7 +144,7 @@ class LocalAppendPostgresqlTest {
           return null;
         });
     frames(
-        "\"type\":\"session\",\"nativeSessionId\":\"native-append\",\"capabilities\":{\"steer\":true,\"answer\":false,\"stopJob\":false}");
+        "\"type\":\"session\",\"nativeSessionId\":\"native-append\",\"capabilities\":{\"steer\":true,\"answer\":false,\"approve\":false,\"stopJob\":false}");
   }
 
   private void frames(String... bodies) {
@@ -976,7 +976,7 @@ class LocalAppendPostgresqlTest {
                 "child",
                 1,
                 EventKind.RECORD,
-                "{\"type\":\"session\",\"streamEpoch\":\"child\",\"seq\":1,\"nativeSessionId\":\"child-native\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}",
+                "{\"type\":\"session\",\"streamEpoch\":\"child\",\"seq\":1,\"nativeSessionId\":\"child-native\",\"capabilities\":{\"answer\":false,\"approve\":false,\"steer\":false,\"stopJob\":false}}",
                 false),
             new Event(
                 childRun,

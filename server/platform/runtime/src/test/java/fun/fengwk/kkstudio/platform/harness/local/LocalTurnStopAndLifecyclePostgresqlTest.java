@@ -422,7 +422,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
                 "closed-epoch",
                 1,
                 EventKind.RECORD,
-                "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}}",
+                "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"approve\":false,\"steer\":true,\"stopJob\":true}}",
                 false),
             event(
                 runId,

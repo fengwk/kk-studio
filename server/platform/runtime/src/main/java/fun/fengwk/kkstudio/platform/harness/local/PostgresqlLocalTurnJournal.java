@@ -158,6 +158,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             }
             launchPlan = prepared.value();
             work.data.set("preparedPlan", HarnessJson.STRICT_DECIMAL.valueToTree(launchPlan));
+            // Compaction runs no tools. A YOLO run starts without native approvals, so its tools
+            // never wait for a server round trip; switching YOLO off applies from the next run.
+            work.data.put(
+                "hostApprovals",
+                !launchPlan.plan().compact()
+                    && !work.yolo()
+                    && work.local.binding(work.thread.id()).orElseThrow().evidence().approvals());
             work.save();
             daemon = route.instance();
             generation = route.generation();
@@ -202,7 +209,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               work.stopped()
                   || work.data.path("abortNative").asBoolean()
                   || fact.abandonedAt() != null,
-              pendingAnswer);
+              pendingAnswer,
+              work.data.path("hostApprovals").asBoolean());
         },
         CommitOptions.authorization(pending != null));
   }
@@ -367,6 +375,34 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             work.save();
           }
           return changed;
+        });
+  }
+
+  @Override
+  public LocalTurnWorker.Decision nextDecision(ClaimedWork claim, Route route) {
+    return commit(
+        claim,
+        route,
+        work -> {
+          if (work.stopped() || work.checkpoint().ended()) {
+            return null;
+          }
+          return work.approvals().next();
+        });
+  }
+
+  @Override
+  public boolean recordDecision(
+      ClaimedWork claim, Route route, LocalTurnWorker.Decision decision, Snapshot reply) {
+    return commit(
+        claim,
+        route,
+        work -> {
+          boolean settled = work.approvals().record(decision, reply);
+          if (settled) {
+            work.save();
+          }
+          return settled;
         });
   }
 

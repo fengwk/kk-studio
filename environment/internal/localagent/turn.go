@@ -60,6 +60,8 @@ type command struct {
 	Input       string          `json:"input,omitempty"`
 	RequestID   string          `json:"requestId,omitempty"`
 	Answer      *QuestionAnswer `json:"answer,omitempty"`
+	Decision    string          `json:"decision,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
 }
 
 // ScopeExit is produced by the supervisor, not by OAR. A report with Confirmed
@@ -164,7 +166,7 @@ func (t *Turn) control(ctx context.Context, cmd command) (ControlResult, error) 
 		t.mu.Unlock()
 		return ControlResult{}, ErrNotActive
 	}
-	if cmd.Type == "stop_job" && !t.state.Capabilities.StopJob || cmd.Type == "steer" && !t.state.Capabilities.Steer || cmd.Type == "answer" && !t.state.Capabilities.Answer {
+	if cmd.Type == "stop_job" && !t.state.Capabilities.StopJob || cmd.Type == "steer" && !t.state.Capabilities.Steer || cmd.Type == "answer" && !t.state.Capabilities.Answer || cmd.Type == "approve" && !t.state.Capabilities.Approve {
 		t.mu.Unlock()
 		return ControlResult{}, ErrUnsupported
 	}
@@ -414,7 +416,7 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 			t.mu.Unlock()
 		case "ended":
 			t.end(frame.Event)
-		case "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question":
+		case "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "approval", "approval_closed":
 		default:
 			return fmt.Errorf("%w: unknown bridge event type", errBridgeProtocol)
 		}

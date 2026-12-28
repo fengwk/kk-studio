@@ -299,3 +299,6 @@ func TestResolvePlanInputsCarriesAppendSystemPrompt(t *testing.T) {
 func (*runtimeTestHost) StopJob(context.Context, string, string) (ControlResult, error) {
 	return ControlResult{}, ErrUnsupported
 }
+func (*runtimeTestHost) Approve(context.Context, string, string, string, string) (ControlResult, error) {
+	return ControlResult{}, errors.New("unexpected approve")
+}

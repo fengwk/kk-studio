@@ -128,6 +128,7 @@ public class EnvironmentHostPreparationRoutingService implements EnvironmentHost
               ? new RuntimeProbe.Available(
                   result.version(),
                   result.answer(),
+                  result.approvals(),
                   result.compact(),
                   result.nativeAgent(),
                   result.steer())

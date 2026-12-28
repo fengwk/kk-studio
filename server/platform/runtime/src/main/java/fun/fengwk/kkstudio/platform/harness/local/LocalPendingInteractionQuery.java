@@ -3,23 +3,29 @@ package fun.fengwk.kkstudio.platform.harness.local;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** Reads pending Local questions from the worker journal, within the interaction page snapshot. */
+/**
+ * Reads pending Local questions and approvals from the worker journal, within the interaction page
+ * snapshot.
+ */
 @Repository
-public class LocalPendingQuestionQuery {
+public class LocalPendingInteractionQuery {
   private final JdbcTemplate jdbc;
 
-  public LocalPendingQuestionQuery(JdbcTemplate jdbc) {
+  public LocalPendingInteractionQuery(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
   }
 
-  public List<Row> page(
+  public List<Question> questions(
       UUID actorId, @Nullable UUID root, Instant afterTime, UUID afterId, int limit) {
     return jdbc.query(
         """
@@ -53,7 +59,7 @@ public class LocalPendingQuestionQuery {
         limit ?
         """,
         (rs, index) ->
-            new Row(
+            new Question(
                 rs.getObject("control_id", UUID.class),
                 rs.getObject("run_id", UUID.class),
                 rs.getObject("thread_id", UUID.class),
@@ -64,6 +70,53 @@ public class LocalPendingQuestionQuery {
                 projectionStatus(rs.getString("attempt_id"), rs.getString("answer_status")),
                 rs.getString("attempt_id"),
                 rs.getString("arguments_json")),
+        actorId,
+        root,
+        root,
+        afterTime.toEpochMilli(),
+        afterId,
+        limit);
+  }
+
+  /** Decided approvals are no longer pending, even before the native program confirms them. */
+  public List<Approval> approvals(
+      UUID actorId, @Nullable UUID root, Instant afterTime, UUID afterId, int limit) {
+    return jdbc.query(
+        """
+        select pending.* from (
+          select a.control_id, l.id as run_id, l.thread_id, l.session_id,
+                 item.key as approval_id, item.value as entry,
+                 cast(item.value ->> 'interactionId' as uuid) as interaction_id,
+                 cast(item.value ->> 'createdAt' as bigint) as created_at
+          from local_execution l
+          join harness_entry e on e.id = l.launch_entry_id and e.session_id = l.session_id
+          join harness_thread t on t.id = l.thread_id and t.session_id = e.session_id
+          join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
+            and a.session_id = e.session_id
+            and a.thread_id = l.thread_id
+            and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
+          cross join lateral jsonb_each(coalesce(l.journal -> 'approvals', '{}'::jsonb)) item
+          where l.terminal_status is null and t.execution_control = 'RUNNABLE'
+            and not jsonb_exists(item.value, 'decision')
+            and a.actor_id = ?
+            and (cast(? as uuid) is null or t.root_thread_id = ?)
+        ) pending
+        where (created_at, interaction_id) > (?, ?)
+        order by created_at, interaction_id
+        limit ?
+        """,
+        (rs, index) -> {
+          var entry = JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, rs.getString("entry"));
+          return new Approval(
+              rs.getObject("control_id", UUID.class),
+              rs.getObject("run_id", UUID.class),
+              rs.getObject("thread_id", UUID.class),
+              rs.getObject("session_id", UUID.class),
+              rs.getObject("interaction_id", UUID.class),
+              Instant.ofEpochMilli(rs.getLong("created_at")),
+              rs.getString("approval_id"),
+              entry);
+        },
         actorId,
         root,
         root,
@@ -88,7 +141,28 @@ public class LocalPendingQuestionQuery {
     };
   }
 
-  public record Row(
+  /** One pending native interaction of a run. */
+  public sealed interface Row permits Question, Approval {
+    UUID threadId();
+
+    UUID interactionId();
+
+    Instant createdAt();
+  }
+
+  /** {@code entry} is the {@link LocalApprovalJournal} record. */
+  public record Approval(
+      UUID controlId,
+      UUID runId,
+      UUID threadId,
+      UUID sessionId,
+      UUID interactionId,
+      Instant createdAt,
+      String approvalId,
+      JsonNode entry)
+      implements Row {}
+
+  public record Question(
       UUID controlId,
       UUID runId,
       UUID threadId,
@@ -98,5 +172,6 @@ public class LocalPendingQuestionQuery {
       String questionId,
       AnswerStatus answerStatus,
       @Nullable String answerRequestId,
-      String argumentsJson) {}
+      String argumentsJson)
+      implements Row {}
 }

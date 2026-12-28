@@ -250,6 +250,7 @@ final class EnvironmentHostPreparationAdapter {
       return new RuntimeProbe.Available(
           capability.getVersion(),
           capability.getAnswer(),
+          "approval".equals(capability.getPermissionMode()),
           capability.getCompact(),
           capability.getNativeAgent(),
           capability.getSteer());

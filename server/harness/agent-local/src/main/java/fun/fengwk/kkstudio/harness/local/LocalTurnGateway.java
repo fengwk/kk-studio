@@ -53,18 +53,22 @@ public interface LocalTurnGateway {
     }
   }
 
-  sealed interface Control permits Attach, Start, Abort, Answer, Steer, StopJob {}
+  sealed interface Control permits Attach, Start, Abort, Answer, Approve, Steer, StopJob {}
 
   record Attach(Authorization authorization, String epoch, long cursor, boolean seal)
       implements Control {}
 
-  record Start(Authorization authorization, PreparedPlan plan) implements Control {}
+  /** {@code approvals} makes the native program ask before running tools, or refuse to start. */
+  record Start(Authorization authorization, PreparedPlan plan, boolean approvals)
+      implements Control {}
 
   record StopJob(String jobId) implements Control {}
 
   record Abort() implements Control {}
 
   record Answer(String question, String json, boolean receiptOnly) implements Control {}
+
+  record Approve(String approvalId, boolean allow, String reason) implements Control {}
 
   record Steer(Input input, boolean receiptOnly) implements Control {}
 

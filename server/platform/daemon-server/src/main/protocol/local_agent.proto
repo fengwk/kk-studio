@@ -24,6 +24,7 @@ message LocalTurnControl {
     LocalTurnAnswer answer = 74;
     LocalTurnSteer steer = 75;
     LocalTurnStopJob stop_job = 83;
+    LocalTurnApprove approve = 84;
     LocalTurnStart compact = 76;
     LocalModelQuery list_models = 78;
     LocalInventoryQuery inventory = 82;
@@ -125,6 +126,8 @@ message LocalTurnPlan {
   string handoff_file = 13;
   repeated LocalTempReference handoff_temp_entries = 14;
   string append_system_prompt = 15;
+  // The native program asks before running tools; it must refuse to start when it cannot.
+  bool approvals = 16;
 }
 message LocalTempReference {
   string entry_id = 1;
@@ -156,6 +159,19 @@ message LocalTurnAnswer {
   string execution_id = 1;
   string question_id = 2;
   string answer_json = 3;
+}
+// Decides one approval event of this run. approval_id is unique within the run, so repeating
+// the decision after an unknown delivery cannot reach another request.
+message LocalTurnApprove {
+  enum Decision {
+    DECISION_UNSPECIFIED = 0;
+    ALLOW = 1;
+    DENY = 2;
+  }
+  string execution_id = 1;
+  string approval_id = 2;
+  Decision decision = 3;
+  string reason = 4;
 }
 message LocalTurnSteer {
   string execution_id = 1;

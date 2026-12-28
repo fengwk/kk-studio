@@ -90,8 +90,8 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalQuestion.AnswerStatus;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO.Status;
-import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
-import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionService;
+import fun.fengwk.kkstudio.platform.harness.local.LocalInteractionService;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingInteractionQuery;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Prepared;
 
@@ -464,7 +464,7 @@ class PostgresqlLocalTurnStorageTest {
     journal.prepare(first, route);
     journal.beforeStart(first, route);
     String session =
-        "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}";
+        "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"approve\":false,\"steer\":false,\"stopJob\":false}}";
     String terminal = "{\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}}";
     journal.commitEvents(
         first, route, List.of(event(firstRunId, "first", 1, EventKind.RECORD, session, false)));
@@ -585,7 +585,7 @@ class PostgresqlLocalTurnStorageTest {
     UUID ordinary = UUID.randomUUID();
     var baseline = seedLocalTurn(store, env, ordinary, localPreparation(env));
     String session =
-        "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}";
+        "{\"type\":\"session\",\"nativeSessionId\":\"saved\",\"capabilities\":{\"answer\":false,\"approve\":false,\"steer\":false,\"stopJob\":false}}";
     String firstEpoch = "ordinary-epoch";
     var first = claim(store, new WorkTarget(LocalTurnWorker.TYPE, ordinary), node);
     journal.prepare(first, route);
@@ -785,7 +785,7 @@ class PostgresqlLocalTurnStorageTest {
                 epoch,
                 1,
                 EventKind.RECORD,
-                "{\"type\":\"session\",\"nativeSessionId\":\"old\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}",
+                "{\"type\":\"session\",\"nativeSessionId\":\"old\",\"capabilities\":{\"answer\":false,\"approve\":false,\"steer\":false,\"stopJob\":false}}",
                 false)));
     var target = runtime.findExecutionAbandonmentTarget(threadId, runId).orElseThrow();
     assertFalse(runId.equals(fixture.controlId()));
@@ -988,7 +988,7 @@ class PostgresqlLocalTurnStorageTest {
                           1,
                           EventKind.RECORD,
                           """
-                          {"type":"session","nativeSessionId":"fixture","capabilities":{"answer":false,"steer":false,"stopJob":false}}
+                          {"type":"session","nativeSessionId":"fixture","capabilities":{"answer":false,"approve":false,"steer":false,"stopJob":false}}
                           """,
                           false);
                     }
@@ -1108,7 +1108,7 @@ class PostgresqlLocalTurnStorageTest {
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
     var fixture = seedLocalTurn(store, env, runId, localPreparation(env), UUID.randomUUID());
-    var pending = new LocalPendingQuestionQuery(jdbc);
+    var pending = new LocalPendingInteractionQuery(jdbc);
     var journal =
         new PostgresqlLocalTurnJournal(
             store,
@@ -1135,7 +1135,7 @@ class PostgresqlLocalTurnStorageTest {
                 false)));
     UUID zero = new UUID(0, 0);
     var question =
-        pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
+        pending.questions(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
     assertEquals(runId, question.runId());
     assertEquals(
         runtime(store, node).findActiveThreadTurn(fixture.threadId()).orElseThrow().controlId(),
@@ -1146,13 +1146,13 @@ class PostgresqlLocalTurnStorageTest {
     // unanswered.
     assertEquals(AnswerStatus.UNANSWERED, question.answerStatus());
     assertNull(question.answerRequestId());
-    assertTrue(pending.page(UUID.randomUUID(), null, Instant.EPOCH, zero, 1).isEmpty());
+    assertTrue(pending.questions(UUID.randomUUID(), null, Instant.EPOCH, zero, 1).isEmpty());
     assertTrue(
         pending
-            .page(fixture.actor(), null, question.createdAt(), question.interactionId(), 1)
+            .questions(fixture.actor(), null, question.createdAt(), question.interactionId(), 1)
             .isEmpty());
     var answerService =
-        new LocalQuestionService(
+        new LocalInteractionService(
             runtime(store, node),
             store,
             mock(HarnessTurnAuthorization.class),
@@ -1217,7 +1217,8 @@ class PostgresqlLocalTurnStorageTest {
       assertEquals(requestId.toString(), admission.requestId());
     }
 
-    var pendingQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    var pendingQuestion =
+        pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), pendingQuestion.interactionId());
     assertEquals(AnswerStatus.PENDING, pendingQuestion.answerStatus());
     assertEquals(requestId.toString(), pendingQuestion.answerRequestId());
@@ -1277,7 +1278,8 @@ class PostgresqlLocalTurnStorageTest {
         "{\"answers\":{\"name\":{\"text\":\"fixture\"}},\"kind\":\"answered\"}",
         firstAnswer.answerJson());
     journal.beforeControl(claim, route, firstAnswer);
-    var unknownQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    var unknownQuestion =
+        pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), unknownQuestion.interactionId());
     assertEquals(AnswerStatus.UNKNOWN, unknownQuestion.answerStatus());
     assertEquals(
@@ -1313,7 +1315,8 @@ class PostgresqlLocalTurnStorageTest {
             false,
             NoStart.UNSPECIFIED);
     assertTrue(journal.recordAnswer(claim, route, firstAnswer, rejected));
-    var rejectedQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    var rejectedQuestion =
+        pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), rejectedQuestion.interactionId());
     assertEquals(AnswerStatus.REJECTED, rejectedQuestion.answerStatus());
     assertEquals(
@@ -1330,7 +1333,7 @@ class PostgresqlLocalTurnStorageTest {
     Answer retryAnswer = journal.prepare(claim, route).answer();
     assertEquals(retryRequestId, retryAnswer.requestId());
     journal.beforeControl(claim, route, retryAnswer);
-    var retryQuestion = pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    var retryQuestion = pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
     assertEquals(question.interactionId(), retryQuestion.interactionId());
     assertEquals(AnswerStatus.UNKNOWN, retryQuestion.answerStatus());
     Snapshot accepted =
@@ -1354,7 +1357,7 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals("ANSWERED", replay.resultCode());
     assertEquals(retryRequestId.toString(), replay.requestId());
     assertEquals(question.questionId(), replay.questionId());
-    assertTrue(pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
+    assertTrue(pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
   }
 
   private static void assertDatabaseSchedule(JdbcTemplate jdbc, UUID runId, long delayMillis) {
@@ -1424,7 +1427,7 @@ class PostgresqlLocalTurnStorageTest {
       }
       Thread.sleep(10);
     }
-    assertTrue(false, "LocalQuestionService did not block on the held execution-tree lock");
+    assertTrue(false, "LocalInteractionService did not block on the held execution-tree lock");
   }
 
   private static HarnessRuntime runtime(HarnessStore store, UUID node) {
@@ -1799,7 +1802,7 @@ class PostgresqlLocalTurnStorageTest {
   }
 
   private static String sessionFrame() {
-    return "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"steer\":false,\"stopJob\":false}}";
+    return "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"approve\":false,\"steer\":false,\"stopJob\":false}}";
   }
 
   private static Event event(

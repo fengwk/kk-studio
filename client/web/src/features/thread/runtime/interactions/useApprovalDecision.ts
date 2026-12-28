@@ -5,7 +5,8 @@ import { isConflictError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
-import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import { interactionService } from '@/shared/api/interaction-service'
+import type { HarnessThreadSnapshotDTO, InteractionLocalApproval } from '@/shared/api/generated/contracts'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { createUuid } from '@/shared/lib/uuid'
 import { reconcileInteractionConflict } from './interaction-conflict'
@@ -22,10 +23,12 @@ import { reconcileInteractionConflict } from './interaction-conflict'
 export function useApprovalDecision({
   threadId,
   invocationId,
+  local,
   onSuccess,
 }: {
   threadId: string
   invocationId: string
+  local?: Pick<InteractionLocalApproval, 'runId' | 'approvalId'>
   onSuccess?: () => void
 }) {
   const { t } = useI18n()
@@ -65,17 +68,21 @@ export function useApprovalDecision({
     }
 
     try {
-      const snapshotKey = queryKeys.threads.snapshot(threadId)
-      const snapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(snapshotKey)
-        ?? await harnessService.getThreadSnapshot(threadId)
-      const controlId = snapshot.activeControlId
-      if (!controlId) throw new Error(t('ai.runtime.action.threadNotLoaded'))
-      await harnessService.decideApproval(threadId, invocationId, {
+      const body = {
         decision,
         decisionId,
         reason: decision === 'DENY' ? denyReason.trim() || null : null,
-        controlId,
-      })
+      }
+      if (local) {
+        await interactionService.decideLocalApproval(threadId, local.runId, local.approvalId, body)
+      } else {
+        const snapshotKey = queryKeys.threads.snapshot(threadId)
+        const snapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(snapshotKey)
+          ?? await harnessService.getThreadSnapshot(threadId)
+        const controlId = snapshot.activeControlId
+        if (!controlId) throw new Error(t('ai.runtime.action.threadNotLoaded'))
+        await harnessService.decideApproval(threadId, invocationId, { ...body, controlId })
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all }),
         requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId),

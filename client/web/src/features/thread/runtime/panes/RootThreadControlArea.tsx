@@ -177,6 +177,7 @@ function RootInteractionList({ rootThreadId, localOnly, nativeQuestionControlId 
   } = interactions
 
   const manualItems = manualInteractions(items).filter(item => {
+    if (item.type === 'LOCAL_APPROVAL') return true
     if (item.type !== 'LOCAL_QUESTION') return !localOnly
     // The pane's capabilities describe its root turn, not a delegated Local turn.
     return item.threadId !== rootThreadId || item.controlId === nativeQuestionControlId

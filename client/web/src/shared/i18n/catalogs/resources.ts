@@ -4,6 +4,7 @@ import type { LocaleCatalog } from '@/shared/i18n/types'
 export const resourcesCatalog = {
   'ai.catalog.permission.label': { 'en-US': 'Permissions', 'zh-CN': '权限' },
   'ai.catalog.permission.bypass': { 'en-US': 'Runs directly, without asking', 'zh-CN': '直接执行，不询问' },
+  'ai.catalog.permission.approval': { 'en-US': 'Asks before running, unless YOLO is on', 'zh-CN': '执行前询问，开启 YOLO 后直接执行' },
   'ai.catalog.permission.promptsDenied': { 'en-US': 'Operations requiring confirmation are denied', 'zh-CN': '需要确认的操作会被拒绝' },
   'ai.catalog.permission.native': { 'en-US': 'Uses local settings', 'zh-CN': '沿用本机设置' },
   'ai.catalog.subagent.self': { 'en-US': 'Cannot select this Agent itself', 'zh-CN': '不能选择自己' },

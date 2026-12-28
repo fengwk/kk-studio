@@ -222,6 +222,9 @@ func (h *controlCallHost) call() (ControlResult, error) {
 	return ControlResult{Kind: "accepted"}, nil
 }
 func (h *controlCallHost) Abort(context.Context, string) (ControlResult, error) { return h.call() }
+func (h *controlCallHost) Approve(context.Context, string, string, string, string) (ControlResult, error) {
+	return h.call()
+}
 func (h *controlCallHost) Steer(context.Context, string, string, string) (ControlResult, error) {
 	return h.call()
 }
@@ -241,6 +244,10 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 		return &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Answer{Answer: &p.LocalTurnAnswer{ExecutionId: execution, QuestionId: question, AnswerJson: `{"kind":"declined"}`}}}
 	}
 	abort := &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
+	approve := func(execution, id string, decision p.LocalTurnApprove_Decision, reason string) *p.LocalTurnControl {
+		return &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_Approve{Approve: &p.LocalTurnApprove{ExecutionId: execution, ApprovalId: id, Decision: decision, Reason: reason}}}
+	}
+	allow := approve(execution, "approval-1", p.LocalTurnApprove_ALLOW, "")
 	stopJob := &p.LocalTurnControl{RunId: run, RequestId: "request", Action: &p.LocalTurnControl_StopJob{StopJob: &p.LocalTurnStopJob{ExecutionId: execution}}}
 	blank := steer(execution)
 	blank.GetSteer().Input = "\u00a0"
@@ -286,6 +293,12 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 		{name: "receipt after the process ended", control: receipt, change: stopped, want: "NOT_ACTIVE"},
 		{name: "request budget", control: steer(execution), change: requests(requestBudget), want: "CAPACITY"},
 		{name: "stop uses its reserved slot", control: abort, change: requests(requestBudget), calls: 1},
+		{name: "decision for another execution", control: approve(instance, "approval-1", p.LocalTurnApprove_ALLOW, ""), want: "UNKNOWN_EXECUTION"},
+		{name: "decision without an approval", control: approve(execution, "", p.LocalTurnApprove_ALLOW, ""), want: "INVALID_INPUT"},
+		{name: "unspecified decision", control: approve(execution, "approval-1", p.LocalTurnApprove_DECISION_UNSPECIFIED, ""), want: "INVALID_INPUT"},
+		{name: "oversized denial reason", control: approve(execution, "approval-1", p.LocalTurnApprove_DENY, strings.Repeat("x", maxApprovalReason+1)), want: "INVALID_INPUT"},
+		{name: "decision after the process ended", control: allow, change: stopped, want: "NOT_ACTIVE"},
+		{name: "decisions do not spend the request budget", control: allow, change: requests(requestBudget + 1), calls: 1},
 		{name: "stop budget", control: abort, change: requests(requestBudget + 1), want: "CAPACITY"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -301,7 +314,7 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 			got := s.Control(t.Context(), Route{Instance: instance}, tc.control, true)
 			wantExecution := execution
 			switch tc.name {
-			case "another execution":
+			case "another execution", "decision for another execution":
 				wantExecution = instance
 			case "no action", "receipt-only stop job is rejected", "receipt-only abort is rejected":
 				wantExecution = ""

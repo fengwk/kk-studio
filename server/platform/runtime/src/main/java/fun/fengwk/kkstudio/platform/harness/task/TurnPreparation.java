@@ -39,10 +39,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Two short product transactions surround all host I/O. Only the caller admits the turn. */
 @Component
 public class TurnPreparation {
+  private static final Pattern PERMISSION_ARGUMENT =
+      Pattern.compile(
+          "^--(?:permission-mode|permission-prompts|dangerously-skip-permissions"
+              + "|allow-dangerously-skip-permissions|settings)(?:=|$)");
   private static final String REMINDER = "fun/fengwk/kkstudio/platform/prompts/local/platform.md";
 
   private final SpaceRelations spaces;
@@ -313,6 +318,11 @@ public class TurnPreparation {
       local.put("runtimeVersion", evidence.version());
       ObjectNode capabilities = local.putObject("runtimeCapabilities");
       capabilities.put("answer", evidence.answer());
+      // Explicit native permission arguments choose their own policy; the runtime refuses both.
+      capabilities.put(
+          "approvals",
+          evidence.approvals()
+              && localConfig.launchArgs().stream().noneMatch(PERMISSION_ARGUMENT.asPredicate()));
       capabilities.put("compact", evidence.compact());
       capabilities.put("nativeAgent", evidence.nativeAgent());
       capabilities.put("steer", evidence.steer());

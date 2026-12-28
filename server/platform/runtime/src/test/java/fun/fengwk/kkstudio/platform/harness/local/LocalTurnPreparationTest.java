@@ -29,7 +29,7 @@ class LocalTurnPreparationTest {
   @Test
   void returnsAvailableRuntimeEvidenceFromTheStampedHost() {
     EnvironmentHostQueries queries = mock(EnvironmentHostQueries.class);
-    var available = new RuntimeProbe.Available("22.1.0", true, true, true, "turn");
+    var available = new RuntimeProbe.Available("22.1.0", true, true, true, true, "turn");
     when(queries.runtime(STAMP, "node")).thenReturn(available);
 
     RuntimeProbe.Available result = new LocalTurnPreparation(queries).probe(STAMP, "node");

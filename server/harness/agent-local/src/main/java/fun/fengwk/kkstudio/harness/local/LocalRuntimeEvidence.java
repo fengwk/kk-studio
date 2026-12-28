@@ -35,6 +35,11 @@ public record LocalRuntimeEvidence(String runtime, String version, JsonNode prob
         && session.path("answer").asBoolean(false);
   }
 
+  /** Whether a run can wait for the user before running tools. */
+  public boolean approvals() {
+    return probe.path("approvals").asBoolean(false);
+  }
+
   public boolean compact() {
     return version != null && !version.isBlank() && probe.path("compact").asBoolean(false);
   }

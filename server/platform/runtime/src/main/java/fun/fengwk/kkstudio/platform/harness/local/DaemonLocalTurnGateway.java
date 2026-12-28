@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalNoStartEvidence;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTempReference;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnAbort;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnAnswer;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnApprove;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnAttach;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnHistory;
@@ -141,7 +142,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
         .build();
   }
 
-  private static LocalTurnPlan plan(PreparedPlan prepared) {
+  private static LocalTurnPlan plan(PreparedPlan prepared, boolean approvals) {
     var source = prepared.plan();
     LocalTurnPlan.Builder builder =
         LocalTurnPlan.newBuilder()
@@ -154,6 +155,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
             .setNativeSessionId(source.nativeSessionId())
             .setFreshSessionPrefix(source.freshSessionPrefix())
             .setAppendSystemPrompt(source.appendSystemPrompt())
+            .setApprovals(approvals)
             .setInput(prepared.input().text());
     prepared.input().entries().stream()
         .map(DaemonLocalTurnGateway::temp)
@@ -179,7 +181,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
               .setCommittedCursor(attach.cursor())
               .setSealIfUnstarted(attach.seal()));
     } else if (action instanceof Start start) {
-      LocalTurnPlan plan = plan(start.plan());
+      LocalTurnPlan plan = plan(start.plan(), start.approvals());
       var launch =
           LocalTurnStart.newBuilder()
               .setAuthorization(authorization(start.authorization()))
@@ -199,6 +201,16 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
                   .setExecutionId(executionId.toString())
                   .setQuestionId(answer.question())
                   .setAnswerJson(answer.json()));
+    } else if (action instanceof LocalTurnGateway.Approve approve) {
+      builder.setApprove(
+          LocalTurnApprove.newBuilder()
+              .setExecutionId(executionId.toString())
+              .setApprovalId(approve.approvalId())
+              .setDecision(
+                  approve.allow()
+                      ? LocalTurnApprove.Decision.ALLOW
+                      : LocalTurnApprove.Decision.DENY)
+              .setReason(approve.reason()));
     } else if (action instanceof LocalTurnGateway.StopJob stop) {
       builder.setStopJob(
           LocalTurnStopJob.newBuilder()

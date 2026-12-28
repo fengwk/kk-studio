@@ -264,8 +264,8 @@ public final class PostgresqlLocalTurnStorage
             terminalStatus,
             id);
     PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
-    if (questionProjection(journalOf(turn)) != null) {
-      notifyQuestion(turn.threadId());
+    if (hasInteraction(turn)) {
+      notifyInteraction(turn.threadId());
     }
   }
 
@@ -288,8 +288,10 @@ public final class PostgresqlLocalTurnStorage
         "local turn",
         id);
     if (turn.terminalStatus() == null
-        && !Objects.equals(questionProjection(before), questionProjection(after))) {
-      notifyQuestion(turn.threadId());
+        && !(Objects.equals(questionProjection(before), questionProjection(after))
+            && LocalApprovalJournal.projection(before)
+                .equals(LocalApprovalJournal.projection(after)))) {
+      notifyInteraction(turn.threadId());
     }
   }
 
@@ -321,7 +323,13 @@ public final class PostgresqlLocalTurnStorage
             journal.required("questionInteractionId").asString(), attemptId, status);
   }
 
-  private void notifyQuestion(UUID threadId) {
+  private static boolean hasInteraction(Execution turn) {
+    var journal = journalOf(turn);
+    return questionProjection(journal) != null
+        || !LocalApprovalJournal.projection(journal).isEmpty();
+  }
+
+  private void notifyInteraction(UUID threadId) {
     tx.notifyToolInteraction(tx.threads().find(threadId).orElseThrow().rootThreadId());
   }
 
@@ -385,13 +393,13 @@ public final class PostgresqlLocalTurnStorage
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     tx.requireLocked(LockKey.thread(threadId));
-    boolean hasQuestion = false;
+    boolean hasInteraction = false;
     for (Execution turn : forThread(threadId)) {
       tx.requireLocked(LockKey.driver(turn.id()));
-      hasQuestion |= turn.terminalStatus() == null && questionProjection(journalOf(turn)) != null;
+      hasInteraction |= turn.terminalStatus() == null && hasInteraction(turn);
     }
-    if (hasQuestion) {
-      notifyQuestion(threadId);
+    if (hasInteraction) {
+      notifyInteraction(threadId);
     }
     unbind(threadId);
     tx.updateJdbc("delete from local_execution where thread_id = ?", threadId);

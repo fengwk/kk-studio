@@ -1184,6 +1184,7 @@ export interface HarnessLocalRuntimeCapabilitiesDTO {
   version?: string | null
   steer: boolean
   answer: boolean
+  approvals: boolean
   compact: boolean
   nativeAgent: boolean
 }
@@ -1541,6 +1542,28 @@ export interface InteractionLocalQuestion {
   createdAt: number
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.LocalApproval */
+export interface InteractionLocalApproval {
+  type: 'LOCAL_APPROVAL'
+  interactionId: string
+  threadId: string
+  sessionId: string
+  rootThreadId: string
+  spaceId: string
+  controlId: string
+  runId: string
+  approvalId: string
+  toolCallId?: string | null
+  toolName: string
+  argumentsJson: string
+  action: unknown
+  truncated: boolean
+  reason?: string | null
+  subagent: boolean
+  errorCode?: string | null
+  createdAt: number
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.Approval */
 export interface InteractionApproval {
   type: 'APPROVAL'
@@ -1572,6 +1595,7 @@ export interface InteractionEnvironmentWait {
 export type InteractionDTO =
   | InteractionInput
   | InteractionLocalQuestion
+  | InteractionLocalApproval
   | InteractionApproval
   | InteractionEnvironmentWait
 
@@ -1660,11 +1684,18 @@ export const LOCAL_ANSWER_RECEIPT_STATUS_VALUES: readonly LocalAnswerReceiptStat
   'REJECTED',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalQuestionController.AnswerRequest */
-export interface LocalQuestionControllerAnswerRequest {
+/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalInteractionController.AnswerRequest */
+export interface LocalInteractionControllerAnswerRequest {
   requestId: string
   questionId: string
   answer: unknown
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalInteractionController.DecisionRequest */
+export interface LocalInteractionControllerDecisionRequest {
+  decisionId: string
+  decision: HarnessToolApprovalDecision
+  reason?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.LocalRuntimeInventoryDTO */
@@ -3117,7 +3148,7 @@ export interface ApiRoutes {
   }
   'POST /api/harness/threads/{threadId}/local-turns/{runId}/question': {
     path: { runId: string; threadId: string }
-    body: LocalQuestionControllerAnswerRequest
+    body: LocalInteractionControllerAnswerRequest
     response: LocalAnswerReceiptDTO
   }
   'POST /api/harness/threads/{threadId}/stop': {
@@ -3271,6 +3302,11 @@ export interface ApiRoutes {
     path: { id: string; spaceId: string }
     body: ChatSpaceSessionPositionDTO
     response: ChatSpaceTreeVersionDTO
+  }
+  'PUT /api/harness/threads/{threadId}/local-turns/{runId}/approvals/{approvalId}': {
+    path: { approvalId: string; runId: string; threadId: string }
+    body: LocalInteractionControllerDecisionRequest
+    response: void
   }
   'PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval': {
     path: { threadId: string; toolInvocationId: string }

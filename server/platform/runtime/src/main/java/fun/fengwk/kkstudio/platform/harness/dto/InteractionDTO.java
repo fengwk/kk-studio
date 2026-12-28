@@ -15,6 +15,7 @@ import java.time.Instant;
  *       是原始调用主键， 可经 {@code POST
  *       /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input} 提交问卷；
  *   <li>{@code LOCAL_QUESTION}：原 Actor 待回答的 Local 原生问题，使用 runId 和 questionId 提交；
+ *   <li>{@code LOCAL_APPROVAL}：原 Actor 待审批的 Local 原生工具请求，使用 runId 和 approvalId 决策；
  *   <li>{@code APPROVAL}：等待审批的 {@code WAITING_APPROVAL} ToolInvocation；{@code toolInvocationId}
  *       是原始调用主键，携带 durable {@code approval}；
  *   <li>{@code ENVIRONMENT_WAIT}：按 {@code (真实执行根, 所需环境)} 聚合的一组待领取 TOOL 调用的只读投影。它没有可操作的调用
@@ -30,12 +31,14 @@ import java.time.Instant;
 @JsonSubTypes({
   @JsonSubTypes.Type(value = InteractionDTO.Input.class, name = "INPUT"),
   @JsonSubTypes.Type(value = InteractionDTO.LocalQuestion.class, name = "LOCAL_QUESTION"),
+  @JsonSubTypes.Type(value = InteractionDTO.LocalApproval.class, name = "LOCAL_APPROVAL"),
   @JsonSubTypes.Type(value = InteractionDTO.Approval.class, name = "APPROVAL"),
   @JsonSubTypes.Type(value = InteractionDTO.EnvironmentWait.class, name = "ENVIRONMENT_WAIT")
 })
 public sealed interface InteractionDTO
     permits InteractionDTO.Input,
         InteractionDTO.LocalQuestion,
+        InteractionDTO.LocalApproval,
         InteractionDTO.Approval,
         InteractionDTO.EnvironmentWait {
 
@@ -84,6 +87,31 @@ public sealed interface InteractionDTO
       REJECTED
     }
   }
+
+  /**
+   * A native tool request that waits for the user; it is not a ToolInvocation. {@code action} is
+   * the same classification a Local tool card uses. {@code truncated} means the arguments shown are
+   * incomplete. {@code errorCode} is why the native program refused the previous decision.
+   */
+  record LocalApproval(
+      String interactionId,
+      String threadId,
+      String sessionId,
+      String rootThreadId,
+      String spaceId,
+      String controlId,
+      String runId,
+      String approvalId,
+      @Nullable String toolCallId,
+      String toolName,
+      String argumentsJson,
+      JsonNode action,
+      boolean truncated,
+      @Nullable String reason,
+      boolean subagent,
+      @Nullable String errorCode,
+      Instant createdAt)
+      implements InteractionDTO {}
 
   /** 等待审批的 ToolInvocation；{@code approval} 是冻结的审批载荷。 */
   record Approval(

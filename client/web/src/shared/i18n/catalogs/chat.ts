@@ -1583,6 +1583,14 @@ export const chatCatalog = {
     'en-US': 'Enter a reason, if you want',
     'zh-CN': '可填写拒绝原因',
   },
+  'ai.interaction.argumentsTruncated': {
+    'en-US': 'These parameters are too long to show in full.',
+    'zh-CN': '参数过长，未完整显示。',
+  },
+  'ai.interaction.localDecisionRefused': {
+    'en-US': 'The local program did not accept the last decision ({{code}}). Choose again.',
+    'zh-CN': '本机程序没有接受上次的决定（{{code}}），请重新选择。',
+  },
   'ai.interaction.unreadableArguments': {
     'en-US': 'Tool parameters could not be read.',
     'zh-CN': '无法读取工具参数。',

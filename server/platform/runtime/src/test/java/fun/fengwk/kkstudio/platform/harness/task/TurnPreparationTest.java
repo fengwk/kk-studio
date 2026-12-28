@@ -223,7 +223,7 @@ class TurnPreparationTest {
     var local = new LocalTurnPreparation(hostQueries);
     var skills = mock(SkillRelay.class);
     when(hostQueries.runtime(stamp, "node"))
-        .thenReturn(new RuntimeProbe.Available("22.1.0", true, true, true, "turn"));
+        .thenReturn(new RuntimeProbe.Available("22.1.0", true, true, true, true, "turn"));
     var skill = new HostAgentContext.Skill("review", "Review changes", "/skills/review/SKILL.md");
     when(hostQueries.agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true))
         .thenReturn(new HostAgentContext(List.of(skill), List.of()));
@@ -288,6 +288,7 @@ class TurnPreparationTest {
     var localNode = HarnessJson.STRICT_DECIMAL.readTree(parameters).required("local");
     assertTrue(parameters.contains("22.1.0"));
     assertTrue(localNode.required("runtimeCapabilities").required("answer").asBoolean());
+    assertTrue(localNode.required("runtimeCapabilities").required("approvals").asBoolean());
     String reminder = localNode.required("platformPrompt").asString();
     assertTrue(reminder.contains("<job_result>"), reminder);
     assertEquals(

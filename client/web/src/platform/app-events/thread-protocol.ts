@@ -91,12 +91,12 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
 
 function isLocalRuntimeCapabilities(value: unknown): boolean {
   return isRecord(value) && hasDtoFields<HarnessLocalRuntimeCapabilitiesDTO>(value, {
-    runtime: 'required', version: 'optional', steer: 'required', answer: 'required', compact: 'required',
+    runtime: 'required', version: 'optional', steer: 'required', answer: 'required', approvals: 'required', compact: 'required',
     nativeAgent: 'required',
   })
     && typeof value.runtime === 'string' && value.runtime.length > 0
     && (value.version == null || (typeof value.version === 'string' && value.version.length > 0))
-    && ['steer', 'answer', 'compact', 'nativeAgent'].every((field) => typeof value[field] === 'boolean')
+    && ['steer', 'answer', 'approvals', 'compact', 'nativeAgent'].every((field) => typeof value[field] === 'boolean')
 }
 
 function isExecutionSelectionDto(value: unknown): boolean {

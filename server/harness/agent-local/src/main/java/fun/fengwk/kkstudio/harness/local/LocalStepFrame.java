@@ -8,7 +8,7 @@ public sealed interface LocalStepFrame {
 
   long seq();
 
-  record Capabilities(boolean answer, boolean steer, boolean stopJob) {}
+  record Capabilities(boolean answer, boolean approve, boolean steer, boolean stopJob) {}
 
   record Usage(long input, long output, long cacheRead, long cacheWrite, Long reasoning) {}
 
@@ -108,6 +108,26 @@ public sealed interface LocalStepFrame {
 
   /** questionJson is a validated immutable JSON object, owned by the native question protocol. */
   record Question(String streamEpoch, long seq, String requestId, String questionJson)
+      implements LocalStepFrame {}
+
+  /**
+   * One native permission request, from the root session or a subagent; requestId is never reused.
+   */
+  record Approval(
+      String streamEpoch,
+      long seq,
+      String requestId,
+      String callId,
+      String tool,
+      Action action,
+      String input,
+      Boolean inputTruncated,
+      String reason,
+      boolean subagent)
+      implements LocalStepFrame {}
+
+  /** The request was decided or withdrawn by the native program. */
+  record ApprovalClosed(String streamEpoch, long seq, String requestId, String outcome)
       implements LocalStepFrame {}
 
   record Outcome(String kind, String code, String message) {}

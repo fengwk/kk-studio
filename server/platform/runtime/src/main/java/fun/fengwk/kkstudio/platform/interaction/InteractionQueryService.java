@@ -22,7 +22,10 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility.VisibleThread;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
-import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingInteractionQuery;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingInteractionQuery.Approval;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingInteractionQuery.Question;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingInteractionQuery.Row;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -50,19 +53,19 @@ public class InteractionQueryService {
   private final EnvironmentService environments;
   private final HarnessRuntime runtime;
   private final HarnessPlacementQuery harness;
-  private final LocalPendingQuestionQuery localQuestions;
+  private final LocalPendingInteractionQuery localInteractions;
 
   public InteractionQueryService(
       HarnessVisibility visibility,
       EnvironmentService environments,
       HarnessRuntime runtime,
       HarnessPlacementQuery harness,
-      LocalPendingQuestionQuery localQuestions) {
+      LocalPendingInteractionQuery localInteractions) {
     this.visibility = visibility;
     this.environments = environments;
     this.runtime = runtime;
     this.harness = harness;
-    this.localQuestions = localQuestions;
+    this.localInteractions = localInteractions;
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -94,6 +97,11 @@ public class InteractionQueryService {
     }
   }
 
+  private interface LocalSource {
+    List<? extends Row> page(
+        UUID actorId, @Nullable UUID root, Instant afterTime, UUID afterId, int limit);
+  }
+
   private record VisibleItem(InteractionCursor key, Supplier<InteractionDTO> projection) {}
 
   /** Each sorted source reads after the cursor and stops at limit + 1 visible items. */
@@ -122,7 +130,8 @@ public class InteractionQueryService {
 
     private InteractionPageDTO page() {
       scanManual();
-      scanLocal();
+      scanLocal(localInteractions::questions);
+      scanLocal(localInteractions::approvals);
       scanEnvironment();
       firstItems.sort(Comparator.comparing(VisibleItem::key, ORDER));
       var dto = new InteractionPageDTO();
@@ -165,12 +174,12 @@ public class InteractionQueryService {
       }
     }
 
-    private void scanLocal() {
+    private void scanLocal(LocalSource source) {
       var current = after;
       int collected = 0;
       while (true) {
         var rows =
-            localQuestions.page(
+            source.page(
                 principal.userId(),
                 rootFilter,
                 current.createdAt(),
@@ -179,30 +188,12 @@ public class InteractionQueryService {
         if (rows.isEmpty()) {
           return;
         }
-        var visible =
-            visibleThreads(
-                rows.stream().map(LocalPendingQuestionQuery.Row::threadId).distinct().toList());
+        var visible = visibleThreads(rows.stream().map(Row::threadId).distinct().toList());
         for (var row : rows) {
           var thread = visible.get(row.threadId());
           if (inScope(thread)) {
             var key = new InteractionCursor(row.createdAt(), row.interactionId());
-            firstItems.add(
-                new VisibleItem(
-                    key,
-                    () ->
-                        new InteractionDTO.LocalQuestion(
-                            row.interactionId().toString(),
-                            row.threadId().toString(),
-                            row.sessionId().toString(),
-                            thread.root().rootId().toString(),
-                            thread.placement().spaceId().toString(),
-                            row.controlId().toString(),
-                            row.runId().toString(),
-                            row.questionId(),
-                            row.answerStatus(),
-                            row.answerRequestId(),
-                            row.argumentsJson(),
-                            row.createdAt())));
+            firstItems.add(new VisibleItem(key, () -> localDto(row, thread)));
             if (++collected > limit) {
               return;
             }
@@ -324,6 +315,47 @@ public class InteractionQueryService {
           row.toolName(),
           row.argumentsJson(),
           row.createdAt());
+    }
+
+    private InteractionDTO localDto(Row row, VisibleThread thread) {
+      String rootId = thread.root().rootId().toString();
+      String spaceId = thread.placement().spaceId().toString();
+      return switch (row) {
+        case Question question -> new InteractionDTO.LocalQuestion(
+            question.interactionId().toString(),
+            question.threadId().toString(),
+            question.sessionId().toString(),
+            rootId,
+            spaceId,
+            question.controlId().toString(),
+            question.runId().toString(),
+            question.questionId(),
+            question.answerStatus(),
+            question.answerRequestId(),
+            question.argumentsJson(),
+            question.createdAt());
+        case Approval approval -> {
+          var entry = approval.entry();
+          yield new InteractionDTO.LocalApproval(
+              approval.interactionId().toString(),
+              approval.threadId().toString(),
+              approval.sessionId().toString(),
+              rootId,
+              spaceId,
+              approval.controlId().toString(),
+              approval.runId().toString(),
+              approval.approvalId(),
+              entry.path("callId").asString(null),
+              entry.required("tool").asString(),
+              entry.required("argumentsJson").asString(),
+              entry.required("action"),
+              entry.path("truncated").asBoolean(),
+              entry.path("reason").asString(null),
+              entry.path("subagent").asBoolean(),
+              entry.path("error").asString(null),
+              approval.createdAt());
+        }
+      };
     }
 
     private InteractionDTO environmentDto(PendingEnvironmentWait row, VisibleThread thread) {

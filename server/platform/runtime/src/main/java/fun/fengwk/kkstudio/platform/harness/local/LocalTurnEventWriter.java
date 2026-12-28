@@ -98,6 +98,10 @@ final class LocalTurnEventWriter {
               work.data.set("question", questionFrame(question));
               work.data.put("questionInteractionId", work.tx.nextId().toString());
               work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
+            } else if (frame instanceof LocalStepFrame.Approval approval) {
+              work.approvals().open(approval, work.tx.nextId(), work.tx.now(), work.yolo());
+            } else if (frame instanceof LocalStepFrame.ApprovalClosed closed) {
+              work.approvals().close(closed.requestId());
             }
             if (frame instanceof LocalStepFrame.Text text) {
               appendDelta(deltas, new ProviderStreamEvent.TextDelta(text.text()), adjacentDelta);

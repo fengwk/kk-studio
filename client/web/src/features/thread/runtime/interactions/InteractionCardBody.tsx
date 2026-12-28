@@ -11,7 +11,7 @@ import { useI18n } from '@/shared/i18n'
  * 始终写回原始调用；环境等待是 `(真实执行根, 所需环境)` 聚合，没有可回写的调用主键，
  * 因此只展示等待的环境与调用数，不渲染任何允许/拒绝/作答入口，也不接收 onSuccess。
  *
- * Local 原生问题共用问卷界面，但按原回合及问题身份直接提交，不经过 ToolInvocation。
+ * Local 原生问题与审批共用问卷和审批界面，但按原运行及请求身份直接提交，不经过 ToolInvocation。
  */
 export function InteractionCardBody({
   item,
@@ -57,6 +57,20 @@ export function InteractionCardBody({
         threadId={item.threadId}
         argumentsJson={item.argumentsJson}
         result={null}
+        onSuccess={onSuccess}
+      />
+    )
+  }
+  if (item.type === 'LOCAL_APPROVAL') {
+    return (
+      <ApprovalCard
+        // 本机程序退回决定后需要新的决定身份。
+        key={`${item.interactionId}:${item.errorCode ?? ''}`}
+        threadId={item.threadId}
+        invocationId={item.interactionId}
+        toolName={item.toolName}
+        argumentsJson={item.argumentsJson}
+        local={item}
         onSuccess={onSuccess}
       />
     )

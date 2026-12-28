@@ -551,3 +551,6 @@ func TestStartRejectionProofIsRouteScoped(t *testing.T) {
 func (*startTestHost) StopJob(context.Context, string, string) (ControlResult, error) {
 	return ControlResult{}, ErrUnsupported
 }
+func (*startTestHost) Approve(context.Context, string, string, string, string) (ControlResult, error) {
+	return ControlResult{}, errors.New("unexpected approve")
+}

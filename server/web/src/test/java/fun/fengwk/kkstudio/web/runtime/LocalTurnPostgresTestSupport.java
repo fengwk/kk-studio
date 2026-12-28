@@ -634,7 +634,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                           + turn.epoch()
                           + "\",\"seq\":1,\"nativeSessionId\":\""
                           + NATIVE_SESSION_ID
-                          + "\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}}")
+                          + "\",\"capabilities\":{\"answer\":true,\"approve\":false,\"steer\":true,\"stopJob\":true}}")
                   .build(),
               AgentTurnEvent.newBuilder()
                   .setRunId(open.getRunId())

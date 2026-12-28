@@ -838,6 +838,7 @@ public final class LocalAgentDriver implements AgentDriver {
       journal.remove("steerInput");
       journal.put("stop", true);
       journal.remove("question");
+      journal.remove("approvals");
       local.journal(run.id(), journal.toString());
       tx.work().request(workTarget, EnvironmentId.of(run.environmentId()));
     }

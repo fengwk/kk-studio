@@ -364,6 +364,7 @@ public final class EnvironmentNodeRpc {
       boolean supported,
       String version,
       boolean answer,
+      boolean approvals,
       boolean compact,
       boolean nativeAgent,
       String steer) {}

@@ -33,7 +33,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility.VisibleThre
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
-import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingInteractionQuery;
 
 import java.time.Instant;
 import java.util.List;
@@ -79,7 +79,7 @@ class InteractionRootAttributionConsistencyTest {
             environmentService,
             runtime,
             placementQuery,
-            mock(LocalPendingQuestionQuery.class));
+            mock(LocalPendingInteractionQuery.class));
     interactionService =
         new InteractionService(runtime, turnAuthorization, mock(PlatformTransactionManager.class));
   }

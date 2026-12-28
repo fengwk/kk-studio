@@ -16,7 +16,7 @@ class LocalStepDecoderTest {
         Map.ofEntries(
             Map.entry(
                 "session",
-                "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}"),
+                "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"approve\":false,\"steer\":true,\"stopJob\":true}"),
             Map.entry("text", "\"step\":1,\"text\":\"x\""),
             Map.entry("thinking", "\"step\":1,\"text\":\"h\""),
             Map.entry(
@@ -35,6 +35,10 @@ class LocalStepDecoderTest {
             Map.entry(
                 "question",
                 "\"requestId\":\"q\",\"question\":{\"questions\":[{\"id\":\"q\",\"question\":\"choose\",\"header\":\"h\",\"options\":[{\"label\":\"a\",\"description\":\"d\"}],\"multiSelect\":false,\"allowOther\":true,\"secret\":false}]}"),
+            Map.entry(
+                "approval",
+                "\"requestId\":\"a\",\"callId\":\"c\",\"tool\":\"Bash\",\"action\":{\"kind\":\"run_command\",\"command\":\"ls\"},\"input\":\"ls\",\"inputTruncated\":true,\"reason\":\"r\",\"subagent\":true"),
+            Map.entry("approval_closed", "\"requestId\":\"a\",\"outcome\":\"withdrawn\""),
             Map.entry(
                 "ended",
                 "\"outcome\":{\"kind\":\"completed\",\"code\":\"ok\",\"message\":\"done\"}"));

@@ -80,7 +80,7 @@ class LocalStepProtocolTest {
           "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"tool\",\"step\":1,\"callId\":\"c\\u0000\",\"state\":\"started\",\"tool\":\"t\",\"action\":{\"kind\":\"other\"}}",
           "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"job\",\"job\":{\"jobId\":\"j\\u0000\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"t\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}}",
           "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"job\",\"job\":{\"jobId\":\"j\",\"callId\":\"c\\u0000\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"t\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}}",
-          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"session\",\"nativeSessionId\":\"n\\u0000\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}}",
+          "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"session\",\"nativeSessionId\":\"n\\u0000\",\"capabilities\":{\"answer\":true,\"approve\":false,\"steer\":true,\"stopJob\":true}}",
           "{\"streamEpoch\":\"e\",\"seq\":1,\"type\":\"question\",\"requestId\":\"q\\u0000\",\"question\":{\"questions\":[{\"id\":\"i\",\"question\":\"Q\",\"allowOther\":true,\"multiSelect\":false,\"secret\":false}]}}"
         }) {
       assertThrows(

@@ -92,7 +92,7 @@ class DaemonLocalTurnGatewayTest {
                 runId,
                 "request-1",
                 executionId,
-                new LocalTurnGateway.Start(authorization, prepared));
+                new LocalTurnGateway.Start(authorization, prepared, true));
 
     assertEquals(runId.toString(), sent.get().getRunId());
     assertEquals(controlId.toString(), sent.get().getStart().getAuthorization().getControlId());
@@ -188,8 +188,9 @@ class DaemonLocalTurnGatewayTest {
             plan, new LocalTurnGateway.Input("hi", List.of()), null, List.of());
 
     connection.exchange(
-        runId, "req-1", executionId, new LocalTurnGateway.Start(authorization, prepared));
+        runId, "req-1", executionId, new LocalTurnGateway.Start(authorization, prepared, true));
 
+    assertTrue(sentControl.get().getStart().getPlan().getApprovals());
     assertEquals(runId.toString(), sentControl.get().getRunId());
     assertNotEquals(controlId.toString(), sentControl.get().getRunId());
     assertEquals(controlId.toString(), authorization.controlId().toString());

@@ -6,7 +6,7 @@ import { agentPermissionMode } from './agent-permissions'
 it('shows only known permission facts and marks bypass as warning', () => {
   const { container, rerender } = render(<AgentPermissionNote args={[]} />)
   expect(container).toBeEmptyDOMElement()
-  for (const [probed, text] of [['bypass', '直接执行，不询问'], ['prompts_denied', '需要确认的操作会被拒绝'], ['native', '沿用本机设置']]) {
+  for (const [probed, text] of [['bypass', '直接执行，不询问'], ['approval', '执行前询问，开启 YOLO 后直接执行'], ['prompts_denied', '需要确认的操作会被拒绝'], ['native', '沿用本机设置']]) {
     rerender(<AgentPermissionNote args={[]} probed={probed} />)
     expect(screen.getByText(text)).toBeInTheDocument()
     expect(screen.getByText(text).classList.contains('is-warning')).toBe(probed === 'bypass')

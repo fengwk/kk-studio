@@ -25,8 +25,8 @@ import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO;
-import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionController;
-import fun.fengwk.kkstudio.platform.harness.local.LocalQuestionService;
+import fun.fengwk.kkstudio.platform.harness.local.LocalInteractionController;
+import fun.fengwk.kkstudio.platform.harness.local.LocalInteractionService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -46,13 +46,13 @@ class NulRequestBoundaryHttpTest {
       new StudioPrincipal(new UUID(0L, 1), StudioRole.USER);
 
   private HarnessTurnSubmissionService turnService;
-  private LocalQuestionService questionService;
+  private LocalInteractionService questionService;
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
     turnService = mock(HarnessTurnSubmissionService.class);
-    questionService = mock(LocalQuestionService.class);
+    questionService = mock(LocalInteractionService.class);
     when(questionService.answer(any(), any(), any(), any(), any(), any()))
         .thenReturn(
             new LocalAnswerReceiptDTO(
@@ -60,7 +60,7 @@ class NulRequestBoundaryHttpTest {
     mockMvc =
         MockMvcBuilders.standaloneSetup(
                 new HarnessTurnController(turnService),
-                new LocalQuestionController(questionService))
+                new LocalInteractionController(questionService))
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())

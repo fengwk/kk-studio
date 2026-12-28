@@ -7,7 +7,9 @@ import { harnessService } from '@/shared/api/harness-service'
 import { setLocale } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { ApplicationEventTestProvider } from '@/test-support/application-event-test-provider'
+import { interactionService } from '@/shared/api/interaction-service'
 import { ApprovalCard } from './ApprovalCard'
+import { InteractionCardBody } from './InteractionCardBody'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -271,4 +273,35 @@ it('多条目 edit 审批：有 review 时展示权威 diff，无 review 时禁�
   expect(screen.getByText('未获取到有效的编辑审查信息，无法允许。')).toBeInTheDocument()
   expect(document.querySelector('.thread-tool-preview-preparing')).toBeInTheDocument()
   expect(document.querySelector('.thread-tool-preview-body.is-edit')).toBeNull()
+})
+
+it('本机审批按原样展示参数，并把决定写回该次运行', async () => {
+  const decide = vi.spyOn(interactionService, 'decideLocalApproval').mockResolvedValue()
+  const onSuccess = vi.fn()
+  render(
+    <InteractionCardBody
+      onSuccess={onSuccess}
+      item={{
+        type: 'LOCAL_APPROVAL', interactionId: 'interaction', threadId: 'source-child', sessionId: 's',
+        rootThreadId: 'source-child', spaceId: 'space', controlId: 'control', runId: 'run', approvalId: 'approval-1',
+        toolName: 'Edit', argumentsJson: '{"file_path":"/srv/a.txt","old_string":"before","new_string":"after"}',
+        action: { kind: 'edit_file', target: '/srv/a.txt' }, truncated: true, reason: 'outside the project',
+        subagent: true, errorCode: 'unsupported', createdAt: '2026-01-01T00:00:00Z',
+      }}
+    />,
+    { wrapper },
+  )
+
+  for (const text of ['/srv/a.txt', 'before', 'after', 'outside the project', '参数过长，未完整显示。']) {
+    expect(screen.getByText(text)).toBeVisible()
+  }
+  expect(screen.getByText(/unsupported/)).toBeVisible()
+  expect(screen.getByRole('button', { name: '允许' })).toBeEnabled()
+
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: ' not here ' } })
+  fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
+  await waitFor(() => expect(onSuccess).toHaveBeenCalled())
+  expect(decide).toHaveBeenCalledWith('source-child', 'run', 'approval-1', {
+    decision: 'DENY', decisionId: expect.any(String), reason: 'not here',
+  })
 })

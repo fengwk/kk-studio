@@ -40,6 +40,7 @@ type LocalRuntimeHost interface {
 	Answer(ctx context.Context, nativeExecutionID, requestID string, answer QuestionAnswer) (ControlResult, error)
 	Steer(ctx context.Context, nativeExecutionID, requestID, input string) (ControlResult, error)
 	StopJob(ctx context.Context, nativeExecutionID, jobID string) (ControlResult, error)
+	Approve(ctx context.Context, nativeExecutionID, approvalID, decision, reason string) (ControlResult, error)
 	// Compact starts an isolated, idle operation against an existing native session.
 	Compact(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
 }
@@ -56,6 +57,7 @@ type Plan struct {
 	NativeAgent        string   `json:"nativeAgent,omitempty"`
 	LaunchArgs         []string `json:"launchArgs,omitempty"`
 	AppendSystemPrompt string   `json:"appendSystemPrompt,omitempty"`
+	Approvals          bool     `json:"approvals,omitempty"`
 	IPCAddr            string   `json:"-"`
 	ExecutionHandle    string   `json:"-"`
 }
@@ -63,6 +65,7 @@ type Plan struct {
 type Capabilities struct {
 	StopJob bool `json:"stopJob"`
 	Answer  bool `json:"answer"`
+	Approve bool `json:"approve"`
 	Steer   bool `json:"steer"`
 }
 
@@ -348,4 +351,8 @@ func (h *host) control(ctx context.Context, nativeExecutionID string, cmd comman
 
 func (h *host) StopJob(ctx context.Context, nativeExecutionID, jobID string) (ControlResult, error) {
 	return h.control(ctx, nativeExecutionID, command{Type: "stop_job", JobID: jobID})
+}
+
+func (h *host) Approve(ctx context.Context, nativeExecutionID, approvalID, decision, reason string) (ControlResult, error) {
+	return h.control(ctx, nativeExecutionID, command{Type: "approve", RequestID: approvalID, Decision: decision, Reason: reason})
 }

@@ -66,6 +66,7 @@ public class LocalRuntimeCapabilityProjection {
               evidence.version().isBlank() ? null : evidence.version(),
               session != null && evidence.steer(session),
               session != null && evidence.answer(session),
+              evidence.approvals(),
               evidence.compact(),
               evidence.nativeAgent());
         });

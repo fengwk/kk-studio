@@ -345,7 +345,7 @@ class LocalStepChainPostgresqlTest {
                       .orElseThrow());
       journal.prepare(claim, route);
       var session =
-          "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}";
+          "{\"type\":\"session\",\"streamEpoch\":\"e\",\"seq\":1,\"nativeSessionId\":\"native\",\"capabilities\":{\"answer\":false,\"approve\":false,\"steer\":false,\"stopJob\":false}}";
       journal.commitEvents(
           claim,
           route,

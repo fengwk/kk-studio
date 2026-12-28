@@ -80,6 +80,8 @@ public final class LocalStepProtocol {
           case "resumed" -> LocalStepFrame.Resumed.class;
           case "compaction" -> LocalStepFrame.Compaction.class;
           case "question" -> LocalStepFrame.Question.class;
+          case "approval" -> LocalStepFrame.Approval.class;
+          case "approval_closed" -> LocalStepFrame.ApprovalClosed.class;
           case "ended" -> LocalStepFrame.Ended.class;
           default -> throw new ProtocolException("Unknown frame type");
         };
@@ -142,9 +144,10 @@ public final class LocalStepProtocol {
       String key = field.getName();
       allowed.add(key);
       JsonNode value = node.get(key);
-      // callId is optional on a job snapshot, required on a tool frame.
+      // callId is optional on a job snapshot or an approval, required on a tool frame.
       boolean required = field.getType().isPrimitive() || REQUIRED.contains(key);
-      if (type == LocalStepFrame.JobData.class && key.equals("callId")) {
+      if ((type == LocalStepFrame.JobData.class || type == LocalStepFrame.Approval.class)
+          && key.equals("callId")) {
         required = false;
       }
       if (value == null) {
@@ -207,6 +210,7 @@ public final class LocalStepProtocol {
           case "input" -> 32 << 10;
           case "callId" -> MAX_CALL_ID_BYTES;
           case "jobId" -> 256;
+          case "reason" -> 4 << 10;
           default -> Integer.MAX_VALUE;
         };
     if (text.getBytes(StandardCharsets.UTF_8).length > limit
@@ -259,6 +263,9 @@ public final class LocalStepProtocol {
         values = Set.of("completed", "aborted", "failed", "handled");
       }
     }
+    if (key.equals("outcome") && owner == LocalStepFrame.ApprovalClosed.class) {
+      values = Set.of("allowed", "denied", "withdrawn");
+    }
     if (values != null && !values.contains(text)) {
       throw new ProtocolException("Invalid enum: " + key);
     }
@@ -284,7 +291,11 @@ public final class LocalStepProtocol {
     switch (type) {
       case "session" -> rejectIdentifier(frame, "nativeSessionId");
       case "tool" -> rejectIdentifier(frame, "callId");
-      case "input", "question" -> rejectIdentifier(frame, "requestId");
+      case "input", "question", "approval_closed" -> rejectIdentifier(frame, "requestId");
+      case "approval" -> {
+        rejectIdentifier(frame, "requestId");
+        rejectIdentifier(frame, "callId");
+      }
       case "job" -> {
         JsonNode job = frame.get("job");
         if (job != null && job.isObject()) {

@@ -210,6 +210,8 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 			}
 		}
 		return out
+	case *p.LocalTurnControl_Approve:
+		return s.approve(ctx, action.Approve, out)
 	default:
 		return s.interact(ctx, route, q, out)
 	}

@@ -92,11 +92,11 @@
     }
   },
   "local-agent": {
-    "version": 5,
+    "version": 6,
     "files": {
       "server/platform/daemon-server/src/main/protocol/host.proto": "82ec6c5859564f2a5699d8646db3de179ab94ac82a50ea25b3255c89ec26733b",
       "server/platform/daemon-server/src/main/protocol/host_configuration.proto": "f1b81124e0b40738fdc3ccc90f493409fc114f5d412acb3500cedff91a656b36",
-      "server/platform/daemon-server/src/main/protocol/local_agent.proto": "9ef5e39de07b62bbf1cf77768ec995d1e64da7291cb428835676213779272829"
+      "server/platform/daemon-server/src/main/protocol/local_agent.proto": "f418b0b39141b913827cfe1e04d515aaf5d36ca19ce1717a5f27ea5869c0618a"
     }
   },
   "lsp": {

@@ -744,7 +744,7 @@ describe('ThreadPaneRenderer', () => {
     const base = idleThreadWithSentMessage()
     const idleLocal: HarnessThreadSnapshotDTO = {
       ...base,
-      localRuntimeCapabilities: { runtime: 'claude', steer: true, answer: true, compact: true, nativeAgent: false },
+      localRuntimeCapabilities: { runtime: 'claude', steer: true, answer: true, approvals: false, compact: true, nativeAgent: false },
       thread: {
         ...base.thread,
         branchSettings: {
@@ -843,7 +843,7 @@ describe('ThreadPaneRenderer', () => {
       ...base,
       activeControlId: 'turn-running',
       localRuntimeCapabilities: supported === undefined ? undefined
-        : { runtime: 'claude', steer: supported, answer: supported, compact: true, nativeAgent: false },
+        : { runtime: 'claude', steer: supported, answer: supported, approvals: supported, compact: true, nativeAgent: false },
       thread: {
         ...base.thread,
         status: 'RUNNING',
@@ -893,7 +893,7 @@ describe('ThreadPaneRenderer', () => {
 
     const { setArchived } = renderThreadPane({ seedSnapshot: false })
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
-    expect(screen.queryByRole('button', { name: '权限模式' })).toBeNull()
+    expect(screen.queryAllByRole('button', { name: '权限模式' })).toHaveLength(supported === false ? 0 : 1)
     expect(screen.getByRole('button', { name: /模型与推理强度/ })).toBeDisabled()
     if (supported) {
       expect(await screen.findByRole('button', { name: '提交回答' })).toBeVisible()

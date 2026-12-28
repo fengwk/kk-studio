@@ -382,7 +382,7 @@ class LocalTurnCleanupPostgresqlTest {
     assertFalse(localWorkPresent(fixture));
 
     var questionService =
-        new LocalQuestionService(
+        new LocalInteractionService(
             mock(HarnessRuntime.class),
             fixture.store,
             mock(HarnessTurnAuthorization.class),
@@ -647,7 +647,7 @@ class LocalTurnCleanupPostgresqlTest {
   }
 
   private static String sessionFrame() {
-    return "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}}";
+    return "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"approve\":false,\"steer\":true,\"stopJob\":true}}";
   }
 
   private static String textFrame() {

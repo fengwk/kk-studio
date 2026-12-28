@@ -8,5 +8,6 @@ public record HarnessLocalRuntimeCapabilitiesDTO(
     @Nullable String version,
     boolean steer,
     boolean answer,
+    boolean approvals,
     boolean compact,
     boolean nativeAgent) {}

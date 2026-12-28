@@ -11,7 +11,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 /** Checks answer shape, question membership, and size before a response is journaled. */
-class LocalQuestionServiceTest {
+class LocalInteractionServiceTest {
   private static final JsonNode QUESTION =
       json("""
       {"questions":[{"id":"name"},{"id":"choice"}]}
@@ -21,22 +21,22 @@ class LocalQuestionServiceTest {
   void canonicalizesKnownAnswerAndAllowsDecline() {
     assertEquals(
         "{\"answers\":{\"name\":{\"text\":\"hello\"}},\"kind\":\"answered\"}",
-        LocalQuestionService.validateAndCanonicalize(
+        LocalInteractionService.validateAndCanonicalize(
             QUESTION, json("{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"hello\"}}}")));
     assertEquals(
         "{\"kind\":\"declined\"}",
-        LocalQuestionService.validateAndCanonicalize(QUESTION, json("{\"kind\":\"declined\"}")));
+        LocalInteractionService.validateAndCanonicalize(QUESTION, json("{\"kind\":\"declined\"}")));
   }
 
   @Test
   void canonicalizesObjectsRecursivelyAndIncludesQuestionIdentityInDigest() {
     String first =
-        LocalQuestionService.validateAndCanonicalize(
+        LocalInteractionService.validateAndCanonicalize(
             QUESTION,
             json(
                 "{\"kind\":\"answered\",\"answers\":{\"choice\":{\"selected\":[\"a\",\"b\"]},\"name\":{\"text\":\"hello\"}}}"));
     String reordered =
-        LocalQuestionService.validateAndCanonicalize(
+        LocalInteractionService.validateAndCanonicalize(
             QUESTION,
             json(
                 "{\"answers\":{\"name\":{\"text\":\"hello\"},\"choice\":{\"selected\":[\"a\",\"b\"]}},\"kind\":\"answered\"}"));
@@ -46,11 +46,11 @@ class LocalQuestionServiceTest {
         first);
     assertEquals(first, reordered);
     assertEquals(
-        LocalQuestionService.answerDigest("q-1", first),
-        LocalQuestionService.answerDigest("q-1", reordered));
+        LocalInteractionService.answerDigest("q-1", first),
+        LocalInteractionService.answerDigest("q-1", reordered));
     assertNotEquals(
-        LocalQuestionService.answerDigest("q-1", first),
-        LocalQuestionService.answerDigest("q-2", first));
+        LocalInteractionService.answerDigest("q-1", first),
+        LocalInteractionService.answerDigest("q-2", first));
   }
 
   @Test
@@ -58,12 +58,14 @@ class LocalQuestionServiceTest {
     assertThrows(
         DomainException.class,
         () ->
-            LocalQuestionService.validateAndCanonicalize(
+            LocalInteractionService.validateAndCanonicalize(
                 QUESTION,
                 json("{\"kind\":\"answered\",\"answers\":{\"unknown\":{\"text\":\"x\"}}}")));
     assertThrows(
         DomainException.class,
-        () -> LocalQuestionService.validateAndCanonicalize(QUESTION, json("{\"kind\":\"other\"}")));
+        () ->
+            LocalInteractionService.validateAndCanonicalize(
+                QUESTION, json("{\"kind\":\"other\"}")));
   }
 
   @Test
@@ -72,11 +74,11 @@ class LocalQuestionServiceTest {
     assertThrows(
         DomainException.class,
         () ->
-            LocalQuestionService.validateAndCanonicalize(
+            LocalInteractionService.validateAndCanonicalize(
                 secret, json("{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"x\"}}}")));
     assertEquals(
         "{\"kind\":\"declined\"}",
-        LocalQuestionService.validateAndCanonicalize(secret, json("{\"kind\":\"declined\"}")));
+        LocalInteractionService.validateAndCanonicalize(secret, json("{\"kind\":\"declined\"}")));
   }
 
   @Test
@@ -86,7 +88,7 @@ class LocalQuestionServiceTest {
         json("{\"kind\":\"answered\",\"answers\":{\"name\":{\"text\":\"%s\"}}}".formatted(text));
     assertThrows(
         DomainException.class,
-        () -> LocalQuestionService.validateAndCanonicalize(QUESTION, answer));
+        () -> LocalInteractionService.validateAndCanonicalize(QUESTION, answer));
   }
 
   private static JsonNode json(String value) {

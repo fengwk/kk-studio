@@ -110,14 +110,14 @@ public final class LocalStepProjector {
         state.question = null;
         return new Projection(state.freeze(frame), actions);
       }
-      if (!(frame instanceof LocalStepFrame.Job)
+      if (!sideband(frame)
           && !(frame instanceof LocalStepFrame.Session)
           && !(frame instanceof LocalStepFrame.Question)) {
         state.realigning = false;
       }
     }
 
-    if (state.pending != null && !(frame instanceof LocalStepFrame.Job)) {
+    if (state.pending != null && !sideband(frame)) {
       boolean stopped =
           frame instanceof LocalStepFrame.Ended end && end.outcome().kind().equals("aborted");
       state.close(
@@ -139,6 +139,8 @@ public final class LocalStepProjector {
       }
       if (frame instanceof LocalStepFrame.Job job) {
         state.job(job.job(), actions);
+      } else if (sideband(frame)) {
+        // Pending approvals are interaction records in the journal, not step content.
       } else if (frame instanceof LocalStepFrame.Text
           || frame instanceof LocalStepFrame.Thinking
           || frame instanceof LocalStepFrame.Tool
@@ -212,6 +214,13 @@ public final class LocalStepProjector {
       }
     }
     return new Projection(state.freeze(frame), actions);
+  }
+
+  /** Facts about background work or other sessions, which can arrive at any point of a step. */
+  private static boolean sideband(LocalStepFrame frame) {
+    return frame instanceof LocalStepFrame.Job
+        || frame instanceof LocalStepFrame.Approval
+        || frame instanceof LocalStepFrame.ApprovalClosed;
   }
 
   public static Map<String, String> pendingInputs(JsonNode journal, List<ThreadCommand> commands) {
@@ -645,15 +654,15 @@ public final class LocalStepProjector {
         tool.callId(),
         tool.tool(),
         "native",
-        arguments(tool),
+        arguments(tool.input()),
         null,
         !known && outcome == null ? null : status,
         !known && outcome == null ? null : output,
         details.toString());
   }
 
-  private static String arguments(LocalStepFrame.Tool tool) {
-    String input = tool.input();
+  /** Tool input as an object: native plain text is wrapped as {@code {"input": ...}}. */
+  public static String arguments(String input) {
     JsonNode arguments = null;
     if (input != null) {
       try {
@@ -718,7 +727,8 @@ public final class LocalStepProjector {
       if (kind.equals("tool")) {
         var tool = open.tools().get(part.value());
         result.add(
-            new ToolCallMessageContent(tool.callId(), tool.tool(), "native", arguments(tool)));
+            new ToolCallMessageContent(
+                tool.callId(), tool.tool(), "native", arguments(tool.input())));
       } else {
         text.append(part.value());
       }

@@ -32,7 +32,12 @@ public interface EnvironmentHostQueries {
 
   sealed interface RuntimeProbe permits RuntimeProbe.Available, RuntimeProbe.Unsupported {
     record Available(
-        String version, boolean answer, boolean compact, boolean nativeAgent, String steer)
+        String version,
+        boolean answer,
+        boolean approvals,
+        boolean compact,
+        boolean nativeAgent,
+        String steer)
         implements RuntimeProbe {}
 
     record Unsupported() implements RuntimeProbe {}

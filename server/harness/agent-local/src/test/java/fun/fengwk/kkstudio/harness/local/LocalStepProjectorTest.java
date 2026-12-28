@@ -30,7 +30,7 @@ class LocalStepProjectorTest {
     return frame(
         "session",
         1,
-        "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":false}");
+        "\"nativeSessionId\":\"s\",\"capabilities\":{\"answer\":true,\"approve\":false,\"steer\":true,\"stopJob\":false}");
   }
 
   @Test

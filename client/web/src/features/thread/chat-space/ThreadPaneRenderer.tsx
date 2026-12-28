@@ -284,7 +284,9 @@ function RootPane({
   const modelSelection = displayModel.modelSelection
   const localModelSelection = displayModel.localModelSelection
   // Permission writes use the active turn owner when active, or starter authorization while idle.
+  // A Local runtime that cannot ask before running has nothing to switch; unknown before the first run.
   const showPermission = driver === 'builtin'
+    || (driver === 'local' && (threadDriver !== 'local' || localRuntimeCapabilities?.approvals !== false))
   const canChangePermission = (canAppend || canStart) && !mergeLocked
   const snapshotRevision = projection.thread
     ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`

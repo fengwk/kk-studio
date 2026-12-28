@@ -371,7 +371,7 @@ class LocalTurnWorkerTest {
   void unknownAnswerUsesOnlyReceiptLookupAfterStopEvenWithoutQuestionInSnapshot() {
     var answer = new LocalTurnWorker.Answer(UUID.randomUUID(), "question", "{}", true);
     LocalTurnWorker.Launch launch =
-        new LocalTurnWorker.Launch(AUTHORIZATION, PLAN, true, false, EPOCH, 0, true, answer);
+        new LocalTurnWorker.Launch(AUTHORIZATION, PLAN, true, false, EPOCH, 0, true, answer, false);
     FakeJournal journal = new FakeJournal(launch);
     FakeConnection client = new FakeConnection(ORIGINAL_ROUTE);
     client.reply(snapshot(State.RUNNING, EPOCH, 0));
@@ -387,6 +387,43 @@ class LocalTurnWorkerTest {
     assertEquals(
         List.of("prepare", "observe", "beforeControl", "answer", "yield:true:false"),
         journal.order);
+  }
+
+  @Test
+  void deliversEveryRecordedDecisionInOneClaimAndKeepsAnUnsettledOneForTheNext() {
+    var launch =
+        new LocalTurnWorker.Launch(AUTHORIZATION, PLAN, true, false, EPOCH, 0, false, null, true);
+    FakeJournal journal = new FakeJournal(launch);
+    journal.decisions.add(new LocalTurnWorker.Decision("approval-1", true, ""));
+    journal.decisions.add(new LocalTurnWorker.Decision("approval-2", false, "not here"));
+    FakeConnection client = new FakeConnection(ORIGINAL_ROUTE);
+    for (int reply = 0; reply < 3; reply++) {
+      client.reply(snapshot(State.RUNNING, EPOCH, 0));
+    }
+    ClaimedWork claim = claim();
+    worker(client, journal, claimStore(claim)).accept(claim);
+
+    assertEquals(
+        List.of(
+            new LocalTurnGateway.Approve("approval-1", true, ""),
+            new LocalTurnGateway.Approve("approval-2", false, "not here")),
+        client.controls.stream()
+            .map(Call::control)
+            .filter(LocalTurnGateway.Approve.class::isInstance)
+            .toList());
+    assertTrue(journal.decisions.isEmpty());
+
+    FakeJournal unsettled = new FakeJournal(launch);
+    unsettled.decisions.add(new LocalTurnWorker.Decision("approval-3", true, ""));
+    unsettled.decisionSettled = false;
+    FakeConnection retry = new FakeConnection(ORIGINAL_ROUTE);
+    retry.reply(snapshot(State.RUNNING, EPOCH, 0));
+    retry.reply(snapshot(State.RUNNING, EPOCH, 0));
+    ClaimedWork next = claim();
+    worker(retry, unsettled, claimStore(next)).accept(next);
+
+    assertEquals(1, retry.count(LocalTurnGateway.Approve.class));
+    assertEquals(1, unsettled.decisions.size());
   }
 
   @Test
@@ -511,7 +548,7 @@ class LocalTurnWorkerTest {
       FakeJournal journal =
           new FakeJournal(
               new LocalTurnWorker.Launch(
-                  AUTHORIZATION, PLAN, true, false, EPOCH, 1, false, answer));
+                  AUTHORIZATION, PLAN, true, false, EPOCH, 1, false, answer, false));
       journal.onObserve = () -> store.ownedToken.set(null);
       FakeConnection client = new FakeConnection(ORIGINAL_ROUTE);
       client.reply(snapshot(State.RUNNING, EPOCH, 1));
@@ -638,7 +675,7 @@ class LocalTurnWorkerTest {
   private static LocalTurnWorker.Launch launch(
       boolean accepted, boolean offered, String epoch, long cursor, boolean abort) {
     return new LocalTurnWorker.Launch(
-        AUTHORIZATION, PLAN, accepted, offered, epoch, cursor, abort, null);
+        AUTHORIZATION, PLAN, accepted, offered, epoch, cursor, abort, null, false);
   }
 
   private LocalTurnWorker worker(
@@ -825,12 +862,29 @@ class LocalTurnWorkerTest {
     private int yieldCount;
     private LocalTurnWorker.Steer steer;
     private LocalTurnWorker.JobStop jobStop;
+    private final ArrayDeque<LocalTurnWorker.Decision> decisions = new ArrayDeque<>();
+    private boolean decisionSettled = true;
     private Runnable onBeforeStart = () -> {};
     private Runnable onBeforeControl = () -> {};
     private Runnable onReserveJobStop = () -> {};
     private Runnable onReserveSteer = () -> {};
     private Runnable onObserve = () -> {};
     private Runnable onAfterCommit = () -> {};
+
+    @Override
+    public LocalTurnWorker.Decision nextDecision(ClaimedWork claim, Route route) {
+      return decisions.peek();
+    }
+
+    @Override
+    public boolean recordDecision(
+        ClaimedWork claim, Route route, LocalTurnWorker.Decision decision, Snapshot reply) {
+      order.add("decision:" + decision.approvalId() + ":" + decisionSettled);
+      if (decisionSettled) {
+        decisions.remove(decision);
+      }
+      return decisionSettled;
+    }
 
     @Override
     public LocalTurnWorker.JobStop reserveJobStop(ClaimedWork claim, Route route) {
@@ -920,7 +974,8 @@ class LocalTurnWorkerTest {
                 event.epoch(),
                 event.cursor(),
                 launch.abort(),
-                launch.answer());
+                launch.answer(),
+                launch.approvals());
         order.set(order.size() - 1, "commit:" + event.cursor());
       }
       onAfterCommit.run();
