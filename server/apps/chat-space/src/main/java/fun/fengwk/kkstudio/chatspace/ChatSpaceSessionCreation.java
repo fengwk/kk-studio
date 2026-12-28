@@ -331,6 +331,10 @@ public class ChatSpaceSessionCreation {
                     throw DomainException.conflict(
                         "TURN_PLACEMENT_CHANGED", "Source environment changed");
                   }
+                  if (directory.mode() == WorkspaceMode.EXISTING && request.useCurrentFiles()) {
+                    throw DomainException.validation(
+                        "useCurrentFiles", "EXISTING workspaces do not select file versions");
+                  }
                   var existing = harness.findThreadState(branchThread).orElse(null);
                   if (existing != null) {
                     if (!directory.sessionId().equals(existing.sessionId())
@@ -375,7 +379,7 @@ public class ChatSpaceSessionCreation {
                   }
                   if (directory.mode() == WorkspaceMode.MANAGED
                       && request.expectedHeadEntryId() != null
-                      && !harness.isTreeConverged(source)) {
+                      && !isSourceIdleAndSettled(source)) {
                     throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution");
                   }
                   var agent = resolveAgent(request.agentId(), grant.agentOwnerId());
@@ -524,9 +528,14 @@ public class ChatSpaceSessionCreation {
     if (!baselineHead.equals(current.headEntryId())) {
       throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "Source Thread head changed");
     }
-    if (!harness.isTreeConverged(source)) {
-      throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution");
+    if (!isSourceIdleAndSettled(source)) {
+      throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution or checkpoint");
     }
+  }
+
+  private boolean isSourceIdleAndSettled(UUID source) {
+    var versions = workspaceVersions.getIfAvailable();
+    return harness.isTreeConverged(source) && (versions == null || !versions.isPending(source));
   }
 
   private static DomainException conflict(HarnessConflictReason reason, String detail) {

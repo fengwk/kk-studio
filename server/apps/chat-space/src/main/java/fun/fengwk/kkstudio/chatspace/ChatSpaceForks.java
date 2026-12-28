@@ -10,8 +10,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.session.Names;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
@@ -37,6 +41,7 @@ public class ChatSpaceForks {
   private final TransactionTemplate write;
   private final EnvironmentHostQueries hostQueries;
   private final ObjectProvider<HostWorkspace> hostWorkspaces;
+  private final HarnessRuntime harness;
 
   public ChatSpaceForks(
       SpaceAccess access,
@@ -46,7 +51,8 @@ public class ChatSpaceForks {
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
       EnvironmentHostQueries hostQueries,
-      ObjectProvider<HostWorkspace> hostWorkspaces) {
+      ObjectProvider<HostWorkspace> hostWorkspaces,
+      HarnessRuntime harness) {
     this.access = access;
     this.spaces = spaces;
     this.directories = directories;
@@ -56,6 +62,7 @@ public class ChatSpaceForks {
     this.write.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     this.hostQueries = hostQueries;
     this.hostWorkspaces = hostWorkspaces;
+    this.harness = harness;
   }
 
   public record Request(
@@ -134,6 +141,28 @@ public class ChatSpaceForks {
                     + "\n"
                     + name)
                 .getBytes(StandardCharsets.UTF_8));
+    var early =
+        write.execute(
+            status -> {
+              access.lockFork(
+                  actor, sourceSpace, request.sourceSessionId(), target, request.environmentId());
+              var replay = receipt(target, session);
+              if (replay.isPresent()) {
+                if (!hash.equals(replay.get().requestHash())) {
+                  throw DomainException.conflict(
+                      "IDEMPOTENCY_KEY_REUSED",
+                      "Creation key already used for a different request");
+                }
+                return Optional.of(
+                    new Created(session, thread, Long.toString(replay.get().createdTreeVersion())));
+              }
+              requireValidSourceCut(request);
+              requireGroup(target, request.groupId());
+              return Optional.<Created>empty();
+            });
+    if (early.isPresent()) {
+      return early.get();
+    }
     Prepared prepared = prepare(target, session, thread, request);
     return Objects.requireNonNull(
         write.execute(
@@ -190,6 +219,24 @@ public class ChatSpaceForks {
               }
               return new Created(session, thread, Long.toString(version));
             }));
+  }
+
+  private void requireValidSourceCut(Request request) {
+    ThreadState source =
+        harness
+            .findThreadState(request.sourceThreadId())
+            .orElseThrow(() -> DomainException.notFound("thread"));
+    if (!request.sourceSessionId().equals(source.sessionId())
+        || source.kind() != ThreadKind.USER
+        || source.parentThreadId() != null
+        || !source.id().equals(source.rootThreadId())) {
+      throw DomainException.notFound("thread");
+    }
+    if (!harness.isTurnEndOnPath(request.sourceThreadId(), request.turnEndEntryId())) {
+      throw DomainException.conflict(
+          HarnessConflictReason.INVALID_TURN_END.name(),
+          "Fork cut is not a TURN_END on the source path");
+    }
   }
 
   private Prepared prepare(UUID target, UUID session, UUID thread, Request request) {

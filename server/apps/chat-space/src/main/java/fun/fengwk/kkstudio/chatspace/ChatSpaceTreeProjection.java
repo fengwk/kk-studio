@@ -43,6 +43,10 @@ public class ChatSpaceTreeProjection {
         harness.threads(sessionIds).stream()
             .filter(thread -> thread.id().equals(thread.rootId()))
             .collect(Collectors.groupingBy(PublicThread::sessionId));
+    boolean hasManaged =
+        raw.sessions().stream()
+            .anyMatch(session -> session.workspaceMode() == WorkspaceMode.MANAGED);
+    Map<UUID, String> managedCwds = hasManaged ? workspaces.findManagedCwds(spaceId) : Map.of();
     return new ChatSpaceTreeDTO(
         Long.toString(raw.treeVersion()),
         raw.groups().stream()
@@ -55,10 +59,6 @@ public class ChatSpaceTreeProjection {
             .map(
                 session -> {
                   List<PublicThread> roots = publicThreads.getOrDefault(session.id(), List.of());
-                  Map<UUID, String> managedCwds =
-                      session.workspaceMode() == WorkspaceMode.MANAGED
-                          ? workspaces.findManagedCwds(session.id())
-                          : Map.of();
                   List<ChatSpaceTreeDTO.Branch> branches =
                       roots.stream()
                           .map(

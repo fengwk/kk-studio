@@ -21,7 +21,7 @@ import java.util.UUID;
 
 class ChatSpaceTreeProjectionTest {
   @Test
-  void loadsManagedDirectoriesOncePerSessionAndUsesSharedCwdWithoutWorkspaceQueries() {
+  void loadsAllManagedDirectoriesForSpaceOnceAndUsesSharedCwdWithoutWorkspaceQueries() {
     var directory = mock(ChatSpaceDirectory.class);
     var harness = mock(HarnessPlacementQuery.class);
     var workspaces = mock(ChatSpaceThreadWorkspaces.class);
@@ -30,10 +30,13 @@ class ChatSpaceTreeProjectionTest {
     var group = UUID.randomUUID();
     var environment = UUID.randomUUID();
     var creator = UUID.randomUUID();
-    var active = UUID.randomUUID();
+    var firstManaged = UUID.randomUUID();
+    var secondManaged = UUID.randomUUID();
     var shared = UUID.randomUUID();
-    var main = UUID.randomUUID();
-    var alternative = UUID.randomUUID();
+    var firstRoot = UUID.randomUUID();
+    var firstBranch = UUID.randomUUID();
+    var secondRoot = UUID.randomUUID();
+    var secondBranch = UUID.randomUUID();
     var sharedBranch = UUID.randomUUID();
     when(directory.list(actor, space))
         .thenReturn(
@@ -42,21 +45,33 @@ class ChatSpaceTreeProjectionTest {
                 List.of(new ChatSpaceDirectory.Group(group, null, "Project", 0)),
                 List.of(
                     new ChatSpaceDirectory.Session(
-                        active, group, 0, environment, WorkspaceMode.MANAGED, null, creator),
+                        firstManaged, group, 0, environment, WorkspaceMode.MANAGED, null, creator),
                     new ChatSpaceDirectory.Session(
-                        shared, group, 1, environment, WorkspaceMode.EXISTING, "/shared", actor))));
-    var ids = List.of(active, shared);
+                        secondManaged, group, 1, environment, WorkspaceMode.MANAGED, null, creator),
+                    new ChatSpaceDirectory.Session(
+                        shared, group, 2, environment, WorkspaceMode.EXISTING, "/shared", actor))));
+    var ids = List.of(firstManaged, secondManaged, shared);
     when(harness.sessions(ids))
-        .thenReturn(List.of(new SessionTitle(shared, "Shared"), new SessionTitle(active, "Build")));
+        .thenReturn(
+            List.of(
+                new SessionTitle(shared, "Shared"),
+                new SessionTitle(secondManaged, "Second managed"),
+                new SessionTitle(firstManaged, "First managed")));
     when(harness.threads(ids))
         .thenReturn(
             List.of(
-                new PublicThread(main, active, main, "Main"),
-                new PublicThread(UUID.randomUUID(), active, main, "Continuation"),
-                new PublicThread(alternative, active, alternative, "Alternative"),
+                new PublicThread(firstRoot, firstManaged, firstRoot, "First root"),
+                new PublicThread(firstBranch, firstManaged, firstBranch, "First branch"),
+                new PublicThread(secondRoot, secondManaged, secondRoot, "Second root"),
+                new PublicThread(secondBranch, secondManaged, secondBranch, "Second branch"),
                 new PublicThread(sharedBranch, shared, sharedBranch, "Shared branch")));
-    when(workspaces.findManagedCwds(active))
-        .thenReturn(Map.of(main, "/managed/main", alternative, "/managed/alternative"));
+    when(workspaces.findManagedCwds(space))
+        .thenReturn(
+            Map.of(
+                firstRoot, "/managed/first-root",
+                firstBranch, "/managed/first-branch",
+                secondRoot, "/managed/second-root",
+                secondBranch, "/managed/second-branch"));
 
     var tree = new ChatSpaceTreeProjection(directory, harness, workspaces).project(actor, space);
 
@@ -65,14 +80,27 @@ class ChatSpaceTreeProjectionTest {
     assertEquals(
         List.of(
             new ChatSpaceTreeDTO.Session(
-                active,
+                firstManaged,
                 group,
                 0,
-                "Build",
+                "First managed",
                 List.of(
-                    new ChatSpaceTreeDTO.Branch(main, "Main", "/managed/main"),
+                    new ChatSpaceTreeDTO.Branch(firstRoot, "First root", "/managed/first-root"),
                     new ChatSpaceTreeDTO.Branch(
-                        alternative, "Alternative", "/managed/alternative")),
+                        firstBranch, "First branch", "/managed/first-branch")),
+                environment,
+                WorkspaceMode.MANAGED,
+                null,
+                creator),
+            new ChatSpaceTreeDTO.Session(
+                secondManaged,
+                group,
+                1,
+                "Second managed",
+                List.of(
+                    new ChatSpaceTreeDTO.Branch(secondRoot, "Second root", "/managed/second-root"),
+                    new ChatSpaceTreeDTO.Branch(
+                        secondBranch, "Second branch", "/managed/second-branch")),
                 environment,
                 WorkspaceMode.MANAGED,
                 null,
@@ -80,7 +108,7 @@ class ChatSpaceTreeProjectionTest {
             new ChatSpaceTreeDTO.Session(
                 shared,
                 group,
-                1,
+                2,
                 "Shared",
                 List.of(new ChatSpaceTreeDTO.Branch(sharedBranch, "Shared branch", "/shared")),
                 environment,
@@ -88,7 +116,7 @@ class ChatSpaceTreeProjectionTest {
                 "/shared",
                 actor)),
         tree.sessions());
-    verify(workspaces, times(1)).findManagedCwds(active);
+    verify(workspaces, times(1)).findManagedCwds(space);
     verifyNoMoreInteractions(workspaces);
   }
 }
