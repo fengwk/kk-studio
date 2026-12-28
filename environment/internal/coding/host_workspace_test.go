@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -192,6 +193,18 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(checkout.Directory, "root-b.txt"), []byte("root b\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Confirmed branch loss on thread B (THREAD_BRANCH_MISSING) is safe to rebuild via REBUILD.
+	repoDir := filepath.Join(filepath.Dir(filepath.Dir(dirA)), "repository.git")
+	branchRefName := "refs/heads/threads/" + wsThreadB
+	if out, err := exec.Command("git", "--git-dir="+repoDir, "update-ref", "-d", branchRefName).CombinedOutput(); err != nil {
+		t.Fatalf("delete thread B branch ref: %v %s", err, out)
+	}
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "INSPECT", "sessionId": wsSessionID, "threadId": wsThreadB,
+	}), &status)
+	if status.UnavailableReason == nil || *status.UnavailableReason != "THREAD_BRANCH_MISSING" {
+		t.Fatalf("deleted branch status = %+v, want THREAD_BRANCH_MISSING", status)
+	}
 	var rebuilt struct {
 		Commit string `json:"commit"`
 	}
@@ -240,6 +253,29 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 		"op": "READ", "sessionId": wsSessionID, "commit": baseCommit, "filePath": "notes.txt", "maxBytes": 3,
 	})); got != "WORKSPACE_TOO_LARGE" {
 		t.Fatalf("oversized read code = %s, want WORKSPACE_TOO_LARGE", got)
+	}
+	// REBUILD on a healthy workspace is refused with a non-success stable code and keeps branch head.
+	healthyHead := wsSnapshot(t, p, wsThreadA, wsOpTwo)
+	rebuildRefused := wsCall(t, p, map[string]any{
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA,
+	})
+	if got := wsCode(t, rebuildRefused); got != "WORKSPACE_UNAVAILABLE" {
+		t.Fatalf("healthy REBUILD refusal code = %s, want WORKSPACE_UNAVAILABLE", got)
+	}
+	if after := wsSnapshot(t, p, wsThreadA, "55555555-5555-4555-8555-555555555599"); after != healthyHead {
+		t.Fatalf("healthy rebuild refusal changed state: %s -> %s", healthyHead, after)
+	}
+
+	// Corrupt bare repo metadata surfaces as REPOSITORY_CORRUPT through host.workspace.
+	if err := os.RemoveAll(repoDir); err != nil {
+		t.Fatal(err)
+	}
+	var corruptStatus workspaceStatusView
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "INSPECT", "sessionId": wsSessionID, "threadId": wsThreadA,
+	}), &corruptStatus)
+	if corruptStatus.UnavailableReason == nil || *corruptStatus.UnavailableReason != "REPOSITORY_CORRUPT" || corruptStatus.Commit != nil {
+		t.Fatalf("deleted bare repo status = %+v, want REPOSITORY_CORRUPT with null commit", corruptStatus)
 	}
 }
 

@@ -5,10 +5,18 @@ import org.jspecify.annotations.Nullable;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** Managed files on a specific READY host. Calls perform external I/O outside database locks. */
 public interface HostWorkspace {
+  Set<String> SAFE_REBUILD_REASONS =
+      Set.of(
+          "REPOSITORY_CORRUPT",
+          "UNSAFE_GIT_CONFIG",
+          "WORKTREE_GIT_FILE_MISSING",
+          "THREAD_BRANCH_MISSING");
+
   String WORKSPACE_COMMIT_UNAVAILABLE = "WORKSPACE_COMMIT_UNAVAILABLE";
   String WORKSPACE_MATERIAL_UNAVAILABLE = "WORKSPACE_MATERIAL_UNAVAILABLE";
   String WORKSPACE_REPOSITORY_CORRUPT = "WORKSPACE_REPOSITORY_CORRUPT";

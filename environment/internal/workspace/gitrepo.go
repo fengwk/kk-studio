@@ -440,14 +440,23 @@ func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID string
 		if errors.Is(err, os.ErrNotExist) {
 			return "", "WORKTREE_GIT_FILE_MISSING"
 		}
+		if isPermissionError(err) || (!errors.Is(err, ErrUnsafeContent) && !errors.Is(err, ErrWorkspaceUnhealthy)) {
+			return "", "REPOSITORY_UNAVAILABLE"
+		}
 		return "", "WORKTREE_GIT_METADATA_UNSAFE"
 	}
 	headRef, err := m.runGit(ctx, wt, nil, nil, 4096, "--git-dir="+adminDir, "--work-tree="+wt, "symbolic-ref", "-q", "HEAD")
-	if err != nil || strings.TrimSpace(string(headRef)) != branchRef(threadID) {
+	if err != nil && (ctx.Err() != nil || !isExitCode(err, 1)) {
+		return "", "REPOSITORY_UNAVAILABLE"
+	}
+	if strings.TrimSpace(string(headRef)) != branchRef(threadID) {
 		return "", "THREAD_BRANCH_MISMATCH"
 	}
 	head, ok, err := m.optionalRef(ctx, sessionID, branchRef(threadID))
-	if err != nil || !ok {
+	if err != nil {
+		return "", "REPOSITORY_UNAVAILABLE"
+	}
+	if !ok {
 		return "", "THREAD_BRANCH_MISSING"
 	}
 	return head, ""

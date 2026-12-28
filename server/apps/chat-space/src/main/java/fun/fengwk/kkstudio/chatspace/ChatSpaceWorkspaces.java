@@ -41,21 +41,6 @@ public class ChatSpaceWorkspaces {
   public static final String COMMIT_UNAVAILABLE = HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE;
   static final String HOST_OFFLINE = "ENVIRONMENT_OFFLINE";
 
-  /**
-   * Structural managed Git metadata/worktree loss codes reported by HostWorkspace.inspect. Timeout,
-   * WORKSPACE_GIT_UNAVAILABLE, WORKSPACE_UNAVAILABLE and unexplained empty commits never qualify.
-   */
-  private static final Set<String> INVALIDATION_REASONS =
-      Set.of(
-          "NOT_PREPARED",
-          "UNSAFE_GIT_CONFIG",
-          "REPOSITORY_CORRUPT",
-          "WORKTREE_GIT_METADATA_UNSAFE",
-          "WORKTREE_GIT_FILE_MISSING",
-          "WORKTREE_REPOSITORY_MISMATCH",
-          "THREAD_BRANCH_MISMATCH",
-          "THREAD_BRANCH_MISSING");
-
   record Resolved(
       UUID threadId, UUID sessionId, UUID environmentId, WorkspaceMode mode, String cwd) {}
 
@@ -303,7 +288,7 @@ public class ChatSpaceWorkspaces {
     return status != null
         && (status.commit() == null || status.commit().isBlank())
         && status.unavailableReason() != null
-        && INVALIDATION_REASONS.contains(status.unavailableReason());
+        && HostWorkspace.SAFE_REBUILD_REASONS.contains(status.unavailableReason());
   }
 
   private Resolved requireVisible(UUID actor, UUID spaceId, UUID threadId) {

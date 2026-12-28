@@ -25,8 +25,10 @@ const (
 
 var workspaceInspectReasons = map[string]bool{
 	"NOT_PREPARED":                  true,
-	"UNSAFE_GIT_CONFIG":             true,
+	"REPOSITORY_CORRUPT":            true,
 	"REPOSITORY_UNAVAILABLE":        true,
+	"UNSAFE_GIT_CONFIG":             true,
+	"UNSAFE_METADATA":               true,
 	"WORKTREE_OWNERSHIP_UNVERIFIED": true,
 	"WORKTREE_GIT_FILE_MISSING":     true,
 	"WORKTREE_GIT_METADATA_UNSAFE":  true,
