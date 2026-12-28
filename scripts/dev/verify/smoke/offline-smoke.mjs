@@ -202,9 +202,11 @@ async function offlineChatSpaceSession(client, { spaceId, environmentId, cwd, ag
   const tree = await jsonCall('GET', `/api/chat-spaces/${spaceId}/tree`)
   const session = tree.sessions.find(({ id }) => id === accepted.sessionId)
   assert.equal(session?.environmentId, environmentId)
+  assert.equal(session.workspaceMode, 'EXISTING')
   assert.equal(session.cwd, cwd)
-  assert.ok(Array.isArray(session.threads))
   const threadId = accepted.threadId
+  assert.ok(Array.isArray(session.threads))
+  assert.equal(session.threads.find(({ id }) => id === threadId)?.cwd, cwd)
   let current
   let quiescent = false
   for (let attempt = 0; attempt < 240 && !quiescent; attempt += 1) {

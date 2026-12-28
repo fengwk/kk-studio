@@ -311,6 +311,7 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
   assert.equal(ok.approved, true)
   assert.ok(ok.writtenPngSize > 0)
   assert.equal(ok.sessionBody.cwd, directory)
+  assert.equal(ok.sessionBody.workspaceMode, 'EXISTING')
   assert.equal(ok.sessionBody.contents.length, 1)
   assert.equal(ok.sessionBody.contents[0].type, 'TEXT')
   assert.equal(readdirSync(directory).length, 0)

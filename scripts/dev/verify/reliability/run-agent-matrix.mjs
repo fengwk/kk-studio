@@ -597,6 +597,7 @@ export function buildNewSessionRequest({ testCase, prompt, agentId, environmentI
     title: `reliability-${testCase.id}`,
     groupId: null,
     environmentId,
+    workspaceMode: 'EXISTING',
     cwd,
     agentId,
     contents: [{ type: 'TEXT', text: prompt }],

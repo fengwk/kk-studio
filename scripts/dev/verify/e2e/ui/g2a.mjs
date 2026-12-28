@@ -2,6 +2,7 @@ import { baseModelConfig } from '../lib/fixtures.mjs'
 import { assert, cid } from '../lib/http.mjs'
 import {
   archiveChatSpace,
+  assertChatSpaceSessionPlacement,
   canonicalUuid,
   createChatSpace,
   deleteChatSpaceSession,
@@ -21,9 +22,24 @@ const SESSION_LABELS = {
   title: /^(?:Title|标题)$/,
   agent: /^(?:Agent)$/,
   environment: /^(?:Environment|环境)$/,
+  workspaceMode: /^(?:Directory type|目录方式)$/,
+  workspaceExisting: /^(?:Use existing directory|使用已有目录)$/,
   cwd: /^(?:Working directory|工作目录)$/,
   create: /^(?:Create session|创建会话)$/,
   cancel: /^(?:Cancel|取消)$/,
+}
+
+/** Assert the UI session dialog explicitly chose an EXISTING directory placement. */
+export function assertG2aSessionCreateBody(body, placementCwd) {
+  assert(body && typeof body === 'object' && !Array.isArray(body), 'UI session create body must be an object')
+  assert(!Object.hasOwn(body, 'contents'), 'session creation must not send a message')
+  assert(!Object.hasOwn(body, 'turnId'), 'session creation must not carry legacy turnId')
+  assert(body.workspaceMode === 'EXISTING', `UI session create must send EXISTING workspaceMode: ${JSON.stringify(body)}`)
+  const trimSlash = (value) => value.replace(/\/+$/, '') || '/'
+  assert(
+    typeof body.cwd === 'string' && body.cwd.startsWith('/') && trimSlash(body.cwd) === trimSlash(placementCwd),
+    `UI session create cwd mismatch: ${JSON.stringify(body)}`,
+  )
 }
 
 function requireCredentials(value, label) {
@@ -298,8 +314,13 @@ export async function runG2a({
     await dialog.getByRole('textbox', { name: SESSION_LABELS.title }).fill(`G2a member session ${suffix}`)
     await chooseOption(dialog, SESSION_LABELS.agent, agent.name)
     await chooseOption(dialog, SESSION_LABELS.environment, environment.name)
-    await dialog.getByRole('combobox', { name: SESSION_LABELS.cwd }).fill(placement.cwd.replace(/\/?$/, '/'))
-    await dialog.getByRole('option', { name: placement.cwd, exact: true }).waitFor({ state: 'visible' })
+    await chooseOption(dialog, SESSION_LABELS.workspaceMode, SESSION_LABELS.workspaceExisting)
+    const cwdInput = dialog.getByRole('combobox', { name: SESSION_LABELS.cwd })
+    await cwdInput.waitFor({ state: 'visible' })
+    await cwdInput.fill(placement.cwd.replace(/\/?$/, '/'))
+    const cwdOption = dialog.getByRole('option', { name: placement.cwd, exact: true })
+    await cwdOption.waitFor({ state: 'visible' })
+    await cwdOption.click()
     const message = `Y5_G2A_MEMBER_UI_MESSAGE_${suffix}`
     const requestCount = mockCompletionsServer.requests.length
 
@@ -312,9 +333,13 @@ export async function runG2a({
     const createResponse = await createResponsePromise
     const created = await createResponse.json()
     assert(createResponse.ok(), `UI session create failed: HTTP ${createResponse.status()} ${JSON.stringify(created)}`)
-    assert(!Object.hasOwn(createResponse.request().postDataJSON(), 'contents'), 'session creation must not send a message')
+    assertG2aSessionCreateBody(createResponse.request().postDataJSON(), placement.cwd)
     state.sessionId = canonicalUuid(created.sessionId, 'created.sessionId')
     state.threadId = canonicalUuid(created.threadId, 'created.threadId')
+    await assertChatSpaceSessionPlacement(apiCtx, state.space.id, state.sessionId, {
+      environmentId: environment.id,
+      cwd: placement.cwd,
+    })
 
     const reply = mockCompletionsServer.replyText
     const composer = await waitForComposer(memberPage)

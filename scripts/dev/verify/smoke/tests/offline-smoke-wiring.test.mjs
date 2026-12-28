@@ -127,7 +127,7 @@ test('test intent: explicitly requested Session smoke selects a READY Environmen
         return { sessionId, threadId, treeVersion: '1', initialCommandId }
       }
       if (method === 'GET' && requestPath === `/api/chat-spaces/${spaceId}/tree`) {
-        return { sessions: [{ id: sessionId, environmentId: readyEnvId, cwd: '/workspace', threads: [] }] }
+        return { sessions: [{ id: sessionId, environmentId: readyEnvId, workspaceMode: 'EXISTING', cwd: '/workspace', threads: [{ id: threadId, title: 'main', cwd: '/workspace' }] }] }
       }
       if (method === 'GET' && requestPath === `/api/harness/threads/${threadId}`) {
         return {
@@ -146,6 +146,7 @@ test('test intent: explicitly requested Session smoke selects a READY Environmen
     },
   }, { spaceId, agentId, withSession: true })
   assert.equal(createdBody.environmentId, readyEnvId)
+  assert.equal(createdBody.workspaceMode, 'EXISTING')
 })
 
 test('test intent: Chat Space session creation sends required placement, Idempotency-Key, and validates its receipt', async () => {
@@ -179,6 +180,7 @@ test('test intent: Chat Space session creation sends required placement, Idempot
       title: 'offline-smoke-session',
       groupId: null,
       environmentId,
+      workspaceMode: 'EXISTING',
       cwd: '/workspace/cases/offline-smoke',
       agentId,
       contents: [{ type: 'TEXT', text: 'offline-marker' }],

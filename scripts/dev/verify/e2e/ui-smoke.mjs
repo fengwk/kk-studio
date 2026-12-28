@@ -693,8 +693,12 @@ async function main(argv) {
           `created session not found in ChatSpace directory: ${JSON.stringify(tree)}`)
         assert(
           createdSession.environmentId === placement.environmentId
-            && createdSession.cwd === placement.cwd,
-          `Session directory must preserve explicit Environment placement: ${JSON.stringify(createdSession)}`,
+            && createdSession.workspaceMode === 'EXISTING'
+            && createdSession.cwd === placement.cwd
+            && Array.isArray(createdSession.threads)
+            && createdSession.threads.some(({ id }) => id === emptySession.threadId)
+            && createdSession.threads.every(({ cwd }) => cwd === placement.cwd),
+          `Session directory must preserve EXISTING Environment placement and thread cwd: ${JSON.stringify(createdSession)}`,
         )
         const persistedSessionTitle = createdSession.title
         assert(persistedSessionTitle === sessionTitle, `created Session title mismatch: ${JSON.stringify(createdSession)}`)
