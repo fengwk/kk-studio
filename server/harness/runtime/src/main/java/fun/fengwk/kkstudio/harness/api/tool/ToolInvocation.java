@@ -192,7 +192,7 @@ public record ToolInvocation(
   public ToolInvocation decideApproval(
       ToolApprovalDecision decision,
       UUID decisionId,
-      String actor,
+      UUID actorId,
       String reason,
       Instant decidedAt,
       Instant now) {
@@ -200,7 +200,7 @@ public record ToolInvocation(
     if (approval == null) {
       throw new IllegalArgumentException("approval does not exist");
     }
-    ToolApproval nextApproval = approval.decide(decision, decisionId, actor, reason, decidedAt);
+    ToolApproval nextApproval = approval.decide(decision, decisionId, actorId, reason, decidedAt);
     if (nextApproval.decision() == ToolApprovalDecision.ALLOWED) {
       return withState(ToolInvocationStatus.READY, attempt, nextApproval, null, null, now);
     }

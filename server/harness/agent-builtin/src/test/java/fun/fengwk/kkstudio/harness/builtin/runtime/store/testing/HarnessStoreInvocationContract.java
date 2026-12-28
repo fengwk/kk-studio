@@ -1954,7 +1954,7 @@ public abstract class HarnessStoreInvocationContract {
     assertNull(waiting.result());
     assertNull(waiting.inputReceipt());
 
-    ToolInputReceipt receipt = new ToolInputReceipt(TestIds.id(31), "alice", T3);
+    ToolInputReceipt receipt = new ToolInputReceipt(TestIds.id(31), TestIds.id(32), T3);
     ToolResult result =
         new ToolResult(
             "call-1",

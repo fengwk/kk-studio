@@ -526,7 +526,8 @@ class HistoryPayloadMapperTest {
   @Test
   void answeredToolResultMigratesItsReceiptIntoMetadata() {
     ToolInputReceipt receipt =
-        new ToolInputReceipt(new UUID(0L, 21L), "alice", Instant.parse("2026-09-27T00:00:00Z"));
+        new ToolInputReceipt(
+            new UUID(0L, 21L), new UUID(0L, 91L), Instant.parse("2026-09-27T00:00:00Z"));
     ToolInvocation answered =
         new ToolInvocation(
             id(1L),

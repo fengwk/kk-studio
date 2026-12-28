@@ -63,18 +63,11 @@ class InteractionServiceTest {
   void submitsTurnScopedInputAfterAuthorization() {
     TurnToolInputSubmissionCommand command =
         new TurnToolInputSubmissionCommand(
-            id(100), id(1), id(103), id(101), id(102), "spoofed", false, List.of(List.of("ans")));
+            id(100), id(999), id(103), id(101), id(102), false, List.of(List.of("ans")));
     ToolInputAcceptance expected = mock(ToolInputAcceptance.class);
     TurnToolInputSubmissionCommand authenticated =
         new TurnToolInputSubmissionCommand(
-            id(100),
-            id(1),
-            id(103),
-            id(101),
-            id(102),
-            PRINCIPAL.userId().toString(),
-            false,
-            List.of(List.of("ans")));
+            id(100), PRINCIPAL.userId(), id(103), id(101), id(102), false, List.of(List.of("ans")));
     when(runtime.submitTurnToolInput(authenticated)).thenReturn(expected);
 
     assertSame(expected, service.submitInput(PRINCIPAL, command));
@@ -87,26 +80,21 @@ class InteractionServiceTest {
   @Test
   void decidesTurnScopedApproval() {
     ToolApprovalCommand approval =
-        new ToolApprovalCommand(
-            id(100), id(101), ToolApprovalDecision.DENIED, id(102), "spoofed", "rejected");
-    TurnToolApprovalCommand command = new TurnToolApprovalCommand(id(1), id(103), approval);
+        new ToolApprovalCommand(id(100), id(101), ToolApprovalDecision.DENIED, id(102), "rejected");
+    TurnToolApprovalCommand command = new TurnToolApprovalCommand(id(999), id(103), approval);
     ToolInvocation expected = mock(ToolInvocation.class);
-    ToolApprovalCommand authenticated =
-        new ToolApprovalCommand(
-            id(100),
-            id(101),
-            ToolApprovalDecision.DENIED,
-            id(102),
-            PRINCIPAL.userId().toString(),
-            "rejected");
-    when(runtime.decideTurnToolApproval(new TurnToolApprovalCommand(id(1), id(103), authenticated)))
+    ToolApprovalCommand authenticatedApproval =
+        new ToolApprovalCommand(id(100), id(101), ToolApprovalDecision.DENIED, id(102), "rejected");
+    when(runtime.decideTurnToolApproval(
+            new TurnToolApprovalCommand(PRINCIPAL.userId(), id(103), authenticatedApproval)))
         .thenReturn(expected);
 
     assertSame(expected, service.decideApproval(PRINCIPAL, command));
 
     verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
     verify(runtime)
-        .decideTurnToolApproval(new TurnToolApprovalCommand(id(1), id(103), authenticated));
+        .decideTurnToolApproval(
+            new TurnToolApprovalCommand(PRINCIPAL.userId(), id(103), authenticatedApproval));
   }
 
   /** Missing resources fail before acquiring authorization locks or invoking the Runtime write. */
@@ -116,7 +104,7 @@ class InteractionServiceTest {
     when(runtime.findRootThreadId(threadId)).thenReturn(Optional.empty());
     TurnToolInputSubmissionCommand submit =
         new TurnToolInputSubmissionCommand(
-            threadId, id(1), id(103), id(101), id(102), "alice", true, List.of());
+            threadId, id(1), id(103), id(101), id(102), true, List.of());
 
     assertThrows(DomainException.class, () -> service.submitInput(PRINCIPAL, submit));
 

@@ -529,7 +529,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             .decide(
                 ToolApprovalDecision.ALLOWED,
                 id(80),
-                "user",
+                id(81),
                 "requires approval",
                 NOW.plusSeconds(1));
     ToolResult result =

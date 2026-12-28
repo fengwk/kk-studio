@@ -802,7 +802,7 @@ comment on column harness_tool_invocation.attempt is '已确认的 start 尝试�
 comment on column harness_tool_invocation.approval is '审批记录（JSON object，可空）';
 comment on column harness_tool_invocation.result is 'terminal 成功结果（JSON object，与 error 互斥）';
 comment on column harness_tool_invocation.error is 'terminal 失败错误（JSON object，与 result 互斥）';
-comment on column harness_tool_invocation.input_receipt is '交互回执（JSON object，可空）：submissionId/actor/acceptedAt 的存在与终态关联由应用维护';
+comment on column harness_tool_invocation.input_receipt is '交互回执（JSON object，可空）：submissionId/actorId/acceptedAt 的存在与终态关联由应用维护';
 comment on column harness_tool_invocation.created_at is '创建时间（毫秒精度）';
 comment on column harness_tool_invocation.updated_at is '最后更新时间（毫秒精度）';
 comment on index idx_harness_tool_invocation_thread is '按 Thread 查找 ToolInvocation，并服务删除 Thread 时的外键检查';

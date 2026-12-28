@@ -2605,7 +2605,7 @@ public abstract class HarnessStoreJoinContract {
                       end,
                       baseline.sessionId(),
                       assistant,
-                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null),
                       T1));
           tx.commands().update(List.of(queuedCommand(tx, child, 1L).markApplied(turnStart)));
           tx.threads().update(thread.advanceHead(end, T2));

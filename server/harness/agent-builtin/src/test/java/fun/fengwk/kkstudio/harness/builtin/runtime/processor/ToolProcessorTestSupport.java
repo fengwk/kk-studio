@@ -1042,7 +1042,7 @@ public final class ToolProcessorTestSupport {
   /** 从 WAITING_APPROVAL 推进为 READY + ALLOWED decision（completed approval 前置）。 */
   static ToolInvocation decideAllowed(ToolInvocation tool, Instant now) {
     return tool.decideApproval(
-        ToolApprovalDecision.ALLOWED, new UUID(0L, 1L), "actor", "ok", now, now);
+        ToolApprovalDecision.ALLOWED, new UUID(0L, 1L), new UUID(0L, 2L), "ok", now, now);
   }
 
   static ScheduledExecutorService newScheduler() {

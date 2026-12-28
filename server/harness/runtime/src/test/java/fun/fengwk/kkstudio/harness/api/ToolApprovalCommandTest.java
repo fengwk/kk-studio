@@ -20,7 +20,6 @@ class ToolApprovalCommandTest {
             UUID.randomUUID(),
             ToolApprovalDecision.DENIED,
             UUID.randomUUID(),
-            "operator",
             "  ");
     assertNull(command.reason());
   }
@@ -33,7 +32,6 @@ class ToolApprovalCommandTest {
             UUID.randomUUID(),
             ToolApprovalDecision.DENIED,
             UUID.randomUUID(),
-            "operator",
             "not allowed");
     assertEquals("not allowed", command.reason());
   }

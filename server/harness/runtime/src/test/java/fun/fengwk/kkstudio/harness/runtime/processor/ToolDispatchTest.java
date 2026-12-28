@@ -240,7 +240,6 @@ class ToolDispatchTest {
                   toolId,
                   ToolApprovalDecision.ALLOWED,
                   UUID.randomUUID(),
-                  "reviewer",
                   null)));
     }
 

@@ -186,11 +186,10 @@ public class HarnessThreadController {
       @PathVariable UUID toolInvocationId,
       @RequestBody HarnessToolApprovalDTO request,
       StudioPrincipal principal) {
-    String operator = principal.userId().toString();
     return HarnessRuntimeResponseMapper.toToolInvocationDto(
         interactionService.decideApproval(
             principal,
             HarnessRuntimeRequestMapper.toTurnToolApprovalCommand(
-                threadId.toString(), toolInvocationId.toString(), request, operator)));
+                threadId.toString(), toolInvocationId.toString(), request, principal.userId())));
   }
 }

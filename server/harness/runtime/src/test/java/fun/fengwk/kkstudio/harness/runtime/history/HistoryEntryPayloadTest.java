@@ -324,7 +324,7 @@ class HistoryEntryPayloadTest {
     assertEquals(
         "synthetic tool results must be UNKNOWN with HISTORY_CUT reason",
         syntheticWrongStatus.getMessage());
-    ToolInputReceipt receipt = new ToolInputReceipt(id(21L), "alice", Instant.EPOCH);
+    ToolInputReceipt receipt = new ToolInputReceipt(id(21L), id(22L), Instant.EPOCH);
     IllegalArgumentException syntheticWithReceipt =
         assertThrows(
             IllegalArgumentException.class,
