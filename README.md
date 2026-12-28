@@ -28,7 +28,7 @@ Messages 和 Google Gemini。
 | 修改源码 | [`scripts/dev/app.sh`](scripts/dev/app.sh) | Backend + Vite 开发；需要 JDK 21、Maven、Node/npm、curl、jq、lsof 和已配置的数据服务 |
 | 部署到服务器 | [部署与运行](docs/operations/deployment.md) | Fat JAR、容器、多节点、外部 PostgreSQL/S3 与反向代理 |
 
-**启动 Studio 和创建对话会话是两步。** Compose 启动服务但不安装执行环境。新建会话需要可用的 Agent、已就绪的执行环境（Environment）和该机器上已有的绝对工作目录，即使只发送文字也一样。空间里已有共享环境时，无需自己安装 Daemon。
+**启动 Studio 和创建对话会话是两步。** Compose 启动服务但不安装执行环境。新建会话需要可用的 Agent 和已就绪的执行环境（Environment）。可选择托管工作区，也可指定该机器上已有的绝对工作目录。空间里已有共享环境时，无需自己安装 Daemon。
 
 ## 快速开始
 
