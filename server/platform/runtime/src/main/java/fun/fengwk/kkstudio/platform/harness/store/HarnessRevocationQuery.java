@@ -38,7 +38,7 @@ public class HarnessRevocationQuery {
               on e.id = p.parent_entry_id and e.session_id = p.session_id
           where p.kind not in ('TURN_START','TURN_END','ROOT')
       ), active as (
-          select t.root_thread_id,
+          select t.root_thread_id, t.id as source_thread_id,
                  cast(case when p.kind = 'TURN_START' then p.payload ->> 'identity'
                       when continuation.id is not null then continuation.payload ->> 'identity'
                       when q.turn_ref is not null then q.turn_ref
@@ -123,18 +123,23 @@ public class HarnessRevocationQuery {
               and e.kind = 'TURN_START' and e.session_id = t.session_id
               and e.payload ->> 'ownerThreadId' = x.thread_id::text
       ), selected as (
-          select root_thread_id, turn_ref, null::uuid as dependency_environment,
+          select root_thread_id, source_thread_id, turn_ref, null::uuid as dependency_environment,
                  null::uuid as remote_execution
           from active where turn_ref is not null
           union all
-          select t.root_thread_id, s.turn_ref, s.dependency_environment, s.remote_execution
+          select t.root_thread_id, t.id as source_thread_id, s.turn_ref, s.dependency_environment, s.remote_execution
           from surviving s join harness_thread t on t.id = s.thread_id
       )
       select s.root_thread_id, s.dependency_environment, s.remote_execution, %4$s,
-             anchor.root_thread_id as anchor_root_thread_id
+             case when anchor.id is not null and source_t.id is not null
+                    and anchor.root_thread_id = s.root_thread_id
+                    and (anchor.id = s.source_thread_id
+                         or (source_t.kind = 'COMPACTION' and anchor.id = source_t.parent_thread_id))
+                  then true else false end as source_valid
       from selected s
       left join harness_control_authorization a on a.control_id = s.turn_ref
       left join harness_thread anchor on anchor.session_id = a.session_id and anchor.id = a.thread_id
+      left join harness_thread source_t on source_t.id = s.source_thread_id and source_t.root_thread_id = s.root_thread_id
       """;
 
   final String activeTurns;
@@ -224,11 +229,9 @@ public class HarnessRevocationQuery {
                     throw new IllegalStateException(
                         "revocation turn authorization snapshot is missing");
                   }
-                  UUID root = rs.getObject("root_thread_id", UUID.class);
-                  UUID anchorRoot = rs.getObject("anchor_root_thread_id", UUID.class);
-                  if (!root.equals(anchorRoot)) {
+                  if (!rs.getBoolean("source_valid")) {
                     throw new IllegalStateException(
-                        "revocation control authorization snapshot belongs to another root");
+                        "revocation control authorization source is invalid or cross-root");
                   }
                   TurnIdentity identity = TurnAuthorizationStore.mapRow(rs, "auth_");
                   UUID environment = rs.getObject("dependency_environment", UUID.class);
@@ -236,6 +239,7 @@ public class HarnessRevocationQuery {
                       environment != null
                           && dependencies.matchesRemoteEnvironment(identity, environment);
                   boolean matched = remoteMatch || dependencies.matches(identity);
+                  UUID root = rs.getObject("root_thread_id", UUID.class);
                   UUID remote = remoteMatch ? rs.getObject("remote_execution", UUID.class) : null;
                   return new MatchRow(root, remote, matched);
                 })
