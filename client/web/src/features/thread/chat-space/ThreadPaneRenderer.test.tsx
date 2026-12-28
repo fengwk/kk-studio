@@ -12,7 +12,6 @@ import { clearBoundPendingMessage, loadBoundPendingMessage, saveBoundPendingMess
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import type { PaneFocusIntent, PaneOpenTarget } from '@/features/chat-space/pane-target'
 import { chatSpaceKeys } from '@/features/chat-space/queries'
-import { threadMergeKey } from './thread-merge'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
@@ -1203,7 +1202,7 @@ describe('ThreadPaneRenderer', () => {
     const base = idleThreadWithSentMessage()
     const waiting: HarnessThreadSnapshotDTO = {
       ...base,
-      activeTurnId: 'turn-running',
+      activeControlId: 'turn-running',
       currentActorId: 'u-test',
       thread: { ...base.thread, status: 'WAITING', version: '2' },
     }
@@ -1249,7 +1248,7 @@ describe('ThreadPaneRenderer', () => {
     expect(screen.getByRole('button', { name: '停止全部' })).toBeEnabled()
 
     mergeState = { active: null, last: { ...runningMerge, status: 'COMPLETED', targetAfter: 'after' } }
-    act(() => { queryClient.setQueryData(threadMergeKey('space', THREAD), mergeState) })
+    act(() => { queryClient.setQueryData(chatSpaceKeys.threadMerge('space', THREAD), mergeState) })
     await waitFor(() => expect(screen.getByRole('textbox', { name: '给 AI 发送消息' })).toHaveAttribute('contenteditable', 'true'))
     expect(screen.getByText('实验 B → 主线 A · 执行完成')).toBeVisible()
     expect(screen.getByText('仅表示执行结局，不代表全部采纳。')).toBeVisible()

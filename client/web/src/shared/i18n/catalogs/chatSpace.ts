@@ -235,4 +235,6 @@ export const chatSpaceCatalog = {
   'chatSpace.mergeStatus.COMPLETED': { 'en-US': 'Execution completed', 'zh-CN': '执行完成' },
   'chatSpace.mergeStatus.STOPPED': { 'en-US': 'Stopped', 'zh-CN': '已停止' },
   'chatSpace.mergeStatus.FAILED': { 'en-US': 'Failed', 'zh-CN': '失败' },
+  'chatSpace.mergePendingSaved': { 'en-US': 'Unresolved merge request saved; reopen to check or retry.', 'zh-CN': '已保留未决合并请求，重开可核对或重试。' },
+  'chatSpace.mergeOccupiedRetryHint': { 'en-US': 'Another merge currently holds these threads. Nothing new was sent; retry the saved request after it finishes.', 'zh-CN': '当前已有合并占用，未继续写入；待其结束后可用原请求键与原要求重试。' },
 } satisfies LocaleCatalog

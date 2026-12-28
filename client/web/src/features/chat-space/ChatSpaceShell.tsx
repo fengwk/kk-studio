@@ -1,4 +1,4 @@
-import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder, MessageCircle, PanelLeftOpen } from 'lucide-react'
 import { useNavigate } from 'react-router'
@@ -18,7 +18,7 @@ import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts
 import { isVersionConflict } from './chat-space-action-retry'
 import type { IdePaneLocation, PaneRenderers, PaneOpenTarget } from './pane-target'
 import { PaneLayout } from './panes'
-import { chatSpaceKeys } from './queries'
+import { chatSpaceKeys, cachedActiveMergeThreadIds, isThreadMergeQueryKey } from './queries'
 import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
 import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
@@ -31,7 +31,6 @@ import { DEFAULT_SIDEBAR_WIDTH, ChatSpaceSidebar, type SidebarTab } from './Chat
 import { ChatSpaceTree } from './ChatSpaceTree'
 import { createChatSpaceSession, createGroup, deleteTreeRow, getChatSpaceTree, moveTreeRow, renameTreeRow, type TreeDeletion } from './chat-space-api'
 import { applyChatSpaceTreeRename, chatSpaceTreeQuery } from './chat-space-tree-query'
-import { ThreadMergeLocksContext } from './thread-merge-locks'
 import './chat-space-shell.css'
 
 const chatSpaceErrors = {
@@ -133,19 +132,15 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const [sessionCreation, setSessionCreation] = useState<{ groupId?: string }>()
   const [renaming, setRenaming] = useState<TreeRow>()
   const [deletion, setDeletion] = useState<{ row: TreeRow; request: TreeDeletion; busy?: boolean; error?: string }>()
-  const [mergeLockedThreadIds, setMergeLockedThreadIds] = useState<ReadonlySet<string>>(() => new Set())
-  const reportThreadMergeLock = useCallback((threadId: string, locked: boolean) => {
-    setMergeLockedThreadIds(current => {
-      if (current.has(threadId) === locked) return current
-      const next = new Set(current)
-      if (locked) next.add(threadId)
-      else next.delete(threadId)
-      return next
-    })
-  }, [])
-  const mergeLocksValue = useMemo(
-    () => ({ lockedThreadIds: mergeLockedThreadIds, reportThreadMergeLock }),
-    [mergeLockedThreadIds, reportThreadMergeLock],
+  const mergeLockedKey = useSyncExternalStore(
+    useCallback((onStoreChange: () => void) => query.getQueryCache().subscribe(event => {
+      if (isThreadMergeQueryKey(event.query.queryKey, space.id)) onStoreChange()
+    }), [query, space.id]),
+    useCallback(() => cachedActiveMergeThreadIds(query, space.id).join(','), [query, space.id]),
+  )
+  const mergeLockedThreadIds = useMemo(
+    () => new Set(mergeLockedKey ? mergeLockedKey.split(',') : []),
+    [mergeLockedKey],
   )
   const isSessionMergeLocked = useCallback((sessionId: string) =>
     tree.sessions.some(session => session.id === sessionId && session.threads.some(thread => mergeLockedThreadIds.has(thread.id))),
@@ -386,7 +381,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
     const { id, kind } = row
     if (kind === 'folder' || kind === 'session') setDeletion({ row, request: { kind, id, expectedTreeVersion } })
   }
-  return <ThreadMergeLocksContext.Provider value={mergeLocksValue}><div className="chat-space-shell" data-fullscreen={fullscreen || undefined} data-drawer={drawer || undefined}
+  return <div className="chat-space-shell" data-fullscreen={fullscreen || undefined} data-drawer={drawer || undefined}
     onKeyDown={event => {
       if (
         event.key === 'Escape' &&
@@ -465,5 +460,5 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
           })
       },
     } : null} />
-  </div></ThreadMergeLocksContext.Provider>
+  </div>
 }

@@ -831,4 +831,24 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(within(directory).getByRole('treeitem', { name: 'Reference' })).toBeInTheDocument()
     expect(query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))?.treeVersion).toBe('2')
   })
+
+  it('disables session deletion from cached merge occupancy of either participant', async () => {
+    const otherThreadId = id(32)
+    const snapshot: ChatSpaceTreeDTO = {
+      ...tree,
+      sessions: [{ ...tree.sessions[0]!, threads: [{ id: architectureThreadId, title: 'Design' }, { id: otherThreadId, title: 'Verify' }] }],
+    }
+    const { query } = setup(vi.fn(async () => json(snapshot)), '', [space], snapshot)
+    act(() => query.setQueryData(chatSpaceKeys.threadMerge(spaceId, otherThreadId), {
+      active: { id: 'm-1', sourceThreadId: architectureThreadId, targetThreadId: otherThreadId, status: 'EXECUTING',
+        sourceCommit: null, targetBefore: null, targetAfter: null, reason: null },
+      last: null,
+    }))
+    const directory = await screen.findByRole('tree', { name: 'Directory' })
+    const row = within(directory).getByRole('treeitem', { name: 'Architecture' })
+    fireEvent.click(within(row).getByRole('button', { name: 'Actions for Architecture' }))
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeDisabled()
+    act(() => query.setQueryData(chatSpaceKeys.threadMerge(spaceId, otherThreadId), { active: null, last: null }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeEnabled())
+  })
 })

@@ -1,33 +1,41 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setLocale } from '@/shared/i18n'
-import type {
-  ChatSpaceMergeDTO,
-  ChatSpaceMergeStateDTO,
-  ChatSpaceMergeStatus,
-} from '@/shared/api/generated/contracts'
-import { ThreadMergePanel } from './ThreadMergePanel'
 import {
   THREAD_MERGE_POLL_MS,
-  threadMergeKey,
+  chatSpaceKeys,
   threadMergePollInterval,
-  useThreadMerge,
-} from './thread-merge'
+  threadMergeQuery,
+} from '@/features/chat-space/queries'
+import type { ThreadMergeDraftState } from '@/features/chat-space/queries'
+import { setLocale } from '@/shared/i18n'
+import type {
+  ChatSpaceMergeCreateDTO,
+  ChatSpaceMergeDTO,
+  ChatSpaceMergeStateDTO,
+} from '@/shared/api/generated/contracts'
+import { MERGE_INSTRUCTIONS_MAX, ThreadMergePanel } from './ThreadMergePanel'
 
 const SPACE = '10000000-0000-4000-8000-000000000001'
 const TARGET = '10000000-0000-4000-8000-00000000000a'
 const SOURCE = '10000000-0000-4000-8000-00000000000b'
 const OTHER = '10000000-0000-4000-8000-00000000000c'
+const SECOND_TARGET = '10000000-0000-4000-8000-00000000000d'
 const TARGET_HEAD = '20000000-0000-4000-8000-00000000000a'
 const SOURCE_HEAD = '20000000-0000-4000-8000-00000000000b'
 const OTHER_HEAD = '20000000-0000-4000-8000-00000000000c'
+const SECOND_TARGET_HEAD = '20000000-0000-4000-8000-00000000000d'
 
 const THREADS = [
   { id: TARGET, title: 'Main A' },
   { id: SOURCE, title: 'Experiment B' },
   { id: OTHER, title: 'Spike C' },
+]
+const SECOND_THREADS = [
+  { id: SECOND_TARGET, title: 'Main D' },
+  { id: TARGET, title: 'Main A' },
+  { id: SOURCE, title: 'Experiment B' },
 ]
 
 function mergeRecord(overrides: Partial<ChatSpaceMergeDTO> = {}): ChatSpaceMergeDTO {
@@ -49,24 +57,33 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' },
 })
 
+const TARGET_HEADS: Record<string, string> = {
+  [TARGET]: TARGET_HEAD,
+  [SECOND_TARGET]: SECOND_TARGET_HEAD,
+  [SOURCE]: SOURCE_HEAD,
+  [OTHER]: OTHER_HEAD,
+}
+
 let queryClient: QueryClient
 
 function Harness({
+  targetId = TARGET,
   workspaceMode = 'MANAGED',
   canMerge = true,
   threads = THREADS,
 }: {
+  targetId?: string
   workspaceMode?: 'MANAGED' | 'EXISTING'
   canMerge?: boolean
   threads?: readonly { id: string; title: string }[]
 }) {
-  const query = useThreadMerge(SPACE, TARGET)
+  const query = useQuery(threadMergeQuery(SPACE, targetId))
   return <ThreadMergePanel
     spaceId={SPACE}
-    targetThreadId={TARGET}
-    targetTitle="Main A"
+    targetThreadId={targetId}
+    targetTitle={threads.find(item => item.id === targetId)?.title ?? 'Target'}
     targetAgentName="Builder Agent"
-    targetHeadEntryId={TARGET_HEAD}
+    targetHeadEntryId={TARGET_HEADS[targetId]}
     threads={threads}
     workspaceMode={workspaceMode}
     canMerge={canMerge}
@@ -76,27 +93,39 @@ function Harness({
   />
 }
 
+function renderHarness(props: Parameters<typeof Harness>[0] = {}) {
+  return render(<QueryClientProvider client={queryClient}><Harness {...props} /></QueryClientProvider>)
+}
+
 function setupMergeFetch(initial: ChatSpaceMergeStateDTO = { active: null, last: null }) {
   let mergeState = initial
-  const heads: Record<string, string> = { [SOURCE]: SOURCE_HEAD, [OTHER]: OTHER_HEAD }
-  const postBodies: unknown[] = []
-  const postKeys: string[] = []
-  let onPost: ((call: number) => Promise<Response>) | undefined
+  const heads: Record<string, string> = { ...TARGET_HEADS }
+  const failedSources = new Set<string>()
+  const posts: Array<{ targetId: string; body: ChatSpaceMergeCreateDTO; key: string }> = []
+  const mergeGets: string[] = []
+  let onPost: ((info: { targetId: string; body: ChatSpaceMergeCreateDTO; key: string; call: number }) => Promise<Response | null>) | undefined
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     const method = init?.method ?? 'GET'
-    if (method === 'GET' && url.pathname.endsWith('/workspace/merge')) return json(mergeState)
+    const mergeMatch = url.pathname.match(new RegExp(`^/api/chat-spaces/${SPACE}/threads/([^/]+)/workspace/merge$`))
+    if (method === 'GET' && mergeMatch) {
+      mergeGets.push(mergeMatch[1]!)
+      return json(mergeState)
+    }
     if (method === 'GET' && url.pathname.startsWith('/api/harness/threads/')) {
       const threadId = url.pathname.split('/').pop()!
+      if (failedSources.has(threadId)) return json({ title: 'Snapshot unavailable' }, 503)
       return json({ thread: { threadId, headEntryId: heads[threadId] } })
     }
-    if (method === 'POST' && url.pathname === `/api/chat-spaces/${SPACE}/threads/${TARGET}/workspace/merge`) {
-      postBodies.push(JSON.parse(String(init?.body)))
-      postKeys.push(new Headers(init?.headers).get('Idempotency-Key') ?? '')
-      if (onPost) return onPost(postBodies.length)
-      const body = postBodies.at(-1) as { sourceThreadId: string }
-      const merge = mergeRecord({ sourceThreadId: body.sourceThreadId, status: 'EXECUTING' })
+    if (method === 'POST' && mergeMatch) {
+      const targetId = mergeMatch[1]!
+      const body = JSON.parse(String(init?.body)) as ChatSpaceMergeCreateDTO
+      const key = new Headers(init?.headers).get('Idempotency-Key') ?? ''
+      posts.push({ targetId, body, key })
+      const custom = onPost ? await onPost({ targetId, body, key, call: posts.length }) : null
+      if (custom) return custom
+      const merge = mergeRecord({ sourceThreadId: body.sourceThreadId, targetThreadId: targetId, status: 'EXECUTING' })
       mergeState = { active: merge, last: null }
       return json(merge)
     }
@@ -104,12 +133,15 @@ function setupMergeFetch(initial: ChatSpaceMergeStateDTO = { active: null, last:
   })
   vi.stubGlobal('fetch', fetchMock)
   return {
-    fetchMock,
-    postBodies,
-    postKeys,
+    posts,
+    mergeGets,
     setMergeState: (next: ChatSpaceMergeStateDTO) => { mergeState = next },
     setSourceHead: (threadId: string, head: string) => { heads[threadId] = head },
-    setOnPost: (handler: ((call: number) => Promise<Response>) | undefined) => { onPost = handler },
+    failSource: (threadId: string, failed: boolean) => {
+      if (failed) failedSources.add(threadId)
+      else failedSources.delete(threadId)
+    },
+    setOnPost: (handler: ((info: { targetId: string; body: ChatSpaceMergeCreateDTO; key: string; call: number }) => Promise<Response | null>) | undefined) => { onPost = handler },
   }
 }
 
@@ -138,23 +170,21 @@ afterEach(() => {
 describe('ThreadMergePanel', () => {
   it('limits entry to managed multi-thread sessions and disables start while target is busy', async () => {
     setupMergeFetch()
-    const { unmount } = render(<QueryClientProvider client={queryClient}>
-      <Harness workspaceMode="EXISTING" />
-    </QueryClientProvider>)
+    const { unmount } = renderHarness({ workspaceMode: 'EXISTING' })
     expect(screen.queryByRole('button', { name: 'Merge a thread…' })).toBeNull()
     unmount()
 
-    render(<QueryClientProvider client={queryClient}><Harness threads={[THREADS[0]!]} /></QueryClientProvider>)
+    renderHarness({ threads: [THREADS[0]!] })
     expect(screen.queryByRole('button', { name: 'Merge a thread…' })).toBeNull()
     cleanup()
 
-    render(<QueryClientProvider client={queryClient}><Harness canMerge={false} /></QueryClientProvider>)
+    renderHarness({ canMerge: false })
     expect(await screen.findByRole('button', { name: 'Merge a thread…' })).toBeDisabled()
   })
 
   it('confirms direction, fixed heads and target executor without client agent selection, then locks both ends', async () => {
     const api = setupMergeFetch()
-    render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>)
+    renderHarness()
     const { user, dialog } = await openDialog()
 
     expect(within(dialog).getByText(/Direction: source → target/)).toBeInTheDocument()
@@ -179,91 +209,186 @@ describe('ThreadMergePanel', () => {
     await user.click(start)
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(api.postBodies).toEqual([{
-      sourceThreadId: OTHER,
-      sourceHeadEntryId: OTHER_HEAD,
-      targetHeadEntryId: TARGET_HEAD,
-      instructions: 'Adopt verified fixes only',
-    }])
-    expect(api.postKeys[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(api.posts).toHaveLength(1)
+    expect(api.posts[0]).toMatchObject({
+      targetId: TARGET,
+      body: {
+        sourceThreadId: OTHER,
+        sourceHeadEntryId: OTHER_HEAD,
+        targetHeadEntryId: TARGET_HEAD,
+        instructions: 'Adopt verified fixes only',
+      },
+    })
+    expect(api.posts[0]!.key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(await screen.findByRole('status', { name: 'Merge in progress' })).toHaveTextContent('Spike C → Main A')
-    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(threadMergeKey(SPACE, OTHER))?.active?.id).toBe('merge-1')
-    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(threadMergeKey(SPACE, TARGET))?.active?.id).toBe('merge-1')
+    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, OTHER))?.active?.id).toBe('merge-1')
+    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, TARGET))?.active?.id).toBe('merge-1')
   })
 
   it('enforces 8192 UTF-16 code units on instructions', async () => {
     setupMergeFetch()
-    render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>)
+    renderHarness()
     const { dialog } = await openDialog()
     const textarea = within(dialog).getByRole('textbox', { name: 'Merge instructions' })
     await within(dialog).findByText(SOURCE_HEAD)
     const start = within(dialog).getByRole('button', { name: 'Start merge' })
 
-    fireEvent.change(textarea, { target: { value: '😀'.repeat(4097) } })
+    fireEvent.change(textarea, { target: { value: '😀'.repeat(MERGE_INSTRUCTIONS_MAX / 2 + 1) } })
     expect(within(dialog).getByRole('alert')).toHaveTextContent('8192')
     expect(start).toBeDisabled()
 
-    fireEvent.change(textarea, { target: { value: '😀'.repeat(4096) } })
+    fireEvent.change(textarea, { target: { value: '😀'.repeat(MERGE_INSTRUCTIONS_MAX / 2) } })
     expect(start).toBeEnabled()
   })
 
-  it('checks merge status on unknown outcome and accepts existing active merge without a second POST', async () => {
+  it.each([
+    { case: 'another source merge occupies the threads', active: mergeRecord({ id: 'other-source-merge', sourceThreadId: OTHER, targetThreadId: TARGET }) },
+    { case: 'a different caller ran the same source and target direction', active: mergeRecord({ id: 'other-caller-merge', sourceThreadId: SOURCE, targetThreadId: TARGET }) },
+  ])('never proves an unknown attempt from GET active occupancy ($case); only same-key same-body POST receipt succeeds', async ({ active: otherActive }) => {
     const api = setupMergeFetch()
-    api.setOnPost(async () => { throw new TypeError('connection lost after write') })
-    render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>)
+    api.setOnPost(async ({ call }) => {
+      if (call === 1) return json({ title: 'Bad gateway' }, 502)
+      const completed = mergeRecord({ id: 'our-receipt', status: 'COMPLETED', targetAfter: 'after' })
+      api.setMergeState({ active: null, last: completed })
+      return json(completed)
+    })
+    renderHarness()
     const { user, dialog } = await openDialog()
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Merge instructions' }), { target: { value: 'Merge carefully' } })
     await user.click(await within(dialog).findByRole('button', { name: 'Start merge' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('original request key')
-    await waitFor(() => expect(api.postBodies).toHaveLength(1))
-    expect(within(dialog).getByRole('textbox', { name: 'Merge instructions' })).toBeDisabled()
+    await waitFor(() => expect(api.posts).toHaveLength(1))
+    const originalKey = api.posts[0]!.key
+    const originalBody = api.posts[0]!.body
 
-    // Server actually started before the response was lost.
-    api.setMergeState({ active: mergeRecord(), last: null })
+    // Another operation (even the same direction) is visible via GET; it must not be treated as our receipt or written over.
+    api.setMergeState({ active: otherActive, last: null })
     await user.click(within(dialog).getByRole('button', { name: 'Check and retry' }))
+    expect(await within(dialog).getByText(/Nothing new was sent/)).toBeVisible()
+    expect(api.posts).toHaveLength(1)
+    expect(queryClient.getQueryData<ThreadMergeDraftState>(chatSpaceKeys.threadMergeDraft(SPACE, TARGET))?.attempt).toEqual({
+      key: originalKey, body: originalBody,
+    })
+    expect(within(dialog).getByRole('textbox', { name: 'Merge instructions' })).toHaveValue(originalBody.instructions)
+
+    // Occupancy finishes: only now can the user explicitly replay the original key and body.
+    api.setMergeState({ active: null, last: { ...otherActive, status: 'COMPLETED' } })
+    await act(async () => { await queryClient.refetchQueries({ queryKey: chatSpaceKeys.threadMerge(SPACE, TARGET), exact: true }) })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Check and retry' })).toBeEnabled())
+    await user.click(within(dialog).getByRole('button', { name: 'Check and retry' }))
+
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.getByRole('status', { name: 'Merge in progress' })).toBeVisible()
-    expect(api.postBodies).toHaveLength(1)
+    expect(api.posts).toHaveLength(2)
+    expect(api.posts[1]).toEqual(api.posts[0])
+    expect(screen.getByText('Experiment B → Main A · Execution completed')).toBeVisible()
+    expect(screen.getByText('Execution outcome only; does not mean everything was adopted.')).toBeVisible()
+    // Both sides' merge cache entries are updated from the terminal receipt; active queries refetch.
+    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, SOURCE))?.last?.id).toBe('our-receipt')
+    expect(queryClient.getQueryData<ChatSpaceMergeStateDTO>(chatSpaceKeys.threadMerge(SPACE, TARGET))?.last?.id).toBe('our-receipt')
   })
 
-  it('replays an unresolved request with identical key and body only after querying status', async () => {
+  it('keeps an unconfirmed attempt and key bound to its target across dialog close and panel unmount', async () => {
     const api = setupMergeFetch()
-    api.setOnPost(async call => {
-      if (call === 1) return json({ title: 'Bad gateway' }, 502)
-      const completed = mergeRecord({ status: 'COMPLETED' })
+    api.setOnPost(async ({ targetId, call }) => {
+      if (targetId === TARGET && call === 1) return json({ title: 'Bad gateway' }, 503)
+      if (targetId === SECOND_TARGET) {
+        const merge = mergeRecord({ id: 'd-merge', sourceThreadId: TARGET, targetThreadId: SECOND_TARGET, status: 'PREPARING' })
+        api.setMergeState({ active: merge, last: null })
+        return json(merge)
+      }
+      const completed = mergeRecord({ id: 'a-final', status: 'COMPLETED', targetAfter: 'after' })
       api.setMergeState({ active: null, last: completed })
       return json(completed)
     })
-    render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>)
+    const first = renderHarness()
     const { user, dialog } = await openDialog()
-    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Merge instructions' }), { target: { value: 'Keep release notes' } })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Merge instructions' }), { target: { value: 'Keep A instruction' } })
     await user.click(await within(dialog).findByRole('button', { name: 'Start merge' }))
-    await within(dialog).findByRole('alert')
-    await waitFor(() => expect(api.postBodies).toHaveLength(1))
+    await within(dialog).findByText(/original request key/)
+    const keyA = api.posts[0]!.key
 
-    await user.click(within(dialog).getByRole('button', { name: 'Check and retry' }))
-    await waitFor(() => expect(api.postBodies).toHaveLength(2))
-    expect(api.postKeys[1]).toBe(api.postKeys[0])
-    expect(api.postBodies[1]).toEqual(api.postBodies[0])
-
+    // Close dialog, then unmount and switch to another target.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    first.unmount()
+    const second = renderHarness({ targetId: SECOND_TARGET, threads: SECOND_THREADS })
+    await screen.findByRole('button', { name: 'Merge a thread…' })
+    expect(screen.queryByText(/Unresolved merge request saved/)).toBeNull()
+    const user2 = userEvent.setup()
+    await user2.click(screen.getByRole('button', { name: 'Merge a thread…' }))
+    const dialogD = await screen.findByRole('dialog', { name: 'Merge into Main D' })
+    fireEvent.change(within(dialogD).getByRole('textbox', { name: 'Merge instructions' }), { target: { value: 'Instruction for D' } })
+    await within(dialogD).findByText(TARGET_HEAD)
+    await user2.click(within(dialogD).getByRole('button', { name: 'Start merge' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.getByText('Experiment B → Main A · Execution completed')).toBeVisible()
-    expect(screen.getByText('Execution outcome only; does not mean everything was adopted.')).toBeVisible()
+    expect(api.posts).toHaveLength(2)
+    expect(api.posts[1]!.targetId).toBe(SECOND_TARGET)
+    expect(api.posts[1]!.key).not.toBe(keyA)
+
+    second.unmount()
+    api.setMergeState({ active: null, last: null })
+    renderHarness({ targetId: TARGET, threads: THREADS })
+    expect(await screen.findByText(/Unresolved merge request saved/)).toBeVisible()
+    const reopened = await openDialog()
+    const reopenedTextarea = within(reopened.dialog).getByRole('textbox', { name: 'Merge instructions' })
+    await waitFor(() => expect(reopenedTextarea).toHaveValue('Keep A instruction'))
+    api.setMergeState({ active: null, last: null })
+    await waitFor(() => expect(within(reopened.dialog).getByRole('button', { name: 'Check and retry' })).toBeEnabled())
+    await reopened.user.click(within(reopened.dialog).getByRole('button', { name: 'Check and retry' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.posts).toHaveLength(3)
+    expect(api.posts[2]).toEqual(api.posts[0])
+  })
+
+  it('blocks submission when canMerge turns false or the selected source disappears after opening', async () => {
+    const api = setupMergeFetch()
+    const view = renderHarness()
+    const { user, dialog } = await openDialog()
+    const textarea = within(dialog).getByRole('textbox', { name: 'Merge instructions' })
+    await within(dialog).findByText(SOURCE_HEAD)
+    fireEvent.change(textarea, { target: { value: 'Should not submit while busy' } })
+    const start = () => within(dialog).getByRole('button', { name: 'Start merge' })
+    expect(start()).toBeEnabled()
+
+    view.rerender(<QueryClientProvider client={queryClient}><Harness canMerge={false} /></QueryClientProvider>)
+    expect(start()).toBeDisabled()
+    await user.click(start())
+    expect(api.posts).toHaveLength(0)
+
+    view.rerender(<QueryClientProvider client={queryClient}><Harness threads={THREADS.filter(item => item.id !== SOURCE)} /></QueryClientProvider>)
+    expect(start()).toBeDisabled()
+    expect(within(dialog).getByText('Source cut point unavailable.')).toBeVisible()
+    expect(within(dialog).queryByText(SOURCE_HEAD)).toBeNull()
+    await user.click(start())
+    expect(api.posts).toHaveLength(0)
+  })
+
+  it('disables submission on failed source snapshot without stale head reuse', async () => {
+    const api = setupMergeFetch()
+    api.failSource(OTHER, true)
+    renderHarness()
+    const { user, dialog } = await openDialog()
+    await within(dialog).findByText(SOURCE_HEAD)
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Merge instructions' }), { target: { value: 'Switch source' } })
+    await user.click(within(dialog).getByRole('button', { name: 'Source thread' }))
+    await user.click(screen.getByRole('option', { name: 'Spike C' }))
+    expect(await within(dialog).findByText('Source cut point unavailable.')).toBeVisible()
+    expect(within(dialog).queryByText(OTHER_HEAD)).toBeNull()
+    expect(within(dialog).queryByText(SOURCE_HEAD)).toBeNull()
+    expect(within(dialog).getByRole('button', { name: 'Start merge' })).toBeDisabled()
+    expect(api.posts).toHaveLength(0)
   })
 
   it('refreshes heads on 409 conflict and creates a new key only for a new confirmed attempt', async () => {
     const api = setupMergeFetch()
-    let conflicts = 0
-    api.setOnPost(async call => {
+    api.setOnPost(async ({ call }) => {
       if (call === 1) {
-        conflicts += 1
         api.setSourceHead(SOURCE, OTHER_HEAD)
         return json({ title: 'Conflict', reason: 'HEAD_CHANGED' }, 409)
       }
-      return json(mergeRecord({ status: 'PREPARING' }))
+      return null
     })
-    render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>)
+    renderHarness()
     const { user, dialog } = await openDialog()
     const textarea = within(dialog).getByRole('textbox', { name: 'Merge instructions' })
     await within(dialog).findByText(SOURCE_HEAD)
@@ -275,10 +400,9 @@ describe('ThreadMergePanel', () => {
     expect(textarea).toBeEnabled()
     fireEvent.change(textarea, { target: { value: 'Adjusted instruction' } })
     await user.click(within(dialog).getByRole('button', { name: 'Start merge' }))
-    await waitFor(() => expect(api.postBodies).toHaveLength(2))
-    expect(conflicts).toBe(1)
-    expect(api.postKeys[1]).not.toBe(api.postKeys[0])
-    expect((api.postBodies[1] as { sourceHeadEntryId: string }).sourceHeadEntryId).toBe(OTHER_HEAD)
+    await waitFor(() => expect(api.posts).toHaveLength(2))
+    expect(api.posts[1]!.key).not.toBe(api.posts[0]!.key)
+    expect(api.posts[1]!.body.sourceHeadEntryId).toBe(OTHER_HEAD)
   })
 
   it('shows stable terminal reason codes and hints before repeating a previously merged source', async () => {
@@ -286,7 +410,7 @@ describe('ThreadMergePanel', () => {
       active: null,
       last: mergeRecord({ status: 'FAILED', reason: 'TARGET_AGENT_UNAVAILABLE' }),
     })
-    render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>)
+    renderHarness()
     expect(await screen.findByText('TARGET_AGENT_UNAVAILABLE')).toBeVisible()
     const { user, dialog } = await openDialog()
     expect(within(dialog).getByText(/does not auto-skip unadopted content/)).toBeVisible()
@@ -310,12 +434,12 @@ describe('ThreadMergePanel', () => {
     expect(threadMergePollInterval({ active: null, last: mergeRecord({ status: 'STOPPED' }) })).toBe(false)
 
     vi.useFakeTimers()
-    render(<QueryClientProvider client={queryClient}><Harness /></QueryClientProvider>)
+    renderHarness()
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(screen.getByRole('status', { name: 'Merge in progress' })).toBeVisible()
     expect(mergeGets).toBe(1)
 
-    state = { active: null, last: { ...activeMerge, status: 'STOPPED' as ChatSpaceMergeStatus } }
+    state = { active: null, last: { ...activeMerge, status: 'STOPPED' } }
     await act(async () => { await vi.advanceTimersByTimeAsync(THREAD_MERGE_POLL_MS + 50) })
     expect(screen.getByText('Experiment B → Main A · Stopped')).toBeVisible()
     const settledGets = mergeGets

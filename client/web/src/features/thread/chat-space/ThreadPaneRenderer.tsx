@@ -35,8 +35,7 @@ import { bindTempAttachmentUpload } from '@/platform/app-events/temp-attachments
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
-import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
-import { useReportThreadMergeLock } from '@/features/chat-space/thread-merge-locks'
+import { chatSpaceEnvironmentsQuery, chatSpaceKeys, threadMergeQuery } from '@/features/chat-space/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
@@ -52,7 +51,6 @@ import { useComposerModels } from './useComposerModels'
 import { CreateBranchDialog, type BranchCut } from './CreateBranchDialog'
 import { ForkSessionDialog } from './ForkSessionDialog'
 import { ThreadMergePanel } from './ThreadMergePanel'
-import { useThreadMerge } from './thread-merge'
 import './thread-chat-space.css'
 
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
@@ -213,9 +211,8 @@ function RootPane({
   const models = useComposerModels()
   const [branchCut, setBranchCut] = useState<BranchCut>()
   const [fork, setFork] = useState<{ endEntryId: string; title: string }>()
-  const mergeQuery = useThreadMerge(space.id, threadId, Boolean(placement) && !archived)
+  const mergeQuery = useQuery(threadMergeQuery(space.id, threadId, Boolean(placement) && !archived))
   const mergeLocked = mergeQuery.data?.active != null
-  useReportThreadMergeLock(threadId, mergeLocked)
   useEffect(() => {
     if (!mergeLocked) return
     setBranchCut(undefined)
