@@ -447,11 +447,12 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     int calls = echoGateway.calls();
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(parentId, first.toString(), UUID.randomUUID(), identity.turnId()));
+        () ->
+            runtime.cancelJob(parentId, first.toString(), UUID.randomUUID(), identity.controlId()));
     assertThrows(
         DomainException.class,
         () -> runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID()));
-    runtime.cancelJob(parentId, first.toString(), identity.actorId(), identity.turnId());
+    runtime.cancelJob(parentId, first.toString(), identity.actorId(), identity.controlId());
     runtime.cancelJob(parentId, first.toString(), identity.actorId(), UUID.randomUUID());
     assertTrue(transport.cancelled(first));
     assertFalse(transport.cancelled(second));
@@ -483,7 +484,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
                     .header("Content-Type", "application/json")
                     .POST(
                         HttpRequest.BodyPublishers.ofString(
-                            "{\"turnId\":\"" + UUID.randomUUID() + "\"}"))
+                            "{\"controlId\":\"" + UUID.randomUUID() + "\"}"))
                     .build(),
                 HttpResponse.BodyHandlers.ofString());
     assertEquals(204, response.statusCode(), response.body());
@@ -503,7 +504,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
               parentId,
               identity.actorId(),
               UUID.randomUUID(),
-              identity.turnId(),
+              identity.controlId(),
               AgentMessage.user(("history-" + index + " ").repeat(1600))),
           AcceptancePreflight.IDENTITY);
       awaitTrue(
@@ -519,7 +520,7 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
             parentId,
             identity.actorId(),
             UUID.randomUUID(),
-            identity.turnId(),
+            identity.controlId(),
             AgentMessage.user("compact shell")),
         AcceptancePreflight.IDENTITY);
     awaitTrue(

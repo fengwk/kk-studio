@@ -229,7 +229,7 @@ class HarnessTurnSubmissionServiceTest {
 
   @Test
   void appendReplayReturnsOriginalReceiptWithoutResolvingCurrentModel() {
-    UUID turnId = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
     TurnIdentity target =
         new TurnIdentity(
             UUID.randomUUID(),
@@ -244,13 +244,13 @@ class HarnessTurnSubmissionServiceTest {
             THREAD,
             ACTOR,
             KEY,
-            turnId,
+            controlId,
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))));
-    TurnReceipt receipt = new TurnReceipt(SESSION_ID, THREAD, 7, turnId);
+    TurnReceipt receipt = new TurnReceipt(SESSION_ID, THREAD, 7, controlId);
     when(runtime.findAcceptedAppendAuthorization(append)).thenReturn(Optional.of(target));
     when(acceptance.submitTurn(append, null, target)).thenReturn(receipt);
 
-    TurnReceipt replay = service.submit(ACTOR, appendSubmission(turnId));
+    TurnReceipt replay = service.submit(ACTOR, appendSubmission(controlId));
 
     assertEquals(receipt, replay);
     verify(authorization).lockActive(ACTOR, THREAD, target);
@@ -262,13 +262,13 @@ class HarnessTurnSubmissionServiceTest {
 
   @Test
   void changedAppendRequestRejectsBeforeResolvingCurrentModel() {
-    UUID turnId = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
     TurnCommand.Append append =
         new TurnCommand.Append(
             THREAD,
             ACTOR,
             KEY,
-            turnId,
+            controlId,
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))));
     when(runtime.findAcceptedAppendAuthorization(append)).thenReturn(Optional.empty());
     doThrow(DomainException.conflict("IDEMPOTENCY_KEY_REUSED", "key does not match"))
@@ -276,7 +276,8 @@ class HarnessTurnSubmissionServiceTest {
         .rejectAppendKeyReuse(append);
 
     DomainException error =
-        assertThrows(DomainException.class, () -> service.submit(ACTOR, appendSubmission(turnId)));
+        assertThrows(
+            DomainException.class, () -> service.submit(ACTOR, appendSubmission(controlId)));
 
     assertEquals("IDEMPOTENCY_KEY_REUSED", error.reason());
     verify(runtime, never()).findActiveTurn(any());
@@ -320,14 +321,14 @@ class HarnessTurnSubmissionServiceTest {
     verify(runtime).compactThread(any(CompactThreadCommand.Idle.class));
   }
 
-  private static HarnessRuntimeRequestMapper.TurnSubmission appendSubmission(UUID turnId) {
+  private static HarnessRuntimeRequestMapper.TurnSubmission appendSubmission(UUID controlId) {
     return new HarnessRuntimeRequestMapper.TurnSubmission(
         THREAD,
         KEY,
         null,
         null,
         null,
-        turnId,
+        controlId,
         new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))));
   }
 

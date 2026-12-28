@@ -744,19 +744,19 @@ class PostgresqlHarnessTransactionNotificationTest {
             PostgresqlHarnessStoreFixture.idGenerator(),
             PostgresqlHarnessStoreFixture.notificationBus(dataSource),
             List.of(PostgresqlLocalTurnStorage.factory()));
-    UUID turnId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
     jdbc.update(
         """
         insert into local_execution
             (id, session_id, thread_id, launch_entry_id, environment_id, plan)
         values (?, ?, ?, ?, ?, '{}'::jsonb)
         """,
-        turnId,
+        runId,
         root.sessionId(),
         chain.threadId(),
         root.rootEntryId(),
         ENVIRONMENT.value());
-    WorkTarget target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
+    WorkTarget target = new WorkTarget(LocalTurnWorker.TYPE, runId);
 
     try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       inTransaction(

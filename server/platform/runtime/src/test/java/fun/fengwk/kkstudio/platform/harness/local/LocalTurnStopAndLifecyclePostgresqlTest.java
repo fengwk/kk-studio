@@ -117,8 +117,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
+    UUID runId = UUID.randomUUID();
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
 
     List<Control> sent = new CopyOnWriteArrayList<>();
     LocalTurnGateway.Connection connection =
@@ -179,14 +179,14 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     long version =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     runtime.stopTurn(
-        new TurnStopCommand(seed.threadId(), seed.actor(), turnId, UUID.randomUUID(), version));
+        new TurnStopCommand(seed.threadId(), seed.actor(), runId, UUID.randomUUID(), version));
 
     assertEquals(
         "CANCELLED",
-        store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow().terminalStatus()));
+        store.readSnapshot(tx -> privateStore(tx).find(runId).orElseThrow().terminalStatus()));
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+        store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
 
     ClaimedWork woken = claimNext(store, node, Duration.ofMinutes(2)).orElse(null);
     assertNotNull(woken, "Stop must wake backing-off LOCAL_EXECUTION work immediately");
@@ -196,7 +196,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
         "Woken worker must send Abort to Daemon immediately");
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+        store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
   }
 
   @Test
@@ -207,8 +207,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
+    UUID runId = UUID.randomUUID();
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
 
     ClaimedWork initialClaim = claimNext(store, node, Duration.ofMinutes(2)).orElseThrow();
     reschedule(store, initialClaim, Duration.ofSeconds(30));
@@ -233,18 +233,18 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     UUID stopRequestId = UUID.randomUUID();
     TurnStopCommand stop =
-        new TurnStopCommand(seed.threadId(), seed.actor(), turnId, stopRequestId, version);
+        new TurnStopCommand(seed.threadId(), seed.actor(), runId, stopRequestId, version);
     runtime.stopTurn(stop);
 
     assertTrue(
-        store.readSnapshot(tx -> privateStore(tx).find(turnId)).isEmpty(),
+        store.readSnapshot(tx -> privateStore(tx).find(runId)).isEmpty(),
         "Provably unstarted local_execution row must be deleted on Stop");
     assertTrue(
         store
-            .readSnapshot(tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, turnId)))
+            .readSnapshot(tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, runId)))
             .isEmpty(),
         "Provably unstarted LOCAL_EXECUTION durable_work must be deleted on Stop");
-    assertTrue(store.readSnapshot(tx -> tx.exits().find(turnId)).isEmpty());
+    assertTrue(store.readSnapshot(tx -> tx.exits().find(runId)).isEmpty());
     var snapshot = runtime.getThreadSnapshot(seed.threadId());
     assertEquals(ThreadExecutionControl.STOPPED, snapshot.thread().executionControl());
     assertEquals(ThreadRuntimeStatus.IDLE, snapshot.runtimeStatus());
@@ -259,8 +259,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
+    UUID runId = UUID.randomUUID();
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
 
     List<Control> sent = new CopyOnWriteArrayList<>();
     LocalTurnGateway.Connection connection =
@@ -309,12 +309,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     long version =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     runtime.stopTurn(
-        new TurnStopCommand(seed.threadId(), seed.actor(), turnId, UUID.randomUUID(), version));
+        new TurnStopCommand(seed.threadId(), seed.actor(), runId, UUID.randomUUID(), version));
 
-    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isPresent());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isPresent());
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+        store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
 
     ClaimedWork woken = claimNext(store, node, Duration.ofMinutes(2)).orElse(null);
     assertNotNull(woken, "Authorized turn must be woken immediately on Stop");
@@ -323,11 +323,11 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     assertTrue(sent.isEmpty());
     assertEquals(
         ExecutionExitState.NOT_STARTED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
-    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isEmpty());
+        store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isEmpty());
     assertTrue(
         store
-            .readSnapshot(tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, turnId)))
+            .readSnapshot(tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, runId)))
             .isEmpty());
   }
 
@@ -339,8 +339,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
+    UUID runId = UUID.randomUUID();
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
 
     List<Control> sent = new CopyOnWriteArrayList<>();
     LocalTurnGateway.Connection connection =
@@ -400,28 +400,28 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
         route,
         List.of(
             event(
-                turnId,
+                runId,
                 "closed-epoch",
                 1,
                 EventKind.RECORD,
                 "{\"type\":\"session\",\"nativeSessionId\":\"fixture\",\"capabilities\":{\"answer\":true,\"steer\":true,\"stopJob\":true}}",
                 false),
             event(
-                turnId,
+                runId,
                 "closed-epoch",
                 2,
                 EventKind.RECORD,
                 "{\"type\":\"text\",\"step\":1,\"text\":\"done\"}",
                 false),
             event(
-                turnId,
+                runId,
                 "closed-epoch",
                 3,
                 EventKind.RECORD,
                 "{\"type\":\"step\",\"step\":1,\"continues\":false}",
                 false),
             event(
-                turnId,
+                runId,
                 "closed-epoch",
                 4,
                 EventKind.TERMINAL,
@@ -429,10 +429,10 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
                 false)));
     assertEquals(
         "SUCCEEDED",
-        store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow().terminalStatus()));
+        store.readSnapshot(tx -> privateStore(tx).find(runId).orElseThrow().terminalStatus()));
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+        store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
     reschedule(store, initialClaim, Duration.ofSeconds(30));
     assertTrue(claimNext(store, node, Duration.ofMinutes(2)).isEmpty());
 
@@ -440,7 +440,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
 
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+        store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
     ClaimedWork woken = claimNext(store, node, Duration.ofMinutes(2)).orElse(null);
     assertNotNull(
         woken, "Stop must wake backing-off LOCAL_EXECUTION work awaiting exit confirmation");
@@ -538,8 +538,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
+    UUID runId = UUID.randomUUID();
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
 
     CountDownLatch attachEntered = new CountDownLatch(1);
     CountDownLatch releaseAttach = new CountDownLatch(1);
@@ -605,7 +605,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
       long version =
           store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
       runtime.stopTurn(
-          new TurnStopCommand(seed.threadId(), seed.actor(), turnId, UUID.randomUUID(), version));
+          new TurnStopCommand(seed.threadId(), seed.actor(), runId, UUID.randomUUID(), version));
 
       releaseAttach.countDown();
       running.get(5, TimeUnit.SECONDS);
@@ -619,8 +619,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     driver.works().getFirst().process(reclaimed);
     assertEquals(
         ExecutionExitState.NOT_STARTED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
-    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isEmpty());
+        store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isEmpty());
   }
 
   @Test
@@ -631,8 +631,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
-    seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
+    UUID runId = UUID.randomUUID();
+    seedLocalTurn(store, env, runId, localPreparation(env), runId);
 
     CountDownLatch attachEntered = new CountDownLatch(1);
     CountDownLatch releaseAttach = new CountDownLatch(1);
@@ -709,8 +709,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
-    seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
+    UUID runId = UUID.randomUUID();
+    seedLocalTurn(store, env, runId, localPreparation(env), runId);
 
     CountDownLatch attachEntered = new CountDownLatch(1);
     CountDownLatch neverReleased = new CountDownLatch(1);
@@ -776,7 +776,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
           reclaimed.isPresent(),
           "handoverWork must release the in-flight LOCAL_EXECUTION claim immediately");
       assertFalse(claim.leaseToken().equals(reclaimed.get().leaseToken()));
-      var turn = store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow());
+      var turn = store.readSnapshot(tx -> privateStore(tx).find(runId).orElseThrow());
       assertNull(turn.terminalStatus());
       assertEquals(
           0,

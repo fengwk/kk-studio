@@ -64,7 +64,7 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
                       List.of(Map.of("type", "TEXT", "text", "BEGIN TWO")))),
               UUID.randomUUID().toString(),
               200);
-      String turn = receipt.path("turnId").asString();
+      String turn = receipt.path("controlId").asString();
       await(
           () -> {
             var view = request(thread, null, null, 200);
@@ -76,7 +76,7 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
           "two native jobs");
       request(
           thread + "/jobs/job-1/cancel",
-          json.writeValueAsString(Map.of("turnId", turn)),
+          json.writeValueAsString(Map.of("controlId", turn)),
           null,
           204);
       await(
@@ -96,7 +96,7 @@ class LocalJobStopProductionChainTest extends LocalProductionChainSupport {
               "native session finishes other job");
       request(
           thread + "/jobs/job-1/cancel",
-          json.writeValueAsString(Map.of("turnId", turn)),
+          json.writeValueAsString(Map.of("controlId", turn)),
           null,
           404);
       var history = request(thread, null, null, 200).path("entries");

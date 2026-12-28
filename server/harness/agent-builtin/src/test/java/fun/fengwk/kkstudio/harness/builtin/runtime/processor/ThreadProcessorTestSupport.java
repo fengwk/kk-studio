@@ -480,7 +480,7 @@ public final class ThreadProcessorTestSupport {
         if (active != null && actorId.equals(active.actorId())) {
           runtime.submitTurn(
               new TurnCommand.Append(
-                  threadId, actorId, idempotencyKey, active.turnId(), message.message()),
+                  threadId, actorId, idempotencyKey, active.controlId(), message.message()),
               AcceptancePreflight.IDENTITY);
           return idempotencyKey;
         }

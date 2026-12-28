@@ -188,12 +188,12 @@ class PostgresqlCommandSubmitterTest {
         "TURN_TARGET_INACTIVE",
         assertThrows(
                 DomainException.class,
-                () -> runtime.setTurnYolo(root.threadId(), opened.turnId(), OTHER_ACTOR, true))
+                () -> runtime.setTurnYolo(root.threadId(), opened.controlId(), OTHER_ACTOR, true))
             .reason());
-    assertTrue(runtime.setTurnYolo(root.threadId(), opened.turnId(), ACTOR, true).yoloEnabled());
+    assertTrue(runtime.setTurnYolo(root.threadId(), opened.controlId(), ACTOR, true).yoloEnabled());
     var append =
         new TurnCommand.Append(
-            root.threadId(), ACTOR, new UUID(2, 2), opened.turnId(), message("next"));
+            root.threadId(), ACTOR, new UUID(2, 2), opened.controlId(), message("next"));
     assertEquals(
         "TURN_TARGET_INACTIVE",
         assertThrows(
@@ -204,7 +204,7 @@ class PostgresqlCommandSubmitterTest {
                             root.threadId(),
                             OTHER_ACTOR,
                             append.idempotencyKey(),
-                            opened.turnId(),
+                            opened.controlId(),
                             append.message()),
                         AcceptancePreflight.IDENTITY))
             .reason());
@@ -215,7 +215,7 @@ class PostgresqlCommandSubmitterTest {
                 () ->
                     runtime.submitTurn(
                         new TurnCommand.Append(
-                            root.threadId(), ACTOR, KEY, opened.turnId(), start.message()),
+                            root.threadId(), ACTOR, KEY, opened.controlId(), start.message()),
                         AcceptancePreflight.IDENTITY))
             .reason());
     var appended = runtime.submitTurn(append, AcceptancePreflight.IDENTITY);
@@ -223,7 +223,7 @@ class PostgresqlCommandSubmitterTest {
     var initial = assertInstanceOf(UserMessageCommandPayload.class, initialCommand.payload());
     assertEquals(
         new TurnIdentity(
-            opened.turnId(),
+            opened.controlId(),
             ACTOR,
             new UUID(0L, 999L),
             start.agent(),
@@ -239,9 +239,9 @@ class PostgresqlCommandSubmitterTest {
             .identity());
     var secondAppend =
         new TurnCommand.Append(
-            root.threadId(), ACTOR, new UUID(2, 4), opened.turnId(), message("again"));
+            root.threadId(), ACTOR, new UUID(2, 4), opened.controlId(), message("again"));
     var secondReceipt = runtime.submitTurn(secondAppend, AcceptancePreflight.IDENTITY);
-    assertEquals(opened.turnId(), secondReceipt.turnId());
+    assertEquals(opened.controlId(), secondReceipt.controlId());
     assertEquals(
         initial.identity(), runtime.findAcceptedAppendAuthorization(secondAppend).orElseThrow());
     assertEquals(secondReceipt, runtime.submitTurn(secondAppend, AcceptancePreflight.IDENTITY));
@@ -285,7 +285,7 @@ class PostgresqlCommandSubmitterTest {
         "TURN_TARGET_INACTIVE",
         assertThrows(
                 DomainException.class,
-                () -> runtime.setTurnYolo(root.threadId(), opened.turnId(), ACTOR, false))
+                () -> runtime.setTurnYolo(root.threadId(), opened.controlId(), ACTOR, false))
             .reason());
     var settled = store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow());
     assertTrue(settled.yoloEnabled());
@@ -349,9 +349,9 @@ class PostgresqlCommandSubmitterTest {
     var secondReceipt = runtime.submitTurn(second, AcceptancePreflight.IDENTITY);
     var append =
         new TurnCommand.Append(
-            root.threadId(), ACTOR, new UUID(2, 4), secondReceipt.turnId(), message("append"));
+            root.threadId(), ACTOR, new UUID(2, 4), secondReceipt.controlId(), message("append"));
     var appendReceipt = runtime.submitTurn(append, AcceptancePreflight.IDENTITY);
-    assertEquals(secondReceipt.turnId(), appendReceipt.turnId());
+    assertEquals(secondReceipt.controlId(), appendReceipt.controlId());
     processOneTurn();
     assertTrue(queued(root.threadId()).isEmpty());
     assertEquals(secondReceipt, runtime.submitTurn(second, AcceptancePreflight.IDENTITY));
@@ -384,7 +384,7 @@ class PostgresqlCommandSubmitterTest {
                             root.threadId(),
                             ACTOR,
                             append.idempotencyKey(),
-                            secondReceipt.turnId(),
+                            secondReceipt.controlId(),
                             message("changed")),
                         AcceptancePreflight.IDENTITY))
             .reason());
@@ -398,7 +398,7 @@ class PostgresqlCommandSubmitterTest {
                             root.threadId(),
                             OTHER_ACTOR,
                             append.idempotencyKey(),
-                            secondReceipt.turnId(),
+                            secondReceipt.controlId(),
                             append.message()),
                         AcceptancePreflight.IDENTITY))
             .reason());
@@ -406,7 +406,7 @@ class PostgresqlCommandSubmitterTest {
         runtime
             .findAcceptedAppendAuthorization(
                 new TurnCommand.Append(
-                    root.threadId(), ACTOR, KEY, firstReceipt.turnId(), first.message()))
+                    root.threadId(), ACTOR, KEY, firstReceipt.controlId(), first.message()))
             .isEmpty());
   }
 
@@ -418,20 +418,24 @@ class PostgresqlCommandSubmitterTest {
     var appendKey = new UUID(2, 5);
     var append =
         new TurnCommand.Append(
-            root.threadId(), ACTOR, appendKey, firstReceipt.turnId(), message("append"));
+            root.threadId(), ACTOR, appendKey, firstReceipt.controlId(), message("append"));
     runtime.submitTurn(append, AcceptancePreflight.IDENTITY);
     processOneTurn();
     assertTrue(
         runtime
             .findAcceptedAppendAuthorization(
                 new TurnCommand.Append(
-                    root.threadId(), ACTOR, KEY, firstReceipt.turnId(), first.message()))
+                    root.threadId(), ACTOR, KEY, firstReceipt.controlId(), first.message()))
             .isEmpty());
     assertTrue(
         runtime
             .findAcceptedAppendAuthorization(
                 new TurnCommand.Append(
-                    root.threadId(), ACTOR, appendKey, firstReceipt.turnId(), message("changed")))
+                    root.threadId(),
+                    ACTOR,
+                    appendKey,
+                    firstReceipt.controlId(),
+                    message("changed")))
             .isEmpty());
     assertTrue(
         runtime
@@ -440,12 +444,12 @@ class PostgresqlCommandSubmitterTest {
                     root.threadId(),
                     OTHER_ACTOR,
                     appendKey,
-                    firstReceipt.turnId(),
+                    firstReceipt.controlId(),
                     append.message()))
             .isEmpty());
     assertEquals(
-        firstReceipt.turnId(),
-        runtime.findAcceptedAppendAuthorization(append).orElseThrow().turnId());
+        firstReceipt.controlId(),
+        runtime.findAcceptedAppendAuthorization(append).orElseThrow().controlId());
   }
 
   @Test
@@ -474,7 +478,7 @@ class PostgresqlCommandSubmitterTest {
         runtime.submitTurn(
             start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first"),
             AcceptancePreflight.IDENTITY);
-    runtime.setTurnYolo(root.threadId(), opened.turnId(), ACTOR, true);
+    runtime.setTurnYolo(root.threadId(), opened.controlId(), ACTOR, true);
     processOneTurn();
     var settled = store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow());
 
@@ -500,7 +504,7 @@ class PostgresqlCommandSubmitterTest {
             AcceptancePreflight.IDENTITY);
     long version = runtime.findThreadState(root.threadId()).orElseThrow().version();
     var stop =
-        new TurnStopCommand(root.threadId(), ACTOR, opening.turnId(), new UUID(8, 1), version);
+        new TurnStopCommand(root.threadId(), ACTOR, opening.controlId(), new UUID(8, 1), version);
     assertFalse(runtime.stopTurn(stop).replayed());
     var head =
         store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow().headEntryId());
@@ -518,11 +522,12 @@ class PostgresqlCommandSubmitterTest {
                         new TurnStopCommand(
                             root.threadId(),
                             OTHER_ACTOR,
-                            next.turnId(),
+                            next.controlId(),
                             stop.stopRequestId(),
                             version)))
             .reason());
-    assertEquals(next.turnId(), runtime.findActiveTurn(root.threadId()).orElseThrow().turnId());
+    assertEquals(
+        next.controlId(), runtime.findActiveTurn(root.threadId()).orElseThrow().controlId());
   }
 
   @Test
@@ -546,14 +551,14 @@ class PostgresqlCommandSubmitterTest {
                             root.threadId(),
                             OTHER_ACTOR,
                             UUID.randomUUID(),
-                            receipt.turnId(),
+                            receipt.controlId(),
                             message("intrude")),
                         AcceptancePreflight.IDENTITY))
             .reason());
     var before = runtime.findThreadState(root.threadId()).orElseThrow();
     runtime.submitTurn(
         new TurnCommand.Append(
-            root.threadId(), ACTOR, UUID.randomUUID(), receipt.turnId(), message("append")),
+            root.threadId(), ACTOR, UUID.randomUUID(), receipt.controlId(), message("append")),
         AcceptancePreflight.IDENTITY);
     processOneTurn();
     var snapshot = runtime.getThreadSnapshot(root.threadId());
@@ -586,7 +591,7 @@ class PostgresqlCommandSubmitterTest {
     var before = runtime.findThreadState(root.threadId()).orElseThrow();
     runtime.stopTurn(
         new TurnStopCommand(
-            root.threadId(), ACTOR, receipt.turnId(), UUID.randomUUID(), before.version()));
+            root.threadId(), ACTOR, receipt.controlId(), UUID.randomUUID(), before.version()));
     assertEquals(
         ThreadExecutionControl.STOPPED,
         runtime.findThreadState(root.threadId()).orElseThrow().executionControl());

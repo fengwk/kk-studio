@@ -19,12 +19,12 @@ class HarnessRuntimeRequestMapperTargetTest {
             idText(1), new HarnessThreadCompactDTO(idText(2), null));
     assertEquals(idText(1), idle.threadId().toString());
     assertEquals(idText(2), idle.expectedHeadEntryId().toString());
-    assertNull(idle.turnId());
+    assertNull(idle.controlId());
 
     var active =
         HarnessRuntimeRequestMapper.toManualCompactionTarget(
             idText(1), new HarnessThreadCompactDTO(null, idText(3)));
-    assertEquals(idText(3), active.turnId().toString());
+    assertEquals(idText(3), active.controlId().toString());
     assertNull(active.expectedHeadEntryId());
   }
 

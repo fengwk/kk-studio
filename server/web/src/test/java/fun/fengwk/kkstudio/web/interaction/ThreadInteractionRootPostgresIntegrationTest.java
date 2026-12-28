@@ -534,11 +534,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 .findFirst()
                 .orElseThrow();
         assertEquals(
-            Set.of("executionId", "kind", "registeredAt", "turnId", "actorId", "expectedVersion"),
+            Set.of(
+                "executionId", "kind", "registeredAt", "controlId", "actorId", "expectedVersion"),
             Set.copyOf(target.propertyNames()));
         assertEquals("TOOL", target.path("kind").asText());
         assertEquals(abandoned.registeredAt().toEpochMilli(), target.path("registeredAt").asLong());
-        assertEquals(turnId(toolId).toString(), target.path("turnId").asText());
+        assertEquals(controlId(toolId).toString(), target.path("controlId").asText());
         assertEquals(PRINCIPAL.userId().toString(), target.path("actorId").asText());
         assertEquals(Long.toString(stoppedVersion), target.path("expectedVersion").textValue());
 
@@ -699,7 +700,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         interactionService.decideApproval(
             PRINCIPAL,
             approvalCommand(
-                turnId(cInvocation),
+                controlId(cInvocation),
                 tree.c(),
                 cInvocation,
                 ToolApprovalDecision.ALLOWED,
@@ -734,7 +735,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         interactionService.decideApproval(
             PRINCIPAL,
             approvalCommand(
-                turnId(cInvocation),
+                controlId(cInvocation),
                 tree.c(),
                 cInvocation,
                 ToolApprovalDecision.ALLOWED,
@@ -754,7 +755,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 interactionService.decideApproval(
                     PRINCIPAL,
                     approvalCommand(
-                        turnId(cInvocation),
+                        controlId(cInvocation),
                         tree.c(),
                         cInvocation,
                         ToolApprovalDecision.DENIED,
@@ -775,7 +776,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 interactionService.decideApproval(
                     otherDeciderPrincipal,
                     approvalCommand(
-                        turnId(cInvocation),
+                        controlId(cInvocation),
                         tree.c(),
                         cInvocation,
                         ToolApprovalDecision.ALLOWED,
@@ -805,7 +806,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 interactionService.decideApproval(
                     PRINCIPAL,
                     approvalCommand(
-                        turnId(cInvocation),
+                        controlId(cInvocation),
                         tree.c(),
                         cInvocation,
                         ToolApprovalDecision.ALLOWED,
@@ -831,7 +832,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             PRINCIPAL,
             inputCommand(
                 PRINCIPAL.userId(),
-                turnId(cInvocation),
+                controlId(cInvocation),
                 tree.c(),
                 cInvocation,
                 submissionId,
@@ -857,7 +858,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             PRINCIPAL,
             inputCommand(
                 PRINCIPAL.userId(),
-                turnId(cInvocation),
+                controlId(cInvocation),
                 tree.c(),
                 cInvocation,
                 submissionId,
@@ -879,7 +880,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                     otherPrincipal,
                     inputCommand(
                         otherPrincipal.userId(),
-                        turnId(cInvocation),
+                        controlId(cInvocation),
                         tree.c(),
                         cInvocation,
                         submissionId,
@@ -898,7 +899,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                     PRINCIPAL,
                     inputCommand(
                         PRINCIPAL.userId(),
-                        turnId(cInvocation),
+                        controlId(cInvocation),
                         tree.c(),
                         cInvocation,
                         submissionId,
@@ -916,7 +917,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                     PRINCIPAL,
                     inputCommand(
                         PRINCIPAL.userId(),
-                        turnId(cInvocation),
+                        controlId(cInvocation),
                         tree.c(),
                         cInvocation,
                         UUID.randomUUID(),
@@ -1739,8 +1740,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     return toolId;
   }
 
-  private UUID turnId(UUID invocationId) {
-    return turnIdentities.get(invocationId).turnId();
+  private UUID controlId(UUID invocationId) {
+    return turnIdentities.get(invocationId).controlId();
   }
 
   private TurnIdentity frozenTurnIdentity(UUID threadId) {
@@ -1768,7 +1769,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   }
 
   private static TurnToolApprovalCommand approvalCommand(
-      UUID turnId,
+      UUID controlId,
       UUID threadId,
       UUID invocationId,
       ToolApprovalDecision decision,
@@ -1776,20 +1777,20 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       String reason) {
     return new TurnToolApprovalCommand(
         PRINCIPAL.userId(),
-        turnId,
+        controlId,
         new ToolApprovalCommand(threadId, invocationId, decision, decisionId, reason));
   }
 
   private static TurnToolInputSubmissionCommand inputCommand(
       UUID actorId,
-      UUID turnId,
+      UUID controlId,
       UUID threadId,
       UUID invocationId,
       UUID submissionId,
       boolean declined,
       List<List<String>> answers) {
     return new TurnToolInputSubmissionCommand(
-        threadId, actorId, turnId, invocationId, submissionId, declined, answers);
+        threadId, actorId, controlId, invocationId, submissionId, declined, answers);
   }
 
   private static MessagePayload userMessage() {

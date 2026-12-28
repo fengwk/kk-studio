@@ -239,7 +239,7 @@ class PostgresqlLocalTurnStorageTest {
     var store = resetStore();
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var realtime = new ArrayList<RealtimeEvent>();
-    UUID turnId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
     UUID node1 = UUID.randomUUID();
     UUID node2 = UUID.randomUUID();
     UUID daemon = UUID.randomUUID();
@@ -248,8 +248,8 @@ class PostgresqlLocalTurnStorageTest {
     var env = EnvironmentId.of(UUID.randomUUID());
     seedRoute(jdbc, env, node1, daemon, generation);
     var route1 = new Route(env.value(), daemon, generation);
-    var baseline = seedLocalTurn(store, env, turnId);
-    var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
+    var baseline = seedLocalTurn(store, env, runId);
+    var target = new WorkTarget(LocalTurnWorker.TYPE, runId);
     UUID input = baseline.input();
     assertTrue(
         store
@@ -272,9 +272,9 @@ class PostgresqlLocalTurnStorageTest {
         stale,
         route1,
         List.of(
-            event(turnId, epoch, 1, EventKind.RECORD, sessionFrame(), false),
+            event(runId, epoch, 1, EventKind.RECORD, sessionFrame(), false),
             event(
-                turnId,
+                runId,
                 epoch,
                 2,
                 EventKind.RECORD,
@@ -284,7 +284,7 @@ class PostgresqlLocalTurnStorageTest {
                 false)));
     assertEquals(2, realtime.size());
     var delta = (RealtimeEvent.ModelDelta) realtime.getFirst();
-    assertEquals(turnId, delta.modelInvocationId());
+    assertEquals(runId, delta.modelInvocationId());
     assertEquals(new ProviderStreamEvent.TextDelta("fixture result"), delta.delta());
     var output = runtime(store, node1).getThreadSnapshot(baseline.threadId()).generation();
     assertEquals(delta.sequence(), output.sequence());
@@ -297,7 +297,7 @@ class PostgresqlLocalTurnStorageTest {
         env.value());
     var terminal =
         event(
-            turnId,
+            runId,
             epoch,
             4,
             EventKind.TERMINAL,
@@ -313,7 +313,7 @@ class PostgresqlLocalTurnStorageTest {
                 route1,
                 List.of(
                     event(
-                        turnId,
+                        runId,
                         epoch,
                         3,
                         EventKind.TERMINAL,
@@ -321,7 +321,7 @@ class PostgresqlLocalTurnStorageTest {
                         false))));
     jdbc.update(
         "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_id = ?",
-        turnId);
+        runId);
     var route2 = new Route(env.value(), daemon, route2Generation);
     ClaimedWork replacement = claim(store, target, node2);
     var second =
@@ -346,7 +346,7 @@ class PostgresqlLocalTurnStorageTest {
                 route2,
                 List.of(
                     event(
-                        turnId,
+                        runId,
                         epoch,
                         3,
                         EventKind.TERMINAL,
@@ -354,7 +354,7 @@ class PostgresqlLocalTurnStorageTest {
                         false))));
     var staleDelta =
         event(
-            turnId,
+            runId,
             epoch,
             3,
             EventKind.RECORD,
@@ -365,7 +365,7 @@ class PostgresqlLocalTurnStorageTest {
     assertThrows(
         ClaimLostSignal.class, () -> second.commitEvents(stale, route2, List.of(staleDelta)));
     assertEquals(2, realtime.size());
-    var rolledBack = store.transaction(tx -> privateStore(tx).find(turnId).orElseThrow());
+    var rolledBack = store.transaction(tx -> privateStore(tx).find(runId).orElseThrow());
     assertEquals(2L, rolledBack.cursor());
     assertNull(rolledBack.terminalEntryId());
     assertEquals(
@@ -378,7 +378,7 @@ class PostgresqlLocalTurnStorageTest {
         route2,
         List.of(
             event(
-                turnId,
+                runId,
                 epoch,
                 3,
                 EventKind.RECORD,
@@ -387,7 +387,7 @@ class PostgresqlLocalTurnStorageTest {
             terminal));
     store.transaction(
         tx -> {
-          var turn = privateStore(tx).find(turnId).orElseThrow();
+          var turn = privateStore(tx).find(runId).orElseThrow();
           assertEquals(4L, turn.cursor());
           var end = tx.entries().find(turn.terminalEntryId()).orElseThrow();
           assertEquals(TurnEndOutcome.COMPLETED, ((TurnEndPayload) end.payload()).outcome());
@@ -397,22 +397,22 @@ class PostgresqlLocalTurnStorageTest {
               "fixture result",
               ((TextMessageContent) result.message().contents().getFirst()).text());
           assertEquals(
-              ExecutionExitState.UNCONFIRMED, tx.exits().find(turnId).orElseThrow().state());
+              ExecutionExitState.UNCONFIRMED, tx.exits().find(runId).orElseThrow().state());
           return null;
         });
     second.commitEvents(
-        replacement, route2, List.of(event(turnId, epoch, 5, EventKind.EXIT, null, false)));
+        replacement, route2, List.of(event(runId, epoch, 5, EventKind.EXIT, null, false)));
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
-        store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
+        store.transaction(tx -> tx.exits().find(runId).orElseThrow().state()));
     second.commitEvents(
-        replacement, route2, List.of(event(turnId, epoch, 6, EventKind.EXIT, null, true)));
+        replacement, route2, List.of(event(runId, epoch, 6, EventKind.EXIT, null, true)));
     second.yield(replacement, true, true);
     assertEquals(
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
-        store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
+        store.transaction(tx -> tx.exits().find(runId).orElseThrow().state()));
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
-    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isEmpty());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isEmpty());
   }
 
   @ParameterizedTest
@@ -428,9 +428,9 @@ class PostgresqlLocalTurnStorageTest {
         node,
         route.instance(),
         route.generation());
-    UUID executionId = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
     UUID firstRunId = UUID.randomUUID();
-    var seed = seedLocalTurn(store, env, firstRunId, localPreparation(env), executionId);
+    var seed = seedLocalTurn(store, env, firstRunId, localPreparation(env), controlId);
     var runtime = runtime(store, node);
     var identity = runtime.findActiveThreadTurn(seed.threadId()).orElseThrow();
     var appended =
@@ -439,10 +439,10 @@ class PostgresqlLocalTurnStorageTest {
                 seed.threadId(),
                 seed.actor(),
                 UUID.randomUUID(),
-                executionId,
+                controlId,
                 AgentMessage.user("second step")),
             AcceptancePreflight.IDENTITY);
-    assertEquals(executionId, appended.turnId());
+    assertEquals(controlId, appended.controlId());
     var journal =
         new PostgresqlLocalTurnJournal(
             store,
@@ -495,7 +495,7 @@ class PostgresqlLocalTurnStorageTest {
     processor.process(step);
     var second =
         store.readSnapshot(tx -> privateStore(tx).openExecutions(seed.threadId()).getFirst());
-    assertFalse(executionId.equals(second.id()));
+    assertFalse(controlId.equals(second.id()));
     assertFalse(firstRunId.equals(second.id()));
     assertEquals(identity, runtime.findActiveThreadTurn(seed.threadId()).orElseThrow());
     assertEquals("saved", LocalAgentDriver.decodePlan(second.plan()).nativeSessionId());
@@ -508,10 +508,10 @@ class PostgresqlLocalTurnStorageTest {
               seed.threadId(),
               seed.actor(),
               UUID.randomUUID(),
-              executionId,
+              controlId,
               AgentMessage.user("append using the original execution id"));
       var nextReceipt = runtime.submitTurn(nextInput, AcceptancePreflight.IDENTITY);
-      assertEquals(executionId, nextReceipt.turnId());
+      assertEquals(controlId, nextReceipt.controlId());
       assertEquals(nextReceipt, runtime.submitTurn(nextInput, AcceptancePreflight.IDENTITY));
       assertEquals(identity, runtime.findAcceptedAppendAuthorization(nextInput).orElseThrow());
     }
@@ -528,7 +528,7 @@ class PostgresqlLocalTurnStorageTest {
         new TurnStopCommand(
             seed.threadId(),
             seed.actor(),
-            executionId,
+            controlId,
             UUID.randomUUID(),
             snapshot.thread().version()));
     journal.commitEvents(
@@ -622,7 +622,7 @@ class PostgresqlLocalTurnStorageTest {
             identity.spaceId(),
             localPreparation(env));
     var runtime = runtime(store, node);
-    UUID compactExecution = runtime.compactThread(target).turnId();
+    UUID compactExecution = runtime.compactThread(target).controlId();
     UUID compact =
         store.readSnapshot(
             tx -> privateStore(tx).openExecutions(baseline.threadId()).getFirst().id());
@@ -683,12 +683,12 @@ class PostgresqlLocalTurnStorageTest {
     var store = resetStore();
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var env = EnvironmentId.of(UUID.randomUUID());
-    UUID turnId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
     UUID node = UUID.randomUUID();
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    var fixture = seedLocalTurn(store, env, turnId);
+    var fixture = seedLocalTurn(store, env, runId);
     var runtime = runtime(store, node);
     var journal =
         new PostgresqlLocalTurnJournal(
@@ -698,16 +698,16 @@ class PostgresqlLocalTurnStorageTest {
             PREPARATION,
             () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var route = new Route(env.value(), daemon, generation);
-    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, runId), node);
     journal.prepare(claim, route);
     journal.beforeStart(claim, route);
     journal.commitEvents(
         claim,
         route,
         List.of(
-            event(turnId, "fixture-epoch", 1, EventKind.RECORD, sessionFrame(), false),
+            event(runId, "fixture-epoch", 1, EventKind.RECORD, sessionFrame(), false),
             event(
-                turnId,
+                runId,
                 "fixture-epoch",
                 2,
                 EventKind.TERMINAL,
@@ -716,23 +716,23 @@ class PostgresqlLocalTurnStorageTest {
             """,
                 false)));
     var before = runtime.getThreadSnapshot(fixture.threadId());
-    UUID endEntryId = privateTurn(store, turnId).terminalEntryId();
+    UUID endEntryId = privateTurn(store, runId).terminalEntryId();
 
     runtime.stopRevokedTurns(
         List.of(fixture.threadId()),
-        identity -> identity.turnId().equals(turnId),
+        identity -> identity.controlId().equals(runId),
         (turn, fact) -> false);
 
     var after = runtime.getThreadSnapshot(fixture.threadId());
     assertEquals(before.thread(), after.thread());
-    assertEquals(endEntryId, privateTurn(store, turnId).terminalEntryId());
+    assertEquals(endEntryId, privateTurn(store, runId).terminalEntryId());
     store.readSnapshot(
         tx -> {
-          var turn = privateStore(tx).find(turnId).orElseThrow();
+          var turn = privateStore(tx).find(runId).orElseThrow();
           var end =
               (TurnEndPayload) tx.entries().find(turn.terminalEntryId()).orElseThrow().payload();
           assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
-          var exit = tx.exits().find(turnId).orElseThrow();
+          var exit = tx.exits().find(runId).orElseThrow();
           assertEquals(ExecutionExitState.UNCONFIRMED, exit.state());
           assertNotNull(exit.accessRevokedAt());
           return null;
@@ -746,12 +746,12 @@ class PostgresqlLocalTurnStorageTest {
     var store = resetStore();
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var env = EnvironmentId.of(UUID.randomUUID());
-    UUID turnId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
     UUID node = UUID.randomUUID();
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    var fixture = seedLocalTurn(store, env, turnId);
+    var fixture = seedLocalTurn(store, env, runId);
     UUID threadId = fixture.threadId();
     var runtime = runtime(store, node);
     var journal =
@@ -762,7 +762,7 @@ class PostgresqlLocalTurnStorageTest {
             PREPARATION,
             () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var route = new Route(env.value(), daemon, generation);
-    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, runId), node);
     journal.prepare(claim, route);
     journal.beforeStart(claim, route);
     String epoch = UUID.randomUUID().toString();
@@ -771,13 +771,13 @@ class PostgresqlLocalTurnStorageTest {
         route,
         List.of(
             event(
-                turnId,
+                runId,
                 epoch,
                 1,
                 EventKind.RECORD,
                 "{\"type\":\"session\",\"nativeSessionId\":\"old\"}",
                 false)));
-    var target = runtime.findExecutionAbandonmentTarget(threadId, turnId).orElseThrow();
+    var target = runtime.findExecutionAbandonmentTarget(threadId, runId).orElseThrow();
     assertEquals(fixture.start(), target.turnStartEntryId());
     store.transaction(
         tx -> {
@@ -810,33 +810,29 @@ class PostgresqlLocalTurnStorageTest {
         DomainErrorCode.NOT_FOUND,
         assertThrows(
                 DomainException.class,
-                () ->
-                    runtime.abandonExecution(threadId, turnId, UUID.randomUUID(), target, stopped))
+                () -> runtime.abandonExecution(threadId, runId, UUID.randomUUID(), target, stopped))
             .code());
-    runtime.abandonExecution(threadId, turnId, fixture.actor(), target, stopped);
-    var abandoned = store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow());
+    runtime.abandonExecution(threadId, runId, fixture.actor(), target, stopped);
+    var abandoned = store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow());
     assertEquals(ExecutionExitState.ABANDONED, abandoned.state());
     assertNull(abandoned.confirmedAt());
-    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isPresent());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isPresent());
     assertTrue(journal.prepare(claim, route).abort());
     assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
-    journal.commitEvents(
-        claim, route, List.of(event(turnId, epoch, 2, EventKind.EXIT, null, true)));
+    journal.commitEvents(claim, route, List.of(event(runId, epoch, 2, EventKind.EXIT, null, true)));
     assertTrue(store.readSnapshot(tx -> privateStore(tx).binding(threadId)).isEmpty());
-    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isPresent());
-    var confirmed = store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isPresent());
+    var confirmed = store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow());
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, confirmed.state());
     assertEquals(abandoned.abandonedAt(), confirmed.abandonedAt());
     journal.yield(claim, true, true);
     store.readSnapshot(
         tx -> {
-          assertTrue(privateStore(tx).find(turnId).isEmpty());
-          assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, turnId)).isEmpty());
+          assertTrue(privateStore(tx).find(runId).isEmpty());
+          assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, runId)).isEmpty());
           assertEquals(
-              ExecutionExitState.REMOTE_ACKNOWLEDGED,
-              tx.exits().find(turnId).orElseThrow().state());
-          assertEquals(
-              abandoned.abandonedAt(), tx.exits().find(turnId).orElseThrow().abandonedAt());
+              ExecutionExitState.REMOTE_ACKNOWLEDGED, tx.exits().find(runId).orElseThrow().state());
+          assertEquals(abandoned.abandonedAt(), tx.exits().find(runId).orElseThrow().abandonedAt());
           return null;
         });
   }
@@ -846,12 +842,12 @@ class PostgresqlLocalTurnStorageTest {
     var store = resetStore();
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     var env = EnvironmentId.of(UUID.randomUUID());
-    UUID turnId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
     UUID node = UUID.randomUUID();
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    seedLocalTurn(store, env, turnId);
+    seedLocalTurn(store, env, runId);
     var journal =
         new PostgresqlLocalTurnJournal(
             store,
@@ -860,18 +856,18 @@ class PostgresqlLocalTurnStorageTest {
             PREPARATION,
             () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var route = new Route(env.value(), daemon, generation);
-    var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
+    var target = new WorkTarget(LocalTurnWorker.TYPE, runId);
     var claim = claim(store, target, node);
     assertNotNull(journal.prepare(claim, route));
     journal.beforeStart(claim, route);
     jdbc.update(
         "update local_execution set plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
-        turnId);
+        runId);
 
     assertNull(journal.prepare(claim, route));
     journal.yield(claim, true, true);
 
-    assertEquals("FAILED", privateTurn(store, turnId).terminalStatus());
+    assertEquals("FAILED", privateTurn(store, runId).terminalStatus());
     assertEquals(
         "The Local turn was rejected: LOCAL_PLAN_INCOMPATIBLE",
         jdbc.queryForObject(
@@ -882,12 +878,12 @@ class PostgresqlLocalTurnStorageTest {
             where turn.id = ?
             """,
             String.class,
-            turnId));
+            runId));
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
-        store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+        store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
     assertTrue(store.readSnapshot(tx -> tx.work().find(target)).isEmpty());
-    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(turnId)).isPresent());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isPresent());
   }
 
   @Test
@@ -897,13 +893,13 @@ class PostgresqlLocalTurnStorageTest {
     var source = PostgresqlHarnessStoreFixture.dataSource();
     var jdbc = new JdbcTemplate(source);
     var env = EnvironmentId.of(UUID.randomUUID());
-    UUID turnId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
     UUID node = UUID.randomUUID();
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    var fixture = seedLocalTurn(store, env, turnId);
-    var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
+    var fixture = seedLocalTurn(store, env, runId);
+    var target = new WorkTarget(LocalTurnWorker.TYPE, runId);
     var route = new AtomicReference<>(new Route(env.value(), daemon, generation));
     var response =
         new AtomicReference<>(
@@ -937,8 +933,8 @@ class PostgresqlLocalTurnStorageTest {
                     String requestId,
                     UUID executionId,
                     LocalTurnGateway.Control control) {
-                  assertEquals(turnId, requestedTurn);
-                  assertEquals(turnId, executionId);
+                  assertEquals(runId, requestedTurn);
+                  assertEquals(runId, executionId);
                   if (control instanceof LocalTurnGateway.Start) {
                     assertEquals(1, starts.incrementAndGet());
                     return new Snapshot(
@@ -968,7 +964,7 @@ class PostgresqlLocalTurnStorageTest {
                     @Override
                     public Event read() {
                       return event(
-                          turnId,
+                          runId,
                           epoch,
                           1,
                           EventKind.RECORD,
@@ -1011,7 +1007,7 @@ class PostgresqlLocalTurnStorageTest {
               Runnable::run);
       worker.accept(claim(store, target, node));
       assertEquals(1, starts.get());
-      assertTrue(privateTurn(store, turnId).accepted());
+      assertTrue(privateTurn(store, runId).accepted());
 
       // A new route reaches the old record, but has no new event or live generation to report.
       UUID replacement = UUID.randomUUID();
@@ -1039,10 +1035,10 @@ class PostgresqlLocalTurnStorageTest {
         // A normal Work wake makes the next attempt due without changing journal evidence.
         wakeLocalTurn(store, fixture.threadId(), target, env);
         worker.accept(claim(store, target, node));
-        assertDatabaseSchedule(jdbc, turnId, delay);
+        assertDatabaseSchedule(jdbc, runId, delay);
         assertEquals(
             ExecutionExitState.UNCONFIRMED,
-            store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
+            store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
       }
 
       response.set(
@@ -1060,19 +1056,19 @@ class PostgresqlLocalTurnStorageTest {
               NoStart.UNSPECIFIED));
       wakeLocalTurn(store, fixture.threadId(), target, env);
       worker.accept(claim(store, target, node));
-      assertDatabaseSchedule(jdbc, turnId, 500);
-      assertTrue(privateTurn(store, turnId).accepted());
+      assertDatabaseSchedule(jdbc, runId, 500);
+      assertTrue(privateTurn(store, runId).accepted());
       assertEquals(
           0,
           jdbc.queryForObject(
               "select (journal #>> '{rechecksWithoutEvidence}')::integer "
                   + "from local_execution where id = ?",
               Integer.class,
-              turnId));
+              runId));
       assertEquals(
           ExecutionExitState.UNCONFIRMED,
-          store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
-      assertEquals(1, privateTurn(store, turnId).cursor());
+          store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
+      assertEquals(1, privateTurn(store, runId).cursor());
       assertEquals(1, starts.get());
       assertEquals(expectedMillis.length + 2, exchanges.get());
     } finally {
@@ -1087,12 +1083,12 @@ class PostgresqlLocalTurnStorageTest {
     var source = PostgresqlHarnessStoreFixture.dataSource();
     var jdbc = new JdbcTemplate(source);
     var env = EnvironmentId.of(UUID.randomUUID());
-    UUID turnId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
     UUID node = UUID.randomUUID();
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    var fixture = seedLocalTurn(store, env, turnId, localPreparation(env), UUID.randomUUID());
+    var fixture = seedLocalTurn(store, env, runId, localPreparation(env), UUID.randomUUID());
     var pending = new LocalPendingQuestionQuery(jdbc);
     var journal =
         new PostgresqlLocalTurnJournal(
@@ -1102,15 +1098,15 @@ class PostgresqlLocalTurnStorageTest {
             PREPARATION,
             () -> new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")));
     var route = new Route(env.value(), daemon, generation);
-    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, runId), node);
     journal.prepare(claim, route);
     journal.commitEvents(
         claim,
         route,
         List.of(
-            event(turnId, "fixture-epoch", 1, EventKind.RECORD, sessionFrame(), false),
+            event(runId, "fixture-epoch", 1, EventKind.RECORD, sessionFrame(), false),
             event(
-                turnId,
+                runId,
                 "fixture-epoch",
                 2,
                 EventKind.RECORD,
@@ -1121,11 +1117,11 @@ class PostgresqlLocalTurnStorageTest {
     UUID zero = new UUID(0, 0);
     var question =
         pending.page(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
-    assertEquals(turnId, question.runId());
+    assertEquals(runId, question.runId());
     assertEquals(
-        runtime(store, node).findActiveThreadTurn(fixture.threadId()).orElseThrow().turnId(),
-        question.turnId());
-    assertFalse(question.turnId().equals(question.runId()));
+        runtime(store, node).findActiveThreadTurn(fixture.threadId()).orElseThrow().controlId(),
+        question.controlId());
+    assertFalse(question.controlId().equals(question.runId()));
     assertEquals("q-1", question.questionId());
     // The old shared enum allowed an UNANSWERED receipt; only the pre-request projection is
     // unanswered.
@@ -1174,7 +1170,7 @@ class PostgresqlLocalTurnStorageTest {
                   answerService.answer(
                       actor,
                       fixture.threadId(),
-                      turnId,
+                      runId,
                       requestId,
                       question.questionId(),
                       response));
@@ -1189,11 +1185,11 @@ class PostgresqlLocalTurnStorageTest {
                 UUID.class,
                 fixture.threadId()));
         assertEquals(
-            turnId,
+            runId,
             jdbc.queryForObject(
                 "select id from local_execution where id = ? for update nowait",
                 UUID.class,
-                turnId));
+                runId));
       } finally {
         treeLockHolder.rollback();
       }
@@ -1209,7 +1205,7 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals(
         Status.PENDING,
         answerService
-            .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), response)
+            .answer(actor, fixture.threadId(), runId, requestId, question.questionId(), response)
             .status());
     var reordered =
         HarnessJson.STRICT_DECIMAL.readTree(
@@ -1217,13 +1213,13 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals(
         Status.PENDING,
         answerService
-            .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), reordered)
+            .answer(actor, fixture.threadId(), runId, requestId, question.questionId(), reordered)
             .status());
     var storedAttempt =
         HarnessJson.STRICT_DECIMAL
             .readTree(
                 jdbc.queryForObject(
-                    "select journal::text from local_execution where id = ?", String.class, turnId))
+                    "select journal::text from local_execution where id = ?", String.class, runId))
             .path("answerAttempts")
             .path(requestId.toString());
     assertTrue(storedAttempt.path("answerJson").isObject());
@@ -1235,7 +1231,7 @@ class PostgresqlLocalTurnStorageTest {
                 answerService.answer(
                     actor,
                     fixture.threadId(),
-                    turnId,
+                    runId,
                     requestId,
                     question.questionId(),
                     HarnessJson.STRICT_DECIMAL.readTree(
@@ -1248,7 +1244,7 @@ class PostgresqlLocalTurnStorageTest {
                 answerService.answer(
                     actor,
                     fixture.threadId(),
-                    turnId,
+                    runId,
                     UUID.randomUUID(),
                     question.questionId(),
                     response));
@@ -1268,7 +1264,7 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals(
         Status.UNKNOWN,
         answerService
-            .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), response)
+            .answer(actor, fixture.threadId(), runId, requestId, question.questionId(), response)
             .status());
     var unknownConflict =
         assertThrows(
@@ -1277,7 +1273,7 @@ class PostgresqlLocalTurnStorageTest {
                 answerService.answer(
                     actor,
                     fixture.threadId(),
-                    turnId,
+                    runId,
                     UUID.randomUUID(),
                     question.questionId(),
                     response));
@@ -1304,13 +1300,13 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals(
         Status.REJECTED,
         answerService
-            .answer(actor, fixture.threadId(), turnId, requestId, question.questionId(), response)
+            .answer(actor, fixture.threadId(), runId, requestId, question.questionId(), response)
             .status());
 
     UUID retryRequestId = UUID.randomUUID();
     var retryReceipt =
         answerService.answer(
-            actor, fixture.threadId(), turnId, retryRequestId, question.questionId(), response);
+            actor, fixture.threadId(), runId, retryRequestId, question.questionId(), response);
     assertEquals(Status.PENDING, retryReceipt.status());
     Answer retryAnswer = journal.prepare(claim, route).answer();
     assertEquals(retryRequestId, retryAnswer.requestId());
@@ -1334,7 +1330,7 @@ class PostgresqlLocalTurnStorageTest {
     assertTrue(journal.recordAnswer(claim, route, retryAnswer, accepted));
     var replay =
         answerService.answer(
-            actor, fixture.threadId(), turnId, retryRequestId, question.questionId(), response);
+            actor, fixture.threadId(), runId, retryRequestId, question.questionId(), response);
     assertEquals(Status.ACCEPTED, replay.status());
     assertEquals("ANSWERED", replay.resultCode());
     assertEquals(retryRequestId.toString(), replay.requestId());
@@ -1342,7 +1338,7 @@ class PostgresqlLocalTurnStorageTest {
     assertTrue(pending.page(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
   }
 
-  private static void assertDatabaseSchedule(JdbcTemplate jdbc, UUID turnId, long delayMillis) {
+  private static void assertDatabaseSchedule(JdbcTemplate jdbc, UUID runId, long delayMillis) {
     Boolean matchesExpectedDelay =
         jdbc.queryForObject(
             """
@@ -1355,7 +1351,7 @@ class PostgresqlLocalTurnStorageTest {
             Boolean.class,
             delayMillis,
             delayMillis,
-            turnId);
+            runId);
     assertEquals(Boolean.TRUE, matchesExpectedDelay, "unexpected database Work schedule");
   }
 
@@ -1588,8 +1584,8 @@ class PostgresqlLocalTurnStorageTest {
     return new Event(runId, epoch, cursor, kind, json, exited);
   }
 
-  private static LocalExecutionStore.Execution privateTurn(HarnessStore store, UUID turnId) {
-    return store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow());
+  private static LocalExecutionStore.Execution privateTurn(HarnessStore store, UUID runId) {
+    return store.readSnapshot(tx -> privateStore(tx).find(runId).orElseThrow());
   }
 
   private static ClaimedWork claim(HarnessStore store, WorkTarget target, UUID node) {

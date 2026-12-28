@@ -40,7 +40,7 @@ class HarnessRuntimeRequestMapperCommandTest {
     assertEquals(id(2), mapped.key());
     assertEquals(id(3), mapped.expectedHeadEntryId());
     assertEquals(id(4), mapped.agentId());
-    assertNull(mapped.turnId());
+    assertNull(mapped.controlId());
     assertEquals(BuiltinExecution.of(MODEL_ID, "default"), mapped.modelOverride());
     assertEquals(
         "start",
@@ -59,7 +59,7 @@ class HarnessRuntimeRequestMapperCommandTest {
 
     var mapped = HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), request);
 
-    assertEquals(id(5), mapped.turnId());
+    assertEquals(id(5), mapped.controlId());
     assertNull(mapped.expectedHeadEntryId());
     assertNull(mapped.agentId());
     assertNull(mapped.modelOverride());

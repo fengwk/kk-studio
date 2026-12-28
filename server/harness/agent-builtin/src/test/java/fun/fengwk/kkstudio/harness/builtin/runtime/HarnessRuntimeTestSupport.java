@@ -1112,7 +1112,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static TurnStartPayload resolvedCompactionFixtureInput(
-      UUID threadId, UUID parentEntryId, UUID turnId, int contextWindow, int maxOutputTokens) {
+      UUID threadId, UUID parentEntryId, UUID controlId, int contextWindow, int maxOutputTokens) {
     var input = manualCompactionCommand(threadId, parentEntryId);
     return new TurnStartPayload(
         TurnStartReason.INPUT,
@@ -1120,7 +1120,7 @@ public final class HarnessRuntimeTestSupport {
         threadId,
         null,
         new TurnIdentity(
-            turnId,
+            controlId,
             input.actorId(),
             input.spaceId(),
             input.agent(),

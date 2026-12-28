@@ -287,7 +287,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
   }
 
   @Test
-  void turnStartExposesOnlyTurnIdWithoutTheFrozenIdentity() {
+  void turnStartExposesOnlyControlIdWithoutTheFrozenIdentity() {
     Entry root = HarnessRuntimeTestFixtures.rootEntry();
     BranchSettings settings = ((RootPayload) root.payload()).settings();
     var identity =
@@ -311,7 +311,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
         HarnessRuntimeResponseMapper.toEntryDto(start, null, HarnessResponseCatalog.Lookup.empty())
             .getPayload();
 
-    assertEquals(idText(73), payload.path("turnId").asString());
+    assertEquals(idText(73), payload.path("controlId").asString());
+    assertFalse(payload.has("turnId"));
     assertFalse(payload.has("modelNames"));
     assertFalse(payload.has("identity"));
   }

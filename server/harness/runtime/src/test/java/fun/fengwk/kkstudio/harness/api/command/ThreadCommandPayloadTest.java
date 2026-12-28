@@ -50,11 +50,11 @@ class ThreadCommandPayloadTest {
 
   @Test
   void appendUsesOnlyTheFrozenControlTarget() {
-    UUID turnId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    UUID controlId = UUID.fromString("00000000-0000-0000-0000-000000000001");
     UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000002");
     TurnIdentity identity =
         new TurnIdentity(
-            turnId,
+            controlId,
             actorId,
             new UUID(0L, 999L),
             new TurnIdentity.AgentRef(
@@ -67,21 +67,21 @@ class ThreadCommandPayloadTest {
             0L);
     var append = new UserMessageCommandPayload(user("append"), identity, null, null);
     assertTrue(append.isAppend());
-    assertEquals(turnId, append.identity().turnId());
+    assertEquals(controlId, append.identity().controlId());
     assertFalse(new UserMessageCommandPayload(user("request")).isAppend());
     assertThrows(
         IllegalArgumentException.class,
         () -> new UserMessageCommandPayload(user("append"), identity, null, "{}"));
     var codec = new ThreadCommandPayloadJsonCodec();
     String stored = codec.encode(append);
-    assertEquals(stored.indexOf(turnId.toString()), stored.lastIndexOf(turnId.toString()));
-    assertTrue(stored.contains(turnId.toString()));
+    assertEquals(stored.indexOf(controlId.toString()), stored.lastIndexOf(controlId.toString()));
+    assertTrue(stored.contains(controlId.toString()));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             codec.decode(
                 ThreadCommandType.USER_MESSAGE,
-                "{\"appendToTurnId\":\"" + turnId + "\"," + stored.substring(1)));
+                "{\"appendToTurnId\":\"" + controlId + "\"," + stored.substring(1)));
   }
 
   @Test

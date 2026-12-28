@@ -72,7 +72,7 @@ public final class NodeRelayWssAssertions {
     UUID targetInstanceId = UUID.randomUUID();
     UUID generationId = UUID.randomUUID();
     UUID executionId = UUID.randomUUID();
-    UUID turnId = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
     UUID spaceId = UUID.randomUUID();
     UUID operationId = UUID.randomUUID();
     var sourceDaemon = daemon(sourceEnvironmentId, sourceInstanceId, generationId);
@@ -138,7 +138,7 @@ public final class NodeRelayWssAssertions {
     var jdbc = jdbcFor(daemons);
     Execution execution =
         new Execution(
-            turnId,
+            controlId,
             actor,
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -152,7 +152,7 @@ public final class NodeRelayWssAssertions {
             .setKind(EnvOperationKey.Kind.EXEC)
             .setOperationId(operationId.toString())
             .setSourceExecutionId(executionId.toString())
-            .setControlId(turnId.toString())
+            .setControlId(controlId.toString())
             .build();
     var operation =
         new PostgresqlEnvOperationLedger.Operation(

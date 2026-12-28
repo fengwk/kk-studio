@@ -713,7 +713,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       JsonNode compactionReceipt = compact(compactThread, compactionHead, adminCookieHeader(), 202);
       assertTrue(compactionReceipt.required("childThreadId").isNull());
       assertTrue(Files.readAllLines(probes).size() > probeCount, "POST must freshly probe");
-      String compactTurn = compactionReceipt.required("turnId").asString();
+      String compactTurn = compactionReceipt.required("controlId").asString();
       await(
           () ->
               "REMOTE_ACKNOWLEDGED".equals(exitState(compactTurn)) && localCleaned(compactTurn)
@@ -858,14 +858,14 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       var stopParent = place(actor, environment, cwd);
       String stopRoot = "/api/harness/threads/" + stopParent.thread();
       String stopParentTurn = start(stopRoot, builtin, stopParent.head().toString());
-      String stoppedChild = delegatedQuestion(stopParent).required("turnId").asString();
+      String stoppedChild = delegatedQuestion(stopParent).required("controlId").asString();
       stop(stopRoot, stopParentTurn);
       assertCancelledAndExited(stoppedChild);
 
       var revokeParent = place(actor, environment, cwd);
       start(
           "/api/harness/threads/" + revokeParent.thread(), builtin, revokeParent.head().toString());
-      String revokedChild = delegatedQuestion(revokeParent).required("turnId").asString();
+      String revokedChild = delegatedQuestion(revokeParent).required("controlId").asString();
       Path revokedChildHandle =
           cwd.resolve("fixture-cli-auth-" + activeNativeSession(revokedChild) + ".json");
       await(
@@ -981,7 +981,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                 + activeLocalRowField(turn, "journal"),
             failure);
       }
-      assertEquals(turn, opened.required("activeTurnId").asString());
+      assertEquals(turn, opened.required("activeControlId").asString());
       var capabilities = request(thread, null, null, 200).required("localRuntimeCapabilities");
       assertEquals(opened.required("localRuntimeCapabilities"), capabilities);
       assertTrue(capabilities.required("answer").asBoolean());
@@ -1435,7 +1435,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             "steer:steer-note.txt:steer attachment bytes",
             "steer-resource:resource-" + resource.blobId() + ":steer resource bytes"),
         Files.readAllLines(cwd.resolve("fixture-native-attachments")));
-    assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
+    assertEquals(turn, request(thread, null, null, 200).required("activeControlId").asString());
     return accepted.required("commandSequence").asLong();
   }
 
@@ -1458,7 +1458,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         request(
                 thread + "/turns",
                 """
-                {"turnId":"%s","contents":[{"type":"TEXT","text":"%s"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"}]}
+                {"controlId":"%s","contents":[{"type":"TEXT","text":"%s"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"}]}
                 """
                     .formatted(turn, text, attachment.entryId()),
                 UUID.randomUUID().toString(),
@@ -1489,7 +1489,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     await(
         () -> !localRunId(turn).equals(firstRun) ? Boolean.TRUE : null,
         "new local run for queued steer");
-    assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
+    assertEquals(turn, request(thread, null, null, 200).required("activeControlId").asString());
     answerAndWait(thread, turn, question(root.thread(), turn));
     UUID secondStart = localTurnStart(turn);
     assertEquals(secondStart, applied(root, queued));
@@ -1553,7 +1553,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     await(
         () -> !localRunId(turn).equals(firstRun) ? Boolean.TRUE : null,
         "new local run for input after unknown");
-    assertEquals(turn, request(thread, null, null, 200).required("activeTurnId").asString());
+    assertEquals(turn, request(thread, null, null, 200).required("activeControlId").asString());
     await(() -> applied(root, later) != null ? Boolean.TRUE : null, "later input applied");
     assertNotEquals(unknownApplied, applied(root, later));
     assertEquals(localTurnStart(turn), applied(root, later));
@@ -1669,7 +1669,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     assertEquals(List.of("fixture input", "queued ACP input"), Files.readAllLines(inputs));
     await(
         () ->
-            request(thread, null, null, 200).path("activeTurnId").isMissingNode()
+            request(thread, null, null, 200).path("activeControlId").isMissingNode()
                 ? Boolean.TRUE
                 : null,
         "both ACP turns finished");
@@ -1747,7 +1747,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return request(
         thread + "/turns",
         """
-        {"turnId":"%s","contents":[{"type":"TEXT","text":"%s"}]}
+        {"controlId":"%s","contents":[{"type":"TEXT","text":"%s"}]}
         """
             .formatted(turn, text),
         key,
@@ -1760,7 +1760,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return request(
         thread + "/turns",
         """
-        {"turnId":"%s","contents":[{"type":"TEXT","text":"%s"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"},{"type":"ATTACHMENT","uploadId":"%s"}]}
+        {"controlId":"%s","contents":[{"type":"TEXT","text":"%s"},{"type":"TEMP_ATTACHMENT","receiptId":"%s"},{"type":"ATTACHMENT","uploadId":"%s"}]}
         """
             .formatted(turn, text, attachment.entryId(), resource),
         key,
@@ -1808,7 +1808,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     String parentTurn = start(parentThread, builtin, head, member.cookie());
     var pending = delegatedQuestion(parent, member.cookie());
     String childThreadId = pending.required("threadId").asString();
-    String childTurn = pending.required("turnId").asString();
+    String childTurn = pending.required("controlId").asString();
     assertNotEquals(parent.thread().toString(), childThreadId);
     assertNotEquals(parentTurn, childTurn);
     String childThread = "/api/harness/threads/" + childThreadId;
@@ -1870,7 +1870,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         request(
             thread + "/stop",
             json.createObjectNode()
-                .put("turnId", turn)
+                .put("controlId", turn)
                 .put("stopRequestId", UUID.randomUUID().toString())
                 .put(
                     "expectedVersion",
@@ -1912,7 +1912,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         """
             .formatted(agent, head, model, effort);
     return request(thread + "/turns", body, UUID.randomUUID().toString(), 200)
-        .required("turnId")
+        .required("controlId")
         .asString();
   }
 
@@ -1996,7 +1996,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                           cookie)
                       .required("items")) {
                 if ("LOCAL_QUESTION".equals(item.path("type").asString())
-                    && turn.equals(item.path("turnId").asString())
+                    && turn.equals(item.path("controlId").asString())
                     && status.equals(item.path("answerStatus").asString())
                     && requestId.equals(item.path("answerRequestId").asString())) {
                   return item;
@@ -2015,7 +2015,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     boolean found = false;
     for (JsonNode item : items) {
       if ("LOCAL_QUESTION".equals(item.path("type").asString())
-          && turn.equals(item.path("turnId").asString())) {
+          && turn.equals(item.path("controlId").asString())) {
         found = true;
         break;
       }
@@ -2161,7 +2161,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                 .formatted(agent, head, attachment.entryId(), resource),
             UUID.randomUUID().toString(),
             200)
-        .required("turnId")
+        .required("controlId")
         .asString();
   }
 
@@ -2170,7 +2170,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private String start(String thread, String agent, String head, String cookie) throws Exception {
-    return requestStart(thread, agent, head, cookie, 200).required("turnId").asString();
+    return requestStart(thread, agent, head, cookie, 200).required("controlId").asString();
   }
 
   private JsonNode requestStart(String thread, String agent, String head, String cookie, int status)
@@ -2197,7 +2197,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
               request("/api/harness/interactions?rootThreadId=" + thread, null, null, 200, cookie)
                   .required("items")) {
             if ("LOCAL_QUESTION".equals(item.path("type").asString())
-                && turn.equals(item.path("turnId").asString())) {
+                && turn.equals(item.path("controlId").asString())) {
               return item;
             }
           }

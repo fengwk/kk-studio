@@ -104,7 +104,10 @@ class ExecutionSessionHistoryOperationTest {
 
     var startPayload = response.path("items").get(1).path("payload");
     assertThat(startPayload.has("identity")).isFalse();
-    assertThat(startPayload.path("turnId").asString()).isNotBlank();
+    assertThat(startPayload.path("controlId").asString())
+        .isEqualTo(((TurnStartPayload) start.payload()).identity().controlId().toString());
+    assertThat(startPayload.path("controlId").asString()).isNotEqualTo(start.id().toString());
+    assertThat(startPayload.has("turnId")).isFalse();
     var settingsNode = startPayload.path("settings");
     assertThat(settingsNode.path("agentId").asString()).isEqualTo(settings.agentId().toString());
     assertThat(settingsNode.path("agentName").asString()).isEqualTo("shared-agent");

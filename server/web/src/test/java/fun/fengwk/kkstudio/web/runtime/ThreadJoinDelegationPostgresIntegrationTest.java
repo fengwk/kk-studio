@@ -687,7 +687,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             new TurnStopCommand(
                 parentThreadId,
                 cancelledInput.actorId(),
-                cancelledInput.turnId(),
+                cancelledInput.controlId(),
                 stopRequestId,
                 threadState(parentThreadId).version()));
     assertTrue(replayedStop.replayed());
@@ -1606,7 +1606,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                   parentId,
                   owner,
                   UUID.randomUUID(),
-                  identity.turnId(),
+                  identity.controlId(),
                   AgentMessage.user(direction)),
               AcceptancePreflight.IDENTITY);
           awaitTrue(
@@ -1669,7 +1669,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentId,
                 owner,
                 UUID.randomUUID(),
-                identity.turnId(),
+                identity.controlId(),
                 AgentMessage.user(
                     "ASYNC_RESUME|"
                         + worker.getName()
@@ -1782,8 +1782,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                   .findFirst()
                   .orElseThrow();
           assertEquals(
-              ((TurnStartPayload) firstStart.payload()).identity().turnId(),
-              ((TurnStartPayload) appendStart.payload()).identity().turnId());
+              ((TurnStartPayload) firstStart.payload()).identity().controlId(),
+              ((TurnStartPayload) appendStart.payload()).identity().controlId());
           assertTrue(
               entries.stream()
                   .anyMatch(
@@ -1808,7 +1808,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentId,
                 owner,
                 UUID.randomUUID(),
-                identity.turnId(),
+                identity.controlId(),
                 AgentMessage.user(
                     "ASYNC_RESUME|"
                         + worker.getName()
@@ -1878,7 +1878,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                   parentId,
                   owner,
                   UUID.randomUUID(),
-                  identity.turnId(),
+                  identity.controlId(),
                   AgentMessage.user(history)),
               AcceptancePreflight.IDENTITY);
           awaitTrue(
@@ -1896,7 +1896,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentId,
                 owner,
                 UUID.randomUUID(),
-                identity.turnId(),
+                identity.controlId(),
                 AgentMessage.user(checkpoint)),
             AcceptancePreflight.IDENTITY);
         awaitTrue(
@@ -1918,7 +1918,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 parentId,
                 owner,
                 UUID.randomUUID(),
-                identity.turnId(),
+                identity.controlId(),
                 AgentMessage.user("additional direction while waiting")),
             AcceptancePreflight.IDENTITY);
         awaitTrue(

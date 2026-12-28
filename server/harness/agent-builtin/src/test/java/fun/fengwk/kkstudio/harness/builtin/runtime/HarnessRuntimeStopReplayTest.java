@@ -414,7 +414,7 @@ class HarnessRuntimeStopReplayTest {
     StopResult first =
         runtime.stopTurn(
             new TurnStopCommand(
-                baseline.threadId(), active.actorId(), active.turnId(), TestIds.id(1), 0));
+                baseline.threadId(), active.actorId(), active.controlId(), TestIds.id(1), 0));
     assertStopped(first);
     assertEquals(1, targetReceipt(first).cancelledCommandCount());
     assertEquals(
@@ -427,7 +427,7 @@ class HarnessRuntimeStopReplayTest {
     StopResult replay =
         runtime.stopTurn(
             new TurnStopCommand(
-                baseline.threadId(), active.actorId(), active.turnId(), TestIds.id(1), 0));
+                baseline.threadId(), active.actorId(), active.controlId(), TestIds.id(1), 0));
     assertReplayed(replay);
     assertEquals(
         targetReceipt(first).stoppedTurnEndEntryId(),

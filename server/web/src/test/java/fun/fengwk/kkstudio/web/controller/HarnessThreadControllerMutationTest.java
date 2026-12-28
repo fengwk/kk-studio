@@ -82,7 +82,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .perform(
             put("/api/harness/threads/" + idText(1) + "/yolo")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
+                .content("{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
         .andExpect(status().isConflict());
 
     verify(runtime).requireThreadTurnIdentity(id(1), id(500));
@@ -122,7 +122,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     for (String body :
         List.of(
             "{}",
-            "{\"expectedHeadEntryId\":\"" + idText(2) + "\",\"turnId\":\"" + idText(3) + "\"}",
+            "{\"expectedHeadEntryId\":\"" + idText(2) + "\",\"controlId\":\"" + idText(3) + "\"}",
             "{\"expectedVersion\":\"3\"}",
             "{\"expectedHeadEntryId\":\"not-a-uuid\"}")) {
       mockMvc
@@ -154,7 +154,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .perform(
             put("/api/harness/threads/" + idText(1) + "/yolo")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
+                .content("{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.threadId").value(idText(1)))
         .andExpect(jsonPath("$.status").value("IDLE"));
@@ -205,11 +205,11 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     for (String body :
         List.of(
             "{}",
-            "{\"turnId\":\"" + idText(500) + "\"}",
-            "{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":null}",
-            "{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":\"true\"}",
-            "{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":1}",
-            "{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true,\"unknown\":true}")) {
+            "{\"controlId\":\"" + idText(500) + "\"}",
+            "{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":null}",
+            "{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":\"true\"}",
+            "{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":1}",
+            "{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":true,\"unknown\":true}")) {
       mockMvc
           .perform(
               put("/api/harness/threads/" + idText(1) + "/yolo")
@@ -227,22 +227,23 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .perform(
             put("/api/harness/threads/not-a-uuid/yolo")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
+                .content("{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
         .andExpect(status().isBadRequest());
 
     verifyNoInteractions(runtime);
   }
 
   @Test
-  void cancelJobAcceptsOnlyCanonicalTurnId() throws Exception {
-    String turnId = "abcdef00-0000-4000-8000-000000000001";
+  void cancelJobAcceptsOnlyCanonicalControlId() throws Exception {
+    String controlId = "abcdef00-0000-4000-8000-000000000001";
     String path = "/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel";
-    for (String invalid : List.of("null", "\"not-a-uuid\"", "\"" + turnId.toUpperCase() + "\"")) {
+    for (String invalid :
+        List.of("null", "\"not-a-uuid\"", "\"" + controlId.toUpperCase() + "\"")) {
       mockMvc
           .perform(
               post(path)
                   .contentType(MediaType.APPLICATION_JSON)
-                  .content("{\"turnId\":" + invalid + "}"))
+                  .content("{\"controlId\":" + invalid + "}"))
           .andExpect(status().isBadRequest());
     }
     verifyNoInteractions(runtime);
@@ -251,10 +252,10 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .perform(
             post(path)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"turnId\":\"" + turnId + "\"}"))
+                .content("{\"controlId\":\"" + controlId + "\"}"))
         .andExpect(status().isNoContent());
 
-    verify(runtime).cancelJob(id(1), "job-1", PRINCIPAL.userId(), UUID.fromString(turnId));
+    verify(runtime).cancelJob(id(1), "job-1", PRINCIPAL.userId(), UUID.fromString(controlId));
   }
 
   /** Thread control writes require the active turn's current Chat Space authorization. */
@@ -272,14 +273,14 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .perform(
             put("/api/harness/threads/" + idText(7) + "/yolo")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
+                .content("{\"controlId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
         .andExpect(status().isConflict());
     mockMvc
         .perform(
             post("/api/harness/threads/" + idText(7) + "/stop")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"turnId\":\""
+                    "{\"controlId\":\""
                         + idText(500)
                         + "\",\"stopRequestId\":\""
                         + idText(9)
@@ -290,6 +291,57 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     verify(turnAuthorization).lockActiveForStop(PRINCIPAL.userId(), child, activeTurn);
     verify(runtime, never()).setTurnYolo(child, id(500), PRINCIPAL.userId(), true);
     verify(runtime, never()).stopTurn(any(TurnStopCommand.class));
+  }
+
+  @Test
+  void legacyTurnIdFieldIsRejectedWithoutAlias() throws Exception {
+    String c = idText(500);
+    String oldOnly = "{\"turnId\":\"" + c + "\"";
+    String both = "{\"controlId\":\"" + c + "\",\"turnId\":\"" + c + "\"";
+
+    for (String prefix : List.of(oldOnly, both)) {
+      mockMvc
+          .perform(
+              put("/api/harness/threads/" + idText(1) + "/yolo")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(prefix + ",\"yoloEnabled\":true}"))
+          .andExpect(status().isBadRequest());
+      mockMvc
+          .perform(
+              post("/api/harness/threads/" + idText(1) + "/stop")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      prefix
+                          + ",\"stopRequestId\":\""
+                          + idText(9)
+                          + "\",\"expectedVersion\":\"3\"}"))
+          .andExpect(status().isBadRequest());
+      mockMvc
+          .perform(
+              post("/api/harness/threads/" + idText(1) + "/compact")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(prefix + "}"))
+          .andExpect(status().isBadRequest());
+      mockMvc
+          .perform(
+              post("/api/harness/threads/" + idText(1) + "/jobs/job-1/cancel")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(prefix + "}"))
+          .andExpect(status().isBadRequest());
+      mockMvc
+          .perform(
+              put("/api/harness/threads/"
+                      + idText(1)
+                      + "/tool-invocations/"
+                      + idText(9)
+                      + "/approval")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      prefix + ",\"decision\":\"ALLOW\",\"decisionId\":\"" + idText(8) + "\"}"))
+          .andExpect(status().isBadRequest());
+    }
+
+    verifyNoInteractions(runtime, interactionService);
   }
 
   /** 意图：验证 POST stop 返回聚合回执与可恢复草稿，且回读权威快照。 */
@@ -318,7 +370,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
             post("/api/harness/threads/" + idText(1) + "/stop")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"turnId\":\""
+                    "{\"controlId\":\""
                         + idText(500)
                         + "\",\"stopRequestId\":\""
                         + idText(9)

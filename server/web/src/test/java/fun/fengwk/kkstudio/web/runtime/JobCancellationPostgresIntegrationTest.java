@@ -242,13 +242,16 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       assertThrows(
           DomainException.class,
           () ->
-              runtime.cancelJob(parentId, jobId.toString(), UUID.randomUUID(), identity.turnId()));
+              runtime.cancelJob(
+                  parentId, jobId.toString(), UUID.randomUUID(), identity.controlId()));
       assertThrows(
           DomainException.class,
           () -> runtime.cancelJob(parentId, jobId.toString(), owner, UUID.randomUUID()));
       assertThrows(
           DomainException.class,
-          () -> runtime.cancelJob(job.childThreadId(), jobId.toString(), owner, identity.turnId()));
+          () ->
+              runtime.cancelJob(
+                  job.childThreadId(), jobId.toString(), owner, identity.controlId()));
       if (mode.equals("COMPLETED")) {
         echoGateway.release(heldPrompt);
         awaitTrue(() -> requireJoin(store, jobId).matched(), "completion wins");
@@ -256,12 +259,13 @@ class JobCancellationPostgresIntegrationTest extends WebPostgresTestSupport {
       int calls = echoGateway.calls();
       if (mode.equals("SINGLE")) {
         cancelHttp(
-            parentId, "native-not-a-uuid", "{\"turnId\":\"" + identity.turnId() + "\"}", 404);
+            parentId, "native-not-a-uuid", "{\"controlId\":\"" + identity.controlId() + "\"}", 404);
         cancelHttp(parentId, jobId.toString(), "{}", 400);
-        cancelHttp(parentId, jobId.toString(), "{\"turnId\":\"invalid\"}", 400);
-        cancelHttp(parentId, jobId.toString(), "{\"turnId\":\"" + identity.turnId() + "\"}", 204);
+        cancelHttp(parentId, jobId.toString(), "{\"controlId\":\"invalid\"}", 400);
+        cancelHttp(
+            parentId, jobId.toString(), "{\"controlId\":\"" + identity.controlId() + "\"}", 204);
       } else {
-        runtime.cancelJob(parentId, jobId.toString(), owner, identity.turnId());
+        runtime.cancelJob(parentId, jobId.toString(), owner, identity.controlId());
       }
       if (!mode.equals("COMPLETED")) {
         assertTrue(threadState(job.childThreadId()).executionControl().isStopped());

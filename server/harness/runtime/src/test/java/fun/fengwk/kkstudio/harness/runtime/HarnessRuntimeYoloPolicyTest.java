@@ -101,7 +101,7 @@ class HarnessRuntimeYoloPolicyTest {
     long childVersion = created.version();
 
     long rootVersionBefore = thread(root.threadId()).version();
-    runtime.setTurnYolo(root.threadId(), admitted.turnId(), TestIds.id(700), true);
+    runtime.setTurnYolo(root.threadId(), admitted.controlId(), TestIds.id(700), true);
     assertEquals(rootVersionBefore + 1, thread(root.threadId()).version());
 
     SubagentTaskReceipt replay = runtime.startSubagentTask(start(request, root.rootEntryId()));

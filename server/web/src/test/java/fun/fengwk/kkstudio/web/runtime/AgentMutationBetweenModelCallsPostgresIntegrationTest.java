@@ -505,7 +505,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
             .andExpect(status().isOk())
             .andReturn();
     return UUID.fromString(
-        mapper.readTree(result.getResponse().getContentAsString()).path("turnId").asText());
+        mapper.readTree(result.getResponse().getContentAsString()).path("controlId").asText());
   }
 
   private void startDispatcher(Consumer<ClaimedWork> threadHandler) {

@@ -82,7 +82,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .content(
                     "{\"decision\":\"DENY\",\"decisionId\":\""
                         + idText(1)
-                        + "\",\"turnId\":\""
+                        + "\",\"controlId\":\""
                         + idText(2)
                         + "\",\"reason\":\"denied\"}"))
         .andExpect(status().isOk())
@@ -155,7 +155,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
                         + idText(1)
-                        + "\",\"turnId\":\""
+                        + "\",\"controlId\":\""
                         + idText(2)
                         + "\"}"))
         .andExpect(status().isOk())
@@ -191,7 +191,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
                         + idText(51)
-                        + "\",\"turnId\":\""
+                        + "\",\"controlId\":\""
                         + idText(2)
                         + "\"}"))
         .andExpect(status().isOk())

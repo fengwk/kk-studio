@@ -582,10 +582,10 @@ class HistoryEntryPayloadJsonCodecTest {
             TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity);
 
     String encoded = CODEC.encode(payload);
-    assertTrue(encoded.contains("\"identity\":\"" + identity.turnId() + "\""));
+    assertTrue(encoded.contains("\"identity\":\"" + identity.controlId() + "\""));
     assertFalse(encoded.contains("spaceId"));
     assertFalse(encoded.contains("delegationPath"));
-    Function<UUID, TurnIdentity> resolver = Map.of(identity.turnId(), identity)::get;
+    Function<UUID, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
     assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded, resolver));
     assertEquals(
         payload,
@@ -623,14 +623,15 @@ class HistoryEntryPayloadJsonCodecTest {
         CODEC.encodeNode(
             new TurnStartPayload(
                 TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
-    Map<UUID, TurnIdentity> snapshots = Map.of(identity.turnId(), identity);
+    Map<UUID, TurnIdentity> snapshots = Map.of(identity.controlId(), identity);
     for (ObjectNode value :
         List.of(
             withIdentityValue(encoded, HarnessJson.STRICT_DECIMAL.valueToTree(identity)),
             withIdentityValue(encoded, JsonNodeFactory.instance.textNode("not-a-uuid")),
             withIdentityValue(
                 encoded,
-                JsonNodeFactory.instance.textNode(identity.turnId().toString().replace("-", ""))),
+                JsonNodeFactory.instance.textNode(
+                    identity.controlId().toString().replace("-", ""))),
             withIdentityValue(encoded, JsonNodeFactory.instance.numberNode(1)))) {
       assertThrows(
           IllegalArgumentException.class,

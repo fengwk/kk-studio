@@ -332,13 +332,14 @@ class HarnessRuntimeAcceptThreadTest {
             baseline.threadId(),
             actor,
             TestIds.id(4),
-            active.turnId(),
+            active.controlId(),
             AgentMessage.user("append"));
     TurnReceipt appendReceipt = runtime.submitTurn(valid, AcceptancePreflight.IDENTITY);
-    assertEquals(opened.turnId(), appendReceipt.turnId());
+    assertEquals(opened.controlId(), appendReceipt.controlId());
     assertEquals(2L, appendReceipt.commandSequence());
     assertEquals(
-        active.turnId(), runtime.findAcceptedAppendAuthorization(valid).orElseThrow().turnId());
+        active.controlId(),
+        runtime.findAcceptedAppendAuthorization(valid).orElseThrow().controlId());
     assertTrue(
         runtime
             .findAcceptedAppendAuthorization(
@@ -360,7 +361,7 @@ class HarnessRuntimeAcceptThreadTest {
                         baseline.threadId(),
                         actor,
                         TestIds.id(4),
-                        active.turnId(),
+                        active.controlId(),
                         AgentMessage.user("other"))));
     assertConflict(HarnessConflictReason.IDEMPOTENCY_KEY_REUSED, reused);
   }

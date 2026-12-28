@@ -282,7 +282,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                                   "workdir",
                                   workdir.toString()))),
                       Duration.ofSeconds(45),
-                      new Execution(UUID.randomUUID(), seed.turnId(), seed.cwd())),
+                      new Execution(UUID.randomUUID(), seed.controlId(), seed.cwd())),
                   new EnvironmentCapabilityExecutionListener() {
                     public void onComplete(EnvironmentCapabilityResult value) {
                       terminals.countDown();
@@ -779,7 +779,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   key ->
                       startOperationId.toString().equals(key.getOperationId())
                           && stopSeed.remoteId().toString().equals(key.getSourceExecutionId())
-                          && stopSeed.turnId().toString().equals(key.getControlId())));
+                          && stopSeed.controlId().toString().equals(key.getControlId())));
       assertEquals(execReceipt.query().getRequestId(), execReceipt.result().getRequestId());
       assertEquals(
           startOperationId.toString(), execReceipt.receipt().getOperation().getOperationId());
@@ -1337,7 +1337,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   key ->
                       operationId.equals(key.getOperationId())
                           && seed.remoteId().toString().equals(key.getSourceExecutionId())
-                          && seed.turnId().toString().equals(key.getControlId())));
+                          && seed.controlId().toString().equals(key.getControlId())));
       assertEquals(copyReceipt.query().getRequestId(), copyReceipt.result().getRequestId());
       assertEquals(operationId, copyReceipt.receipt().getOperation().getOperationId());
       assertEquals(EnvOperationKey.Kind.COPY, copyReceipt.receipt().getOperation().getKind());
@@ -1390,7 +1390,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             + copyInput
             + ", *open.Size, open.GetSha256(),";
     String finished =
-        "outcomes.FinishCopy(grant.GetExecutionId(), grant.GetTurnId(), reference, status)\n"
+        "outcomes.FinishCopy(grant.GetExecutionId(), grant.GetControlId(), reference, status)\n"
             + "\t\tfinished = true";
     assertEquals(
         1, source.split(Pattern.quote(publish), -1).length - 1, "staging hook anchor changed");
@@ -1541,7 +1541,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     UUID assistantId = UUID.randomUUID();
     UUID threadId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
-    UUID turnId = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
     UUID parentExecutionId = UUID.randomUUID();
     UUID remoteId = UUID.randomUUID();
     UUID agentId =
@@ -1591,7 +1591,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           }
           var identity =
               new TurnIdentity(
-                  turnId,
+                  controlId,
                   ADMIN_ID,
                   space,
                   new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
@@ -1694,7 +1694,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         cwd,
         ADMIN_ID);
     return new Seed(
-        sessionId, threadId, invocationId, turnId, parentExecutionId, remoteId, ownerLease, cwd);
+        sessionId, threadId, invocationId, controlId, parentExecutionId, remoteId, ownerLease, cwd);
   }
 
   private void claimToolWork(Seed seed, UUID environment) {
@@ -1773,7 +1773,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       Seed seed,
       String command)
       throws Exception {
-    var execution = new Execution(seed.remoteId(), seed.turnId(), seed.cwd());
+    var execution = new Execution(seed.remoteId(), seed.controlId(), seed.cwd());
     var request =
         new EnvironmentCapabilityExecutionRequest(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
@@ -1829,7 +1829,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                         "workdir",
                         workdir.toAbsolutePath().toString()))),
             Duration.ofSeconds(90),
-            new Execution(seed.remoteId(), seed.turnId(), seed.cwd()));
+            new Execution(seed.remoteId(), seed.controlId(), seed.cwd()));
     var done = new CompletableFuture<CapabilityOutcome>();
     daemonServer.invoke(
         environment,
@@ -1877,7 +1877,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             + shellQuote(sourceFile.toAbsolutePath().toString())
             + " "
             + shellQuote(targetFile.toAbsolutePath().toString());
-    var execution = new Execution(seed.remoteId(), seed.turnId(), seed.cwd());
+    var execution = new Execution(seed.remoteId(), seed.controlId(), seed.cwd());
     var request =
         new EnvironmentCapabilityExecutionRequest(
             EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
@@ -2126,7 +2126,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       UUID sessionId,
       UUID threadId,
       UUID invocationId,
-      UUID turnId,
+      UUID controlId,
       UUID parentExecutionId,
       UUID remoteId,
       UUID ownerLease,

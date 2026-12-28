@@ -89,7 +89,7 @@ abstract class HarnessThreadControllerTestSupport {
                 Map.of(),
                 driver -> Set.of("modelId", "variant", "model", "effort")));
     activeTurn = mock(TurnIdentity.class);
-    when(activeTurn.turnId()).thenReturn(id(500));
+    when(activeTurn.controlId()).thenReturn(id(500));
     when(runtime.findActiveTurn(any(UUID.class))).thenReturn(Optional.of(activeTurn));
     when(runtime.requireThreadTurnIdentity(any(UUID.class), eq(id(500)))).thenReturn(activeTurn);
     transactionManager = mock(PlatformTransactionManager.class);

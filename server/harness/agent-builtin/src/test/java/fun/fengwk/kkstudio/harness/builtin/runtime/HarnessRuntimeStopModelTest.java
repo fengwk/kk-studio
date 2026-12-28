@@ -407,7 +407,7 @@ class HarnessRuntimeStopModelTest {
             tx -> {
               UUID sessionId = tx.nextId();
               UUID rootId = tx.nextId();
-              UUID turnId = tx.nextId();
+              UUID turnStartEntryId = tx.nextId();
               UUID threadId = tx.nextId();
               UUID userId = tx.nextId();
               UUID modelId = tx.nextId();
@@ -417,14 +417,15 @@ class HarnessRuntimeStopModelTest {
               tx.entries()
                   .insert(
                       HarnessRuntimeTestSupport.turnStartEntry(
-                          turnId, sessionId, rootId, T5, threadId));
+                          turnStartEntryId, sessionId, rootId, T5, threadId));
               tx.entries()
                   .insert(
-                      HarnessRuntimeTestSupport.userMessageEntry(userId, sessionId, turnId, T5));
+                      HarnessRuntimeTestSupport.userMessageEntry(
+                          userId, sessionId, turnStartEntryId, T5));
               tx.threads().insert(HarnessRuntimeTestSupport.thread(threadId, sessionId, userId));
               ModelInvocation model =
                   HarnessRuntimeTestSupport.modelInvocationWithRequest(
-                      modelId, threadId, turnId, userId, request, T5);
+                      modelId, threadId, turnStartEntryId, userId, request, T5);
               builtin(store, tx).insertModelInvocation(model);
               ModelInvocation running = model.markRunning(T5);
               builtin(store, tx).updateModelInvocation(running);
@@ -433,7 +434,7 @@ class HarnessRuntimeStopModelTest {
                       running.succeed(
                           HarnessRuntimeTestSupport.responseWithToolCalls("call-1"), null, T5));
               return new HarnessRuntimeTestSupport.ModelBaseline(
-                  sessionId, rootId, turnId, threadId, modelId);
+                  sessionId, rootId, turnStartEntryId, threadId, modelId);
             });
 
     assertEquals(

@@ -267,7 +267,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
             .andExpect(status().isOk())
             .andReturn();
     return UUID.fromString(
-        mapper.readTree(result.getResponse().getContentAsString()).path("turnId").asText());
+        mapper.readTree(result.getResponse().getContentAsString()).path("controlId").asText());
   }
 
   private void startDispatcher() {
@@ -383,7 +383,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
             .findFirst()
             .orElseThrow();
     assertEquals(trigger, start.compaction().trigger());
-    assertEquals(triggeringTurn, start.identity().turnId());
+    assertEquals(triggeringTurn, start.identity().controlId());
     assertTrue(hasSummaryChild(threadId));
     assertTrue(entries.stream().anyMatch(entry -> entry.payload() instanceof CompactionPayload));
     assertCompactionChildInheritsIdentity(threadId, start.identity());

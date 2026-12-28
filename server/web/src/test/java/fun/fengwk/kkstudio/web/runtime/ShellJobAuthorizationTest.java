@@ -21,7 +21,7 @@ import java.util.UUID;
 
 class ShellJobAuthorizationTest {
   @Test
-  void authorizationRequiresTheOwningThreadsSessionAndRootNotTheTurnId() {
+  void authorizationRequiresTheOwningThreadsSessionAndRootNotTheControlId() {
     var tx = mock(HarnessStore.Transaction.class);
     var thread = mock(ThreadState.class);
     var identity = mock(TurnIdentity.class);
@@ -32,7 +32,7 @@ class ShellJobAuthorizationTest {
     UUID environment = UUID.randomUUID();
     when(thread.sessionId()).thenReturn(session);
     when(thread.rootThreadId()).thenReturn(root);
-    when(identity.turnId()).thenReturn(turn);
+    when(identity.controlId()).thenReturn(turn);
     when(identity.placement())
         .thenReturn(new TurnIdentity.Placement(environment, new UUID(0L, 998L), "/tmp"));
     when(authorization.authorize(any()))

@@ -163,10 +163,10 @@ class ControlProtocolValidatorRejectionTest {
             ControlProtocolValidator.validate(
                 envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(valid).build()));
 
-    LocalTurnResult withTurnId = valid.toBuilder().setRunId("turn-a").build();
+    LocalTurnResult withRunId = valid.toBuilder().setRunId("turn-a").build();
     assertRejected(
         "localTurnResult must not declare runId for query result",
-        envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(withTurnId).build());
+        envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(withRunId).build());
     assertRejected(
         "localTurnResult.models.kind must be recognized",
         envelope(MessageType.LOCAL_TURN_RESULT)
@@ -225,7 +225,7 @@ class ControlProtocolValidatorRejectionTest {
             .setRouteGeneration("44444444-4444-4444-8444-444444444444")
             .setIssuedAtMillis(0)
             .build();
-    for (String turnId : List.of("", "not-a-uuid", "66666666-6666-4666-8666-66666666666A")) {
+    for (String controlId : List.of("", "not-a-uuid", "66666666-6666-4666-8666-66666666666A")) {
       assertRejected(
           "localTurnControl.start.authorization.controlId must be a canonical lowercase UUID",
           localTurnControl(
@@ -236,7 +236,7 @@ class ControlProtocolValidatorRejectionTest {
                           .setAuthorization(
                               invalidTimestamp.toBuilder()
                                   .setIssuedAtMillis(1)
-                                  .setControlId(turnId)))
+                                  .setControlId(controlId)))
                   .build()));
     }
     assertRejected(

@@ -388,10 +388,10 @@ class ChatSpaceWorkspacesTest {
 
   private record ActiveSpec(ActiveExecution execution, TurnIdentity turn) {}
 
-  private static ActiveSpec active(UUID turnId, UUID agent, List<UUID> path) {
+  private static ActiveSpec active(UUID controlId, UUID agent, List<UUID> path) {
     var turn =
         new TurnIdentity(
-            turnId,
+            controlId,
             ACTOR,
             SPACE,
             new TurnIdentity.AgentRef(agent, ACTOR, "builtin"),
@@ -401,10 +401,10 @@ class ChatSpaceWorkspacesTest {
     return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
   }
 
-  private static ActiveSpec activeInSpace(UUID turnId, UUID space) {
+  private static ActiveSpec activeInSpace(UUID controlId, UUID space) {
     var turn =
         new TurnIdentity(
-            turnId,
+            controlId,
             ACTOR,
             space,
             new TurnIdentity.AgentRef(UUID.randomUUID(), ACTOR, "builtin"),

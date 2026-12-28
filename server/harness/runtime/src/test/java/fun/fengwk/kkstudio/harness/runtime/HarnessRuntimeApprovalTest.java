@@ -234,7 +234,7 @@ class HarnessRuntimeApprovalTest {
                 runtime.decideTurnToolApproval(
                     new TurnToolApprovalCommand(
                         TestIds.id(99),
-                        turnIdentity.turnId(),
+                        turnIdentity.controlId(),
                         allow(baseline.threadId(), baseline.toolId()))));
     assertConflict(HarnessConflictReason.TURN_TARGET_INACTIVE, differentActor);
 

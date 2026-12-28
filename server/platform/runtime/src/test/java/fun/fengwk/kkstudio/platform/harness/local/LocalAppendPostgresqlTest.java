@@ -691,7 +691,7 @@ class LocalAppendPostgresqlTest {
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     runtime.stopTurn(
         new TurnStopCommand(
-            seed.threadId(), seed.actor(), identity().turnId(), UUID.randomUUID(), version));
+            seed.threadId(), seed.actor(), identity().controlId(), UUID.randomUUID(), version));
 
     assertEquals(List.of("append-1"), appliedTexts());
     assertTrue(turnJournal().path("pendingSteer").isMissingNode());
@@ -779,7 +779,7 @@ class LocalAppendPostgresqlTest {
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     runtime.stopTurn(
         new TurnStopCommand(
-            seed.threadId(), seed.actor(), identity.turnId(), UUID.randomUUID(), version));
+            seed.threadId(), seed.actor(), identity.controlId(), UUID.randomUUID(), version));
     var stopped = history();
     assertTrue(
         stopped.stream()
@@ -872,7 +872,7 @@ class LocalAppendPostgresqlTest {
             new TurnStopCommand(
                 seed.threadId(),
                 seed.actor(),
-                before.activeIdentity().turnId(),
+                before.activeIdentity().controlId(),
                 stopRequestId,
                 before.thread().version()));
 
@@ -1068,7 +1068,7 @@ class LocalAppendPostgresqlTest {
           var original = (TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload();
           var restarted =
               (TurnStartPayload) tx.entries().find(next.launchEntryId()).orElseThrow().payload();
-          assertEquals(original.identity().turnId(), restarted.identity().turnId());
+          assertEquals(original.identity().controlId(), restarted.identity().controlId());
           assertEquals(
               next.launchEntryId(),
               tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId());
@@ -1156,7 +1156,7 @@ class LocalAppendPostgresqlTest {
             new TurnStopCommand(
                 seed.threadId(),
                 start.identity().actorId(),
-                start.identity().turnId(),
+                start.identity().controlId(),
                 stopRequestId,
                 version));
     var path =

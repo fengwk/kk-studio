@@ -228,7 +228,7 @@ class HarnessRuntimeSetYoloTest {
     var receipt = runtime.submitTurn(turnCommand(baseline, OWNER_ID), AcceptancePreflight.IDENTITY);
 
     ThreadState enabled =
-        runtime.setTurnYolo(baseline.threadId(), receipt.turnId(), OWNER_ID, true);
+        runtime.setTurnYolo(baseline.threadId(), receipt.controlId(), OWNER_ID, true);
 
     assertTrue(enabled.yoloEnabled());
     assertEquals(OWNER_ID, enabled.yoloEnabledBy());

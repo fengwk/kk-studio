@@ -275,7 +275,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                 .build(),
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, response.statusCode(), response.body());
-    UUID executionId = UUID.fromString(json.readTree(response.body()).path("turnId").asString());
+    UUID controlId = UUID.fromString(json.readTree(response.body()).path("controlId").asString());
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
     while (System.nanoTime() < deadline) {
       UUID runId =
@@ -289,16 +289,16 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                   + ") candidate limit 1",
               result -> result.next() ? result.getObject(1, UUID.class) : null,
               threadId,
-              executionId.toString(),
+              controlId.toString(),
               threadId,
-              executionId.toString());
+              controlId.toString());
       if (runId != null) {
-        assertFalse(executionId.equals(runId));
+        assertFalse(controlId.equals(runId));
         return runId;
       }
       Thread.sleep(25);
     }
-    throw new AssertionError("Local execution did not allocate a run: " + executionId);
+    throw new AssertionError("Local execution did not allocate a run: " + controlId);
   }
 
   UUID fixtureActor() {
@@ -379,14 +379,14 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     throw new AssertionError("Local turn did not reach its durable end for thread " + threadId);
   }
 
-  void awaitConfirmedExit(UUID turnId) throws Exception {
+  void awaitConfirmedExit(UUID runId) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
     while (System.nanoTime() < deadline) {
       String state =
           jdbc.query(
               "select status from harness_execution_exit where execution_id = ?",
               result -> result.next() ? result.getString(1) : null,
-              turnId);
+              runId);
       Boolean deleted =
           jdbc.queryForObject(
               """
@@ -394,15 +394,14 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
                 and not exists(select 1 from durable_work where target_kind = 'LOCAL_EXECUTION' and target_id = ?)
               """,
               Boolean.class,
-              turnId,
-              turnId);
+              runId,
+              runId);
       if ("REMOTE_ACKNOWLEDGED".equals(state) && Boolean.TRUE.equals(deleted)) {
         return;
       }
       Thread.sleep(25);
     }
-    throw new AssertionError(
-        "Local turn exit was not confirmed and cleaned by the host: " + turnId);
+    throw new AssertionError("Local turn exit was not confirmed and cleaned by the host: " + runId);
   }
 
   String origin() {
