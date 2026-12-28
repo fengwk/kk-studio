@@ -486,7 +486,7 @@ public class ChatSpaceSessionCreation {
               var preparation = turnPreparation.freeze(prepared, currentSelection);
               boolean replay = harness.findThreadState(branchThread).isPresent();
               if (!replay) {
-                threadOperations.requireFree(source);
+                threadOperations.requireFreeForBranch(source);
               }
               var opening =
                   new OpeningTurn(

@@ -248,7 +248,9 @@ public class ChatSpaceScheduleDispatcher {
                     currentGrant.placement(),
                     currentAgent);
             String preparation = turnPreparation.freeze(prepared, currentSelection);
-            if (schedule.target().type() != ScheduleTargetType.NEW_SESSION) {
+            if (schedule.target().type() == ScheduleTargetType.BRANCH) {
+              threadOperations.requireFreeForBranch(schedule.target().threadId());
+            } else if (schedule.target().type() == ScheduleTargetType.CONTINUE) {
               threadOperations.requireFree(schedule.target().threadId());
             }
             UUID output = submit(actor, current, initial, currentAgent, preparation, currentGrant);

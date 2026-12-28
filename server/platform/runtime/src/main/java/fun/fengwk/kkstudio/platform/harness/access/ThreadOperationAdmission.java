@@ -26,13 +26,22 @@ public class ThreadOperationAdmission {
   }
 
   public void requireFree(UUID threadId) {
+    lockAndCheckSource(threadId, "for key share of s");
+  }
+
+  /** Branch and fork creation need the session update lock; taking key share first can deadlock. */
+  public void requireFreeForBranch(UUID threadId) {
+    lockAndCheckSource(threadId, "for update of s");
+  }
+
+  private void lockAndCheckSource(UUID threadId, String sessionLock) {
     lockTree(threadId);
     jdbc.sql(
             """
         select s.id from harness_session s join harness_thread t on t.session_id = s.id
         where t.id = :thread and t.kind = 'USER' and t.root_thread_id = t.id
-        for key share of s
-        """)
+        """
+                + sessionLock)
         .param("thread", threadId)
         .query(UUID.class)
         .optional()

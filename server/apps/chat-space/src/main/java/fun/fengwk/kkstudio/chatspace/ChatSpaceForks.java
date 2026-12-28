@@ -184,7 +184,7 @@ public class ChatSpaceForks {
                 return new Created(
                     session, thread, Long.toString(replay.get().createdTreeVersion()));
               }
-              threadOperations.requireFree(request.sourceThreadId());
+              threadOperations.requireFreeForBranch(request.sourceThreadId());
               if (prepared.stamp() == null) {
                 throw DomainException.notFound("session");
               }

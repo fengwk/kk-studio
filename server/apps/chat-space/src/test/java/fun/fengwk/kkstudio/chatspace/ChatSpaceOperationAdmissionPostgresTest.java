@@ -468,6 +468,28 @@ class ChatSpaceOperationAdmissionPostgresTest {
   }
 
   @Test
+  void branchAdmissionTakesSessionUpdateLockBeforeRuntimeCreatesAnotherRoot() {
+    Fixture f = fixture("session-lock");
+    tx.executeWithoutResult(
+        ignored -> {
+          admission().requireFreeForBranch(f.threadId());
+          // A second key-share would succeed if the first writer still needed a lock upgrade.
+          try (Connection connection =
+                  DriverManager.getConnection(
+                      POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+              PreparedStatement statement =
+                  connection.prepareStatement(
+                      "select id from harness_session where id = ? for key share nowait")) {
+            statement.setObject(1, f.sessionId());
+            assertEquals(
+                "55P03", sqlState(assertThrows(SQLException.class, statement::executeQuery)));
+          } catch (SQLException e) {
+            throw new AssertionError(e);
+          }
+        });
+  }
+
+  @Test
   void occupiedSourceBlocksBranchAndForkWhileAllowingAcceptedBranchReplay() {
     Fixture f = fixture("branch");
     UUID turnEndId = appendTurnEnd(f);
