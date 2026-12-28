@@ -133,7 +133,7 @@ flowchart TD
 
 ### 物理退出账本
 
-停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_TURN`）和后台 shell（`JOB`）每次执行的退出记录。
+停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_EXECUTION`）和后台 shell（`JOB`）每次执行的退出记录。
 
 | 记录 | 确认范围 |
 | --- | --- |
@@ -144,7 +144,7 @@ flowchart TD
 
 本地日志按 `1 / 2 / 4 / 8 / 16 / 30` 秒退避重放，身份或不变量冲突每 30 秒核对。远端按 `1 / 2 / 4 / 8 / 15` 秒退避探测，总预算为 `EXEC 86752 秒`、`COPY 2150 秒`。
 
-删除要求 `converged()`，并额外拒绝已放弃退出、排队命令、未消费通知或未完成 Join。Worker 在逻辑步骤已关闭但 LOCAL_TURN 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
+删除要求 `converged()`，并额外拒绝已放弃退出、排队命令、未消费通知或未完成 Join。Worker 在逻辑步骤已关闭但 LOCAL_EXECUTION 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
 
 本分支无未确认执行且直接子 Join 和压缩结算均已完成后，新的用户或定制消息可让停止的分支恢复为 `RUNNABLE`。通知或设置不会自动恢复它。
 

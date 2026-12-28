@@ -156,7 +156,7 @@ class ExecutionActivityTest {
     f.child();
     assertEquals(ThreadRuntimeStatus.WAITING, f.read().status());
     assertEquals(closed, f.read().identity(), "最近关闭的自有步骤");
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_TURN);
+    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
     assertEquals(ThreadRuntimeStatus.WAITING, f.read().status(), "后台任务优先于退出待确认");
     var queued = f.queue();
     assertEquals(ThreadRuntimeStatus.RUNNING, f.read().status());
@@ -234,7 +234,7 @@ class ExecutionActivityTest {
     var f = new Fixture();
     f.start(true);
     f.close(false);
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_TURN);
+    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
     f.stop();
     assertEquals(ThreadRuntimeStatus.EXIT_PENDING, f.read().status());
     assertNull(f.read().identity());
@@ -251,7 +251,7 @@ class ExecutionActivityTest {
     var runStart = f.start;
     f.close(false);
     UUID run = UUID.randomUUID();
-    f.exit(run, null, ExecutionExitKind.LOCAL_TURN, runStart);
+    f.exit(run, null, ExecutionExitKind.LOCAL_EXECUTION, runStart);
     f.exit(UUID.randomUUID(), run, ExecutionExitKind.REMOTE, runStart);
     var jobs =
         List.of(
@@ -418,7 +418,7 @@ class ExecutionActivityTest {
     var f = new Fixture();
     var identity = f.start(true);
     f.close(false);
-    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_TURN);
+    f.exit(UUID.randomUUID(), null, ExecutionExitKind.LOCAL_EXECUTION);
     var runtime =
         new HarnessRuntime(
             f.store, f.drivers, HarnessRuntimeTestSupport.DEFAULT_COMPACTION_PROVIDER);

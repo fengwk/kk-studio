@@ -969,7 +969,7 @@ class PostgresqlHarnessExecutionLookupTest {
               turn,
               1,
               tx.nextId(),
-              ExecutionExitKind.LOCAL_TURN,
+              ExecutionExitKind.LOCAL_EXECUTION,
               null,
               ENVIRONMENT,
               start);

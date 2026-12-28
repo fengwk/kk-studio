@@ -481,7 +481,7 @@ class LocalStepChainPostgresqlTest {
                           tx.commands()
                               .find(thread.id(), 1)
                               .orElseThrow()
-                              .markApplied(run.startEntryId())));
+                              .markApplied(run.launchEntryId())));
             }
             privateStore(tx).lock(runId).orElseThrow();
             privateStore(tx).authorize(runId, route.instance(), route.generation());

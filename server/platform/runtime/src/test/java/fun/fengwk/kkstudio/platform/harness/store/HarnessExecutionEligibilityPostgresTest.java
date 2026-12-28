@@ -296,7 +296,7 @@ class HarnessExecutionEligibilityPostgresTest {
                   tx.nextId(),
                   1,
                   tx.nextId(),
-                  ExecutionExitKind.LOCAL_TURN,
+                  ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(environment),
                   start);
@@ -472,7 +472,7 @@ class HarnessExecutionEligibilityPostgresTest {
               return String.join("\n", jdbc.queryForList("explain " + query, String.class));
             });
     assertTrue(plan.contains("idx_harness_entry_turn_end_start"), plan);
-    assertTrue(plan.contains("idx_local_turn_execution_thread_open"), plan);
+    assertTrue(plan.contains("idx_local_execution_thread_open"), plan);
   }
 
   @ParameterizedTest
@@ -662,7 +662,7 @@ class HarnessExecutionEligibilityPostgresTest {
                   tx.nextId(),
                   1,
                   tx.nextId(),
-                  ExecutionExitKind.LOCAL_TURN,
+                  ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(environment),
                   start);
@@ -808,7 +808,7 @@ class HarnessExecutionEligibilityPostgresTest {
                       tx.nextId(),
                       1,
                       tx.nextId(),
-                      ExecutionExitKind.LOCAL_TURN,
+                      ExecutionExitKind.LOCAL_EXECUTION,
                       null,
                       EnvironmentId.of(environment),
                       start);

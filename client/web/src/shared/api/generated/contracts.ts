@@ -872,14 +872,14 @@ export type ExecutionExitKind =
   | 'DRIVER'
   | 'TOOL'
   | 'REMOTE'
-  | 'LOCAL_TURN'
+  | 'LOCAL_EXECUTION'
   | 'JOB'
 
 export const EXECUTION_EXIT_KIND_VALUES: readonly ExecutionExitKind[] = [
   'DRIVER',
   'TOOL',
   'REMOTE',
-  'LOCAL_TURN',
+  'LOCAL_EXECUTION',
   'JOB',
 ]
 

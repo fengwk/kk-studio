@@ -15,7 +15,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -78,14 +78,15 @@ public class LocalQuestionService {
                       tx.threads()
                           .lock(threadId)
                           .orElseThrow(() -> DomainException.notFound("thread"));
-                  LocalTurnStore turns = tx.driverStorage("local", LocalTurnStore.class);
-                  LocalTurnStore.Turn turn = turns.lock(runId).orElseThrow(() -> inactive());
+                  LocalExecutionStore turns = tx.driverStorage("local", LocalExecutionStore.class);
+                  LocalExecutionStore.Execution turn =
+                      turns.lock(runId).orElseThrow(() -> inactive());
                   if (!turn.threadId().equals(threadId)
-                      || !turn.startEntryId().equals(frozen.startEntryId())) {
+                      || !turn.launchEntryId().equals(frozen.launchEntryId())) {
                     throw inactive();
                   }
                   verifyFrozenIdentity(
-                      tx.entries().find(turn.startEntryId()).orElse(null), identity);
+                      tx.entries().find(turn.launchEntryId()).orElse(null), identity);
 
                   ObjectNode journal = journal(turn.journal());
                   var answers = new LocalAnswerJournal(journal);
@@ -98,7 +99,7 @@ public class LocalQuestionService {
                     throw answerConflict();
                   }
 
-                  if (turn.endEntryId() != null
+                  if (turn.terminalEntryId() != null
                       || turn.environmentId() == null
                       || thread.executionControl().isStopped()
                       || journal.path("stop").asBoolean()) {
@@ -141,16 +142,16 @@ public class LocalQuestionService {
   }
 
   private FrozenTurn frozenTurn(UUID threadId, UUID runId) {
-    LocalTurnStore.Turn turn =
+    LocalExecutionStore.Execution turn =
         store.readSnapshot(
             tx ->
-                tx.driverStorage("local", LocalTurnStore.class)
+                tx.driverStorage("local", LocalExecutionStore.class)
                     .find(runId)
                     .filter(candidate -> candidate.threadId().equals(threadId))
                     .orElseThrow(() -> inactive()));
     Entry startEntry =
         runtime.getThreadHistory(threadId).path().entries().stream()
-            .filter(entry -> entry.id().equals(turn.startEntryId()))
+            .filter(entry -> entry.id().equals(turn.launchEntryId()))
             .findFirst()
             .orElseThrow(() -> inactive());
     if (!(startEntry.payload() instanceof TurnStartPayload start)
@@ -158,7 +159,7 @@ public class LocalQuestionService {
         || start.identity() == null) {
       throw inactive();
     }
-    return new FrozenTurn(turn.startEntryId(), start.identity());
+    return new FrozenTurn(turn.launchEntryId(), start.identity());
   }
 
   private static void verifyFrozenIdentity(Entry entry, TurnIdentity expected) {
@@ -288,7 +289,7 @@ public class LocalQuestionService {
         "LOCAL_QUESTION_NOT_ACTIVE", "No matching Local question is active");
   }
 
-  private record FrozenTurn(UUID startEntryId, TurnIdentity identity) {}
+  private record FrozenTurn(UUID launchEntryId, TurnIdentity identity) {}
 
   private static final int MAX_ANSWER_REQUESTS = 32;
 }

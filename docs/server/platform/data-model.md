@@ -100,7 +100,7 @@ block-beta
     columns 2
     D1["builtin_model_invocation"]
     D2["local_thread_binding"]
-    D3["local_turn_execution"]
+    D3["local_execution"]
   end
 
 ```
@@ -117,7 +117,7 @@ block-beta
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L3 执行适配**（13） | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_control_authorization` 保存冻结授权，按控制目标 UUID 关联命令和历史；两张退出表记录不可伪造的退出证据 |
-| **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
+| **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
 ## 逐表字段结构（42 表）
@@ -693,7 +693,7 @@ block-beta
 | `invocation_id` | `uuid` | `NOT NULL` | 无外键：关联多态的逻辑 Driver 或 Tool 调用 |
 | `attempt` | `integer` | `NOT NULL` | 该 invocation 的具体执行代次，从 1 开始 |
 | `owner_lease_token` | `uuid` | `NOT NULL` | 登记时持有的 Work lease token UUID |
-| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN、后台 shell JOB 或跨环境 REMOTE |
+| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 原生执行受管范围 LOCAL_EXECUTION、后台 shell JOB 或跨环境 REMOTE |
 | `parent_execution_id` | `uuid` | 可空，FK `harness_execution_exit` | REMOTE 的父执行代次；调用方验证父范围与来源 |
 | `environment_id` | `uuid` | 可空，FK `environment` | Daemon 受管执行所在 Environment UUID；Studio 本地执行为空 |
 | `capability` | `varchar(128)` | 可空 | REMOTE 或 JOB 调用能力标识；其他执行为空 |
@@ -774,20 +774,20 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
-#### `local_turn_execution`
+#### `local_execution`
 
 `event_cursor` 与 `stream_epoch` 必须同时为空或同时有值，游标非负。
 
-步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目引用写入这些用户消息的 TURN_START。任务回执只写 NOTIFICATION，不创建命令或请求 Work。运行结束或停止且确认退出或未启动后，在同一事务中删除执行记录和对应的 `LOCAL_TURN` 工作。
+步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目引用写入这些用户消息的 TURN_START。任务回执只写 NOTIFICATION，不创建命令或请求 Work。运行结束或停止且确认退出或未启动后，在同一事务中删除执行记录和对应的 `LOCAL_EXECUTION` 工作。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | Local 原生回合执行唯一标识 |
+| `id` | `uuid` | PK，`NOT NULL` | Local 原生执行（原生进程运行）唯一标识与 runId，不是逻辑 TurnIdentity.turnId |
 | `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread`、`harness_entry` | 所属会话 ID |
 | `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
-| `turn_start_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 所属回合起点节点 ID |
-| `turn_end_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 结算落盘的 TURN_END 节点 ID |
-| `last_step_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 最近一个已关闭步骤的 TURN_END 条目 ID |
+| `launch_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 启动原生执行时的 TURN_START Entry ID |
+| `terminal_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 执行结算落盘的最终事实 Entry ID（通常为 TURN_END，允许非 TURN_END 事实） |
+| `last_turn_end_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 最近一个已关闭步骤的 TURN_END Entry ID |
 | `environment_id` | `uuid` | `NOT NULL`，FK `environment` | 目标环境 ID |
 | `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；接受时由 Server 按文本量预估，协议计划序列化后 256 KiB 上限由 Daemon 校验 |
 | `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执 |
@@ -797,7 +797,7 @@ block-beta
 | `stream_epoch` | `text` | 可空 | 已提交事件流代次 |
 | `event_cursor` | `bigint` | 可空 | 已持久化并 ACK 的最新事件游标 |
 | `start_status` | `varchar(16)` | `NOT NULL`，默认 `'READY'` | 启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录） |
-| `terminal_status` | `varchar(16)` | 可空 | 回合终态结论 |
+| `terminal_status` | `varchar(16)` | 可空 | 原生执行终态结论 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 

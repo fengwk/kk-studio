@@ -256,7 +256,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         """
         select x.execution_id from harness_execution_exit x
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
+        where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         UUID.class,
@@ -269,7 +269,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             """
             select x.status from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
+            where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getString(1),
@@ -284,8 +284,8 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     Boolean cleaned =
         jdbc.queryForObject(
             """
-            select not exists(select 1 from local_turn_execution where id = ?)
-              and not exists(select 1 from durable_work where target_kind = 'LOCAL_TURN' and target_id = ?)
+            select not exists(select 1 from local_execution where id = ?)
+              and not exists(select 1 from durable_work where target_kind = 'LOCAL_EXECUTION' and target_id = ?)
             """,
             Boolean.class,
             runId,

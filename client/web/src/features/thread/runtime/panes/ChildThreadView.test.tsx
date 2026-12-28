@@ -207,7 +207,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     const base = mockChildSnapshot()
     const summary = {
       executionId: EXECUTION_ID,
-      kind: 'LOCAL_TURN' as const,
+      kind: 'LOCAL_EXECUTION' as const,
       registeredAt: 1774958460,
       controlId: 'turn-1',
       actorId: ACTOR_ID,
@@ -250,7 +250,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       thread: { ...base.thread, status: 'EXIT_PENDING', executionControl: 'STOPPED' },
       unconfirmedExecutions: [{
         executionId: EXECUTION_ID,
-        kind: 'LOCAL_TURN',
+        kind: 'LOCAL_EXECUTION',
         registeredAt: 1774958460,
         controlId: 'turn-1',
         actorId: ACTOR_ID,
@@ -314,7 +314,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       thread: { ...base.thread, status: 'EXIT_PENDING', executionControl: 'STOPPED' },
       unconfirmedExecutions: [{
         executionId: EXECUTION_ID,
-        kind: 'LOCAL_TURN',
+        kind: 'LOCAL_EXECUTION',
         registeredAt: 1774958460,
         controlId: 'turn-1',
         actorId: ACTOR_ID,
@@ -455,7 +455,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
         controlId: 'turn-child',
         actorId: 'actor-child',
         expectedVersion: '7',
-        kind: 'LOCAL_TURN',
+        kind: 'LOCAL_EXECUTION',
         registeredAt: 1767225600000,
       }],
     }

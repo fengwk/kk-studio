@@ -453,7 +453,7 @@ final class StopControl {
     return tx.exits().loadUnconfirmed(thread.id()).stream()
             .anyMatch(
                 fact ->
-                    fact.kind() == ExecutionExitKind.LOCAL_TURN
+                    fact.kind() == ExecutionExitKind.LOCAL_EXECUTION
                         && fact.turnStartEntryId() != null
                         && tx.entries()
                             .find(fact.turnStartEntryId())

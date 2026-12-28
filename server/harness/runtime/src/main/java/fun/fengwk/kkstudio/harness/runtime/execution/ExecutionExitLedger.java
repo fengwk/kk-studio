@@ -340,7 +340,8 @@ public final class ExecutionExitLedger {
             .find(fact.parentExecutionId())
             .filter(
                 parent ->
-                    parent.kind() == ExecutionExitKind.LOCAL_TURN && parent.state().confirmed())
+                    parent.kind() == ExecutionExitKind.LOCAL_EXECUTION
+                        && parent.state().confirmed())
             .isPresent()
         && !hasUnconfirmed(tx, fact.threadId());
   }
