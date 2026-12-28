@@ -720,7 +720,7 @@ class PostgresqlLocalTurnStorageTest {
 
     runtime.stopRevokedTurns(
         List.of(fixture.threadId()),
-        identity -> identity.controlId().equals(runId),
+        identity -> identity.controlId().equals(fixture.controlId()),
         (turn, fact) -> false);
 
     var after = runtime.getThreadSnapshot(fixture.threadId());
@@ -778,6 +778,8 @@ class PostgresqlLocalTurnStorageTest {
                 "{\"type\":\"session\",\"nativeSessionId\":\"old\"}",
                 false)));
     var target = runtime.findExecutionAbandonmentTarget(threadId, runId).orElseThrow();
+    assertFalse(runId.equals(fixture.controlId()));
+    assertTrue(runtime.findExecutionAbandonmentTarget(threadId, fixture.controlId()).isEmpty());
     assertEquals(fixture.start(), target.turnStartEntryId());
     store.transaction(
         tx -> {

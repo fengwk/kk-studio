@@ -10,14 +10,17 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -118,7 +121,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
     UUID runId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     List<Control> sent = new CopyOnWriteArrayList<>();
     LocalTurnGateway.Connection connection =
@@ -179,7 +182,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     long version =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     runtime.stopTurn(
-        new TurnStopCommand(seed.threadId(), seed.actor(), runId, UUID.randomUUID(), version));
+        new TurnStopCommand(
+            seed.threadId(), seed.actor(), seed.controlId(), UUID.randomUUID(), version));
 
     assertEquals(
         "CANCELLED",
@@ -208,7 +212,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
     UUID runId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     ClaimedWork initialClaim = claimNext(store, node, Duration.ofMinutes(2)).orElseThrow();
     reschedule(store, initialClaim, Duration.ofSeconds(30));
@@ -233,7 +237,18 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     UUID stopRequestId = UUID.randomUUID();
     TurnStopCommand stop =
-        new TurnStopCommand(seed.threadId(), seed.actor(), runId, stopRequestId, version);
+        new TurnStopCommand(
+            seed.threadId(), seed.actor(), seed.controlId(), stopRequestId, version);
+    assertNotEquals(seed.controlId(), runId);
+    DomainException wrongRunStop =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.stopTurn(
+                    new TurnStopCommand(
+                        seed.threadId(), seed.actor(), runId, UUID.randomUUID(), version)));
+    assertEquals("TURN_TARGET_INACTIVE", wrongRunStop.reason());
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isPresent());
     runtime.stopTurn(stop);
 
     assertTrue(
@@ -260,7 +275,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
     UUID runId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     List<Control> sent = new CopyOnWriteArrayList<>();
     LocalTurnGateway.Connection connection =
@@ -309,12 +324,15 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     long version =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     runtime.stopTurn(
-        new TurnStopCommand(seed.threadId(), seed.actor(), runId, UUID.randomUUID(), version));
+        new TurnStopCommand(
+            seed.threadId(), seed.actor(), seed.controlId(), UUID.randomUUID(), version));
 
     assertTrue(store.readSnapshot(tx -> privateStore(tx).find(runId)).isPresent());
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
         store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow().state()));
+    assertTrue(store.readSnapshot(tx -> privateStore(tx).find(seed.controlId())).isEmpty());
+    assertTrue(store.readSnapshot(tx -> tx.exits().find(seed.controlId())).isEmpty());
 
     ClaimedWork woken = claimNext(store, node, Duration.ofMinutes(2)).orElse(null);
     assertNotNull(woken, "Authorized turn must be woken immediately on Stop");
@@ -340,7 +358,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
     UUID runId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     List<Control> sent = new CopyOnWriteArrayList<>();
     LocalTurnGateway.Connection connection =
@@ -462,10 +480,9 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     UUID lowRunId = UUID.fromString("00000001-0000-4000-8000-000000000001");
     UUID highRunId = UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
     UUID unstartedRunId = UUID.fromString("88888888-8888-4888-8888-888888888888");
-    Seed firstChild = seedLocalTurn(store, env, lowRunId, localPreparation(env), lowRunId);
-    Seed secondChild = seedLocalTurn(store, env, highRunId, localPreparation(env), highRunId);
-    Seed thirdChild =
-        seedLocalTurn(store, env, unstartedRunId, localPreparation(env), unstartedRunId);
+    Seed firstChild = seedLocalTurn(store, env, lowRunId, localPreparation(env));
+    Seed secondChild = seedLocalTurn(store, env, highRunId, localPreparation(env));
+    Seed thirdChild = seedLocalTurn(store, env, unstartedRunId, localPreparation(env));
 
     for (UUID childId :
         List.of(firstChild.threadId(), secondChild.threadId(), thirdChild.threadId())) {
@@ -539,7 +556,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
     UUID runId = UUID.randomUUID();
-    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
+    Seed seed = seedLocalTurn(store, env, runId, localPreparation(env));
 
     CountDownLatch attachEntered = new CountDownLatch(1);
     CountDownLatch releaseAttach = new CountDownLatch(1);
@@ -605,7 +622,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
       long version =
           store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
       runtime.stopTurn(
-          new TurnStopCommand(seed.threadId(), seed.actor(), runId, UUID.randomUUID(), version));
+          new TurnStopCommand(
+              seed.threadId(), seed.actor(), seed.controlId(), UUID.randomUUID(), version));
 
       releaseAttach.countDown();
       running.get(5, TimeUnit.SECONDS);
@@ -632,7 +650,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
     UUID runId = UUID.randomUUID();
-    seedLocalTurn(store, env, runId, localPreparation(env), runId);
+    seedLocalTurn(store, env, runId, localPreparation(env));
 
     CountDownLatch attachEntered = new CountDownLatch(1);
     CountDownLatch releaseAttach = new CountDownLatch(1);
@@ -710,7 +728,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
     UUID runId = UUID.randomUUID();
-    seedLocalTurn(store, env, runId, localPreparation(env), runId);
+    seedLocalTurn(store, env, runId, localPreparation(env));
 
     CountDownLatch attachEntered = new CountDownLatch(1);
     CountDownLatch neverReleased = new CountDownLatch(1);

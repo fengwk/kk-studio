@@ -9,6 +9,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -157,10 +158,30 @@ class LocalTurnCleanupPostgresqlTest {
             tx -> tx.threads().find(fixture.seed.threadId()).orElseThrow().version());
     var stopCommand =
         new TurnStopCommand(
-            fixture.seed.threadId(), fixture.seed.actor(), fixture.runId, stopRequestId, version);
+            fixture.seed.threadId(),
+            fixture.seed.actor(),
+            fixture.seed.controlId(),
+            stopRequestId,
+            version);
+    assertNotEquals(fixture.seed.controlId(), fixture.runId);
+    DomainException wrongControl =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.stopTurn(
+                    new TurnStopCommand(
+                        fixture.seed.threadId(),
+                        fixture.seed.actor(),
+                        fixture.runId,
+                        UUID.randomUUID(),
+                        version)));
+    assertEquals("TURN_TARGET_INACTIVE", wrongControl.reason());
+    assertNull(privateTurn(fixture.store, fixture.runId).terminalStatus());
     assertNotNull(runtime.stopTurn(stopCommand));
     assertEquals("CANCELLED", privateTurn(fixture.store, fixture.runId).terminalStatus());
     assertEquals(ExecutionExitState.UNCONFIRMED, exitState(fixture));
+    assertTrue(
+        fixture.store.readSnapshot(tx -> tx.exits().find(fixture.seed.controlId())).isEmpty());
     assertTrue(localRowPresent(fixture));
     assertTrue(localWorkPresent(fixture));
 
@@ -194,13 +215,17 @@ class LocalTurnCleanupPostgresqlTest {
         new TurnStopCommand(
             fixture.seed.threadId(),
             fixture.seed.actor(),
-            fixture.runId,
+            fixture.seed.controlId(),
             UUID.randomUUID(),
             version));
     var target =
         runtime
             .findExecutionAbandonmentTarget(fixture.seed.threadId(), fixture.runId)
             .orElseThrow();
+    assertTrue(
+        runtime
+            .findExecutionAbandonmentTarget(fixture.seed.threadId(), fixture.seed.controlId())
+            .isEmpty());
     long stopped = runtime.getThreadSnapshot(fixture.seed.threadId()).thread().version();
     runtime.abandonExecution(
         fixture.seed.threadId(), fixture.runId, fixture.seed.actor(), target, stopped);
@@ -470,7 +495,7 @@ class LocalTurnCleanupPostgresqlTest {
                       new TurnStopCommand(
                           fixture.seed.threadId(),
                           fixture.seed.actor(),
-                          fixture.runId,
+                          fixture.seed.controlId(),
                           stopRequestId,
                           version)));
       assertTrue(stopTreeLocked.await(10, TimeUnit.SECONDS));
@@ -544,7 +569,7 @@ class LocalTurnCleanupPostgresqlTest {
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
     UUID runId = UUID.randomUUID();
-    var seed = seedLocalTurn(store, env, runId, localPreparation(env), runId);
+    var seed = seedLocalTurn(store, env, runId, localPreparation(env));
     PostgresqlLocalTurnJournal journal = journal(store, node);
     ClaimedWork claim = claim(store, node);
     assertNotNull(journal.prepare(claim, route));

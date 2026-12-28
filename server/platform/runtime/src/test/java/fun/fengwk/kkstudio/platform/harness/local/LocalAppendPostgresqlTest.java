@@ -92,7 +92,7 @@ class LocalAppendPostgresqlTest {
             environment,
             run,
             preparationJson,
-            run,
+            UUID.randomUUID(),
             LocalAgentDriver.configHash(
                 preparationJson, new ExecutionSelection("local", "{\"runtime\":\"claude\"}")));
     connectEnvironment(environment, node, route.instance(), route.generation());
@@ -686,6 +686,7 @@ class LocalAppendPostgresqlTest {
     append(1);
     var original = journal.reserveSteer(claim, route, snapshot(""));
     assertNotNull(original);
+    assertNotEquals(run, identity().controlId());
     var runtime = localRuntime();
     long version =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
