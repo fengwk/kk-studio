@@ -165,7 +165,7 @@ class EntryCurrentStateTest {
             id(11L),
             SESSION,
             compactionEnd.id(),
-            new StopPayload(TurnEndReason.USER_STOP),
+            new StopPayload(TurnEndReason.USER_STOP, OWNER),
             BASE.plusSeconds(11));
 
     EntryPathMetrics metrics =
@@ -276,7 +276,15 @@ class EntryCurrentStateTest {
             NotificationKind.JOB_RESULT,
             OWNER,
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null),
             null),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }

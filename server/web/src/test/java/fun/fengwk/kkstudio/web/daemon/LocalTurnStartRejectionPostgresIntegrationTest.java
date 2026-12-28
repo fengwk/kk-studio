@@ -226,7 +226,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             """
             select e.payload ->> 'outcome' from harness_entry e
             join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
-            where e.kind = 'TURN_END' and s.payload #>> '{identity,turnId}' = ?
+            where e.kind = 'TURN_END' and s.payload ->> 'identity' = ?
             order by s.sequence desc, e.sequence desc limit 1
             """,
             String.class,
@@ -244,7 +244,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         """
         select e.id from harness_entry e
         join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
-        where e.kind = 'TURN_END' and s.payload #>> '{identity,turnId}' = ?
+        where e.kind = 'TURN_END' and s.payload ->> 'identity' = ?
         order by s.sequence desc, e.sequence desc limit 1
         """,
         UUID.class,
@@ -256,7 +256,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         """
         select x.execution_id from harness_execution_exit x
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+        where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         UUID.class,
@@ -269,7 +269,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             """
             select x.status from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?
+            where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getString(1),
@@ -284,8 +284,8 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
     Boolean cleaned =
         jdbc.queryForObject(
             """
-            select not exists(select 1 from local_turn_execution where id = ?)
-              and not exists(select 1 from durable_work where target_kind = 'LOCAL_TURN' and target_id = ?)
+            select not exists(select 1 from local_execution where id = ?)
+              and not exists(select 1 from durable_work where target_kind = 'LOCAL_EXECUTION' and target_id = ?)
             """,
             Boolean.class,
             runId,
@@ -335,7 +335,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
         spaceId,
         actor);
     jdbc.update(
-        "insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
+        "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,0,?,?,?,?)",
         spaceId,
         session,
         actor,

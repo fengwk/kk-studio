@@ -101,7 +101,8 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
-import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -181,15 +182,18 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         SpaceDirectoryInputs.class,
         SpaceAccess.class,
         HarnessPlacementQuery.class,
+        ChatSpaceThreadWorkspaces.class,
         BuiltinActiveRoots.class,
         LocalActiveRoots.class,
         LiveJobThreads.class,
         HarnessRevocationQuery.class,
-        HarnessTurnAuthorization.class);
+        HarnessTurnAuthorization.class,
+        ThreadOperationAdmission.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     context.registerBean(JdbcTransactionManager.class, () -> transactions);
+    context.registerBean(TransactionTemplate.class, () -> new TransactionTemplate(transactions));
     // Control only schedule decisions; work claims and leases still use PostgreSQL time.
     context.registerBean(
         "timedRepository",
@@ -239,10 +243,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     // The package scan includes the host directory browser; schedules never browse host folders.
     context.registerBean(EnvironmentHostQueries.class, () -> mock(EnvironmentHostQueries.class));
-    context.registerBean(ThreadWorkspaces.class, () -> mock(ThreadWorkspaces.class));
     context.registerBean(WorkspaceVersions.class, () -> mock(WorkspaceVersions.class));
     context.registerBean(HostWorkspace.class, () -> mock(HostWorkspace.class));
-    context.registerBean(TransactionTemplate.class, () -> new TransactionTemplate(transactions));
     agentRuntimes = mock(AgentRuntimeReader.class);
     context.registerBean(AgentRuntimeReader.class, () -> agentRuntimes);
     context.registerBean(TurnPreparation.class, this::mockTurnPreparation);
@@ -270,8 +272,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 UUID.nameUUIDFromBytes("test".getBytes(StandardCharsets.UTF_8)), null));
     seedRoot(thread, rootEntry, branch);
     jdbc.sql(
-            "insert into chat_space_session(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
-                + " values(:space,null,0,:session,:environment,'/schedule-work',:actor)")
+            "insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " values('EXISTING',:space,null,0,:session,:environment,'/schedule-work',:actor)")
         .param("space", space)
         .param("session", harness.findThreadState(thread).orElseThrow().sessionId())
         .param("environment", environment)
@@ -508,6 +510,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             null,
             environment,
             "/schedule-work",
+            WorkspaceMode.EXISTING,
             agent,
             List.of(new HarnessUserMessageContentDTO.TextDTO("first")));
     var created = service.create(actor, space, key, request);
@@ -523,7 +526,13 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                         space,
                         key,
                         new ChatSpaceSessionCreateDTO(
-                            "Different", null, environment, "/different", agent, null)))
+                            "Different",
+                            null,
+                            environment,
+                            "/different",
+                            WorkspaceMode.EXISTING,
+                            agent,
+                            null)))
             .reason());
     var placement =
         context.getBean(SpaceRelations.class).placement(created.sessionId()).orElseThrow();
@@ -676,7 +685,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             head,
             null,
             agent,
-            List.of(new HarnessUserMessageContentDTO.TextDTO("manual input")));
+            List.of(new HarnessUserMessageContentDTO.TextDTO("manual input")),
+            false);
     var manual = sessionCreation.branch(actor, space, thread, manualKey, request);
     assertEquals(beforeManualBranch + 1, spaces.requireMember(actor, space).treeVersion());
     assertEquals(manual, sessionCreation.branch(actor, space, thread, manualKey, request));
@@ -2067,6 +2077,18 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     call.getArgument(4),
                     call.getArgument(5),
                     AcceptancePreflight.IDENTITY));
+    when(acceptance.createExecutionBranch(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            call ->
+                harness.createExecutionBranch(
+                    call.getArgument(0),
+                    call.getArgument(1),
+                    call.getArgument(2),
+                    call.getArgument(3),
+                    call.getArgument(4),
+                    call.getArgument(5),
+                    AcceptancePreflight.IDENTITY,
+                    call.getArgument(7)));
     return acceptance;
   }
 

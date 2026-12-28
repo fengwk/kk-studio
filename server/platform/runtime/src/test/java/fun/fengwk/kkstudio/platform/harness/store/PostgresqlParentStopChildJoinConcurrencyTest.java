@@ -520,7 +520,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                 tx.stops()
                     .findReceipt(fixture.parentThreadId(), stopRequestId)
                     .orElseThrow()
-                    .stoppedTurnEndEntryId()));
+                    .stopBoundaryEntryId()));
 
     ThreadCommand appliedCmd =
         store.transaction(

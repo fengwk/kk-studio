@@ -244,11 +244,11 @@ function isToolInvocation(value: unknown): boolean {
 
 function isStopReceipt(value: unknown): boolean {
   return hasDtoFields<HarnessStoppedThreadReceiptDTO>(value, {
-    threadId: 'required', stopRequestId: 'required', stoppedTurnEndEntryId: 'required',
+    threadId: 'required', stopRequestId: 'required', stopBoundaryEntryId: 'required',
     cancelledCommandCount: 'required', cancelledInputs: 'required',
   }) && isRecord(value)
     && isCanonicalUuid(value.threadId) && isCanonicalUuid(value.stopRequestId)
-    && nullableUuid(value.stoppedTurnEndEntryId)
+    && nullableUuid(value.stopBoundaryEntryId)
     && Number.isSafeInteger(value.cancelledCommandCount) && Array.isArray(value.cancelledInputs)
     && value.cancelledInputs.every(isCancelledInput)
 }

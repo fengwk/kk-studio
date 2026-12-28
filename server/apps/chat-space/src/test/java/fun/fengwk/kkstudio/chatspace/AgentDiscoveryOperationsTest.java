@@ -23,6 +23,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
 import java.util.ArrayList;
@@ -48,13 +50,29 @@ class AgentDiscoveryOperationsTest {
   private final SpaceDirectoryInputs directory = mock(SpaceDirectoryInputs.class);
   private final AgentService agents = mock(AgentService.class);
   private final AgentAccessQuery agentAccess = mock(AgentAccessQuery.class);
+  private static final UUID ROOT = UUID.randomUUID();
+  private final ThreadWorkspaces workspaces =
+      threadId ->
+          ROOT.equals(threadId)
+              ? Optional.of(
+                  new ThreadWorkspaces.Directory(SESSION, ENV, WorkspaceMode.MANAGED, "/work"))
+              : Optional.empty();
   private final AgentListOperation list =
-      new AgentListOperation(access, shares, directory, agents, JSON);
+      new AgentListOperation(access, workspaces, shares, directory, agents, JSON);
   private final AgentInspectOperation inspect =
-      new AgentInspectOperation(access, agentAccess, agents, JSON);
+      new AgentInspectOperation(access, workspaces, agentAccess, agents, JSON);
   private final Execution execution =
-      new Execution(UUID.randomUUID(), ACTOR, SESSION, UUID.randomUUID(), SPACE, ENV, "/work");
-  private final Placement placement = new Placement(SPACE, ENV, "/work");
+      new Execution(UUID.randomUUID(), ACTOR, SESSION, ROOT, SPACE, ENV, "/work");
+  private final Placement placement = new Placement(SPACE, ENV, "/session");
+
+  @Test
+  void sessionDirectoryCannotSubstituteForManagedBranchDirectory() {
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    var stale = new Execution(UUID.randomUUID(), ACTOR, SESSION, ROOT, SPACE, ENV, "/session");
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN, list.execute(stale, List.of()).getErrorCode());
+    verifyNoInteractions(shares, directory, agents);
+  }
 
   @Test
   void mergesBoundedOwnedAndSharedSourcesWithBatchAuthorizationAndNoPerItemQueries()

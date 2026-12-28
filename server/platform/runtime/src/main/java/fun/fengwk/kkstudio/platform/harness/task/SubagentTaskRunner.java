@@ -157,7 +157,6 @@ public class SubagentTaskRunner implements SubagentRunner {
                 AgentRuntimeAdapter.ref(snapshot),
                 parentIdentity.placement(),
                 delegationPath,
-                thread.headEntryId(),
                 authorizationEpoch),
             new BranchSettings(snapshot.agentId(), null),
             preparationJson);

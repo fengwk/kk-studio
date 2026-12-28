@@ -1166,7 +1166,6 @@ class ModelRequestMaterializerTest {
             new TurnIdentity.AgentRef(settings.agentId(), OWNER, settings.execution().driver()),
             new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), "/work"),
             List.of(),
-            id(1L),
             0);
     return new TurnStartPayload(reason, settings, ownerThreadId, compaction, identity);
   }
@@ -1263,7 +1262,15 @@ class ModelRequestMaterializerTest {
     String original = SystemReminder.wrap("subagent execution completed");
     var receipt =
         new JobReceipt(
-            "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "Check", null, id(98L), original, null);
+            "job",
+            JobKind.SUBAGENT,
+            JobStatus.COMPLETED,
+            "Check",
+            null,
+            id(98L),
+            original,
+            null,
+            null);
     var notification =
         new NotificationPayload(id(99L), NotificationKind.JOB_RESULT, id(98L), receipt, null);
     Entry entry = entry(3L, 2L, notification);
@@ -1392,7 +1399,15 @@ class ModelRequestMaterializerTest {
                 NotificationKind.JOB_RESULT,
                 id(92L),
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null)));
     entries.add(entry(15, 14, assistant("notification reply")));
     entries.add(entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null)));

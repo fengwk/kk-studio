@@ -172,7 +172,6 @@ class HarnessRuntimeAbandonExitTest {
                       settings.agentId(), actor, settings.execution().driver()),
                   null,
                   List.of(),
-                  thread.headEntryId(),
                   0);
           tx.entries()
               .insert(

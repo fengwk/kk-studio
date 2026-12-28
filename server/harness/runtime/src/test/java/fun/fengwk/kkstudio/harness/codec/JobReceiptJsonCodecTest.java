@@ -24,7 +24,8 @@ class JobReceiptJsonCodecTest {
             "model-call",
             UUID.randomUUID(),
             "partial",
-            "error");
+            "error",
+            null);
     assertEquals(job, JobReceiptJsonCodec.decode(JobReceiptJsonCodec.encode(job)));
     var payload =
         new NotificationCommandPayload(

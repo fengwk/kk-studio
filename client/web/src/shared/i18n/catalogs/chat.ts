@@ -111,7 +111,6 @@ export const chatCatalog = {
   'ai.runtime.branch.branchName': { 'en-US': 'Thread name', 'zh-CN': '分支名称' },
   'ai.runtime.branch.firstMessage': { 'en-US': 'First message', 'zh-CN': '首条消息' },
   'ai.runtime.branch.forkEnvironment': { 'en-US': 'Environment', 'zh-CN': '环境' },
-  'ai.runtime.branch.forkCwd': { 'en-US': 'Working directory', 'zh-CN': '工作目录' },
   'ai.runtime.branch.yoloStartsOff': { 'en-US': 'YOLO starts off initially.', 'zh-CN': 'YOLO 初始关闭。' },
   'ai.runtime.branch.suggestedFork': { 'en-US': '{{title}} · Fork', 'zh-CN': '{{title}} · 副本' },
   'ai.chat.branch.forkSession': {
@@ -760,7 +759,7 @@ export const chatCatalog = {
   'ai.runtime.unconfirmedExecutions.kind.DRIVER': { 'en-US': 'Model request', 'zh-CN': '模型请求' },
   'ai.runtime.unconfirmedExecutions.kind.TOOL': { 'en-US': 'Tool call', 'zh-CN': '工具调用' },
   'ai.runtime.unconfirmedExecutions.kind.REMOTE': { 'en-US': 'Environment command', 'zh-CN': '环境命令' },
-  'ai.runtime.unconfirmedExecutions.kind.LOCAL_TURN': { 'en-US': 'Local Agent', 'zh-CN': '本地 Agent' },
+  'ai.runtime.unconfirmedExecutions.kind.LOCAL_EXECUTION': { 'en-US': 'Local Agent', 'zh-CN': '本地 Agent' },
   'ai.runtime.unconfirmedExecutions.kind.JOB': { 'en-US': 'Background command', 'zh-CN': '后台命令' },
   'ai.runtime.unconfirmedExecutions.abandon': {
     'en-US': 'Abandon waiting',

@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
@@ -60,6 +61,7 @@ class HarnessTurnControllerTest {
 
   private static final UUID THREAD = id(12);
   private static final UUID TURN = id(13);
+  private static final UUID EXPECTED_HEAD = id(24);
   private static final UUID KEY = id(14);
   private static final UUID ACTOR_ID = id(20);
   private static final StudioPrincipal ACTOR = new StudioPrincipal(ACTOR_ID, StudioRole.USER);
@@ -109,7 +111,8 @@ class HarnessTurnControllerTest {
             imageLimits,
             transactions,
             turnPreparation,
-            mock(TurnStartProbe.class));
+            mock(TurnStartProbe.class),
+            mock(ThreadOperationAdmission.class));
     mockMvc =
         MockMvcBuilders.standaloneSetup(new HarnessTurnController(service))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
@@ -167,7 +170,7 @@ class HarnessTurnControllerTest {
             THREAD,
             ACTOR_ID,
             KEY,
-            activeTurn.acceptedHeadEntryId(),
+            EXPECTED_HEAD,
             null,
             new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("hello"))),
             activeTurn.agent(),
@@ -202,7 +205,7 @@ class HarnessTurnControllerTest {
                     """
                 {"expectedHeadEntryId":"%s","agentId":"%s","contents":[{"type":"TEXT","text":"hello"}]}
                 """
-                        .formatted(activeTurn.acceptedHeadEntryId(), agentId)))
+                        .formatted(EXPECTED_HEAD, agentId)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.turnId").value(TURN.toString()));
 
@@ -242,7 +245,6 @@ class HarnessTurnControllerTest {
         new TurnIdentity.AgentRef(id(22), ACTOR_ID, "builtin"),
         new TurnIdentity.Placement(id(23), new UUID(0L, 998L), "/workspace"),
         List.of(),
-        id(24),
         0);
   }
 

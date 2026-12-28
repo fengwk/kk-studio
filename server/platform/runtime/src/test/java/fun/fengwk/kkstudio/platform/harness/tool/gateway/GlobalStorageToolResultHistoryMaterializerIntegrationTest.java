@@ -298,8 +298,8 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         secondUser);
     jdbc.update(
         "insert into chat_space_session"
-            + " (space_id, position, session_id, created_by_user_id, environment_id, cwd)"
-            + " values (?, 0, ?, ?, ?, '/workspace'), (?, 0, ?, ?, ?, '/workspace')",
+            + " (workspace_mode, space_id, position, session_id, created_by_user_id, environment_id, cwd)"
+            + " values ('EXISTING',?, 0, ?, ?, ?, '/workspace'), ('EXISTING',?, 0, ?, ?, ?, '/workspace')",
         firstSpace,
         SESSION_ID,
         firstUser,

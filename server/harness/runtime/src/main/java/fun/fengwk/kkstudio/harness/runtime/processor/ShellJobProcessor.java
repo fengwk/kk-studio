@@ -8,8 +8,8 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
@@ -267,14 +267,14 @@ public final class ShellJobProcessor implements AutoCloseable {
             || identity.placement() == null
             || !identity.placement().environmentId().equals(job.environmentId().value())
             || !eligible.test(tx, thread, identity))) {
-      job = job.requestCancellation(ShellJobCancelReason.ACCESS_REVOKED, tx.now());
+      job = job.requestCancellation(JobCancelReason.ACCESS_REVOKED, tx.now());
       tx.shellJobs().update(job);
       ExecutionExitFact fact = tx.exits().find(job.id()).orElse(null);
       if (fact != null && !fact.state().confirmed()) {
         tx.exits().markAccessRevoked(fact, tx.now());
       }
     } else if (job.cancelReason() == null && thread.executionControl().isStopped()) {
-      job = job.requestCancellation(ShellJobCancelReason.OWNER_STOPPED, tx.now());
+      job = job.requestCancellation(JobCancelReason.OWNER_STOPPED, tx.now());
       tx.shellJobs().update(job);
     }
     return job;

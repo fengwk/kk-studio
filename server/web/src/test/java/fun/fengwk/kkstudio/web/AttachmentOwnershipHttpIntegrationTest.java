@@ -404,11 +404,18 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     String body =
         mapper.writeValueAsString(
             Map.of(
-                "title", "Attachment session",
-                "environmentId", ENVIRONMENT_ID,
-                "cwd", CWD,
-                "agentId", agentId,
-                "contents", mapper.readTree(contents)));
+                "title",
+                "Attachment session",
+                "environmentId",
+                ENVIRONMENT_ID,
+                "cwd",
+                CWD,
+                "workspaceMode",
+                "EXISTING",
+                "agentId",
+                agentId,
+                "contents",
+                mapper.readTree(contents)));
     return postJson("/api/chat-spaces/" + spaceId + "/sessions", owner, body);
   }
 

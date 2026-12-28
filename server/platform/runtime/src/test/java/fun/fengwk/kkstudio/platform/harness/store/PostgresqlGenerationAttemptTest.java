@@ -40,8 +40,8 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
@@ -290,9 +290,9 @@ class PostgresqlGenerationAttemptTest {
     assertAttemptMatches(localRuntime, seed.threadId(), GenerationStatus.RUNNING, firstUnstopped);
 
     // 7. 全部未终止行均 stop / 无 openStep 时两者均为空
-    jdbc.update("delete from local_turn_execution where id = ?", firstUnstopped);
+    jdbc.update("delete from local_execution where id = ?", firstUnstopped);
     jdbc.update(
-        "delete from local_turn_execution where id = ?",
+        "delete from local_execution where id = ?",
         UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
     setJournal(activeRun, journal(true, true));
     assertAttemptMatches(localRuntime, seed.threadId(), null, null);
@@ -354,8 +354,7 @@ class PostgresqlGenerationAttemptTest {
   }
 
   private void setJournal(UUID runId, String json) {
-    jdbc.update(
-        "update local_turn_execution set journal = cast(? as jsonb) where id = ?", json, runId);
+    jdbc.update("update local_execution set journal = cast(? as jsonb) where id = ?", json, runId);
   }
 
   private UUID insertSiblingStart(LocalTurnStoreTestSupport.Seed seed) {
@@ -390,7 +389,7 @@ class PostgresqlGenerationAttemptTest {
           UUID sessionId = tx.threads().find(threadId).orElseThrow().sessionId();
           privateStore(tx)
               .insert(
-                  new LocalTurnStore.Turn(
+                  new LocalExecutionStore.Execution(
                       UUID.fromString(rowId),
                       sessionId,
                       threadId,

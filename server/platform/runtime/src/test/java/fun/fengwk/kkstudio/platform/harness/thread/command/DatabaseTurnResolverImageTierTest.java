@@ -153,7 +153,6 @@ class DatabaseTurnResolverImageTierTest {
             new TurnIdentity.AgentRef(AGENT_ID, ACTOR_ID, BuiltinExecution.DRIVER),
             null,
             List.of(),
-            ROOT_ID,
             0);
     return new EntryPath(
         List.of(

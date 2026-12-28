@@ -1249,7 +1249,8 @@ final class EnvironmentDaemonServerTestSupport {
             EnvironmentCapabilityIds.FS_GREP,
             EnvironmentCapabilityIds.FS_FIND_FILES,
             EnvironmentCapabilityIds.AGENT_CONTEXT,
-            EnvironmentCapabilityIds.HOST_DIRECTORIES)
+            EnvironmentCapabilityIds.HOST_DIRECTORIES,
+            EnvironmentCapabilityIds.HOST_WORKSPACE)
         .stream()
         .map(EnvironmentCapabilityCatalog::require)
         .toList();

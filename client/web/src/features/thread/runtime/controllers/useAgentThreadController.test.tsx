@@ -325,7 +325,7 @@ function stopReceipt(
   return {
     threadId: forThreadId,
     stopRequestId,
-    stoppedTurnEndEntryId: '99999999-9999-4999-8999-999999999999',
+    stopBoundaryEntryId: '99999999-9999-4999-8999-999999999999',
     cancelledCommandCount: cancelledInputs.length,
     cancelledInputs,
   }
@@ -1127,7 +1127,7 @@ describe('useAgentThreadController', () => {
           {
             threadId: THREAD_ID,
             stopRequestId: 'stop-replay',
-            stoppedTurnEndEntryId: null,
+            stopBoundaryEntryId: null,
             cancelledCommandCount: 2,
             cancelledInputs: [
               {
@@ -1191,7 +1191,7 @@ describe('useAgentThreadController', () => {
         {
           threadId: THREAD_ID,
           stopRequestId: 'stop-concurrent',
-          stoppedTurnEndEntryId: 'e-turn-end',
+          stopBoundaryEntryId: 'e-turn-end',
           cancelledCommandCount: 1,
           cancelledInputs: [
             {

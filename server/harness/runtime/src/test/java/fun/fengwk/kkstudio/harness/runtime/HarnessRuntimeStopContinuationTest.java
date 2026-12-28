@@ -101,7 +101,7 @@ class HarnessRuntimeStopContinuationTest {
     assertEquals(TurnEndReason.USER_STOP, stop.reason());
     assertEquals(boundary, path.headIgnoringTrailingControlEntries());
     assertTrue(path.openTurn().isEmpty());
-    assertEquals(boundary.id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(boundary.id(), targetReceipt(result).stopBoundaryEntryId());
     assertEquals(boundary.id(), stored.headEntryId());
     assertEquals(
         1, path.entries().stream().filter(e -> e.payload() instanceof TurnStartPayload).count());
@@ -229,7 +229,7 @@ class HarnessRuntimeStopContinuationTest {
     StopPayload stopBoundary = (StopPayload) path.head().payload();
     assertEquals(TurnEndReason.USER_STOP, stopBoundary.reason());
     assertEquals(ids[1], path.head().parentEntryId());
-    assertEquals(path.head().id(), targetReceipt(first).stoppedTurnEndEntryId());
+    assertEquals(path.head().id(), targetReceipt(first).stopBoundaryEntryId());
     assertEquals(
         2, path.entries().stream().filter(e -> e.payload() instanceof TurnStartPayload).count());
 
@@ -238,7 +238,6 @@ class HarnessRuntimeStopContinuationTest {
             TurnControlCommands.stop(runtime, new StopCommand(ids[0], stopRequestId, 0)));
     assertTrue(replay.replayed());
     assertEquals(
-        targetReceipt(first).stoppedTurnEndEntryId(),
-        targetReceipt(replay).stoppedTurnEndEntryId());
+        targetReceipt(first).stopBoundaryEntryId(), targetReceipt(replay).stopBoundaryEntryId());
   }
 }

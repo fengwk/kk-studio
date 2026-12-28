@@ -407,7 +407,8 @@ final class PostgresqlThreadStore implements ThreadStore {
   private void lockCommands(List<UUID> targets) {
     for (UUID threadId : targets) {
       List<ThreadCommand> commands =
-          tx.queryList(
+          TurnAuthorizationStore.queryCommands(
+              tx,
               """
               select *
               from harness_thread_command
@@ -415,7 +416,6 @@ final class PostgresqlThreadStore implements ThreadStore {
               order by sequence
               for update
               """,
-              PostgresqlHarnessRows.COMMAND,
               threadId);
       for (ThreadCommand command : commands) {
         tx.lockResource(LockKey.command(command.threadId(), command.sequence()));

@@ -1126,7 +1126,6 @@ public final class HarnessRuntimeTestSupport {
             input.agent(),
             input.placement(),
             List.of(),
-            parentEntryId,
             0));
   }
 

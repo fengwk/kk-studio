@@ -77,7 +77,7 @@ class PostgresqlHarnessStoreGuardTest {
 
   @Test
   void dispatchesStorageByDriverAndWorkTypeWithoutSharingPrivateViews() {
-    var type = WorkTargetType.driver("LOCAL_TURN", true, 30);
+    var type = WorkTargetType.driver("LOCAL_EXECUTION", true, 30);
     var factory = new PostgresqlDriverStorageFactory("local", Set.of(type), tx -> new LocalView());
     var dataSource = new DriverManagerDataSource();
     var store =

@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
 import java.util.UUID;
@@ -54,11 +55,38 @@ class ChatSpaceTreeEventPublisherTest {
   void deltaIdentifiesChangedAndRemovedSessionsBySessionId() {
     UUID environment = new UUID(0, 1);
     Session before =
-        new Session(new UUID(0, 2), null, 0, "Before", List.of(), environment, "/work", ACTOR);
+        new Session(
+            new UUID(0, 2),
+            null,
+            0,
+            "Before",
+            List.of(),
+            environment,
+            WorkspaceMode.EXISTING,
+            "/work",
+            ACTOR);
     Session changed =
-        new Session(before.id(), null, 0, "After", List.of(), environment, "/work", ACTOR);
+        new Session(
+            before.id(),
+            null,
+            0,
+            "After",
+            List.of(),
+            environment,
+            WorkspaceMode.EXISTING,
+            "/work",
+            ACTOR);
     Session removed =
-        new Session(new UUID(0, 3), null, 1, "Removed", List.of(), environment, "/work", ACTOR);
+        new Session(
+            new UUID(0, 3),
+            null,
+            1,
+            "Removed",
+            List.of(),
+            environment,
+            WorkspaceMode.EXISTING,
+            "/work",
+            ACTOR);
     ChatSpaceTreeProjection projection = mock(ChatSpaceTreeProjection.class);
     when(projection.project(ACTOR, SPACE))
         .thenReturn(new ChatSpaceTreeDTO("10", List.of(), List.of(before, removed)))
@@ -82,8 +110,9 @@ class ChatSpaceTreeEventPublisherTest {
             null,
             0,
             "Session",
-            List.of(new ChatSpaceTreeDTO.Thread(threadId, "main")),
+            List.of(new ChatSpaceTreeDTO.Thread(threadId, "main", "/work")),
             environment,
+            WorkspaceMode.EXISTING,
             "/work",
             ACTOR);
     Session renamed =
@@ -92,8 +121,9 @@ class ChatSpaceTreeEventPublisherTest {
             null,
             0,
             "Session",
-            List.of(new ChatSpaceTreeDTO.Thread(threadId, "Review")),
+            List.of(new ChatSpaceTreeDTO.Thread(threadId, "Review", "/work")),
             environment,
+            WorkspaceMode.EXISTING,
             "/work",
             ACTOR);
     ChatSpaceTreeProjection projection = mock(ChatSpaceTreeProjection.class);

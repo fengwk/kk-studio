@@ -24,7 +24,7 @@ flowchart TD
 - **租约归属**：持有者操作先锁任务行，再用独立语句读取数据库时间。只有 `lease_token` 匹配且 `lease_until` 严格晚于该时间，才算仍持有租约。续租的新截止点和相对重排的到期时间也以这次读取为起点。租约过期后，即使还未被接管，旧持有者也不能写回。
 - **目标类型按模块注册**：队列本身不耦合任何业务，要求 `target_kind` 匹配 `^[A-Z][A-Z0-9_]{0,15}$`：
   - Harness 内核：`THREAD`（线程推进）、`TOOL`（工具调用）、`JOB`（后台 shell 执行）
-  - 执行驱动：`MODEL`（Builtin 模型调用）、`LOCAL_TURN`（Local 原生回合）
+  - 执行驱动：`MODEL`（Builtin 模型调用）、`LOCAL_EXECUTION`（Local 原生回合）
   - 产品应用：`SCHEDULE`（空间定时排期）
 
 ## 唤醒

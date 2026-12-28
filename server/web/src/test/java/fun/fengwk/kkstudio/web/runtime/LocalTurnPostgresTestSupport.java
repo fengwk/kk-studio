@@ -71,6 +71,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnTerminal;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
@@ -281,11 +282,11 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
       UUID runId =
           jdbc.query(
               "select candidate.id from ("
-                  + " select l.id from local_turn_execution l join harness_entry e on e.id = l.turn_start_entry_id"
-                  + " where l.thread_id = ? and e.payload #>> '{identity,turnId}' = ?"
+                  + " select l.id from local_execution l join harness_entry e on e.id = l.launch_entry_id"
+                  + " where l.thread_id = ? and e.payload ->> 'identity' = ?"
                   + " union all"
                   + " select x.execution_id from harness_execution_exit x join harness_entry e on e.id = x.turn_start_entry_id"
-                  + " where x.thread_id = ? and x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?"
+                  + " where x.thread_id = ? and x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?"
                   + ") candidate limit 1",
               result -> result.next() ? result.getObject(1, UUID.class) : null,
               threadId,
@@ -315,17 +316,23 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
         space,
         UUID.randomUUID(),
         new ChatSpaceSessionCreateDTO(
-            "opening", null, environment, "/work", agent, List.of(new TextDTO(text))));
+            "opening",
+            null,
+            environment,
+            "/work",
+            WorkspaceMode.EXISTING,
+            agent,
+            List.of(new TextDTO(text))));
   }
 
   UUID latestTurn(UUID threadId) {
     return jdbc.queryForObject(
         """
         select candidate.id from (
-          select l.id, l.created_at from local_turn_execution l where l.thread_id = ?
+          select l.id, l.created_at from local_execution l where l.thread_id = ?
           union all
           select x.execution_id, x.created_at from harness_execution_exit x
-            where x.thread_id = ? and x.kind = 'LOCAL_TURN'
+            where x.thread_id = ? and x.kind = 'LOCAL_EXECUTION'
         ) candidate order by candidate.created_at desc limit 1
         """,
         UUID.class,
@@ -363,10 +370,10 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
               select e.id from harness_execution_exit x
               join harness_entry start on start.id = x.turn_start_entry_id
               join harness_entry s on s.session_id = start.session_id and s.kind = 'TURN_START'
-                and s.payload #>> '{identity,turnId}' = start.payload #>> '{identity,turnId}'
+                and s.payload ->> 'identity' = start.payload ->> 'identity'
               join harness_entry e on e.kind = 'TURN_END'
                 and (e.payload ->> 'turnStartEntryId')::uuid = s.id
-              where x.thread_id = ? and x.kind = 'LOCAL_TURN'
+              where x.thread_id = ? and x.kind = 'LOCAL_EXECUTION'
               order by x.created_at desc, e.sequence desc limit 1
               """,
               result -> result.next() ? result.getObject(1, UUID.class) : null,
@@ -390,8 +397,8 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
       Boolean deleted =
           jdbc.queryForObject(
               """
-              select not exists(select 1 from local_turn_execution where id = ?)
-                and not exists(select 1 from durable_work where target_kind = 'LOCAL_TURN' and target_id = ?)
+              select not exists(select 1 from local_execution where id = ?)
+                and not exists(select 1 from durable_work where target_kind = 'LOCAL_EXECUTION' and target_id = ?)
               """,
               Boolean.class,
               turnId,

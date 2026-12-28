@@ -18,7 +18,7 @@ public record ShellJob(
     String title,
     String request,
     ShellJobStatus status,
-    ShellJobCancelReason cancelReason,
+    JobCancelReason cancelReason,
     String result,
     Long deliveryCommandSequence,
     Instant createdAt,
@@ -72,7 +72,7 @@ public record ShellJob(
     }
   }
 
-  public ShellJob requestCancellation(ShellJobCancelReason reason, Instant now) {
+  public ShellJob requestCancellation(JobCancelReason reason, Instant now) {
     Objects.requireNonNull(reason, "reason");
     if (status.terminal() || cancelReason != null) {
       return this;
@@ -199,7 +199,7 @@ public record ShellJob(
 
   private ShellJob copy(
       ShellJobStatus state,
-      ShellJobCancelReason reason,
+      JobCancelReason reason,
       String output,
       Instant started,
       Instant ended,

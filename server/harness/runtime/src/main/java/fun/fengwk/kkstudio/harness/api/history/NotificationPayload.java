@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api.history;
 import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
-import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -32,11 +31,6 @@ public record NotificationPayload(
     if ((kind == NotificationKind.TASK_BUDGET) != (budget != null)) {
       throw new IllegalArgumentException("TASK_BUDGET requires budget; JOB_RESULT forbids budget");
     }
-  }
-
-  /** 取消回执只记录事实，不构成模型输入需求。 */
-  public boolean wakesModel() {
-    return job == null || job.status() != JobStatus.CANCELLED;
   }
 
   @Override

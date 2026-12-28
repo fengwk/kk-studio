@@ -133,6 +133,8 @@ class ProviderProxyFailurePostgresIntegrationTest extends WebPostgresTestSupport
                   environment,
                   "cwd",
                   "/work",
+                  "workspaceMode",
+                  "EXISTING",
                   "agentId",
                   agent,
                   "contents",

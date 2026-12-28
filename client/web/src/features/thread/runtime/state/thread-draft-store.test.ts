@@ -94,7 +94,7 @@ function stopReceipt(
   return {
     threadId: forThreadId,
     stopRequestId,
-    stoppedTurnEndEntryId: 'turn-end-entry',
+    stopBoundaryEntryId: 'turn-end-entry',
     cancelledCommandCount: cancelledInputs.length,
     cancelledInputs,
   }

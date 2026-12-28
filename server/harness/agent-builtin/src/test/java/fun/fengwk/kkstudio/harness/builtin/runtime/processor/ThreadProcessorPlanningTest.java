@@ -541,6 +541,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         null,
                         null,
                         null,
+                        null,
                         null)
                     : null,
                 kind == NotificationKind.TASK_BUDGET ? new TaskBudget(2, 5) : null)));
@@ -568,7 +569,6 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             previous.agent(),
             previous.placement(),
             previous.delegationPath(),
-            thread(fixture.store, baseline.threadId()).headEntryId(),
             previous.authorizationEpoch());
     seedCommand(
         fixture.store,
@@ -579,7 +579,15 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                 NotificationKind.JOB_RESULT,
                 UUID.randomUUID(),
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.CANCELLED, "task", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.CANCELLED,
+                    "task",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null)));
     seedCommand(
         fixture.store,
@@ -615,6 +623,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "agent",
+                        null,
                         null,
                         null,
                         null,
@@ -684,6 +693,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                                   JobKind.SUBAGENT,
                                   JobStatus.COMPLETED,
                                   "agent",
+                                  null,
                                   null,
                                   null,
                                   null,
@@ -763,7 +773,6 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                       new TurnIdentity.AgentRef(fakeSettings.agentId(), actorId, fakeDriver.id()),
                       new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/"),
                       List.of(),
-                      rootEntryId,
                       0);
               tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
               tx.entries()

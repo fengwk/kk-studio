@@ -729,7 +729,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     }
   }
 
-  /** 测试意图：LOCAL_TURN request、claim、yield/reschedule、reclaim 与 complete 全程不向工具交互频道广播。 */
+  /** 测试意图：LOCAL_EXECUTION request、claim、yield/reschedule、reclaim 与 complete 全程不向工具交互频道广播。 */
   @Test
   void localTurnWorkLifecycleStaysSilentOnToolInteractionChannel() throws SQLException {
     JdbcTemplate jdbc = new JdbcTemplate(dataSource);
@@ -747,8 +747,8 @@ class PostgresqlHarnessTransactionNotificationTest {
     UUID turnId = UUID.randomUUID();
     jdbc.update(
         """
-        insert into local_turn_execution
-            (id, session_id, thread_id, turn_start_entry_id, environment_id, plan)
+        insert into local_execution
+            (id, session_id, thread_id, launch_entry_id, environment_id, plan)
         values (?, ?, ?, ?, ?, '{}'::jsonb)
         """,
         turnId,

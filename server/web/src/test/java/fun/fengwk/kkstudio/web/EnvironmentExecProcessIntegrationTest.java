@@ -422,6 +422,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                               source.id().value(),
                               "cwd",
                               sourceWorkdir.toString(),
+                              "workspaceMode",
+                              "EXISTING",
                               "agentId",
                               agentId,
                               "contents",
@@ -1597,7 +1599,6 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                   new TurnIdentity.AgentRef(agentId, agentOwnerId, "builtin"),
                   new TurnIdentity.Placement(environment, ADMIN_ID, cwd),
                   List.of(),
-                  userEntryId,
                   tx.freezeAuthorizationEpoch());
           var turnStart =
               new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
@@ -1688,7 +1689,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           return null;
         });
     jdbc.update(
-        "insert into chat_space_session (space_id, session_id, position, environment_id, cwd, created_by_user_id) values (?, ?, 0, ?, ?, ?)",
+        "insert into chat_space_session (workspace_mode, space_id, session_id, position, environment_id, cwd, created_by_user_id) values ('EXISTING',?, ?, 0, ?, ?, ?)",
         space,
         sessionId,
         environment,

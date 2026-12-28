@@ -157,7 +157,7 @@ sequenceDiagram
 - **协商流程**：Server 收到 `READY` 后在管理连接打开 `capabilities` 流 → Daemon 上报本机能力与整数版本 → Server 按自身实现核对并回发 `Select` 启用清单 → Daemon 回复 `Applied` → Server 持久化启用集合、下发 `CAPABILITY_CONFIG` 并重发有效 Grant。
 - **基础与能力配置分离**：`control` 流的 `ENVIRONMENT_CONFIG` 下发带 `version` 的完整配置快照，`config` 包含可选的 `proxy_url` 与 `bash_executable`（本地缓存）。`capabilities` 流的 `CAPABILITY_CONFIG` 独立配置 `mcp`、`lsp`、`local-agent`（单项报错只保留旧配置并回报诊断，不影响其他能力，单条消息上限 **16 MiB**）。
 - **LSP 功能与本机执行**：`lsp` 版本 3 用于协商本机语言服务是否启用及下发语言服务器配置，不是 Studio 远程调用的工具。Builtin 和 Local 只在活跃执行中通过 `kk-cli lsp` 请求所在 Daemon 查询，不经 Studio RPC。`local-agent` 版本为 5，控制协议版本仍为 1。
-- **16 项能力与 9 份协议源**：[`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json) 统一登记全部 **16** 项能力版本，契约变更须递增版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步 Go 副本与校验摘要。未启用能力以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
+- **17 项能力与 9 份协议源**：[`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json) 统一登记全部 **17** 项能力版本，契约变更须递增版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步 Go 副本与校验摘要。未启用能力以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
 
 ## 7. 全仓 10 类逻辑流注册表
 
@@ -170,7 +170,7 @@ sequenceDiagram
 | `relay` | 基础层 | 发起方 → Server / 下一跳 | `1` | 发起方用 `RelayOpen` 指定目标环境与实例 ID，Server 向目标 Daemon 开流时参数为空；原样传输内层 Noise 加密字节（实例不符回 `TARGET_CHANGED`） |
 | `rpc` | 基础层 | Server → Server | `1` | ASCII 过程名；单次有界 JSON 请求与响应 |
 | `capabilities` | 能力框架 | Server → Daemon | `0` | 能力清单协商、配置下发、原子工具调用与 IDE/Local 控制 |
-| `agent-turn` | `local-agent` | Server → Daemon | `1` | 回合与执行 ID、流代次与游标；回报原生事件流并接收游标 ACK |
+| `agent-turn` | `local-agent` | Server → Daemon | `1` | 原生进程与执行 ID、流代次与游标；回报原生事件流并接收游标 ACK |
 | `ide-http` | `ide` | Server → Daemon（可跨一跳） | `1` | `IdeStreamOpen`（文档请求附 `static_base` 与 `studio_origin`）；转发动态 HTTP 请求体与响应体 |
 | `ide-data` | `ide` | Client → Daemon | `1` | `EndToEndOpen` 指定视图和绑定代次，`params` 为 [`IdeDataOpen`](../server/platform/daemon-server/src/main/protocol/ide.proto)（`reconnection_token`、`reconnect`）；双向 VS Code 原始协议字节 |
 | `file` | `file` | Client / Server / Daemon → Daemon | `2` | `EndToEndOpen.reference` 为操作 ID；上传/读取/状态查询文件字节与回执 |

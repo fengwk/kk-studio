@@ -1,0 +1,23 @@
+.thread-workspace {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.thread-workspace-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+
+.thread-workspace-cwd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}

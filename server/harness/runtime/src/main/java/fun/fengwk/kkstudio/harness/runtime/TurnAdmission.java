@@ -131,7 +131,6 @@ final class TurnAdmission {
         start.agent(),
         start.placement(),
         List.of(),
-        root.headEntryId(),
         authorizationEpoch);
   }
 

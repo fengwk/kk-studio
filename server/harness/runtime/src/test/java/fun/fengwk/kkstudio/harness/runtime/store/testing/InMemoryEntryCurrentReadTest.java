@@ -188,7 +188,11 @@ class InMemoryEntryCurrentReadTest {
             6);
     UUID stop =
         insert(
-            store, left.sessionId(), continuationEnd, new StopPayload(TurnEndReason.USER_STOP), 7);
+            store,
+            left.sessionId(),
+            continuationEnd,
+            new StopPayload(TurnEndReason.USER_STOP, left.threadId()),
+            7);
     StoreTestSupport.Baseline right = StoreTestSupport.seedThreadBaseline(store);
 
     store.transaction(

@@ -8,9 +8,9 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
@@ -43,7 +43,7 @@ final class ShellJobCancellation {
         return true;
       }
       TurnAdmission.requireActor(tx, thread, turnId, actorId, drivers);
-      ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.USER);
+      ShellJobs.requestCancel(tx, jobId, JobCancelReason.USER);
       return true;
     }
     var command = tx.commands().findByIdempotencyKey(thread.id(), jobId);

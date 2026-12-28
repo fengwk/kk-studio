@@ -521,7 +521,7 @@ class LocalAppendPostgresqlTest {
         tx -> {
           for (int i = 1; i <= 2; i++) {
             assertEquals(
-                next.startEntryId(),
+                next.launchEntryId(),
                 tx.commands().find(seed.threadId(), i).orElseThrow().appliedEntryId());
           }
           return null;
@@ -644,7 +644,7 @@ class LocalAppendPostgresqlTest {
     var next = advanceThread();
     assertEquals(List.of("append-1", "append-2"), appliedTexts());
     assertEquals(
-        next.startEntryId(),
+        next.launchEntryId(),
         store.readSnapshot(
             tx -> tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId()));
   }
@@ -877,7 +877,7 @@ class LocalAppendPostgresqlTest {
                 before.thread().version()));
 
     var stopped = history();
-    UUID boundaryId = result.stoppedThreads().getFirst().stoppedTurnEndEntryId();
+    UUID boundaryId = result.stoppedThreads().getFirst().stopBoundaryEntryId();
     var boundaries =
         stopped.stream()
             .filter(
@@ -1006,7 +1006,7 @@ class LocalAppendPostgresqlTest {
         store.readSnapshot(
             tx ->
                 tx.entries()
-                    .find(privateStore(tx).find(childRun).orElseThrow().endEntryId())
+                    .find(privateStore(tx).find(childRun).orElseThrow().terminalEntryId())
                     .orElseThrow()
                     .payload());
     assertEquals(TurnEndReason.ACCESS_REVOKED, ((TurnEndPayload) childEnd).reason());
@@ -1027,7 +1027,7 @@ class LocalAppendPostgresqlTest {
         claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
   }
 
-  private LocalTurnStore.Turn advanceThread() {
+  private LocalExecutionStore.Execution advanceThread() {
     var driver = new LocalAgentDriver(mock(LocalTurnWorker.class));
     var registry = new DriverRegistry(driver);
     var nextClaim =
@@ -1042,7 +1042,7 @@ class LocalAppendPostgresqlTest {
             registry,
             new ThreadProcessorConfig(() -> Duration.ofMillis(1), () -> new CompactionConfig(1024)))
         .process(nextClaim);
-    return store.readSnapshot(tx -> privateStore(tx).openTurns(seed.threadId()).getFirst());
+    return store.readSnapshot(tx -> privateStore(tx).openExecutions(seed.threadId()).getFirst());
   }
 
   @Test
@@ -1067,10 +1067,10 @@ class LocalAppendPostgresqlTest {
         tx -> {
           var original = (TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload();
           var restarted =
-              (TurnStartPayload) tx.entries().find(next.startEntryId()).orElseThrow().payload();
+              (TurnStartPayload) tx.entries().find(next.launchEntryId()).orElseThrow().payload();
           assertEquals(original.identity().turnId(), restarted.identity().turnId());
           assertEquals(
-              next.startEntryId(),
+              next.launchEntryId(),
               tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId());
           return null;
         });
@@ -1097,7 +1097,7 @@ class LocalAppendPostgresqlTest {
     var compactionTurn =
         store.readSnapshot(
             tx ->
-                privateStore(tx).openTurns(seed.threadId()).stream()
+                privateStore(tx).openExecutions(seed.threadId()).stream()
                     .filter(turn -> LocalAgentDriver.decodePlan(turn.plan()).compact())
                     .findFirst()
                     .orElseThrow());
@@ -1125,7 +1125,7 @@ class LocalAppendPostgresqlTest {
           tx -> {
             var thread = tx.threads().lock(seed.threadId()).orElseThrow();
             var compactionRun =
-                privateStore(tx).openTurns(seed.threadId()).stream()
+                privateStore(tx).openExecutions(seed.threadId()).stream()
                     .filter(turn -> LocalAgentDriver.decodePlan(turn.plan()).compact())
                     .findFirst()
                     .orElseThrow();
@@ -1187,7 +1187,7 @@ class LocalAppendPostgresqlTest {
             .filter(r -> r.threadId().equals(seed.threadId()))
             .findFirst()
             .orElseThrow()
-            .stoppedTurnEndEntryId());
+            .stopBoundaryEntryId());
   }
 
   @Test
@@ -1270,7 +1270,7 @@ class LocalAppendPostgresqlTest {
         () -> new CompactionConfig(1024));
   }
 
-  private LocalTurnStore.Binding binding() {
+  private LocalExecutionStore.Binding binding() {
     return store.readSnapshot(tx -> privateStore(tx).binding(seed.threadId()).orElseThrow());
   }
 

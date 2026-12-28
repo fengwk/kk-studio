@@ -56,7 +56,7 @@ function treeSnapshot(state: CollaborationState) {
   return {
     treeVersion: state.movedSession ? '2' : '1',
     groups: state.emptyDirectory ? [] : [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', threads: [],
+    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', workspaceMode: 'EXISTING', threads: [],
       environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
   }
 }
@@ -110,6 +110,14 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
         ? [{ id: SPACE_ID, title: SPACE_TITLE, version: '1', treeVersion: state.movedSession ? '2' : '1', archivedAt: state.archivedAt ?? null }]
         : []
       await route.fulfill({ json: spaces })
+      return
+    }
+    if (path.endsWith('/workspace-capability') && method === 'GET') {
+      await route.fulfill({ json: { available: true } })
+      return
+    }
+    if (/\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') {
+      await route.fulfill({ json: { mode: 'EXISTING', cwd: '/work/research', commit: null, unavailableReason: null, rebuildable: false } })
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') {
@@ -691,6 +699,8 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
     await page.getByRole('button', { name: text.newItem }).click()
     await page.getByRole('menuitem', { name: text.newSession }).click()
     const creation = page.getByRole('dialog', { name: text.newSession })
+    await creation.getByRole('button', { name: locale === 'zh-CN' ? '目录方式' : 'Directory type' }).click()
+    await page.getByRole('option', { name: locale === 'zh-CN' ? '使用已有目录' : 'Use existing directory' }).click()
     await creation.getByRole('combobox', { name: text.cwd }).click()
     const failure = creation.getByRole('alert').filter({ hasText: text.directoryFailed })
     await expect(failure).toBeVisible()

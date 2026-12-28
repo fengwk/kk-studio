@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -85,7 +86,10 @@ final class StopNodeConverger {
       ThreadStopContext original,
       List<Materialized> committedTerminals,
       Instant now,
-      TurnEndReason reason) {
+      TurnEndReason reason,
+      JobCancelReason cancelReason,
+      UUID actorId,
+      UUID controlId) {
     MaterializedNode materialized = materializedFacts(tx, original, committedTerminals);
     NodeFacts facts = materialized.facts();
 
@@ -134,7 +138,13 @@ final class StopNodeConverger {
     return new Converged(
         stoppedThread,
         StopReceipts.nodeReceipt(
-            stoppedThread, original.stopRequestId(), node.stopBoundaryEntryId(), cancelledCommands),
+            stoppedThread,
+            original.stopRequestId(),
+            node.stopBoundaryEntryId(),
+            cancelledCommands,
+            cancelReason,
+            actorId,
+            controlId),
         driverStop.executionIds(),
         toolExecutionIds);
   }

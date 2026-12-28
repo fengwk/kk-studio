@@ -377,7 +377,7 @@ public abstract class HarnessStoreEntryTreeContract {
                           stopId,
                           baseline.sessionId(),
                           baseline.rootEntryId(),
-                          new StopPayload(TurnEndReason.USER_STOP),
+                          new StopPayload(TurnEndReason.USER_STOP, baseline.threadId()),
                           T1));
               return tx.entries().loadPath(stopId);
             });

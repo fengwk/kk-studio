@@ -229,7 +229,6 @@ class PostgresqlCommandSubmitterTest {
             start.agent(),
             start.placement(),
             List.of(),
-            root.rootEntryId(),
             0L),
         initial.identity());
 

@@ -513,8 +513,8 @@ class HarnessActorThreadServicePostgresTest {
     jdbc.sql(
             """
         insert into chat_space_session
-          (space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values (:space, :position, :session, :environment, '/', :actor)
+          (workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',:space, :position, :session, :environment, '/', :actor)
         """)
         .param("space", spaceId)
         .param("position", nextSpacePosition++)
@@ -771,7 +771,6 @@ class HarnessActorThreadServicePostgresTest {
         new TurnIdentity.AgentRef(branchSettings().agentId(), user, "builtin"),
         null,
         List.of(),
-        head,
         0);
   }
 }

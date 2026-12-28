@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
 
 import java.util.List;
 import java.util.Objects;
@@ -20,7 +21,7 @@ import java.util.UUID;
  * thread_id primary key excludes concurrent writers without holding database row locks during I/O.
  */
 @Component
-public class ChatSpaceThreadOperations {
+public class ChatSpaceThreadOperations implements ThreadOperationGuard {
   public static final String KIND_WORKSPACE_REBUILD = "WORKSPACE_REBUILD";
   public static final String KIND_WORKSPACE_MERGE = "WORKSPACE_MERGE";
   public static final String CONFLICT_REASON = "THREAD_OPERATION_CONFLICT";
@@ -34,6 +35,7 @@ public class ChatSpaceThreadOperations {
   }
 
   /** Fails with 409 if any operation currently occupies this Thread. */
+  @Override
   @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
   public void requireFree(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");

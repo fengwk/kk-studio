@@ -58,6 +58,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
@@ -243,7 +244,13 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
             space.id(),
             UUID.randomUUID(),
             new ChatSpaceSessionCreateDTO(
-                "automatic compaction", null, environmentId, CWD, agentId, null));
+                "automatic compaction",
+                null,
+                environmentId,
+                CWD,
+                WorkspaceMode.EXISTING,
+                agentId,
+                null));
     return new CreatedThread(space.id(), result.sessionId(), result.threadId());
   }
 

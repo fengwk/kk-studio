@@ -43,6 +43,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -98,7 +99,7 @@ class ChatSpaceWorkspacesPostgresTest {
   }
 
   @Configuration(proxyBeanMethods = false)
-  @EnableTransactionManagement
+  @EnableTransactionManagement(proxyTargetClass = true)
   static class TxConfig {}
 
   @BeforeEach
@@ -134,8 +135,7 @@ class ChatSpaceWorkspacesPostgresTest {
     HostStamp stamp = new HostStamp(EnvironmentId.of(ENV), UUID.randomUUID());
     when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.of(stamp));
     when(hostWorkspace.available(stamp)).thenReturn(true);
-    when(hostWorkspace.inspect(any()))
-        .thenReturn(new Status(CWD, null, HostWorkspace.WORKSPACE_UNHEALTHY));
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
     when(runtime.isTreeConverged(THREAD)).thenReturn(true);
     when(runtimes.getObject()).thenReturn(runtime);
   }
@@ -280,6 +280,7 @@ class ChatSpaceWorkspacesPostgresTest {
         hostWorkspace,
         harness,
         threadOperations,
+        new ThreadOperationAdmission(jdbc, threadOperations),
         transactions,
         runtimes);
   }

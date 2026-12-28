@@ -102,7 +102,6 @@ class DatabaseAgentTurnContextResolverTest {
             direct.agent(),
             direct.placement(),
             List.of(UUID.randomUUID()),
-            direct.acceptedHeadEntryId(),
             direct.authorizationEpoch());
     String report = "only your final message is delivered as the task report";
 
@@ -384,7 +383,6 @@ class DatabaseAgentTurnContextResolverTest {
         new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
         new TurnIdentity.Placement(ENVIRONMENT_UUID, new UUID(0L, 998L), CWD),
         List.of(),
-        UUID.randomUUID(),
         0);
   }
 

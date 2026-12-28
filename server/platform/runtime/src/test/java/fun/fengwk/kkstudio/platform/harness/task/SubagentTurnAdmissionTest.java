@@ -41,7 +41,6 @@ class SubagentTurnAdmissionTest {
             new TurnIdentity.AgentRef(UUID.randomUUID(), owner, "builtin"),
             null,
             List.of(),
-            UUID.randomUUID(),
             0);
     var child =
         new AgentRuntime(

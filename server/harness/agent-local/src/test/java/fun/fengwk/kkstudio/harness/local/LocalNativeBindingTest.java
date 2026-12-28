@@ -34,7 +34,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore.Binding;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
@@ -81,7 +81,7 @@ class LocalNativeBindingTest {
             Instant.EPOCH,
             Instant.EPOCH);
     var run =
-        new LocalTurnStore.Turn(
+        new LocalExecutionStore.Execution(
             id(44),
             id(42),
             threadId,
@@ -99,10 +99,10 @@ class LocalNativeBindingTest {
             null,
             null);
     var turns =
-        (LocalTurnStore)
+        (LocalExecutionStore)
             Proxy.newProxyInstance(
-                LocalTurnStore.class.getClassLoader(),
-                new Class<?>[] {LocalTurnStore.class},
+                LocalExecutionStore.class.getClassLoader(),
+                new Class<?>[] {LocalExecutionStore.class},
                 (proxy, method, args) -> {
                   if (method.getName().equals("openTurns")) {
                     assertEquals(threadId, args[0]);
@@ -121,7 +121,7 @@ class LocalNativeBindingTest {
     assertEquals(expected, live.isPresent());
     if (expected) {
       assertEquals(run.id(), live.orElseThrow().executionId());
-      assertEquals(run.startEntryId(), live.orElseThrow().turnStartEntryId());
+      assertEquals(run.launchEntryId(), live.orElseThrow().turnStartEntryId());
       assertFalse(live.orElseThrow().waiting());
       assertTrue(live.orElseThrow().jobs().isEmpty());
     }
@@ -208,7 +208,6 @@ class LocalNativeBindingTest {
             new TurnIdentity.AgentRef(id(5), id(6), "local"),
             new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
             List.of(),
-            id(3),
             0);
     for (String runtime : LocalRuntimeIds.ALL) {
       String preparation = preparation(id(8), runtime, "", List.of(), "platform text", "");
@@ -340,7 +339,6 @@ class LocalNativeBindingTest {
             agent,
             new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
             List.of(),
-            rootId,
             0);
     String preparation = preparation(id(8), "claude", null, List.of(), "platform text", "");
     String configHash = LocalAgentDriver.configHash(preparation, settings.execution());
@@ -443,8 +441,8 @@ class LocalNativeBindingTest {
       public <T> T privateStorage(Class<T> type) {
         return type.cast(
             Proxy.newProxyInstance(
-                LocalTurnStore.class.getClassLoader(),
-                new Class<?>[] {LocalTurnStore.class},
+                LocalExecutionStore.class.getClassLoader(),
+                new Class<?>[] {LocalExecutionStore.class},
                 (proxy, method, args) -> {
                   if (method.getName().equals("binding")) {
                     return Optional.of(binding);
@@ -467,7 +465,6 @@ class LocalNativeBindingTest {
             agent,
             new TurnIdentity.Placement(id(8), new UUID(0L, 998L), "/work"),
             List.of(),
-            head,
             0);
     String preparation = preparation(id(8), "claude", null, List.of(), reminder, appendPrompt);
     return new Binding(

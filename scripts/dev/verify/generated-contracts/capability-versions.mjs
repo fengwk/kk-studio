@@ -15,7 +15,7 @@ const PROTOCOL = 'server/platform/daemon-server/src/main/protocol'
 const AGENT_CONTEXT_OUTPUT_SCHEMA = `${JAVA_SCHEMAS}/agent.context.output.json`
 const SCHEMA_IDS = [
   'agent.context', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep', 'fs.read',
-  'fs.write', 'fs.write.preview', 'host.directories', 'process.exec',
+  'fs.write', 'fs.write.preview', 'host.directories', 'host.workspace', 'process.exec',
 ]
 const FEATURE_IDS = ['exec', 'file', 'ide', 'local-agent', 'lsp', 'mcp']
 const COMMON_PROTO = 'host.proto'

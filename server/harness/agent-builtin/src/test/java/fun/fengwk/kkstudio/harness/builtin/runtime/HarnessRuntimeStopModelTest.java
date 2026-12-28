@@ -156,7 +156,7 @@ class HarnessRuntimeStopModelTest {
     assertEquals(ProviderErrorKind.CANCELLED.name(), barrierError.code());
     assertTrue(path.head().payload() instanceof TurnEndPayload);
     assertEquals(TurnEndReason.USER_STOP, ((TurnEndPayload) path.head().payload()).reason());
-    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(path.head().id(), targetReceipt(result).stopBoundaryEntryId());
   }
 
   @Test
@@ -531,7 +531,7 @@ class HarnessRuntimeStopModelTest {
                     e.payload() instanceof TurnEndPayload end
                         && end.outcome() == TurnEndOutcome.FAILED));
     assertEquals(TurnEndReason.USER_STOP, ((StopPayload) path.head().payload()).reason());
-    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(path.head().id(), targetReceipt(result).stopBoundaryEntryId());
     assertNull(
         store
             .transaction(tx -> builtin(store, tx).findModelInvocation(baseline.modelId()))
@@ -578,7 +578,7 @@ class HarnessRuntimeStopModelTest {
     assertEquals("INVALID_REQUEST", materialized.error().code());
     assertEquals(message, materialized.error().message());
     assertEquals(TurnEndReason.USER_STOP, ((StopPayload) path.head().payload()).reason());
-    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(path.head().id(), targetReceipt(result).stopBoundaryEntryId());
   }
 
   private EntryPath pathOf(UUID threadId) {

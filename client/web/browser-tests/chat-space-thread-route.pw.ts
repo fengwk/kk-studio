@@ -69,13 +69,13 @@ function entrySettings(settings: HarnessBranchSettingsDTO) {
 const tree = {
   treeVersion: '1',
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', threads: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }],
+  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', workspaceMode: 'EXISTING', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }, { id: REVIEW_THREAD_ID, title: 'Review', cwd: '/work/project' }],
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 const otherTree = {
   treeVersion: '1', groups: [], sessions: [{ id: OTHER_SESSION_ID, groupId: null, position: 0,
     title: 'B session',
-    threads: [{ id: OTHER_THREAD_ID, title: 'B main' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
+    workspaceMode: 'EXISTING', threads: [{ id: OTHER_THREAD_ID, title: 'B main', cwd: '/work/space-b' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
 }
 
 function completedHead(turnCount: number) {
@@ -146,7 +146,7 @@ function mockThreadSnapshot(
     ...(localTurn ? localEntries : tempAttachment ? tempEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
     unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, controlId: LOCAL_CONTROL_ID, actorId,
-      expectedVersion: '7', kind: 'LOCAL_TURN', registeredAt: 1 }] : [],
+      expectedVersion: '7', kind: 'LOCAL_EXECUTION', registeredAt: 1 }] : [],
   }
 }
 
@@ -302,6 +302,13 @@ async function mockChatSpace(
       if (otherSpaceDenied) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
       return json(otherTree)
     }
+    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/merge$/.test(path) && method === 'GET') return json({ active: null, last: null })
+    if (path.endsWith('/workspace-capability') && method === 'GET') return json({ available: true })
+    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') {
+      const tid = path.split('/')[5]
+      const owner = [...tree.sessions, ...otherTree.sessions].find(session => session.threads.some(thread => thread.id === tid))
+      return json({ mode: 'EXISTING', cwd: owner?.cwd ?? '/work/project', commit: null, unavailableReason: null, rebuildable: false })
+    }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const placement = testChatSpaceEnvironment({
         id: ENVIRONMENT_ID,
@@ -418,10 +425,10 @@ async function mockChatSpace(
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/sessions` && method === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>
-      expect(body).toEqual({ title: 'Created from space', environmentId: ENVIRONMENT_ID, agentId: AGENT_ID, cwd: '/work/project' })
+      expect(body).toEqual({ title: 'Created from space', environmentId: ENVIRONMENT_ID, agentId: AGENT_ID, workspaceMode: 'EXISTING', cwd: '/work/project' })
       created = { threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID }
       snapshots.set(NEW_THREAD_ID, { sessionId: NEW_SESSION_ID })
-      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, position: 1, title: String(body.title), threads: [{ id: NEW_THREAD_ID, title: 'Main' }] }
+      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, position: 1, title: String(body.title), workspaceMode: 'EXISTING', threads: [{ id: NEW_THREAD_ID, title: 'Main', cwd: '/work/project' }] }
       push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
         data: { fromCursor: '1', groups: [], sessions: [item], removedGroupIds: [], removedSessionIds: [] } })
       return json({ ...created, treeVersion: '2' })
@@ -641,6 +648,8 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
     await expect(dialog).toBeVisible()
     expect(await dialog.locator('.field-required').first().evaluate(marker => getComputedStyle(marker, '::before').content)).toBe('"*"')
     await dialog.getByRole('textbox', { name: 'Title' }).fill('Created from space')
+    await dialog.getByRole('button', { name: 'Directory type' }).click()
+    await page.getByRole('option', { name: 'Use existing directory' }).click()
     await dialog.getByLabel('Working directory').click()
     await dialog.getByRole('combobox', { name: 'Working directory' }).fill('proj')
     await dialog.getByRole('option', { name: 'project', exact: true }).click()

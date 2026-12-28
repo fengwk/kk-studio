@@ -70,6 +70,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
@@ -480,7 +481,7 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
             space.id(),
             UUID.randomUUID(),
             new ChatSpaceSessionCreateDTO(
-                "agent mutation", null, environmentId, CWD, agentId, null));
+                "agent mutation", null, environmentId, CWD, WorkspaceMode.EXISTING, agentId, null));
     return result.threadId();
   }
 

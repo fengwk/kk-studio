@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -41,23 +42,6 @@ public class ChatSpaceWorkspaces {
   public static final String COMMIT_UNAVAILABLE = HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE;
   static final String HOST_OFFLINE = "ENVIRONMENT_OFFLINE";
 
-  /**
-   * Structural managed Git metadata/worktree loss codes reported by HostWorkspace.inspect. Timeout,
-   * WORKSPACE_GIT_UNAVAILABLE, WORKSPACE_UNAVAILABLE and unexplained empty commits never qualify.
-   */
-  private static final Set<String> INVALIDATION_REASONS =
-      Set.of(
-          HostWorkspace.WORKSPACE_UNHEALTHY,
-          "NOT_PREPARED",
-          "UNSAFE_GIT_CONFIG",
-          "REPOSITORY_UNAVAILABLE",
-          "WORKTREE_DIRECTORY_MISSING_OR_UNSAFE",
-          "WORKTREE_GIT_LINK_INVALID",
-          "WORKTREE_GIT_LINK_BROKEN",
-          "WORKTREE_REPOSITORY_MISMATCH",
-          "THREAD_BRANCH_MISMATCH",
-          "THREAD_BRANCH_MISSING");
-
   record Resolved(
       UUID threadId, UUID sessionId, UUID environmentId, WorkspaceMode mode, String cwd) {}
 
@@ -67,6 +51,7 @@ public class ChatSpaceWorkspaces {
   private final EnvironmentHostQueries hosts;
   private final HostWorkspace hostWorkspace;
   private final HarnessPlacementQuery harness;
+  private final ThreadOperationAdmission admission;
   private final ChatSpaceThreadOperations threadOperations;
   private final TransactionTemplate transactions;
   // HarnessRuntime 依赖会话查询与 Shell 通道，延迟获取避免装配环。
@@ -80,6 +65,7 @@ public class ChatSpaceWorkspaces {
       HostWorkspace hostWorkspace,
       HarnessPlacementQuery harness,
       ChatSpaceThreadOperations threadOperations,
+      ThreadOperationAdmission admission,
       TransactionTemplate transactions,
       ObjectProvider<HarnessRuntime> runtimes) {
     this.access = access;
@@ -88,6 +74,7 @@ public class ChatSpaceWorkspaces {
     this.hosts = hosts;
     this.hostWorkspace = hostWorkspace;
     this.harness = harness;
+    this.admission = admission;
     this.threadOperations = threadOperations;
     this.transactions = transactions;
     this.runtimes = runtimes;
@@ -151,6 +138,7 @@ public class ChatSpaceWorkspaces {
             throw DomainException.conflict(
                 "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed; retry the request");
           }
+          admission.requireFree(target.threadId());
           if (versions.isPending(target.threadId())
               || !runtimes.getObject().isTreeConverged(target.threadId())) {
             throw DomainException.conflict("WORKSPACE_THREAD_BUSY", "Thread is not idle");
@@ -181,7 +169,8 @@ public class ChatSpaceWorkspaces {
       hosts.requireCurrent(stamp);
       // Recheck live membership and asset grants before returning workspace state after host I/O.
       requireVisible(actor, spaceId, threadId);
-      return new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, target.cwd(), commit, null);
+      return new ChatSpaceThreadWorkspaceDTO(
+          WorkspaceMode.MANAGED, target.cwd(), commit, null, false);
     } catch (DomainException failure) {
       throw failure;
     } catch (RuntimeException failure) {
@@ -195,19 +184,24 @@ public class ChatSpaceWorkspaces {
   ChatSpaceThreadWorkspaceDTO statusOf(Resolved target) {
     if (target.mode() != WorkspaceMode.MANAGED) {
       return new ChatSpaceThreadWorkspaceDTO(
-          target.mode(), target.cwd(), null, WorkspaceVersions.REASON_EXISTING_WORKSPACE);
+          target.mode(), target.cwd(), null, WorkspaceVersions.REASON_EXISTING_WORKSPACE, false);
     }
     HostStamp stamp = hosts.ready(EnvironmentId.of(target.environmentId())).orElse(null);
     if (stamp == null) {
-      return new ChatSpaceThreadWorkspaceDTO(target.mode(), target.cwd(), null, HOST_OFFLINE);
+      return new ChatSpaceThreadWorkspaceDTO(
+          target.mode(), target.cwd(), null, HOST_OFFLINE, false);
     }
     if (!hostWorkspace.available(stamp)) {
       return new ChatSpaceThreadWorkspaceDTO(
-          target.mode(), target.cwd(), null, HostWorkspace.WORKSPACE_GIT_UNAVAILABLE);
+          target.mode(), target.cwd(), null, HostWorkspace.WORKSPACE_GIT_UNAVAILABLE, false);
     }
     Status status = hostWorkspace.inspect(new Target(stamp, target.sessionId(), target.threadId()));
     return new ChatSpaceThreadWorkspaceDTO(
-        target.mode(), target.cwd(), status.commit(), status.unavailableReason());
+        target.mode(),
+        target.cwd(),
+        status.commit(),
+        status.unavailableReason(),
+        invalidated(status));
   }
 
   ChatSpaceWorkspaceCheckpointDTO checkpointOf(Resolved target, UUID entryId) {
@@ -299,7 +293,7 @@ public class ChatSpaceWorkspaces {
     return status != null
         && (status.commit() == null || status.commit().isBlank())
         && status.unavailableReason() != null
-        && INVALIDATION_REASONS.contains(status.unavailableReason());
+        && HostWorkspace.SAFE_REBUILD_REASONS.contains(status.unavailableReason());
   }
 
   private Resolved requireVisible(UUID actor, UUID spaceId, UUID threadId) {

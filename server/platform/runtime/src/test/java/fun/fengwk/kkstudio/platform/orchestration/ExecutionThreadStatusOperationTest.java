@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 
 import java.time.Instant;
 import java.util.List;
@@ -62,7 +63,6 @@ class ExecutionThreadStatusOperationTest {
             new TurnIdentity.AgentRef(UUID.randomUUID(), ACTOR, "builtin"),
             new TurnIdentity.Placement(ENV, ACTOR, "/work"),
             List.of(),
-            HEAD,
             1L);
 
     for (ThreadRuntimeStatus state : ThreadRuntimeStatus.values()) {
@@ -115,12 +115,26 @@ class ExecutionThreadStatusOperationTest {
     when(access.visiblePlacement(ACTOR, other.sessionId()))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV, "/work")));
 
-    for (UUID hidden : List.of(subId, foreign, UUID.randomUUID())) {
+    var catalog = mock(HarnessResponseCatalog.class);
+    var history =
+        new ExecutionSessionHistoryOperation(
+            new ExecutionSessionHistory(runtimes, access), catalog, JSON);
+    UUID revoked = UUID.randomUUID();
+    when(runtime.findThreadState(revoked))
+        .thenReturn(
+            Optional.of(
+                thread(revoked, UUID.randomUUID(), null, ThreadKind.USER, UUID.randomUUID())));
+    for (UUID hidden : List.of(subId, foreign, revoked, UUID.randomUUID())) {
       assertThat(
               operation.execute(execution, List.of("--thread", hidden.toString())).getErrorCode())
           .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+      var response = history.execute(execution, List.of("--thread", hidden.toString()));
+      assertThat(response.getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+      assertThat(response.hasResultJson()).isFalse();
     }
     verify(runtime, never()).getThreadStatuses(any());
+    verify(runtime, never()).getThreadHistory(any());
+    verify(catalog, never()).lookup(any(), any(), any());
   }
 
   @Test

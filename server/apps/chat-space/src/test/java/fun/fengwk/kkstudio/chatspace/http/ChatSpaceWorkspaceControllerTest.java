@@ -38,7 +38,7 @@ class ChatSpaceWorkspaceControllerTest {
   private final UUID space = UUID.randomUUID();
   private final UUID thread = UUID.randomUUID();
   private final ChatSpaceThreadWorkspaceDTO status =
-      new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, "/m", "sha", null);
+      new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, "/m", "sha", null, false);
 
   @Test
   void rebuildRequiresStrictConfirmTrueBody() throws Exception {

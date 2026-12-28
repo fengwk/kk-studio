@@ -30,6 +30,8 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -41,10 +43,12 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -1330,7 +1334,8 @@ public abstract class HarnessStoreCommandContract {
                     "call-1",
                     baseline.threadId(),
                     null,
-                    "cancelled"),
+                    "cancelled",
+                    null),
                 null));
     inTransaction(
         store,
@@ -1391,7 +1396,8 @@ public abstract class HarnessStoreCommandContract {
                     "call-1",
                     baseline.threadId(),
                     null,
-                    "failed"),
+                    "failed",
+                    null),
                 null));
     inTransaction(
         store,
@@ -1478,5 +1484,149 @@ public abstract class HarnessStoreCommandContract {
                       T1));
           return id;
         });
+  }
+
+  @Test
+  void appliedAndQueuedNotificationWakeQueriesMatchJavaWakesModelForBothRecipientKinds() {
+    ThreadState subagent = seedSubagentThread();
+    for (UUID recipientId : List.of(baseline.threadId(), subagent.id())) {
+      ThreadKind recipientKind =
+          store.transaction(tx -> tx.threads().find(recipientId).orElseThrow().kind());
+      List<NotificationPayload> samples =
+          List.of(
+              jobSample(JobStatus.COMPLETED, null),
+              jobSample(JobStatus.FAILED, null),
+              jobSample(JobStatus.TIMED_OUT, null),
+              jobSample(JobStatus.UNKNOWN, null),
+              jobSample(JobStatus.CANCELLED, null),
+              jobSample(JobStatus.CANCELLED, JobCancelReason.USER),
+              jobSample(JobStatus.CANCELLED, JobCancelReason.MODEL),
+              jobSample(JobStatus.CANCELLED, JobCancelReason.ACCESS_REVOKED),
+              jobSample(JobStatus.CANCELLED, JobCancelReason.OWNER_STOPPED),
+              jobSample(JobStatus.UNKNOWN, JobCancelReason.USER),
+              jobSample(JobStatus.UNKNOWN, JobCancelReason.MODEL),
+              new NotificationPayload(
+                  UUID.randomUUID(),
+                  NotificationKind.TASK_BUDGET,
+                  baseline.threadId(),
+                  null,
+                  new TaskBudget(2, 5)));
+
+      store.transaction(
+          tx -> {
+            ThreadState thread = tx.threads().lock(recipientId).orElseThrow();
+            List<ThreadCommand> commands = new ArrayList<>();
+            for (int i = 0; i < samples.size(); i++) {
+              long sequence = i + 1L;
+              NotificationCommandPayload cmdPayload =
+                  new NotificationCommandPayload(samples.get(i));
+              commands.add(
+                  new ThreadCommand(
+                      recipientId,
+                      sequence,
+                      cmdPayload,
+                      UUID.randomUUID(),
+                      ThreadCommandPayloadJsonCodec.requestHash(cmdPayload),
+                      null,
+                      null,
+                      null,
+                      T0));
+            }
+            tx.commands().insert(commands);
+
+            UUID parent = thread.headEntryId();
+            for (int i = 0; i < samples.size(); i++) {
+              // Test each sample in isolation: a later budget reminder must not mask a bad wake.
+              long after = i;
+              boolean expected = recipientKind.wakesModelFor(samples.get(i));
+              String context = recipientKind + " at sample " + i;
+              assertEquals(
+                  expected,
+                  ThreadInputDemand.hasQueuedDemand(List.of(commands.get(i)), recipientKind),
+                  context);
+              assertFalse(tx.commands().hasAppliedNotificationAfter(recipientId, after), context);
+              UUID entryId = tx.nextId();
+              tx.entries()
+                  .insert(new Entry(entryId, thread.sessionId(), parent, samples.get(i), T1));
+              parent = entryId;
+              tx.commands().update(List.of(commands.get(i).markApplied(entryId)));
+              assertEquals(
+                  expected, tx.commands().hasAppliedNotificationAfter(recipientId, after), context);
+              assertEquals(
+                  expected,
+                  tx.commands()
+                      .threadsWithUnconsumedNotification(Map.of(recipientId, after))
+                      .contains(recipientId),
+                  context);
+            }
+            return null;
+          });
+
+      for (long watermark = 0; watermark <= samples.size() + 1; watermark++) {
+        final long after = watermark;
+        boolean expected = false;
+        for (int i = (int) watermark; i < samples.size(); i++) {
+          if (recipientKind.wakesModelFor(samples.get(i))) {
+            expected = true;
+            break;
+          }
+        }
+        boolean actual =
+            store.transaction(tx -> tx.commands().hasAppliedNotificationAfter(recipientId, after));
+        assertEquals(expected, actual, "recipient=" + recipientKind + " after=" + watermark);
+      }
+      List<ThreadCommand> queued = store.transaction(tx -> tx.commands().listQueued(recipientId));
+      assertTrue(queued.isEmpty(), "all inserted notification commands were applied");
+    }
+  }
+
+  private ThreadState seedSubagentThread() {
+    return store.transaction(
+        tx -> {
+          UUID sessionId = tx.nextId();
+          UUID rootId = tx.nextId();
+          UUID threadId = tx.nextId();
+          tx.sessions().insert(StoreTestSupport.session(sessionId));
+          tx.entries().insert(StoreTestSupport.rootEntry(rootId, sessionId));
+          ThreadState template = StoreTestSupport.thread(threadId, sessionId, rootId);
+          ThreadState subagent =
+              new ThreadState(
+                  template.id(),
+                  template.sessionId(),
+                  baseline.threadId(),
+                  template.headEntryId(),
+                  null,
+                  "subagent-recipient",
+                  baseline.threadId(),
+                  null,
+                  ThreadKind.SUBAGENT,
+                  null,
+                  ThreadExecutionControl.RUNNABLE,
+                  0L,
+                  template.nextCommandSequence(),
+                  0L,
+                  template.createdAt(),
+                  template.updatedAt());
+          tx.threads().insert(subagent);
+          return subagent;
+        });
+  }
+
+  private static NotificationPayload jobSample(JobStatus status, JobCancelReason reason) {
+    return new NotificationPayload(
+        UUID.randomUUID(),
+        NotificationKind.JOB_RESULT,
+        UUID.randomUUID(),
+        new JobReceipt(
+            "job-" + UUID.randomUUID(),
+            JobKind.SUBAGENT,
+            status,
+            "job",
+            null,
+            null,
+            null,
+            null,
+            reason),
+        null);
   }
 }

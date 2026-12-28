@@ -222,7 +222,7 @@ test('cleanup reconciles a returned STALE_VERSION with a fresh snapshot and reje
         return { status: 202, json: {
           status: 'STOPPED',
           thread: threadDto(threadId, { executionControl: 'STOPPED' }),
-          stoppedThreads: [{ threadId, stopRequestId, stoppedTurnEndEntryId: cid(), cancelledCommandCount: 0, cancelledInputs: [] }],
+          stoppedThreads: [{ threadId, stopRequestId, stopBoundaryEntryId: cid(), cancelledCommandCount: 0, cancelledInputs: [] }],
         } }
       },
     }, threadId)
@@ -242,11 +242,11 @@ test('stopThread validates per-thread receipts', async () => {
   const threadId = cid()
   const stopRequestId = cid()
   const controlId = cid()
-  const stoppedTurnEndEntryId = cid()
+  const stopBoundaryEntryId = cid()
   const receipt = {
     threadId,
     stopRequestId,
-    stoppedTurnEndEntryId,
+    stopBoundaryEntryId,
     cancelledCommandCount: 1,
     cancelledInputs: [{
       sequence: '1',
@@ -267,7 +267,7 @@ test('stopThread validates per-thread receipts', async () => {
           thread: threadDto(threadId, {
             status: 'IDLE',
             executionControl: 'STOPPED',
-            headEntryId: stoppedTurnEndEntryId,
+            headEntryId: stopBoundaryEntryId,
           }),
           stoppedThreads: [receipt],
         },

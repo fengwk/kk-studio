@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.environment.cluster;
 
+import tools.jackson.databind.JsonNode;
+
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryItem;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryResult;
@@ -12,15 +14,18 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 
 import java.util.List;
 import java.util.UUID;
 
-/** Typed procedures for single-hop Environment runtime and read-only host preparation. */
+/** Typed procedures for single-hop Environment runtime, host preparation and managed workspace. */
 public final class EnvironmentNodeRpc {
 
   private static final int RUNTIME_BYTES = 64 * 1024;
   private static final int HOST_BYTES = 2 * 1024 * 1024;
+  private static final int WORKSPACE_REQUEST_BYTES = 64 * 1024;
+  private static final int WORKSPACE_SMALL_RESPONSE_BYTES = 16 * 1024;
 
   public static final NodeRpc.Procedure<EnvironmentRequest, EnvironmentRuntimeStatusDTO>
       RUNTIME_STATUS =
@@ -86,6 +91,126 @@ public final class EnvironmentNodeRpc {
           LocalRuntimesResponse.class,
           HOST_BYTES,
           HOST_BYTES);
+
+  static final NodeRpc.Procedure<WorkspaceHostRequest, Boolean> WORKSPACE_AVAILABLE =
+      procedure(
+          "environment.host.workspace.available",
+          WorkspaceHostRequest.class,
+          Boolean.class,
+          WORKSPACE_REQUEST_BYTES,
+          16);
+  static final NodeRpc.Procedure<WorkspaceTargetRequest, HostWorkspace.Checkout> WORKSPACE_PREPARE =
+      procedure(
+          "environment.host.workspace.prepare",
+          WorkspaceTargetRequest.class,
+          HostWorkspace.Checkout.class,
+          WORKSPACE_REQUEST_BYTES,
+          WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceForkRequest, HostWorkspace.Checkout> WORKSPACE_FORK =
+      procedure(
+          "environment.host.workspace.fork",
+          WorkspaceForkRequest.class,
+          HostWorkspace.Checkout.class,
+          WORKSPACE_REQUEST_BYTES,
+          WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceTargetRequest, HostWorkspace.Status> WORKSPACE_INSPECT =
+      procedure(
+          "environment.host.workspace.inspect",
+          WorkspaceTargetRequest.class,
+          HostWorkspace.Status.class,
+          WORKSPACE_REQUEST_BYTES,
+          WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceSnapshotRequest, WorkspaceCommitResponse>
+      WORKSPACE_SNAPSHOT =
+          procedure(
+              "environment.host.workspace.snapshot",
+              WorkspaceSnapshotRequest.class,
+              WorkspaceCommitResponse.class,
+              WORKSPACE_REQUEST_BYTES,
+              WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceTargetRequest, WorkspaceCommitResponse>
+      WORKSPACE_REBUILD =
+          procedure(
+              "environment.host.workspace.rebuild",
+              WorkspaceTargetRequest.class,
+              WorkspaceCommitResponse.class,
+              WORKSPACE_REQUEST_BYTES,
+              WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceMergeBaseRequest, WorkspaceMergeBaseResponse>
+      WORKSPACE_MERGE_BASE =
+          procedure(
+              "environment.host.workspace.merge-base",
+              WorkspaceMergeBaseRequest.class,
+              WorkspaceMergeBaseResponse.class,
+              WORKSPACE_REQUEST_BYTES,
+              WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceDiffRequest, WorkspaceChangesResponse> WORKSPACE_DIFF =
+      procedure(
+          "environment.host.workspace.diff",
+          WorkspaceDiffRequest.class,
+          WorkspaceChangesResponse.class,
+          WORKSPACE_REQUEST_BYTES,
+          HOST_BYTES);
+  static final NodeRpc.Procedure<WorkspaceReadRequest, WorkspaceReadResponse> WORKSPACE_READ =
+      procedure(
+          "environment.host.workspace.read",
+          WorkspaceReadRequest.class,
+          WorkspaceReadResponse.class,
+          WORKSPACE_REQUEST_BYTES,
+          HOST_BYTES);
+
+  public record WorkspaceHostRequest(UUID environmentId, UUID daemonInstanceId) {}
+
+  public record WorkspaceTargetRequest(
+      UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId) {}
+
+  public record WorkspaceForkRequest(
+      UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId, String commit) {}
+
+  public record WorkspaceSnapshotRequest(
+      UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId, UUID operationId) {}
+
+  public record WorkspaceMergeBaseRequest(
+      UUID environmentId, UUID daemonInstanceId, UUID sessionId, String source, String target) {}
+
+  public record WorkspaceDiffRequest(
+      UUID environmentId, UUID daemonInstanceId, UUID sessionId, String from, String to) {}
+
+  public record WorkspaceReadRequest(
+      UUID environmentId,
+      UUID daemonInstanceId,
+      UUID sessionId,
+      String commit,
+      String path,
+      int maxBytes) {}
+
+  public record WorkspaceCommitResponse(String commit) {
+    public WorkspaceCommitResponse {
+      if (commit == null || commit.isBlank()) {
+        throw new IllegalArgumentException("commit is required");
+      }
+    }
+  }
+
+  public record WorkspaceMergeBaseResponse(JsonNode commit) {}
+
+  public record WorkspaceChangesResponse(List<HostWorkspace.Change> changes) {
+    public WorkspaceChangesResponse {
+      if (changes == null) {
+        throw new IllegalArgumentException("changes is required");
+      }
+      changes = List.copyOf(changes);
+    }
+  }
+
+  public record WorkspaceReadResponse(byte[] data) {
+    public WorkspaceReadResponse {
+      if (data == null) {
+        throw new IllegalArgumentException("data is required");
+      }
+      data = data.clone();
+    }
+  }
 
   private EnvironmentNodeRpc() {}
 

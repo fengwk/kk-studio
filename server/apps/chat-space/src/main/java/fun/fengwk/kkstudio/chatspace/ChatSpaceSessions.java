@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 
 import java.util.List;
@@ -23,16 +24,19 @@ public class ChatSpaceSessions {
   private final JdbcClient jdbc;
   private final HarnessRuntime harness;
   private final SessionDeletionOrchestrator deletion;
+  private final ThreadOperationAdmission threadOperations;
 
   public ChatSpaceSessions(
       ChatSpaceService spaces,
       JdbcClient jdbc,
       HarnessRuntime harness,
-      SessionDeletionOrchestrator deletion) {
+      SessionDeletionOrchestrator deletion,
+      ThreadOperationAdmission threadOperations) {
     this.spaces = spaces;
     this.jdbc = jdbc;
     this.harness = harness;
     this.deletion = deletion;
+    this.threadOperations = threadOperations;
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -90,6 +94,7 @@ public class ChatSpaceSessions {
           "SESSION_SCHEDULE_TARGET",
           "Remove or change schedules targeting the session before deleting it");
     }
+    threadOperations.requireFreeSession(session);
     deletion.deleteSession(session, ids -> deletePlacements(space, ids));
     return spaces.advanceTree(space);
   }
@@ -109,6 +114,9 @@ public class ChatSpaceSessions {
             .param("sessions", sessionIds)
             .query(Placement.class)
             .list();
+    jdbc.sql("delete from chat_space_thread_workspace where session_id in (:sessions)")
+        .param("sessions", sessionIds)
+        .update();
     jdbc.sql("delete from chat_space_session where space_id = :space and session_id in (:sessions)")
         .param("space", space)
         .param("sessions", sessionIds)

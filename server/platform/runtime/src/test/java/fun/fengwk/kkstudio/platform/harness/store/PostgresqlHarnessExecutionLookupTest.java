@@ -947,7 +947,6 @@ class PostgresqlHarnessExecutionLookupTest {
                   new TurnIdentity.AgentRef(agent, tx.nextId(), "local"),
                   new TurnIdentity.Placement(ENVIRONMENT.value(), new UUID(0L, 998L), "/workspace"),
                   List.of(),
-                  root,
                   0);
           tx.sessions().insert(StoreTestSupport.session(session));
           tx.entries().insert(StoreTestSupport.rootEntry(root, session));
@@ -970,7 +969,7 @@ class PostgresqlHarnessExecutionLookupTest {
               turn,
               1,
               tx.nextId(),
-              ExecutionExitKind.LOCAL_TURN,
+              ExecutionExitKind.LOCAL_EXECUTION,
               null,
               ENVIRONMENT,
               start);
@@ -1031,7 +1030,6 @@ class PostgresqlHarnessExecutionLookupTest {
             new TurnIdentity.AgentRef(agent, agentOwner, "builtin"),
             new TurnIdentity.Placement(environment, new UUID(0L, 998L), "/workspace"),
             List.of(),
-            userEntryId,
             0);
     var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
     var now = StoreTestSupport.T1;

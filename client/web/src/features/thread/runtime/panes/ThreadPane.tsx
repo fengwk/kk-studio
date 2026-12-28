@@ -116,7 +116,7 @@ export function ThreadPane({
     input: t('ai.runtime.tool.input'),
     'exit-confirmation': projection.thread?.executionControl === 'STOPPED'
       ? t('ai.runtime.stop.exitPending')
-      : t(unconfirmedExecutions.some(({ kind }) => kind === 'LOCAL_TURN')
+      : t(unconfirmedExecutions.some(({ kind }) => kind === 'LOCAL_EXECUTION')
         ? 'ai.runtime.thread.localExitPending' : 'ai.runtime.thread.exitPending'),
     'async-result': projection.jobs.length > 0
       ? t(canAppend
