@@ -41,8 +41,9 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
   const environmentId = required('KK_TEMP_INTEROP_ENV')
   const cwd = required('KK_TEMP_INTEROP_CWD')
   const sessionId = required('KK_TEMP_INTEROP_SESSION')
+  const threadId = required('KK_TEMP_INTEROP_THREAD')
   const operationId = '77777777-7777-4777-8777-777777777777'
-  const upload = { mode: 'upload', chatSpaceId, environmentId, cwd, sessionId, operationId } as const
+  const upload = { mode: 'upload', chatSpaceId, environmentId, cwd, sessionId, threadId, operationId } as const
   async function transfer<T>(intent: FileGrantIntent, run: (connection: TempFileConnection) => Promise<T>): Promise<T> {
     const target = await manager.requestFileGrant(intent)
     const stopMaintaining = await manager.maintainFileGrant(intent)
@@ -148,6 +149,7 @@ it.skipIf(process.env.KK_TEMP_INTEROP_PHASE !== 'rtc')('uses scoped grants for r
     const intent = {
       mode: 'upload', chatSpaceId: required('KK_TEMP_INTEROP_SPACE'), environmentId: required('KK_TEMP_INTEROP_ENV'),
       cwd: required('KK_TEMP_INTEROP_CWD'), sessionId: required('KK_TEMP_INTEROP_SESSION'),
+      threadId: required('KK_TEMP_INTEROP_THREAD'),
     } as const
     for (const mode of ['direct', 'fallback'] as const) {
       await page.goto(`${origin}/actuator/health`)

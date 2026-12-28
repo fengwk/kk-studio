@@ -238,7 +238,7 @@ export function validateFileGrantIntent(intent: FileGrantIntent): void {
     : intent.mode === 'upload' && isCanonicalUuid(intent.environmentId)
       && isCanonicalUuid(intent.operationId) && typeof intent.cwd === 'string' && intent.cwd.length > 0
       && intent.cwd.trim() === intent.cwd
-      && ((hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'sessionId']) && isCanonicalUuid(intent.sessionId))
+      && ((hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'sessionId', 'threadId']) && isCanonicalUuid(intent.sessionId) && isCanonicalUuid(intent.threadId))
         || (hasExactKeys(intent, ['mode', 'chatSpaceId', 'environmentId', 'cwd', 'operationId', 'createKey']) && isCanonicalUuid(intent.createKey))))
   if (!valid) {
     throw new FileGrantError('INVALID_METADATA')

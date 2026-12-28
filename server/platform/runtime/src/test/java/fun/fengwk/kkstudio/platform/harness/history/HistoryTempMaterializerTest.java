@@ -53,7 +53,7 @@ class HistoryTempMaterializerTest {
                 null),
             null);
     var id = UUID.randomUUID();
-    var execution = new TempExecutionTarget(id, id, id, id, "/work");
+    var execution = new TempExecutionTarget(id, id, id, id, id, "/work");
     var entry =
         new Entry(
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), notification, Instant.EPOCH);

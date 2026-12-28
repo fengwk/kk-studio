@@ -207,9 +207,9 @@ function RootPane({
   const tempUpload = useMemo(() => {
     if (archived || !sessionId || !placement?.environmentId || !threadCwd || fileCapabilityUnavailable) return null
     return bindTempAttachmentUpload(applicationEvents, {
-      chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: threadCwd,
+      chatSpaceId: space.id, sessionId, threadId, environmentId: placement.environmentId, cwd: threadCwd,
     })
-  }, [applicationEvents, archived, fileCapabilityUnavailable, placement, sessionId, space.id, threadCwd])
+  }, [applicationEvents, archived, fileCapabilityUnavailable, placement, sessionId, threadId, threadCwd, space.id])
   const { controller, draft, selectModel, selectLocalModel, clearModelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id, environmentId: environment?.environmentId ?? placement?.environmentId ?? null })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()

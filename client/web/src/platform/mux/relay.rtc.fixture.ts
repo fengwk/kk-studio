@@ -75,7 +75,7 @@ function uploadIntent(intent: UploadIntent, operationId: string): UploadIntent {
   return intent.sessionId
     ? {
         mode: 'upload', chatSpaceId: intent.chatSpaceId, environmentId: intent.environmentId,
-        cwd: intent.cwd, sessionId: intent.sessionId, operationId,
+        cwd: intent.cwd, sessionId: intent.sessionId, threadId: intent.threadId, operationId,
       }
     : {
         mode: 'upload', chatSpaceId: intent.chatSpaceId, environmentId: intent.environmentId,

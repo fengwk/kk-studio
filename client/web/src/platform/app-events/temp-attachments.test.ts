@@ -43,6 +43,7 @@ describe('temp attachment file grants', () => {
     const intent = {
       mode: 'upload' as const, chatSpaceId: '55555555-5555-4555-8555-555555555555',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
+      threadId: '77777777-7777-4777-8777-777777777777',
     }
     const events = {
       requestFileGrant: vi.fn().mockResolvedValue(target),
@@ -77,6 +78,7 @@ describe('temp attachment file grants', () => {
     const intent = {
       chatSpaceId: '55555555-5555-4555-8555-555555555555',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
+      threadId: '77777777-7777-4777-8777-777777777777',
     }
     const upload = bindTempAttachmentUpload(events, intent)
 
@@ -103,6 +105,7 @@ describe('temp attachment file grants', () => {
     const upload = bindTempAttachmentUpload(events, {
       chatSpaceId: '55555555-5555-4555-8555-555555555555',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
+      threadId: '77777777-7777-4777-8777-777777777777',
     })
 
     await expect(upload(operationId, new File(['data'], 'data.txt'), vi.fn(), new AbortController().signal, false))
@@ -128,6 +131,7 @@ describe('temp attachment file grants', () => {
     const upload = bindTempAttachmentUpload(events, {
       chatSpaceId: '55555555-5555-4555-8555-555555555555',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
+      threadId: '77777777-7777-4777-8777-777777777777',
     })
 
     await expect(upload(operationId, new File(['data'], 'data.txt'), vi.fn(), controller.signal, false))
@@ -147,6 +151,7 @@ describe('temp attachment file grants', () => {
     const upload = bindTempAttachmentUpload(events, {
       chatSpaceId: '55555555-5555-4555-8555-555555555555',
       environmentId: target.environmentId, cwd: '/workspace', sessionId: '66666666-6666-4666-8666-666666666666',
+      threadId: '77777777-7777-4777-8777-777777777777',
     })
     await expect(upload(operationId, new File(['data'], 'data.txt'), vi.fn(), new AbortController().signal, false))
       .rejects.toMatchObject({ status: 'OFFLINE' })

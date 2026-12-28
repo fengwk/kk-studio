@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,7 +22,13 @@ import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -216,11 +223,24 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     var snapshot = new TurnIdentity.AgentRef(agentId, actor, "builtin");
     var writes = new TransactionTemplate(transactionManager);
     var binding =
-        new Binding(actor, scope.space(), root.sessionId(), null, scope.environment(), CWD);
+        new Binding(
+            actor,
+            scope.space(),
+            root.sessionId(),
+            root.threadId(),
+            null,
+            scope.environment(),
+            CWD);
     UUID invalid =
         register(
             new Binding(
-                actor, scope.space(), root.sessionId(), null, scope.environment(), "/other"));
+                actor,
+                scope.space(),
+                root.sessionId(),
+                root.threadId(),
+                null,
+                scope.environment(),
+                "/other"));
     assertEquals(
         "TEMP_RECEIPT_BINDING_MISMATCH",
         assertThrows(
@@ -273,6 +293,159 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
       var payload = assertInstanceOf(UserMessageCommandPayload.class, command.payload());
       assertInstanceOf(TempFileMessageContent.class, payload.message().contents().getFirst());
     }
+  }
+
+  @Test
+  void sameCwdBranchesRejectSwappedReceiptsAndBranchCreationUsesPrebindingKey() {
+    var scope = scope();
+    var root = seedThreadBaseline(store);
+    UUID actor = scope.actor();
+    jdbc.update(
+        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
+        scope.space(),
+        actor);
+    insertPlacement(scope, root.sessionId());
+    UUID branchThread = UUID.randomUUID();
+    jdbc.update(
+        "insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,root_thread_id,kind,execution_control,next_command_sequence,version) values (?,?,null,?,?,?,?,'USER','RUNNABLE',1,0)",
+        branchThread,
+        root.sessionId(),
+        root.rootEntryId(),
+        "b".repeat(64),
+        "same-cwd-branch",
+        branchThread);
+    UUID agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
+    var snapshot = new TurnIdentity.AgentRef(agentId, actor, "builtin");
+    var writes = new TransactionTemplate(transactionManager);
+
+    Binding branchABinding =
+        new Binding(
+            actor,
+            scope.space(),
+            root.sessionId(),
+            root.threadId(),
+            null,
+            scope.environment(),
+            CWD);
+    UUID receiptA = register(branchABinding);
+    assertEquals(
+        "TEMP_RECEIPT_BINDING_MISMATCH",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    start(
+                        writes,
+                        branchThread,
+                        root.rootEntryId(),
+                        snapshot,
+                        UUID.randomUUID(),
+                        receiptA))
+            .reason());
+    assertFalse(receiptRepository.find(receiptA).orElseThrow().consumed());
+    start(writes, root.threadId(), root.rootEntryId(), snapshot, UUID.randomUUID(), receiptA);
+    assertEquals(
+        root.sessionId(), receiptRepository.find(receiptA).orElseThrow().consumedBySessionId());
+    assertEquals(
+        root.threadId(),
+        receiptRepository.find(receiptA).orElseThrow().registration().binding().targetThreadId());
+
+    UUID branchKey = UUID.randomUUID();
+    UUID branchReceipt =
+        register(creationReceiptBinding(actor, scope.space(), branchKey, scope.environment()));
+    var branchSource = seedThreadBaseline(store);
+    insertPlacement(scope, branchSource.sessionId());
+    UUID branchTurnEnd = UUID.randomUUID();
+    seedClosedTurn(
+        scope,
+        branchSource.sessionId(),
+        branchSource.threadId(),
+        branchSource.rootEntryId(),
+        branchTurnEnd,
+        snapshot);
+    UUID createdThread = UUID.randomUUID();
+    var message = message(branchReceipt);
+    var opening =
+        new OpeningTurn(
+            actor,
+            branchKey,
+            null,
+            message,
+            snapshot,
+            new TurnIdentity.Placement(scope.environment(), actor, CWD),
+            scope.space());
+    writes.executeWithoutResult(
+        status ->
+            acceptance.createExecutionBranch(
+                branchSource.threadId(),
+                branchTurnEnd,
+                null,
+                createdThread,
+                "Branch",
+                opening,
+                null));
+    var consumed = receiptRepository.find(branchReceipt).orElseThrow();
+    assertTrue(consumed.consumed());
+    assertEquals(branchSource.sessionId(), consumed.consumedBySessionId());
+    assertEquals(branchReceipt, consumed.registration().managedEntryId());
+    assertEquals(
+        createdThread,
+        store.transaction(tx -> tx.threads().find(createdThread)).orElseThrow().id());
+  }
+
+  private void seedClosedTurn(
+      Scope scope,
+      UUID sessionId,
+      UUID threadId,
+      UUID rootEntryId,
+      UUID turnEndId,
+      TurnIdentity.AgentRef agent) {
+    store.transaction(
+        tx -> {
+          var now = tx.now();
+          UUID start = UUID.randomUUID();
+          UUID user = UUID.randomUUID();
+          UUID answer = UUID.randomUUID();
+          var identity =
+              new TurnIdentity(
+                  start,
+                  scope.actor(),
+                  scope.space(),
+                  agent,
+                  new TurnIdentity.Placement(scope.environment(), scope.actor(), CWD),
+                  List.of(),
+                  0L);
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      sessionId,
+                      rootEntryId,
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT, SETTINGS, threadId, null, identity),
+                      now));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      user,
+                      sessionId,
+                      start,
+                      new MessagePayload(AgentMessage.user("question"), null, null),
+                      now));
+          tx.entries().insert(new Entry(answer, sessionId, user, assistantPayload(), now));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      turnEndId,
+                      sessionId,
+                      answer,
+                      new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null),
+                      now));
+          tx.threads()
+              .update(tx.threads().lock(threadId).orElseThrow().advanceHead(turnEndId, now));
+          return null;
+        });
   }
 
   private TurnReceipt start(
@@ -332,7 +505,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private void insertPlacement(Scope scope, UUID session) {
     jdbc.update(
-        "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,0,?,?,?,?)",
+        "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,(select coalesce(max(position)+1,0) from chat_space_session where space_id=?),?,?,?,?)",
+        scope.space(),
         scope.space(),
         session,
         scope.actor(),
@@ -345,6 +519,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     return new Binding(
         actor,
         space,
+        null,
         null,
         TempRelayAuthorization.creationKeyHash(actor, space, createKey),
         environment,

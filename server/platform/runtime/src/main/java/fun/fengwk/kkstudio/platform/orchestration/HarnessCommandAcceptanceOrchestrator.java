@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +15,8 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -37,6 +40,8 @@ public class HarnessCommandAcceptanceOrchestrator {
 
   private final HarnessRuntime runtime;
   private final TempUploadReceiptService tempReceipts;
+  private final HarnessPlacementQuery placements;
+  private final ObjectProvider<ThreadWorkspaces> threadWorkspaces;
   private final SessionBlobRefManager refManager;
   private final StorageBlobManager blobManager;
   private final UserMessageContentPreparer contentPreparer;
@@ -47,9 +52,13 @@ public class HarnessCommandAcceptanceOrchestrator {
       SessionBlobRefManager refManager,
       StorageBlobManager blobManager,
       SystemSettingsSnapshot settingsSnapshot,
-      TempUploadReceiptService tempReceipts) {
+      TempUploadReceiptService tempReceipts,
+      HarnessPlacementQuery placements,
+      ObjectProvider<ThreadWorkspaces> threadWorkspaces) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.tempReceipts = tempReceipts;
+    this.placements = placements;
+    this.threadWorkspaces = threadWorkspaces;
     this.refManager = Objects.requireNonNull(refManager, "refManager");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
     this.contentPreparer =
@@ -100,6 +109,7 @@ public class HarnessCommandAcceptanceOrchestrator {
           new Binding(
               firstTurn.actorId(),
               spaceId,
+              null,
               null,
               TempRelayAuthorization.creationKeyHash(
                   firstTurn.actorId(), spaceId, firstTurn.idempotencyKey()),
@@ -184,12 +194,7 @@ public class HarnessCommandAcceptanceOrchestrator {
         threadId,
         name,
         firstTurn,
-        preflight(
-            firstTurn.actorId(),
-            sid ->
-                sessionBinding(
-                    firstTurn.actorId(), sid, firstTurn.placement(), firstTurn.spaceId()),
-            protocolMaxImages),
+        preflight(firstTurn.actorId(), ignored -> creationBinding(firstTurn), protocolMaxImages),
         creationRequestHash);
   }
 
@@ -216,8 +221,7 @@ public class HarnessCommandAcceptanceOrchestrator {
     };
   }
 
-  private static Binding turnBinding(
-      TurnCommand command, UUID sessionId, TurnIdentity appendTarget) {
+  private Binding turnBinding(TurnCommand command, UUID sessionId, TurnIdentity appendTarget) {
     TurnIdentity.Placement placement;
     UUID spaceId;
     if (command instanceof TurnCommand.Start start) {
@@ -227,13 +231,31 @@ public class HarnessCommandAcceptanceOrchestrator {
       placement = appendTarget.placement();
       spaceId = appendTarget.spaceId();
     }
-    return sessionBinding(command.actorId(), sessionId, placement, spaceId);
+    return placement == null || spaceId == null
+        ? null
+        : TempRelayAuthorization.threadBinding(
+            placements,
+            threadWorkspaces,
+            command.actorId(),
+            spaceId,
+            sessionId,
+            command.threadId(),
+            placement.environmentId(),
+            placement.cwd());
   }
 
-  private static Binding sessionBinding(
-      UUID actor, UUID sessionId, TurnIdentity.Placement placement, UUID spaceId) {
-    return placement == null
-        ? null
-        : new Binding(actor, spaceId, sessionId, null, placement.environmentId(), placement.cwd());
+  private static Binding creationBinding(OpeningTurn firstTurn) {
+    if (firstTurn.placement() == null) {
+      return null;
+    }
+    return new Binding(
+        firstTurn.actorId(),
+        firstTurn.spaceId(),
+        null,
+        null,
+        TempRelayAuthorization.creationKeyHash(
+            firstTurn.actorId(), firstTurn.spaceId(), firstTurn.idempotencyKey()),
+        firstTurn.placement().environmentId(),
+        firstTurn.placement().cwd());
   }
 }

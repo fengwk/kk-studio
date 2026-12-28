@@ -42,7 +42,7 @@ const NODE = {
 
 const intent = {
   mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A,
-  cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A,
+  cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A, threadId: TREE_A.id,
 } as const
 const daemonTarget = {
   environmentId: ENVIRONMENT_A, daemonInstanceId: DAEMON_A,

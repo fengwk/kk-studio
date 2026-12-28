@@ -640,22 +640,43 @@ select pg_temp.assert_true('paused schedule retains creator after membership rem
 -- BLOB uploads and independently expiring host receipts.
 insert into storage_upload(id,candidate_blob_id,filename,declared_media_type,declared_size_bytes,declared_sha256)
 values(pg_temp.uid(99),pg_temp.uid(98),'blob.bin','application/octet-stream',1,repeat('9',64));
-insert into temp_upload(id,owner_user_id,space_id,session_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(pg_temp.uid(100),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(70),pg_temp.uid(40),'/work/a','image.png','image/png',4,repeat('a',64),now()+interval '1 hour');
-update temp_upload set consumed_at=now(), updated_at=current_timestamp where id=pg_temp.uid(100);
+insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(pg_temp.uid(100),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(40),'/work/a','image.png','image/png',4,repeat('a',64),now()+interval '1 hour');
+update temp_upload set consumed_at=now(), consumed_session_id=target_session_id, updated_at=current_timestamp where id=pg_temp.uid(100);
 select pg_temp.rejects('TEMP is expired at expires_at',
     $$update temp_upload set consumed_at=expires_at where id=pg_temp.uid(100)$$,
     '23514','ck_temp_upload_binding');
+select pg_temp.rejects('TEMP target thread must belong to target session',
+    $$insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+      values(pg_temp.uid(102),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(70),pg_temp.uid(87),pg_temp.uid(40),'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
+    '23503','fk_temp_upload_target_thread');
+select pg_temp.rejects('TEMP target session and thread must be supplied together',
+    $$insert into temp_upload(id,owner_user_id,space_id,target_session_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+      values(pg_temp.uid(103),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(70),pg_temp.uid(40),'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
+    '23514','ck_temp_upload_binding');
 insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
     values(pg_temp.uid(104),pg_temp.uid(1),pg_temp.uid(50),repeat('b',64),pg_temp.uid(40),'/new','file','text/plain',4,repeat('a',64),now()+interval '1 hour');
+select pg_temp.rejects('TEMP consumption timestamp requires consumed session ownership',
+    $$update temp_upload set consumed_at=now() where id=pg_temp.uid(104)$$,
+    '23514','ck_temp_upload_binding');
 
--- Session-bound receipts cascade independently of application placement and all receipts expire.
+-- Target removal and consumed Session deletion cascade receipts independently of placement.
 insert into harness_session(id,title,created_at) values(pg_temp.uid(109),'Temp receipt session',now());
-insert into temp_upload(id,owner_user_id,space_id,session_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(pg_temp.uid(110),pg_temp.uid(1),pg_temp.uid(111),pg_temp.uid(109),pg_temp.uid(40),'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
+insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count,created_at)
+values(pg_temp.uid(112),pg_temp.uid(109),null,'ROOT','{}',0,0,now());
+insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
+    root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
+values(pg_temp.uid(113),pg_temp.uid(109),null,pg_temp.uid(112),repeat('c',64),'temp-target',
+    pg_temp.uid(113),null,'USER',null,'RUNNABLE',1,0,now(),now());
+insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(pg_temp.uid(110),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(109),pg_temp.uid(113),pg_temp.uid(40),'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
+insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,consumed_session_id,consumed_at,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(pg_temp.uid(114),pg_temp.uid(1),pg_temp.uid(50),repeat('e',64),pg_temp.uid(109),now(),pg_temp.uid(40),'/new','y','text/plain',0,repeat('d',64),now()+interval '1 hour');
+delete from harness_thread where id=pg_temp.uid(113);
+delete from harness_entry where id=pg_temp.uid(112);
 delete from harness_session where id=pg_temp.uid(109);
-select pg_temp.assert_true('session deletion cascades its host receipts',
-    not exists(select from temp_upload where id=pg_temp.uid(110)));
+select pg_temp.assert_true('target removal and consumed session deletion cascade receipts',
+    not exists(select from temp_upload where id in (pg_temp.uid(110),pg_temp.uid(114))));
 
 -- Temp archives are owned by the exact Session/Blob reference, not the Temp receipt.
 insert into storage_blob(id,sha256,size_bytes,media_type,ref_count) values

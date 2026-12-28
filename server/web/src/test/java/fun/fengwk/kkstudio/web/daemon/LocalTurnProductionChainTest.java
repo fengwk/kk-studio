@@ -2145,7 +2145,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       Root root, UUID actor, UUID environment, Path cwd, String filename, String text) {
     byte[] contents = text.getBytes(StandardCharsets.UTF_8);
     return tempPublisher.publish(
-        new TempExecutionTarget(actor, root.space(), root.session(), environment, cwd.toString()),
+        new TempExecutionTarget(
+            actor, root.space(), root.session(), root.thread(), environment, cwd.toString()),
         filename,
         contents);
   }

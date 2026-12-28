@@ -82,7 +82,8 @@ class WorkspaceMergeMaterialsTest {
   private final UUID environmentId = UUID.randomUUID();
   private final UUID actor = UUID.randomUUID();
   private final TempExecutionTarget target =
-      new TempExecutionTarget(actor, spaceId, sessionId, environmentId, "/target/worktree");
+      new TempExecutionTarget(
+          actor, spaceId, sessionId, UUID.randomUUID(), environmentId, "/target/worktree");
   private final HostStamp host = new HostStamp(EnvironmentId.of(environmentId), UUID.randomUUID());
 
   private final Map<String, byte[]> publishedByName = new LinkedHashMap<>();

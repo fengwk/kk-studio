@@ -136,6 +136,7 @@ final class EventFrameCodec {
       UUID operationId,
       String cwd,
       UUID sessionId,
+      UUID threadId,
       UUID createKey,
       UUID receiptId)
       implements ClientFrame {}
@@ -311,13 +312,13 @@ final class EventFrameCodec {
           null,
           null,
           null,
+          null,
           relayUuid(node, "receiptId"));
     }
     if (!"upload".equals(mode)) {
       throw new IllegalArgumentException("Invalid file grant mode");
     }
-    JsonCodecSupport.requireFields(
-        node,
+    Set<String> base =
         Set.of(
             "type",
             "mode",
@@ -326,13 +327,25 @@ final class EventFrameCodec {
             "publicKey",
             "environmentId",
             "cwd",
-            "operationId"),
-        Set.of("sessionId", "createKey"),
-        "frame");
-    UUID sessionId = node.has("sessionId") ? relayUuid(node, "sessionId") : null;
-    UUID createKey = node.has("createKey") ? relayUuid(node, "createKey") : null;
-    if ((sessionId == null) == (createKey == null)) {
-      throw new IllegalArgumentException("Upload requires exactly one placement key");
+            "operationId");
+    UUID sessionId;
+    UUID threadId;
+    UUID createKey;
+    if (node.has("sessionId") || node.has("threadId")) {
+      Set<String> required = new LinkedHashSet<>(base);
+      required.add("sessionId");
+      required.add("threadId");
+      JsonCodecSupport.requireFields(node, required, "frame");
+      sessionId = relayUuid(node, "sessionId");
+      threadId = relayUuid(node, "threadId");
+      createKey = null;
+    } else {
+      Set<String> required = new LinkedHashSet<>(base);
+      required.add("createKey");
+      JsonCodecSupport.requireFields(node, required, "frame");
+      sessionId = null;
+      threadId = null;
+      createKey = relayUuid(node, "createKey");
     }
     return new FileGrantFrame(
         request,
@@ -342,6 +355,7 @@ final class EventFrameCodec {
         relayUuid(node, "operationId"),
         JsonCodecSupport.requiredText(node, "cwd", "frame"),
         sessionId,
+        threadId,
         createKey,
         null);
   }

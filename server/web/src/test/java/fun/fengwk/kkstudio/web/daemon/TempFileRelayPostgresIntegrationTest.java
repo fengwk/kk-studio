@@ -47,6 +47,7 @@ import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -105,7 +106,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         environment,
         actor,
         RegistrationTokens.hash(token));
-    place(space, session, actor, environment, cwd);
+    UUID threadId = place(space, session, actor, environment, cwd);
     place(otherSpace, otherSession, actor, environment, cwd);
 
     run(
@@ -140,17 +141,19 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                   URI.create(origin.replace("http:", "ws:") + "/ws/client"))
               .toString();
       var browser =
-          Map.of(
-              "KK_TEMP_INTEROP_ORIGIN", origin,
-              "KK_TEMP_INTEROP_WS_URL", webSocketUrl,
-              "KK_TEMP_INTEROP_COOKIE", adminCookieHeader(),
-              "KK_TEMP_INTEROP_ENV", environment.toString(),
-              "KK_TEMP_INTEROP_SPACE", space.toString(),
-              "KK_TEMP_INTEROP_OTHER_SPACE", otherSpace.toString(),
-              "KK_TEMP_INTEROP_CWD", cwd.toString(),
-              "KK_TEMP_INTEROP_SESSION", session.toString(),
-              "KK_TEMP_INTEROP_OTHER_SESSION", otherSession.toString(),
-              "KK_TEMP_INTEROP_RECEIPT_FILE", receiptFile.toString());
+          new HashMap<>(
+              Map.of(
+                  "KK_TEMP_INTEROP_ORIGIN", origin,
+                  "KK_TEMP_INTEROP_WS_URL", webSocketUrl,
+                  "KK_TEMP_INTEROP_COOKIE", adminCookieHeader(),
+                  "KK_TEMP_INTEROP_ENV", environment.toString(),
+                  "KK_TEMP_INTEROP_SPACE", space.toString(),
+                  "KK_TEMP_INTEROP_OTHER_SPACE", otherSpace.toString(),
+                  "KK_TEMP_INTEROP_CWD", cwd.toString(),
+                  "KK_TEMP_INTEROP_SESSION", session.toString(),
+                  "KK_TEMP_INTEROP_OTHER_SESSION", otherSession.toString(),
+                  "KK_TEMP_INTEROP_RECEIPT_FILE", receiptFile.toString()));
+      browser.put("KK_TEMP_INTEROP_THREAD", threadId.toString());
       runBrowser(root, files, browser, "online", "");
       var receiptIds = Files.readAllLines(receiptFile);
       UUID receipt = UUID.fromString(receiptIds.get(0));
@@ -160,7 +163,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           TempRelayAuthorization.creationKeyHash(actor, space, CREATE_KEY),
           jdbc.queryForObject(
-              "select creation_key_hash from temp_upload where id = ? and owner_user_id = ? and space_id = ? and session_id is null and environment_id = ? and cwd = ?",
+              "select creation_key_hash from temp_upload where id = ? and owner_user_id = ? and space_id = ? and target_session_id is null and consumed_session_id is null and environment_id = ? and cwd = ?",
               String.class,
               draftReceipt,
               actor,
@@ -170,12 +173,13 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       assertEquals(
           receipt,
           jdbc.queryForObject(
-              "select id from temp_upload where id = ? and owner_user_id = ? and space_id = ? and session_id = ? and environment_id = ? and cwd = ?",
+              "select id from temp_upload where id = ? and owner_user_id = ? and space_id = ? and target_session_id = ? and target_thread_id = ? and environment_id = ? and cwd = ?",
               UUID.class,
               receipt,
               actor,
               space,
               session,
+              threadId,
               environment,
               cwd.toString()));
       Path entry =
@@ -247,7 +251,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         assertEquals(
             TempRelayAuthorization.creationKeyHash(actor, space, CREATE_KEY),
             jdbc.queryForObject(
-                "select creation_key_hash from temp_upload where id = ? and session_id = ? and consumed_at is not null",
+                "select creation_key_hash from temp_upload where id = ? and consumed_session_id = ? and consumed_at is not null",
                 String.class,
                 draftReceipt,
                 createdSession));
@@ -465,7 +469,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
             environment));
   }
 
-  private void place(UUID space, UUID session, UUID actor, UUID environment, Path cwd) {
+  private UUID place(UUID space, UUID session, UUID actor, UUID environment, Path cwd) {
     jdbc.update("insert into chat_space(id,title) values (?, 'Temp relay')", space);
     jdbc.update(
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
@@ -479,6 +483,21 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
         actor,
         environment,
         cwd.toString());
+    UUID entry = UUID.randomUUID();
+    UUID thread = UUID.randomUUID();
+    jdbc.update(
+        "insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count) values (?,?,null,'ROOT','{}',0,0)",
+        entry,
+        session);
+    jdbc.update(
+        "insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,root_thread_id,kind,execution_control,next_command_sequence,version) values (?,?,null,?,?,?,?,'USER','RUNNABLE',1,0)",
+        thread,
+        session,
+        entry,
+        "a".repeat(64),
+        "root",
+        thread);
+    return thread;
   }
 
   private static void runBrowser(

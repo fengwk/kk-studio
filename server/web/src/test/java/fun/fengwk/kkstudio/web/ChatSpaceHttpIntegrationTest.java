@@ -246,13 +246,13 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     var saved = publication(env);
     var first =
         uploads.authorizeUpload(
-            aliceId, space.id(), daemon, "/workspace", null, binding, saved.operationId());
+            aliceId, space.id(), daemon, "/workspace", null, null, binding, saved.operationId());
     uploads.trackUpload(first);
     uploads.register(daemon, saved);
     var pending = publication(env);
     var inFlight =
         uploads.authorizeUpload(
-            aliceId, space.id(), daemon, "/workspace", null, binding, pending.operationId());
+            aliceId, space.id(), daemon, "/workspace", null, null, binding, pending.operationId());
     uploads.trackUpload(inFlight);
     var archived = spaces.setArchived(aliceId, space.id(), space.version(), true);
     assertEquals(
@@ -269,6 +269,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                         daemon,
                         "/workspace",
                         null,
+                        null,
                         binding,
                         UUID.randomUUID()))
             .reason());
@@ -281,7 +282,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
             "select count(*) from temp_upload where id = ?", Integer.class, pending.entryId()));
     spaces.setArchived(aliceId, space.id(), archived.version(), false);
     uploads.authorizeUpload(
-        aliceId, space.id(), daemon, "/workspace", null, binding, UUID.randomUUID());
+        aliceId, space.id(), daemon, "/workspace", null, null, binding, UUID.randomUUID());
   }
 
   private Publication publication(UUID env) {

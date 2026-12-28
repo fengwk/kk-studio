@@ -472,6 +472,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                 actor,
                 space,
                 null,
+                null,
                 TempRelayAuthorization.creationKeyHash(actor, space, creationKey),
                 environment,
                 "/work"),

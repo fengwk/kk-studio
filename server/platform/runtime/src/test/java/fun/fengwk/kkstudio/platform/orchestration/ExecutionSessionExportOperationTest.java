@@ -147,6 +147,7 @@ class ExecutionSessionExportOperationTest {
             execution.actor(),
             execution.space(),
             execution.session(),
+            execution.rootThread(),
             execution.environment(),
             execution.cwd());
     ExecutionTempPublisher publisher =

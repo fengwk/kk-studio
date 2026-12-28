@@ -274,6 +274,22 @@ class EventFrameCodecTest {
     assertEquals(createKey, frame.createKey());
     assertEquals(operationId, frame.operationId());
     assertNull(frame.sessionId());
+    assertNull(frame.threadId());
+    UUID threadId = UUID.fromString("00000000-0000-0000-0000-000000000012");
+    var existing =
+        assertInstanceOf(
+            EventFrameCodec.FileGrantFrame.class,
+            CODEC.decode(
+                prefix + ",\"sessionId\":\"" + THREAD + "\",\"threadId\":\"" + threadId + "\"}"));
+    assertEquals(THREAD, existing.sessionId());
+    assertEquals(threadId, existing.threadId());
+    assertNull(existing.createKey());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(prefix + ",\"sessionId\":\"" + THREAD + "\"}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(prefix + ",\"threadId\":\"" + threadId + "\"}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -290,6 +306,18 @@ class EventFrameCodecTest {
         () ->
             CODEC.decode(
                 prefix + ",\"sessionId\":\"" + THREAD + "\",\"createKey\":\"" + createKey + "\"}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                prefix
+                    + ",\"sessionId\":\""
+                    + THREAD
+                    + "\",\"threadId\":\""
+                    + threadId
+                    + "\",\"createKey\":\""
+                    + createKey
+                    + "\"}"));
   }
 
   @Test

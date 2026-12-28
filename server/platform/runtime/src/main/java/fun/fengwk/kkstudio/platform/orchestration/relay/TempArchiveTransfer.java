@@ -69,7 +69,7 @@ final class TempArchiveTransfer implements TempArchiveStager {
               operationId,
               space,
               subjectKey,
-              new FileGrants.Request(null, operationId, null, null, null, receiptId));
+              new FileGrants.Request(null, operationId, null, null, null, null, receiptId));
       grantIssued = true;
       var route =
           nodes

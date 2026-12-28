@@ -338,6 +338,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
                     request.operationId(),
                     request.cwd(),
                     request.sessionId(),
+                    request.threadId(),
                     request.createKey(),
                     request.receiptId()));
       }

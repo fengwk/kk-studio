@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -10,12 +11,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -41,6 +46,8 @@ public class TempRelayAuthorization {
   private final SpaceRelations relations;
   private final TransactionTemplate writes;
   private final TempUploadReceiptService receipts;
+  private final HarnessPlacementQuery placements;
+  private final ObjectProvider<ThreadWorkspaces> threadWorkspaces;
   private final Clock clock;
   private final ConcurrentHashMap<UploadKey, PendingUpload> pendingUploads =
       new ConcurrentHashMap<>();
@@ -55,6 +62,8 @@ public class TempRelayAuthorization {
       SpaceAccess access,
       SpaceRelations relations,
       TempUploadReceiptService receipts,
+      HarnessPlacementQuery placements,
+      ObjectProvider<ThreadWorkspaces> threadWorkspaces,
       Clock clock,
       PlatformTransactionManager transactions) {
     this.access = access;
@@ -62,6 +71,8 @@ public class TempRelayAuthorization {
     this.writes = new TransactionTemplate(transactions);
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     this.receipts = receipts;
+    this.placements = placements;
+    this.threadWorkspaces = threadWorkspaces;
     this.clock = clock;
   }
 
@@ -70,7 +81,8 @@ public class TempRelayAuthorization {
       UUID space,
       Daemon currentTarget,
       String cwd,
-      @Nullable UUID session,
+      @Nullable UUID sessionId,
+      @Nullable UUID threadId,
       @Nullable String creationKeyHash,
       UUID operationId) {
     if (cwd == null
@@ -79,14 +91,73 @@ public class TempRelayAuthorization {
         || (!cwd.startsWith("/") && !WINDOWS_ABSOLUTE.matcher(cwd).matches())) {
       throw DomainException.validation("cwd", "Expected an absolute host directory");
     }
-    Binding binding =
-        new Binding(actor, space, session, creationKeyHash, currentTarget.environmentId(), cwd);
-    if (!access.canUploadTemp(actor, currentTarget.environmentId(), space)
-        || (session != null
-            && !placement(binding).equals(access.visiblePlacement(actor, session).orElse(null)))) {
-      throw denied();
+    Binding binding;
+    if (sessionId != null) {
+      if (threadId == null || creationKeyHash != null) {
+        throw new IllegalArgumentException("Existing uploads require sessionId and threadId only");
+      }
+      Placement visible = access.visiblePlacement(actor, sessionId).orElse(null);
+      if (!access.canUploadTemp(actor, currentTarget.environmentId(), space)
+          || visible == null
+          || !space.equals(visible.spaceId())
+          || !currentTarget.environmentId().equals(visible.environmentId())) {
+        throw denied();
+      }
+      binding =
+          threadBinding(
+              placements,
+              threadWorkspaces,
+              actor,
+              space,
+              sessionId,
+              threadId,
+              currentTarget.environmentId(),
+              cwd);
+    } else {
+      if (threadId != null || creationKeyHash == null) {
+        throw new IllegalArgumentException("Creation uploads require createKey only");
+      }
+      binding =
+          new Binding(
+              actor, space, null, null, creationKeyHash, currentTarget.environmentId(), cwd);
+      if (!access.canUploadTemp(actor, currentTarget.environmentId(), space)) {
+        throw denied();
+      }
     }
     return new UploadGrant(binding, currentTarget, operationId);
+  }
+
+  /** Resolves internal children to their public root and verifies the root's actual directory. */
+  static Binding threadBinding(
+      HarnessPlacementQuery placements,
+      ObjectProvider<ThreadWorkspaces> threadWorkspaces,
+      UUID actor,
+      UUID space,
+      UUID sessionId,
+      UUID threadId,
+      UUID environmentId,
+      String cwd) {
+    ThreadWorkspaces workspaces = threadWorkspaces.getIfAvailable();
+    if (workspaces == null) {
+      throw denied();
+    }
+    UUID rootId =
+        placements.threadRoots(List.of(threadId)).stream()
+            .filter(root -> sessionId.equals(root.sessionId()) && root.kind() == ThreadKind.USER)
+            .map(HarnessPlacementQuery.ThreadRoot::rootId)
+            .distinct()
+            .findFirst()
+            .orElseThrow(TempRelayAuthorization::denied);
+    Directory directory =
+        workspaces
+            .find(rootId)
+            .filter(dir -> sessionId.equals(dir.sessionId()))
+            .orElseThrow(TempRelayAuthorization::denied);
+    if (!directory.environmentId().equals(environmentId) || !directory.cwd().equals(cwd)) {
+      throw denied();
+    }
+    return new Binding(
+        actor, space, sessionId, rootId, null, directory.environmentId(), directory.cwd());
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -174,12 +245,22 @@ public class TempRelayAuthorization {
                   binding.spaceId(),
                   List.of(new Asset(AssetKind.ENVIRONMENT, binding.environmentId())),
                   false);
-              if (binding.sessionId() != null
-                  && !placement(binding)
-                      .equals(
+              if (binding.targetSessionId() != null
+                  && (!matchesSessionPlacement(
                           relations
-                              .lockPlacement(binding.spaceId(), binding.sessionId())
-                              .orElse(null))) {
+                              .lockPlacement(binding.spaceId(), binding.targetSessionId())
+                              .orElse(null),
+                          binding)
+                      || !binding.equals(
+                          threadBinding(
+                              placements,
+                              threadWorkspaces,
+                              binding.userId(),
+                              binding.spaceId(),
+                              binding.targetSessionId(),
+                              binding.targetThreadId(),
+                              binding.environmentId(),
+                              binding.cwd())))) {
                 throw denied();
               }
               return receipts.register(registration);
@@ -197,8 +278,10 @@ public class TempRelayAuthorization {
         target.environmentId(), target.instanceId(), target.generation(), operationId);
   }
 
-  private static Placement placement(Binding binding) {
-    return new Placement(binding.spaceId(), binding.environmentId(), binding.cwd());
+  private static boolean matchesSessionPlacement(Placement placement, Binding binding) {
+    return placement != null
+        && binding.spaceId().equals(placement.spaceId())
+        && binding.environmentId().equals(placement.environmentId());
   }
 
   private static DomainException denied() {
@@ -233,17 +316,19 @@ public class TempRelayAuthorization {
 
     /** Stable across grant renewal and host reconnect, isolated by the complete send binding. */
     public String operationKey() {
+      String targetRef =
+          binding.targetSessionId() == null
+              ? "creation\0" + binding.creationKeyHash()
+              : "thread\0" + binding.targetSessionId() + "\0" + binding.targetThreadId();
       String scope =
           String.join(
               "\0",
-              "kk-studio/temp-upload/1",
+              "kk-studio/temp-upload/2",
               binding.userId().toString(),
               binding.spaceId().toString(),
               binding.environmentId().toString(),
               binding.cwd(),
-              binding.sessionId() == null
-                  ? binding.creationKeyHash()
-                  : binding.sessionId().toString(),
+              targetRef,
               operationId.toString());
       return Sha256.hex(scope);
     }

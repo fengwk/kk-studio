@@ -85,7 +85,7 @@ describe('ApplicationEventManager', () => {
     vi.restoreAllMocks()
   })
 
-  const intent = { mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A, cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A } as const
+  const intent = { mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A, cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A, threadId: CLAIM_B } as const
 
   const daemonTarget = { environmentId: ENVIRONMENT_A, daemonInstanceId: DAEMON_A, daemonPublicKey: relayPublicKey, p2p: null } as const
 
@@ -108,7 +108,9 @@ describe('ApplicationEventManager', () => {
     const { manager, harness } = setup()
     const channel = harness.openLatest()
     connectLatest(channel)
-    await expect(manager.requestFileGrant({ ...intent, createKey: '2a'.repeat(32), sessionId: undefined } as never))
+    await expect(manager.requestFileGrant({ ...intent, createKey: '2a'.repeat(32), sessionId: undefined, threadId: undefined } as never))
+      .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
+    await expect(manager.requestFileGrant({ ...intent, threadId: undefined } as never))
       .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })
     await expect(manager.requestFileGrant({ mode: 'read', chatSpaceId: VIEW_A, receiptId: CLAIM_A } as never))
       .rejects.toMatchObject({ name: 'FileGrantError', status: 'INVALID_METADATA' })

@@ -118,7 +118,7 @@ block-beta
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L3 执行适配**（13） | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_control_authorization` 保存冻结授权，按控制目标 UUID 关联命令和历史；两张退出表记录不可伪造的退出证据 |
 | **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
-| **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
+| **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；回执随目标分支或消费会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
 ## 逐表字段结构（42 表）
 
@@ -813,8 +813,10 @@ block-beta
 | `id` | `uuid` | PK，`NOT NULL` | 宿主管理文件标识，同时为上传回执主键 |
 | `owner_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 上传者账号 ID |
 | `space_id` | `uuid` | `NOT NULL` | 无外键：空间由应用存储，经空间 SPI 校验 |
-| `session_id` | `uuid` | 可空，FK `harness_session` | 绑定的 Harness 会话 ID |
-| `creation_key_hash` | `char(64)` | 可空 | 新建会话幂等键与账号及空间绑定的 SHA-256 摘要 |
+| `target_session_id` | `uuid` | 可空，复合 FK `harness_thread` | 原始目标公开根 Thread 所属 Session ID，与 target_thread_id 成对存在；创建预绑定时为空 |
+| `target_thread_id` | `uuid` | 可空，复合 FK `harness_thread` | 原始目标公开根 Thread ID（应用经 ThreadWorkspaces 核对），目标移除时级联清理回执但不动已归档引用 |
+| `creation_key_hash` | `char(64)` | 可空 | 新建或分支创建幂等键与账号及空间绑定的 SHA-256 摘要；既有目标上传时为空 |
+| `consumed_session_id` | `uuid` | 可空，FK `harness_session` | 消费该回执的 Harness 会话归属 ID，未消费时为空，不反推原始上传目标 |
 | `environment_id` | `uuid` | `NOT NULL`，FK `environment` | 宿主文件所在环境 ID |
 | `cwd` | `text` | `NOT NULL` | 上传时的工作目录 |
 | `filename` | `varchar(512)` | `NOT NULL` | 宿主文件名 |

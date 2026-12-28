@@ -572,7 +572,7 @@ test('Status opens a cross-space execution root with destination placement and l
   // The host is offline, but the real composer must still target the destination placement when requesting its file grant.
   await pane.locator('input[type="file"]').setInputFiles({ name: 'target.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })
   await expect.poll(() => mock.uploadIntents).toMatchObject([{
-    mode: 'upload', chatSpaceId: OTHER_SPACE_ID, sessionId: OTHER_SESSION_ID, environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b',
+    mode: 'upload', chatSpaceId: OTHER_SPACE_ID, sessionId: OTHER_SESSION_ID, threadId: OTHER_THREAD_ID, environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b',
   }])
 
   const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })

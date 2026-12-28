@@ -21,7 +21,7 @@ public interface ExecutionLookup {
 
     /** 向该执行的宿主临时目录发布文件时使用的目标。 */
     public TempExecutionTarget tempTarget() {
-      return new TempExecutionTarget(actor, space, session, environment, cwd);
+      return new TempExecutionTarget(actor, space, session, rootThread, environment, cwd);
     }
   }
 }

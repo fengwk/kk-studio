@@ -40,7 +40,7 @@
 
 以下请求用 `type` 区分，ID 与 `createKey` 用规范 UUID。字段集由[事件编解码器](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/events/EventFrameCodec.java)校验。
 
-- `file-grant` 必填 `mode`、`requestId`、`chatSpaceId`、`operationId`、`publicKey`。`read` 另带 `receiptId`；`upload` 另带 `environmentId`、`cwd`，并在 `sessionId` 与 `createKey` 中恰选一个。
+- `file-grant` 必填 `mode`、`requestId`、`chatSpaceId`、`operationId`、`publicKey`。`read` 另带 `receiptId`；`upload` 另带 `environmentId`、`cwd`，已有分支须同时提供 `sessionId` 和 `threadId`，创建会话或分支则只提供 `createKey`。两种目标不能混用。即使多个分支共用同一路径，上传回执也只能由绑定的目标消费。
 - `file-grant-result` 回传 `requestId`。成功返回 `grant`，包含 `environmentId`、`daemonInstanceId`、`daemonPublicKey` 和 `p2p`（`null` 或含 `stunUrls`）。失败返回 `status`：环境离线 `OFFLINE`，回执过期 `EXPIRED`、不可用 `UNAVAILABLE`，元数据非法 `INVALID_METADATA`，其他拒绝 `DENIED`，内部失败 `FAILED`。
 - `p2p-offer` 必填 `signalId`、`environmentId`、`daemonInstanceId`、`publicKey` 和 `offer`（UTF-8 最多 16 KiB）。`p2p-answer` 按 `signalId` 关联。此处和 `ide-use` 的公钥均为 32 字节、无填充 Base64URL。
 - `ide-use` 提交 `browserSessionId`、`revision`（正十进制字符串）、`publicKey` 和完整 `views`（最多 64 项，`viewId` 不重复）。每项含 `environmentId`、`viewId`、`claimId`，待绑定项提供开窗意图，已绑定项提供正十进制字符串 `bindingEpoch`。
