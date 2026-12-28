@@ -77,7 +77,7 @@ public class HarnessRevocationQuery {
   private static final String SELECT_SQL =
       """
       with recursive matched_entries as materialized (
-          select id, kind as entry_kind, (payload ->> 'ownerThreadId')::uuid as thread_id
+          select id, kind as entry_kind, (payload ->> 'ownerThreadId')::uuid as thread_id, payload -> 'identity' as identity
           from harness_entry
           where kind in ('TURN_START', 'COMPACTION_START') and payload -> 'identity' is not null and (%1$s)
       ), candidates as (
