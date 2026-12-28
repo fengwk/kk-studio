@@ -205,7 +205,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
     TurnIdentity identity = runtime.findActiveTurn(threadId).orElseThrow();
     return store.transaction(
         tx -> {
-          Entry root = tx.entries().loadPath(identity.acceptedHeadEntryId()).root();
+          Entry root = tx.entries().findRoot(sessionId).orElseThrow();
           Entry candidate =
               new Entry(
                   tx.nextId(),

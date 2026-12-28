@@ -8,8 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
@@ -55,6 +58,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
@@ -72,7 +76,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** history Entry payload codec：标准形态、严格边界拒绝与老字段拒绝。 */
 class HistoryEntryPayloadJsonCodecTest {
@@ -563,7 +567,7 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   @Test
-  void turnStartRoundTripsIdentityAndRejectsUnknownFields() {
+  void turnStartStoresStableIdentityReferenceAndResolvesSnapshot() {
     TurnIdentity identity =
         new TurnIdentity(
             id(3L),
@@ -572,34 +576,40 @@ class HistoryEntryPayloadJsonCodecTest {
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
             new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
             List.of(),
-            id(7L),
             11L);
     TurnStartPayload payload =
         TurnStartPayload.execution(
             TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity);
 
     String encoded = CODEC.encode(payload);
-    assertTrue(encoded.contains("\"identity\":{"));
-    assertTrue(encoded.contains("\"spaceId\":\"00000000-0000-0000-0000-0000000003e7\""));
-    assertTrue(
-        encoded.contains(
-            "\"placement\":{\"environmentId\":\"00000000-0000-0000-0000-000000000006\","
-                + "\"environmentOwnerId\":\"00000000-0000-0000-0000-0000000003e6\","
-                + "\"cwd\":\"/work\"}"));
-    assertTrue(encoded.contains("\"delegationPath\":[]"));
-    assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded));
+    assertTrue(encoded.contains("\"identity\":\"" + identity.turnId() + "\""));
+    assertFalse(encoded.contains("spaceId"));
+    assertFalse(encoded.contains("delegationPath"));
+    Function<UUID, TurnIdentity> resolver = Map.of(identity.turnId(), identity)::get;
+    assertEquals(payload, CODEC.decode(EntryType.TURN_START, encoded, resolver));
+    assertEquals(
+        payload,
+        CODEC.decodeNode(
+            EntryType.TURN_START,
+            JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, encoded),
+            resolver));
 
+    assertThrows(IllegalArgumentException.class, () -> CODEC.decode(EntryType.TURN_START, encoded));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(EntryType.TURN_START, encoded, reference -> null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 EntryType.TURN_START,
-                encoded.replace("\"compaction\":null", "\"compaction\":null,\"unexpected\":null")));
+                encoded.replace("\"compaction\":null", "\"compaction\":null,\"unexpected\":null"),
+                resolver));
   }
 
-  /** identity 及其嵌套对象沿用严格边界：未知字段与错误类型都是 IllegalArgumentException。 */
+  /** identity 只接受 canonical UUID 字符串引用；旧整包对象、错误类型与非规范 UUID 一律拒绝。 */
   @Test
-  void turnStartRejectsUnknownOrWrongTypedIdentityFields() {
+  void turnStartRejectsLegacyOrMalformedIdentityReferences() {
     var identity =
         new TurnIdentity(
             id(3L),
@@ -608,66 +618,30 @@ class HistoryEntryPayloadJsonCodecTest {
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
             new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
             List.of(),
-            id(7L),
             11L);
     ObjectNode encoded =
         CODEC.encodeNode(
             new TurnStartPayload(
                 TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
-    for (Consumer<ObjectNode> corruption :
-        List.<Consumer<ObjectNode>>of(
-            node -> node.put("version", 7),
-            node -> ((ObjectNode) node.get("agent")).put("unexpected", "x"),
-            node -> ((ObjectNode) node.get("placement")).put("unexpected", "x"),
-            node -> node.put("actorId", 123),
-            node -> node.put("authorizationEpoch", "11"),
-            node -> node.put("agent", "fake"),
-            node -> ((ObjectNode) node.get("agent")).put("driverId", 1))) {
-      ObjectNode payload = encoded.deepCopy();
-      corruption.accept((ObjectNode) payload.get("identity"));
-      var error =
-          assertThrows(
-              IllegalArgumentException.class,
-              () -> CODEC.decodeNode(EntryType.TURN_START, payload),
-              payload::toString);
-      assertEquals("malformed TURN_START.identity JSON", error.getMessage());
+    Map<UUID, TurnIdentity> snapshots = Map.of(identity.turnId(), identity);
+    for (ObjectNode value :
+        List.of(
+            withIdentityValue(encoded, HarnessJson.STRICT_DECIMAL.valueToTree(identity)),
+            withIdentityValue(encoded, JsonNodeFactory.instance.textNode("not-a-uuid")),
+            withIdentityValue(
+                encoded,
+                JsonNodeFactory.instance.textNode(identity.turnId().toString().replace("-", ""))),
+            withIdentityValue(encoded, JsonNodeFactory.instance.numberNode(1)))) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> CODEC.decodeNode(EntryType.TURN_START, value, snapshots::get));
     }
   }
 
-  /** 每个身份组件都必须显式出现，可空组件用 null 表示。 */
-  @Test
-  void turnStartRejectsMissingIdentityFields() {
-    var identity =
-        new TurnIdentity(
-            id(3L),
-            id(4L),
-            new UUID(0L, 999L),
-            new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
-            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
-            List.of(),
-            id(7L),
-            11L);
-    ObjectNode encoded =
-        CODEC.encodeNode(
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
-    for (Consumer<ObjectNode> corruption :
-        List.<Consumer<ObjectNode>>of(
-            node -> node.remove("spaceId"),
-            node -> node.remove("delegationPath"),
-            node -> node.remove("placement"),
-            node -> ((ObjectNode) node.get("placement")).remove("environmentOwnerId"),
-            node -> ((ObjectNode) node.get("placement")).remove("cwd"),
-            node -> node.remove("acceptedHeadEntryId"))) {
-      ObjectNode missing = encoded.deepCopy();
-      corruption.accept((ObjectNode) missing.get("identity"));
-      IllegalArgumentException error =
-          assertThrows(
-              IllegalArgumentException.class,
-              () -> CODEC.decodeNode(EntryType.TURN_START, missing),
-              missing::toString);
-      assertEquals("malformed TURN_START.identity JSON", error.getMessage());
-    }
+  private static ObjectNode withIdentityValue(ObjectNode source, JsonNode value) {
+    ObjectNode copy = source.deepCopy();
+    copy.set("identity", value);
+    return copy;
   }
 
   @Test
@@ -680,7 +654,6 @@ class HistoryEntryPayloadJsonCodecTest {
             new TurnIdentity.AgentRef(id(99L), id(5L), "fake"),
             null,
             List.of(),
-            id(7L),
             11L);
     assertThrows(
         IllegalArgumentException.class,

@@ -44,6 +44,7 @@ class PostgresqlSubagentJobsTest {
          "cacheWriteByTtl":{},"reasoning":null},"rules":[],"changes":[]}}
       """;
   private HarnessStore store;
+  private final UUID owner = UUID.randomUUID();
   private Baseline root;
   private HarnessRuntime runtime;
   private DriverRegistry drivers;
@@ -54,6 +55,10 @@ class PostgresqlSubagentJobsTest {
   @BeforeEach
   void setup() {
     PostgresqlHarnessStoreFixture.reset();
+    new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
+        .update(
+            "insert into studio_user (id, username, password_hash, role) values (?, 'owner', 'x', 'USER')",
+            owner);
     var counting =
         PostgresqlEntryPathCteCounter.countingDataSource(
             PostgresqlHarnessStoreFixture.dataSource(), queries, sql -> !sql.startsWith("explain"));
@@ -128,10 +133,6 @@ class PostgresqlSubagentJobsTest {
   @Test
   void runningJobShowsTheCurrentModelOfItsAgent() {
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    UUID owner = UUID.randomUUID();
-    jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, 'owner', 'x', 'USER')",
-        owner);
     UUID provider = UUID.randomUUID();
     jdbc.update(
         "insert into provider (id, owner_user_id, name, kind) values (?, ?, 'provider', 'openai')",
@@ -288,13 +289,11 @@ class PostgresqlSubagentJobsTest {
                           null,
                           new TurnIdentity(
                               start,
-                              child,
+                              owner,
                               new UUID(0L, 999L),
-                              new TurnIdentity.AgentRef(
-                                  settings.agentId(), UUID.randomUUID(), "builtin"),
-                              new TurnIdentity.Placement(child, new UUID(0L, 998L), "/"),
+                              new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
+                              new TurnIdentity.Placement(child, owner, "/"),
                               List.of(),
-                              root.rootEntryId(),
                               0)),
                       NOW));
           UUID input = tx.nextId();

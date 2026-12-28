@@ -143,7 +143,6 @@ class HarnessRuntimeForkTest {
             new TurnIdentity.AgentRef(settings.agentId(), TestIds.id(1210), "fake"),
             new TurnIdentity.Placement(TestIds.id(1211), TestIds.id(1212), "/work"),
             List.of(),
-            rootId,
             0);
     store.transaction(
         tx -> {
@@ -278,7 +277,6 @@ class HarnessRuntimeForkTest {
                           settings.agentId(), tx.nextId(), settings.execution().driver()),
                       null,
                       List.of(),
-                      root.id(),
                       0);
               var start =
                   new Entry(

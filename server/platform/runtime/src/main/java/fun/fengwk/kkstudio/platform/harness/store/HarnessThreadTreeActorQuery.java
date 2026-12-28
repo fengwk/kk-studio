@@ -39,7 +39,7 @@ public class HarnessThreadTreeActorQuery {
           and kind in ('USER_MESSAGE', 'CUSTOM_MESSAGE')
         order by thread_id, sequence
       ), identity as (
-        select t.id, coalesce(q.payload->'identity', l.payload->'identity') facts
+        select t.id, cast(coalesce(q.payload->>'identity', l.payload->>'identity') as uuid) as control_id
         from harness_thread t left join latest l on l.thread_id=t.id
         left join queued q on q.thread_id=t.id where t.id in (:ids)
       )
@@ -62,8 +62,10 @@ public class HarnessThreadTreeActorQuery {
                   from path where kind in ('ROOT', 'SETTINGS', 'TURN_START')
                   order by thread_id, depth
                 )
-                select i.id, coalesce(i.facts #>> '{agent,agentId}', b.agent_id) agent_id
-                from identity i join branch b on b.thread_id=i.id
+                select i.id, coalesce(cast(a.agent_id as text), b.agent_id) agent_id
+                from identity i
+                left join harness_control_authorization a on a.control_id = i.control_id
+                join branch b on b.thread_id=i.id
                 """)
         .param("ids", threadIds)
         .query(
@@ -80,8 +82,9 @@ public class HarnessThreadTreeActorQuery {
     return jdbc.sql(
             CURRENT_IDENTITY_CTE
                 + """
-        select (facts #>> '{placement,environmentId}')::uuid from identity
-        where facts #>> '{agent,driverId}'='local' and facts #>> '{placement,environmentId}' is not null
+        select a.environment_id from identity i
+        join harness_control_authorization a on a.control_id = i.control_id
+        where a.driver_id='local' and a.environment_id is not null
         """)
         .param("ids", List.of(threadId))
         .query(UUID.class)
@@ -98,10 +101,10 @@ public class HarnessThreadTreeActorQuery {
             CURRENT_IDENTITY_CTE
                 + """
                 select i.id, e.name from identity i
+                join harness_control_authorization a on a.control_id = i.control_id
                 join environment e on e.id=case
-                  when i.facts #>> '{agent,driverId}'='local'
-                    then (i.facts #>> '{placement,environmentId}')::uuid
-                  end
+                  when a.driver_id='local' then a.environment_id
+                end
                 """)
         .param("ids", threadIds)
         .query((rs, row) -> Map.entry(rs.getObject("id", UUID.class), rs.getString("name")))

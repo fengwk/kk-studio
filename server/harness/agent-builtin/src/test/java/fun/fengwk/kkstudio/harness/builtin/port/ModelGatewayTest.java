@@ -22,7 +22,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** ModelGateway 的执行键与取值校验。 */
 class ModelGatewayTest {
@@ -35,7 +34,6 @@ class ModelGatewayTest {
           new TurnIdentity.AgentRef(id(4L), id(5L), "builtin"),
           null,
           List.of(),
-          new UUID(0L, 9L),
           0L);
 
   @Test

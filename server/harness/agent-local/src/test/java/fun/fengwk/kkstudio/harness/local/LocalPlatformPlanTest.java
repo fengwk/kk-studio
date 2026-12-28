@@ -78,7 +78,6 @@ class LocalPlatformPlanTest {
             new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
             new TurnIdentity.Placement(environment, new UUID(0L, 998L), "/work"),
             List.of(),
-            UUID.randomUUID(),
             0);
     var root =
         new Entry(UUID.randomUUID(), session, null, new RootPayload(settings), Instant.EPOCH);
@@ -238,7 +237,6 @@ class LocalPlatformPlanTest {
             new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
             new TurnIdentity.Placement(environment, UUID.randomUUID(), "/work"),
             List.of(),
-            UUID.randomUUID(),
             0);
     var root =
         new Entry(UUID.randomUUID(), session, null, new RootPayload(settings), Instant.EPOCH);

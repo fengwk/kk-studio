@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -193,11 +192,16 @@ public final class PostgresqlEnvOperationLedger {
     record Candidate(Operation operation, Check check) {}
     return jdbc.sql(
             OPERATION_SELECT
+                + ", "
+                + TurnAuthorizationStore.selectColumns("a", "auth_")
+                + "\n"
                 + """
-        , e.payload -> 'identity' as identity
         from harness_env_operation_exit o
         join harness_execution_exit f on f.execution_id=o.execution_id
         join harness_entry e on e.id=f.turn_start_entry_id and e.kind='TURN_START'
+        left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
+          and a.session_id = e.session_id and a.control_id = o.control_id
+          and a.thread_id = f.thread_id and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
          where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
            and (not :active or f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED'))
         """)
@@ -206,9 +210,10 @@ public final class PostgresqlEnvOperationLedger {
         .query(
             (rs, row) -> {
               var op = operation(rs);
-              var turn =
-                  StrictJson.standard()
-                      .read(rs.getString("identity"), TurnIdentity.class, "turn identity");
+              if (rs.getObject("auth_control_id", UUID.class) == null) {
+                throw new IllegalStateException("operation turn authorization snapshot is missing");
+              }
+              TurnIdentity turn = TurnAuthorizationStore.mapRow(rs, "auth_");
               return new Candidate(
                   op, new Check(turn, op.host(), op.copyFrom(), rs.getLong("authorization_epoch")));
             })

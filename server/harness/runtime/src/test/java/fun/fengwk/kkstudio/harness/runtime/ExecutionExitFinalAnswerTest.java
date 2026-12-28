@@ -246,7 +246,6 @@ class ExecutionExitFinalAnswerTest {
                       base.agent().agentId(), base.agent().ownerId(), driverId),
                   base.placement(),
                   base.delegationPath(),
-                  base.acceptedHeadEntryId(),
                   base.authorizationEpoch());
           Entry turnStart =
               new Entry(

@@ -13,11 +13,11 @@ block-beta
 
   CS["Server L4 · ChatSpace（10 表）：chat_space*"]:::info
 
-  block:plat["Server L3 · Platform Runtime（41 表）"]
+  block:plat["Server L3 · Platform Runtime（42 表）"]
     columns 1
-    block:p3["Platform L3 · Harness 与 Driver（15 表）"]
+    block:p3["Platform L3 · Harness 与 Driver（16 表）"]
       columns 3
-      HR["Harness 适配与订阅（12）<br>harness_* · realtime_subscription<br>workspace_checkpoint"]
+      HR["Harness 适配与订阅（13）<br>harness_* · realtime_subscription<br>workspace_checkpoint"]
       DR["Driver 私有（3）<br>builtin_* · local_*"]
     end
     block:p2["Platform L2 · 核心业务域与临时上传（25 表）"]
@@ -41,7 +41,7 @@ block-beta
 | 分区 | 表清单 |
 | --- | --- |
 | **ChatSpace（10）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_creation`、`chat_space_schedule_run`、`chat_space_thread_operation` |
-| **Platform 的 Harness 适配（12）** | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
+| **Platform 的 Harness 适配（13）** | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
 | **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` |
 | **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
 | **账号认证（2）** | `studio_user`、`login_session` |
@@ -57,7 +57,7 @@ block-beta
 
 `harness_execution_exit.kind = JOB` 表示后台 shell 的 Daemon 退出事实：必须绑定环境且没有父执行，允许保存 `process.exec` 能力标识以便重新挂接。它与 `LOCAL_TURN` 一样不能用 Studio 或本地所有者退出代替远端退出证据；放弃等待与撤权标记均保留在后续真实确认的记录上。
 
-`harness_entry` 与 `harness_thread_command` 各有一个回合身份部分 GIN 索引（`idx_harness_entry_revocation_identity`、`idx_harness_command_revocation_identity`），表达式为 `payload -> 'identity'` 并使用 `jsonb_path_ops`，分别覆盖非空身份的 TURN_START 与未应用且未取消的 Command；撤权查询以 `@>` 筛选候选记录，再核对完整身份字段。
+`harness_control_authorization` 在接纳事务内冻结账号、空间、Agent、委派链与环境。`harness_entry` 和 `harness_thread_command` 的 `identity` 字段只存控制目标 UUID。撤权先按冻结依赖筛选，再核对执行树归属与当前授权代次。与原 Thread 关联的延迟外键允许同一事务先写历史，提交时必须存在所属 Thread。
 
 ## 建表约定
 

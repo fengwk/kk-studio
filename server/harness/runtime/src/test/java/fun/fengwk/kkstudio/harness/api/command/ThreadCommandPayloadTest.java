@@ -64,7 +64,6 @@ class ThreadCommandPayloadTest {
                 new UUID(0L, 998L),
                 "/work"),
             List.of(),
-            UUID.fromString("00000000-0000-0000-0000-000000000005"),
             0L);
     var append = new UserMessageCommandPayload(user("append"), identity, null, null);
     assertTrue(append.isAppend());

@@ -259,7 +259,6 @@ class ExecutionOperationsTest {
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT, ACTOR, CWD),
             List.of(),
-            UUID.randomUUID(),
             0);
     return new ActiveExecution(
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));

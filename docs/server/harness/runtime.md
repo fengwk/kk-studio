@@ -18,11 +18,11 @@
 
 **历史回合和执行身份是两种不同的标识。** 当前接口字段 `TurnIdentity.turnId` 在接纳新执行时分配，续写沿用它，不能用它区分上表中的三个回合。冻结的执行身份包含发起人、所属空间、Agent 身份引用、执行环境与环境所有者、工作目录，以及非子任务为空的委派链（根 Agent 到父 Agent）。Agent 的模型、提示词、工具与子 Agent 在每次模型调用时按当前配置读取。
 
-追加输入不创建新执行身份；`acceptedHeadEntryId` 始终表示执行开始时的历史指针。输入回执按命令序号区分追加请求；追加重放先按原请求指纹和提交者返回原回执，不读取当前模型或设置，同键不同内容或提交者返回 `IDEMPOTENCY_KEY_REUSED`。
+首次接纳时核对 `expectedHeadEntryId`，不在每个回合重复保存该指针。追加输入沿用当前控制目标。输入回执按命令序号区分追加请求；追加重放先按原请求指纹和提交者返回原回执，不读取当前模型或设置，同键不同内容或提交者返回 `IDEMPOTENCY_KEY_REUSED`。
 
 消息、工具调用所在的助手回复和工具结果都用 `MESSAGE` 记录。审批期间，待决定的是工具调用，历史里还没有修改结果。每个节点保存从根累计的 `path_turn_count` 和 `path_tool_call_count`，检查路径预算时无需遍历整棵树。
 
-历史还会记录设置、通知、压缩和失败尝试等事件。停止时写入的独立 `STOP` 屏障也使用一对开始和结束节点，但不调用模型，不能计作模型回合。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
+历史还会记录设置、通知、压缩和失败尝试等事件。没有打开的回合时，用单个 `STOP` 节点记录停止边界，不调用模型，也不增加回合计数。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
 
 ## 不可变历史树（Session 与 Entry）
 

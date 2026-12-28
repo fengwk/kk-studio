@@ -460,6 +460,44 @@ class WorkspaceCheckpointPostgresTest {
               root.threadId,
               head,
               root.threadId);
+          return null;
+        });
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            store.transaction(
+                tx -> {
+                  tx.threads().lock(subThread);
+                  tx.entries()
+                      .insert(
+                          new Entry(
+                              subStart,
+                              root.sessionId,
+                              tx.threads().find(subThread).orElseThrow().headEntryId(),
+                              new TurnStartPayload(
+                                  TurnStartReason.INPUT,
+                                  new BranchSettings(root.agentId, null),
+                                  subThread,
+                                  null,
+                                  root.identity),
+                              tx.now()));
+                  return null;
+                }),
+        "A regular subagent cannot borrow its parent's control identity");
+    store.transaction(
+        tx -> {
+          tx.threads().lock(subThread);
+          UUID head = tx.threads().find(subThread).orElseThrow().headEntryId();
+          UUID childAgent = UUID.randomUUID();
+          var childIdentity =
+              new TurnIdentity(
+                  UUID.randomUUID(),
+                  OWNER_ID,
+                  root.identity.spaceId(),
+                  new TurnIdentity.AgentRef(childAgent, OWNER_ID, "builtin"),
+                  root.identity.placement(),
+                  List.of(root.agentId),
+                  root.identity.authorizationEpoch());
           tx.entries()
               .insert(
                   new Entry(
@@ -468,10 +506,10 @@ class WorkspaceCheckpointPostgresTest {
                       head,
                       new TurnStartPayload(
                           TurnStartReason.INPUT,
-                          new BranchSettings(root.agentId, null),
+                          new BranchSettings(childAgent, null),
                           subThread,
                           null,
-                          root.identity),
+                          childIdentity),
                       tx.now()));
           return null;
         });
@@ -926,7 +964,6 @@ class WorkspaceCheckpointPostgresTest {
             new TurnIdentity.AgentRef(agentId, OWNER_ID, driverId),
             new TurnIdentity.Placement(ENV_ID, OWNER_ID, "/work"),
             List.of(),
-            rootEntry,
             1L);
     UUID turnParent = UUID.randomUUID();
     store.transaction(

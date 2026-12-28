@@ -156,7 +156,6 @@ public final class LocalTurnStoreTestSupport {
                   new TurnIdentity.AgentRef(agent, actor, "local"),
                   new TurnIdentity.Placement(env.value(), environmentOwner, "/fixture"),
                   List.of(),
-                  root,
                   0);
           tx.sessions().insert(session(sessionId));
           tx.entries()

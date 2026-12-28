@@ -282,10 +282,10 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
           jdbc.query(
               "select candidate.id from ("
                   + " select l.id from local_turn_execution l join harness_entry e on e.id = l.turn_start_entry_id"
-                  + " where l.thread_id = ? and e.payload #>> '{identity,turnId}' = ?"
+                  + " where l.thread_id = ? and e.payload ->> 'identity' = ?"
                   + " union all"
                   + " select x.execution_id from harness_execution_exit x join harness_entry e on e.id = x.turn_start_entry_id"
-                  + " where x.thread_id = ? and x.kind = 'LOCAL_TURN' and e.payload #>> '{identity,turnId}' = ?"
+                  + " where x.thread_id = ? and x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?"
                   + ") candidate limit 1",
               result -> result.next() ? result.getObject(1, UUID.class) : null,
               threadId,
@@ -363,7 +363,7 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
               select e.id from harness_execution_exit x
               join harness_entry start on start.id = x.turn_start_entry_id
               join harness_entry s on s.session_id = start.session_id and s.kind = 'TURN_START'
-                and s.payload #>> '{identity,turnId}' = start.payload #>> '{identity,turnId}'
+                and s.payload ->> 'identity' = start.payload ->> 'identity'
               join harness_entry e on e.kind = 'TURN_END'
                 and (e.payload ->> 'turnStartEntryId')::uuid = s.id
               where x.thread_id = ? and x.kind = 'LOCAL_TURN'

@@ -53,7 +53,6 @@ class ChatSpaceRevocationsDelegationTest {
             new TurnIdentity.AgentRef(UUID.randomUUID(), OWNER_ID, "builtin"),
             placement(OWNER_ID),
             List.of(ROOT_AGENT_ID, PARENT_AGENT_ID, SUBAGENT_ID),
-            UUID.randomUUID(),
             0);
     var sibling =
         new TurnIdentity(
@@ -63,7 +62,6 @@ class ChatSpaceRevocationsDelegationTest {
             new TurnIdentity.AgentRef(OTHER_AGENT_ID, OWNER_ID, "builtin"),
             placement(OWNER_ID),
             List.of(ROOT_AGENT_ID, PARENT_AGENT_ID),
-            UUID.randomUUID(),
             0);
     assertTrue(revoked.matches(descendant));
     assertFalse(revoked.matches(sibling));
@@ -90,7 +88,6 @@ class ChatSpaceRevocationsDelegationTest {
             new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
             placement(OWNER_ID),
             List.of(),
-            UUID.randomUUID(),
             0);
     var ownerActor =
         new TurnIdentity(
@@ -100,7 +97,6 @@ class ChatSpaceRevocationsDelegationTest {
             new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
             placement(OWNER_ID),
             List.of(),
-            UUID.randomUUID(),
             0);
     var sharedAgent =
         RevokedDependencies.space(SPACE_ID, null, OWNER_ID, List.of(ROOT_AGENT_ID), List.of());
@@ -158,7 +154,6 @@ class ChatSpaceRevocationsDelegationTest {
         new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
         placement(OWNER_ID),
         List.of(),
-        UUID.randomUUID(),
         0);
   }
 
@@ -170,7 +165,6 @@ class ChatSpaceRevocationsDelegationTest {
         new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
         placement(OWNER_ID),
         List.of(),
-        UUID.randomUUID(),
         0);
   }
 
@@ -182,7 +176,6 @@ class ChatSpaceRevocationsDelegationTest {
         new TurnIdentity.AgentRef(SUBAGENT_ID, OWNER_ID, "builtin"),
         placement(OWNER_ID),
         List.of(ROOT_AGENT_ID, PARENT_AGENT_ID),
-        UUID.randomUUID(),
         0);
   }
 

@@ -397,7 +397,6 @@ class ChatSpaceWorkspacesTest {
             new TurnIdentity.AgentRef(agent, ACTOR, "builtin"),
             null,
             path,
-            UUID.randomUUID(),
             1L);
     return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
   }
@@ -411,7 +410,6 @@ class ChatSpaceWorkspacesTest {
             new TurnIdentity.AgentRef(UUID.randomUUID(), ACTOR, "builtin"),
             null,
             List.of(),
-            UUID.randomUUID(),
             1L);
     return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
   }

@@ -502,13 +502,9 @@ create index idx_harness_entry_parent
     on harness_entry (session_id, parent_entry_id);
 create index idx_harness_entry_session_sequence
     on harness_entry (session_id, sequence);
-create index idx_harness_entry_turn_actor
-    on harness_entry ((payload #>> '{identity,actorId}'), (payload #>> '{ownerThreadId}'), sequence desc)
-    where kind = 'TURN_START';
--- Narrow identity matches from frozen turn identities; avoid indexing model configuration or input.
-create index idx_harness_entry_revocation_identity on harness_entry using gin
-    ((payload -> 'identity') jsonb_path_ops)
-    where kind = 'TURN_START' and payload -> 'identity' is not null;
+create index idx_harness_entry_control_authorization
+    on harness_entry ((cast(payload ->> 'identity' as uuid)))
+    where kind = 'TURN_START' and payload ->> 'identity' is not null;
 create index idx_harness_entry_turn_end_start
     on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
     where kind = 'TURN_END';
@@ -518,7 +514,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/STOP/NOTIFICATION/SETTINGS）';
-comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
+comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 的 identity 只保存 harness_control_authorization.control_id 引用字符串，另保存执行设置与压缩事实，不内嵌平台授权身份、提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -526,8 +522,7 @@ comment on column harness_entry.created_at is 'Entry 创建时间（毫秒精度
 comment on index uk_harness_entry_single_root is '每个 Session 至多一个 ROOT Entry';
 comment on index idx_harness_entry_parent is 'parent 回溯与同 Session 树遍历索引';
 comment on index idx_harness_entry_session_sequence is 'Session 内按创建顺序读取与 keyset 分页索引';
-comment on index idx_harness_entry_turn_actor is '定位 Actor 的 TURN_START 活动，并按 Thread 归属倒序查找回合';
-comment on index idx_harness_entry_revocation_identity is '按回合身份 JSON 短名单匹配撤销依赖的 TURN_START 部分 GIN 索引';
+comment on index idx_harness_entry_control_authorization is '按控制授权快照 UUID 引用定位 TURN_START，与授权表控制目标主键联查';
 comment on index idx_harness_entry_turn_end_start is '按 TURN_START 关联 TURN_END 结局';
 
 create table harness_thread (
@@ -711,20 +706,16 @@ create index idx_harness_thread_command_applied
 create index idx_harness_thread_command_stop_request
     on harness_thread_command (thread_id, stop_request_id, sequence)
     where stop_request_id is not null;
--- The same identity shortlist while an identity is accepted but not yet consumed by its Thread.
-create index idx_harness_command_revocation_identity on harness_thread_command using gin
-    ((payload -> 'identity') jsonb_path_ops)
-    where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null;
-create index idx_harness_thread_command_actor
-    on harness_thread_command ((payload #>> '{identity,actorId}'))
-    where applied_entry_id is null and cancelled_at is null;
+create index idx_harness_thread_command_control_authorization
+    on harness_thread_command ((cast(payload ->> 'identity' as uuid)))
+    where applied_entry_id is null and cancelled_at is null and payload ->> 'identity' is not null;
 
 comment on table harness_thread_command is 'ThreadCommand：无代理主键，身份为 (thread_id, sequence)；QUEUED 只能推进为 APPLIED 或 CANCELLED，CANCELLED 必须 stop_request_id 与 cancelled_at 成对；APPLIED 清空 payload';
 comment on column harness_thread_command.thread_id is '所属 Thread';
 comment on column harness_thread_command.sequence is 'Thread 内单调递增序号（与身份一起构成主键）';
 comment on column harness_thread_command.kind is 'Command payload 类型';
 comment on column harness_thread_command.submitted_by_user_id is '用户提交者；纯内部命令可以为空';
-comment on column harness_thread_command.payload is '排队中或已取消时为 JSON 对象，已应用时必须为空';
+comment on column harness_thread_command.payload is '排队中或已取消时为 JSON 对象，已应用时必须为空；identity 字段只保存 harness_control_authorization.control_id 引用字符串';
 comment on column harness_thread_command.idempotency_key is '客户端幂等键（UUID），同一 Thread 内唯一';
 comment on column harness_thread_command.request_hash is '客户端 raw 命令（含 ordered contents 与 uploadId）的 canonical SHA-256（64 小写 hex）；同 idempotencyKey 重放必须精确匹配';
 comment on column harness_thread_command.applied_entry_id is 'APPLIED 时应用的 Entry；与 cancelled_at 互斥';
@@ -735,8 +726,75 @@ comment on column harness_thread_command.updated_at is '记录最后更新时间
 comment on index idx_harness_thread_command_queued is '按 sequence 升序读取 QUEUED Command（for update 锁序）';
 comment on index idx_harness_thread_command_applied is '删除历史 Entry 时检查已应用 Command 的外键引用';
 comment on index idx_harness_thread_command_stop_request is 'Stop 幂等键：(thread_id, stop_request_id) 按 sequence 升序汇总被该 stopRequestId 取消的 Command';
-comment on index idx_harness_command_revocation_identity is '按回合身份 JSON 短名单匹配撤销依赖的排队 Command 部分 GIN 索引';
-comment on index idx_harness_thread_command_actor is '按排队身份定位 Actor 仍在排队的 Command 活动（已应用由 TURN_START 覆盖）';
+comment on index idx_harness_thread_command_control_authorization is '按控制授权 UUID 引用定位仍在排队的 Command';
+
+create table harness_control_authorization (
+    control_id              uuid            primary key,
+    session_id              uuid            not null,
+    thread_id               uuid            not null,
+    actor_id                uuid            not null,
+    space_id                uuid            not null,
+    agent_id                uuid            not null,
+    agent_owner_id          uuid            not null,
+    driver_id               text            not null check (btrim(driver_id) <> ''),
+    environment_id          uuid,
+    environment_owner_id    uuid,
+    cwd                     text,
+    delegation_path         uuid[]          not null,
+    authorization_epoch     bigint          not null,
+    created_at              timestamptz(3)  not null default current_timestamp,
+    constraint fk_harness_control_authorization_thread foreign key (session_id, thread_id)
+        references harness_thread (session_id, id) on delete cascade deferrable initially deferred,
+    constraint fk_harness_control_authorization_actor foreign key (actor_id)
+        references studio_user (id) on delete restrict,
+    constraint fk_harness_control_authorization_agent_owner foreign key (agent_owner_id)
+        references studio_user (id) on delete restrict,
+    constraint fk_harness_control_authorization_env_owner foreign key (environment_owner_id)
+        references studio_user (id) on delete restrict,
+    constraint ck_harness_control_authorization_placement check (
+        (environment_id is null and environment_owner_id is null and cwd is null)
+        or (environment_id is not null and environment_owner_id is not null and cwd is not null)
+    )
+);
+
+create index idx_harness_control_authorization_thread
+    on harness_control_authorization (session_id, thread_id);
+create index idx_harness_control_authorization_actor
+    on harness_control_authorization (actor_id, control_id);
+create index idx_harness_control_authorization_agent
+    on harness_control_authorization (agent_id);
+create index idx_harness_control_authorization_agent_owner
+    on harness_control_authorization (agent_owner_id);
+create index idx_harness_control_authorization_delegation
+    on harness_control_authorization using gin (delegation_path);
+create index idx_harness_control_authorization_environment
+    on harness_control_authorization (environment_id)
+    where environment_id is not null;
+create index idx_harness_control_authorization_space
+    on harness_control_authorization (space_id);
+
+comment on table harness_control_authorization is 'Platform 在接纳事务内一次写入的不可变执行控制授权快照：按现有控制目标 control_id 关联，锚定可证明的原生 (session_id, thread_id) 与真实账号；只存冻结授权与归属事实，不存运行状态、起止事件或接纳头，随锚定 Thread 删除级联清理';
+comment on column harness_control_authorization.control_id is '无外键：现有控制目标 UUID（Java TurnIdentity.turnId），作为控制授权快照主键一次性创建后不可变';
+comment on column harness_control_authorization.session_id is '锚定原 Thread 所属 Session UUID（与 thread_id 组成到 harness_thread(session_id,id) 的延迟外键，ON DELETE CASCADE）';
+comment on column harness_control_authorization.thread_id is '锚定原 Thread UUID；同根压缩子 Thread 可复用该控制授权，跨 Session 或不同执行根不得借用';
+comment on column harness_control_authorization.actor_id is '冻结的发起操作人账号 UUID（外键引用 studio_user），历史归属不随账号状态或 Thread 当前用户改写';
+comment on column harness_control_authorization.space_id is '无外键：冻结的空间 UUID；不随 Thread 当前空间配置改写';
+comment on column harness_control_authorization.agent_id is '无外键：冻结的执行 Agent UUID；资产可物理删除，不以强外键阻塞资产清理';
+comment on column harness_control_authorization.agent_owner_id is '冻结的 Agent 所有者账号 UUID（外键引用 studio_user）';
+comment on column harness_control_authorization.driver_id is '无外键：冻结的 Driver 标识，非外部表引用';
+comment on column harness_control_authorization.environment_id is '无外键：冻结的有效目标 Environment UUID；环境可删除或软删，由撤销校验而非外键拦截';
+comment on column harness_control_authorization.environment_owner_id is '冻结的环境所有者账号 UUID（外键引用 studio_user）；与 environment_id 同时为空或同时非空';
+comment on column harness_control_authorization.cwd is '冻结的有效工作目录；placement 三项同时为空或同时非空';
+comment on column harness_control_authorization.delegation_path is '从根 Agent 到父 Agent 的不可变委派链 UUID 数组（不含当前执行 Agent）';
+comment on column harness_control_authorization.authorization_epoch is '冻结授权时的授权代次，只用于原有时点授权核验';
+comment on column harness_control_authorization.created_at is '控制授权快照写入时间（毫秒精度，创建后不可变）';
+comment on index idx_harness_control_authorization_thread is '(session_id, thread_id) 外键前导索引，支撑锚定 Thread 深删级联与外键检查';
+comment on index idx_harness_control_authorization_actor is '按 Actor 批量定位其控制目标快照，与 Entry/Command 引用索引联查';
+comment on index idx_harness_control_authorization_agent is '按执行 Agent 撤权短名单索引';
+comment on index idx_harness_control_authorization_agent_owner is '按 Agent 所有者账号撤权短名单索引';
+comment on index idx_harness_control_authorization_delegation is '按委派链数组重叠撤权短名单 GIN 索引';
+comment on index idx_harness_control_authorization_environment is '按目标 Environment 撤权短名单部分索引';
+comment on index idx_harness_control_authorization_space is '按空间共享或成员撤权短名单索引';
 
 create table harness_tool_invocation (
     id                   uuid            primary key,
