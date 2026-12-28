@@ -133,10 +133,17 @@ describe('WorkspacePanel', () => {
     fireEvent.click(confirm)
     await waitFor(() => expect(view.calls.filter(call => call.method === 'POST')).toHaveLength(1))
     expect(confirm).toBeDisabled()
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
-    expect(view.calls.filter(call => call.method === 'POST')).toHaveLength(1)
+    // The pending POST still belongs to the first branch after navigation.
+    const other = { ...view.state.current, cwd: '/srv/other', commit: 'other' }
+    view.state.current = other
+    view.state.rebuilt = { ...view.state.rebuilt, commit: 'rebuilt', rebuildable: false }
+    view.rerender({ threadId: 'other-thread' })
+    await screen.findByText('/srv/other')
     release()
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await waitFor(() => expect(view.client.isMutating()).toBe(0))
+    expect(view.client.getQueryData(chatSpaceKeys.threadWorkspace('space', 'thread'))).toEqual(view.state.rebuilt)
+    expect(view.client.getQueryData(chatSpaceKeys.threadWorkspace('space', 'other-thread'))).toEqual(other)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(view.calls.filter(call => call.method === 'POST')).toEqual([
       { path: '/api/chat-spaces/space/threads/thread/workspace/rebuild', method: 'POST', body: { confirm: true } },
     ])

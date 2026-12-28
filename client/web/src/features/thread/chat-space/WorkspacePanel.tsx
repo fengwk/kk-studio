@@ -21,13 +21,13 @@ export function WorkspacePanel({ spaceId, threadId, fallbackCwd, canRebuild }: {
   const client = useQueryClient()
   const [confirmSnapshot, setConfirmSnapshot] = useState<{ spaceId: string; threadId: string; cwd: string }>()
   const submitLock = useRef(false)
-  const key = chatSpaceKeys.threadWorkspace(spaceId, threadId)
   const workspace = useQuery(threadWorkspaceQuery(spaceId, threadId))
   const rebuild = useMutation({
     mutationFn: (target: { spaceId: string; threadId: string }) => request('POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild', {
       path: target, body: { confirm: true },
     }),
-    onSuccess: next => {
+    onSuccess: (next, target) => {
+      const key = chatSpaceKeys.threadWorkspace(target.spaceId, target.threadId)
       client.setQueryData(key, next)
       void client.invalidateQueries({ queryKey: key, exact: true })
       setConfirmSnapshot(undefined)
