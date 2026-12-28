@@ -348,7 +348,7 @@ class LocalNativeBindingTest {
             startId,
             session,
             rootId,
-            new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, rootId), settings, id(1), identity),
+            new CompactionStartPayload(CompactionStart.nativeRequest(), settings, id(1), identity),
             Instant.EPOCH);
     ThreadState thread =
         new ThreadState(
@@ -374,12 +374,12 @@ class LocalNativeBindingTest {
     TurnResolution.Accepted accepted =
         assertInstanceOf(
             TurnResolution.Accepted.class,
-            driver.resolveTurn(session, thread, new EntryPath(List.of(root, start)), preparation, storage));
+            driver.resolveCompaction(session, thread, new EntryPath(List.of(root, start)), preparation, storage));
     assertNull(accepted.systemChange());
 
     String changedPreparation = preparation.replace("platform text", "changed platform text");
     TurnResolution rejectedConfig =
-        driver.resolveTurn(session, thread, new EntryPath(List.of(root, start)), changedPreparation, storage);
+        driver.resolveCompaction(session, thread, new EntryPath(List.of(root, start)), changedPreparation, storage);
     TurnResolution.Rejected configError =
         assertInstanceOf(TurnResolution.Rejected.class, rejectedConfig);
     assertEquals("Local compaction configuration changed.", configError.error().message());
@@ -397,7 +397,7 @@ class LocalNativeBindingTest {
             id(99),
             "native-session");
     TurnResolution rejectedHead =
-        driver.resolveTurn(session, thread, new EntryPath(List.of(root, start)), preparation, storage(staleHead));
+        driver.resolveCompaction(session, thread, new EntryPath(List.of(root, start)), preparation, storage(staleHead));
     TurnResolution.Rejected headError =
         assertInstanceOf(TurnResolution.Rejected.class, rejectedHead);
     assertEquals(
