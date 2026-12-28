@@ -50,6 +50,19 @@ flowchart TD
 
 删除会话前，先改掉或删除指向它的排期，否则返回 `409 SESSION_SCHEDULE_TARGET`。**暂停排期不会解除对分组或会话的引用。** 若执行尚未结束（包括已排队的回合），删除会被拒绝（`EXECUTION_NOT_SETTLED`），目录版本和会话绑定不变。
 
+## 查看文件版本与重建基线
+
+以下路径以 `/api/chat-spaces/{spaceId}` 为前缀。读取者须为当前空间成员，并有权使用对应环境。Server 只向可见公开分支提供工作区信息。
+
+| 请求 | 行为 |
+| --- | --- |
+| `GET /environments/{environmentId}/workspace-capability` | 返回 `available`。不可用时由用户选择其他环境或已有目录，不自动切换 |
+| `GET /threads/{threadId}/workspace` | 返回 `mode`、`cwd`、`commit`、`unavailableReason` 与 `rebuildable`。只有托管版本明确失效时才提示重建，离线或检查超时不表示版本损坏 |
+| `GET /threads/{threadId}/workspace/checkpoints/{turnEndEntryId}` | 先确认回合结束位置在当前分支历史路径上，再读取同一条检查点的提交或不可用原因 |
+| `POST /threads/{threadId}/workspace/rebuild` | 用户确认后发送 `{"confirm":true}`。Server 复核权限、分支空闲、无待保存版本和操作占用，向原宿主实例请求从当前文件建立新基线 |
+
+`rebuildable` 只表示检查时的文件状态，不是写入许可。重建不恢复已经丢失的历史版本，也不会让旧检查点指向新文件。
+
 ## 远端目录浏览与执行期 `space inspect`
 
 - **宿主机目录浏览**：`POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories` 通过 Daemon 只读列举宿主机目录，供新建会话或 Fork 选择绝对工作目录。调用前和返回前都核验环境使用资格，失权返回 404；环境未就绪返回 `409 ENVIRONMENT_OFFLINE`。成功响应禁止缓存（`no-store`）。

@@ -179,7 +179,8 @@ public class ChatSpaceWorkspaces {
       hosts.requireCurrent(stamp);
       // Recheck live membership and asset grants before returning workspace state after host I/O.
       requireVisible(actor, spaceId, threadId);
-      return new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, target.cwd(), commit, null);
+      return new ChatSpaceThreadWorkspaceDTO(
+          WorkspaceMode.MANAGED, target.cwd(), commit, null, false);
     } catch (DomainException failure) {
       throw failure;
     } catch (RuntimeException failure) {
@@ -193,19 +194,24 @@ public class ChatSpaceWorkspaces {
   ChatSpaceThreadWorkspaceDTO statusOf(Resolved target) {
     if (target.mode() != WorkspaceMode.MANAGED) {
       return new ChatSpaceThreadWorkspaceDTO(
-          target.mode(), target.cwd(), null, WorkspaceVersions.REASON_EXISTING_WORKSPACE);
+          target.mode(), target.cwd(), null, WorkspaceVersions.REASON_EXISTING_WORKSPACE, false);
     }
     HostStamp stamp = hosts.ready(EnvironmentId.of(target.environmentId())).orElse(null);
     if (stamp == null) {
-      return new ChatSpaceThreadWorkspaceDTO(target.mode(), target.cwd(), null, HOST_OFFLINE);
+      return new ChatSpaceThreadWorkspaceDTO(
+          target.mode(), target.cwd(), null, HOST_OFFLINE, false);
     }
     if (!hostWorkspace.available(stamp)) {
       return new ChatSpaceThreadWorkspaceDTO(
-          target.mode(), target.cwd(), null, HostWorkspace.WORKSPACE_GIT_UNAVAILABLE);
+          target.mode(), target.cwd(), null, HostWorkspace.WORKSPACE_GIT_UNAVAILABLE, false);
     }
     Status status = hostWorkspace.inspect(new Target(stamp, target.sessionId(), target.threadId()));
     return new ChatSpaceThreadWorkspaceDTO(
-        target.mode(), target.cwd(), status.commit(), status.unavailableReason());
+        target.mode(),
+        target.cwd(),
+        status.commit(),
+        status.unavailableReason(),
+        invalidated(status));
   }
 
   ChatSpaceWorkspaceCheckpointDTO checkpointOf(Resolved target, UUID entryId) {

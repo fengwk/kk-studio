@@ -188,6 +188,7 @@ class ChatSpaceWorkspacesTest {
     ChatSpaceThreadWorkspaceDTO existing = service.workspace(ACTOR, SPACE, THREAD);
     assertEquals(WorkspaceMode.EXISTING, existing.mode());
     assertNull(existing.commit());
+    assertFalse(existing.rebuildable());
     assertEquals(WorkspaceVersions.REASON_EXISTING_WORKSPACE, existing.unavailableReason());
     verify(hostWorkspace, never()).inspect(any());
 
@@ -208,6 +209,12 @@ class ChatSpaceWorkspacesTest {
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, "commit-1", null));
     ChatSpaceThreadWorkspaceDTO healthy = service.workspace(ACTOR, SPACE, THREAD);
     assertEquals("commit-1", healthy.commit());
+    assertFalse(healthy.rebuildable());
+    when(hostWorkspace.inspect(any()))
+        .thenReturn(new Status(CWD, null, "WORKTREE_GIT_FILE_MISSING"));
+    assertTrue(service.workspace(ACTOR, SPACE, THREAD).rebuildable());
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "REPOSITORY_UNAVAILABLE"));
+    assertFalse(service.workspace(ACTOR, SPACE, THREAD).rebuildable());
     assertNull(healthy.unavailableReason());
   }
 
@@ -331,6 +338,7 @@ class ChatSpaceWorkspacesTest {
     ChatSpaceThreadWorkspaceDTO result = service.rebuild(ACTOR, SPACE, THREAD);
     assertTrue(insideHostIo.get());
     assertEquals("new-baseline-sha", result.commit());
+    assertFalse(result.rebuildable());
     assertNull(result.unavailableReason());
     assertFalse(inDatabaseTx.get());
     verify(threadOperations)
