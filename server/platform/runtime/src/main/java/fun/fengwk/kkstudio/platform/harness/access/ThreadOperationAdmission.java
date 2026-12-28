@@ -50,7 +50,10 @@ public class ThreadOperationAdmission {
     lockAndCheck(threadId);
   }
 
-  /** The caller holds the product session placement lock, excluding new public roots. Returns locked roots. */
+  /**
+   * The caller holds the product session placement lock, excluding new public roots. Returns locked
+   * roots.
+   */
   public List<UUID> requireFreeSession(UUID sessionId) {
     List<UUID> roots =
         jdbc.sql(

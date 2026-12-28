@@ -32,6 +32,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -42,6 +43,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Status
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
@@ -76,8 +78,12 @@ class ChatSpaceWorkspacesPostgresTest {
   private AnnotationConfigApplicationContext context;
   private DriverManagerDataSource dataSource;
   private JdbcClient jdbc;
+  private JdbcTransactionManager txManager;
   private TransactionTemplate transactions;
   private ChatSpaceThreadOperations threadOperations;
+  private ChatSpaceRebuildRecovery recovery;
+
+  private final SpaceRelations relations = mock(SpaceRelations.class);
 
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
@@ -109,6 +115,7 @@ class ChatSpaceWorkspacesPostgresTest {
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
     jdbc = JdbcClient.create(dataSource);
     JdbcTransactionManager txManager = new JdbcTransactionManager(dataSource);
+    this.txManager = txManager;
     transactions = new TransactionTemplate(txManager);
 
     context = new AnnotationConfigApplicationContext();
@@ -121,13 +128,29 @@ class ChatSpaceWorkspacesPostgresTest {
     threadOperations = context.getBean(ChatSpaceThreadOperations.class);
 
     jdbc.sql("delete from chat_space_thread_operation").update();
+    jdbc.sql("delete from durable_work where target_kind = :kind")
+        .param("kind", ChatSpaceRebuildRecovery.WORK_TYPE)
+        .update();
     seedPlacementRows();
+    recovery =
+        new ChatSpaceRebuildRecovery(
+            jdbc,
+            txManager,
+            mock(NotificationBus.class),
+            threadOperations,
+            workspaces,
+            hosts,
+            hostWorkspace);
 
     when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));
     when(access.lockUse(any(), any(), anyCollection(), ArgumentMatchers.eq(false)))
         .thenReturn(List.of());
+    when(access.lockUse(any(), any(), anyCollection(), ArgumentMatchers.eq(true)))
+        .thenReturn(List.of());
+    when(relations.lockPlacement(ArgumentMatchers.eq(SPACE), any()))
+        .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));
     when(workspaces.find(THREAD))
         .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
     when(harness.threadRoots(List.of(THREAD)))
@@ -136,7 +159,8 @@ class ChatSpaceWorkspacesPostgresTest {
     when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.of(stamp));
     when(hostWorkspace.available(stamp)).thenReturn(true);
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
-    when(runtime.isTreeConverged(THREAD)).thenReturn(true);
+    when(runtime.isTreeConverged(any())).thenReturn(true);
+    when(hostWorkspace.armRebuild(any())).thenReturn(UUID.randomUUID());
     when(runtimes.getObject()).thenReturn(runtime);
   }
 
@@ -153,7 +177,7 @@ class ChatSpaceWorkspacesPostgresTest {
     CountDownLatch enteredHostIo = new CountDownLatch(1);
     CountDownLatch releaseHostIo = new CountDownLatch(1);
     AtomicInteger rebuildCalls = new AtomicInteger();
-    when(hostWorkspace.rebuild(any()))
+    when(hostWorkspace.rebuild(any(), any()))
         .thenAnswer(
             call -> {
               rebuildCalls.incrementAndGet();
@@ -167,7 +191,7 @@ class ChatSpaceWorkspacesPostgresTest {
       Future<ChatSpaceThreadWorkspaceDTO> first =
           executor.submit(() -> newService().rebuild(ACTOR, SPACE, THREAD));
       assertTrue(enteredHostIo.await(5, TimeUnit.SECONDS));
-      assertEquals(1L, operationCount());
+      assertEquals(2L, operationCount());
 
       assertThrows(
           DuplicateKeyException.class,
@@ -198,7 +222,7 @@ class ChatSpaceWorkspacesPostgresTest {
       assertEquals("rebuilt-commit", rebuilt.commit());
       assertEquals(0L, operationCount());
 
-      when(hostWorkspace.rebuild(any()))
+      when(hostWorkspace.rebuild(any(), any()))
           .thenReturn("again-sha")
           .thenThrow(new IllegalStateException("simulated daemon crash"));
       assertEquals("again-sha", newService().rebuild(ACTOR, SPACE, THREAD).commit());
@@ -208,7 +232,7 @@ class ChatSpaceWorkspacesPostgresTest {
           assertThrows(DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD))
               .reason());
       assertEquals(0L, operationCount());
-      verify(hostWorkspace, times(3)).rebuild(any());
+      verify(hostWorkspace, times(3)).rebuild(any(), any());
     } finally {
       releaseHostIo.countDown();
       executor.shutdown();
@@ -282,7 +306,9 @@ class ChatSpaceWorkspacesPostgresTest {
         threadOperations,
         new ThreadOperationAdmission(jdbc, threadOperations),
         transactions,
-        runtimes);
+        runtimes,
+        relations,
+        recovery);
   }
 
   private void seedPlacementRows() {
