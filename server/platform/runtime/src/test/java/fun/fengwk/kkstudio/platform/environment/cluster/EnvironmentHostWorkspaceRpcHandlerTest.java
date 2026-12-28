@@ -3,8 +3,8 @@ package fun.fengwk.kkstudio.platform.environment.cluster;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
@@ -91,12 +91,12 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
             new EnvironmentNodeRpc.WorkspaceReadRequest(ENV, DAEMON, SESSION, COMMIT, "a.bin", 64));
     assertArrayEquals(data, read.data());
 
-    reply(false, "{\"commit\":\"\"}");
+    reply(false, "{\"commit\":null}");
     var merged =
         handler.mergeBase(
             new EnvironmentNodeRpc.WorkspaceMergeBaseRequest(
                 ENV, DAEMON, SESSION, COMMIT, "d".repeat(40)));
-    assertNull(merged.commit());
+    assertTrue(merged.commit().isNull());
 
     var mapper = JsonValues.strictBuilder(JsonMapper.builder()).build();
     byte[] encoded = mapper.writeValueAsBytes(read);
@@ -104,9 +104,18 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
     assertArrayEquals(read.data(), decoded.data());
     var mergedDecoded =
         mapper.readValue(
-            mapper.writeValueAsBytes(new EnvironmentNodeRpc.WorkspaceCommitResponse(null)),
-            EnvironmentNodeRpc.WorkspaceCommitResponse.class);
-    assertNull(mergedDecoded.commit());
+            mapper.writeValueAsBytes(merged), EnvironmentNodeRpc.WorkspaceMergeBaseResponse.class);
+    assertTrue(mergedDecoded.commit().isNull());
+    var directExplicit =
+        mapper.readValue("{\"commit\":null}", EnvironmentNodeRpc.WorkspaceMergeBaseResponse.class);
+    assertTrue(directExplicit.commit().isNull());
+
+    byte[] emptyBytes = new byte[0];
+    var emptyRoundTrip =
+        mapper.readValue(
+            mapper.writeValueAsBytes(new EnvironmentNodeRpc.WorkspaceReadResponse(emptyBytes)),
+            EnvironmentNodeRpc.WorkspaceReadResponse.class);
+    assertArrayEquals(new byte[0], emptyRoundTrip.data());
     byte[] statusJson =
         mapper.writeValueAsBytes(new HostWorkspace.Status("/managed/a", null, "NOT_PREPARED"));
     assertEquals(
@@ -148,7 +157,9 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
   void postCallFenceChangeRejectsResultAfterSuccessfulWorkspaceCall() throws Exception {
     var stamp = new HostStamp(EnvironmentId.of(ENV), DAEMON);
     doNothing().doThrow(EnvironmentHostQueries.stale("moved")).when(hostRoutes).requireLocal(stamp);
-    reply(false, "{\"directory\":\"/managed/a\",\"commit\":\"" + COMMIT + "\"}");
+    reply(
+        false,
+        "{\"directory\":\"/managed/a\",\"commit\":\"" + COMMIT + "\",\"unavailableReason\":null}");
     var request = new EnvironmentNodeRpc.WorkspaceTargetRequest(ENV, DAEMON, SESSION, THREAD);
     NodeRpc.Failure failure = assertThrows(NodeRpc.Failure.class, () -> handler.inspect(request));
     assertEquals(EnvironmentHostQueries.HOST_PREPARATION_STALE, failure.code());

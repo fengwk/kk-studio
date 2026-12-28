@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.environment.cluster;
 
+import tools.jackson.databind.JsonNode;
+
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryItem;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalInventoryResult;
@@ -134,12 +136,12 @@ public final class EnvironmentNodeRpc {
               WorkspaceCommitResponse.class,
               WORKSPACE_REQUEST_BYTES,
               WORKSPACE_SMALL_RESPONSE_BYTES);
-  static final NodeRpc.Procedure<WorkspaceMergeBaseRequest, WorkspaceCommitResponse>
+  static final NodeRpc.Procedure<WorkspaceMergeBaseRequest, WorkspaceMergeBaseResponse>
       WORKSPACE_MERGE_BASE =
           procedure(
               "environment.host.workspace.merge-base",
               WorkspaceMergeBaseRequest.class,
-              WorkspaceCommitResponse.class,
+              WorkspaceMergeBaseResponse.class,
               WORKSPACE_REQUEST_BYTES,
               WORKSPACE_SMALL_RESPONSE_BYTES);
   static final NodeRpc.Procedure<WorkspaceDiffRequest, WorkspaceChangesResponse> WORKSPACE_DIFF =
@@ -182,7 +184,15 @@ public final class EnvironmentNodeRpc {
       String path,
       int maxBytes) {}
 
-  public record WorkspaceCommitResponse(String commit) {}
+  public record WorkspaceCommitResponse(String commit) {
+    public WorkspaceCommitResponse {
+      if (commit == null || commit.isBlank()) {
+        throw new IllegalArgumentException("commit is required");
+      }
+    }
+  }
+
+  public record WorkspaceMergeBaseResponse(JsonNode commit) {}
 
   public record WorkspaceChangesResponse(List<HostWorkspace.Change> changes) {
     public WorkspaceChangesResponse {

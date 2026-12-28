@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.environment.cluster;
 
+import tools.jackson.databind.node.JsonNodeFactory;
+
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -113,7 +115,7 @@ final class EnvironmentHostWorkspaceRpcHandler {
         });
   }
 
-  EnvironmentNodeRpc.WorkspaceCommitResponse mergeBase(
+  EnvironmentNodeRpc.WorkspaceMergeBaseResponse mergeBase(
       EnvironmentNodeRpc.WorkspaceMergeBaseRequest request) throws IOException {
     return execute(
         () -> {
@@ -122,7 +124,10 @@ final class EnvironmentHostWorkspaceRpcHandler {
           String commit =
               workspace.mergeBase(stamp, request.sessionId(), request.source(), request.target());
           hostRoutes.requireLocal(stamp);
-          return new EnvironmentNodeRpc.WorkspaceCommitResponse(commit);
+          return new EnvironmentNodeRpc.WorkspaceMergeBaseResponse(
+              commit == null
+                  ? JsonNodeFactory.instance.nullNode()
+                  : JsonNodeFactory.instance.textNode(commit));
         });
   }
 

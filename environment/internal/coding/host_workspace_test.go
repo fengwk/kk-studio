@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,6 +78,17 @@ func wsCode(t *testing.T, result runtime.CapabilityResult) string {
 	return body.Code
 }
 
+func wsSnapshot(t *testing.T, p Provider, threadID, opID string) string {
+	t.Helper()
+	var view struct {
+		Commit string `json:"commit"`
+	}
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": threadID, "operationId": opID,
+	}), &view)
+	return view.Commit
+}
+
 func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 	m, err := workspace.NewManager(t.TempDir())
 	if err != nil {
@@ -98,171 +111,285 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 	wsOK(t, wsCall(t, p, map[string]any{
 		"op": "PREPARE", "sessionId": wsSessionID, "threadId": wsThreadA,
 	}), &checkout)
-	if checkout.Directory == "" || len(checkout.Commit) != 40 {
+	dirA, initialCommit := checkout.Directory, checkout.Commit
+	if dirA == "" || len(initialCommit) != 40 {
 		t.Fatalf("unexpected checkout: %+v", checkout)
-	}
-	if _, err := os.Stat(checkout.Directory); err != nil {
-		t.Fatalf("prepared directory missing: %v", err)
 	}
 
 	var status workspaceStatusView
 	wsOK(t, wsCall(t, p, map[string]any{
 		"op": "INSPECT", "sessionId": wsSessionID, "threadId": wsThreadA,
 	}), &status)
-	if status.Commit == nil || status.UnavailableReason != nil || status.Directory != checkout.Directory {
+	if status.Commit == nil || status.UnavailableReason != nil || status.Directory != dirA {
 		t.Fatalf("healthy inspect mismatch: %+v", status)
 	}
 
+	// A fresh never-prepared session thread inspect reports NOT_PREPARED with null commit.
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "INSPECT", "sessionId": wsSessionID, "threadId": wsThreadB,
+	}), &status)
+	if status.Commit != nil || status.UnavailableReason == nil || *status.UnavailableReason == "" {
+		t.Fatalf("unprepared inspect mismatch: %+v", status)
+	}
+
+	if err := os.WriteFile(filepath.Join(dirA, "empty.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	content := "hello workspace\n"
-	if err := os.WriteFile(filepath.Join(checkout.Directory, "notes.txt"), []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dirA, "notes.txt"), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var snap1, snap1Again, snap2 struct {
-		Commit string `json:"commit"`
-	}
-	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": wsOpOne,
-	}), &snap1)
-	if err := os.WriteFile(filepath.Join(checkout.Directory, "notes.txt"), []byte("later write\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": wsOpOne,
-	}), &snap1Again)
-	if snap1.Commit != snap1Again.Commit {
-		t.Fatalf("snapshot operation key not idempotent: %s vs %s", snap1.Commit, snap1Again.Commit)
-	}
-	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": wsOpTwo,
-	}), &snap2)
-	if snap1.Commit == snap2.Commit {
-		t.Fatal("new snapshot after later write must produce a new commit")
-	}
+	baseCommit := wsSnapshot(t, p, wsThreadA, wsOpOne)
 
-	var common struct {
-		Commit *string `json:"commit"`
-	}
-	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "MERGE_BASE", "sessionId": wsSessionID, "source": checkout.Commit, "target": snap2.Commit,
-	}), &common)
-	if common.Commit == nil || *common.Commit != checkout.Commit {
-		t.Fatalf("mergeBase = %+v, want %s", common, checkout.Commit)
-	}
-
+	// Zero-byte material serializes with explicit empty string data and size 0.
 	var readBack struct {
 		Size int    `json:"size"`
 		Data string `json:"data"`
 	}
+	emptyRead := wsCall(t, p, map[string]any{
+		"op": "READ", "sessionId": wsSessionID, "commit": baseCommit, "filePath": "empty.txt", "maxBytes": 1024,
+	})
+	wsOK(t, emptyRead, &readBack)
+	if readBack.Size != 0 || readBack.Data != "" || !strings.Contains(string(emptyRead.Details), `"data":""`) {
+		t.Fatalf("zero-byte read mismatch: %s", emptyRead.Details)
+	}
+
 	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "READ", "sessionId": wsSessionID, "commit": snap1.Commit, "filePath": "notes.txt", "maxBytes": 1024,
+		"op": "READ", "sessionId": wsSessionID, "commit": baseCommit, "filePath": "notes.txt", "maxBytes": 1024,
 	}), &readBack)
 	decoded, err := base64.StdEncoding.DecodeString(readBack.Data)
 	if err != nil || readBack.Size != len(content) || string(decoded) != content {
 		t.Fatalf("read material mismatch: size=%d data=%q err=%v", readBack.Size, decoded, err)
 	}
 
-	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "FORK", "sessionId": wsSessionID, "threadId": wsThreadB, "commit": snap1.Commit,
-	}), &checkout)
-	if err := os.WriteFile(filepath.Join(checkout.Directory, "fork.txt"), []byte("forked\n"), 0o600); err != nil {
+	// Snapshot operation key reuse returns the original commit after later writes.
+	if err := os.WriteFile(filepath.Join(dirA, "notes.txt"), []byte("later write\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	var forkSnap struct {
+	if got := wsSnapshot(t, p, wsThreadA, wsOpOne); got != baseCommit {
+		t.Fatalf("operation key not idempotent: %s vs %s", got, baseCommit)
+	}
+	snap2 := wsSnapshot(t, p, wsThreadA, wsOpTwo)
+	if snap2 == baseCommit {
+		t.Fatal("new snapshot after later write must produce a new commit")
+	}
+
+	// Real kernel MergeBase: common base and explicit null for unrelated roots ("", nil).
+	var common struct {
+		Commit *string `json:"commit"`
+	}
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "MERGE_BASE", "sessionId": wsSessionID, "source": initialCommit, "target": snap2,
+	}), &common)
+	if common.Commit == nil || *common.Commit != initialCommit {
+		t.Fatalf("mergeBase = %+v, want %s", common, initialCommit)
+	}
+
+	// Prepare thread B (same bare repo), then rebuild its baseline into a parentless root commit.
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "FORK", "sessionId": wsSessionID, "threadId": wsThreadB, "commit": initialCommit,
+	}), &checkout)
+	if err := os.WriteFile(filepath.Join(checkout.Directory, "root-b.txt"), []byte("root b\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var rebuilt struct {
 		Commit string `json:"commit"`
 	}
 	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadB, "operationId": wsOpOne,
-	}), &forkSnap)
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadB,
+	}), &rebuilt)
+	wantNoBase := wsCall(t, p, map[string]any{
+		"op": "MERGE_BASE", "sessionId": wsSessionID, "source": baseCommit, "target": rebuilt.Commit,
+	})
+	wsOK(t, wantNoBase, &common)
+	if common.Commit != nil || !strings.Contains(string(wantNoBase.Details), `"commit":null`) {
+		t.Fatalf("unrelated roots mergeBase must return explicit null commit: %s", wantNoBase.Details)
+	}
+
 	var diff struct {
 		Changes []workspaceChangeView `json:"changes"`
 	}
 	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "DIFF", "sessionId": wsSessionID, "from": snap1.Commit, "to": forkSnap.Commit,
+		"op": "DIFF", "sessionId": wsSessionID, "from": initialCommit, "to": baseCommit,
 	}), &diff)
-	if len(diff.Changes) != 1 || diff.Changes[0].Path != "fork.txt" || diff.Changes[0].Kind != "ADDED" {
+	if len(diff.Changes) != 2 {
 		t.Fatalf("unexpected diff: %+v", diff.Changes)
 	}
 
-	// Missing commits are stable WORKSPACE_COMMIT_UNAVAILABLE failures, never null mergeBase.
+	// Material missing at a valid commit and commit missing have distinct stable codes.
+	missingMaterial := wsCode(t, wsCall(t, p, map[string]any{
+		"op": "READ", "sessionId": wsSessionID, "commit": baseCommit, "filePath": "absent.txt", "maxBytes": 100,
+	}))
+	missingCommit := wsCode(t, wsCall(t, p, map[string]any{
+		"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("9", 40), "filePath": "notes.txt", "maxBytes": 100,
+	}))
+	if missingMaterial != "WORKSPACE_MATERIAL_UNAVAILABLE" || missingCommit != "WORKSPACE_COMMIT_UNAVAILABLE" {
+		t.Fatalf("material=%s commit=%s codes must be distinct and stable", missingMaterial, missingCommit)
+	}
 	for _, args := range []map[string]any{
-		{"op": "MERGE_BASE", "sessionId": wsSessionID, "source": snap1.Commit, "target": strings.Repeat("9", 40)},
-		{"op": "DIFF", "sessionId": wsSessionID, "from": strings.Repeat("9", 40), "to": snap1.Commit},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("9", 40), "filePath": "notes.txt", "maxBytes": 100},
+		{"op": "MERGE_BASE", "sessionId": wsSessionID, "source": baseCommit, "target": strings.Repeat("9", 40)},
+		{"op": "DIFF", "sessionId": wsSessionID, "from": strings.Repeat("9", 40), "to": baseCommit},
 		{"op": "FORK", "sessionId": wsSessionID, "threadId": "66666666-6666-4666-8666-666666666666", "commit": strings.Repeat("9", 40)},
 	} {
 		if got := wsCode(t, wsCall(t, p, args)); got != "WORKSPACE_COMMIT_UNAVAILABLE" {
-			t.Fatalf("missing commit code = %s for %v, want WORKSPACE_COMMIT_UNAVAILABLE", got, args["op"])
+			t.Fatalf("missing commit code = %s for %v", got, args["op"])
 		}
 	}
 
-	// Empty mergeBase result maps to a null commit (used when kernel reports "", nil for unrelated roots).
-	emptyBase := workspaceCommitResult("call", 1<<20, "", true)
-	var emptyPayload struct {
-		Commit *string `json:"commit"`
-	}
-	if emptyBase.Error || json.Unmarshal(emptyBase.Details, &emptyPayload) != nil || emptyPayload.Commit != nil {
-		t.Fatalf("empty mergeBase must serialize as null commit: %+v", emptyBase)
-	}
-
-	// Size limit on read and output budget produce stable errors without raw details.
 	if got := wsCode(t, wsCall(t, p, map[string]any{
-		"op": "READ", "sessionId": wsSessionID, "commit": snap1.Commit, "filePath": "notes.txt", "maxBytes": 3,
+		"op": "READ", "sessionId": wsSessionID, "commit": baseCommit, "filePath": "notes.txt", "maxBytes": 3,
 	})); got != "WORKSPACE_TOO_LARGE" {
 		t.Fatalf("oversized read code = %s, want WORKSPACE_TOO_LARGE", got)
 	}
-	tiny := Provider{Workspaces: m}.Capabilities()["host.workspace"]
-	budgetResult, err := tiny(context.Background(), runtime.CapabilityCall{
-		InvocationID: "budget", Arguments: []byte(`{"op":"AVAILABLE"}`), MaxOutputBytes: 8,
-	}, runtime.CapabilityContext{})
-	if err != nil || !budgetResult.Error || !strings.Contains(string(budgetResult.Details), "WORKSPACE_TOO_LARGE") {
-		t.Fatalf("output budget overflow must report WORKSPACE_TOO_LARGE: %v %s", err, budgetResult.Details)
-	}
 }
 
-func TestHostWorkspaceStrictShapeValidation(t *testing.T) {
+func TestHostWorkspaceRelativePathAndArgumentShapes(t *testing.T) {
+	validPaths := []string{
+		"a.txt",
+		"src/dir/file-name_1.go",
+		strings.Repeat("a", 4096),
+		strings.Repeat("文", 1365), // 4095 UTF-8 bytes
+	}
+	invalidPaths := []string{
+		"",
+		".",
+		"..",
+		"./a.txt",
+		"a/./b.txt",
+		"a/../b.txt",
+		"a//b.txt",
+		"/a.txt",
+		"a.txt/",
+		"a\\b.txt",
+		"C:/a.txt",
+		"C:a.txt",
+		"dir/a:b.txt",
+		".git/config",
+		".git",
+		".env",
+		"dir/.env.local",
+		".ssh/id_rsa",
+		"dir/id_ed25519",
+		"keys/cert.pem",
+		"a\nb.txt",
+		"a\x00b.txt",
+		strings.Repeat("a", 4097),
+		strings.Repeat("文", 1366), // 4098 UTF-8 bytes
+	}
+	for _, path := range validPaths {
+		if !validWorkspaceRelativePath(path) {
+			t.Fatalf("expected valid relative path of byte length %d", len(path))
+		}
+	}
 	m, err := workspace.NewManager(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := Provider{Workspaces: m}
-	cases := []map[string]any{
+	commit := strings.Repeat("a", 40)
+	for _, path := range invalidPaths {
+		if validWorkspaceRelativePath(path) {
+			t.Fatalf("accepted invalid relative path: %q", path)
+		}
+		if got := wsCode(t, wsCall(t, p, map[string]any{
+			"op": "READ", "sessionId": wsSessionID, "commit": commit, "filePath": path, "maxBytes": 100,
+		})); got != "INVALID_ARGUMENT" {
+			t.Fatalf("READ with invalid path %q returned %s", path, got)
+		}
+	}
+
+	argCases := []map[string]any{
 		{},
 		{"op": "NOPE"},
 		{"op": nil},
-		{"op": "AVAILABLE", "extra": true},
+		{"op": "AVAILABLE", "sessionId": wsSessionID},
 		{"op": "PREPARE", "sessionId": wsSessionID},
-		{"op": "PREPARE", "sessionId": "NOT-A-UUID", "threadId": wsThreadA},
 		{"op": "PREPARE", "sessionId": strings.ToUpper(wsSessionID), "threadId": wsThreadA},
-		{"op": "PREPARE", "sessionId": wsSessionID, "threadId": nil},
-		{"op": "FORK", "sessionId": wsSessionID, "threadId": wsThreadB, "commit": "abc123"},
-		{"op": "FORK", "sessionId": wsSessionID, "threadId": wsThreadB, "commit": strings.ToUpper(strings.Repeat("a", 40))},
-		{"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": "key"},
-		{"op": "MERGE_BASE", "sessionId": wsSessionID, "source": strings.Repeat("a", 40)},
-		{"op": "DIFF", "sessionId": wsSessionID, "from": strings.Repeat("a", 40), "to": strings.Repeat("b", 39)},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("a", 40), "filePath": "/etc/passwd", "maxBytes": 100},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("a", 40), "filePath": "a\nb", "maxBytes": 100},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("a", 40), "filePath": "a.txt", "maxBytes": 0},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("a", 40), "filePath": "a.txt", "maxBytes": maxWorkspaceReadBytes + 1},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("a", 40), "filePath": "a.txt", "maxBytes": 1.5},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("a", 40), "filePath": "a.txt", "maxBytes": nil},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("a", 40), "filePath": "a.txt", "maxBytes": "100"},
-		{"op": "READ", "sessionId": wsSessionID, "commit": strings.Repeat("a", 40), "filePath": "a.txt", "maxBytes": 100, "path": "also"},
+		{"op": "PREPARE", "sessionId": wsSessionID, "threadId": wsThreadA, "commit": commit},
+		{"op": "FORK", "sessionId": wsSessionID, "threadId": wsThreadB, "commit": "abc"},
+		{"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA},
+		{"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": "bad"},
+		{"op": "REBUILD", "sessionId": wsSessionID},
+		{"op": "MERGE_BASE", "sessionId": wsSessionID, "source": commit},
+		{"op": "DIFF", "sessionId": wsSessionID, "from": commit},
+		{"op": "READ", "sessionId": wsSessionID, "commit": commit, "filePath": "a.txt"},
+		{"op": "READ", "sessionId": wsSessionID, "commit": commit, "filePath": "a.txt", "maxBytes": 0},
+		{"op": "READ", "sessionId": wsSessionID, "commit": commit, "filePath": "a.txt", "maxBytes": maxWorkspaceReadBytes + 1},
+		{"op": "READ", "sessionId": wsSessionID, "commit": commit, "filePath": "a.txt", "maxBytes": 1.5},
+		{"op": "READ", "sessionId": wsSessionID, "commit": commit, "filePath": "a.txt", "maxBytes": nil},
+		{"op": "READ", "sessionId": wsSessionID, "commit": commit, "filePath": "a.txt", "maxBytes": "100"},
 	}
-	for index, args := range cases {
+	for index, args := range argCases {
 		if got := wsCode(t, wsCall(t, p, args)); got != "INVALID_ARGUMENT" {
-			t.Fatalf("case %d expected INVALID_ARGUMENT, got %s: %v", index, got, args)
+			t.Fatalf("arg case %d code = %s, want INVALID_ARGUMENT", index, got)
 		}
 	}
-	// Invalid raw JSON and non-object JSON are rejected as INVALID_ARGUMENT.
+
 	executor := p.Capabilities()["host.workspace"]
-	for _, raw := range []string{`null`, `[]`, `{"op":"PREPARE"} trailing`, `{"op":"PREPARE","sessionId":"x","sessionId":"y"}`, `{broken`} {
+	for _, raw := range []string{`null`, `[]`, `{"op":"PREPARE"} trailing`, `{"op":"AVAILABLE","op":"PREPARE"}`, `{broken`} {
 		res, err := executor(context.Background(), runtime.CapabilityCall{InvocationID: "raw", Arguments: json.RawMessage(raw)}, runtime.CapabilityContext{})
 		if err != nil || wsCode(t, res) != "INVALID_ARGUMENT" {
 			t.Fatalf("raw %q accepted: %s err=%v", raw, res.Details, err)
 		}
 	}
-
 	if got := wsCode(t, wsCall(t, Provider{}, map[string]any{"op": "AVAILABLE"})); got != "WORKSPACE_UNAVAILABLE" {
-		t.Fatalf("nil workspace manager code = %s, want WORKSPACE_UNAVAILABLE", got)
+		t.Fatalf("nil manager code = %s", got)
+	}
+}
+
+func TestHostWorkspaceErrorClassificationSeparatesContentAndRepoCorruption(t *testing.T) {
+	id := "err-test"
+	codeOf := func(err error) string {
+		return wsCode(t, mapWorkspaceError(id, err))
+	}
+	if got := codeOf(fmt.Errorf("%w: %w", workspace.ErrWorkspaceUnhealthy, workspace.ErrUnsafeContent)); got != "WORKSPACE_UNSAFE_CONTENT" {
+		t.Fatalf("multi-wrapped unsafe content mapped to %s, must not be rebuildable unhealthy", got)
+	}
+	if got := codeOf(fmt.Errorf("%w: %w", workspace.ErrWorkspaceUnhealthy, workspace.ErrUnsafeGitConfig)); got != "WORKSPACE_UNSAFE_CONTENT" {
+		t.Fatalf("unsafe git config mapped to %s", got)
+	}
+	if got := codeOf(fmt.Errorf("%w: %w", workspace.ErrWorkspaceUnhealthy, workspace.ErrRepositoryCorrupt)); got != "WORKSPACE_REPOSITORY_CORRUPT" {
+		t.Fatalf("repository corruption mapped to %s", got)
+	}
+	if got := codeOf(errors.New("git merge-base failed: exit status 128")); got != "WORKSPACE_UNAVAILABLE" {
+		t.Fatalf("git operational failure mapped to %s", got)
+	}
+	if got := codeOf(workspace.ErrCommitUnavailable); got != "WORKSPACE_COMMIT_UNAVAILABLE" {
+		t.Fatalf("commit unavailable mapped to %s", got)
+	}
+
+	// Real snapshot with a symlink escaping the worktree is unsafe content, not repo corruption/rebuild.
+	m, err := workspace.NewManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Provider{Workspaces: m}
+	var checkout struct {
+		Directory string `json:"directory"`
+	}
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "PREPARE", "sessionId": wsSessionID, "threadId": wsThreadA,
+	}), &checkout)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(checkout.Directory, "escape-link")); err != nil {
+		t.Fatal(err)
+	}
+	got := wsCode(t, wsCall(t, p, map[string]any{
+		"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": wsOpOne,
+	}))
+	if got != "WORKSPACE_UNSAFE_CONTENT" {
+		t.Fatalf("escaping symlink snapshot code = %s, want WORKSPACE_UNSAFE_CONTENT", got)
+	}
+
+	// Output budget on details yields stable WORKSPACE_TOO_LARGE before protocol encoding.
+	tiny := p.Capabilities()["host.workspace"]
+	res, err := tiny(context.Background(), runtime.CapabilityCall{
+		InvocationID: "budget", Arguments: []byte(`{"op":"AVAILABLE"}`), MaxOutputBytes: 8,
+	}, runtime.CapabilityContext{})
+	if err != nil || wsCode(t, res) != "WORKSPACE_TOO_LARGE" {
+		t.Fatalf("budget overflow result = %s err=%v", res.Details, err)
 	}
 }

@@ -79,11 +79,12 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
           if (route.local()) {
             return local.prepare(checked);
           }
-          return call(
-              route,
-              EnvironmentNodeRpc.WORKSPACE_PREPARE,
-              targetRequest(checked),
-              WRITE_RPC_TIMEOUT);
+          return EnvironmentHostWorkspaceAdapter.checkedCheckout(
+              call(
+                  route,
+                  EnvironmentNodeRpc.WORKSPACE_PREPARE,
+                  targetRequest(checked),
+                  WRITE_RPC_TIMEOUT));
         });
   }
 
@@ -97,16 +98,17 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
           if (route.local()) {
             return local.fork(checked, checkedCommit);
           }
-          return call(
-              route,
-              EnvironmentNodeRpc.WORKSPACE_FORK,
-              new EnvironmentNodeRpc.WorkspaceForkRequest(
-                  checked.host().environmentId().value(),
-                  checked.host().daemonInstanceId(),
-                  checked.sessionId(),
-                  checked.threadId(),
-                  checkedCommit),
-              WRITE_RPC_TIMEOUT);
+          return EnvironmentHostWorkspaceAdapter.checkedCheckout(
+              call(
+                  route,
+                  EnvironmentNodeRpc.WORKSPACE_FORK,
+                  new EnvironmentNodeRpc.WorkspaceForkRequest(
+                      checked.host().environmentId().value(),
+                      checked.host().daemonInstanceId(),
+                      checked.sessionId(),
+                      checked.threadId(),
+                      checkedCommit),
+                  WRITE_RPC_TIMEOUT));
         });
   }
 
@@ -119,11 +121,12 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
           if (route.local()) {
             return local.inspect(checked);
           }
-          return call(
-              route,
-              EnvironmentNodeRpc.WORKSPACE_INSPECT,
-              targetRequest(checked),
-              QUERY_RPC_TIMEOUT);
+          return EnvironmentHostWorkspaceAdapter.checkedStatus(
+              call(
+                  route,
+                  EnvironmentNodeRpc.WORKSPACE_INSPECT,
+                  targetRequest(checked),
+                  QUERY_RPC_TIMEOUT));
         });
   }
 
@@ -148,7 +151,7 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
                       checked.threadId(),
                       checkedOperation),
                   WRITE_RPC_TIMEOUT);
-          return requiredCommit(response);
+          return EnvironmentHostWorkspaceAdapter.requiredCommit(response);
         });
   }
 
@@ -167,7 +170,7 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
                   EnvironmentNodeRpc.WORKSPACE_REBUILD,
                   targetRequest(checked),
                   WRITE_RPC_TIMEOUT);
-          return requiredCommit(response);
+          return EnvironmentHostWorkspaceAdapter.requiredCommit(response);
         });
   }
 
@@ -183,7 +186,7 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
           if (route.local()) {
             return local.mergeBase(host, checkedSession, checkedSource, checkedTarget);
           }
-          EnvironmentNodeRpc.WorkspaceCommitResponse response =
+          EnvironmentNodeRpc.WorkspaceMergeBaseResponse response =
               call(
                   route,
                   EnvironmentNodeRpc.WORKSPACE_MERGE_BASE,
@@ -194,7 +197,7 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
                       checkedSource,
                       checkedTarget),
                   QUERY_RPC_TIMEOUT);
-          return response.commit();
+          return EnvironmentHostWorkspaceAdapter.checkedMergeBase(response);
         });
   }
 
@@ -221,7 +224,8 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
                       checkedFrom,
                       checkedTo),
                   QUERY_RPC_TIMEOUT);
-          return response.changes();
+          return EnvironmentHostWorkspaceAdapter.checkedChanges(
+              response == null ? null : response.changes());
         });
   }
 
@@ -249,25 +253,9 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
                       path,
                       maxBytes),
                   QUERY_RPC_TIMEOUT);
-          if (response.data() == null || response.data().length > maxBytes) {
-            throw DomainException.unavailable(
-                WORKSPACE_UNAVAILABLE, "Workspace owner returned an invalid read result");
-          }
-          return response.data();
+          return EnvironmentHostWorkspaceAdapter.checkedRead(
+              response == null ? null : response.data(), maxBytes);
         });
-  }
-
-  private static String requiredCommit(EnvironmentNodeRpc.WorkspaceCommitResponse response) {
-    if (response == null || response.commit() == null) {
-      throw DomainException.unavailable(
-          WORKSPACE_UNAVAILABLE, "Workspace owner returned an invalid commit");
-    }
-    try {
-      return EnvironmentHostWorkspaceAdapter.requireCommit(response.commit());
-    } catch (DomainException invalid) {
-      throw DomainException.unavailable(
-          WORKSPACE_UNAVAILABLE, "Workspace owner returned an invalid commit");
-    }
   }
 
   private static EnvironmentNodeRpc.WorkspaceTargetRequest targetRequest(Target target) {

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.environment.cluster;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -17,8 +18,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
@@ -28,7 +33,9 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoute
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 class EnvironmentHostWorkspaceRoutingServiceTest {
@@ -100,16 +107,18 @@ class EnvironmentHostWorkspaceRoutingServiceTest {
   }
 
   @Test
-  void remoteMergeBaseNullAndStableFailureCodesMapSymmetrically() throws IOException {
+  void remoteMergeBaseAcceptsOnlyExplicitNullAndFailureCodesMapSymmetrically() throws IOException {
     when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.remote(OWNER));
+    var nodes = JsonNodeFactory.instance;
     when(rpc.call(
             eq(OWNER),
             eq(EnvironmentNodeRpc.WORKSPACE_MERGE_BASE),
             any(EnvironmentNodeRpc.WorkspaceMergeBaseRequest.class),
             eq(Duration.ofSeconds(18))))
-        .thenReturn(new EnvironmentNodeRpc.WorkspaceCommitResponse(null))
+        .thenReturn(new EnvironmentNodeRpc.WorkspaceMergeBaseResponse(nodes.nullNode()))
         .thenThrow(
             new NodeRpc.Failure(HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE, "raw git /secret"))
+        .thenThrow(new NodeRpc.Failure(HostWorkspace.WORKSPACE_MATERIAL_UNAVAILABLE, "raw path"))
         .thenThrow(new NodeRpc.Failure(EnvironmentHostQueries.HOST_PREPARATION_STALE, "moved"))
         .thenThrow(new IOException("connection reset"));
 
@@ -121,6 +130,12 @@ class EnvironmentHostWorkspaceRoutingServiceTest {
     assertEquals(HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE, missing.reason());
     assertFalse(missing.getMessage().contains("/secret"));
 
+    DomainException material =
+        assertThrows(
+            DomainException.class, () -> service.mergeBase(STAMP, SESSION, COMMIT, "b".repeat(40)));
+    assertEquals(DomainErrorCode.NOT_FOUND, material.code());
+    assertEquals(HostWorkspace.WORKSPACE_MATERIAL_UNAVAILABLE, material.reason());
+
     DomainException stale =
         assertThrows(
             DomainException.class, () -> service.mergeBase(STAMP, SESSION, COMMIT, "b".repeat(40)));
@@ -130,6 +145,94 @@ class EnvironmentHostWorkspaceRoutingServiceTest {
         assertThrows(
             DomainException.class, () -> service.mergeBase(STAMP, SESSION, COMMIT, "b".repeat(40)));
     assertEquals(EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE, unavailable.reason());
+  }
+
+  @Test
+  void remoteRpcResponsesAreShapeValidatedBeforeReturningToCaller() throws IOException {
+    when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.remote(OWNER));
+    var mapper = JsonValues.strictBuilder(JsonMapper.builder()).build();
+    var nodes = JsonNodeFactory.instance;
+
+    // Missing field (Java null) and empty string merge-base responses are rejected, never null.
+    for (EnvironmentNodeRpc.WorkspaceMergeBaseResponse invalid :
+        List.of(
+            new EnvironmentNodeRpc.WorkspaceMergeBaseResponse(null),
+            new EnvironmentNodeRpc.WorkspaceMergeBaseResponse(nodes.textNode("")))) {
+      when(rpc.call(
+              eq(OWNER),
+              eq(EnvironmentNodeRpc.WORKSPACE_MERGE_BASE),
+              any(EnvironmentNodeRpc.WorkspaceMergeBaseRequest.class),
+              eq(Duration.ofSeconds(18))))
+          .thenReturn(invalid);
+      assertEquals(
+          HostWorkspace.WORKSPACE_UNAVAILABLE,
+          assertThrows(
+                  DomainException.class, () -> service.mergeBase(STAMP, SESSION, COMMIT, COMMIT))
+              .reason());
+    }
+
+    // Prove mapper JSON roundtrip keeps explicit null distinguishable from missing field.
+    byte[] explicitNull =
+        mapper.writeValueAsBytes(
+            new EnvironmentNodeRpc.WorkspaceMergeBaseResponse(nodes.nullNode()));
+    var decodedNull =
+        mapper.readValue(explicitNull, EnvironmentNodeRpc.WorkspaceMergeBaseResponse.class);
+    assertEquals(nodes.nullNode(), decodedNull.commit());
+    var missingNode =
+        mapper.readValue(
+            "{\"other\":1}".getBytes(StandardCharsets.UTF_8),
+            EnvironmentNodeRpc.WorkspaceMergeBaseResponse.class);
+    assertNull(missingNode.commit());
+
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_PREPARE),
+            any(EnvironmentNodeRpc.WorkspaceTargetRequest.class),
+            eq(Duration.ofSeconds(28))))
+        .thenReturn(new HostWorkspace.Checkout("relative/path", COMMIT))
+        .thenReturn(new HostWorkspace.Checkout("/abs/path", "short"));
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> service.prepare(TARGET)).reason());
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> service.prepare(TARGET)).reason());
+
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_DIFF),
+            any(EnvironmentNodeRpc.WorkspaceDiffRequest.class),
+            eq(Duration.ofSeconds(18))))
+        .thenReturn(
+            new EnvironmentNodeRpc.WorkspaceChangesResponse(
+                List.of(new HostWorkspace.Change("../x", "ADDED"))));
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> service.diff(STAMP, SESSION, COMMIT, COMMIT))
+            .reason());
+
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_READ),
+            any(EnvironmentNodeRpc.WorkspaceReadRequest.class),
+            eq(Duration.ofSeconds(18))))
+        .thenReturn(new EnvironmentNodeRpc.WorkspaceReadResponse(new byte[] {1, 2, 3}));
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> service.read(STAMP, SESSION, COMMIT, "a", 2))
+            .reason());
+  }
+
+  @Test
+  void remoteZeroByteReadRoundTripsEmptyPayload() throws IOException {
+    when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.remote(OWNER));
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_READ),
+            any(EnvironmentNodeRpc.WorkspaceReadRequest.class),
+            eq(Duration.ofSeconds(18))))
+        .thenReturn(new EnvironmentNodeRpc.WorkspaceReadResponse(new byte[0]));
+    assertArrayEquals(new byte[0], service.read(STAMP, SESSION, COMMIT, "empty.txt", 1024));
   }
 
   @Test

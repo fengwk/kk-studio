@@ -92,11 +92,11 @@ class EnvironmentHostWorkspaceAdapterTest {
     reply(false, "{\"directory\":\"" + DIR + "\",\"commit\":\"\"}");
     DomainException missingCommit =
         assertThrows(DomainException.class, () -> adapter.prepare(TARGET));
-    assertEquals(HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE, missingCommit.reason());
+    assertEquals(HostWorkspace.WORKSPACE_UNAVAILABLE, missingCommit.reason());
   }
 
   @Test
-  void inspectMapsNullableCommitAndReason() {
+  void inspectMapsNullableCommitAndStrictReasonAllowlist() {
     reply(
         false,
         "{\"directory\":\""
@@ -111,23 +111,39 @@ class EnvironmentHostWorkspaceAdapterTest {
         "{\"directory\":\"" + DIR + "\",\"commit\":null,\"unavailableReason\":\"NOT_PREPARED\"}");
     assertEquals(new HostWorkspace.Status(DIR, null, "NOT_PREPARED"), adapter.inspect(TARGET));
 
-    reply(false, "{\"directory\":\"" + DIR + "\",\"commit\":null,\"unavailableReason\":null}");
-    DomainException invalid = assertThrows(DomainException.class, () -> adapter.inspect(TARGET));
-    assertEquals(HostWorkspace.WORKSPACE_UNAVAILABLE, invalid.reason());
+    for (String bad :
+        List.of(
+            "{\"directory\":\"" + DIR + "\",\"commit\":null,\"unavailableReason\":null}",
+            "{\"directory\":\"" + DIR + "\",\"commit\":null,\"unavailableReason\":\"WEIRD\"}",
+            "{\"commit\":null,\"unavailableReason\":\"NOT_PREPARED\"}")) {
+      reply(false, bad);
+      assertEquals(
+          HostWorkspace.WORKSPACE_UNAVAILABLE,
+          assertThrows(DomainException.class, () -> adapter.inspect(TARGET)).reason());
+    }
   }
 
   @Test
-  void mergeBaseReturnsNullOnlyForEmptyResultAndNeverForMissingCommitOrFailure() {
+  void mergeBaseAcceptsOnlyExplicitNullForNoBaseAndNeverEmptyOrMissingField() {
     reply(false, "{\"commit\":null}");
     assertNull(adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B));
     assertSent(
         "MERGE_BASE", 15, "\"source\":\"" + COMMIT_A + "\"", "\"target\":\"" + COMMIT_B + "\"");
 
-    reply(false, "{\"commit\":\"\"}");
-    assertNull(adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B));
-
     reply(false, "{\"commit\":\"" + COMMIT_A + "\"}");
     assertEquals(COMMIT_A, adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B));
+
+    for (String invalid :
+        List.of("{\"commit\":\"\"}", "{}", "{\"commit\":123}", "{\"commit\":\"\" , \"extra\":1}")) {
+      reply(false, invalid);
+      assertEquals(
+          HostWorkspace.WORKSPACE_UNAVAILABLE,
+          assertThrows(
+                  DomainException.class,
+                  () -> adapter.mergeBase(STAMP, SESSION, COMMIT_A, COMMIT_B))
+              .reason(),
+          invalid);
+    }
 
     reply(true, "{\"code\":\"WORKSPACE_COMMIT_UNAVAILABLE\"}");
     DomainException missing =
@@ -143,7 +159,7 @@ class EnvironmentHostWorkspaceAdapterTest {
   }
 
   @Test
-  void diffAndReadValidateReturnedShapesAndByteLimits() {
+  void diffAndReadValidateReturnedShapesLimitsAndZeroBytePayload() {
     reply(false, "{\"changes\":[{\"path\":\"src/a.java\",\"kind\":\"MODIFIED\"}]}");
     assertEquals(
         List.of(new HostWorkspace.Change("src/a.java", "MODIFIED")),
@@ -156,11 +172,14 @@ class EnvironmentHostWorkspaceAdapterTest {
         assertThrows(DomainException.class, () -> adapter.diff(STAMP, SESSION, COMMIT_A, COMMIT_B))
             .reason());
 
-    reply(false, "{\"changes\":[{\"path\":\"src/a.java\",\"kind\":\"MODIFIED\",\"extra\":1}]}");
+    reply(false, "{\"changes\":[{\"path\":\"C:/a.java\",\"kind\":\"MODIFIED\"}]}");
     assertEquals(
         HostWorkspace.WORKSPACE_UNAVAILABLE,
         assertThrows(DomainException.class, () -> adapter.diff(STAMP, SESSION, COMMIT_A, COMMIT_B))
             .reason());
+
+    reply(false, "{\"size\":0,\"data\":\"\"}");
+    assertArrayEquals(new byte[0], adapter.read(STAMP, SESSION, COMMIT_A, "empty.txt", 1024));
 
     byte[] content = "binary\0payload".getBytes(StandardCharsets.UTF_8);
     String encoded = Base64.getEncoder().encodeToString(content);
@@ -175,6 +194,91 @@ class EnvironmentHostWorkspaceAdapterTest {
                 DomainException.class,
                 () -> adapter.read(STAMP, SESSION, COMMIT_A, "bin.dat", 1024))
             .reason());
+
+    // Success responses carrying unexpected tool contents are rejected.
+    when(daemons.invokeOnReadyInstance(
+            eq(STAMP.environmentId()), eq(STAMP.daemonInstanceId()), any(), any()))
+        .thenAnswer(
+            invocation -> {
+              EnvironmentCapabilityExecutionRequest request = invocation.getArgument(2);
+              invocation
+                  .getArgument(3, EnvironmentCapabilityExecutionListener.class)
+                  .onComplete(
+                      new EnvironmentCapabilityResult(
+                          request.call().id(),
+                          List.of(new TextResultContent("unexpected")),
+                          false,
+                          "{\"size\":0,\"data\":\"\"}"));
+              return handle;
+            });
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> adapter.read(STAMP, SESSION, COMMIT_A, "e", 10))
+            .reason());
+  }
+
+  @Test
+  void relativePathShapeMatchesSharedGoJavaVectors() {
+    List<String> valid =
+        List.of("a.txt", "src/dir/file-name_1.go", "a".repeat(4096), "文".repeat(1365));
+    List<String> invalid =
+        List.of(
+            "",
+            ".",
+            "..",
+            "./a.txt",
+            "a/./b.txt",
+            "a/../b.txt",
+            "a//b.txt",
+            "/a.txt",
+            "a.txt/",
+            "a\\b.txt",
+            "C:/a.txt",
+            "C:a.txt",
+            "dir/a:b.txt",
+            ".git/config",
+            ".git",
+            ".env",
+            "dir/.env.local",
+            ".ssh/id_rsa",
+            "dir/id_ed25519",
+            "keys/cert.pem",
+            "a\nb.txt",
+            "a\0b.txt",
+            "a".repeat(4097),
+            "文".repeat(1366));
+    for (String path : valid) {
+      assertTrue(EnvironmentHostWorkspaceAdapter.validRelativePath(path), path);
+    }
+    for (String path : invalid) {
+      assertFalse(EnvironmentHostWorkspaceAdapter.validRelativePath(path), path);
+      assertThrows(
+          DomainException.class, () -> EnvironmentHostWorkspaceAdapter.requireRead(path, 100));
+    }
+    verifyNoInteractions(daemons);
+  }
+
+  @Test
+  void stableErrorCodesSeparateMaterialCommitAndRepositoryCorruption() {
+    DomainException material =
+        EnvironmentHostWorkspaceAdapter.errorForCode(HostWorkspace.WORKSPACE_MATERIAL_UNAVAILABLE);
+    assertEquals(DomainErrorCode.NOT_FOUND, material.code());
+    assertEquals(HostWorkspace.WORKSPACE_MATERIAL_UNAVAILABLE, material.reason());
+
+    DomainException commit =
+        EnvironmentHostWorkspaceAdapter.errorForCode(HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE);
+    assertEquals(DomainErrorCode.CONFLICT, commit.code());
+    assertEquals(HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE, commit.reason());
+
+    DomainException corrupt =
+        EnvironmentHostWorkspaceAdapter.errorForCode(HostWorkspace.WORKSPACE_REPOSITORY_CORRUPT);
+    assertEquals(DomainErrorCode.CONFLICT, corrupt.code());
+    assertEquals(HostWorkspace.WORKSPACE_REPOSITORY_CORRUPT, corrupt.reason());
+
+    DomainException unparsed =
+        EnvironmentHostWorkspaceAdapter.mapDaemonError(
+            new EnvironmentCapabilityResult("c", List.of(), true, "{}"));
+    assertEquals(HostWorkspace.WORKSPACE_UNAVAILABLE, unparsed.reason());
   }
 
   @Test
@@ -205,11 +309,7 @@ class EnvironmentHostWorkspaceAdapterTest {
                           request.call().id(),
                           List.of(new TextResultContent(dirty)),
                           true,
-                          "{\"code\":\""
-                              + HostWorkspace.WORKSPACE_UNHEALTHY
-                              + "\",\"stderr\":\""
-                              + dirty
-                              + "\"}"));
+                          "{\"code\":\"" + HostWorkspace.WORKSPACE_UNHEALTHY + "\"}"));
               return handle;
             });
     DomainException unhealthy = assertThrows(DomainException.class, () -> adapter.prepare(TARGET));
