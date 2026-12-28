@@ -51,7 +51,7 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
     boolean reuse = !plan.nativeSessionId().isEmpty();
     String path;
     try {
-      path = historyTemp.publishHandoff(execution.tempTarget(), cut).path();
+      path = historyTemp.publishHandoff(execution.session(), execution.tempTarget(), cut).path();
     } catch (DomainException failure) {
       if (!"TEMP_PUBLISH_REJECTED".equals(failure.reason())) {
         throw failure;

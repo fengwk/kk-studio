@@ -25,12 +25,14 @@ class LocalLaunchPreparationTest {
     var turn = UUID.randomUUID();
     var actor = UUID.randomUUID();
     var session = UUID.randomUUID();
+    var rootSession = UUID.randomUUID();
     var root = UUID.randomUUID();
     var space = UUID.randomUUID();
     var environment = UUID.randomUUID();
     var execution =
-        new Execution(turn, actor, session, session, root, space, environment, "/workspace");
-    var target = new TempExecutionTarget(actor, space, session, root, environment, "/workspace");
+        new Execution(turn, actor, session, rootSession, root, space, environment, "/workspace");
+    var target =
+        new TempExecutionTarget(actor, space, rootSession, root, environment, "/workspace");
     var inputs = mock(LocalInputMaterializer.class);
     var history = mock(HistoryTempMaterializer.class);
     var cut = UUID.randomUUID();
@@ -42,7 +44,7 @@ class LocalLaunchPreparationTest {
         .thenReturn(new Prepared<>(new Input("original user", List.of()), List.of()));
     when(inputs.materialize(execution, prior))
         .thenReturn(new Prepared<>(new Input("handoff attachment", List.of()), List.of()));
-    when(history.publishHandoff(target, cut))
+    when(history.publishHandoff(session, target, cut))
         .thenReturn(new Publication(UUID.randomUUID(), "history.md", "/private/history.md"));
     var plan =
         new LocalTurnPlan(

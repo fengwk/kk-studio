@@ -36,10 +36,14 @@ public class HistoryTempMaterializer {
     this.temp = temp;
   }
 
-  /** For a trusted execution, writes its own Session's immutable prefix at the specified cut. */
-  public Publication publishHandoff(TempExecutionTarget execution, UUID cutEntryId) {
-    var path = runtimes.getObject().getSessionEntryPath(execution.session(), cutEntryId);
-    return publish(execution, "history.md", List.of(new Section("Conversation", path.entries())));
+  /**
+   * Writes the source Session's immutable prefix at the cut into the target directory. A child
+   * execution keeps history in its private Session while the target belongs to the public root.
+   */
+  public Publication publishHandoff(
+      UUID sourceSession, TempExecutionTarget target, UUID cutEntryId) {
+    var path = runtimes.getObject().getSessionEntryPath(sourceSession, cutEntryId);
+    return publish(target, "history.md", List.of(new Section("Conversation", path.entries())));
   }
 
   /** Call only with fixed cuts whose source read access has already been checked. */
