@@ -11,24 +11,20 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDelegationLedger.Entry;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.CommandProgress;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.OpenTurnRow;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadControlRow;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
@@ -37,19 +33,22 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper.Tur
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 
 /** Authorized, idempotent, one-level cross-session delegation over existing business services. */
 @Service
 public class ChatSpaceDelegationService {
-  public static final int MAX_DISPATCHES_PER_SOURCE = 8;
-  public static final int MAX_CONCURRENT_TARGETS = 4;
+  public static final int MAX_DISPATCHES_PER_CONTROL = 8;
+  public static final int MAX_CONCURRENT_CONTROLS = 4;
   public static final long MAX_WAIT_SECONDS = 15;
 
   private static final long POLL_MILLIS = 200;
@@ -86,20 +85,18 @@ public class ChatSpaceDelegationService {
   private final ChatSpaceSessionCreation sessionCreation;
   private final ObjectProvider<HarnessTurnSubmissionService> turnSubmissions;
   private final ObjectProvider<HarnessThreadService> threads;
-  private final HarnessRuntime runtime;
   private final SpaceRelations relations;
   private final SpaceAccess access;
   private final AgentAccessQuery agents;
   private final HarnessPlacementQuery placements;
   private final ChatSpaceDelegationLedger ledger;
   private final JdbcClient jdbc;
-  private final TransactionTemplate writes;
+  private final TransactionTemplate checks;
 
   public ChatSpaceDelegationService(
       ChatSpaceSessionCreation sessionCreation,
       ObjectProvider<HarnessTurnSubmissionService> turnSubmissions,
       ObjectProvider<HarnessThreadService> threads,
-      HarnessRuntime runtime,
       SpaceRelations relations,
       SpaceAccess access,
       AgentAccessQuery agents,
@@ -110,354 +107,424 @@ public class ChatSpaceDelegationService {
     this.sessionCreation = Objects.requireNonNull(sessionCreation);
     this.turnSubmissions = Objects.requireNonNull(turnSubmissions);
     this.threads = Objects.requireNonNull(threads);
-    this.runtime = Objects.requireNonNull(runtime);
     this.relations = Objects.requireNonNull(relations);
     this.access = Objects.requireNonNull(access);
     this.agents = Objects.requireNonNull(agents);
     this.placements = Objects.requireNonNull(placements);
     this.ledger = Objects.requireNonNull(ledger);
     this.jdbc = Objects.requireNonNull(jdbc);
-    this.writes = new TransactionTemplate(transactions);
-    this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    this.checks = new TransactionTemplate(transactions);
+    this.checks.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
-
-  private record CreatedSession(UUID sessionId, UUID threadId) {}
 
   public Map<String, Object> sessionCreate(Execution execution, SessionCreate request) {
-    return Objects.requireNonNull(
-        writes.execute(
-            status -> {
-              lockSource(execution.rootThread());
-              verifySource(execution, true);
-              checkLimits(execution, request.key());
-              CreatedSession created = createSessionInMode(execution, request);
-              CommandProgress progress =
-                  placements
-                      .commandByKey(created.threadId(), request.key())
-                      .filter(item -> item.controlId() != null)
-                      .orElseThrow(
-                          () ->
-                              DomainException.conflict(
-                                  "DELEGATION_COMMAND_MISSING", "Accepted command is unavailable"));
-              record(
-                  execution,
-                  request.key(),
-                  created.threadId(),
-                  progress.sequence(),
-                  progress.controlId());
-              Map<String, Object> result = new LinkedHashMap<>();
-              result.put("sessionId", created.sessionId());
-              result.put("threadId", created.threadId());
-              result.put("commandSequence", progress.sequence());
-              result.put("controlId", progress.controlId());
-              result.put("key", request.key());
-              return result;
-            }));
-  }
-
-  private CreatedSession createSessionInMode(Execution execution, SessionCreate request) {
-    if (request.cwd() == null || request.cwd().isEmpty()) {
-      return createManaged(execution, request);
-    }
-    if (!access.canUseEnv(execution.actor(), request.environmentId(), execution.space())
-        || !access.canUseAgent(execution.actor(), request.agentId(), execution.space())) {
-      throw DomainException.notFound("session-assets", "Session assets are not available");
-    }
-    ChatSpaceSessionCreatedDTO created =
-        sessionCreation.create(
-            execution.actor(),
-            execution.space(),
+    String hash =
+        requestHash(
+            "session.create",
             request.key(),
-            new ChatSpaceSessionCreateDTO(
-                request.title(),
-                null,
-                request.environmentId(),
-                request.cwd(),
-                request.agentId(),
-                textContents(request.message())));
-    return new CreatedSession(created.sessionId(), created.threadId());
+            request.agentId(),
+            request.environmentId(),
+            request.title(),
+            request.cwd() == null ? "-" : request.cwd(),
+            request.message());
+    UUID targetThread =
+        ChatSpaceSessionCreation.id(
+            "thread", execution.actor().toString() + execution.space() + request.key());
+    String sessionName = request.title();
+    BiConsumer<Runnable, Runnable> action =
+        (before, after) -> {
+          if (request.cwd() == null || request.cwd().isEmpty()) {
+            createManaged(execution, request);
+          }
+          sessionCreation.create(
+              execution.actor(),
+              execution.space(),
+              request.key(),
+              new ChatSpaceSessionCreateDTO(
+                  sessionName,
+                  null,
+                  request.environmentId(),
+                  request.cwd(),
+                  request.agentId(),
+                  textContents(request.message())),
+              before,
+              after);
+        };
+    return runDispatch(execution, request.key(), hash, targetThread, true, () -> {}, action);
   }
 
   public Map<String, Object> threadBranch(Execution execution, Branch request) {
-    return Objects.requireNonNull(
-        writes.execute(
-            status -> {
-              lockSource(execution.rootThread());
-              verifySource(execution, true);
-              ThreadState source = requirePublicThread(execution, request.threadId(), false);
-              checkLimits(execution, request.key());
-              if (!access.canUseAgent(execution.actor(), request.agentId(), execution.space())) {
-                throw DomainException.notFound("agent", "Agent is not available in this space");
-              }
-              TurnReceipt receipt =
-                  sessionCreation.branch(
-                      execution.actor(),
-                      execution.space(),
-                      request.threadId(),
-                      request.key(),
-                      new ChatSpaceBranchCreateDTO(
-                          request.title(),
-                          request.head(),
-                          request.entry(),
-                          request.agentId(),
-                          textContents(request.message())));
-              record(
-                  execution,
-                  request.key(),
-                  receipt.threadId(),
-                  receipt.commandSequence(),
-                  receipt.turnId());
-              return receiptMap(
-                  receipt.threadId(),
-                  receipt.commandSequence(),
-                  receipt.turnId(),
-                  request.key(),
-                  source.sessionId());
-            }));
+    String hash =
+        requestHash(
+            "thread.branch",
+            request.key(),
+            request.threadId(),
+            request.agentId(),
+            request.title(),
+            request.head() == null ? "-" : request.head(),
+            request.entry() == null ? "-" : request.entry(),
+            request.message());
+    UUID targetThread =
+        ChatSpaceSessionCreation.id(
+            "branch-thread",
+            execution.actor().toString() + request.threadId().toString() + request.key());
+    BiConsumer<Runnable, Runnable> action =
+        (before, after) ->
+            sessionCreation.branch(
+                execution.actor(),
+                execution.space(),
+                request.threadId(),
+                request.key(),
+                new ChatSpaceBranchCreateDTO(
+                    request.title(),
+                    request.head(),
+                    request.entry(),
+                    request.agentId(),
+                    textContents(request.message())),
+                before,
+                after);
+    return runDispatch(
+        execution,
+        request.key(),
+        hash,
+        targetThread,
+        true,
+        () -> requirePublicTarget(execution, request.threadId(), false),
+        action);
   }
 
   public Map<String, Object> threadSend(Execution execution, Send request) {
-    return Objects.requireNonNull(
-        writes.execute(
-            status -> {
-              lockSource(execution.rootThread());
-              verifySource(execution, true);
-              ThreadState target = requirePublicThread(execution, request.threadId(), true);
-              checkLimits(execution, request.key());
-              if (request.agentId() != null
-                  && !access.canUseAgent(execution.actor(), request.agentId(), execution.space())) {
-                throw DomainException.notFound("agent", "Agent is not available in this space");
-              }
-              TurnReceipt receipt =
-                  turnSubmissions
-                      .getObject()
-                      .submit(
-                          execution.actor(),
-                          new TurnSubmission(
-                              request.threadId(),
-                              request.key(),
-                              request.head(),
-                              request.agentId(),
-                              null,
-                              request.control(),
-                              message(request.message())));
-              record(
-                  execution,
-                  request.key(),
-                  receipt.threadId(),
-                  receipt.commandSequence(),
-                  receipt.turnId());
-              return receiptMap(
-                  receipt.threadId(),
-                  receipt.commandSequence(),
-                  receipt.turnId(),
-                  request.key(),
-                  target.sessionId());
-            }));
+    String hash =
+        requestHash(
+            "thread.send",
+            request.key(),
+            request.threadId(),
+            request.head() == null ? "-" : request.head(),
+            request.agentId() == null ? "-" : request.agentId(),
+            request.control() == null ? "-" : request.control(),
+            request.message());
+    boolean startsControl = request.control() == null;
+    BiConsumer<Runnable, Runnable> action =
+        (before, after) ->
+            turnSubmissions
+                .getObject()
+                .submit(
+                    execution.actor(),
+                    new TurnSubmission(
+                        request.threadId(),
+                        request.key(),
+                        request.head(),
+                        request.agentId(),
+                        null,
+                        request.control(),
+                        new AgentMessage(
+                            AgentMessageRole.USER,
+                            List.of(new TextMessageContent(request.message())))),
+                    before,
+                    after);
+    return runDispatch(
+        execution,
+        request.key(),
+        hash,
+        request.threadId(),
+        startsControl,
+        () -> requirePublicTarget(execution, request.threadId(), true),
+        action);
   }
 
   public Map<String, Object> threadStop(Execution execution, Stop request) {
-    return Objects.requireNonNull(
-        writes.execute(
-            status -> {
-              verifySource(execution, false);
-              ThreadState target = requirePublicThread(execution, request.threadId(), true);
-              ledger
-                  .findControl(
-                      execution.rootThread(),
-                      execution.actor(),
-                      request.threadId(),
-                      request.control())
-                  .orElseThrow(
-                      () ->
-                          DomainException.forbidden(
-                              "DISPATCH_NOT_OWNED", "Not a delegated control"));
-              HarnessThreadStopResultDTO stopped =
-                  threads
-                      .getObject()
-                      .stop(
-                          new StudioPrincipal(execution.actor(), StudioRole.USER),
-                          new TurnStopCommand(
-                              request.threadId(),
-                              execution.actor(),
-                              request.control(),
-                              request.key(),
-                              target.version()));
-              Map<String, Object> result = new LinkedHashMap<>();
-              result.put("threadId", request.threadId());
-              result.put("controlId", request.control());
-              result.put("status", stopped.getStatus().name());
-              result.put("key", request.key());
-              return result;
-            }));
+    ThreadControlRow target =
+        Objects.requireNonNull(
+            checks.execute(
+                status -> {
+                  access.lockUse(execution.actor(), execution.space(), List.of(), false);
+                  verifySourceControl(execution);
+                  ThreadControlRow row = requirePublicTarget(execution, request.threadId(), true);
+                  ledger
+                      .findStoppableControl(
+                          execution.turnId(),
+                          execution.actor(),
+                          request.threadId(),
+                          request.control())
+                      .orElseThrow(
+                          () ->
+                              DomainException.forbidden(
+                                  "DISPATCH_NOT_OWNED",
+                                  "Control was not started by this delegation"));
+                  return row;
+                }));
+    HarnessThreadStopResultDTO stopped =
+        threads
+            .getObject()
+            .stop(
+                new StudioPrincipal(execution.actor(), StudioRole.USER),
+                new TurnStopCommand(
+                    request.threadId(),
+                    execution.actor(),
+                    request.control(),
+                    request.key(),
+                    target.version()));
+    Map<String, Object> result = new LinkedHashMap<>();
+    result.put("threadId", request.threadId());
+    result.put("controlId", request.control());
+    result.put("status", stopped.getStatus().name());
+    result.put("key", request.key());
+    return result;
   }
 
-  /** Polls short autocommit reads without holding any transaction or database lock. */
   public Map<String, Object> threadWait(
       Execution execution, Wait request, BooleanSupplier authorized) {
     Entry owned =
         ledger
             .findCommand(
-                execution.rootThread(), execution.actor(), request.threadId(), request.sequence())
+                execution.turnId(), execution.actor(), request.threadId(), request.sequence())
             .filter(entry -> entry.spaceId().equals(execution.space()))
             .orElseThrow(
                 () -> DomainException.forbidden("DISPATCH_NOT_OWNED", "Not a dispatched command"));
     long timeoutSeconds = Math.min(MAX_WAIT_SECONDS, Math.max(0L, request.timeoutSeconds()));
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
     while (true) {
+      checkWaitAccess(execution, owned, authorized);
       CommandProgress progress =
           placements
               .commandBySequence(owned.targetThreadId(), owned.targetSequence())
               .orElseThrow(() -> DomainException.notFound("command", "Command not found"));
       if (!"QUEUED".equals(progress.state())) {
+        checkWaitAccess(execution, owned, authorized);
         return waitMap(owned, progress, false);
       }
       long remaining = deadline - System.nanoTime();
-      if (remaining <= 0 || !authorized.getAsBoolean()) {
-        return waitMap(owned, progress, remaining <= 0);
+      if (remaining <= 0) {
+        checkWaitAccess(execution, owned, authorized);
+        return waitMap(owned, progress, true);
       }
       try {
         Thread.sleep(Math.min(POLL_MILLIS, Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remaining))));
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
+        checkWaitAccess(execution, owned, authorized);
         return waitMap(owned, progress, false);
       }
     }
   }
 
-  /**
-   * Integration seam for the workspace-create slice's WorkspaceMode.MANAGED path. Until integrated,
-   * MANAGED fails explicitly and never falls back to an EXISTING or source directory.
-   */
-  private CreatedSession createManaged(Execution execution, SessionCreate request) {
-    throw DomainException.unavailable(
-        "WORKSPACE_MANAGED_UNAVAILABLE", "MANAGED workspace creation is not integrated yet");
+  private Map<String, Object> runDispatch(
+      Execution execution,
+      UUID key,
+      String requestHash,
+      UUID targetThreadId,
+      boolean startsControl,
+      Runnable targetCheck,
+      BiConsumer<Runnable, Runnable> action) {
+    Entry prior = ledger.findByKey(execution.turnId(), key).orElse(null);
+    if (prior != null) {
+      return replayDispatch(execution, key, requestHash, targetCheck, prior);
+    }
+    AtomicReference<Entry> recorded = new AtomicReference<>();
+    Runnable before =
+        () -> {
+          targetCheck.run();
+          checkAdmissionBefore(execution, key, targetThreadId);
+        };
+    Runnable after =
+        () -> {
+          CommandProgress progress =
+              placements
+                  .commandByKey(targetThreadId, key)
+                  .filter(item -> item.controlId() != null)
+                  .orElseThrow(
+                      () ->
+                          DomainException.conflict(
+                              "DELEGATION_COMMAND_MISSING", "Accepted command is unavailable"));
+          Entry entry =
+              new Entry(
+                  execution.turnId(),
+                  key,
+                  requestHash,
+                  execution.rootThread(),
+                  execution.actor(),
+                  execution.space(),
+                  targetThreadId,
+                  progress.sequence(),
+                  progress.controlId(),
+                  startsControl);
+          ledger.insert(entry);
+          recorded.set(entry);
+        };
+    action.accept(before, after);
+    Entry entry = recorded.get();
+    if (entry == null) {
+      throw DomainException.conflict(
+          "IDEMPOTENCY_KEY_REUSED", "Key belongs to an existing command outside this delegation");
+    }
+    UUID sessionId = threadSessionId(entry.targetThreadId());
+    return receiptMap(
+        sessionId, entry.targetThreadId(), entry.targetSequence(), entry.targetControlId(), key);
   }
 
-  private void lockSource(UUID sourceThreadId) {
+  private Map<String, Object> replayDispatch(
+      Execution execution, UUID key, String requestHash, Runnable targetCheck, Entry prior) {
+    if (!prior.requestHash().equals(requestHash) || !prior.actorId().equals(execution.actor())) {
+      throw DomainException.conflict(
+          "IDEMPOTENCY_KEY_REUSED", "Key was used by a different delegation request or actor");
+    }
+    Objects.requireNonNull(
+        checks.execute(
+            status -> {
+              access.lockUse(execution.actor(), execution.space(), List.of(), false);
+              verifySourceControl(execution);
+              targetCheck.run();
+              return Boolean.TRUE;
+            }));
+    UUID sessionId = threadSessionId(prior.targetThreadId());
+    return receiptMap(
+        sessionId, prior.targetThreadId(), prior.targetSequence(), prior.targetControlId(), key);
+  }
+
+  /**
+   * Runs inside the business service's own READ_COMMITTED admission transaction after its real
+   * space/asset/placement locks, before Harness writes. Host preparation has already completed.
+   */
+  private void checkAdmissionBefore(Execution execution, UUID key, UUID targetThreadId) {
+    lockSourceControl(execution.turnId());
+    verifySourceControl(execution);
+    if (ledger.isDelegatedTargetControl(execution.turnId())) {
+      throw DomainException.forbidden(
+          "DELEGATION_DEPTH_EXCEEDED", "Delegated control targets cannot dispatch outward");
+    }
+    if (placements.commandByKey(targetThreadId, key).isPresent()) {
+      throw DomainException.conflict(
+          "IDEMPOTENCY_KEY_REUSED", "Target command key already exists outside this dispatch");
+    }
+    List<Entry> existing = ledger.listBySourceControl(execution.turnId());
+    if (existing.size() >= MAX_DISPATCHES_PER_CONTROL) {
+      throw DomainException.conflict(
+          "DELEGATION_LIMIT_EXCEEDED", "Each source control may dispatch at most 8 items");
+    }
+    long busyControls =
+        existing.stream().filter(this::running).map(Entry::targetControlId).distinct().count();
+    if (busyControls >= MAX_CONCURRENT_CONTROLS) {
+      throw DomainException.conflict(
+          "DELEGATION_CONCURRENCY_EXCEEDED", "At most 4 target controls may run concurrently");
+    }
+  }
+
+  private UUID verifySourceControl(Execution execution) {
+    UUID space = execution.space();
+    UUID actor = execution.actor();
+    if (relations.membership(space, actor).isEmpty() || !relations.isActive(space)) {
+      throw DomainException.forbidden("SPACE_UNAVAILABLE", "Source space is not available");
+    }
+    ThreadControlRow source =
+        publicRoot(placements.threadControlRow(execution.rootThread()).orElse(null));
+    if (!source.sessionId().equals(execution.session())
+        || "STOPPED".equals(source.executionControl())) {
+      throw DomainException.forbidden("SOURCE_INVALID", "Source execution is not dispatchable");
+    }
+    relations
+        .placement(source.sessionId())
+        .filter(p -> p.spaceId().equals(space))
+        .orElseThrow(() -> DomainException.forbidden("TARGET_OUT_OF_SPACE", "Source out of space"));
+    OpenTurnRow open =
+        placements
+            .openTurnRow(execution.rootThread())
+            .filter(turn -> turn.controlId().equals(execution.turnId()))
+            .filter(turn -> turn.ownerThreadId().equals(execution.rootThread()))
+            .filter(turn -> turn.delegationDepth() == 0)
+            .orElseThrow(
+                () -> DomainException.forbidden("SOURCE_INACTIVE", "Source control is not active"));
+    if (!agents.allowsDelegation(actor, open.agentId())) {
+      throw DomainException.forbidden(
+          "DELEGATION_NOT_ALLOWED", "Explicit owner delegation permission is required");
+    }
+    return open.agentId();
+  }
+
+  private ThreadControlRow requirePublicTarget(
+      Execution execution, UUID targetThreadId, boolean forbidSelf) {
+    if (forbidSelf && targetThreadId.equals(execution.rootThread())) {
+      throw DomainException.forbidden("SELF_DISPATCH_FORBIDDEN", "Cannot target the source Thread");
+    }
+    ThreadControlRow target = publicRoot(placements.threadControlRow(targetThreadId).orElse(null));
+    relations
+        .placement(target.sessionId())
+        .filter(p -> p.spaceId().equals(execution.space()))
+        .orElseThrow(() -> DomainException.forbidden("TARGET_OUT_OF_SPACE", "Cross-space target"));
+    return target;
+  }
+
+  private static ThreadControlRow publicRoot(@Nullable ThreadControlRow row) {
+    if (row == null
+        || !"USER".equals(row.kind())
+        || row.parentThreadId() != null
+        || !row.id().equals(row.rootThreadId())) {
+      throw DomainException.forbidden("TARGET_NOT_PUBLIC", "Target is not a public root Thread");
+    }
+    return row;
+  }
+
+  private void checkWaitAccess(Execution execution, Entry owned, BooleanSupplier authorized) {
+    if (!authorized.getAsBoolean()) {
+      throw DomainException.forbidden(
+          "SOURCE_EXECUTION_ENDED", "Source execution handle is no longer authorized");
+    }
+    if (relations.membership(execution.space(), execution.actor()).isEmpty()
+        || !execution.space().equals(owned.spaceId())) {
+      throw DomainException.forbidden("SPACE_UNAVAILABLE", "Actor is not a member of source space");
+    }
+    ThreadControlRow source =
+        publicRoot(placements.threadControlRow(execution.rootThread()).orElse(null));
+    if (!source.sessionId().equals(execution.session())
+        || relations
+            .placement(source.sessionId())
+            .map(p -> !p.spaceId().equals(execution.space()))
+            .orElse(true)) {
+      throw DomainException.forbidden("SOURCE_INVALID", "Source Thread is no longer in the space");
+    }
+    ThreadControlRow target =
+        publicRoot(placements.threadControlRow(owned.targetThreadId()).orElse(null));
+    var visible = access.visiblePlacement(execution.actor(), target.sessionId());
+    if (visible.isEmpty() || !execution.space().equals(visible.get().spaceId())) {
+      throw DomainException.forbidden(
+          "TARGET_OUT_OF_SPACE", "Target Thread is no longer visible in space");
+    }
+  }
+
+  private boolean running(Entry entry) {
+    ThreadControlRow target = placements.threadControlRow(entry.targetThreadId()).orElse(null);
+    boolean controlActive =
+        target != null
+            && !"STOPPED".equals(target.executionControl())
+            && placements
+                .openTurnRow(entry.targetThreadId())
+                .map(turn -> turn.controlId().equals(entry.targetControlId()))
+                .orElse(false);
+    boolean commandQueued =
+        placements
+            .commandBySequence(entry.targetThreadId(), entry.targetSequence())
+            .map(progress -> "QUEUED".equals(progress.state()))
+            .orElse(false);
+    return controlActive || commandQueued;
+  }
+
+  private void lockSourceControl(UUID sourceControlId) {
     jdbc.sql("select 1 from pg_advisory_xact_lock(hashtextextended(:key, 0))")
-        .param("key", "chat-space-delegation:" + sourceThreadId)
+        .param("key", "chat-space-delegation:" + sourceControlId)
         .query(Integer.class)
         .single();
   }
 
-  private void verifySource(Execution execution, boolean dispatch) {
-    UUID space = execution.space();
-    UUID actor = execution.actor();
-    if (relations.membership(space, actor).isEmpty() || (dispatch && !relations.isActive(space))) {
-      throw DomainException.forbidden("SPACE_UNAVAILABLE", "Source space is not available");
-    }
-    ThreadState source = requirePublicThread(execution, execution.rootThread(), false);
-    if (!source.sessionId().equals(execution.session()) || source.executionControl().isStopped()) {
-      throw DomainException.forbidden("SOURCE_INVALID", "Source execution is not dispatchable");
-    }
-    TurnIdentity identity =
-        runtime.getThreadStatuses(List.of(execution.rootThread())).stream()
-            .findFirst()
-            .map(ThreadStatus::activeTurn)
-            .filter(turn -> turn.turnId().equals(execution.turnId()))
-            .filter(turn -> turn.actorId().equals(actor) && turn.spaceId().equals(space))
-            .filter(turn -> turn.delegationPath().isEmpty())
-            .filter(turn -> !access.revoked(turn))
-            .orElseThrow(
-                () ->
-                    DomainException.forbidden("SOURCE_INACTIVE", "Source execution is not active"));
-    if (!placements.executionOwnedByRoot(
-        execution.session(), execution.turnId(), execution.rootThread())) {
-      throw DomainException.forbidden("SOURCE_NOT_ROOT", "Source execution is not a root turn");
-    }
-    if (ledger.isDelegatedTarget(execution.rootThread())) {
-      throw DomainException.forbidden(
-          "DELEGATION_DEPTH_EXCEEDED", "Delegated control targets cannot dispatch outward");
-    }
-    if (!agents.allowsDelegation(actor, identity.agent().agentId())) {
-      throw DomainException.forbidden(
-          "DELEGATION_NOT_ALLOWED", "Explicit owner delegation permission is required");
-    }
+  private UUID threadSessionId(UUID threadId) {
+    return placements.threadControlRow(threadId).orElseThrow().sessionId();
   }
 
-  private ThreadState requirePublicThread(Execution execution, UUID threadId, boolean forbidSelf) {
-    if (forbidSelf && threadId.equals(execution.rootThread())) {
-      throw DomainException.forbidden("SELF_DISPATCH_FORBIDDEN", "Cannot target the source Thread");
-    }
-    ThreadState thread =
-        runtime.findThreadState(threadId).orElseThrow(() -> DomainException.notFound("thread"));
-    if (thread.kind() != ThreadKind.USER
-        || thread.parentThreadId() != null
-        || !thread.id().equals(thread.rootThreadId())) {
-      throw DomainException.forbidden("TARGET_NOT_PUBLIC", "Target is not a public root Thread");
-    }
-    relations
-        .placement(thread.sessionId())
-        .filter(placement -> placement.spaceId().equals(execution.space()))
-        .orElseThrow(() -> DomainException.forbidden("TARGET_OUT_OF_SPACE", "Cross-space target"));
-    return thread;
-  }
-
-  private void checkLimits(Execution execution, UUID commandKey) {
-    if (ledger.findByKey(execution.rootThread(), commandKey).isPresent()) {
-      return;
-    }
-    List<Entry> existing = ledger.listBySource(execution.rootThread());
-    if (existing.size() >= MAX_DISPATCHES_PER_SOURCE) {
-      throw DomainException.conflict(
-          "DELEGATION_LIMIT_EXCEEDED", "Each source Thread may dispatch at most 8 items");
-    }
-    List<UUID> candidateIds = existing.stream().map(Entry::targetThreadId).distinct().toList();
-    Map<UUID, UUID> activeByTarget = new LinkedHashMap<>();
-    for (ThreadStatus status : runtime.getThreadStatuses(candidateIds)) {
-      if (status.activeTurn() != null) {
-        activeByTarget.put(status.thread().id(), status.activeTurn().turnId());
-      }
-    }
-    long busyTargets =
-        existing.stream()
-            .filter(
-                entry ->
-                    Objects.equals(
-                            activeByTarget.get(entry.targetThreadId()), entry.targetControlId())
-                        || placements
-                            .commandBySequence(entry.targetThreadId(), entry.targetSequence())
-                            .map(progress -> "QUEUED".equals(progress.state()))
-                            .orElse(false))
-            .map(Entry::targetThreadId)
-            .distinct()
-            .count();
-    if (busyTargets >= MAX_CONCURRENT_TARGETS) {
-      throw DomainException.conflict(
-          "DELEGATION_CONCURRENCY_EXCEEDED", "At most 4 delegated targets may run concurrently");
-    }
-  }
-
-  private void record(
-      Execution execution, UUID key, UUID targetThreadId, long sequence, UUID controlId) {
-    Entry entry =
-        new Entry(
-            execution.rootThread(),
-            key,
-            execution.turnId(),
-            execution.actor(),
-            execution.space(),
-            targetThreadId,
-            sequence,
-            controlId);
-    ledger.insert(entry);
-    Entry stored =
-        ledger
-            .findByKey(execution.rootThread(), key)
-            .orElseThrow(
-                () ->
-                    DomainException.conflict("DELEGATION_RECORD_MISSING", "Record was not saved"));
-    if (!stored.targetThreadId().equals(targetThreadId)
-        || stored.targetSequence() != sequence
-        || !stored.targetControlId().equals(controlId)) {
-      throw DomainException.conflict(
-          "IDEMPOTENCY_KEY_REUSED", "Command key was already used for another target");
-    }
+  private void createManaged(Execution execution, SessionCreate request) {
+    throw DomainException.unavailable(
+        "WORKSPACE_MANAGED_UNAVAILABLE", "MANAGED workspace creation is not integrated yet");
   }
 
   private static Map<String, Object> receiptMap(
-      UUID threadId, long sequence, UUID controlId, UUID key, UUID sessionId) {
+      UUID sessionId, UUID threadId, long sequence, UUID controlId, UUID key) {
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("sessionId", sessionId);
     result.put("threadId", threadId);
@@ -479,8 +546,12 @@ public class ChatSpaceDelegationService {
     return result;
   }
 
-  private static AgentMessage message(String text) {
-    return new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
+  private static String requestHash(String operation, Object... fields) {
+    StringBuilder text = new StringBuilder(operation);
+    for (Object field : fields) {
+      text.append('\n').append(field);
+    }
+    return Sha256.hex(text.toString().getBytes(StandardCharsets.UTF_8));
   }
 
   private static List<HarnessUserMessageContentDTO> textContents(String text) {

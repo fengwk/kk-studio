@@ -2137,35 +2137,47 @@ comment on column chat_space_agent.agent_id is '被共享的 Agent ID';
 comment on column chat_space_agent.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权）';
 comment on column chat_space_agent.created_at is '创建时间';
 
--- 公开根之间的显式委派关联：只记录控制标识与目标命令坐标，不新增 Run/Task 生命周期实体。
+-- 公开根执行控制之间的显式委派关联：只记录控制标识与目标命令坐标，不新增 Run/Task 生命周期实体。
 create table chat_space_delegation (
-    source_thread_id   uuid            not null,
-    command_key        uuid            not null,
     source_control_id  uuid            not null,
+    command_key        uuid            not null,
+    request_hash       char(64)        not null,
+    source_thread_id   uuid,
     actor_user_id      uuid            not null,
     space_id           uuid            not null,
     target_thread_id   uuid            not null,
     target_sequence    bigint          not null check (target_sequence > 0),
     target_control_id  uuid            not null,
+    starts_control     boolean         not null,
     created_at         timestamptz(3)  not null default current_timestamp,
-    primary key (source_thread_id, command_key)
+    primary key (source_control_id, command_key),
+    constraint uk_chat_space_delegation_target_command unique (target_thread_id, target_sequence),
+    constraint ck_chat_space_delegation_request_hash check (request_hash ~ '^[0-9a-f]{64}$'),
+    constraint fk_chat_space_delegation_source_thread foreign key (source_thread_id)
+        references harness_thread (id) on delete set null,
+    constraint fk_chat_space_delegation_actor foreign key (actor_user_id)
+        references studio_user (id) on delete cascade,
+    constraint fk_chat_space_delegation_space foreign key (space_id)
+        references chat_space (id) on delete cascade,
+    constraint fk_chat_space_delegation_target_thread foreign key (target_thread_id)
+        references harness_thread (id) on delete cascade
 );
 
-create index idx_chat_space_delegation_target on chat_space_delegation (target_thread_id);
-create index idx_chat_space_delegation_target_command
-    on chat_space_delegation (target_thread_id, target_sequence);
-create index idx_chat_space_delegation_source_target
-    on chat_space_delegation (source_thread_id, target_thread_id, target_control_id);
+create index idx_chat_space_delegation_target_control on chat_space_delegation (target_control_id);
+create index idx_chat_space_delegation_source_thread on chat_space_delegation (source_thread_id);
+create index idx_chat_space_delegation_space on chat_space_delegation (space_id);
 
-comment on table chat_space_delegation is '同空间公开根之间的一次性委派控制关联（按来源控制标识关联目标命令与目标控制标识）';
-comment on column chat_space_delegation.source_thread_id is '无外键：发起委派的公开根 Thread UUID；保留关联历史且不阻塞源会话或分支删除';
-comment on column chat_space_delegation.command_key is '显式委派指令幂等键（--key）';
-comment on column chat_space_delegation.source_control_id is '无外键：发起委派的执行控制标识（TurnIdentity.turnId），非独立表主键';
-comment on column chat_space_delegation.actor_user_id is '无外键：发起人账号 UUID 记录；关联存续不随账号后续状态改变';
-comment on column chat_space_delegation.space_id is '无外键：委派约束空间 UUID；关联存续不阻塞空间删除';
-comment on column chat_space_delegation.target_thread_id is '无外键：已派发目标公开根 Thread UUID；关联存续不阻塞目标会话或分支删除';
-comment on column chat_space_delegation.target_sequence is '已派发目标命令序号';
-comment on column chat_space_delegation.target_control_id is '无外键：已派发目标执行控制标识（TurnIdentity.turnId），非独立表主键';
+comment on table chat_space_delegation is '同空间公开根执行控制之间的显式委派控制关联（按来源控制标识关联目标命令与目标控制标识）';
+comment on column chat_space_delegation.source_control_id is '无外键：发起委派的来源执行控制标识（TurnIdentity.turnId），非独立表主键';
+comment on column chat_space_delegation.command_key is '委派指令幂等键（--key），在同一来源控制内唯一';
+comment on column chat_space_delegation.request_hash is '委派请求参数哈希；精确重放要求与首次请求完全一致';
+comment on column chat_space_delegation.source_thread_id is '来源公开根 Thread ID；来源深删时置空并保留委派链记录，避免仍在运行的目标控制绕过递归限制';
+comment on column chat_space_delegation.actor_user_id is '发起委派并获授权的账号 ID';
+comment on column chat_space_delegation.space_id is '委派约束空间 ID（来源与目标必须同属该空间）';
+comment on column chat_space_delegation.target_thread_id is '目标公开根 Thread ID';
+comment on column chat_space_delegation.target_sequence is '已派发目标命令序号；与目标 Thread 共同唯一归属一条委派记录';
+comment on column chat_space_delegation.target_control_id is '无外键：目标执行控制标识（TurnIdentity.turnId），非独立表主键';
+comment on column chat_space_delegation.starts_control is '本次指令是否新建目标执行控制；仅新建控制的派发授权停止该控制，append 不授权';
 comment on column chat_space_delegation.created_at is '创建时间';
 
 create table chat_space_group (

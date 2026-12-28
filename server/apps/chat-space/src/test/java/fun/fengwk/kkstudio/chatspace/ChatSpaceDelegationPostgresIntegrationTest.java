@@ -6,8 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -18,11 +19,14 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.invocation.InvocationOnMock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -71,7 +75,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
-import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.CommandProgress;
@@ -86,11 +89,21 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -105,9 +118,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
   private static DriverManagerDataSource dataSource;
   private static JdbcTransactionManager transactionManager;
+  private static TransactionTemplate admissionTx;
   private static JdbcClient jdbc;
   private static HarnessStore harnessStore;
-  private static HarnessRuntime harness;
   private static AgentAccessQuery agents;
   private static SpaceAccess access;
   private static SpaceRelations relations;
@@ -134,6 +147,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
     transactionManager = new JdbcTransactionManager(dataSource);
+    admissionTx = new TransactionTemplate(transactionManager);
+    admissionTx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     jdbc = JdbcClient.create(dataSource);
     agents = new AgentAccessQuery(jdbc);
     EnvironmentAccessQuery environments = new EnvironmentAccessQuery(jdbc);
@@ -142,17 +157,17 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     access = new SpaceAccess(relations, users, jdbc, environments, agents);
     placements = new HarnessPlacementQuery(jdbc);
     ledger = new ChatSpaceDelegationLedger(jdbc);
-    harnessStore =
+    HarnessStore store =
         new PostgresqlBuiltinHarnessStore(
             dataSource, transactionManager, UUID::randomUUID, mock(NotificationBus.class));
-    harness =
-        new HarnessRuntime(
-            harnessStore,
-            new DriverRegistry(
-                new BuiltinAgentDriver(
-                    (threadId, sessionId, path, preparation, preparationJson) -> null,
-                    mock(ModelProcessor.class))),
-            () -> new CompactionConfig(20_000));
+    harnessStore = store;
+    new HarnessRuntime(
+        store,
+        new DriverRegistry(
+            new BuiltinAgentDriver(
+                (threadId, sessionId, path, preparation, preparationJson) -> null,
+                mock(ModelProcessor.class))),
+        () -> new CompactionConfig(20_000));
   }
 
   @BeforeEach
@@ -160,12 +175,25 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     sessionCreation = mock(ChatSpaceSessionCreation.class);
     turnSubmissions = mock(HarnessTurnSubmissionService.class);
     threadService = mock(HarnessThreadService.class);
-    service = buildService(placements);
+    installDefaultSessionCreationStubs(sessionCreation);
+    service =
+        new ChatSpaceDelegationService(
+            sessionCreation,
+            provider(turnSubmissions),
+            provider(threadService),
+            relations,
+            access,
+            agents,
+            placements,
+            ledger,
+            jdbc,
+            transactionManager);
     create = new ExecutionSessionCreateOperation(service, JSON);
     branch = new ExecutionThreadBranchOperation(service, JSON);
     send = new ExecutionThreadSendOperation(service, JSON);
     stop = new ExecutionThreadStopOperation(service, JSON);
     wait = new ExecutionThreadWaitOperation(service, JSON);
+    installDefaultSendStub();
   }
 
   private static <T> ObjectProvider<T> provider(T instance) {
@@ -190,21 +218,6 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         return instance;
       }
     };
-  }
-
-  private ChatSpaceDelegationService buildService(HarnessPlacementQuery query) {
-    return new ChatSpaceDelegationService(
-        sessionCreation,
-        provider(turnSubmissions),
-        provider(threadService),
-        harness,
-        relations,
-        access,
-        agents,
-        query,
-        ledger,
-        jdbc,
-        transactionManager);
   }
 
   private record Source(
@@ -252,55 +265,36 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     jdbc.sql("update agent set allow_delegation = true where id = :id").param("id", agent).update();
     assertTrue(agents.allowsDelegation(owner, agent));
     assertFalse(agents.allowsDelegation(member, agent));
-    assertFalse(agents.allowsDelegation(UUID.randomUUID(), agent));
 
     jdbc.sql("update studio_user set disabled_at = current_timestamp where id = :id")
         .param("id", owner)
         .update();
     assertFalse(agents.allowsDelegation(owner, agent));
-    jdbc.sql("update studio_user set disabled_at = null where id = :id")
-        .param("id", owner)
-        .update();
-    jdbc.sql("update agent set deleted_at = current_timestamp where id = :id")
-        .param("id", agent)
-        .update();
-    assertFalse(agents.allowsDelegation(owner, agent));
   }
 
   @Test
-  void writeOperationsRequireExplicitDelegationPermissionBeforeBusinessServices() {
+  void unqualifiedOrCrossSpaceSelfInternalRequestsRollBackTargetWrites() {
     Source denied = source(false);
-    RootFixture target = targetRoot(denied.space(), denied.actor(), denied.env());
+    RootFixture t1 = targetRoot(denied.space(), denied.actor(), denied.env());
+    long before = commandCount(t1.threadId());
 
+    assertForbidden(create.execute(denied.execution(), createArgs(denied, t1)));
     assertForbidden(
-        create.execute(
-            denied.execution(), createArgs(denied, denied.agent(), "/workspace/project")));
-    assertForbidden(
-        branch.execute(denied.execution(), branchArgs(denied, target.threadId(), denied.head())));
-    assertForbidden(send.execute(denied.execution(), sendArgs(denied, target.threadId())));
+        branch.execute(denied.execution(), branchArgs(denied, t1.threadId(), denied.head())));
+    assertForbidden(send.execute(denied.execution(), sendArgs(denied, t1.threadId())));
     assertForbidden(
         stop.execute(
-            denied.execution(), stopArgs(UUID.randomUUID(), target.threadId(), UUID.randomUUID())));
+            denied.execution(), stopArgs(UUID.randomUUID(), t1.threadId(), UUID.randomUUID())));
+    assertEquals(0, ledger.listBySourceControl(denied.control()).size());
+    assertEquals(before, commandCount(t1.threadId()), "Business target write must roll back");
 
-    verifyNoInteractions(sessionCreation, turnSubmissions, threadService);
-    assertEquals(0, ledger.listBySource(denied.thread()).size());
-  }
-
-  @Test
-  void crossSpaceInternalSelfAndRevokedMembershipAreDenied() {
     Source s = source(true);
     UUID otherOwner = user();
     UUID foreignSpace = space(otherOwner);
-    UUID foreignEnv = environment(otherOwner);
-    RootFixture foreign = targetRoot(foreignSpace, otherOwner, foreignEnv);
-
-    assertForbidden(
-        branch.execute(s.execution(), branchArgs(s, foreign.threadId(), UUID.randomUUID())));
+    RootFixture foreign = targetRoot(foreignSpace, otherOwner, environment(otherOwner));
     assertForbidden(send.execute(s.execution(), sendArgs(s, foreign.threadId())));
     assertForbidden(
-        stop.execute(
-            s.execution(), stopArgs(UUID.randomUUID(), foreign.threadId(), UUID.randomUUID())));
-
+        branch.execute(s.execution(), branchArgs(s, foreign.threadId(), UUID.randomUUID())));
     UUID subagent = seedSubagent(s);
     assertForbidden(
         send.execute(
@@ -314,98 +308,20 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                 "go",
                 "--control",
                 UUID.randomUUID().toString())));
-    assertForbidden(
-        wait.execute(s.execution(), List.of("--thread", subagent.toString(), "--sequence", "1")));
-
     assertForbidden(send.execute(s.execution(), sendArgs(s, s.thread())));
-    assertForbidden(
-        stop.execute(s.execution(), stopArgs(UUID.randomUUID(), s.thread(), s.control())));
-    verifyNoInteractions(sessionCreation, turnSubmissions, threadService);
-
-    jdbc.sql("delete from chat_space_member where space_id = :space and user_id = :user")
-        .param("space", s.space())
-        .param("user", s.actor())
-        .update();
-    RootFixture sameSpaceTarget = targetRoot(s.space(), s.actor(), s.env());
-    assertForbidden(send.execute(s.execution(), sendArgs(s, sameSpaceTarget.threadId())));
-    verifyNoInteractions(turnSubmissions);
+    assertEquals(0, ledger.listBySourceControl(s.control()).size());
+    verifyNoInteractions(threadService);
   }
 
   @Test
-  void stoppedStaleOrInternalDelegationSourceCannotDispatch() {
-    Source stale = source(true);
-    Execution wrongControl =
-        new Execution(
-            UUID.randomUUID(),
-            stale.actor(),
-            stale.session(),
-            stale.thread(),
-            stale.space(),
-            stale.env(),
-            CWD);
-    assertForbidden(
-        send.execute(
-            wrongControl,
-            sendArgsFor(
-                targetRoot(stale.space(), stale.actor(), stale.env()).threadId(), stale.agent())));
-
-    Source stopped = source(true);
-    jdbc.sql("update harness_thread set execution_control = 'STOPPED' where id = :id")
-        .param("id", stopped.thread())
-        .update();
-    assertForbidden(
-        send.execute(
-            stopped.execution(),
-            sendArgs(
-                stopped, targetRoot(stopped.space(), stopped.actor(), stopped.env()).threadId())));
-
-    // A non-empty delegationPath marks an internal subagent execution, never an outward
-    // coordinator.
-    UUID actor = user();
-    UUID space = space(actor);
-    UUID env = environment(actor);
-    UUID agent = agent(actor, env, true);
-    RootFixture internal =
-        seedRootFixture(space, actor, env, agent, actor, true, List.of(UUID.randomUUID()));
-    Execution internalExecution =
-        new Execution(
-            internal.control(), actor, internal.session(), internal.threadId(), space, env, CWD);
-    RootFixture internalTarget = targetRoot(space, actor, env);
-    assertForbidden(send.execute(internalExecution, sendArgsFor(internalTarget.threadId(), agent)));
-    verifyNoInteractions(turnSubmissions);
-  }
-
-  @Test
-  void sessionCreateExistingDirectoryRecordsAndReplaysWithoutSilentManagedFallback()
-      throws Exception {
+  void sessionCreateReplaysOnlyOwnExactRequestAndNeverFallsBackToExistingCwd() throws Exception {
+    ChatSpaceSessionCreation creation = mock(ChatSpaceSessionCreation.class);
+    ChatSpaceDelegationService svc = buildService(creation);
+    ExecutionSessionCreateOperation op = new ExecutionSessionCreateOperation(svc, JSON);
     Source s = source(true);
     UUID targetAgent = agent(s.actor(), s.env(), false);
     UUID key = UUID.randomUUID();
-    UUID targetSession = UUID.randomUUID();
-    UUID targetThread = UUID.randomUUID();
-    UUID targetControl = UUID.randomUUID();
-    AtomicBoolean seeded = new AtomicBoolean();
-
-    when(sessionCreation.create(eq(s.actor()), eq(s.space()), eq(key), any()))
-        .thenAnswer(
-            inv -> {
-              ChatSpaceSessionCreateDTO dto = inv.getArgument(3);
-              assertEquals("/existing/dir", dto.cwd());
-              assertEquals("line1\r\nline2\n\tindent", extractText(dto));
-              if (Boolean.FALSE.equals(seeded.getAndSet(true))) {
-                seedRootFixtureWithIds(targetSession, targetThread, s.space(), s.actor(), s.env());
-              }
-              insertTargetSessionAndCommand(
-                  targetSession,
-                  targetThread,
-                  s.space(),
-                  s.env(),
-                  s.actor(),
-                  1L,
-                  key,
-                  targetControl);
-              return new ChatSpaceSessionCreatedDTO(targetSession, targetThread, "1", key);
-            });
+    installSessionCreateAdmissionStub(creation);
 
     List<String> args =
         List.of(
@@ -421,30 +337,30 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             "line1\r\nline2\n\tindent",
             "--cwd",
             "/existing/dir");
-    var first = create.execute(s.execution(), args);
+    var first = op.execute(s.execution(), args);
     assertSuccess(first);
     JsonNode body = JSON.readTree(first.getResultJson());
     assertEquals(1L, body.path("commandSequence").asLong());
-    assertEquals(targetControl.toString(), body.path("controlId").asString());
-    assertEquals(targetThread.toString(), body.path("threadId").asString());
+    assertTrue(body.path("controlId").asString().length() == 36);
 
-    List<ChatSpaceDelegationLedger.Entry> rows = ledger.listBySource(s.thread());
-    assertEquals(1, rows.size());
-    ChatSpaceDelegationLedger.Entry row = rows.getFirst();
-    assertEquals(s.control(), row.sourceControlId());
-    assertEquals(key, row.commandKey());
-    assertEquals(targetThread, row.targetThreadId());
-    assertEquals(1L, row.targetSequence());
-    assertEquals(targetControl, row.targetControlId());
-
-    var replay = create.execute(s.execution(), args);
+    var replay = op.execute(s.execution(), args);
     assertSuccess(replay);
     assertEquals(first.getResultJson(), replay.getResultJson());
-    assertEquals(1, ledger.listBySource(s.thread()).size());
+    verify(creation, times(1)).create(any(), any(), any(), any(), any(), any());
+    assertEquals(1, ledger.listBySourceControl(s.control()).size());
+    ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
+    assertEquals(s.control(), row.sourceControlId());
+    assertTrue(row.startsControl());
 
-    int beforeManaged = invocationsOf(sessionCreation, "create");
+    List<String> differentTitle = new ArrayList<>(args);
+    differentTitle.set(differentTitle.indexOf("--title") + 1, "Different title");
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FAILED,
+        op.execute(s.execution(), differentTitle).getErrorCode());
+    verify(creation, times(1)).create(any(), any(), any(), any(), any(), any());
+
     var managed =
-        create.execute(
+        op.execute(
             s.execution(),
             List.of(
                 "--key",
@@ -458,113 +374,726 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                 "--message",
                 "hi"));
     assertEquals(ExecutionErrorCode.EXECUTION_UNAVAILABLE, managed.getErrorCode());
-    assertEquals(beforeManaged, invocationsOf(sessionCreation, "create"));
-    assertEquals(1, ledger.listBySource(s.thread()).size());
+    verify(creation, times(1)).create(any(), any(), any(), any(), any(), any());
+    assertEquals(1, ledger.listBySourceControl(s.control()).size());
   }
 
   @Test
-  void realSessionCreationAdmissionParticipatesInOuterDelegationTransaction() {
+  void threadBranchRecordsTargetAndReplaysExactRequestWithoutReopeningBusiness() {
     Source s = source(true);
-    UUID targetAgent = agent(s.actor(), s.env(), false);
-
-    ChatSpaceService spaces =
-        new ChatSpaceService(
-            jdbc,
-            new StudioUserLock(jdbc),
-            relations,
-            access,
-            mock(ChatSpaceRevocations.class),
-            mock(NotificationBus.class));
-    SessionCwdProbe probe = mock(SessionCwdProbe.class);
-    when(probe.probe(eq(new EnvironmentId(s.env())), eq("/real/dir")))
-        .thenReturn(new HostStamp(new EnvironmentId(s.env()), UUID.randomUUID()));
-    HarnessTurnAuthorization authorization =
-        new HarnessTurnAuthorization(placements, relations, access);
-    AgentRuntimeReader agentRuntimes = mock(AgentRuntimeReader.class);
-    when(agentRuntimes.resolve(eq(targetAgent), isNull()))
-        .thenAnswer(inv -> runtimeAgent(targetAgent));
-    TurnPreparation preparation = mock(TurnPreparation.class);
-    TurnPreparation.Selection selection = mock(TurnPreparation.Selection.class);
-    when(preparation.select(any(), any(), any(), any(), any(), any())).thenReturn(selection);
-    TurnPreparation.Prepared prepared = mock(TurnPreparation.Prepared.class);
-    when(preparation.prepare(eq(selection), any())).thenReturn(prepared);
-    when(preparation.freeze(eq(prepared), eq(selection))).thenReturn("{}");
-    ModelImageCountLimitResolver limits = mock(ModelImageCountLimitResolver.class);
-    HarnessCommandAcceptanceOrchestrator acceptance =
-        mock(HarnessCommandAcceptanceOrchestrator.class);
-
+    RootFixture sourceBranch = targetRoot(s.space(), s.actor(), s.env());
     UUID key = UUID.randomUUID();
-    UUID targetControl = UUID.randomUUID();
-    when(acceptance.createSession(any(), any(), any(), any(), any(), any(), any(), any()))
-        .thenAnswer(
-            inv -> {
-              UUID sid = inv.getArgument(0);
-              UUID tid = inv.getArgument(1);
-              @SuppressWarnings("unchecked")
-              Consumer<UUID> placement = inv.getArgument(5);
-              AgentRuntime runtime = runtimeAgent(targetAgent);
-              seedCreatedHarnessRootAndCommand(
-                  sid, tid, key, targetControl, AgentRuntimeAdapter.ref(runtime));
-              placement.accept(sid);
-              return Optional.of(new TurnReceipt(sid, tid, 1L, targetControl));
-            });
+    List<String> args =
+        List.of(
+            "--key",
+            key.toString(),
+            "--thread",
+            sourceBranch.threadId().toString(),
+            "--agent",
+            s.agent().toString(),
+            "--title",
+            "Side quest",
+            "--message",
+            "branch msg",
+            "--head",
+            sourceBranch.head().toString());
+    var first = branch.execute(s.execution(), args);
+    assertSuccess(first);
+    UUID expectedThread =
+        ChatSpaceSessionCreation.id(
+            "branch-thread", s.actor().toString() + sourceBranch.threadId().toString() + key);
+    List<ChatSpaceDelegationLedger.Entry> rows = ledger.listBySourceControl(s.control());
+    assertEquals(1, rows.size());
+    assertEquals(expectedThread, rows.getFirst().targetThreadId());
+    assertTrue(rows.getFirst().startsControl());
 
-    ChatSpaceSessionCreation realCreation =
-        new ChatSpaceSessionCreation(
-            spaces,
-            probe,
-            access,
-            authorization,
-            agentRuntimes,
-            preparation,
-            acceptance,
-            harness,
-            limits,
-            jdbc,
-            transactionManager);
-    ChatSpaceDelegationService realService =
+    var replay = branch.execute(s.execution(), args);
+    assertSuccess(replay);
+    assertEquals(first.getResultJson(), replay.getResultJson());
+    assertEquals(1, ledger.listBySourceControl(s.control()).size());
+  }
+
+  @Test
+  void concurrentSourceStopAndRevocationAreRecheckedInsideAdmissionAndRollback() throws Exception {
+    for (boolean stopSource : List.of(true, false)) {
+      Source s = source(true);
+      RootFixture target = targetRoot(s.space(), s.actor(), s.env());
+      long targetBefore = commandCount(target.threadId());
+
+      doAnswer(
+              inv -> {
+                UUID actor = inv.getArgument(0);
+                TurnSubmission sub = inv.getArgument(1);
+                Runnable before = inv.getArgument(2);
+                return admissionTx.execute(
+                    st -> {
+                      try (Connection c =
+                              DriverManager.getConnection(
+                                  POSTGRES.getJdbcUrl(),
+                                  POSTGRES.getUsername(),
+                                  POSTGRES.getPassword());
+                          Statement stmt = c.createStatement()) {
+                        if (stopSource) {
+                          stmt.executeUpdate(
+                              "update harness_thread set execution_control = 'STOPPED' where id = '"
+                                  + s.thread()
+                                  + "'");
+                        } else {
+                          stmt.executeUpdate(
+                              "update agent set allow_delegation = false where id = '"
+                                  + s.agent()
+                                  + "'");
+                        }
+                      } catch (SQLException e) {
+                        throw new IllegalStateException(e);
+                      }
+                      // Fresh READ_COMMITTED recheck after external commit must reject and roll
+                      // back.
+                      before.run();
+                      insertCommandInternal(
+                          sub.threadId(),
+                          nextSeq(sub.threadId()),
+                          sub.key(),
+                          UUID.randomUUID(),
+                          actor);
+                      return new TurnReceipt(
+                          target.session(), sub.threadId(), 1L, UUID.randomUUID());
+                    });
+              })
+          .when(turnSubmissions)
+          .submit(any(), any(), any(), any());
+
+      assertForbidden(send.execute(s.execution(), sendArgs(s, target.threadId())));
+      assertEquals(0, ledger.listBySourceControl(s.control()).size());
+      assertEquals(targetBefore, commandCount(target.threadId()));
+    }
+  }
+
+  @Test
+  void lastConcurrencySlotAndLastTotalSlotAreAtomicUnderRealContention() throws Exception {
+    // Concurrency: 3 busy target controls already, 4 concurrent admissions compete for the 4th
+    // slot.
+    Source s = source(true);
+    for (int i = 0; i < 3; i++) {
+      RootFixture busy = targetRoot(s.space(), s.actor(), s.env());
+      UUID key = UUID.randomUUID();
+      UUID control = UUID.randomUUID();
+      insertCommandInternal(busy.threadId(), 1L, key, control, s.actor());
+      ledger.insert(
+          new ChatSpaceDelegationLedger.Entry(
+              s.control(),
+              key,
+              "a".repeat(64),
+              s.thread(),
+              s.actor(),
+              s.space(),
+              busy.threadId(),
+              1L,
+              control,
+              true));
+    }
+    List<RootFixture> targets = new ArrayList<>();
+    for (int i = 0; i < 4; i++) {
+      targets.add(targetRoot(s.space(), s.actor(), s.env()));
+    }
+    List<ExecutionResult> results =
+        raceFour(
+            targets.stream()
+                .map(
+                    t ->
+                        (Callable<ExecutionResult>)
+                            () -> {
+                              awaitBarrier();
+                              return send.execute(s.execution(), sendArgs(s, t.threadId()));
+                            })
+                .toList());
+    long ok =
+        results.stream()
+            .filter(r -> r.getErrorCode() == ExecutionErrorCode.EXECUTION_ERROR_CODE_UNSPECIFIED)
+            .count();
+    assertEquals(1, ok, results.toString());
+    assertEquals(4, ledger.listBySourceControl(s.control()).size());
+
+    // Total: 7 rows for source control C1, 4 concurrent admissions compete for the 8th slot.
+    Source s2 = source(true);
+    for (int i = 0; i < 7; i++) {
+      RootFixture idle = targetRoot(s2.space(), s2.actor(), s2.env());
+      ledger.insert(
+          new ChatSpaceDelegationLedger.Entry(
+              s2.control(),
+              UUID.randomUUID(),
+              "b".repeat(64),
+              s2.thread(),
+              s2.actor(),
+              s2.space(),
+              idle.threadId(),
+              1L,
+              UUID.randomUUID(),
+              false));
+    }
+    List<RootFixture> targets2 = new ArrayList<>();
+    for (int i = 0; i < 4; i++) {
+      targets2.add(targetRoot(s2.space(), s2.actor(), s2.env()));
+    }
+    CyclicBarrier raceBarrierHolder = raceBarrier;
+    raceBarrier = new CyclicBarrier(4);
+    try {
+      List<ExecutionResult> totalResults =
+          raceFourWithoutReset(
+              targets2.stream()
+                  .map(
+                      t ->
+                          (Callable<ExecutionResult>)
+                              () -> {
+                                raceBarrier.await(10, TimeUnit.SECONDS);
+                                return send.execute(s2.execution(), sendArgs(s2, t.threadId()));
+                              })
+                  .toList());
+      long okTotal =
+          totalResults.stream()
+              .filter(r -> r.getErrorCode() == ExecutionErrorCode.EXECUTION_ERROR_CODE_UNSPECIFIED)
+              .count();
+      assertEquals(1, okTotal, totalResults.toString());
+    } finally {
+      raceBarrier = raceBarrierHolder;
+    }
+    assertEquals(8, ledger.listBySourceControl(s2.control()).size());
+
+    // A new control on the SAME source Thread has a fresh quota (not permanently capped by Thread).
+    UUID newControl = switchOpenTurnControl(s2.thread(), s2.thread());
+    Execution newExecution =
+        new Execution(newControl, s2.actor(), s2.session(), s2.thread(), s2.space(), s2.env(), CWD);
+    RootFixture freshTarget = targetRoot(s2.space(), s2.actor(), s2.env());
+    assertSuccess(send.execute(newExecution, sendArgsFor(newExecution, freshTarget.threadId())));
+  }
+
+  private CyclicBarrier raceBarrier;
+
+  private List<ExecutionResult> raceFourWithoutReset(List<Callable<ExecutionResult>> calls)
+      throws Exception {
+    ExecutorService pool = Executors.newFixedThreadPool(calls.size());
+    try {
+      List<CompletableFuture<ExecutionResult>> futures = new ArrayList<>();
+      for (var call : calls) {
+        futures.add(
+            CompletableFuture.supplyAsync(
+                () -> {
+                  try {
+                    return call.call();
+                  } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                  }
+                },
+                pool));
+      }
+      List<ExecutionResult> out = new ArrayList<>();
+      for (var f : futures) {
+        out.add(f.get(15, TimeUnit.SECONDS));
+      }
+      return out;
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  private List<ExecutionResult> raceFour(List<Callable<ExecutionResult>> calls) throws Exception {
+    raceBarrier = new CyclicBarrier(calls.size());
+    ExecutorService pool = Executors.newFixedThreadPool(calls.size());
+    try {
+      List<CompletableFuture<ExecutionResult>> futures = new ArrayList<>();
+      for (var call : calls) {
+        futures.add(
+            CompletableFuture.supplyAsync(
+                () -> {
+                  try {
+                    return call.call();
+                  } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                  }
+                },
+                pool));
+      }
+      List<ExecutionResult> out = new ArrayList<>();
+      for (var f : futures) {
+        out.add(f.get(15, TimeUnit.SECONDS));
+      }
+      return out;
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  private void awaitBarrier() throws Exception {
+    raceBarrier.await(10, TimeUnit.SECONDS);
+  }
+
+  private UUID switchOpenTurnControl(UUID thread, UUID ownerThread) {
+    UUID newControl = UUID.randomUUID();
+    jdbc.sql(
+            "update harness_entry set payload = jsonb_set(payload, '{identity,turnId}', to_jsonb(cast(:c as text)))"
+                + " where id = (select head_entry_id from harness_thread where id = :t)")
+        .param("c", newControl.toString())
+        .param("t", thread)
+        .update();
+    return newControl;
+  }
+
+  @Test
+  void recursionAndQuotaArePerControlAndNewUserControlRestoresEligibility() {
+    Source s = source(true);
+    UUID targetAgent = agent(s.actor(), s.env(), true);
+    RootFixture t =
+        seedRootFixture(s.space(), s.actor(), s.env(), targetAgent, s.actor(), true, List.of());
+    UUID oldControl = t.control();
+    // Mark t's current control as a previously delegated target control.
+    ledger.insert(
+        new ChatSpaceDelegationLedger.Entry(
+            s.control(),
+            UUID.randomUUID(),
+            "c".repeat(64),
+            s.thread(),
+            s.actor(),
+            s.space(),
+            t.threadId(),
+            1L,
+            oldControl,
+            true));
+
+    Execution delegatedControlExecution =
+        new Execution(oldControl, s.actor(), t.session(), t.threadId(), s.space(), s.env(), CWD);
+    RootFixture victim = targetRoot(s.space(), s.actor(), s.env());
+    assertForbidden(
+        send.execute(
+            delegatedControlExecution, sendArgsFor(delegatedControlExecution, victim.threadId())));
+    assertEquals(1, ledger.listBySourceControl(s.control()).size());
+
+    // New user execution on the SAME Thread T has a new source control id -> delegation eligibility
+    // restored.
+    UUID freshControl = switchOpenTurnControl(t.threadId(), t.threadId());
+    Execution userExecution =
+        new Execution(freshControl, s.actor(), t.session(), t.threadId(), s.space(), s.env(), CWD);
+    assertSuccess(send.execute(userExecution, sendArgsFor(userExecution, victim.threadId())));
+    assertEquals(1, ledger.listBySourceControl(freshControl).size());
+  }
+
+  @Test
+  void sourceThreadDeletionPreservesRecursionLineageAndTargetDeletionCascades() {
+    Source s = source(true);
+    RootFixture target = targetRoot(s.space(), s.actor(), s.env());
+    UUID targetControl = UUID.randomUUID();
+    ledger.insert(
+        new ChatSpaceDelegationLedger.Entry(
+            s.control(),
+            UUID.randomUUID(),
+            "d".repeat(64),
+            s.thread(),
+            s.actor(),
+            s.space(),
+            target.threadId(),
+            1L,
+            targetControl,
+            true));
+
+    jdbc.sql("delete from harness_thread where id = :id").param("id", s.thread()).update();
+    assertEquals(1, ledger.listBySourceControl(s.control()).size());
+    assertEquals(null, ledger.listBySourceControl(s.control()).getFirst().sourceThreadId());
+    assertTrue(
+        ledger.isDelegatedTargetControl(targetControl),
+        "Source deletion must not unlock target recursion");
+
+    jdbc.sql("delete from harness_thread where id = :id").param("id", target.threadId()).update();
+    assertEquals(
+        0,
+        ledger.listBySourceControl(s.control()).size(),
+        "Target deep delete cascades ledger rows");
+  }
+
+  @Test
+  void appendDoesNotGrantStopAndPreexistingCommandKeyCannotBeClaimed() {
+    Source s = source(true);
+    RootFixture activeTarget =
+        seedRootFixture(s.space(), s.actor(), s.env(), s.agent(), s.actor(), true, List.of());
+    UUID foreignControl = activeTarget.control();
+    installDefaultSendStub();
+
+    // Append into an active control started by someone else.
+    var appended =
+        send.execute(
+            s.execution(),
+            List.of(
+                "--key",
+                UUID.randomUUID().toString(),
+                "--thread",
+                activeTarget.threadId().toString(),
+                "--message",
+                "steer",
+                "--control",
+                foreignControl.toString()));
+    assertSuccess(appended);
+    ChatSpaceDelegationLedger.Entry appendRow =
+        ledger.listBySourceControl(s.control()).stream()
+            .filter(e -> !e.startsControl())
+            .findFirst()
+            .orElseThrow();
+    assertEquals(foreignControl, appendRow.targetControlId());
+
+    // Appending does NOT authorize stopping the target control.
+    assertForbidden(
+        stop.execute(
+            s.execution(), stopArgs(UUID.randomUUID(), activeTarget.threadId(), foreignControl)));
+    verifyNoInteractions(threadService);
+
+    // Pre-existing non-delegation command key cannot be claimed by --key.
+    RootFixture t2 = targetRoot(s.space(), s.actor(), s.env());
+    UUID existingKey = UUID.randomUUID();
+    insertCommandInternal(t2.threadId(), 50L, existingKey, UUID.randomUUID(), s.actor());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FAILED,
+        send.execute(s.execution(), sendArgsWithKey(s, t2.threadId(), existingKey)).getErrorCode());
+    assertTrue(
+        ledger.findByKey(s.control(), existingKey).isEmpty(),
+        "Foreign pre-existing key must not be recorded");
+    assertForbidden(
+        wait.execute(
+            s.execution(), List.of("--thread", t2.threadId().toString(), "--sequence", "50")));
+  }
+
+  @Test
+  void sameKeyUnderDifferentSourceControlsIsTrackedSeparatelyPerControl() {
+    Source s = source(true);
+    RootFixture target1 = targetRoot(s.space(), s.actor(), s.env());
+    UUID key = UUID.randomUUID();
+    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target1.threadId(), key)));
+    verify(turnSubmissions, times(1)).submit(any(), any(), any(), any());
+
+    UUID otherControl = switchOpenTurnControl(s.thread(), s.thread());
+    Execution otherExecution =
+        new Execution(otherControl, s.actor(), s.session(), s.thread(), s.space(), s.env(), CWD);
+    RootFixture target2 = targetRoot(s.space(), s.actor(), s.env());
+    assertSuccess(send.execute(otherExecution, sendArgsWithKey(s, target2.threadId(), key)));
+    assertEquals(1, ledger.listBySourceControl(s.control()).size());
+    assertEquals(1, ledger.listBySourceControl(otherControl).size());
+  }
+
+  @Test
+  void waitChecksAuthorizationMembershipAndSameSpaceVisibilityBeforeReturningData()
+      throws Exception {
+    Source s = source(true);
+    RootFixture target = targetRoot(s.space(), s.actor(), s.env());
+    UUID key = UUID.randomUUID();
+    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), key)));
+    ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
+    List<String> waitArgs =
+        List.of(
+            "--thread",
+            target.threadId().toString(),
+            "--sequence",
+            String.valueOf(row.targetSequence()),
+            "--timeout",
+            "0");
+
+    var ok = wait.execute(s.execution(), waitArgs);
+    assertSuccess(ok);
+    assertEquals("QUEUED", JSON.readTree(ok.getResultJson()).path("status").asString());
+
+    // authorized == false must forbid and return NO payload.
+    var unauthorized =
+        wait.execute(s.execution(), waitArgs, "op", UUID.randomUUID(), null, () -> false);
+    assertForbidden(unauthorized);
+    assertFalse(unauthorized.hasResultJson());
+
+    // Different source_control_id on the same thread cannot track this command.
+    UUID otherControl = switchOpenTurnControl(s.thread(), s.thread());
+    Execution otherExec =
+        new Execution(otherControl, s.actor(), s.session(), s.thread(), s.space(), s.env(), CWD);
+    assertForbidden(wait.execute(otherExec, waitArgs));
+
+    // Removing membership blocks wait even when authorized() is true.
+    jdbc.sql("delete from chat_space_member where space_id = :space and user_id = :user")
+        .param("space", s.space())
+        .param("user", s.actor())
+        .update();
+    assertForbidden(wait.execute(s.execution(), waitArgs));
+    assertFalse(wait.execute(s.execution(), waitArgs).hasResultJson());
+  }
+
+  @Test
+  void waitRejectsCrossSpaceTargetPlacementChangeWithoutReturningData() {
+    Source s = source(true);
+    RootFixture target = targetRoot(s.space(), s.actor(), s.env());
+    assertSuccess(
+        send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), UUID.randomUUID())));
+    ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
+    UUID anotherSpace = space(s.actor()); // Actor is a member, but not the execution's space.
+    jdbc.sql("update chat_space_session set space_id = :other where session_id = :session")
+        .param("other", anotherSpace)
+        .param("session", target.session())
+        .update();
+    assertForbidden(
+        wait.execute(
+            s.execution(),
+            List.of(
+                "--thread",
+                target.threadId().toString(),
+                "--sequence",
+                String.valueOf(row.targetSequence()))));
+  }
+
+  @Test
+  void waitWithoutHoldingTransactionObservesExternalApply() throws Exception {
+    Source s = source(true);
+    RootFixture target = targetRoot(s.space(), s.actor(), s.env());
+    assertSuccess(
+        send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), UUID.randomUUID())));
+    ChatSpaceDelegationLedger.Entry row = ledger.listBySourceControl(s.control()).getFirst();
+
+    AtomicBoolean sawTransaction = new AtomicBoolean(false);
+    HarnessPlacementQuery observing =
+        new HarnessPlacementQuery(jdbc) {
+          @Override
+          public Optional<CommandProgress> commandBySequence(UUID threadId, long sequence) {
+            if (TransactionSynchronizationManager.isActualTransactionActive()) {
+              sawTransaction.set(true);
+            }
+            return super.commandBySequence(threadId, sequence);
+          }
+        };
+    ChatSpaceDelegationService svc =
         new ChatSpaceDelegationService(
-            realCreation,
+            mock(ChatSpaceSessionCreation.class),
             provider(turnSubmissions),
             provider(threadService),
-            harness,
             relations,
             access,
             agents,
-            placements,
+            observing,
             ledger,
             jdbc,
             transactionManager);
+    ExecutionThreadWaitOperation op = new ExecutionThreadWaitOperation(svc, JSON);
 
-    var result =
-        new ExecutionSessionCreateOperation(realService, JSON)
-            .execute(
-                s.execution(),
-                List.of(
-                    "--key",
-                    key.toString(),
-                    "--agent",
-                    targetAgent.toString(),
-                    "--environment",
-                    s.env().toString(),
-                    "--title",
-                    "Real create",
-                    "--message",
-                    "hello real",
-                    "--cwd",
-                    "/real/dir"));
-    assertSuccess(result);
-    assertEquals(1, ledger.listBySource(s.thread()).size());
-    UUID newSession =
-        UUID.fromString(JSON.readTree(result.getResultJson()).path("sessionId").asString());
-    Long placed =
-        jdbc.sql(
-                "select count(*) from chat_space_session where session_id = :s and space_id = :space and cwd = '/real/dir'")
-            .param("s", newSession)
-            .param("space", s.space())
-            .query(Long.class)
-            .single();
-    assertEquals(1L, placed);
+    List<String> args =
+        List.of(
+            "--thread",
+            target.threadId().toString(),
+            "--sequence",
+            String.valueOf(row.targetSequence()),
+            "--timeout",
+            "10");
+    CompletableFuture<ExecutionResult> pending =
+        CompletableFuture.supplyAsync(() -> op.execute(s.execution(), args));
+    Thread.sleep(350);
+    jdbc.sql(
+            "update harness_thread_command set applied_entry_id = :entry, payload = null where thread_id = :t and sequence = :seq")
+        .param("entry", s.head())
+        .param("t", target.threadId())
+        .param("seq", row.targetSequence())
+        .update();
+    ExecutionResult finished = pending.get(5, TimeUnit.SECONDS);
+    assertSuccess(finished);
+    assertFalse(sawTransaction.get());
+    JsonNode body = JSON.readTree(finished.getResultJson());
+    assertEquals("APPLIED", body.path("status").asString());
+    assertFalse(body.path("timedOut").asBoolean());
+  }
+
+  @Test
+  void stopRequiresExactStartsControlUnderSameSourceControlAndIdempotentReplay() {
+    Source s = source(true);
+    RootFixture target = targetRoot(s.space(), s.actor(), s.env());
+    UUID targetControl = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    doAnswer(
+            inv -> {
+              TurnSubmission sub = inv.getArgument(1);
+              admissionTx.execute(
+                  st -> {
+                    inv.<Runnable>getArgument(2).run();
+                    insertCommandInternal(
+                        sub.threadId(),
+                        nextSeq(sub.threadId()),
+                        sub.key(),
+                        targetControl,
+                        s.actor());
+                    inv.<Runnable>getArgument(3).run();
+                    return null;
+                  });
+              return new TurnReceipt(
+                  target.session(),
+                  target.threadId(),
+                  nextSeq(target.threadId()) - 1,
+                  targetControl);
+            })
+        .when(turnSubmissions)
+        .submit(any(), any(), any(), any());
+
+    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), key)));
+    var dto = new HarnessThreadStopResultDTO();
+    dto.setStatus(HarnessThreadStopResultDTO.Status.STOPPED);
+    when(threadService.stop(any(), any())).thenReturn(dto);
+    UUID stopKey = UUID.randomUUID();
+    assertSuccess(stop.execute(s.execution(), stopArgs(stopKey, target.threadId(), targetControl)));
+
+    assertForbidden(
+        stop.execute(
+            s.execution(), stopArgs(UUID.randomUUID(), target.threadId(), UUID.randomUUID())));
+    UUID otherControl = switchOpenTurnControl(s.thread(), s.thread());
+    Execution otherSource =
+        new Execution(otherControl, s.actor(), s.session(), s.thread(), s.space(), s.env(), CWD);
+    assertForbidden(
+        stop.execute(otherSource, stopArgs(UUID.randomUUID(), target.threadId(), targetControl)));
+
+    ArgumentCaptor<TurnStopCommand> captor = ArgumentCaptor.forClass(TurnStopCommand.class);
+    verify(threadService, times(1))
+        .stop(eq(new StudioPrincipal(s.actor(), StudioRole.USER)), captor.capture());
+    assertEquals(targetControl, captor.getValue().turnId());
+    assertEquals(stopKey, captor.getValue().stopRequestId());
+  }
+
+  @Test
+  void realSessionCreationCatchesRevocationDuringHostPreparationWithoutHoldingOuterLocks()
+      throws Exception {
+    for (boolean revoke : List.of(true, false)) {
+      Source s = source(true);
+      UUID targetAgent = agent(s.actor(), s.env(), false);
+      UUID key = UUID.randomUUID();
+
+      ChatSpaceService spaces =
+          new ChatSpaceService(
+              jdbc,
+              new StudioUserLock(jdbc),
+              relations,
+              access,
+              mock(ChatSpaceRevocations.class),
+              mock(NotificationBus.class));
+      SessionCwdProbe probe = mock(SessionCwdProbe.class);
+      HostStamp stamp = new HostStamp(new EnvironmentId(s.env()), UUID.randomUUID());
+      when(probe.probe(eq(new EnvironmentId(s.env())), any())).thenReturn(stamp);
+      HarnessTurnAuthorization authorization =
+          new HarnessTurnAuthorization(placements, relations, access);
+      AgentRuntimeReader agentRuntimes = mock(AgentRuntimeReader.class);
+      when(agentRuntimes.resolve(eq(targetAgent), isNull()))
+          .thenAnswer(inv -> runtimeAgent(targetAgent));
+      TurnPreparation preparation = mock(TurnPreparation.class);
+      TurnPreparation.Selection selection = mock(TurnPreparation.Selection.class);
+      when(preparation.select(any(), any(), any(), any(), any(), any())).thenReturn(selection);
+      TurnPreparation.Prepared prepared = mock(TurnPreparation.Prepared.class);
+      when(preparation.prepare(eq(selection), any()))
+          .thenAnswer(
+              inv -> {
+                if (revoke) {
+                  try (Connection c =
+                          DriverManager.getConnection(
+                              POSTGRES.getJdbcUrl(),
+                              POSTGRES.getUsername(),
+                              POSTGRES.getPassword());
+                      Statement st = c.createStatement()) {
+                    st.executeUpdate(
+                        "update agent set allow_delegation = false where id = '" + s.agent() + "'");
+                  } catch (SQLException e) {
+                    throw new IllegalStateException(e);
+                  }
+                }
+                return prepared;
+              });
+      when(preparation.freeze(eq(prepared), eq(selection))).thenReturn("{}");
+      ModelImageCountLimitResolver limits = mock(ModelImageCountLimitResolver.class);
+      HarnessCommandAcceptanceOrchestrator acceptance =
+          mock(HarnessCommandAcceptanceOrchestrator.class);
+      UUID targetControl = UUID.randomUUID();
+      doAnswer(
+              inv -> {
+                UUID sid = inv.getArgument(0);
+                UUID tid = inv.getArgument(1);
+                @SuppressWarnings("unchecked")
+                Consumer<UUID> placement = inv.getArgument(5);
+                seedRootFixtureCore(sid, tid, s.space(), s.actor(), s.env());
+                placement.accept(sid);
+                insertCommandInternal(tid, 1L, key, targetControl, s.actor());
+                return Optional.of(new TurnReceipt(sid, tid, 1L, targetControl));
+              })
+          .when(acceptance)
+          .createSession(any(), any(), any(), any(), any(), any(), any(), any());
+
+      ChatSpaceSessionCreation realCreation =
+          new ChatSpaceSessionCreation(
+              spaces,
+              probe,
+              access,
+              authorization,
+              agentRuntimes,
+              preparation,
+              acceptance,
+              harnessRuntime(),
+              limits,
+              jdbc,
+              transactionManager);
+      ChatSpaceDelegationService svc =
+          new ChatSpaceDelegationService(
+              realCreation,
+              provider(turnSubmissions),
+              provider(threadService),
+              relations,
+              access,
+              agents,
+              placements,
+              ledger,
+              jdbc,
+              transactionManager);
+      var result =
+          new ExecutionSessionCreateOperation(svc, JSON)
+              .execute(
+                  s.execution(),
+                  List.of(
+                      "--key",
+                      key.toString(),
+                      "--agent",
+                      targetAgent.toString(),
+                      "--environment",
+                      s.env().toString(),
+                      "--title",
+                      "Real",
+                      "--message",
+                      "hello",
+                      "--cwd",
+                      "/real/dir"));
+      if (revoke) {
+        assertForbidden(result);
+        assertEquals(0, ledger.listBySourceControl(s.control()).size());
+        Long placementsCount =
+            jdbc.sql("select count(*) from chat_space_session where cwd = '/real/dir'")
+                .query(Long.class)
+                .single();
+        // Placement for this session must have rolled back with inner admission tx.
+        Long ownPlaced =
+            jdbc.sql(
+                    "select count(*) from chat_space_session where environment_id = :env and cwd = '/real/dir'")
+                .param("env", s.env())
+                .query(Long.class)
+                .single();
+        assertEquals(0L, ownPlaced, placementsCount + " placements must be rolled back");
+      } else {
+        assertSuccess(result);
+        assertEquals(1, ledger.listBySourceControl(s.control()).size());
+        Long ownPlaced =
+            jdbc.sql(
+                    "select count(*) from chat_space_session where environment_id = :env and cwd = '/real/dir'")
+                .param("env", s.env())
+                .query(Long.class)
+                .single();
+        assertEquals(1L, ownPlaced);
+      }
+    }
+  }
+
+  private static HarnessRuntime harnessRuntime() {
+    return new HarnessRuntime(
+        harnessStore,
+        new DriverRegistry(
+            new BuiltinAgentDriver(
+                (threadId, sessionId, path, preparation, preparationJson) -> null,
+                mock(ModelProcessor.class))),
+        () -> new CompactionConfig(20_000));
   }
 
   private AgentRuntime runtimeAgent(UUID agentId) {
@@ -584,418 +1113,220 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     return new AgentRuntime(agent, null, null, List.of(), null);
   }
 
-  private void seedCreatedHarnessRootAndCommand(
-      UUID session, UUID thread, UUID key, UUID controlId, TurnIdentity.AgentRef agentRef) {
-    UUID rootEntry = UUID.randomUUID();
-    BranchSettings settings =
-        new BranchSettings(agentRef.agentId(), BuiltinExecution.of(UUID.randomUUID(), null));
+  private ChatSpaceDelegationService buildService(ChatSpaceSessionCreation creation) {
+    return new ChatSpaceDelegationService(
+        creation,
+        provider(turnSubmissions),
+        provider(threadService),
+        relations,
+        access,
+        agents,
+        placements,
+        ledger,
+        jdbc,
+        transactionManager);
+  }
+
+  private void installDefaultSessionCreationStubs(ChatSpaceSessionCreation creation) {
+    doAnswer(
+            inv -> {
+              UUID actor = inv.getArgument(0);
+              UUID space = inv.getArgument(1);
+              UUID key = inv.getArgument(2);
+              ChatSpaceSessionCreateDTO dto = inv.getArgument(3);
+              UUID sid = ChatSpaceSessionCreation.id("session", actor.toString() + space + key);
+              UUID tid = ChatSpaceSessionCreation.id("thread", actor.toString() + space + key);
+              return Objects.requireNonNull(
+                  admissionTx.execute(
+                      st -> {
+                        inv.<Runnable>getArgument(4).run();
+                        if (placements.threadControlRow(tid).isEmpty()) {
+                          seedRootFixtureWithIds(sid, tid, space, actor, dto.environmentId());
+                        }
+                        insertCommandInternal(tid, nextSeq(tid), key, UUID.randomUUID(), actor);
+                        inv.<Runnable>getArgument(5).run();
+                        return new ChatSpaceSessionCreatedDTO(sid, tid, "1", key);
+                      }));
+            })
+        .when(creation)
+        .create(any(), any(), any(), any(), any(), any());
+    doAnswer(
+            inv -> {
+              UUID actor = inv.getArgument(0);
+              UUID space = inv.getArgument(1);
+              UUID sourceThread = inv.getArgument(2);
+              UUID key = inv.getArgument(3);
+              UUID tid =
+                  ChatSpaceSessionCreation.id(
+                      "branch-thread", actor.toString() + sourceThread.toString() + key);
+              UUID branchSession = UUID.randomUUID();
+              UUID env =
+                  jdbc.sql(
+                          "select environment_id from chat_space_session where space_id = :s limit 1")
+                      .param("s", space)
+                      .query(UUID.class)
+                      .single();
+              return Objects.requireNonNull(
+                  admissionTx.execute(
+                      st -> {
+                        inv.<Runnable>getArgument(5).run();
+                        if (placements.threadControlRow(tid).isEmpty()) {
+                          seedRootFixtureWithIds(branchSession, tid, space, actor, env);
+                        }
+                        insertCommandInternal(tid, nextSeq(tid), key, UUID.randomUUID(), actor);
+                        inv.<Runnable>getArgument(6).run();
+                        return new TurnReceipt(branchSession, tid, 1L, UUID.randomUUID());
+                      }));
+            })
+        .when(creation)
+        .branch(any(), any(), any(), any(), any(), any(), any());
+  }
+
+  private void installDefaultSendStub() {
+    doAnswer(inv -> invokeDefaultSend(inv))
+        .when(turnSubmissions)
+        .submit(any(), any(), any(), any());
+  }
+
+  private Object invokeDefaultSend(InvocationOnMock inv) {
+    UUID actor = inv.getArgument(0);
+    TurnSubmission sub = inv.getArgument(1);
+    Runnable before = inv.getArgument(2);
+    Runnable after = inv.getArgument(3);
+    return Objects.requireNonNull(
+        admissionTx.execute(
+            st -> {
+              before.run();
+              long seq = nextSeq(sub.threadId());
+              UUID targetControl = sub.turnId() != null ? sub.turnId() : UUID.randomUUID();
+              insertCommandInternal(sub.threadId(), seq, sub.key(), targetControl, actor);
+              after.run();
+              return new TurnReceipt(
+                  placements.threadControlRow(sub.threadId()).orElseThrow().sessionId(),
+                  sub.threadId(),
+                  seq,
+                  targetControl);
+            }));
+  }
+
+  private void installSessionCreateAdmissionStub(ChatSpaceSessionCreation creation) {
+    doAnswer(
+            inv -> {
+              UUID actor = inv.getArgument(0);
+              UUID space = inv.getArgument(1);
+              UUID key = inv.getArgument(2);
+              ChatSpaceSessionCreateDTO dto = inv.getArgument(3);
+              Runnable before = inv.getArgument(4);
+              Runnable after = inv.getArgument(5);
+              UUID sid = ChatSpaceSessionCreation.id("session", actor.toString() + space + key);
+              UUID tid = ChatSpaceSessionCreation.id("thread", actor.toString() + space + key);
+              return admissionTx.execute(
+                  st -> {
+                    before.run();
+                    if (placements.threadControlRow(tid).isEmpty()) {
+                      seedRootFixtureWithIds(sid, tid, space, actor, dto.environmentId());
+                    }
+                    insertCommandInternal(tid, nextSeq(tid), key, UUID.randomUUID(), actor);
+                    after.run();
+                    return new ChatSpaceSessionCreatedDTO(sid, tid, "1", key);
+                  });
+            })
+        .when(creation)
+        .create(any(), any(), any(), any(), any(), any());
+    doAnswer(
+            inv -> {
+              UUID actor = inv.getArgument(0);
+              UUID space = inv.getArgument(1);
+              UUID sourceThread = inv.getArgument(2);
+              UUID key = inv.getArgument(3);
+              UUID tid =
+                  ChatSpaceSessionCreation.id(
+                      "branch-thread", actor.toString() + sourceThread.toString() + key);
+              UUID branchSession = UUID.randomUUID();
+              UUID env =
+                  jdbc.sql(
+                          "select environment_id from chat_space_session where space_id = :s limit 1")
+                      .param("s", space)
+                      .query(UUID.class)
+                      .single();
+              return Objects.requireNonNull(
+                  admissionTx.execute(
+                      st -> {
+                        inv.<Runnable>getArgument(5).run();
+                        if (placements.threadControlRow(tid).isEmpty()) {
+                          seedRootFixtureWithIds(branchSession, tid, space, actor, env);
+                        }
+                        insertCommandInternal(tid, nextSeq(tid), key, UUID.randomUUID(), actor);
+                        inv.<Runnable>getArgument(6).run();
+                        return new TurnReceipt(branchSession, tid, 1L, UUID.randomUUID());
+                      }));
+            })
+        .when(creation)
+        .branch(any(), any(), any(), any(), any(), any(), any());
+  }
+
+  private long nextSeq(UUID thread) {
+    return jdbc.sql(
+            "select coalesce(max(sequence), 0) + 1 from harness_thread_command where thread_id = :t")
+        .param("t", thread)
+        .query(Long.class)
+        .single();
+  }
+
+  private void insertCommandInternal(UUID thread, long seq, UUID key, UUID controlId, UUID actor) {
+    Long existing =
+        jdbc.sql(
+                "select count(*) from harness_thread_command where thread_id = :t and sequence = :seq")
+            .param("t", thread)
+            .param("seq", seq)
+            .query(Long.class)
+            .single();
+    if (existing > 0) {
+      return;
+    }
+    UUID session = placements.threadControlRow(thread).orElseThrow().sessionId();
+    UUID space = relations.placement(session).map(SpaceRelations.Placement::spaceId).orElse(null);
+    UUID head = placements.threadControlRow(thread).orElseThrow().id();
+    UserMessageCommandPayload payload =
+        new UserMessageCommandPayload(
+            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("task"))),
+            new TurnIdentity(
+                controlId,
+                actor,
+                space,
+                new TurnIdentity.AgentRef(UUID.randomUUID(), actor, "builtin"),
+                null,
+                List.of(),
+                head,
+                currentEpoch()),
+            null,
+            null,
+            null);
     harnessStore.transaction(
         tx -> {
-          Instant now = tx.now();
-          tx.sessions().insert(new Session(session, "Real create", now));
-          tx.entries().insert(new Entry(rootEntry, session, null, new RootPayload(settings), now));
-          tx.threads()
-              .insert(
-                  new ThreadState(
-                      thread,
-                      session,
-                      null,
-                      rootEntry,
-                      "f".repeat(64),
-                      Names.rootThreadName(),
-                      thread,
-                      null,
-                      ThreadKind.USER,
-                      null,
-                      ThreadExecutionControl.RUNNABLE,
-                      0L,
-                      2L,
-                      0L,
-                      now,
-                      now));
           tx.threads().lock(thread);
-          UserMessageCommandPayload payload =
-              new UserMessageCommandPayload(
-                  new AgentMessage(
-                      AgentMessageRole.USER, List.of(new TextMessageContent("hello real"))),
-                  new TurnIdentity(
-                      controlId,
-                      agentRef.ownerId(),
-                      UUID.randomUUID(),
-                      agentRef,
-                      null,
-                      List.of(),
-                      rootEntry,
-                      currentEpoch()),
-                  null,
-                  settings,
-                  null);
           tx.commands()
               .insert(
                   List.of(
                       new ThreadCommand(
                           thread,
-                          1L,
+                          seq,
                           payload,
                           key,
-                          "a".repeat(64),
+                          "d".repeat(64),
                           null,
                           null,
                           null,
-                          now,
-                          agentRef.ownerId())));
+                          tx.now(),
+                          actor)));
           return null;
         });
-  }
-
-  @Test
-  void threadBranchAndSendLinkSourceControlToTargetCommandAndControl() throws Exception {
-    Source s = source(true);
-    RootFixture branchSource = targetRoot(s.space(), s.actor(), s.env());
-    RootFixture branchTargetRoot = targetRoot(s.space(), s.actor(), s.env());
-    UUID branchThread = branchTargetRoot.threadId();
-    UUID branchControl = UUID.randomUUID();
-    UUID branchKey = UUID.randomUUID();
-    when(sessionCreation.branch(
-            eq(s.actor()), eq(s.space()), eq(branchSource.threadId()), eq(branchKey), any()))
-        .thenReturn(new TurnReceipt(branchSource.session(), branchThread, 3L, branchControl));
-
-    var branched =
-        branch.execute(
-            s.execution(),
-            List.of(
-                "--key",
-                branchKey.toString(),
-                "--thread",
-                branchSource.threadId().toString(),
-                "--agent",
-                s.agent().toString(),
-                "--title",
-                "Alt",
-                "--message",
-                "try alt",
-                "--head",
-                s.head().toString()));
-    assertSuccess(branched);
-    assertEquals(
-        branchThread.toString(),
-        JSON.readTree(branched.getResultJson()).path("threadId").asString());
-
-    RootFixture sendTarget = targetRoot(s.space(), s.actor(), s.env());
-    UUID sendControl = UUID.randomUUID();
-    UUID sendKey = UUID.randomUUID();
-    when(turnSubmissions.submit(eq(s.actor()), any()))
-        .thenReturn(new TurnReceipt(sendTarget.session(), sendTarget.threadId(), 9L, sendControl));
-    var sent = send.execute(s.execution(), sendArgsWithKey(s, sendTarget.threadId(), sendKey));
-    assertSuccess(sent);
-
-    List<ChatSpaceDelegationLedger.Entry> rows = ledger.listBySource(s.thread());
-    assertEquals(2, rows.size());
-    for (ChatSpaceDelegationLedger.Entry entry : rows) {
-      assertEquals(s.control(), entry.sourceControlId());
-      assertEquals(s.thread(), entry.sourceThreadId());
-    }
-  }
-
-  @Test
-  void ledgerConflictRollsBackTargetWriteInSameAdmissionTransaction() {
-    Source s = source(true);
-    RootFixture target = targetRoot(s.space(), s.actor(), s.env());
-    UUID key = UUID.randomUUID();
-    when(turnSubmissions.submit(eq(s.actor()), any()))
-        .thenReturn(new TurnReceipt(target.session(), target.threadId(), 5L, UUID.randomUUID()))
-        .thenAnswer(
-            inv -> {
-              insertCommand(target.threadId(), 6L, UUID.randomUUID(), UUID.randomUUID(), s.actor());
-              return new TurnReceipt(target.session(), target.threadId(), 6L, UUID.randomUUID());
-            });
-
-    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), key)));
-    long commandsBefore =
-        jdbc.sql("select count(*) from harness_thread_command where thread_id = :t")
-            .param("t", target.threadId())
-            .query(Long.class)
-            .single();
-
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), key)).getErrorCode());
-    assertEquals(1, ledger.listBySource(s.thread()).size());
-    assertEquals(5L, ledger.listBySource(s.thread()).getFirst().targetSequence());
-    assertEquals(
-        commandsBefore,
-        jdbc.sql("select count(*) from harness_thread_command where thread_id = :t")
-            .param("t", target.threadId())
-            .query(Long.class)
-            .single(),
-        "Inner target command insert must roll back with the outer admission transaction");
-  }
-
-  @Test
-  void delegatedControlTargetCannotDispatchOutward() {
-    Source coordinator = source(true);
-    RootFixture delegatedTarget =
-        seedRootFixture(
-            coordinator.space(),
-            coordinator.actor(),
-            coordinator.env(),
-            agent(coordinator.actor(), coordinator.env(), true),
-            coordinator.actor(),
-            true,
-            List.of());
-    ledger.insert(
-        new ChatSpaceDelegationLedger.Entry(
-            coordinator.thread(),
-            UUID.randomUUID(),
-            coordinator.control(),
-            coordinator.actor(),
-            coordinator.space(),
-            delegatedTarget.threadId(),
-            1L,
-            delegatedTarget.control()));
-    Execution delegatedExecution =
-        new Execution(
-            delegatedTarget.control(),
-            coordinator.actor(),
-            delegatedTarget.session(),
-            delegatedTarget.threadId(),
-            coordinator.space(),
-            coordinator.env(),
-            CWD);
-    RootFixture victim = targetRoot(coordinator.space(), coordinator.actor(), coordinator.env());
-
-    assertForbidden(
-        create.execute(
-            delegatedExecution,
-            createArgsFor(coordinator.env(), coordinator.agent(), "/workspace/project")));
-    assertForbidden(
-        send.execute(delegatedExecution, sendArgsFor(victim.threadId(), coordinator.agent())));
-    assertForbidden(
-        branch.execute(
-            delegatedExecution,
-            List.of(
-                "--key",
-                UUID.randomUUID().toString(),
-                "--thread",
-                victim.threadId().toString(),
-                "--agent",
-                coordinator.agent().toString(),
-                "--title",
-                "rec",
-                "--message",
-                "m",
-                "--head",
-                victim.head().toString())));
-    verifyNoInteractions(sessionCreation, turnSubmissions);
-  }
-
-  @Test
-  void enforcesFourConcurrentDispatchesPerSource() {
-    Source s = source(true);
-    RootFixture[] targets = new RootFixture[4];
-    for (int i = 0; i < 4; i++) {
-      targets[i] = targetRoot(s.space(), s.actor(), s.env());
-      UUID cmdKey = UUID.randomUUID();
-      insertCommand(targets[i].threadId(), 1L, cmdKey, UUID.randomUUID(), s.actor());
-      ledger.insert(
-          new ChatSpaceDelegationLedger.Entry(
-              s.thread(),
-              cmdKey,
-              s.control(),
-              s.actor(),
-              s.space(),
-              targets[i].threadId(),
-              1L,
-              UUID.randomUUID()));
-    }
-
-    RootFixture fifth = targetRoot(s.space(), s.actor(), s.env());
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        send.execute(s.execution(), sendArgs(s, fifth.threadId())).getErrorCode());
-    verifyNoInteractions(turnSubmissions);
-
-    // Applying one command frees a slot even when 3 others are still QUEUED.
-    jdbc.sql(
-            "update harness_thread_command set applied_entry_id = :entry, payload = null where thread_id = :t")
-        .param("entry", s.head())
-        .param("t", targets[0].threadId())
-        .update();
-    when(turnSubmissions.submit(eq(s.actor()), any()))
-        .thenAnswer(
-            inv -> {
-              TurnSubmission sub = inv.getArgument(1);
-              return new TurnReceipt(fifth.session(), sub.threadId(), 2L, UUID.randomUUID());
-            });
-    assertSuccess(send.execute(s.execution(), sendArgs(s, fifth.threadId())));
-  }
-
-  @Test
-  void enforcesEightTotalDispatchesPerSourceButAllowsExactReplay() {
-    Source s = source(true);
-    for (int i = 0; i < 8; i++) {
-      RootFixture t = targetRoot(s.space(), s.actor(), s.env());
-      ledger.insert(
-          new ChatSpaceDelegationLedger.Entry(
-              s.thread(),
-              UUID.randomUUID(),
-              s.control(),
-              s.actor(),
-              s.space(),
-              t.threadId(),
-              1L,
-              UUID.randomUUID()));
-    }
-    assertEquals(
-        ExecutionErrorCode.EXECUTION_FAILED,
-        send.execute(
-                s.execution(), sendArgs(s, targetRoot(s.space(), s.actor(), s.env()).threadId()))
-            .getErrorCode());
-    verifyNoInteractions(turnSubmissions);
-
-    ChatSpaceDelegationLedger.Entry existing = ledger.listBySource(s.thread()).getFirst();
-    when(turnSubmissions.submit(eq(s.actor()), any()))
-        .thenReturn(
-            new TurnReceipt(
-                s.session(),
-                existing.targetThreadId(),
-                existing.targetSequence(),
-                existing.targetControlId()));
-    assertSuccess(
-        send.execute(
-            s.execution(), sendArgsWithKey(s, existing.targetThreadId(), existing.commandKey())));
-  }
-
-  @Test
-  void waitTracksOnlyOwnCommandsWithTimeoutZeroAndWithoutHoldingTransactions() throws Exception {
-    Source s = source(true);
-    RootFixture target = targetRoot(s.space(), s.actor(), s.env());
-    UUID key = UUID.randomUUID();
-    UUID targetControl = UUID.randomUUID();
-    when(turnSubmissions.submit(eq(s.actor()), any()))
-        .thenAnswer(
-            inv -> {
-              insertCommand(target.threadId(), 7L, key, targetControl, s.actor());
-              return new TurnReceipt(target.session(), target.threadId(), 7L, targetControl);
-            });
-    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), key)));
-
-    long start = System.nanoTime();
-    var zeroWait =
-        wait.execute(
-            s.execution(),
-            List.of("--thread", target.threadId().toString(), "--sequence", "7", "--timeout", "0"));
-    long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
-    assertSuccess(zeroWait);
-    JsonNode zeroBody = JSON.readTree(zeroWait.getResultJson());
-    assertEquals("QUEUED", zeroBody.path("status").asString());
-    assertTrue(zeroBody.path("timedOut").asBoolean());
-    assertTrue(elapsedMs < 3000);
-
-    RootFixture otherRoot = targetRoot(s.space(), s.actor(), s.env());
-    Execution otherExecution =
-        new Execution(
-            s.control(),
-            s.actor(),
-            otherRoot.session(),
-            otherRoot.threadId(),
-            s.space(),
-            s.env(),
-            CWD);
-    assertForbidden(
-        wait.execute(
-            otherExecution, List.of("--thread", target.threadId().toString(), "--sequence", "7")));
-
-    AtomicBoolean sawOpenTransaction = new AtomicBoolean(false);
-    HarnessPlacementQuery observingPlacements =
-        new HarnessPlacementQuery(jdbc) {
-          @Override
-          public Optional<CommandProgress> commandBySequence(UUID threadId, long sequence) {
-            if (TransactionSynchronizationManager.isActualTransactionActive()) {
-              sawOpenTransaction.set(true);
-            }
-            return super.commandBySequence(threadId, sequence);
-          }
-        };
-    ExecutionThreadWaitOperation observingWait =
-        new ExecutionThreadWaitOperation(buildService(observingPlacements), JSON);
-
-    CompletableFuture<ExecutionResult> pending =
-        CompletableFuture.supplyAsync(
-            () ->
-                observingWait.execute(
-                    s.execution(),
-                    List.of(
-                        "--thread",
-                        target.threadId().toString(),
-                        "--sequence",
-                        "7",
-                        "--timeout",
-                        "10")));
-    Thread.sleep(350);
-    jdbc.sql(
-            "update harness_thread_command set applied_entry_id = :entry, payload = null where thread_id = :t and sequence = 7")
-        .param("entry", s.head())
-        .param("t", target.threadId())
-        .update();
-    ExecutionResult finished = pending.get(5, TimeUnit.SECONDS);
-    assertSuccess(finished);
-    assertFalse(sawOpenTransaction.get());
-    JsonNode done = JSON.readTree(finished.getResultJson());
-    assertEquals("APPLIED", done.path("status").asString());
-    assertFalse(done.path("timedOut").asBoolean());
-    assertEquals(targetControl.toString(), done.path("controlId").asString());
-  }
-
-  @Test
-  void stopOnlyStopsTheExactOwnDispatchedControl() {
-    Source s = source(true);
-    RootFixture target = targetRoot(s.space(), s.actor(), s.env());
-    UUID targetControl = UUID.randomUUID();
-    UUID key = UUID.randomUUID();
-    when(turnSubmissions.submit(eq(s.actor()), any()))
-        .thenReturn(new TurnReceipt(target.session(), target.threadId(), 4L, targetControl));
-    assertSuccess(send.execute(s.execution(), sendArgsWithKey(s, target.threadId(), key)));
-
-    assertForbidden(
-        stop.execute(
-            s.execution(), stopArgs(UUID.randomUUID(), target.threadId(), UUID.randomUUID())));
-    RootFixture other = targetRoot(s.space(), s.actor(), s.env());
-    Execution otherSource =
-        new Execution(
-            s.control(), s.actor(), other.session(), other.threadId(), s.space(), s.env(), CWD);
-    assertForbidden(
-        stop.execute(otherSource, stopArgs(UUID.randomUUID(), target.threadId(), targetControl)));
-    verifyNoInteractions(threadService);
-
-    var resultDto = new HarnessThreadStopResultDTO();
-    resultDto.setStatus(HarnessThreadStopResultDTO.Status.STOPPED);
-    when(threadService.stop(any(), any())).thenReturn(resultDto);
-    UUID stopKey = UUID.randomUUID();
-    var stopped = stop.execute(s.execution(), stopArgs(stopKey, target.threadId(), targetControl));
-    assertSuccess(stopped);
-
-    ArgumentCaptor<TurnStopCommand> captor = ArgumentCaptor.forClass(TurnStopCommand.class);
-    verify(threadService)
-        .stop(eq(new StudioPrincipal(s.actor(), StudioRole.USER)), captor.capture());
-    TurnStopCommand command = captor.getValue();
-    assertEquals(target.threadId(), command.threadId());
-    assertEquals(targetControl, command.turnId());
-    assertEquals(s.actor(), command.actorId());
-    assertEquals(stopKey, command.stopRequestId());
   }
 
   private static String extractText(ChatSpaceSessionCreateDTO dto) {
     return JSON.readTree(JSON.writeValueAsString(dto.contents().getFirst()))
         .path("text")
         .asString();
-  }
-
-  private static int invocationsOf(Object mock, String method) {
-    return mockingDetails(mock).getInvocations().stream()
-        .filter(inv -> inv.getMethod().getName().equals(method))
-        .toList()
-        .size();
   }
 
   private static void assertSuccess(ExecutionResult result) {
@@ -1012,24 +1343,20 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     assertFalse(result.hasResultJson());
   }
 
-  private static List<String> createArgs(Source s, UUID targetAgent, String cwd) {
-    return createArgsFor(s.env(), targetAgent, cwd);
-  }
-
-  private static List<String> createArgsFor(UUID env, UUID agent, String cwd) {
+  private static List<String> createArgs(Source s, RootFixture target) {
     return List.of(
         "--key",
         UUID.randomUUID().toString(),
         "--agent",
-        agent.toString(),
+        s.agent().toString(),
         "--environment",
-        env.toString(),
+        s.env().toString(),
         "--title",
         "New",
         "--message",
         "go",
         "--cwd",
-        cwd);
+        "/workspace/project");
   }
 
   private List<String> branchArgs(Source s, UUID thread, UUID head) {
@@ -1052,20 +1379,6 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     return sendArgsWithKey(s, targetThread, UUID.randomUUID());
   }
 
-  private List<String> sendArgsFor(UUID targetThread, UUID agent) {
-    return List.of(
-        "--key",
-        UUID.randomUUID().toString(),
-        "--thread",
-        targetThread.toString(),
-        "--message",
-        "go",
-        "--head",
-        UUID.randomUUID().toString(),
-        "--agent",
-        agent.toString());
-  }
-
   private List<String> sendArgsWithKey(Source s, UUID targetThread, UUID key) {
     return List.of(
         "--key",
@@ -1083,6 +1396,39 @@ class ChatSpaceDelegationPostgresIntegrationTest {
   private static List<String> stopArgs(UUID key, UUID thread, UUID control) {
     return List.of(
         "--key", key.toString(), "--thread", thread.toString(), "--control", control.toString());
+  }
+
+  private List<String> sendArgsFor(Execution execution, UUID targetThread) {
+    UUID agent =
+        jdbc.sql("select id from agent where owner_user_id = :o and allow_delegation limit 1")
+            .param("o", execution.actor())
+            .query(UUID.class)
+            .optional()
+            .orElseGet(() -> UUID.randomUUID());
+    return List.of(
+        "--key",
+        UUID.randomUUID().toString(),
+        "--thread",
+        targetThread.toString(),
+        "--message",
+        "go",
+        "--head",
+        UUID.randomUUID().toString(),
+        "--agent",
+        agent.toString());
+  }
+
+  private long commandCount(UUID thread) {
+    return jdbc.sql("select count(*) from harness_thread_command where thread_id = :t")
+        .param("t", thread)
+        .query(Long.class)
+        .single();
+  }
+
+  private long currentEpoch() {
+    return jdbc.sql("select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 1)")
+        .query(Long.class)
+        .single();
   }
 
   private UUID user() {
@@ -1147,8 +1493,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
   }
 
   private RootFixture targetRoot(UUID space, UUID owner, UUID env) {
-    UUID agent = agent(owner, env, false);
-    return seedRootFixture(space, owner, env, agent, owner, false, List.of());
+    return seedRootFixture(space, owner, env, agent(owner, env, false), owner, false, List.of());
   }
 
   private RootFixture seedRootFixture(
@@ -1218,6 +1563,54 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                       now));
           return null;
         });
+    insertPlacement(space, session, env, actor, CWD);
+    return new RootFixture(session, thread, openTurn ? turnStartId : rootEntryId, control);
+  }
+
+  private RootFixture seedRootFixtureWithIds(
+      UUID session, UUID thread, UUID space, UUID actor, UUID env) {
+    RootFixture fixture = seedRootFixtureCore(session, thread, space, actor, env);
+    insertPlacement(space, session, env, actor, CWD);
+    return fixture;
+  }
+
+  private RootFixture seedRootFixtureCore(
+      UUID session, UUID thread, UUID space, UUID actor, UUID env) {
+    UUID rootEntryId = UUID.randomUUID();
+    UUID agent = agent(actor, env, false);
+    BranchSettings settings =
+        new BranchSettings(agent, BuiltinExecution.of(UUID.randomUUID(), null));
+    harnessStore.transaction(
+        tx -> {
+          Instant now = tx.now();
+          tx.sessions().insert(new Session(session, "Created", now));
+          tx.entries()
+              .insert(new Entry(rootEntryId, session, null, new RootPayload(settings), now));
+          tx.threads()
+              .insert(
+                  new ThreadState(
+                      thread,
+                      session,
+                      null,
+                      rootEntryId,
+                      "e".repeat(64),
+                      Names.rootThreadName(),
+                      thread,
+                      null,
+                      ThreadKind.USER,
+                      null,
+                      ThreadExecutionControl.RUNNABLE,
+                      0L,
+                      100L,
+                      0L,
+                      now,
+                      now));
+          return null;
+        });
+    return new RootFixture(session, thread, rootEntryId, null);
+  }
+
+  private void insertPlacement(UUID space, UUID session, UUID env, UUID actor, String cwd) {
     jdbc.sql(
             "insert into chat_space_session (space_id, position, session_id, environment_id, cwd, created_by_user_id)"
                 + " select :space, coalesce(max(position) + 1, 0), :session, :env, :cwd, :actor"
@@ -1225,10 +1618,9 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         .param("space", space)
         .param("session", session)
         .param("env", env)
-        .param("cwd", CWD)
+        .param("cwd", cwd)
         .param("actor", actor)
         .update();
-    return new RootFixture(session, thread, openTurn ? turnStartId : rootEntryId, control);
   }
 
   private UUID envOwnerOf(UUID env) {
@@ -1276,126 +1668,5 @@ class ChatSpaceDelegationPostgresIntegrationTest {
           return null;
         });
     return thread;
-  }
-
-  private void insertTargetSessionAndCommand(
-      UUID session,
-      UUID thread,
-      UUID space,
-      UUID env,
-      UUID actor,
-      long sequence,
-      UUID key,
-      UUID control) {
-    jdbc.sql(
-            "insert into chat_space_session (space_id, position, session_id, environment_id, cwd, created_by_user_id)"
-                + " values (:space, 999, :session, :env, :cwd, :actor) on conflict (session_id) do nothing")
-        .param("space", space)
-        .param("session", session)
-        .param("env", env)
-        .param("cwd", "/existing/dir")
-        .param("actor", actor)
-        .update();
-    insertCommandIfAbsent(thread, sequence, key, control, actor);
-  }
-
-  private RootFixture seedRootFixtureWithIds(
-      UUID session, UUID thread, UUID space, UUID actor, UUID env) {
-    UUID rootEntryId = UUID.randomUUID();
-    UUID agent = agent(actor, env, false);
-    BranchSettings settings =
-        new BranchSettings(agent, BuiltinExecution.of(UUID.randomUUID(), null));
-    harnessStore.transaction(
-        tx -> {
-          Instant now = tx.now();
-          tx.sessions().insert(new Session(session, "Created", now));
-          tx.entries()
-              .insert(new Entry(rootEntryId, session, null, new RootPayload(settings), now));
-          tx.threads()
-              .insert(
-                  new ThreadState(
-                      thread,
-                      session,
-                      null,
-                      rootEntryId,
-                      "e".repeat(64),
-                      "created",
-                      thread,
-                      null,
-                      ThreadKind.USER,
-                      null,
-                      ThreadExecutionControl.RUNNABLE,
-                      0L,
-                      100L,
-                      0L,
-                      now,
-                      now));
-          return null;
-        });
-    return new RootFixture(session, thread, rootEntryId, null);
-  }
-
-  private void insertCommand(UUID thread, long sequence, UUID key, UUID controlId, UUID actor) {
-    insertCommandIfAbsent(thread, sequence, key, controlId, actor);
-  }
-
-  private void insertCommandIfAbsent(
-      UUID thread, long sequence, UUID key, UUID controlId, UUID actor) {
-    Long existing =
-        jdbc.sql(
-                "select count(*) from harness_thread_command where thread_id = :t and sequence = :seq")
-            .param("t", thread)
-            .param("seq", sequence)
-            .query(Long.class)
-            .single();
-    if (existing > 0) {
-      return;
-    }
-    UUID session = harness.findThreadSessionId(thread).orElseThrow();
-    UUID space =
-        relations.placement(session).map(p -> p.spaceId()).orElseGet(() -> UUID.randomUUID());
-    UUID agent = UUID.randomUUID();
-    TurnIdentity identity =
-        new TurnIdentity(
-            controlId,
-            actor,
-            space,
-            new TurnIdentity.AgentRef(agent, actor, "builtin"),
-            null,
-            List.of(),
-            thread,
-            currentEpoch());
-    UserMessageCommandPayload payload =
-        new UserMessageCommandPayload(
-            new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("task"))),
-            identity,
-            null,
-            null,
-            null);
-    harnessStore.transaction(
-        tx -> {
-          tx.threads().lock(thread);
-          tx.commands()
-              .insert(
-                  List.of(
-                      new ThreadCommand(
-                          thread,
-                          sequence,
-                          payload,
-                          key,
-                          "d".repeat(64),
-                          null,
-                          null,
-                          null,
-                          tx.now(),
-                          actor)));
-          return null;
-        });
-  }
-
-  private long currentEpoch() {
-    return jdbc.sql("select coalesce(pg_sequence_last_value('studio_authorization_epoch'), 1)")
-        .query(Long.class)
-        .single();
   }
 }

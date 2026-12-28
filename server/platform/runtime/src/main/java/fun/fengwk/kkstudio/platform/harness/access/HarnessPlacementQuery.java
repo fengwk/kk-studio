@@ -194,22 +194,65 @@ public class HarnessPlacementQuery {
         .list();
   }
 
-  /** All TURN_START entries of this execution belong to the expected public root Thread. */
-  public boolean executionOwnedByRoot(UUID sessionId, UUID turnId, UUID rootThreadId) {
-    return Boolean.TRUE.equals(
-        jdbc.sql(
-                """
-            select coalesce(
-              bool_and(payload #>> '{ownerThreadId}' = cast(:root as text)), false)
-            from harness_entry
-            where session_id = :session and kind = 'TURN_START'
-              and payload #>> '{identity,turnId}' = cast(:turn as text)
-            """)
-            .param("session", sessionId)
-            .param("turn", turnId.toString())
-            .param("root", rootThreadId.toString())
-            .query(Boolean.class)
-            .single());
+  public record ThreadControlRow(
+      UUID id,
+      String kind,
+      UUID sessionId,
+      @Nullable UUID parentThreadId,
+      UUID rootThreadId,
+      String executionControl,
+      long version) {}
+
+  public Optional<ThreadControlRow> threadControlRow(UUID threadId) {
+    return jdbc.sql(
+            "select id, kind, session_id, parent_thread_id, root_thread_id, execution_control, version"
+                + " from harness_thread where id = :id")
+        .param("id", threadId)
+        .query(
+            (rs, row) ->
+                new ThreadControlRow(
+                    rs.getObject("id", UUID.class),
+                    rs.getString("kind"),
+                    rs.getObject("session_id", UUID.class),
+                    rs.getObject("parent_thread_id", UUID.class),
+                    rs.getObject("root_thread_id", UUID.class),
+                    rs.getString("execution_control"),
+                    rs.getLong("version")))
+        .optional();
+  }
+
+  public record OpenTurnRow(
+      UUID controlId, UUID agentId, UUID ownerThreadId, int delegationDepth) {}
+
+  /** Current open TURN_START on the Thread head, without taking locks or store snapshots. */
+  public Optional<OpenTurnRow> openTurnRow(UUID threadId) {
+    return jdbc.sql(
+            """
+        with recursive chain as (
+          select e.id, e.parent_entry_id, e.kind, e.payload, 0 as depth
+          from harness_entry e join harness_thread t on t.head_entry_id = e.id
+          where t.id = :thread
+          union all
+          select e.id, e.parent_entry_id, e.kind, e.payload, c.depth + 1
+          from harness_entry e join chain c on e.id = c.parent_entry_id
+        )
+        select kind, payload #>> '{identity,turnId}' as turn_id,
+          payload #>> '{identity,agent,agentId}' as agent_id,
+          payload #>> '{ownerThreadId}' as owner_thread_id,
+          coalesce(jsonb_array_length(payload #> '{identity,delegationPath}'), 0) as delegation_depth
+        from chain where kind in ('TURN_START', 'TURN_END') order by depth limit 1
+        """)
+        .param("thread", threadId)
+        .query(
+            (rs, row) ->
+                "TURN_START".equals(rs.getString("kind"))
+                    ? new OpenTurnRow(
+                        UUID.fromString(rs.getString("turn_id")),
+                        UUID.fromString(rs.getString("agent_id")),
+                        UUID.fromString(rs.getString("owner_thread_id")),
+                        rs.getInt("delegation_depth"))
+                    : null)
+        .optional();
   }
 
   public record CommandProgress(

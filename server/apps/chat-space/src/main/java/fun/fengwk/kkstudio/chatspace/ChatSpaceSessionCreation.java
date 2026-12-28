@@ -84,6 +84,16 @@ public class ChatSpaceSessionCreation {
 
   public ChatSpaceSessionCreatedDTO create(
       UUID actor, UUID space, UUID key, ChatSpaceSessionCreateDTO request) {
+    return create(actor, space, key, request, null, null);
+  }
+
+  public ChatSpaceSessionCreatedDTO create(
+      UUID actor,
+      UUID space,
+      UUID key,
+      ChatSpaceSessionCreateDTO request,
+      @Nullable Runnable beforeAccept,
+      @Nullable Runnable afterAccept) {
     String title = normalizeTitle(request.title());
     var environment = request.environmentId();
     var agentId = request.agentId();
@@ -195,25 +205,44 @@ public class ChatSpaceSessionCreation {
                           grant.placement(),
                           grant.spaceId(),
                           preparation);
-              return createLocked(
-                  actor,
-                  space,
-                  request.groupId(),
-                  sessionId,
-                  threadId,
-                  title,
-                  hash,
-                  grant.placement(),
-                  new BranchSettings(currentAgent.agentId(), currentAgent.executionOverride()),
-                  opening,
-                  opening == null
-                      ? null
-                      : limits.resolve(currentAgent.ownerId(), currentAgent.model()));
+              if (beforeAccept != null) {
+                beforeAccept.run();
+              }
+              var createdResult =
+                  createLocked(
+                      actor,
+                      space,
+                      request.groupId(),
+                      sessionId,
+                      threadId,
+                      title,
+                      hash,
+                      grant.placement(),
+                      new BranchSettings(currentAgent.agentId(), currentAgent.executionOverride()),
+                      opening,
+                      opening == null
+                          ? null
+                          : limits.resolve(currentAgent.ownerId(), currentAgent.model()));
+              if (afterAccept != null) {
+                afterAccept.run();
+              }
+              return createdResult;
             }));
   }
 
   public TurnReceipt branch(
       UUID actor, UUID space, UUID source, UUID key, ChatSpaceBranchCreateDTO request) {
+    return branch(actor, space, source, key, request, null, null);
+  }
+
+  public TurnReceipt branch(
+      UUID actor,
+      UUID space,
+      UUID source,
+      UUID key,
+      ChatSpaceBranchCreateDTO request,
+      @Nullable Runnable beforeAccept,
+      @Nullable Runnable afterAccept) {
     if (request.agentId() == null
         || (request.expectedHeadEntryId() == null) == (request.turnEndEntryId() == null)) {
       throw DomainException.validation(
@@ -273,6 +302,9 @@ public class ChatSpaceSessionCreation {
                       grant.spaceId(),
                       preparation);
               boolean replay = harness.findThreadState(newThreadId).isPresent();
+              if (beforeAccept != null) {
+                beforeAccept.run();
+              }
               var receipt =
                   acceptance.createExecutionBranch(
                       source,
@@ -284,6 +316,9 @@ public class ChatSpaceSessionCreation {
                       limits.resolve(currentAgent.ownerId(), currentAgent.model()));
               if (!replay) {
                 spaces.advanceTree(space);
+              }
+              if (afterAccept != null) {
+                afterAccept.run();
               }
               return receipt;
             }));
