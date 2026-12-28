@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Narrow product read model; JDBC participates in the caller's Spring snapshot. */
@@ -191,6 +192,72 @@ public class HarnessPlacementQuery {
                   changeAt == null ? null : changeAt.toInstant());
             })
         .list();
+  }
+
+  /** All TURN_START entries of this execution belong to the expected public root Thread. */
+  public boolean executionOwnedByRoot(UUID sessionId, UUID turnId, UUID rootThreadId) {
+    return Boolean.TRUE.equals(
+        jdbc.sql(
+                """
+            select coalesce(
+              bool_and(payload #>> '{ownerThreadId}' = cast(:root as text)), false)
+            from harness_entry
+            where session_id = :session and kind = 'TURN_START'
+              and payload #>> '{identity,turnId}' = cast(:turn as text)
+            """)
+            .param("session", sessionId)
+            .param("turn", turnId.toString())
+            .param("root", rootThreadId.toString())
+            .query(Boolean.class)
+            .single());
+  }
+
+  public record CommandProgress(
+      long sequence, String state, @Nullable UUID appliedEntryId, @Nullable UUID controlId) {}
+
+  public Optional<CommandProgress> commandBySequence(UUID threadId, long sequence) {
+    return commandProgress(
+        "c.thread_id = :thread and c.sequence = :sequence", threadId, sequence, null);
+  }
+
+  public Optional<CommandProgress> commandByKey(UUID threadId, UUID key) {
+    return commandProgress(
+        "c.thread_id = :thread and c.idempotency_key = :key", threadId, null, key);
+  }
+
+  private Optional<CommandProgress> commandProgress(
+      String condition, UUID threadId, @Nullable Long sequence, @Nullable UUID key) {
+    var query =
+        jdbc.sql(
+                """
+            select c.sequence, c.applied_entry_id,
+              case when c.applied_entry_id is not null then 'APPLIED'
+                   when c.cancelled_at is not null then 'CANCELLED' else 'QUEUED' end as state,
+              coalesce(c.payload #>> '{identity,turnId}', e.payload #>> '{identity,turnId}')
+                as control_id
+            from harness_thread_command c
+            left join harness_entry e on e.id = c.applied_entry_id
+            where %s
+            """
+                    .formatted(condition))
+            .param("thread", threadId);
+    if (sequence != null) {
+      query = query.param("sequence", sequence);
+    }
+    if (key != null) {
+      query = query.param("key", key);
+    }
+    return query
+        .query(
+            (rs, row) ->
+                new CommandProgress(
+                    rs.getLong("sequence"),
+                    rs.getString("state"),
+                    rs.getObject("applied_entry_id", UUID.class),
+                    rs.getString("control_id") == null
+                        ? null
+                        : UUID.fromString(rs.getString("control_id"))))
+        .optional();
   }
 
   /** 在当前事务内以外键强度锁定 Session 行，与 Session 深删除互斥。 */

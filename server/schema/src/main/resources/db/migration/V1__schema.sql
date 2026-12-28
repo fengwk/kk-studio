@@ -2137,6 +2137,37 @@ comment on column chat_space_agent.agent_id is '被共享的 Agent ID';
 comment on column chat_space_agent.shared_by_user_id is '分享人账号 ID（复合外键同时校验成员身份与 Agent 所有权）';
 comment on column chat_space_agent.created_at is '创建时间';
 
+-- 公开根之间的显式委派关联：只记录控制标识与目标命令坐标，不新增 Run/Task 生命周期实体。
+create table chat_space_delegation (
+    source_thread_id   uuid            not null,
+    command_key        uuid            not null,
+    source_control_id  uuid            not null,
+    actor_user_id      uuid            not null,
+    space_id           uuid            not null,
+    target_thread_id   uuid            not null,
+    target_sequence    bigint          not null check (target_sequence > 0),
+    target_control_id  uuid            not null,
+    created_at         timestamptz(3)  not null default current_timestamp,
+    primary key (source_thread_id, command_key)
+);
+
+create index idx_chat_space_delegation_target on chat_space_delegation (target_thread_id);
+create index idx_chat_space_delegation_target_command
+    on chat_space_delegation (target_thread_id, target_sequence);
+create index idx_chat_space_delegation_source_target
+    on chat_space_delegation (source_thread_id, target_thread_id, target_control_id);
+
+comment on table chat_space_delegation is '同空间公开根之间的一次性委派控制关联（按来源控制标识关联目标命令与目标控制标识）';
+comment on column chat_space_delegation.source_thread_id is '无外键：发起委派的公开根 Thread UUID；保留关联历史且不阻塞源会话或分支删除';
+comment on column chat_space_delegation.command_key is '显式委派指令幂等键（--key）';
+comment on column chat_space_delegation.source_control_id is '无外键：发起委派的执行控制标识（TurnIdentity.turnId），非独立表主键';
+comment on column chat_space_delegation.actor_user_id is '无外键：发起人账号 UUID 记录；关联存续不随账号后续状态改变';
+comment on column chat_space_delegation.space_id is '无外键：委派约束空间 UUID；关联存续不阻塞空间删除';
+comment on column chat_space_delegation.target_thread_id is '无外键：已派发目标公开根 Thread UUID；关联存续不阻塞目标会话或分支删除';
+comment on column chat_space_delegation.target_sequence is '已派发目标命令序号';
+comment on column chat_space_delegation.target_control_id is '无外键：已派发目标执行控制标识（TurnIdentity.turnId），非独立表主键';
+comment on column chat_space_delegation.created_at is '创建时间';
+
 create table chat_space_group (
     id               uuid            not null,
     space_id         uuid            not null,
