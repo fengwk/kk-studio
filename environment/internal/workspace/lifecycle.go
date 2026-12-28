@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
@@ -205,6 +206,11 @@ const (
 // canonical but non-existent targets; replacing a target's ticket never grows the map.
 const maxRebuildTickets = 1024
 
+type rebuildTicket struct {
+	id      string
+	expires time.Time
+}
+
 func rebuildTicketKey(sessionID, threadID string) string {
 	return sessionID + "/" + threadID
 }
@@ -221,14 +227,23 @@ func (m *Manager) ArmRebuild(sessionID, threadID string) (string, error) {
 	m.ticketMu.Lock()
 	defer m.ticketMu.Unlock()
 	if m.rebuildTickets == nil {
-		m.rebuildTickets = make(map[string]string)
+		m.rebuildTickets = make(map[string]rebuildTicket)
 	}
 	key := rebuildTicketKey(sessionID, threadID)
+	now := time.Now()
+	// An ARM response can be lost before the caller obtains the ticket.
+	if len(m.rebuildTickets) >= maxRebuildTickets {
+		for k, pending := range m.rebuildTickets {
+			if !now.Before(pending.expires) {
+				delete(m.rebuildTickets, k)
+			}
+		}
+	}
 	if _, exists := m.rebuildTickets[key]; !exists && len(m.rebuildTickets) >= maxRebuildTickets {
 		return "", fmt.Errorf("%w: rebuild ticket capacity reached", ErrInvalidArgument)
 	}
 	ticket := uuid.New()
-	m.rebuildTickets[key] = ticket
+	m.rebuildTickets[key] = rebuildTicket{id: ticket, expires: now.Add(2 * time.Minute)}
 	return ticket, nil
 }
 
@@ -262,7 +277,8 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, tick
 	defer unlock()
 	key := rebuildTicketKey(sessionID, threadID)
 	m.ticketMu.Lock()
-	valid := m.rebuildTickets[key] == ticket
+	pending := m.rebuildTickets[key]
+	valid := pending.id == ticket && time.Now().Before(pending.expires)
 	if valid {
 		delete(m.rebuildTickets, key)
 	}

@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Target
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
@@ -32,6 +33,7 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -54,6 +56,8 @@ public class ChatSpaceWorkspaces {
   private final ThreadOperationAdmission admission;
   private final ChatSpaceThreadOperations threadOperations;
   private final TransactionTemplate transactions;
+  private final SpaceRelations relations;
+  private final ChatSpaceRebuildRecovery rebuildRecovery;
   // HarnessRuntime 依赖会话查询与 Shell 通道，延迟获取避免装配环。
   private final ObjectProvider<HarnessRuntime> runtimes;
 
@@ -67,7 +71,9 @@ public class ChatSpaceWorkspaces {
       ChatSpaceThreadOperations threadOperations,
       ThreadOperationAdmission admission,
       TransactionTemplate transactions,
-      ObjectProvider<HarnessRuntime> runtimes) {
+      ObjectProvider<HarnessRuntime> runtimes,
+      SpaceRelations relations,
+      ChatSpaceRebuildRecovery rebuildRecovery) {
     this.access = access;
     this.workspaces = workspaces;
     this.versions = versions;
@@ -78,6 +84,8 @@ public class ChatSpaceWorkspaces {
     this.threadOperations = threadOperations;
     this.transactions = transactions;
     this.runtimes = runtimes;
+    this.relations = relations;
+    this.rebuildRecovery = rebuildRecovery;
   }
 
   /** Capability probe never leaks environments the caller cannot use in this space. */
@@ -108,8 +116,9 @@ public class ChatSpaceWorkspaces {
   }
 
   /**
-   * Rebuilds only an explicitly invalidated managed target. Persistent occupancy is committed
-   * before any Git I/O and released afterwards so no database lock spans host calls.
+   * Rebuilds only an explicitly invalidated managed target. Occupies every public root in the
+   * Session with one operationId, arms a one-time host ticket outside database locks, and releases
+   * after success or pre-rebuild failure. An ambiguous REBUILD failure requires a host fence first.
    */
   public ChatSpaceThreadWorkspaceDTO rebuild(UUID actor, UUID spaceId, UUID threadId) {
     Resolved target = requireVisible(actor, spaceId, threadId);
@@ -125,60 +134,107 @@ public class ChatSpaceWorkspaces {
     }
 
     UUID operationId = UUID.randomUUID();
-    transactions.execute(
-        status -> {
-          // Lock membership (and reject archived spaces or revoked env grants) before occupancy.
-          access.lockUse(
-              actor,
-              spaceId,
-              List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
-              false);
-          Resolved current = resolveOrNull(actor, spaceId, target.threadId());
-          if (!target.equals(current)) {
-            throw DomainException.conflict(
-                "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed; retry the request");
-          }
-          admission.requireFree(target.threadId());
-          if (versions.isPending(target.threadId())
-              || !runtimes.getObject().isTreeConverged(target.threadId())) {
-            throw DomainException.conflict("WORKSPACE_THREAD_BUSY", "Thread is not idle");
-          }
-          threadOperations.acquire(
-              actor,
-              spaceId,
-              operationId,
-              ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
-              List.of(target.threadId()));
-          return null;
-        });
+    List<UUID> roots =
+        Objects.requireNonNull(
+            transactions.execute(
+                status -> {
+                  // Exclusive space + placement locks exclude branch creation before session locks.
+                  access.lockUse(
+                      actor,
+                      spaceId,
+                      List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
+                      true);
+                  relations
+                      .lockPlacement(spaceId, target.sessionId())
+                      .orElseThrow(ChatSpaceWorkspaces::notFound);
+                  Resolved current = resolveOrNull(actor, spaceId, target.threadId());
+                  if (!target.equals(current)) {
+                    throw DomainException.conflict(
+                        "WORKSPACE_PLACEMENT_CHANGED",
+                        "Workspace placement changed; retry the request");
+                  }
+                  List<UUID> sessionRoots = admission.requireFreeSession(target.sessionId());
+                  if (!sessionRoots.contains(threadId)) {
+                    throw notFound();
+                  }
+                  HarnessRuntime runtime = runtimes.getObject();
+                  for (UUID root : sessionRoots) {
+                    if (versions.isPending(root) || !runtime.isTreeConverged(root)) {
+                      throw DomainException.conflict(
+                          "WORKSPACE_THREAD_BUSY", "Session has a non-idle public root");
+                    }
+                  }
+                  rebuildRecovery.register(threadId);
+                  threadOperations.acquire(
+                      actor,
+                      spaceId,
+                      operationId,
+                      ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
+                      sessionRoots);
+                  return sessionRoots;
+                }));
+
+    boolean rebuildCalled = false;
+    boolean rebuildSucceeded = false;
+    String commit;
     try {
-      if (!invalidated(hostWorkspace.inspect(hostTarget))) {
-        throw DomainException.conflict(
-            "WORKSPACE_NOT_INVALIDATED", "Managed workspace history is still available");
-      }
-      if (!runtimes.getObject().isTreeConverged(threadId)) {
-        throw DomainException.conflict("WORKSPACE_THREAD_BUSY", "Thread is not idle");
-      }
-      requireVisible(actor, spaceId, threadId);
-      hosts.requireCurrent(stamp);
-      String commit = hostWorkspace.rebuild(hostTarget);
+      UUID ticket = hostWorkspace.armRebuild(hostTarget);
+      transactions.executeWithoutResult(
+          status -> {
+            access.lockUse(
+                actor,
+                spaceId,
+                List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
+                false);
+            relations
+                .lockPlacement(spaceId, target.sessionId())
+                .orElseThrow(ChatSpaceWorkspaces::notFound);
+            Resolved current = requireVisible(actor, spaceId, threadId);
+            if (!target.equals(current)) {
+              throw DomainException.conflict(
+                  "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed; retry the request");
+            }
+            hosts.requireCurrent(stamp);
+            if (threadOperations.countOwned(operationId) != roots.size()) {
+              throw DomainException.conflict(
+                  ChatSpaceThreadOperations.CONFLICT_REASON,
+                  "Rebuild operation ownership was fenced");
+            }
+          });
+
+      rebuildCalled = true;
+      commit = hostWorkspace.rebuild(hostTarget, ticket);
       if (commit == null || commit.isBlank()) {
         throw DomainException.unavailable(
             HostWorkspace.WORKSPACE_UNAVAILABLE, "Workspace rebuild produced no baseline commit");
       }
+      rebuildSucceeded = true;
       hosts.requireCurrent(stamp);
-      // Recheck live membership and asset grants before returning workspace state after host I/O.
       requireVisible(actor, spaceId, threadId);
-      return new ChatSpaceThreadWorkspaceDTO(
-          WorkspaceMode.MANAGED, target.cwd(), commit, null, false);
-    } catch (DomainException failure) {
-      throw failure;
     } catch (RuntimeException failure) {
+      boolean release = rebuildSucceeded || !rebuildCalled;
+      if (!release) {
+        try {
+          hostWorkspace.fenceRebuild(hostTarget);
+          release = true;
+        } catch (RuntimeException fenceFailure) {
+          failure.addSuppressed(fenceFailure);
+          release = false;
+        }
+      }
+      if (release) {
+        rebuildRecovery.releaseOwned(threadId, operationId);
+      }
+      if (failure instanceof DomainException domainFailure) {
+        throw domainFailure;
+      }
       throw DomainException.unavailable(
           HostWorkspace.WORKSPACE_UNAVAILABLE, "Workspace rebuild failed", failure);
-    } finally {
-      threadOperations.release(operationId);
     }
+    // Outside the rebuild try/catch: a release failure must not trigger a second release or fence.
+    rebuildRecovery.releaseOwned(threadId, operationId);
+    return new ChatSpaceThreadWorkspaceDTO(
+        WorkspaceMode.MANAGED, target.cwd(), commit, null, false);
   }
 
   ChatSpaceThreadWorkspaceDTO statusOf(Resolved target) {

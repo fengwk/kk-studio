@@ -54,7 +54,7 @@ block-beta
 | `chat_space_thread_workspace` | `thread_id` 主键；与 `session_id` 组成复合外键 | 记录托管分支的实际工作目录和初始提交 |
 | `chat_space_delegation` | `(source_control_id, command_key)` 主键，目标命令唯一 | 只记录公开分支间已接纳的委派；来源删除不解除目标的递归限制 |
 | `chat_space_merge` | `id` 主键，`(space_id, idempotency_key)` 唯一 | 同一托管会话的两个不同公开根，目标指令通过控制标识跟踪 |
-| `chat_space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用一个分支，合并同时占用两个分支 |
+| `chat_space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用会话全部公开分支，合并同时占用来源与目标 |
 | `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `workspace_mode`，仅已有目录填写 `cwd`；可选保存创建幂等摘要 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 为创建时分配的随机 UUID，不保存创建请求摘要 |
 | `chat_space_schedule_creation` | `schedule_id`；`uk_chat_space_schedule_creation_request (actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果排期 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，排期删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`，`space_id` 有索引 `idx_chat_space_schedule_creation_space`；`request_hash` 限 64 位小写十六进制 |
@@ -205,6 +205,7 @@ block-beta
 | `kind` | `varchar(32)` | `NOT NULL` | 占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并 |
 | `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 发起并授权本次占用的账号 UUID |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 占用创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 占用最近一次创建或接管时间（毫秒精度） |
 
 ### `chat_space_schedule`
 

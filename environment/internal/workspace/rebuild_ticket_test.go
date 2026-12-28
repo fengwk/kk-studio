@@ -183,6 +183,16 @@ func TestRebuildTicketsDieOnManagerRestartAndAreBounded(t *testing.T) {
 	if len(fresh.rebuildTickets) != maxRebuildTickets {
 		t.Fatalf("ticket map size = %d, want %d", len(fresh.rebuildTickets), maxRebuildTickets)
 	}
+	key := rebuildTicketKey(sessionA, targets[0])
+	expired := fresh.rebuildTickets[key]
+	expired.expires = time.Now().Add(-time.Minute)
+	fresh.rebuildTickets[key] = expired
+	if _, err := fresh.RebuildBaseline(ctx, sessionA, targets[0], expired.id); !errors.Is(err, ErrRebuildTicket) {
+		t.Fatalf("expired ticket accepted: %v", err)
+	}
+	if _, err := fresh.ArmRebuild(sessionA, uuid.New()); err != nil {
+		t.Fatalf("expired ticket blocked a new target: %v", err)
+	}
 }
 
 func TestRebuildTicketsAcrossConcurrentSessions(t *testing.T) {

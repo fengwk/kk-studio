@@ -83,7 +83,7 @@
 | `PREPARE`、`FORK` | 准备托管目录或按指定版本分叉；返回实际绝对路径与提交 ID |
 | `INSPECT` | 返回目录、当前提交或不可用原因；检查不修复文件 |
 | `SNAPSHOT` | 用操作 ID 识别重放；文件无变化时复用提交 |
-| `ARM_REBUILD` | 返回一次性 UUID `ticket`。同一会话与分支的新票据替换旧票据，Daemon 重启后全部失效 |
+| `ARM_REBUILD` | 返回有效期 2 分钟的一次性 UUID `ticket`。每个 Manager 最多保留 1024 个待用票据。同一会话与分支的新票据替换旧票据，Daemon 重启后全部失效 |
 | `REBUILD` | 必须携带此目标的 `ticket`；在会话锁内消费票据并复核损坏原因，保留当前文件并建立无父提交的新基线。过期、已撤销或已消费的票据返回 `WORKSPACE_REBUILD_TICKET` |
 | `FENCE_REBUILD` | 在同一会话锁内撤销目标未消费的票据。成功返回空对象，表示旧票据对应的重建已退出或不能再进入 |
 | `MERGE_BASE` | 仅显式 `commit: null` 表示无共同祖先；字段缺失不是有效答复 |

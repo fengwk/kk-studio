@@ -2597,6 +2597,7 @@ create table chat_space_thread_operation (
     kind          varchar(32)    not null,
     actor_user_id uuid           not null,
     created_at    timestamptz(3) not null default current_timestamp,
+    updated_at    timestamptz(3) not null default current_timestamp,
     constraint pk_chat_space_thread_operation primary key (thread_id),
     constraint fk_chat_space_thread_operation_thread foreign key (thread_id)
         references harness_thread (id) on delete cascade,
@@ -2621,6 +2622,7 @@ comment on column chat_space_thread_operation.space_id is '操作所属 ChatSpac
 comment on column chat_space_thread_operation.kind is '占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并';
 comment on column chat_space_thread_operation.actor_user_id is '发起并授权本次占用的账号 UUID';
 comment on column chat_space_thread_operation.created_at is '占用创建时间（毫秒精度）';
+comment on column chat_space_thread_operation.updated_at is '占用最近一次创建或接管时间（毫秒精度）';
 
 create table chat_space_merge (
     id                    uuid            not null,

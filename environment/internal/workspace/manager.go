@@ -117,7 +117,7 @@ type Manager struct {
 	sessionLocks     [64]sync.Mutex
 	// Sessions use different locks but share one ticket map. Always lock the session first.
 	ticketMu       sync.Mutex
-	rebuildTickets map[string]string
+	rebuildTickets map[string]rebuildTicket
 }
 
 func NewManager(root string, opts ...Option) (*Manager, error) {
