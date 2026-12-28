@@ -264,6 +264,9 @@ final class PostgresqlEntryStore implements EntryStore {
       throw new IllegalArgumentException("entry " + entry.parentEntryId() + " does not exist");
     }
     tx.entryPathCache().put(entry.id(), candidatePath);
+    if (tx.checkpointHook() != null) {
+      tx.checkpointHook().afterEntryInserted(tx, entry);
+    }
   }
 
   @Override

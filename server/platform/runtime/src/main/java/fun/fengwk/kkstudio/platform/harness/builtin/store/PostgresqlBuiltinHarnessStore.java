@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.store.WorkspaceCheckpointHook;
 
 import javax.sql.DataSource;
 
@@ -33,6 +34,16 @@ public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore 
       Supplier<UUID> idGenerator,
       NotificationBus notificationBus,
       List<PostgresqlDriverStorageFactory> additionalDrivers) {
+    this(dataSource, transactionManager, idGenerator, notificationBus, additionalDrivers, null);
+  }
+
+  public PostgresqlBuiltinHarnessStore(
+      DataSource dataSource,
+      PlatformTransactionManager transactionManager,
+      Supplier<UUID> idGenerator,
+      NotificationBus notificationBus,
+      List<PostgresqlDriverStorageFactory> additionalDrivers,
+      WorkspaceCheckpointHook checkpointHook) {
     super(
         dataSource,
         transactionManager,
@@ -45,6 +56,7 @@ public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore 
                         PostgresqlModelTransaction::new)),
                 additionalDrivers.stream())
             .toList(),
-        notificationBus);
+        notificationBus,
+        checkpointHook);
   }
 }

@@ -1,6 +1,6 @@
 # Platform 数据模型
 
-按写入职责查找 Platform 管理的 40 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
+按写入职责查找 Platform 管理的 41 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
 
 ## 持久化表分层总览
 
@@ -79,7 +79,7 @@ title: 执行表
 block-beta
   columns 1
 
-  block:hcore["L3 · Harness 执行适配（11 表）"]
+  block:hcore["L3 · Harness 执行适配（12 表）"]
     columns 2
     H1["harness_session"]
     H2["harness_entry"]
@@ -92,6 +92,7 @@ block-beta
     H9["harness_env_operation_exit"]
     H10["harness_shell_job"]
     H11["realtime_subscription"]
+    H12["workspace_checkpoint"]
   end
 
   block:hdrv["L3 · Driver 私有（3 表）"]
@@ -114,11 +115,11 @@ block-beta
 | **L2 存储**（5） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传，清理候选由三个按租约与请求状态拆分的部分索引分别支撑；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
-| **L3 执行适配**（11） | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_entry` 与 `harness_thread_command` 各以单个回合身份 JSON GIN 部分索引快速定位撤权候选；两张退出表记录不可伪造的退出证据 |
+| **L3 执行适配**（12） | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_entry` 与 `harness_thread_command` 各以单个回合身份 JSON GIN 部分索引快速定位撤权候选；两张退出表记录不可伪造的退出证据 |
 | **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（40 表）
+## 逐表字段结构（41 表）
 
 ### L2 账号认证（2 表）
 
@@ -496,7 +497,7 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），注册和心跳时维护 |
 
-### L3 Harness 执行适配（11 表）
+### L3 Harness 执行适配（12 表）
 
 #### `harness_session`
 
@@ -545,6 +546,22 @@ block-beta
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | Thread 最后更新时间（毫秒精度） |
 
 `request_hash` 仅 `USER` Thread 非空且等于 64 位小写十六进制创建指纹；`COMPACTION` Thread 的 `max_output_tokens` 非空且大于 0，其余 kind 为 `NULL`，自动压缩仅对非 `COMPACTION` Thread 允许。
+
+#### `workspace_checkpoint`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry`、`harness_thread` | 所属 Harness Session |
+| `turn_end_entry_id` | `uuid` | PK，复合 FK `harness_entry` | 对应真实公开 Turn 的 TURN_END Entry |
+| `thread_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 拥有该托管工作目录的公开根 Thread，用于捕获期间围栏同工作区新 Turn |
+| `environment_id` | `uuid` | 可空 | 无外键：捕获时托管工作区所在 Environment ID；无放置 SPI 时可能为空 |
+| `daemon_instance_id` | `uuid` | 可空 | 无外键：回合闭合事务冻结的 READY Daemon 实例 ID；待捕获时非空，执行前复核未换路由 |
+| `commit_id` | `varchar(64)` | 可空，40 或 64 位小写十六进制 | 无外键：HostWorkspace.snapshot 以 turn_end_entry_id 幂等返回的 Git commit ID；未成功捕获时为 null |
+| `unavailable_reason` | `varchar(64)` | 可空，非空时不得为空白 | 无可靠检查点的稳定原因码；与 commit_id 互斥，二者皆空表示待捕获 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 检查点登记时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 捕获结果或不可用原因落库时间（毫秒精度） |
+
+同一分支最多有一个待保存的检查点。关闭回合的事务登记检查点并请求 `WS_CHECKPOINT`，宿主机在事务外保存文件。下一回合须等检查点写入版本或失败原因后才能开始。后台工具或子任务仍可能写文件时，直接记录不可用原因，不用稍后的文件冒充回合结束时的版本。
 
 #### `harness_thread_command`
 

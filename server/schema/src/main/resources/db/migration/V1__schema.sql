@@ -852,6 +852,51 @@ comment on index idx_durable_work_available is '无路由键任务按类型和 (
 comment on index idx_durable_work_route_available is '按路由键、类型和 (available_at, target_id) 选取认领候选，route_key 左前缀兼查路由键是否关联任务';
 comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
+create table workspace_checkpoint (
+    session_id          uuid            not null,
+    turn_end_entry_id   uuid            not null,
+    thread_id           uuid            not null,
+    environment_id      uuid,
+    daemon_instance_id  uuid,
+    commit_id           varchar(64),
+    unavailable_reason  varchar(64),
+    created_at          timestamptz(3)  not null default current_timestamp,
+    updated_at          timestamptz(3)  not null default current_timestamp,
+    constraint pk_workspace_checkpoint primary key (turn_end_entry_id),
+    constraint uk_workspace_checkpoint_session_turn unique (session_id, turn_end_entry_id),
+    constraint fk_workspace_checkpoint_entry foreign key (session_id, turn_end_entry_id)
+        references harness_entry (session_id, id) on delete cascade,
+    constraint fk_workspace_checkpoint_thread foreign key (session_id, thread_id)
+        references harness_thread (session_id, id) on delete cascade,
+    constraint ck_workspace_checkpoint_result check (
+        (commit_id is null or unavailable_reason is null)
+        and (commit_id is null or commit_id ~ '^([0-9a-f]{40}|[0-9a-f]{64})$')
+        and (unavailable_reason is null or btrim(unavailable_reason) <> '')
+        and (commit_id is not null or unavailable_reason is not null
+             or (environment_id is not null and daemon_instance_id is not null))
+    )
+);
+
+create index idx_workspace_checkpoint_thread
+    on workspace_checkpoint (thread_id);
+
+create unique index idx_workspace_checkpoint_pending_thread
+    on workspace_checkpoint (thread_id)
+    where commit_id is null and unavailable_reason is null;
+
+comment on table workspace_checkpoint is '公开根真实 Turn 结束位置对应的托管文件版本；关联 Git commit 或明确的不可用原因，不为内部子任务单独打点';
+comment on column workspace_checkpoint.session_id is '所属 Harness Session';
+comment on column workspace_checkpoint.turn_end_entry_id is '对应真实公开 Turn 的 TURN_END Entry';
+comment on column workspace_checkpoint.thread_id is '拥有该托管工作目录的公开根 Thread，用于捕获期间围栏同工作区新 Turn';
+comment on column workspace_checkpoint.environment_id is '无外键：捕获时托管工作区所在 Environment ID；无放置 SPI 时可能为空';
+comment on column workspace_checkpoint.daemon_instance_id is '无外键：回合闭合事务冻结的 READY Daemon 实例 ID；待捕获时非空，执行前复核未换路由';
+comment on column workspace_checkpoint.commit_id is '无外键：HostWorkspace.snapshot 以 turn_end_entry_id 幂等返回的 Git commit ID；未成功捕获时为 null';
+comment on column workspace_checkpoint.unavailable_reason is '无可靠检查点的稳定原因码；与 commit_id 互斥，二者皆空表示待捕获';
+comment on column workspace_checkpoint.created_at is '检查点登记时间（毫秒精度）';
+comment on column workspace_checkpoint.updated_at is '捕获结果或不可用原因落库时间（毫秒精度）';
+comment on index idx_workspace_checkpoint_thread is '按公开根 Thread 查询检查点及支撑外键级联清理';
+comment on index idx_workspace_checkpoint_pending_thread is '按公开根 Thread 快速判定仍有待捕获检查点，用于新受控 Turn 前围栏';
+
 create table harness_thread_join (
     invocation_id                uuid            primary key,
     parent_thread_id             uuid            not null,
