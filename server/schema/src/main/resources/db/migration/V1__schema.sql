@@ -2340,7 +2340,9 @@ create table chat_space_thread_operation (
         references chat_space (id) on delete cascade,
     constraint fk_chat_space_thread_operation_actor foreign key (actor_user_id)
         references studio_user (id) on delete restrict,
-    constraint ck_chat_space_thread_operation_kind check (kind in ('WORKSPACE_REBUILD'))
+    constraint ck_chat_space_thread_operation_kind check (
+        kind in ('WORKSPACE_REBUILD', 'WORKSPACE_MERGE')
+    )
 );
 
 create index idx_chat_space_thread_operation_operation
@@ -2350,6 +2352,6 @@ comment on table chat_space_thread_operation is '公开 Thread 的持久操作�
 comment on column chat_space_thread_operation.thread_id is '被占用的公开根 Thread UUID；主键保证同一 Thread 同时只属于一个未释放操作';
 comment on column chat_space_thread_operation.operation_id is '无外键：一次操作实例的 UUID，无独立操作父表；同次多目标占用共享该值并按其删除释放，无操作行即未占用';
 comment on column chat_space_thread_operation.space_id is '操作所属 ChatSpace；空间删除时释放残留占用';
-comment on column chat_space_thread_operation.kind is '占用操作类型；当前为 WORKSPACE_REBUILD，后续合并复用本表扩展';
+comment on column chat_space_thread_operation.kind is '占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并';
 comment on column chat_space_thread_operation.actor_user_id is '发起并授权本次占用的账号 UUID';
 comment on column chat_space_thread_operation.created_at is '占用创建时间（毫秒精度）';

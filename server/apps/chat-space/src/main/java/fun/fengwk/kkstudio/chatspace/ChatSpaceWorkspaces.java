@@ -2,20 +2,18 @@ package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
@@ -40,11 +38,25 @@ import java.util.UUID;
 /** Workspace capability, current state, checkpoint lookup and guarded baseline rebuild. */
 @Service
 public class ChatSpaceWorkspaces {
-  public static final String COMMIT_UNAVAILABLE = "WORKSPACE_COMMIT_UNAVAILABLE";
-  static final String EXISTING_UNMANAGED = "EXISTING_WORKSPACE_UNMANAGED";
+  public static final String COMMIT_UNAVAILABLE = HostWorkspace.WORKSPACE_COMMIT_UNAVAILABLE;
   static final String HOST_OFFLINE = "ENVIRONMENT_OFFLINE";
-  static final String CAPABILITY_UNAVAILABLE = "WORKSPACE_CAPABILITY_UNAVAILABLE";
-  private static final String OPERATION_KIND = "WORKSPACE_REBUILD";
+
+  /**
+   * Structural managed Git metadata/worktree loss codes reported by HostWorkspace.inspect. Timeout,
+   * WORKSPACE_GIT_UNAVAILABLE, WORKSPACE_UNAVAILABLE and unexplained empty commits never qualify.
+   */
+  private static final Set<String> INVALIDATION_REASONS =
+      Set.of(
+          HostWorkspace.WORKSPACE_UNHEALTHY,
+          "NOT_PREPARED",
+          "UNSAFE_GIT_CONFIG",
+          "REPOSITORY_UNAVAILABLE",
+          "WORKTREE_DIRECTORY_MISSING_OR_UNSAFE",
+          "WORKTREE_GIT_LINK_INVALID",
+          "WORKTREE_GIT_LINK_BROKEN",
+          "WORKTREE_REPOSITORY_MISMATCH",
+          "THREAD_BRANCH_MISMATCH",
+          "THREAD_BRANCH_MISSING");
 
   record Resolved(
       UUID threadId, UUID sessionId, UUID environmentId, WorkspaceMode mode, String cwd) {}
@@ -55,7 +67,7 @@ public class ChatSpaceWorkspaces {
   private final EnvironmentHostQueries hosts;
   private final HostWorkspace hostWorkspace;
   private final HarnessPlacementQuery harness;
-  private final JdbcClient jdbc;
+  private final ChatSpaceThreadOperations threadOperations;
   private final TransactionTemplate transactions;
   // HarnessRuntime 依赖会话查询与 Shell 通道，延迟获取避免装配环。
   private final ObjectProvider<HarnessRuntime> runtimes;
@@ -67,7 +79,7 @@ public class ChatSpaceWorkspaces {
       EnvironmentHostQueries hosts,
       HostWorkspace hostWorkspace,
       HarnessPlacementQuery harness,
-      JdbcClient jdbc,
+      ChatSpaceThreadOperations threadOperations,
       TransactionTemplate transactions,
       ObjectProvider<HarnessRuntime> runtimes) {
     this.access = access;
@@ -76,24 +88,26 @@ public class ChatSpaceWorkspaces {
     this.hosts = hosts;
     this.hostWorkspace = hostWorkspace;
     this.harness = harness;
-    this.jdbc = jdbc;
+    this.threadOperations = threadOperations;
     this.transactions = transactions;
     this.runtimes = runtimes;
   }
 
   /** Capability probe never leaks environments the caller cannot use in this space. */
-  public ChatSpaceWorkspaceCapabilityDTO capability(
-      UUID actor, UUID spaceId, UUID environmentId) {
-    if (!access.canUseEnv(actor, environmentId, spaceId)) {
-      throw notFound();
-    }
+  public ChatSpaceWorkspaceCapabilityDTO capability(UUID actor, UUID spaceId, UUID environmentId) {
+    requireCapabilityAccess(actor, spaceId, environmentId);
     HostStamp stamp = hosts.ready(EnvironmentId.of(environmentId)).orElse(null);
-    return new ChatSpaceWorkspaceCapabilityDTO(
-        stamp != null && hostWorkspace.available(stamp));
+    boolean available = stamp != null && hostWorkspace.available(stamp);
+    // Membership or environment share can be revoked while probing the host.
+    requireCapabilityAccess(actor, spaceId, environmentId);
+    return new ChatSpaceWorkspaceCapabilityDTO(available);
   }
 
   public ChatSpaceThreadWorkspaceDTO workspace(UUID actor, UUID spaceId, UUID threadId) {
-    return statusOf(requireVisible(actor, spaceId, threadId));
+    Resolved target = requireVisible(actor, spaceId, threadId);
+    ChatSpaceThreadWorkspaceDTO status = statusOf(target);
+    requireVisible(actor, spaceId, threadId);
+    return status;
   }
 
   /** Historical turn-end entry must lie on this Thread's canonical path before lookup. */
@@ -107,8 +121,8 @@ public class ChatSpaceWorkspaces {
   }
 
   /**
-   * Rebuilds only an invalidated managed target. Persistent occupancy is committed before any
-   * Git I/O and released afterwards so no database row or transaction lock spans host calls.
+   * Rebuilds only an explicitly invalidated managed target. Persistent occupancy is committed
+   * before any Git I/O and released afterwards so no database lock spans host calls.
    */
   public ChatSpaceThreadWorkspaceDTO rebuild(UUID actor, UUID spaceId, UUID threadId) {
     Resolved target = requireVisible(actor, spaceId, threadId);
@@ -126,7 +140,26 @@ public class ChatSpaceWorkspaces {
     UUID operationId = UUID.randomUUID();
     transactions.execute(
         status -> {
-          acquire(actor, spaceId, target, operationId);
+          // Lock membership (and reject archived spaces or revoked env grants) before occupancy.
+          access.lockUse(
+              actor,
+              spaceId,
+              List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
+              false);
+          Resolved current = resolveOrNull(actor, spaceId, target.threadId());
+          if (!target.equals(current)) {
+            throw DomainException.conflict(
+                "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed; retry the request");
+          }
+          if (!runtimes.getObject().isTreeConverged(target.threadId())) {
+            throw DomainException.conflict("WORKSPACE_THREAD_BUSY", "Thread is not idle");
+          }
+          threadOperations.acquire(
+              actor,
+              spaceId,
+              operationId,
+              ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
+              List.of(target.threadId()));
           return null;
         });
     try {
@@ -140,67 +173,26 @@ public class ChatSpaceWorkspaces {
       String commit = hostWorkspace.rebuild(hostTarget);
       if (commit == null || commit.isBlank()) {
         throw DomainException.unavailable(
-            "WORKSPACE_REBUILD_FAILED", "Workspace rebuild produced no baseline commit");
+            HostWorkspace.WORKSPACE_UNAVAILABLE, "Workspace rebuild produced no baseline commit");
       }
       hosts.requireCurrent(stamp);
       // Recheck live membership and asset grants before returning workspace state after host I/O.
       requireVisible(actor, spaceId, threadId);
-      return new ChatSpaceThreadWorkspaceDTO(
-          WorkspaceMode.MANAGED, target.cwd(), commit, null);
+      return new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, target.cwd(), commit, null);
     } catch (DomainException failure) {
       throw failure;
     } catch (RuntimeException failure) {
       throw DomainException.unavailable(
-          "WORKSPACE_REBUILD_FAILED", "Workspace rebuild failed", failure);
+          HostWorkspace.WORKSPACE_UNAVAILABLE, "Workspace rebuild failed", failure);
     } finally {
-      transactions.executeWithoutResult(
-          status ->
-              jdbc.sql(
-                      "delete from chat_space_thread_operation"
-                          + " where operation_id = :operation and kind = 'WORKSPACE_REBUILD'")
-                  .param("operation", operationId)
-                  .update());
-    }
-  }
-
-  private void acquire(
-      UUID actor, UUID spaceId, Resolved target, UUID operationId) {
-    // Lock membership (and reject archived spaces or revoked env grants) before inserting occupancy.
-    access.lockUse(
-        actor,
-        spaceId,
-        List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
-        false);
-    Resolved current = resolveOrNull(actor, spaceId, target.threadId());
-    if (!target.equals(current)) {
-      throw DomainException.conflict(
-          "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed; retry the request");
-    }
-    if (!runtimes.getObject().isTreeConverged(target.threadId())) {
-      throw DomainException.conflict("WORKSPACE_THREAD_BUSY", "Thread is not idle");
-    }
-    try {
-      jdbc.sql(
-              """
-              insert into chat_space_thread_operation
-                (thread_id, operation_id, space_id, kind, actor_user_id)
-              values (:thread, :operation, :space, 'WORKSPACE_REBUILD', :actor)
-              """)
-          .param("thread", target.threadId())
-          .param("operation", operationId)
-          .param("space", spaceId)
-          .param("actor", actor)
-          .update();
-    } catch (DuplicateKeyException occupied) {
-      throw DomainException.conflict(
-          "WORKSPACE_OPERATION_CONFLICT", "Thread is occupied by another workspace operation");
+      threadOperations.release(operationId);
     }
   }
 
   ChatSpaceThreadWorkspaceDTO statusOf(Resolved target) {
     if (target.mode() != WorkspaceMode.MANAGED) {
       return new ChatSpaceThreadWorkspaceDTO(
-          target.mode(), target.cwd(), null, EXISTING_UNMANAGED);
+          target.mode(), target.cwd(), null, WorkspaceVersions.REASON_EXISTING_WORKSPACE);
     }
     HostStamp stamp = hosts.ready(EnvironmentId.of(target.environmentId())).orElse(null);
     if (stamp == null) {
@@ -208,7 +200,7 @@ public class ChatSpaceWorkspaces {
     }
     if (!hostWorkspace.available(stamp)) {
       return new ChatSpaceThreadWorkspaceDTO(
-          target.mode(), target.cwd(), null, CAPABILITY_UNAVAILABLE);
+          target.mode(), target.cwd(), null, HostWorkspace.WORKSPACE_GIT_UNAVAILABLE);
     }
     Status status = hostWorkspace.inspect(new Target(stamp, target.sessionId(), target.threadId()));
     return new ChatSpaceThreadWorkspaceDTO(
@@ -216,14 +208,16 @@ public class ChatSpaceWorkspaces {
   }
 
   ChatSpaceWorkspaceCheckpointDTO checkpointOf(Resolved target, UUID entryId) {
-    return checkpointOfCommit(commitFor(target, entryId));
-  }
-
-  private static ChatSpaceWorkspaceCheckpointDTO checkpointOfCommit(Optional<String> commit) {
-    return commit
-        .map(value -> new ChatSpaceWorkspaceCheckpointDTO(value, null))
-        .orElseGet(
-            () -> new ChatSpaceWorkspaceCheckpointDTO(null, COMMIT_UNAVAILABLE));
+    String commit = commitFor(target, entryId).orElse(null);
+    if (commit != null) {
+      return new ChatSpaceWorkspaceCheckpointDTO(commit, null);
+    }
+    String reason =
+        versions
+            .findMissingReason(target.sessionId(), entryId)
+            .filter(value -> !value.isBlank())
+            .orElse(COMMIT_UNAVAILABLE);
+    return new ChatSpaceWorkspaceCheckpointDTO(null, reason);
   }
 
   Optional<String> commitFor(Resolved target, UUID entryId) {
@@ -234,8 +228,7 @@ public class ChatSpaceWorkspaces {
     return hosts.ready(EnvironmentId.of(target.environmentId())).orElse(null);
   }
 
-  List<HostWorkspace.Change> diffCommits(
-      Resolved target, String fromCommit, String toCommit) {
+  List<HostWorkspace.Change> diffCommits(Resolved target, String fromCommit, String toCommit) {
     HostStamp stamp = readyHost(target);
     if (stamp == null) {
       throw DomainException.unavailable(HOST_OFFLINE, "Environment is offline");
@@ -247,7 +240,11 @@ public class ChatSpaceWorkspaces {
     return resolveOrNull(execution.actor(), execution.space(), threadId);
   }
 
-  /** Re-reads the live execution identity to bound explicit delegation to one layer. */
+  /**
+   * Re-reads live execution identity and revocations. These operations are read-only, so internal
+   * subagents at any delegation depth are served; access.revoked still verifies every explicit
+   * delegation edge and share grant along the chain.
+   */
   boolean validExecutionScope(Execution execution, @Nullable UUID executionId) {
     if (executionId == null) {
       return false;
@@ -259,7 +256,6 @@ public class ChatSpaceWorkspaces {
     var turn = active.turn();
     return turn.actorId().equals(execution.actor())
         && turn.spaceId().equals(execution.space())
-        && turn.delegationPath().size() <= 1
         && !access.revoked(turn);
   }
 
@@ -280,21 +276,30 @@ public class ChatSpaceWorkspaces {
     return remaining.isEmpty();
   }
 
+  private void requireCapabilityAccess(UUID actor, UUID spaceId, UUID environmentId) {
+    if (!access.isMember(actor, spaceId) || !access.canUseEnv(actor, environmentId, spaceId)) {
+      throw notFound();
+    }
+  }
+
   private HostStamp requireCapableHost(UUID environmentId) {
     HostStamp stamp =
-        hosts.ready(EnvironmentId.of(environmentId))
-            .orElseThrow(
-                () ->
-                    DomainException.unavailable(HOST_OFFLINE, "Environment is offline"));
+        hosts
+            .ready(EnvironmentId.of(environmentId))
+            .orElseThrow(() -> DomainException.unavailable(HOST_OFFLINE, "Environment is offline"));
     if (!hostWorkspace.available(stamp)) {
       throw DomainException.unavailable(
-          CAPABILITY_UNAVAILABLE, "Managed workspace Git capability is unavailable");
+          HostWorkspace.WORKSPACE_GIT_UNAVAILABLE,
+          "Git is unavailable on the selected Environment");
     }
     return stamp;
   }
 
   private static boolean invalidated(@Nullable Status status) {
-    return status == null || status.commit() == null || status.unavailableReason() != null;
+    return status != null
+        && (status.commit() == null || status.commit().isBlank())
+        && status.unavailableReason() != null
+        && INVALIDATION_REASONS.contains(status.unavailableReason());
   }
 
   private Resolved requireVisible(UUID actor, UUID spaceId, UUID threadId) {

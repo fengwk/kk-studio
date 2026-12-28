@@ -24,8 +24,7 @@ class WorkspaceDiffOperation implements ExecutionOperations.Operation {
     this.json = json;
   }
 
-  record Response(
-      String fromCommit, String toCommit, List<Change> changes) {}
+  record Response(String fromCommit, String toCommit, List<Change> changes) {}
 
   @Override
   public String name() {
@@ -61,8 +60,7 @@ class WorkspaceDiffOperation implements ExecutionOperations.Operation {
     }
     try {
       List<Change> changes = workspaces.diffCommits(target, fromCommit, toCommit);
-      return ExecutionOperations.success(
-          json, new Response(fromCommit, toCommit, changes));
+      return ExecutionOperations.success(json, new Response(fromCommit, toCommit, changes));
     } catch (DomainException unavailable) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
     }

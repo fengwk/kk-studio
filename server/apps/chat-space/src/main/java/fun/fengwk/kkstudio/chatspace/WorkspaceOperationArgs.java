@@ -7,7 +7,9 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import java.util.List;
 import java.util.UUID;
 
-/** Strict --flag value string pairs for workspace CLI operations; unknown or duplicate flags fail. */
+/**
+ * Strict --flag value string pairs for workspace CLI operations; unknown or duplicate flags fail.
+ */
 final class WorkspaceOperationArgs {
   private WorkspaceOperationArgs() {}
 

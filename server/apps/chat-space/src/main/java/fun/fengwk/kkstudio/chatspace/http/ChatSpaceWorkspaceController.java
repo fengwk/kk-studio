@@ -27,9 +27,7 @@ public class ChatSpaceWorkspaceController {
 
   @GetMapping("/api/chat-spaces/{spaceId}/environments/{environmentId}/workspace-capability")
   public ChatSpaceWorkspaceCapabilityDTO capability(
-      StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID environmentId) {
+      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID environmentId) {
     return workspaces.capability(actor.userId(), spaceId, environmentId);
   }
 
@@ -39,15 +37,15 @@ public class ChatSpaceWorkspaceController {
     return workspaces.workspace(actor.userId(), spaceId, threadId);
   }
 
-  /** The explicit POST rebuild action is itself the confirmation; an explicit false is rejected. */
+  /** Explicit {"confirm":true} confirmation is required; missing/null/false are rejected. */
   @PostMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild")
   public ChatSpaceThreadWorkspaceDTO rebuild(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
       @PathVariable UUID threadId,
       @RequestBody(required = false) ChatSpaceWorkspaceRebuildDTO request) {
-    if (request != null && Boolean.FALSE.equals(request.confirm())) {
-      throw DomainException.validation("confirm", "Explicit rebuild confirmation is required");
+    if (request == null || !Boolean.TRUE.equals(request.confirm())) {
+      throw DomainException.validation("confirm", "Rebuild requires confirm=true");
     }
     return workspaces.rebuild(actor.userId(), spaceId, threadId);
   }

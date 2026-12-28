@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -12,25 +12,29 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
@@ -54,8 +58,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.flywaydb.core.Flyway;
-
 @Testcontainers
 class ChatSpaceWorkspacesPostgresTest {
   @Container
@@ -66,12 +68,15 @@ class ChatSpaceWorkspacesPostgresTest {
   private static final UUID ENV = UUID.randomUUID();
   private static final UUID SESSION = UUID.randomUUID();
   private static final UUID THREAD = UUID.randomUUID();
+  private static final UUID THREAD_B = UUID.randomUUID();
   private static final UUID ROOT_ENTRY = UUID.randomUUID();
   private static final String CWD = "/managed/thread";
 
+  private AnnotationConfigApplicationContext context;
   private DriverManagerDataSource dataSource;
   private JdbcClient jdbc;
   private TransactionTemplate transactions;
+  private ChatSpaceThreadOperations threadOperations;
 
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
@@ -80,6 +85,7 @@ class ChatSpaceWorkspacesPostgresTest {
   private final HostWorkspace hostWorkspace = mock(HostWorkspace.class);
   private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
+
   @SuppressWarnings("unchecked")
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
 
@@ -91,6 +97,10 @@ class ChatSpaceWorkspacesPostgresTest {
         .migrate();
   }
 
+  @Configuration(proxyBeanMethods = false)
+  @EnableTransactionManagement
+  static class TxConfig {}
+
   @BeforeEach
   void setUp() {
     dataSource =
@@ -99,6 +109,16 @@ class ChatSpaceWorkspacesPostgresTest {
     jdbc = JdbcClient.create(dataSource);
     JdbcTransactionManager txManager = new JdbcTransactionManager(dataSource);
     transactions = new TransactionTemplate(txManager);
+
+    context = new AnnotationConfigApplicationContext();
+    context.register(TxConfig.class);
+    context.registerBean(JdbcClient.class, () -> jdbc);
+    context.registerBean(JdbcTransactionManager.class, () -> txManager);
+    context.registerBean(
+        ChatSpaceThreadOperations.class, () -> new ChatSpaceThreadOperations(jdbc));
+    context.refresh();
+    threadOperations = context.getBean(ChatSpaceThreadOperations.class);
+
     jdbc.sql("delete from chat_space_thread_operation").update();
     seedPlacementRows();
 
@@ -108,16 +128,23 @@ class ChatSpaceWorkspacesPostgresTest {
     when(access.lockUse(any(), any(), anyCollection(), ArgumentMatchers.eq(false)))
         .thenReturn(List.of());
     when(workspaces.find(THREAD))
-        .thenReturn(
-            Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
+        .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
     when(harness.threadRoots(List.of(THREAD)))
         .thenReturn(List.of(new ThreadRoot(THREAD, THREAD, SESSION, ThreadKind.USER)));
     HostStamp stamp = new HostStamp(EnvironmentId.of(ENV), UUID.randomUUID());
     when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.of(stamp));
     when(hostWorkspace.available(stamp)).thenReturn(true);
-    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "GIT_METADATA_MISSING"));
+    when(hostWorkspace.inspect(any()))
+        .thenReturn(new Status(CWD, null, HostWorkspace.WORKSPACE_UNHEALTHY));
     when(runtime.isTreeConverged(THREAD)).thenReturn(true);
     when(runtimes.getObject()).thenReturn(runtime);
+  }
+
+  @AfterEach
+  void tearDown() {
+    if (context != null) {
+      context.close();
+    }
   }
 
   @Test
@@ -140,12 +167,8 @@ class ChatSpaceWorkspacesPostgresTest {
       Future<ChatSpaceThreadWorkspaceDTO> first =
           executor.submit(() -> newService().rebuild(ACTOR, SPACE, THREAD));
       assertTrue(enteredHostIo.await(5, TimeUnit.SECONDS));
-
-      // Occupancy row is already committed and visible to independent connections during Git I/O.
       assertEquals(1L, operationCount());
 
-      // A direct concurrent insert from another operation also fails on the persistent row.
-      UUID otherOp = UUID.randomUUID();
       assertThrows(
           DuplicateKeyException.class,
           () ->
@@ -156,19 +179,18 @@ class ChatSpaceWorkspacesPostgresTest {
                       values (:t, :o, :s, 'WORKSPACE_REBUILD', :a)
                       """)
                   .param("t", THREAD)
-                  .param("o", otherOp)
+                  .param("o", UUID.randomUUID())
                   .param("s", SPACE)
                   .param("a", ACTOR)
                   .update());
 
-      // A second rebuild must fail promptly with 409 rather than block on a held DB row lock.
       Future<DomainException> secondFailure =
           executor.submit(
               () ->
                   assertThrows(
                       DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD)));
       DomainException busy = secondFailure.get(3, TimeUnit.SECONDS);
-      assertEquals("WORKSPACE_OPERATION_CONFLICT", busy.reason());
+      assertEquals(ChatSpaceThreadOperations.CONFLICT_REASON, busy.reason());
       assertEquals(1, rebuildCalls.get());
 
       releaseHostIo.countDown();
@@ -176,16 +198,14 @@ class ChatSpaceWorkspacesPostgresTest {
       assertEquals("rebuilt-commit", rebuilt.commit());
       assertEquals(0L, operationCount());
 
-      // Once released, the same Thread can rebuild again and host failure also releases occupancy.
       when(hostWorkspace.rebuild(any()))
           .thenReturn("again-sha")
           .thenThrow(new IllegalStateException("simulated daemon crash"));
       assertEquals("again-sha", newService().rebuild(ACTOR, SPACE, THREAD).commit());
       assertEquals(0L, operationCount());
       assertEquals(
-          "WORKSPACE_REBUILD_FAILED",
-          assertThrows(
-                  DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD))
+          HostWorkspace.WORKSPACE_UNAVAILABLE,
+          assertThrows(DomainException.class, () -> newService().rebuild(ACTOR, SPACE, THREAD))
               .reason());
       assertEquals(0L, operationCount());
       verify(hostWorkspace, times(3)).rebuild(any());
@@ -196,19 +216,76 @@ class ChatSpaceWorkspacesPostgresTest {
     }
   }
 
+  @Test
+  void threadOperationsAcquireInUuidOrderRollbackConflictsAndReleaseByOperationId() {
+    assertDoesNotThrow(() -> threadOperations.requireFree(THREAD));
+    UUID mergeOperation = UUID.randomUUID();
+    // WORKSPACE_MERGE is accepted and occupies both threads (inserted in UUID order internally).
+    threadOperations.acquire(
+        ACTOR,
+        SPACE,
+        mergeOperation,
+        ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE,
+        List.of(THREAD_B, THREAD));
+    assertEquals(2L, operationCount());
+    assertThrows(DomainException.class, () -> threadOperations.requireFree(THREAD));
+
+    // Rebuild occupancy on an already merge-occupied Thread conflicts and leaves prior rows intact.
+    assertThrows(
+        DomainException.class,
+        () ->
+            threadOperations.acquire(
+                ACTOR,
+                SPACE,
+                UUID.randomUUID(),
+                ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD,
+                List.of(THREAD)));
+    assertEquals(2L, operationCount());
+
+    // A two-target acquisition with one occupied target must roll back its other new row
+    // atomically.
+    UUID freeThread = UUID.randomUUID();
+    seedThread(freeThread, "branch-free");
+    UUID conflictingOperation = UUID.randomUUID();
+    assertThrows(
+        DomainException.class,
+        () ->
+            threadOperations.acquire(
+                ACTOR,
+                SPACE,
+                conflictingOperation,
+                ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE,
+                List.of(THREAD, freeThread)));
+    assertEquals(2L, operationCount());
+    assertDoesNotThrow(() -> threadOperations.requireFree(freeThread));
+
+    threadOperations.release(conflictingOperation);
+    assertEquals(2L, operationCount());
+    threadOperations.release(mergeOperation);
+    threadOperations.release(mergeOperation);
+    assertEquals(0L, operationCount());
+    assertDoesNotThrow(() -> threadOperations.requireFree(THREAD_B));
+  }
+
   private long operationCount() {
-    return jdbc.sql("select count(*) from chat_space_thread_operation")
-        .query(Long.class)
-        .single();
+    return jdbc.sql("select count(*) from chat_space_thread_operation").query(Long.class).single();
   }
 
   private ChatSpaceWorkspaces newService() {
     return new ChatSpaceWorkspaces(
-        access, workspaces, versions, hosts, hostWorkspace, harness, jdbc, transactions, runtimes);
+        access,
+        workspaces,
+        versions,
+        hosts,
+        hostWorkspace,
+        harness,
+        threadOperations,
+        transactions,
+        runtimes);
   }
 
   private void seedPlacementRows() {
-    jdbc.sql("delete from harness_thread where id = :id").param("id", THREAD).update();
+    jdbc.sql("delete from harness_thread where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_entry where session_id = :s").param("s", SESSION).update();
     jdbc.sql("delete from harness_session where id = :s").param("s", SESSION).update();
     jdbc.sql("delete from chat_space where id = :s").param("s", SPACE).update();
@@ -233,17 +310,23 @@ class ChatSpaceWorkspacesPostgresTest {
         .param("id", ROOT_ENTRY)
         .param("s", SESSION)
         .update();
+    seedThread(THREAD, "main");
+    seedThread(THREAD_B, "branch-b");
+  }
+
+  private void seedThread(UUID threadId, String name) {
     jdbc.sql(
             """
             insert into harness_thread
               (id,session_id,head_entry_id,request_hash,name,root_thread_id,kind,execution_control,next_command_sequence,version)
             values
-              (:id,:s,:head,:hash,'main',:id,'USER','RUNNABLE',1,0)
+              (:id,:s,:head,:hash,:name,:id,'USER','RUNNABLE',1,0)
             """)
-        .param("id", THREAD)
+        .param("id", threadId)
         .param("s", SESSION)
         .param("head", ROOT_ENTRY)
         .param("hash", "a".repeat(64))
+        .param("name", name)
         .update();
   }
 }

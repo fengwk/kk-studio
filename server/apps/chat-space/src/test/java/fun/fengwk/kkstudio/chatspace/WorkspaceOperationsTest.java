@@ -34,8 +34,7 @@ class WorkspaceOperationsTest {
 
   private final ChatSpaceWorkspaces workspaces = mock(ChatSpaceWorkspaces.class);
   private final ObjectMapper json = new ObjectMapper();
-  private final WorkspaceInspectOperation inspect =
-      new WorkspaceInspectOperation(workspaces, json);
+  private final WorkspaceInspectOperation inspect = new WorkspaceInspectOperation(workspaces, json);
   private final WorkspaceCheckpointOperation checkpoint =
       new WorkspaceCheckpointOperation(workspaces, json);
   private final WorkspaceDiffOperation diff = new WorkspaceDiffOperation(workspaces, json);
@@ -53,8 +52,7 @@ class WorkspaceOperationsTest {
           THREAD, UUID.randomUUID(), UUID.randomUUID(), WorkspaceMode.MANAGED, "/managed");
 
   @Test
-  void malformedFlagsUnknownFlagsDuplicatesAndNonCanonicalUuidsAreInvalid()
-      throws Exception {
+  void malformedFlagsUnknownFlagsDuplicatesAndNonCanonicalUuidsAreInvalid() throws Exception {
     List<List<String>> inspectBad =
         List.of(
             List.of(),
@@ -87,8 +85,7 @@ class WorkspaceOperationsTest {
             List.of("--thread", THREAD.toString(), "--from", FROM.toString()),
             List.of(
                 "--thread", THREAD.toString(), "--from", FROM.toString(), "--to", "noncanonical"),
-            List.of(
-                "--thread", THREAD.toString(), "--to", TO.toString(), "--to", FROM.toString()));
+            List.of("--thread", THREAD.toString(), "--to", TO.toString(), "--to", FROM.toString()));
     for (List<String> args : diffBad) {
       assertEquals(
           ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
@@ -140,8 +137,7 @@ class WorkspaceOperationsTest {
             new ChatSpaceThreadWorkspaceDTO(
                 WorkspaceMode.MANAGED, "/managed", null, "ENVIRONMENT_OFFLINE"));
     ExecutionResult inspected =
-        inspect.execute(
-            execution, EXECUTION_ID, List.of("--thread", THREAD.toString()), "inv");
+        inspect.execute(execution, EXECUTION_ID, List.of("--thread", THREAD.toString()), "inv");
     JsonNode node = json.readTree(inspected.getResultJson());
     assertEquals("MANAGED", node.get("mode").asString());
     assertTrue(node.get("commit").isNull());
@@ -162,8 +158,7 @@ class WorkspaceOperationsTest {
     when(workspaces.hasTurnEndsOnPath(resolved, ENTRY)).thenReturn(true);
     when(workspaces.checkpointOf(resolved, ENTRY))
         .thenReturn(
-            new ChatSpaceWorkspaceCheckpointDTO(
-                null, ChatSpaceWorkspaces.COMMIT_UNAVAILABLE));
+            new ChatSpaceWorkspaceCheckpointDTO(null, ChatSpaceWorkspaces.COMMIT_UNAVAILABLE));
     ExecutionResult missed =
         checkpoint.execute(
             execution,
@@ -180,8 +175,7 @@ class WorkspaceOperationsTest {
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
     when(workspaces.findForExecution(execution, THREAD)).thenReturn(resolved);
     List<String> args =
-        List.of(
-            "--thread", THREAD.toString(), "--from", FROM.toString(), "--to", TO.toString());
+        List.of("--thread", THREAD.toString(), "--from", FROM.toString(), "--to", TO.toString());
     when(workspaces.hasTurnEndsOnPath(resolved, FROM, TO)).thenReturn(true);
     when(workspaces.commitFor(resolved, FROM)).thenReturn(Optional.empty());
     when(workspaces.commitFor(resolved, TO)).thenReturn(Optional.of("to-sha"));

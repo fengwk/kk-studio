@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceWorkspaces;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
@@ -30,37 +32,60 @@ import java.util.List;
 import java.util.UUID;
 
 class ChatSpaceWorkspaceControllerTest {
+  private final ChatSpaceWorkspaces service = mock(ChatSpaceWorkspaces.class);
+  private final ChatSpaceWorkspaceController controller = new ChatSpaceWorkspaceController(service);
+  private final StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+  private final UUID space = UUID.randomUUID();
+  private final UUID thread = UUID.randomUUID();
+  private final ChatSpaceThreadWorkspaceDTO status =
+      new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, "/m", "sha", null);
+
   @Test
-  void routesAndExplicitRebuildConfirmationMatchContract() {
-    ChatSpaceWorkspaces service = mock(ChatSpaceWorkspaces.class);
-    ChatSpaceWorkspaceController controller = new ChatSpaceWorkspaceController(service);
-    StudioPrincipal actor = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
-    UUID space = UUID.randomUUID();
-    UUID thread = UUID.randomUUID();
+  void rebuildRequiresStrictConfirmTrueBody() throws Exception {
+    when(service.rebuild(actor.userId(), space, thread)).thenReturn(status);
+    ObjectMapper json = new ObjectMapper();
+
+    // Missing body, JSON null, empty object and confirm:false must all be rejected.
+    List<ChatSpaceWorkspaceRebuildDTO> rejectedBodies =
+        Arrays.asList(
+            json.readValue("null", ChatSpaceWorkspaceRebuildDTO.class),
+            json.readValue("{}", ChatSpaceWorkspaceRebuildDTO.class),
+            json.readValue("{\"confirm\":false}", ChatSpaceWorkspaceRebuildDTO.class));
+    assertEquals(3, rejectedBodies.size());
+    for (ChatSpaceWorkspaceRebuildDTO body : rejectedBodies) {
+      DomainException failure =
+          assertThrows(DomainException.class, () -> controller.rebuild(actor, space, thread, body));
+      assertEquals(DomainErrorCode.VALIDATION, failure.code());
+    }
+    DomainException missing =
+        assertThrows(DomainException.class, () -> controller.rebuild(actor, space, thread, null));
+    assertEquals(DomainErrorCode.VALIDATION, missing.code());
+    verifyNoInteractions(service);
+
+    ChatSpaceWorkspaceRebuildDTO parsed =
+        json.readValue("{\"confirm\":true}", ChatSpaceWorkspaceRebuildDTO.class);
+    assertEquals(Boolean.TRUE, parsed.confirm());
+    assertEquals(status, controller.rebuild(actor, space, thread, parsed));
+    verify(service, times(1)).rebuild(actor.userId(), space, thread);
+  }
+
+  @Test
+  void routesMatchWorkspaceContract() {
     UUID entry = UUID.randomUUID();
     UUID env = UUID.randomUUID();
-    ChatSpaceThreadWorkspaceDTO status =
-        new ChatSpaceThreadWorkspaceDTO(WorkspaceMode.MANAGED, "/m", "sha", null);
-    when(service.rebuild(actor.userId(), space, thread)).thenReturn(status);
     when(service.capability(actor.userId(), space, env))
         .thenReturn(new ChatSpaceWorkspaceCapabilityDTO(true));
     when(service.workspace(actor.userId(), space, thread)).thenReturn(status);
     when(service.checkpoint(actor.userId(), space, thread, entry))
         .thenReturn(new ChatSpaceWorkspaceCheckpointDTO("sha", null));
+    when(service.rebuild(actor.userId(), space, thread)).thenReturn(status);
 
-    assertEquals(status, controller.rebuild(actor, space, thread, null));
-    assertEquals(
-        status, controller.rebuild(actor, space, thread, new ChatSpaceWorkspaceRebuildDTO(true)));
     assertEquals(true, controller.capability(actor, space, env).available());
     assertEquals(status, controller.workspace(actor, space, thread));
     assertEquals("sha", controller.checkpoint(actor, space, thread, entry).commit());
-
-    DomainException rejected =
-        assertThrows(
-            DomainException.class,
-            () -> controller.rebuild(actor, space, thread, new ChatSpaceWorkspaceRebuildDTO(false)));
-    assertEquals(DomainErrorCode.VALIDATION, rejected.code());
-    verify(service, times(2)).rebuild(actor.userId(), space, thread);
+    assertEquals(
+        status,
+        controller.rebuild(actor, space, thread, new ChatSpaceWorkspaceRebuildDTO(Boolean.TRUE)));
 
     assertEquals(
         List.of(
