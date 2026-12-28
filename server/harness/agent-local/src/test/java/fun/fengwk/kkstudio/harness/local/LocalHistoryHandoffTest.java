@@ -12,11 +12,13 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
@@ -32,6 +34,7 @@ import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -135,6 +138,36 @@ class LocalHistoryHandoffTest {
     assertTrue(summary.contains("next step"));
     assertFalse(summary.contains("private-thought"));
     assertFalse(summary.contains("frozen-system-prompt"));
+  }
+
+  @Test
+  void summarizeStopsAtLastSixIncludingMultiMessageLaunchInReverseThenForwardOrder() {
+    var settings = new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}"));
+    var identity =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
+            null,
+            List.of(),
+            0);
+    List<AgentMessage> input = new ArrayList<>();
+    for (int i = 1; i <= 8; i++) {
+      input.add(AgentMessage.user("m" + i));
+    }
+    var launch = NativeLaunchPayload.execution(identity, settings, UUID.randomUUID(), input);
+    UUID sessionId = UUID.randomUUID();
+    UUID rootId = UUID.randomUUID();
+    UUID launchId = UUID.randomUUID();
+    var path =
+        new EntryPath(
+            List.of(
+                new Entry(rootId, sessionId, null, new RootPayload(settings), Instant.EPOCH),
+                new Entry(launchId, sessionId, rootId, launch, Instant.EPOCH)));
+    assertEquals(
+        "USER: m3\nUSER: m4\nUSER: m5\nUSER: m6\nUSER: m7\nUSER: m8",
+        LocalHistoryHandoff.summarize(path));
   }
 
   /** 任务结果通知与 Builtin 模型输入使用同一文本。 */

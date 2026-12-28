@@ -22,36 +22,37 @@ public final class LocalHistoryHandoff {
 
   public static String summarize(EntryPath prefix) {
     var excerpts = new ArrayList<String>();
-    var messages = new ArrayList<AgentMessage>();
     List<Entry> entries = prefix.entries();
-    for (int i = 0; i < entries.size(); i++) {
-      AgentMessage message = shared(entries.get(i));
-      if (message != null) {
-        messages.add(message);
+    outer:
+    for (int i = entries.size() - 1; i >= 0; i--) {
+      var messages = new ArrayList<AgentMessage>();
+      AgentMessage single = shared(entries.get(i));
+      if (single != null) {
+        messages.add(single);
       }
       messages.addAll(HistoryBodyMessages.sharedBodyMessages(entries, i));
-    }
-    for (AgentMessage message : messages.reversed()) {
-      var text = new StringBuilder();
-      for (var content : message.contents()) {
-        if (content instanceof TextMessageContent part && !part.text().isBlank()) {
-          if (!text.isEmpty()) {
-            text.append(' ');
-          }
-          int end = Math.min(part.text().length(), MAX_EXCERPT_CHARS - text.length());
-          if (end > 0 && Character.isHighSurrogate(part.text().charAt(end - 1))) {
-            end--;
-          }
-          text.append(part.text(), 0, end);
-          if (end < part.text().length() || text.length() == MAX_EXCERPT_CHARS) {
-            break;
+      for (AgentMessage message : messages.reversed()) {
+        var text = new StringBuilder();
+        for (var content : message.contents()) {
+          if (content instanceof TextMessageContent part && !part.text().isBlank()) {
+            if (!text.isEmpty()) {
+              text.append(' ');
+            }
+            int end = Math.min(part.text().length(), MAX_EXCERPT_CHARS - text.length());
+            if (end > 0 && Character.isHighSurrogate(part.text().charAt(end - 1))) {
+              end--;
+            }
+            text.append(part.text(), 0, end);
+            if (end < part.text().length() || text.length() == MAX_EXCERPT_CHARS) {
+              break;
+            }
           }
         }
-      }
-      if (!text.isEmpty()) {
-        excerpts.add(message.role() + ": " + text);
-        if (excerpts.size() == MAX_EXCERPTS) {
-          break;
+        if (!text.isEmpty()) {
+          excerpts.add(message.role() + ": " + text);
+          if (excerpts.size() == MAX_EXCERPTS) {
+            break outer;
+          }
         }
       }
     }
