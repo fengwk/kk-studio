@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -220,7 +221,11 @@ func TestSnapshotOperationTreeReuseAndExclusions(t *testing.T) {
 
 	writeFile(t, filepath.Join(wt, "a.txt"), "one")
 	writeFile(t, filepath.Join(wt, "dir", "name with space.txt"), "space")
-	writeFile(t, filepath.Join(wt, "literal-*[1].txt"), "literal")
+	literal := "literal-[1].txt"
+	if runtime.GOOS != "windows" {
+		literal = "literal-*[1].txt" // Windows file names cannot contain '*'.
+	}
+	writeFile(t, filepath.Join(wt, literal), "literal")
 	writeFile(t, filepath.Join(wt, ".workspace", "notes.md"), "excluded workspace")
 	writeFile(t, filepath.Join(wt, ".kk-studio", "temp", "cache.bin"), "excluded temp")
 	writeFile(t, filepath.Join(wt, "node_modules", "pkg", "index.js"), "excluded modules")
@@ -247,7 +252,7 @@ func TestSnapshotOperationTreeReuseAndExclusions(t *testing.T) {
 			t.Fatalf("snapshot included excluded %s: %s", forbidden, entries)
 		}
 	}
-	for _, expected := range []string{"a.txt", "dir/name with space.txt", "literal-*[1].txt", "internal-link"} {
+	for _, expected := range []string{"a.txt", "dir/name with space.txt", literal, "internal-link"} {
 		if !strings.Contains(entries, expected) {
 			t.Fatalf("snapshot missing %s: %s", expected, entries)
 		}
@@ -504,7 +509,11 @@ func TestUntrustedGitConfigHooksAndHostEnvironmentRejected(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "hook-ran")
 
 	for _, key := range []string{"filter.evil.clean", "core.hooksPath", "include.path", "diff.external"} {
-		gitRaw(t, "", "--git-dir="+repo, "config", "--local", key, "touch "+marker)
+		value := "touch " + marker
+		if key == "include.path" {
+			value = marker // Git itself must still be able to open the repository.
+		}
+		gitRaw(t, "", "--git-dir="+repo, "config", "--local", key, value)
 		status, err := m.Inspect(ctx, sessionA, threadA)
 		if err != nil || status.Healthy || status.Reason != "UNSAFE_GIT_CONFIG" {
 			t.Fatalf("untrusted key %s Inspect = %+v, %v", key, status, err)
@@ -615,6 +624,9 @@ func TestDiffAndBoundedReads(t *testing.T) {
 	}
 
 	special := "tab\tline\nname.txt"
+	if runtime.GOOS == "windows" {
+		special = "名称 é.txt" // Git quotes non-ASCII names unless output is NUL-delimited.
+	}
 	writeFile(t, filepath.Join(wtA, special), "special content")
 	specialCommit := mustSnapshot(t, m, sessionA, threadA, "special-path").Commit
 	specialDiff, err := m.Diff(ctx, sessionA, base, specialCommit)
