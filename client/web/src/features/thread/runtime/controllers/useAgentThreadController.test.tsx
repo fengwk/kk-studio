@@ -746,14 +746,14 @@ describe('useAgentThreadController', () => {
     const first = send.mock.calls[0]!
     expect(first[2]).toBeTruthy()
     for (let retry = 1; retry <= 4; retry++) {
-      expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toMatchObject({
+      expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toMatchObject({
         turnRequest: first[1], idempotencyKey: first[2], unknownOutcome: true,
       })
       await act(() => result.current.retryPendingMessage())
       expect(send.mock.calls[retry]).toStrictEqual(first)
     }
     expect(result.current.pendingMessage).toBeNull()
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     expect(draftText(result.current.draft)).toBe('retry after sign-in')
   })
 
@@ -777,7 +777,7 @@ describe('useAgentThreadController', () => {
       expect(fetchMock).not.toHaveBeenCalled()
       expect(result.current.actionError).toBeNull()
       expect(result.current.pendingMessage).toBeNull()
-      expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+      expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
       expect(draftText(result.current.draft)).toBe('never sent')
     } finally {
       vi.unstubAllGlobals()
@@ -821,7 +821,7 @@ describe('useAgentThreadController', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(result.current.actionError).toBeNull()
       expect(result.current.pendingMessage).toEqual(original)
-      expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual(original)
+      expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toEqual(original)
       expect(draftText(result.current.draft)).toBe('in flight')
     } finally {
       vi.unstubAllGlobals()
@@ -874,7 +874,7 @@ describe('useAgentThreadController', () => {
       expect(first.result.current.pendingMessage).toBeNull()
       await act(() => first.result.current.retryPendingMessage())
       expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
-      expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+      expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
       return
     }
 
@@ -935,7 +935,7 @@ describe('useAgentThreadController', () => {
     expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[2])
       .toBe(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[2])
     expect(result.current.draft).toEqual([])
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual([])
     await act(() => result.current.submitMessage())
     expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2)
@@ -1771,7 +1771,7 @@ describe('useAgentThreadController', () => {
     unmount()
     await submit
     expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual(parts)
   })
 
@@ -1791,7 +1791,7 @@ describe('useAgentThreadController', () => {
       expect.objectContaining({ contents: [{ type: 'TEXT', text: 'sent' }] }), expect.any(String))
     expect(result.current.draft).toEqual(edited)
     expect((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts).toEqual(edited)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
   })
 
   it('preserves input and the retry identity when storage fails at send, retry or abandon', async () => {
@@ -1827,7 +1827,7 @@ describe('useAgentThreadController', () => {
     } finally {
       vi.unstubAllGlobals()
     }
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual(pending)
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toEqual(pending)
   })
 
   it('blocks overlapping in-flight submission and prevents second submit from overwriting first pending', async () => {
@@ -1903,7 +1903,7 @@ describe('useAgentThreadController', () => {
     })
   })
 
-  it('never replays or converts a legacy turnId pending record into a Start and keeps its independent draft', async () => {
+  it('atomically drops an incompatible legacy pending record, warns about unknown outcome, and allows a deliberate new send without touching the draft', async () => {
     const currentThread = threadFixture({ status: 'IDLE' })
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
       snapshotOf(currentThread, { activeControlId: null }),
@@ -1935,14 +1935,29 @@ describe('useAgentThreadController', () => {
       () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
       { wrapper },
     )
-    await waitFor(() => expect(result.current.actionError).not.toBeNull())
+    await waitFor(() => expect(result.current.actionError).toBe(
+      t('ai.runtime.action.pendingDiscardedCheckHistory'),
+    ))
+    expect(result.current.actionError).toMatch(/outcome is unknown/i)
+    expect(result.current.actionError).toMatch(/history/i)
     await waitFor(() => expect(draftText(result.current.draft)).toBe('independent draft'))
-    await act(async () => result.current.submitMessage())
 
+    // 挂载清理绝不自动重发旧追加，也不立即生成新请求。
     expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
     expect(result.current.replayPending).toBe(false)
-    expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('independent draft')
-    await expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).rejects.toThrow(/Invalid/)
+    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual({ pending: null, discardedInvalid: false })
+
+    // 清理完成后，用户显式发送新消息即可正常提交，且发送的是当前输入而非旧追加。
+    await act(async () => result.current.submitMessage())
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledExactlyOnceWith(
+      THREAD_ID,
+      expect.objectContaining({
+        expectedHeadEntryId: 'h1',
+        contents: [{ type: 'TEXT', text: 'independent draft' }],
+      }),
+      expect.any(String),
+    )
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).not.toHaveProperty('controlId')
   })
 
   it('retries a controlId append verbatim when activeControlId is gone and never converts its rejection to a Start', async () => {
@@ -1979,7 +1994,7 @@ describe('useAgentThreadController', () => {
     await act(async () => result.current.retryPendingMessage())
     expect(harnessService.sendThreadTurn).toHaveBeenNthCalledWith(2, THREAD_ID, appendRequest, 'append-key')
     expect(result.current.replayPending).toBe(false)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
   })
 
   it('persists edit drafts to the thread record and skips persistence for history sources', async () => {
@@ -2303,7 +2318,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
     expect(result.current.pending).toBe(true)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).not.toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).not.toBeNull()
 
     // 切换至 Thread B
     rerender({ tid: THREAD_ID_2 })
@@ -2320,7 +2335,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2))
     expect(result.current.pending).toBe(true)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).not.toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).pending).not.toBeNull()
 
     // 此时 Thread A 的请求迟到返回成功
     await act(async () => {
@@ -2330,10 +2345,10 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. Thread A 的 sidecar 成功被清理
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     // 2. Thread B 的 pending 状态与草稿绝未被 Thread A 的迟到成功清除或破坏
     expect(result.current.pending).toBe(true)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).not.toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).pending).not.toBeNull()
 
     // 解决 Thread B 的请求
     await act(async () => {
@@ -2341,7 +2356,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseB
     })
     expect(result.current.pending).toBe(false)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).pending).toBeNull()
   })
 
   it('deferred send definite failure: switches to thread B, late definite failure clears origin sidecar and preserves origin draft without polluting B', async () => {
@@ -2404,7 +2419,7 @@ describe('useAgentThreadController', () => {
     // 2. Thread B 的草稿仍是 active draft on B，未被 Thread A 失败草稿覆盖
     expect(draftText(result.current.draft)).toBe('active draft on B')
     // 3. Thread A 的 pending sidecar 被清除
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
     // 4. Thread A 自己的持久记录中安全写回了失败草稿（不污染 Thread B）
     await waitFor(async () =>
       expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('failed msg A'),
@@ -2469,7 +2484,7 @@ describe('useAgentThreadController', () => {
     // 2. Thread B 草稿完好
     expect(draftText(result.current.draft)).toBe('B draft text')
     // 3. Thread A sidecar 标记 unknownOutcome
-    const pendingA = await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
+    const pendingA = (await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending
     expect(pendingA).not.toBeNull()
     expect(pendingA?.unknownOutcome).toBe(true)
   })
@@ -2585,7 +2600,7 @@ describe('useAgentThreadController', () => {
     })
     await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2))
     expect(result.current.pending).toBe(true)
-    const newSidecar = await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
+    const newSidecar = (await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending
     expect(newSidecar).not.toBeNull()
     expect(draftText(newSidecar?.localDraft ?? [])).toBe('message in epoch 2')
 
@@ -2597,7 +2612,7 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. 旧 operation 成功绝不能清除 epoch 2 的新 sidecar (storage 清理比较了 request identity)
-    const preservedSidecar = await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
+    const preservedSidecar = (await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending
     expect(preservedSidecar).not.toBeNull()
     expect(draftText(preservedSidecar?.localDraft ?? [])).toBe('message in epoch 2')
     // 2. 旧 operation 的 finally 绝不能释放 epoch 2 的新 lock 或误扣减 counter
@@ -2610,7 +2625,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseEpoch2
     })
     expect(result.current.pending).toBe(false)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
   })
 
   it('A -> B -> A switching: stale failed operation does not overwrite new sidecar or new stored draft', async () => {
@@ -2683,7 +2698,7 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. 旧 unknown 失败绝不覆盖同 Thread 正在在途的新 sidecar
-    const storedSidecar = await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
+    const storedSidecar = (await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending
     expect(storedSidecar).not.toBeNull()
     expect(draftText(storedSidecar?.localDraft ?? [])).toBe('new message in epoch 2')
     // 2. 当前 UI 内存中的新在途 pending 依然处于正常在途状态，未被旧 failure 污染
@@ -2698,7 +2713,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseEpoch2
     })
     expect(result.current.pending).toBe(false)
-    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+    expect((await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).pending).toBeNull()
   })
 
   it('A -> B -> A switching: stale compact success from epoch 0 does not clear current conflict in epoch 2', async () => {

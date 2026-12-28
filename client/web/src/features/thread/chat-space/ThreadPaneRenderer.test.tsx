@@ -314,7 +314,7 @@ describe('ThreadPaneRenderer', () => {
       setArchived(true)
       await waitFor(() => expect(onUnsentChange).toHaveBeenLastCalledWith(true))
       expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
-      expect(await loadBoundPendingMessage('u-test', THREAD)).toEqual(pending)
+      expect((await loadBoundPendingMessage('u-test', THREAD)).pending).toEqual(pending)
       setArchived(false)
       expect(screen.getByRole('button', { name: '重试' })).toBeEnabled()
     } finally {

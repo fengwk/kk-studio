@@ -133,8 +133,13 @@ export function useAgentThreadController(
     let active = true
     const token = revision.current
     if (threadId && userId) {
-      void loadBoundPendingMessage(userId, threadId).then((pending) => {
-        if (active && revision.current === token) setPendingMessage(pending)
+      void loadBoundPendingMessage(userId, threadId).then(({ pending, discardedInvalid }) => {
+        if (active && revision.current === token) {
+          setPendingMessage(pending)
+          if (discardedInvalid) {
+            setActionError(translate('ai.runtime.action.pendingDiscardedCheckHistory'))
+          }
+        }
       }, () => {
         if (active && revision.current === token) setActionError(translate('ai.runtime.action.pendingStorageFailed'))
       })
@@ -253,14 +258,24 @@ export function useAgentThreadController(
     try {
       let attempt: number | undefined
       try {
-        attempt = retry
+        const claimed = retry
           ? await retryBoundPendingMessage(userId, threadId, key)
           : await saveBoundPendingMessage(userId, threadId, initial)
+        if (claimed.discardedInvalid) {
+          if (current()) {
+            setPendingMessage(null)
+            setActionError(t('ai.runtime.action.pendingDiscardedCheckHistory'))
+          }
+          return
+        }
+        attempt = claimed.attempt
         if (attempt === undefined) {
-          const stored = await loadBoundPendingMessage(userId, threadId)
+          const { pending: stored, discardedInvalid } = await loadBoundPendingMessage(userId, threadId)
           if (current()) {
             setPendingMessage(stored)
-            setActionError(t(stored ? 'ai.runtime.action.operationPending' : 'ai.runtime.action.pendingChanged'))
+            setActionError(t(discardedInvalid
+              ? 'ai.runtime.action.pendingDiscardedCheckHistory'
+              : stored ? 'ai.runtime.action.operationPending' : 'ai.runtime.action.pendingChanged'))
           }
           return
         }
@@ -286,8 +301,8 @@ export function useAgentThreadController(
         let removed = false
         let retained = false
         try {
-          if (definite) removed = await clearBoundPendingMessage(userId, threadId, key, attempt)
-          if (!removed) retained = (await loadBoundPendingMessage(userId, threadId))?.idempotencyKey === key
+          if (definite) removed = (await clearBoundPendingMessage(userId, threadId, key, attempt)).removed
+          if (!removed) retained = (await loadBoundPendingMessage(userId, threadId)).pending?.idempotencyKey === key
         } catch {
           if (current() && pendingMessageRef.current?.idempotencyKey === key) {
             setPendingMessage({ ...pending, unknownOutcome: true })
@@ -320,7 +335,16 @@ export function useAgentThreadController(
   async function discard(pending: BoundPendingMessage, epoch: number, success: boolean, attempt?: number) {
     const key = pending.idempotencyKey
     try {
-      const removed = await clearBoundPendingMessage(userId, threadId, key, attempt)
+      const outcome = await clearBoundPendingMessage(userId, threadId, key, attempt)
+      if (outcome.discardedInvalid) {
+        notifySettlement(key, false)
+        if (isStillBound(threadId, epoch)) {
+          setPendingMessage(null)
+          setActionError(t('ai.runtime.action.pendingDiscardedCheckHistory'))
+        }
+        return false
+      }
+      const { removed } = outcome
       if (removed || attempt === undefined) notifySettlement(key, success)
       return removed
     } catch {
