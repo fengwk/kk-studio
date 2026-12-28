@@ -1031,7 +1031,7 @@ class HarnessRuntimeToolInputTest {
                       parent.sessionId(),
                       parentHeadId,
                       TurnStartPayload.execution(
-                          TurnStartReason.INPUT, settings, childThreadId, null, identity),
+                          TurnStartReason.INPUT, settings, childThreadId, identity),
                       clock.instant()));
           tx.entries()
               .insert(

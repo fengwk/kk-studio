@@ -493,8 +493,7 @@ class HarnessRuntimeStopReplayTest {
                       startA,
                       baseline.sessionId(),
                       baseline.rootEntryId(),
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT, settings(), threadId, null, identityA),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings(), threadId, identityA),
                       T5));
           UUID endA = tx.nextId();
           tx.entries()

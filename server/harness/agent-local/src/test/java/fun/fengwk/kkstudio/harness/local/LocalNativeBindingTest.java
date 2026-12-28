@@ -16,10 +16,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -104,7 +104,7 @@ class LocalNativeBindingTest {
                 LocalExecutionStore.class.getClassLoader(),
                 new Class<?>[] {LocalExecutionStore.class},
                 (proxy, method, args) -> {
-                  if (method.getName().equals("openTurns")) {
+                  if (method.getName().equals("openExecutions")) {
                     assertEquals(threadId, args[0]);
                     return hasRun ? List.of(run) : List.of();
                   }
@@ -141,7 +141,7 @@ class LocalNativeBindingTest {
             id(23),
             id(20),
             control.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, null),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null),
             Instant.EPOCH);
     assertEquals(
         root.id(),
@@ -219,7 +219,6 @@ class LocalNativeBindingTest {
                   session,
                   threadFor(id(1), session),
                   path(settings, id(3), id(7), identity),
-                  null,
                   preparation));
       assertNotNull(accepted);
     }
@@ -232,7 +231,6 @@ class LocalNativeBindingTest {
                       session,
                       threadFor(id(1), session),
                       path(settings, id(3), id(7), identity),
-                      null,
                       preparation(id(8), runtime, "", List.of("--flag"), "platform text", "")));
       assertEquals("Unsupported Local Agent runtime or options", rejected.error().message());
     }
@@ -244,7 +242,6 @@ class LocalNativeBindingTest {
                     session,
                     threadFor(id(1), session),
                     path(settings, id(3), id(7), identity),
-                    null,
                     preparation(id(8), "codex", "claude", List.of(), "platform text", "")));
     assertEquals("Unsupported Local Agent runtime or options", nativeAgent.error().message());
   }
@@ -311,7 +308,7 @@ class LocalNativeBindingTest {
                 id(12),
                 session,
                 rootId,
-                new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), identity),
                 Instant.EPOCH),
             new Entry(
                 inputId,
@@ -360,12 +357,7 @@ class LocalNativeBindingTest {
             startId,
             session,
             rootId,
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings,
-                id(1),
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, rootId),
-                identity),
+            new CompactionStartPayload(CompactionStart.nativeRequest(), settings, id(1), identity),
             Instant.EPOCH);
     ThreadState thread =
         new ThreadState(
@@ -391,19 +383,14 @@ class LocalNativeBindingTest {
     TurnResolution.Accepted accepted =
         assertInstanceOf(
             TurnResolution.Accepted.class,
-            driver.resolveTurn(
-                session, thread, new EntryPath(List.of(root, start)), null, preparation, storage));
+            driver.resolveCompaction(
+                session, thread, new EntryPath(List.of(root, start)), preparation, storage));
     assertNull(accepted.systemChange());
 
     String changedPreparation = preparation.replace("platform text", "changed platform text");
     TurnResolution rejectedConfig =
-        driver.resolveTurn(
-            session,
-            thread,
-            new EntryPath(List.of(root, start)),
-            null,
-            changedPreparation,
-            storage);
+        driver.resolveCompaction(
+            session, thread, new EntryPath(List.of(root, start)), changedPreparation, storage);
     TurnResolution.Rejected configError =
         assertInstanceOf(TurnResolution.Rejected.class, rejectedConfig);
     assertEquals("Local compaction configuration changed.", configError.error().message());
@@ -421,13 +408,8 @@ class LocalNativeBindingTest {
             id(99),
             "native-session");
     TurnResolution rejectedHead =
-        driver.resolveTurn(
-            session,
-            thread,
-            new EntryPath(List.of(root, start)),
-            null,
-            preparation,
-            storage(staleHead));
+        driver.resolveCompaction(
+            session, thread, new EntryPath(List.of(root, start)), preparation, storage(staleHead));
     TurnResolution.Rejected headError =
         assertInstanceOf(TurnResolution.Rejected.class, rejectedHead);
     assertEquals(

@@ -12,21 +12,20 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** Derives compaction completion from the result payload and enclosing turn end. */
-class CompactionTurnsTest {
+/** Derives compaction completion from the summary payload and enclosing non-Turn COMPACTION_END. */
+class CompactionsTest {
 
   private static final BranchSettings SETTINGS =
       new BranchSettings(
@@ -35,36 +34,33 @@ class CompactionTurnsTest {
   private static final Instant NOW = Instant.EPOCH;
 
   @Test
-  void scansCompleteTurnAndFindsLatestComplete() {
+  void scansCompleteSpanAndFindsLatestComplete() {
     EntryPath path = completedPath();
 
-    List<CompactionTurns.CompactionTurn> turns = CompactionTurns.scan(path);
-    assertEquals(1, turns.size());
-    CompactionTurns.CompactionTurn turn = turns.getFirst();
-    assertTrue(turn.complete());
-    assertTrue(turn.completed());
-    assertEquals(CompactionTrigger.THRESHOLD, turn.freezing().trigger());
-    assertEquals(turn, CompactionTurns.latestComplete(path).orElseThrow());
-    assertEquals(id(3L), path.entries().get(turn.resultIndex()).id());
-    assertEquals(id(4L), path.entries().get(turn.endIndex()).id());
+    List<Compactions.CompactionSpan> spans = Compactions.scan(path);
+    assertEquals(1, spans.size());
+    Compactions.CompactionSpan span = spans.getFirst();
+    assertTrue(span.complete());
+    assertTrue(span.completed());
+    assertEquals(CompactionTrigger.THRESHOLD, span.freezing().trigger());
+    assertEquals(span, Compactions.latestComplete(path).orElseThrow());
+    assertEquals(id(3L), path.entries().get(span.resultIndex()).id());
+    assertEquals(id(4L), path.entries().get(span.endIndex()).id());
   }
 
   @Test
   void constructorRejectsInvalidFacts() {
-    TurnStartPayload normal = new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, id(10L));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new CompactionTurns.CompactionTurn(normal, null, null, 1, -1, -1));
-    TurnStartPayload compaction = (TurnStartPayload) completedPath().entries().get(1).payload();
-    TurnEndPayload end = (TurnEndPayload) completedPath().entries().get(3).payload();
+    CompactionStartPayload compaction =
+        (CompactionStartPayload) completedPath().entries().get(1).payload();
+    CompactionEndPayload end = (CompactionEndPayload) completedPath().entries().get(3).payload();
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new CompactionTurns.CompactionTurn(
+            new Compactions.CompactionSpan(
                 compaction, new CompactionPayload("summary", null), null, 1, 2, -1));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new CompactionTurns.CompactionTurn(compaction, null, end, 1, -1, -1));
+        () -> new Compactions.CompactionSpan(compaction, null, end, 1, -1, -1));
   }
 
   private static EntryPath completedPath() {
@@ -76,14 +72,14 @@ class CompactionTurnsTest {
                 id(2L),
                 id(100L),
                 id(1L),
-                new TurnStartPayload(TurnStartReason.COMPACTION, SETTINGS, id(10L), start, null),
+                new CompactionStartPayload(start, SETTINGS, id(10L), null),
                 NOW),
             new Entry(id(3L), id(100L), id(2L), new CompactionPayload("summary", null), NOW),
             new Entry(
                 id(4L),
                 id(100L),
                 id(3L),
-                new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, true, null),
+                new CompactionEndPayload(id(2L), TurnEndOutcome.COMPLETED, true, null),
                 NOW)));
   }
 }

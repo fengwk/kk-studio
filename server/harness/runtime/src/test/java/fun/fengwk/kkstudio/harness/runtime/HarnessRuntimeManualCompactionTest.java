@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -44,11 +45,15 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -70,7 +75,7 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPlanner;
-import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
+import fun.fengwk.kkstudio.harness.runtime.compaction.Compactions;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
@@ -137,7 +142,7 @@ class HarnessRuntimeManualCompactionTest {
     processThread(fixture, ownerId);
     EntryPath firstPath = path(fixture.store, ownerId);
     assertEquals(2, fixture.resolver.calls, "the initial input must trigger compaction planning");
-    var first = CompactionTurns.scan(firstPath).getFirst();
+    var first = Compactions.scan(firstPath).getFirst();
     assertEquals(CompactionTrigger.THRESHOLD, first.freezing().trigger());
     completeSummary(fixture, first.freezing().childThreadId(), first.freezing().joinInvocationId());
     processThread(fixture, ownerId);
@@ -182,7 +187,7 @@ class HarnessRuntimeManualCompactionTest {
           tx.threads().update(owner.advanceHead(failedEnd, NOW));
         });
     EntryPath compacted = path(fixture.store, ownerId);
-    assertTrue(CompactionTurns.latestComplete(compacted).isPresent());
+    assertTrue(Compactions.latestComplete(compacted).isPresent());
     assertTrue(
         new CompactionPlanner(new CompactionConfig(20_000))
             .prepare(compacted, CompactionTrigger.THRESHOLD, retry.conversationContextWindow())
@@ -190,7 +195,7 @@ class HarnessRuntimeManualCompactionTest {
 
     processThread(fixture, ownerId);
     EntryPath failed = path(fixture.store, ownerId);
-    assertEquals(1, CompactionTurns.scan(failed).size());
+    assertEquals(1, Compactions.scan(failed).size());
     assertEquals(
         List.of(first.freezing().childThreadId()),
         fixture.store.transaction(
@@ -275,7 +280,7 @@ class HarnessRuntimeManualCompactionTest {
                       owner.sessionId(),
                       owner.headEntryId(),
                       new TurnStartPayload(
-                          TurnStartReason.INPUT, input.settings(), owner.id(), null, identity),
+                          TurnStartReason.INPUT, input.settings(), owner.id(), identity),
                       NOW));
           tx.entries().insert(message(user, owner.sessionId(), start, input.message(), null));
           tx.entries()
@@ -372,7 +377,7 @@ class HarnessRuntimeManualCompactionTest {
                   sid,
                   thread.headEntryId(),
                   new TurnStartPayload(
-                      TurnStartReason.COMPACTION_BRANCH_INPUT, settings, thread.id(), null, null),
+                      TurnStartReason.COMPACTION_BRANCH_INPUT, settings, thread.id(), null),
                   NOW));
       tx.entries().insert(new Entry(user, sid, start, new CustomMessagePayload(input), NOW));
     }
@@ -440,21 +445,21 @@ class HarnessRuntimeManualCompactionTest {
             call -> {
               EntryPath candidate = call.getArgument(2);
               assertEquals(before.headEntryId(), candidate.head().parentEntryId());
-              var start = (TurnStartPayload) candidate.head().payload();
+              var start = (CompactionStartPayload) candidate.head().payload();
               assertEquals(CompactionStart.nativeRequest(), start.compaction());
               assertEquals(command.agent(), start.identity().agent());
               return accepted;
             })
         .when(fixture.driver)
-        .resolveTurn(eq(before.sessionId()), eq(before), any(), isNull(), any());
+        .resolveCompaction(eq(before.sessionId()), eq(before), any(), isNull(), any());
 
     CompactThreadResult result = fixture.runtime.compactThread(command);
 
     Entry head = path(fixture.store, threadId).head();
-    var start = (TurnStartPayload) head.payload();
-    assertEquals(result.turnStartEntryId(), head.id());
+    var start = (CompactionStartPayload) head.payload();
+    assertEquals(EntryType.COMPACTION_START, head.payload().type());
+    assertEquals(result.compactionStartEntryId(), head.id());
     assertEquals(before.version() + 1, thread(fixture.store, threadId).version());
-    assertEquals(TurnStartReason.COMPACTION, start.reason());
     assertEquals(threadId, start.ownerThreadId());
     assertEquals(CompactionStart.nativeRequest(), start.compaction());
     assertEquals(
@@ -612,8 +617,8 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(baseline.version() + 1, result.thread().version());
     assertNotNull(result.childThreadId());
     EntryPath path = path(fixture.store, baseline.threadId());
-    TurnStartPayload start = (TurnStartPayload) path.head().payload();
-    assertEquals(result.turnStartEntryId(), path.head().id());
+    CompactionStartPayload start = (CompactionStartPayload) path.head().payload();
+    assertEquals(result.compactionStartEntryId(), path.head().id());
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
     assertNotNull(
         work(fixture.store, new WorkTarget(WorkTargetType.THREAD, result.childThreadId())));
@@ -633,7 +638,7 @@ class HarnessRuntimeManualCompactionTest {
       fixture.resolver.results.add(FakeTurnResolver.compaction());
       CompactThreadResult firstResult =
           fixture.runtime.compactThread(manualCommand(fixture, ownerId));
-      var firstTurn = CompactionTurns.scan(path(fixture.store, ownerId)).getFirst();
+      var firstTurn = Compactions.scan(path(fixture.store, ownerId)).getFirst();
       assertEquals(turnAEndId, firstTurn.freezing().cutEntryId());
       completeSummary(
           fixture, firstResult.childThreadId(), firstTurn.freezing().joinInvocationId());
@@ -658,15 +663,14 @@ class HarnessRuntimeManualCompactionTest {
         submitInput(fixture, ownerId, "turn E");
         processThread(fixture, ownerId);
         secondChildId =
-            CompactionTurns.scan(path(fixture.store, ownerId)).getLast().freezing().childThreadId();
+            Compactions.scan(path(fixture.store, ownerId)).getLast().freezing().childThreadId();
       }
 
-      var secondTurn = CompactionTurns.scan(path(fixture.store, ownerId)).getLast();
+      var secondTurn = Compactions.scan(path(fixture.store, ownerId)).getLast();
       assertEquals(firstCompactionEndId, secondTurn.freezing().cutEntryId());
       EntryPath childPath = path(fixture.store, secondChildId);
       assertEquals(
-          "summary",
-          CompactionTurns.latestComplete(childPath).orElseThrow().result().summaryText());
+          "summary", Compactions.latestComplete(childPath).orElseThrow().result().summaryText());
     }
   }
 
@@ -687,7 +691,7 @@ class HarnessRuntimeManualCompactionTest {
     for (int round = 1; round <= 2; round++) {
       fixture.resolver.results.add(FakeTurnResolver.compaction());
       var result = fixture.runtime.compactThread(manualCommand(fixture, owner));
-      var frozen = CompactionTurns.scan(path(fixture.store, owner)).getLast().freezing();
+      var frozen = Compactions.scan(path(fixture.store, owner)).getLast().freezing();
       assertEquals(expectedCut, frozen.cutEntryId());
       completeSummary(
           fixture, result.childThreadId(), frozen.joinInvocationId(), "summary " + round);
@@ -733,7 +737,7 @@ class HarnessRuntimeManualCompactionTest {
                       .filter(attachment::equals)
                       .count()));
       EntryPath fork = path(fixture.store, target);
-      var turns = CompactionTurns.scan(fork);
+      var turns = Compactions.scan(fork);
       assertEquals(round, turns.size());
       UUID cut = fork.entries().get(4).id();
       for (int i = 0; i < turns.size(); i++) {
@@ -885,9 +889,9 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(stopped.version() + 1, result.thread().version());
     assertNotNull(result.childThreadId());
     EntryPath path = path(fixture.store, baseline.threadId());
-    TurnStartPayload start = (TurnStartPayload) path.head().payload();
-    assertEquals(result.turnStartEntryId(), path.head().id());
-    assertEquals(TurnStartReason.COMPACTION, start.reason());
+    CompactionStartPayload start = (CompactionStartPayload) path.head().payload();
+    assertTrue(path.openTurnStart().isEmpty());
+    assertEquals(result.compactionStartEntryId(), path.head().id());
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
     assertEquals(result.childThreadId(), start.compaction().childThreadId());
     assertEquals(1, fixture.resolver.calls, "only the submitted compaction resolves its plan");
@@ -952,9 +956,10 @@ class HarnessRuntimeManualCompactionTest {
         fixture.runtime.compactThread(manualCommand(fixture, baseline.threadId()));
     assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
     assertEquals(1, fixture.resolver.calls, "only the submitted compaction resolves its plan");
-    TurnStartPayload start =
-        (TurnStartPayload)
-            entry(path(fixture.store, baseline.threadId()), result.turnStartEntryId()).payload();
+    CompactionStartPayload start =
+        (CompactionStartPayload)
+            entry(path(fixture.store, baseline.threadId()), result.compactionStartEntryId())
+                .payload();
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
   }
 
@@ -1077,7 +1082,14 @@ class HarnessRuntimeManualCompactionTest {
         thread(fixture.store, baseline.threadId()).executionControl());
     EntryPath cancelled = path(fixture.store, baseline.threadId());
     assertTrue(cancelled.openTurnStart().isEmpty());
-    assertEquals(TurnEndOutcome.STOPPED, ((TurnEndPayload) cancelled.head().payload()).outcome());
+    assertTrue(cancelled.openCompactionStart().isEmpty());
+    assertInstanceOf(StopPayload.class, cancelled.head().payload());
+    assertTrue(
+        cancelled.entries().stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof CompactionEndPayload end
+                        && end.outcome() == TurnEndOutcome.STOPPED));
     assertEquals(1, joins(fixture.store, compactionChild).size());
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
 
@@ -1149,7 +1161,7 @@ class HarnessRuntimeManualCompactionTest {
     assertNotNull(result.childThreadId());
     assertEquals(
         CompactionTrigger.USER_REQUEST,
-        ((TurnStartPayload) path(fixture.store, baseline.threadId()).head().payload())
+        ((CompactionStartPayload) path(fixture.store, baseline.threadId()).head().payload())
             .compaction()
             .trigger());
   }
@@ -1487,7 +1499,7 @@ class HarnessRuntimeManualCompactionTest {
         sessionId,
         parentId,
         new TurnStartPayload(
-            TurnStartReason.INPUT, HarnessRuntimeTestSupport.settings(), threadId, null, null),
+            TurnStartReason.INPUT, HarnessRuntimeTestSupport.settings(), threadId, null),
         NOW);
   }
 

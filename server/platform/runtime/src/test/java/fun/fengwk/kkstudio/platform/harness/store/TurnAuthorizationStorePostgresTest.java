@@ -101,11 +101,7 @@ class TurnAuthorizationStorePostgresTest {
                           baseline.sessionId(),
                           baseline.rootEntryId(),
                           TurnStartPayload.execution(
-                              TurnStartReason.INPUT,
-                              settings(first),
-                              baseline.threadId(),
-                              null,
-                              first),
+                              TurnStartReason.INPUT, settings(first), baseline.threadId(), first),
                           T1));
               tx.entries()
                   .insert(new Entry(u1, baseline.sessionId(), e1, userMessagePayload(), T1));
@@ -129,7 +125,6 @@ class TurnAuthorizationStorePostgresTest {
                               TurnStartReason.CONTINUATION,
                               settings(second),
                               baseline.threadId(),
-                              null,
                               second),
                           T2));
               tx.entries()
@@ -153,7 +148,6 @@ class TurnAuthorizationStorePostgresTest {
                               TurnStartReason.CONTINUATION,
                               settings(first),
                               baseline.threadId(),
-                              null,
                               first),
                           T2));
               return e1;
@@ -250,7 +244,6 @@ class TurnAuthorizationStorePostgresTest {
                               TurnStartReason.INPUT,
                               settings(original),
                               baseline.threadId(),
-                              null,
                               original),
                           T1));
               return id;
@@ -564,7 +557,6 @@ class TurnAuthorizationStorePostgresTest {
                           TurnStartReason.INPUT,
                           settings(inherited),
                           baseline.threadId(),
-                          null,
                           inherited),
                       T1));
           return null;

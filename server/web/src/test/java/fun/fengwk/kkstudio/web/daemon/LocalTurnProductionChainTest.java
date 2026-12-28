@@ -2266,10 +2266,11 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   private UUID localTurnEnd(String turn) {
     return jdbc.queryForObject(
         """
-        select e.id from harness_entry e
-        join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
-        where e.kind = 'TURN_END' and s.payload ->> 'identity' = ?
-        order by s.sequence desc, e.sequence desc limit 1
+        select end_entry.id from local_execution l
+        join harness_entry s on s.id = l.launch_entry_id
+        join harness_entry end_entry on end_entry.id = l.terminal_entry_id
+        where s.payload ->> 'identity' = ?
+        order by s.sequence desc limit 1
         """,
         UUID.class,
         turn);

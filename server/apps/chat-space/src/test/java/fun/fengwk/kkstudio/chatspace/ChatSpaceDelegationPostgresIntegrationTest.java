@@ -185,8 +185,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     driverRegistry =
         new DriverRegistry(
             new BuiltinAgentDriver(
-                (threadId, sessionId, path, preparation, preparationJson) -> null,
-                mock(ModelProcessor.class)));
+                (threadId, sessionId, path, preparationJson) -> null, mock(ModelProcessor.class)));
     new HarnessRuntime(store, driverRegistry, () -> new CompactionConfig(20_000));
   }
 
@@ -2037,8 +2036,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                       entry,
                       session,
                       parent,
-                      TurnStartPayload.execution(
-                          TurnStartReason.INPUT, settings, thread, null, identity),
+                      TurnStartPayload.execution(TurnStartReason.INPUT, settings, thread, identity),
                       tx.now()));
           return null;
         });
@@ -2271,7 +2269,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                         session,
                         rootEntryId,
                         TurnStartPayload.execution(
-                            TurnStartReason.INPUT, settings, thread, null, identity),
+                            TurnStartReason.INPUT, settings, thread, identity),
                         now));
             head = turnStartId;
           }

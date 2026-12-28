@@ -86,7 +86,7 @@ class LocalPlatformPlanTest {
             UUID.randomUUID(),
             session,
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity),
             Instant.EPOCH);
     var input =
         new Entry(
@@ -126,7 +126,7 @@ class LocalPlatformPlanTest {
     var accepted =
         (TurnResolution.Accepted)
             driver.resolveTurn(
-                session, thread, new EntryPath(List.of(root, start, input)), null, preparationJson);
+                session, thread, new EntryPath(List.of(root, start, input)), preparationJson);
     assertTrue(accepted.systemChange().baseline());
     assertEquals("platform text", accepted.systemChange().sections().get("platform"));
     assertEquals(!prefix, accepted.systemChange().sections().containsKey("4-skills"));
@@ -201,7 +201,6 @@ class LocalPlatformPlanTest {
                 session,
                 thread,
                 new EntryPath(List.of(root, start, input)),
-                null,
                 preparationJson,
                 storage);
     assertNull(reused.systemChange());
@@ -245,7 +244,7 @@ class LocalPlatformPlanTest {
             UUID.randomUUID(),
             session,
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity),
             Instant.EPOCH);
     var input =
         new Entry(
@@ -278,12 +277,10 @@ class LocalPlatformPlanTest {
     var wrongEnvironment =
         localPreparation(UUID.randomUUID(), "frozen reminder", "{\"runtime\":\"claude\"}");
     assertInstanceOf(
-        TurnResolution.Rejected.class,
-        driver.resolveTurn(session, thread, path, null, wrongEnvironment));
+        TurnResolution.Rejected.class, driver.resolveTurn(session, thread, path, wrongEnvironment));
     var blankReminder = localPreparation(environment, " ", "{\"runtime\":\"claude\"}");
     assertInstanceOf(
-        TurnResolution.Rejected.class,
-        driver.resolveTurn(session, thread, path, null, blankReminder));
+        TurnResolution.Rejected.class, driver.resolveTurn(session, thread, path, blankReminder));
   }
 
   private static String localPreparation(UUID environment, String reminder, String settingsJson) {

@@ -62,7 +62,7 @@ class HarnessRuntimeResponseMapperResultTest {
             HarnessRuntimeTestFixtures.idleSnapshot(),
             HarnessResponseCatalog.Lookup.empty());
     assertEquals(idText(3), nativeDto.getControlId());
-    assertEquals(idText(2), nativeDto.getTurnStartEntryId());
+    assertEquals(idText(2), nativeDto.getCompactionStartEntryId());
     assertNull(nativeDto.getChildThreadId());
 
     CompactThreadResult accepted =

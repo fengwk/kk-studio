@@ -1506,7 +1506,6 @@ class PostgresqlLocalTurnStorageTest {
                               TurnStartReason.INPUT,
                               settings,
                               seed.threadId(),
-                              null,
                               ((TurnStartPayload)
                                       tx.entries().find(launchEntryId).orElseThrow().payload())
                                   .identity()),

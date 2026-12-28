@@ -6,10 +6,13 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -82,6 +85,25 @@ class PostgresqlForkContractTest {
             });
     assertEquals(fork, replay);
     assertTrue(store.transaction(tx -> loadCommandsByThread(tx, threadId)).isEmpty());
+
+    runtime.stopRoot(baseline.threadId());
+    UUID stopCut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
+    var stopError =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.createForkedSession(
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    "fork-stop",
+                    baseline.threadId(),
+                    stopCut,
+                    id -> {},
+                    (id, entries) -> {}));
+    assertEquals(
+        HarnessConflictReason.INVALID_TURN_END.name(),
+        stopError.reason(),
+        "纯 STOP 控制边界不能作为 Fork 模型切点");
   }
 
   @Test

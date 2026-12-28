@@ -4,17 +4,16 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -37,10 +36,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * owner 自己的开放压缩 Turn 的结算：把摘要子执行的 Join 结果写回该 Turn 并决定后续 Work。
+ * owner 自己开放的 COMPACTION_START 协调区间的结算：把摘要子执行的 Join 结果写入区间并以 COMPACTION_END 关闭。
  *
- * <p>摘要成功则写入 COMPACTION 结果，仅任务内压缩续作 owner 模型；子执行取消或失败则落 AssistantErrorPayload。此处不含锁获取，调用方必须已持有该
- * Thread 行锁与 Claim。
+ * <p>摘要成功则写入 COMPACTION 结果；仅任务内压缩成功关闭后机械续作 owner 模型（由后续真实 CONTINUATION Turn 承载）；子执行取消或失败则落
+ * AssistantErrorPayload。此处不含锁获取，调用方必须已持有该 Thread 行锁与 Claim。
  */
 final class OwnerTurnSettlement {
 
@@ -50,10 +49,9 @@ final class OwnerTurnSettlement {
     this.driverRegistry = driverRegistry;
   }
 
-  /** owner 自己的开放压缩 Turn 正在等待的摘要子执行；其它 Turn 与原生压缩返回 null。 */
-  static CompactionStart awaitedSummary(ThreadState thread, TurnStartPayload start) {
-    return start.reason() == TurnStartReason.COMPACTION
-            && start.ownerThreadId().equals(thread.id())
+  /** owner 自己的开放 COMPACTION_START 正在等待的摘要子执行；其它区间与原生压缩返回 null。 */
+  static CompactionStart awaitedSummary(ThreadState thread, CompactionStartPayload start) {
+    return start.ownerThreadId().equals(thread.id())
             && start.compaction().joinInvocationId() != null
         ? start.compaction()
         : null;
@@ -66,7 +64,7 @@ final class OwnerTurnSettlement {
       ThreadState thread,
       EntryPath path,
       CompactionStart start,
-      Entry openTurn,
+      Entry openCompaction,
       Instant now) {
     ThreadJoin join = tx.joins().find(start.joinInvocationId()).orElseThrow();
     if (!join.matched()) {
@@ -96,18 +94,22 @@ final class OwnerTurnSettlement {
         .insert(
             new Entry(
                 resultEntryId, path.root().sessionId(), path.head().id(), resultPayload, now));
-    UUID turnEndId = tx.nextId();
+    TurnEndReason reason =
+        outcome == TurnEndOutcome.FAILED
+            ? TurnEndReason.TURN_FAILED
+            : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null;
+    UUID compactionEndId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
-                turnEndId,
+                compactionEndId,
                 path.root().sessionId(),
                 resultEntryId,
-                turnEnd(openTurn, join, outcome, continueModel),
+                new CompactionEndPayload(openCompaction.id(), outcome, continueModel, reason),
                 now));
-    ThreadState advanced = thread.advanceHead(turnEndId, now);
+    ThreadState advanced = thread.advanceHead(compactionEndId, now);
     tx.threads().update(advanced);
-    requestNextWork(tx, claim, advanced, turnEndId, outcome, continueModel, now);
+    requestNextWork(tx, claim, advanced, compactionEndId, outcome, continueModel, now);
   }
 
   /** 把 Join 结果折成一个结果 payload：取消 / 失败落 AssistantError，成功落压缩评估结果。 */
@@ -152,30 +154,19 @@ final class OwnerTurnSettlement {
     return null;
   }
 
-  private static TurnEndPayload turnEnd(
-      Entry openTurn, ThreadJoin join, TurnEndOutcome outcome, boolean continueModel) {
-    return new TurnEndPayload(
-        openTurn.id(),
-        outcome,
-        continueModel,
-        outcome == TurnEndOutcome.FAILED
-            ? TurnEndReason.TURN_FAILED
-            : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null);
-  }
-
   /** 结算后按排队需求或机械续作请求下一次 THREAD 工作。 */
   private void requestNextWork(
       HarnessStore.Transaction tx,
       ClaimedWork claim,
       ThreadState advanced,
-      UUID turnEndId,
+      UUID compactionEndId,
       TurnEndOutcome outcome,
       boolean continueModel,
       Instant now) {
     boolean stopped = advanced.executionControl().isStopped();
     List<ThreadCommand> queued = tx.commands().loadQueued(advanced.id());
     boolean hasQueuedDemand = ThreadInputDemand.hasQueuedDemand(queued, advanced.kind());
-    EntryPath endPath = tx.entries().loadPath(turnEndId);
+    EntryPath endPath = tx.entries().loadPath(compactionEndId);
     boolean compactionCancelled = outcome == TurnEndOutcome.STOPPED;
     boolean mechanicalWake = !stopped && outcome == TurnEndOutcome.COMPLETED && continueModel;
     boolean requestThread =
@@ -185,7 +176,7 @@ final class OwnerTurnSettlement {
     }
     if (outcome == TurnEndOutcome.FAILED && !requestThread) {
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, advanced, turnEndId, null, now, false, driverRegistry);
+          tx, advanced, compactionEndId, null, now, false, driverRegistry);
     }
     // final fence 最后执行：损失抛内部信号整事务回滚，绝无带 mutation 的 LOST 提交。
     if (tx.work().lockClaimed(claim).isEmpty()) {

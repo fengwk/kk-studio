@@ -841,6 +841,35 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(0L, occupancyCount(merge.id()));
   }
 
+  /** 工具回合已成功但后续自动压缩失败：合并没有完成，不得沿用上一回合的成功结论。 */
+  @Test
+  void failedCompactionAfterASuccessfulTurnFailsTheMerge() {
+    ChatSpaceMergeDTO merge = dispatchToExecuting("Compaction fails");
+    UUID controlId = lastControlId.get();
+    UUID turnEnd = appendModelBoundary(currentHead(targetId), controlId, "COMPLETED", null);
+    insertCheckpoint(turnEnd, targetId, AFTER_COMMIT, null);
+    UUID compaction =
+        insertEntry(
+            turnEnd,
+            "COMPACTION_START",
+            "{\"ownerThreadId\":\"" + targetId + "\",\"identity\":\"" + controlId + "\"}");
+    UUID compactionEnd =
+        insertEntry(
+            compaction,
+            "COMPACTION_END",
+            "{\"compactionStartEntryId\":\""
+                + compaction
+                + "\",\"outcome\":\"FAILED\",\"continueModel\":false,\"reason\":\"TURN_FAILED\"}");
+    setThreadHead(targetId, compactionEnd, "RUNNABLE");
+
+    runCompletionClaim(nodeB, merge.id());
+
+    ChatSpaceMergeDTO failed = statusOf(merge.id());
+    assertEquals(ChatSpaceMergeStatus.FAILED, failed.status());
+    assertEquals("TURN_FAILED", failed.reason());
+    assertEquals(AFTER_COMMIT, failed.targetAfter());
+  }
+
   @Test
   void otherBranchHistoryCutOnSharedStartIsNotTakenAsTargetResult() {
     ChatSpaceMergeDTO merge = dispatchToExecuting("Branch cut isolation");

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
@@ -19,7 +20,9 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -29,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
+import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -41,8 +45,10 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinProjector;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
@@ -72,6 +78,7 @@ class OwnerTurnSettlementTest {
   private static final String HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final String SUMMARY = "summary of the compacted history";
+  private static final UUID PARENT_THREAD_ID = new UUID(0L, 1L);
   private static final int OUTPUT_BUDGET = 4_096;
 
   /** 测试意图：自动压缩成功后，owner 的模型回合被机械续作（同一 THREAD Work 行推进 wake 后保留）。 */
@@ -82,7 +89,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
+    CompactionEndPayload end = (CompactionEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
     assertEquals(true, end.continueModel());
     assertNull(end.reason());
@@ -101,7 +108,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
+    CompactionEndPayload end = (CompactionEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
     assertEquals(false, end.continueModel());
     assertNull(end.reason());
@@ -116,12 +123,40 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
+    CompactionEndPayload end = (CompactionEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.FAILED, end.outcome());
     assertEquals(TurnEndReason.TURN_FAILED, end.reason());
     assertEquals(false, end.continueModel());
     assertEquals("COMPACTION_FAILED", errorPayload(path).error().code());
     assertNull(threadWork(fixture));
+  }
+
+  /** 子 Agent 自身的压缩失败是它的最终失败，必须交给等待中的上级，不能让上级一直等待。 */
+  @Test
+  void failedCompactionOfASubagentIsReportedToItsWaitingParent() {
+    Fixture fixture = subagentFixture(ChildTerminal.FAILED);
+
+    settle(fixture);
+
+    ThreadJoin parentJoin =
+        fixture.store().transaction(tx -> tx.joins().find(id(5_011L)).orElseThrow());
+    assertEquals(settledPath(fixture).head().id(), parentJoin.terminalEntryId());
+    var receipt =
+        fixture
+            .store()
+            .transaction(tx -> ThreadJoinProjector.INSTANCE.project(tx, parentJoin).orElseThrow());
+    assertEquals(ThreadJoinOutcome.ERROR, receipt.outcome());
+    assertEquals("compaction model failed", receipt.error());
+    var queued =
+        fixture
+            .store()
+            .transaction(
+                tx -> {
+                  tx.threads().lock(PARENT_THREAD_ID).orElseThrow();
+                  return tx.commands().loadQueued(PARENT_THREAD_ID);
+                });
+    assertEquals(1, queued.size());
+    assertInstanceOf(NotificationCommandPayload.class, queued.getFirst().payload());
   }
 
   /** 测试意图：子执行被停止的压缩回合以 STOPPED 结算，Join 回执冻结边界，且不机械唤醒。 */
@@ -132,7 +167,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
+    CompactionEndPayload end = (CompactionEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
@@ -149,11 +184,11 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    assertEquals(TurnStartReason.COMPACTION, ((TurnStartPayload) path.head().payload()).reason());
+    assertEquals(compactionAnchorId(fixture), path.head().id());
     assertNull(threadWork(fixture));
   }
 
-  /** 测试意图：只有 owner 自己的摘要压缩 Turn 等待子执行；其它 reason、非 owner 历史与原生压缩都返回 null。 */
+  /** 测试意图：只有 owner 自己的开放摘要压缩区间等待子执行；其它模式、非 owner 历史与原生压缩都返回 null。 */
   @Test
   void onlyTheOwnerSummaryTurnAwaitsAChild() {
     Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.COMPLETED);
@@ -168,42 +203,45 @@ class OwnerTurnSettlementTest {
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, fixture.ownerThreadId())));
+            new CompactionStartPayload(
+                CompactionStart.nativeRequest(), SETTINGS, fixture.ownerThreadId(), null)));
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION, SETTINGS, id(9_000L), compaction, null)));
+            new CompactionStartPayload(compaction, SETTINGS, id(9_000L), null)));
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                SETTINGS,
-                fixture.ownerThreadId(),
-                CompactionStart.nativeRequest(),
-                null)));
+            new CompactionStartPayload(
+                CompactionStart.nativeRequest(), SETTINGS, fixture.ownerThreadId(), null)));
     assertEquals(
         compaction,
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION, SETTINGS, fixture.ownerThreadId(), compaction, null)));
+            new CompactionStartPayload(compaction, SETTINGS, fixture.ownerThreadId(), null)));
   }
 
   private static void settle(Fixture fixture) {
     InMemoryHarnessStore store = fixture.store();
     store.transaction(
         tx -> {
-          ThreadState owner = tx.threads().lock(fixture.ownerThreadId()).orElseThrow();
+          ThreadState owner =
+              ThreadLifecycleCoordinator.lockThreadWithParent(tx, fixture.ownerThreadId());
           EntryPath path = tx.entries().loadPath(owner.headEntryId());
-          Entry openTurn = path.openTurnStart().orElseThrow();
-          TurnStartPayload start = (TurnStartPayload) openTurn.payload();
+          Entry openCompaction = path.openCompactionStart().orElseThrow();
+          CompactionStartPayload start = (CompactionStartPayload) openCompaction.payload();
           new OwnerTurnSettlement(
                   new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")))
-              .settle(tx, fixture.claim(), owner, path, start.compaction(), openTurn, tx.now());
+              .settle(
+                  tx, fixture.claim(), owner, path, start.compaction(), openCompaction, tx.now());
           return null;
         });
+  }
+
+  private static UUID compactionAnchorId(Fixture fixture) {
+    return fixture
+        .store()
+        .transaction(tx -> tx.threads().find(fixture.ownerThreadId()).orElseThrow().headEntryId());
   }
 
   private static ThreadState ownerThread(Fixture fixture) {
@@ -230,7 +268,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    assertEquals(TurnEndOutcome.FAILED, ((TurnEndPayload) path.head().payload()).outcome());
+    assertEquals(TurnEndOutcome.FAILED, ((CompactionEndPayload) path.head().payload()).outcome());
     assertEquals("COMPACTION_BUDGET_EXCEEDED", errorPayload(path).error().code());
   }
 
@@ -282,6 +320,85 @@ class OwnerTurnSettlementTest {
     return claimOwner(store, ownerThreadId, joinId);
   }
 
+  /** owner 是子 Agent：上级 Thread 用 NOTIFY_PARENT Join 等待它的首个回合。 */
+  private static Fixture subagentFixture(ChildTerminal terminal) {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    store.setNow(NOW);
+    UUID parentThreadId = PARENT_THREAD_ID;
+    UUID childThreadId = id(5_000L);
+    UUID joinId = id(5_001L);
+    UUID ownerThreadId =
+        store.transaction(
+            tx -> {
+              UUID sessionId = tx.nextId();
+              UUID rootEntryId = tx.nextId();
+              tx.sessions().insert(new Session(sessionId, "parent-session", NOW));
+              tx.entries()
+                  .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(SETTINGS), NOW));
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          parentThreadId,
+                          sessionId,
+                          null,
+                          rootEntryId,
+                          HASH,
+                          "parent",
+                          parentThreadId,
+                          null,
+                          ThreadKind.USER,
+                          null,
+                          ThreadExecutionControl.RUNNABLE,
+                          0L,
+                          1L,
+                          0L,
+                          NOW,
+                          NOW));
+              return seedOwner(
+                  tx, CompactionTrigger.THRESHOLD, childThreadId, joinId, parentThreadId);
+            });
+    store.transaction(
+        tx -> {
+          seedChild(tx, childThreadId, joinId, ownerThreadId, terminal, OUTPUT_BUDGET);
+          return null;
+        });
+    store.transaction(
+        tx -> {
+          tx.threads().lock(ownerThreadId).orElseThrow();
+          UUID appliedStart =
+              tx.entries()
+                  .loadPath(tx.threads().find(ownerThreadId).orElseThrow().headEntryId())
+                  .entries()
+                  .get(1)
+                  .id();
+          ThreadCommand source =
+              queuedSource(
+                  ownerThreadId,
+                  new UserMessageCommandPayload(AgentMessage.user("start the task")));
+          tx.commands().insert(List.of(source));
+          tx.commands().update(List.of(source.markApplied(appliedStart)));
+          tx.joins()
+              .insert(
+                  new ThreadJoin(
+                      id(5_011L),
+                      parentThreadId,
+                      ownerThreadId,
+                      1L,
+                      null,
+                      0L,
+                      null,
+                      null,
+                      null,
+                      NOW,
+                      NOW,
+                      JoinDelivery.NOTIFY_PARENT,
+                      "Agent task",
+                      null));
+          return null;
+        });
+    return claimOwner(store, ownerThreadId, joinId);
+  }
+
   /** Join 仍未匹配的 fixture：压缩子执行尚未产出终态，owner 的 claim 被唤醒一次。 */
   private static Fixture pendingFixture(CompactionTrigger trigger) {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
@@ -319,6 +436,15 @@ class OwnerTurnSettlementTest {
   /** 一个已关闭 INPUT turn 之后打开 COMPACTION turn；压缩子执行的 Join 身份在 TURN_START 上冻结。 */
   private static UUID seedOwner(
       HarnessStore.Transaction tx, CompactionTrigger trigger, UUID childThreadId, UUID joinId) {
+    return seedOwner(tx, trigger, childThreadId, joinId, null);
+  }
+
+  private static UUID seedOwner(
+      HarnessStore.Transaction tx,
+      CompactionTrigger trigger,
+      UUID childThreadId,
+      UUID joinId,
+      UUID parentThreadId) {
     UUID sessionId = tx.nextId();
     UUID rootEntryId = tx.nextId();
     UUID turnStartId = tx.nextId();
@@ -331,17 +457,17 @@ class OwnerTurnSettlementTest {
         new ThreadState(
             ownerThreadId,
             sessionId,
-            null,
+            parentThreadId,
             turnStartId,
-            HASH,
+            parentThreadId == null ? HASH : null,
             "main",
-            ownerThreadId,
+            parentThreadId == null ? ownerThreadId : parentThreadId,
             null,
-            ThreadKind.USER,
+            parentThreadId == null ? ThreadKind.USER : ThreadKind.SUBAGENT,
             null,
             ThreadExecutionControl.RUNNABLE,
-            0L,
-            1L,
+            parentThreadId == null ? 0L : 1L,
+            parentThreadId == null ? 1L : 2L,
             0L,
             NOW,
             NOW);
@@ -374,8 +500,7 @@ class OwnerTurnSettlementTest {
                 compactionStartId,
                 sessionId,
                 turnEndId,
-                new TurnStartPayload(
-                    TurnStartReason.COMPACTION, SETTINGS, ownerThreadId, compaction, null),
+                new CompactionStartPayload(compaction, SETTINGS, ownerThreadId, null),
                 NOW));
     tx.threads().update(afterTurn.advanceHead(compactionStartId, NOW));
     return ownerThreadId;
@@ -449,7 +574,7 @@ class OwnerTurnSettlementTest {
             turnEndId,
             null,
             "compaction-child",
-            ownerThreadId,
+            tx.threads().find(ownerThreadId).orElseThrow().rootThreadId(),
             null,
             ThreadKind.COMPACTION,
             childMaxOutputTokens,
@@ -487,7 +612,7 @@ class OwnerTurnSettlementTest {
             rootEntryId,
             null,
             "compaction-child",
-            ownerThreadId,
+            tx.threads().find(ownerThreadId).orElseThrow().rootThreadId(),
             null,
             ThreadKind.COMPACTION,
             100,
@@ -534,7 +659,7 @@ class OwnerTurnSettlementTest {
   }
 
   private static TurnStartPayload turnStart(UUID ownerThreadId) {
-    return new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, ownerThreadId, null, null);
+    return new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, ownerThreadId, null);
   }
 
   private static MessagePayload userMessage(String text) {

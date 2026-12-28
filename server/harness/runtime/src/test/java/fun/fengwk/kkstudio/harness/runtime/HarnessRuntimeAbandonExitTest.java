@@ -179,8 +179,7 @@ class HarnessRuntimeAbandonExitTest {
                       start,
                       thread.sessionId(),
                       thread.headEntryId(),
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT, settings, threadId, null, identity),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity),
                       T0));
           tx.entries()
               .insert(

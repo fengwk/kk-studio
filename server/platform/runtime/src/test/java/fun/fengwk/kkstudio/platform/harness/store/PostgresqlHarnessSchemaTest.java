@@ -566,6 +566,7 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_control_authorization_environment",
             "idx_harness_control_authorization_space",
             "idx_harness_control_authorization_thread",
+            "idx_harness_entry_compaction_end_start",
             "idx_harness_entry_control_authorization",
             "idx_harness_entry_parent",
             "idx_harness_entry_session_sequence",

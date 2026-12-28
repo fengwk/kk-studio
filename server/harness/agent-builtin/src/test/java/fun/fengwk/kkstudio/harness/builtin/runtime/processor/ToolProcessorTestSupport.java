@@ -448,7 +448,6 @@ public final class ToolProcessorTestSupport {
                           TurnStartReason.INPUT,
                           branchSettings(),
                           threadId,
-                          null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
@@ -541,7 +540,6 @@ public final class ToolProcessorTestSupport {
                           TurnStartReason.INPUT,
                           branchSettings(),
                           threadId,
-                          null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));

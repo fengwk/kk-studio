@@ -286,7 +286,6 @@ class PostgresqlSubagentJobsTest {
                           TurnStartReason.INPUT,
                           settings,
                           child,
-                          null,
                           new TurnIdentity(
                               start,
                               owner,

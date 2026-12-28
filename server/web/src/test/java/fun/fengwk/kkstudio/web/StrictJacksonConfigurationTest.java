@@ -344,14 +344,15 @@ class StrictJacksonConfigurationTest {
 
           var compact = new HarnessThreadCompactResultDTO();
           compact.setControlId(control);
-          compact.setTurnStartEntryId(entry);
+          compact.setCompactionStartEntryId(entry);
           JsonNode compactNode = mapper.readTree(mapper.writeValueAsString(compact));
           assertEquals(control, compactNode.path("controlId").asString());
-          assertEquals(entry, compactNode.path("turnStartEntryId").asString());
+          assertEquals(entry, compactNode.path("compactionStartEntryId").asString());
           assertNotEquals(
               compactNode.path("controlId").asString(),
-              compactNode.path("turnStartEntryId").asString());
+              compactNode.path("compactionStartEntryId").asString());
           assertFalse(compactNode.has("turnId"));
+          assertFalse(compactNode.has("turnStartEntryId"));
         });
   }
 

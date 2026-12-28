@@ -89,7 +89,7 @@ class PostgresqlSubagentContinuationTest {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     Clock clock = Clock.fixed(T1, ZoneOffset.UTC);
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation, preparationJson) -> {
+        (threadId, rootSessionId, path, preparationJson) -> {
           TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
           assertEquals(start.settings(), path.baseSettings());
           return new TurnResolver.Resolved(

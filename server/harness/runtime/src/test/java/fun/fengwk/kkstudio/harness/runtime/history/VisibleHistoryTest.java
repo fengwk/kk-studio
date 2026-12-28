@@ -464,7 +464,6 @@ class VisibleHistoryTest {
         TurnStartReason.INPUT,
         new BranchSettings(identity.agent().agentId(), null),
         uuid(101),
-        null,
         identity);
   }
 

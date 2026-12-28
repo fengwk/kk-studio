@@ -13,12 +13,15 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -71,11 +74,10 @@ class HarnessRuntimeStopOpenTurnTest {
                           startId,
                           baseline.sessionId(),
                           baseline.rootEntryId(),
-                          new TurnStartPayload(
-                              TurnStartReason.COMPACTION,
+                          new CompactionStartPayload(
+                              CompactionStart.nativeRequest(),
                               HarnessRuntimeTestSupport.settings(),
                               baseline.threadId(),
-                              CompactionStart.nativeRequest(),
                               identity),
                           HarnessRuntimeTestSupport.T5));
               UUID nativeId = tx.nextId();
@@ -98,7 +100,7 @@ class HarnessRuntimeStopOpenTurnTest {
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(stored.headEntryId()));
     assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
     assertTrue(path.openTurnStart().isEmpty());
-    assertEquals(1, countPayloads(path, TurnStartPayload.class));
+    assertEquals(0, countPayloads(path, TurnStartPayload.class));
     long results =
         path.entries().stream()
             .filter(
@@ -109,8 +111,12 @@ class HarnessRuntimeStopOpenTurnTest {
                             && message.message().role() == AgentMessageRole.ASSISTANT)
             .count();
     assertEquals(1, results);
-    TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, path.head().payload());
-    assertEquals(turnStartId, end.turnStartEntryId());
+    assertTrue(path.openCompactionStart().isEmpty());
+    assertInstanceOf(StopPayload.class, path.head().payload());
+    CompactionEndPayload end =
+        assertInstanceOf(
+            CompactionEndPayload.class, path.entries().get(path.entries().size() - 2).payload());
+    assertEquals(turnStartId, end.compactionStartEntryId());
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
     assertEquals(
@@ -157,7 +163,6 @@ class HarnessRuntimeStopOpenTurnTest {
                               TurnStartReason.INPUT,
                               HarnessRuntimeTestSupport.settings(),
                               baseline.threadId(),
-                              null,
                               identity),
                           HarnessRuntimeTestSupport.T5));
               tx.threads().update(thread.advanceHead(startId, HarnessRuntimeTestSupport.T5));

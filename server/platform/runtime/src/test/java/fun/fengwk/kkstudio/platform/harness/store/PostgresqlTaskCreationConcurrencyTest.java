@@ -58,7 +58,7 @@ class PostgresqlTaskCreationConcurrencyTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, sessionId, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (threadId, sessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 

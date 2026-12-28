@@ -27,6 +27,8 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.*;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.*;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
@@ -1115,11 +1117,14 @@ class LocalAppendPostgresqlTest {
     var binding = binding();
     var runtime = localRuntime();
     runtime.compactThread(idleCompaction(head(), binding.preparation(), identity()));
+    UUID headBeforeCompact = head();
+    int turnCountBeforeCompact =
+        store.readSnapshot(tx -> tx.entries().loadPathMetrics(headBeforeCompact).turnCount());
     UUID compactionStartId =
         store.readSnapshot(
             tx -> {
               UUID currentHead = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
-              return tx.entries().loadPath(currentHead).openTurnStart().orElseThrow().id();
+              return tx.entries().loadPath(currentHead).openCompactionStart().orElseThrow().id();
             });
     if (withNativeResult) {
       store.transaction(
@@ -1149,7 +1154,9 @@ class LocalAppendPostgresqlTest {
     UUID stopRequestId = UUID.randomUUID();
     var start =
         store.readSnapshot(
-            tx -> (TurnStartPayload) tx.entries().find(compactionStartId).orElseThrow().payload());
+            tx ->
+                (CompactionStartPayload)
+                    tx.entries().find(compactionStartId).orElseThrow().payload());
     long version =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
     var stopped =
@@ -1168,22 +1175,26 @@ class LocalAppendPostgresqlTest {
             });
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
     assertTrue(path.openTurnStart().isEmpty());
-    assertEquals(
-        0, path.entries().stream().filter(e -> e.payload() instanceof StopPayload).count());
-    Entry compactionEndEntry =
+    assertTrue(path.openCompactionStart().isEmpty());
+    assertInstanceOf(StopPayload.class, path.head().payload());
+    CompactionEndPayload compactionEnd =
         path.entries().stream()
             .filter(
                 e ->
-                    e.payload() instanceof TurnEndPayload end
-                        && compactionStartId.equals(end.turnStartEntryId()))
+                    e.payload() instanceof CompactionEndPayload end
+                        && compactionStartId.equals(end.compactionStartEntryId()))
+            .map(e -> (CompactionEndPayload) e.payload())
             .findFirst()
             .orElseThrow();
-    assertEquals(compactionEndEntry.id(), path.head().id());
-    TurnEndPayload end = (TurnEndPayload) compactionEndEntry.payload();
-    assertEquals(TurnEndOutcome.STOPPED, end.outcome());
-    assertEquals(TurnEndReason.USER_STOP, end.reason());
+    assertEquals(TurnEndOutcome.STOPPED, compactionEnd.outcome());
+    assertEquals(TurnEndReason.USER_STOP, compactionEnd.reason());
     assertEquals(
-        compactionEndEntry.id(),
+        turnCountBeforeCompact,
+        store
+            .readSnapshot(tx -> tx.entries().loadPathMetrics(path.head().id()).turnCount())
+            .intValue());
+    assertEquals(
+        path.head().id(),
         stopped.stoppedThreads().stream()
             .filter(r -> r.threadId().equals(seed.threadId()))
             .findFirst()

@@ -252,8 +252,7 @@ class ExecutionExitFinalAnswerTest {
                   turnStartId,
                   root.sessionId(),
                   root.rootEntryId(),
-                  TurnStartPayload.execution(
-                      TurnStartReason.INPUT, settings(), childId, null, identity),
+                  TurnStartPayload.execution(TurnStartReason.INPUT, settings(), childId, identity),
                   T1);
           Entry user =
               new Entry(

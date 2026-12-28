@@ -24,7 +24,9 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -50,7 +52,7 @@ import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
-import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
+import fun.fengwk.kkstudio.harness.runtime.compaction.Compactions;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -155,8 +157,7 @@ class HarnessRuntimeForkTest {
                       startId,
                       sourceSession,
                       rootId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT, settings, sourceThread, null, identity),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings, sourceThread, identity),
                       T0));
           tx.entries()
               .insert(
@@ -283,8 +284,7 @@ class HarnessRuntimeForkTest {
                       tx.nextId(),
                       sessionId,
                       system.id(),
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT, settings, threadId, null, identity),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity),
                       T0);
               var input =
                   new Entry(
@@ -372,11 +372,10 @@ class HarnessRuntimeForkTest {
             TestIds.id(999),
             sourceSession,
             end.id(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, end.id()),
                 settings,
                 sourceThread,
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, end.id()),
                 null),
             T0);
     var summary =
@@ -391,9 +390,7 @@ class HarnessRuntimeForkTest {
             TestIds.id(1001),
             sourceSession,
             summary.id(),
-            HarnessRuntimeTestSupport.turnEndEntry(
-                    TestIds.id(1002), sourceSession, summary.id(), T0, compressionStart.id(), true)
-                .payload(),
+            new CompactionEndPayload(compressionStart.id(), TurnEndOutcome.COMPLETED, true, null),
             T0);
     var path =
         new EntryPath(
@@ -412,11 +409,12 @@ class HarnessRuntimeForkTest {
 
     assertEquals(7, copied.size());
     var copiedStart = (TurnStartPayload) copied.get(0).payload();
-    var copiedCompaction = (TurnStartPayload) copied.get(4).payload();
+    var copiedCompaction = (CompactionStartPayload) copied.get(4).payload();
     assertNull(copiedStart.identity());
+    assertNull(copiedCompaction.identity());
     assertEquals(copied.get(3).id(), copiedCompaction.compaction().cutEntryId());
-    TurnEndPayload copiedEnd = (TurnEndPayload) copied.getLast().payload();
-    assertEquals(copied.get(4).id(), copiedEnd.turnStartEntryId());
+    CompactionEndPayload copiedEnd = (CompactionEndPayload) copied.getLast().payload();
+    assertEquals(copied.get(4).id(), copiedEnd.compactionStartEntryId());
     CompactionPayload copiedSummary =
         copied.stream()
             .map(Entry::payload)
@@ -473,12 +471,8 @@ class HarnessRuntimeForkTest {
             TestIds.id(1109),
             sourceSession,
             inputEnd.id(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings,
-                sourceThread,
-                CompactionStart.nativeRequest(),
-                null),
+            new CompactionStartPayload(
+                CompactionStart.nativeRequest(), settings, sourceThread, null),
             T0);
     var nativeAudit =
         new Entry(
@@ -492,9 +486,7 @@ class HarnessRuntimeForkTest {
             TestIds.id(1111),
             sourceSession,
             nativeAudit.id(),
-            HarnessRuntimeTestSupport.turnEndEntry(
-                    TestIds.id(1112), sourceSession, nativeAudit.id(), T0, nativeStart.id(), false)
-                .payload(),
+            new CompactionEndPayload(nativeStart.id(), TurnEndOutcome.COMPLETED, false, null),
             T0);
     var path =
         new EntryPath(
@@ -516,10 +508,7 @@ class HarnessRuntimeForkTest {
     assertTrue(
         copied.stream().noneMatch(entry -> entry.payload() instanceof NativeCompactionPayload));
     assertTrue(
-        copied.stream()
-            .filter(entry -> entry.payload() instanceof TurnStartPayload)
-            .map(entry -> (TurnStartPayload) entry.payload())
-            .noneMatch(start -> start.reason() == TurnStartReason.COMPACTION));
+        copied.stream().noneMatch(entry -> entry.payload() instanceof CompactionStartPayload));
     assertFalse(
         copied.stream()
             .anyMatch(
@@ -632,7 +621,8 @@ class HarnessRuntimeForkTest {
                   sourceSession);
           append(tx, path, sourceSession, new CompactionPayload("summary one", null));
           UUID c1End =
-              appendEnd(tx, path, sourceSession, c1Start, TurnEndOutcome.COMPLETED, true, null);
+              appendCompactionEnd(
+                  tx, path, sourceSession, c1Start, TurnEndOutcome.COMPLETED, true, null);
           forkCuts.add(c1End);
 
           // 原生压缩回合夹在两次摘要压缩之间，必须整段不进入 Fork。
@@ -641,7 +631,8 @@ class HarnessRuntimeForkTest {
                   tx, path, settings, owner, CompactionStart.nativeRequest(), sourceSession);
           append(
               tx, path, sourceSession, new NativeCompactionPayload("manual", 100L, 50L, 50L, 10L));
-          appendEnd(tx, path, sourceSession, nativeStart, TurnEndOutcome.COMPLETED, false, null);
+          appendCompactionEnd(
+              tx, path, sourceSession, nativeStart, TurnEndOutcome.COMPLETED, false, null);
 
           UUID startC = appendTurnStart(tx, path, settings, owner, null, sourceSession);
           append(tx, path, sourceSession, userMessagePayload());
@@ -664,7 +655,7 @@ class HarnessRuntimeForkTest {
                   owner,
                   CompactionStart.pending(CompactionTrigger.USER_REQUEST, endC),
                   sourceSession);
-          appendEnd(
+          appendCompactionEnd(
               tx,
               path,
               sourceSession,
@@ -685,7 +676,8 @@ class HarnessRuntimeForkTest {
                   CompactionStart.pending(CompactionTrigger.USER_REQUEST, endC),
                   sourceSession);
           append(tx, path, sourceSession, new CompactionPayload("summary two", null));
-          appendEnd(tx, path, sourceSession, c2Start, TurnEndOutcome.COMPLETED, false, null);
+          appendCompactionEnd(
+              tx, path, sourceSession, c2Start, TurnEndOutcome.COMPLETED, false, null);
 
           UUID startD = appendTurnStart(tx, path, settings, owner, null, sourceSession);
           append(tx, path, sourceSession, userMessagePayload());
@@ -760,10 +752,14 @@ class HarnessRuntimeForkTest {
       }
       if (payload instanceof TurnStartPayload start) {
         assertNull(start.identity());
-        if (start.compaction() != null) {
-          assertEquals(CompactionMode.SUMMARY, start.compaction().mode());
-          assertCopiedRef(start.compaction().cutEntryId(), byId, targetSession, source);
-        }
+      }
+      if (payload instanceof CompactionStartPayload start) {
+        assertNull(start.identity());
+        assertEquals(CompactionMode.SUMMARY, start.compaction().mode());
+        assertCopiedRef(start.compaction().cutEntryId(), byId, targetSession, source);
+      }
+      if (payload instanceof CompactionEndPayload end) {
+        assertCopiedRef(end.compactionStartEntryId(), byId, targetSession, source);
       }
       if (payload instanceof MessagePayload message && message.toolResultMetadata() != null) {
         ToolResultMetadata metadata = message.toolResultMetadata();
@@ -796,7 +792,7 @@ class HarnessRuntimeForkTest {
 
   private static List<Object> visibleContextAfterLatestCut(EntryPath path) {
     List<Entry> entries = path.entries();
-    var latest = CompactionTurns.latestComplete(path);
+    var latest = Compactions.latestComplete(path);
     int cutIndex =
         latest.map(turn -> indexOfEntry(entries, turn.freezing().cutEntryId())).orElse(0);
     List<Object> context = new ArrayList<>();
@@ -804,11 +800,11 @@ class HarnessRuntimeForkTest {
     boolean inCompaction = false;
     for (int i = cutIndex; i < entries.size(); i++) {
       EntryPayload payload = entries.get(i).payload();
-      if (payload instanceof TurnStartPayload start) {
-        inCompaction = start.reason() == TurnStartReason.COMPACTION;
+      if (payload instanceof CompactionStartPayload) {
+        inCompaction = true;
         continue;
       }
-      if (payload instanceof TurnEndPayload) {
+      if (payload instanceof CompactionEndPayload) {
         inCompaction = false;
         continue;
       }
@@ -844,6 +840,21 @@ class HarnessRuntimeForkTest {
     return id;
   }
 
+  private static UUID appendCompactionEnd(
+      HarnessStore.Transaction tx,
+      List<Entry> path,
+      UUID sessionId,
+      UUID compactionStartId,
+      TurnEndOutcome outcome,
+      boolean continueModel,
+      TurnEndReason reason) {
+    return append(
+        tx,
+        path,
+        sessionId,
+        new CompactionEndPayload(compactionStartId, outcome, continueModel, reason));
+  }
+
   private static UUID appendEnd(
       HarnessStore.Transaction tx,
       List<Entry> path,
@@ -869,7 +880,7 @@ class HarnessRuntimeForkTest {
         sessionId,
         compaction == null
             ? resolvedTurnStartPayload(owner)
-            : new TurnStartPayload(TurnStartReason.COMPACTION, settings, owner, compaction, null));
+            : new CompactionStartPayload(compaction, settings, owner, null));
   }
 
   @Test

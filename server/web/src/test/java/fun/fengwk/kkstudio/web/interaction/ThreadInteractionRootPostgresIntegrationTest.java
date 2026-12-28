@@ -1648,7 +1648,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 turnStartEntryId,
                 sessionId,
                 thread.headEntryId(),
-                new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, threadId, null, identity),
+                new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, threadId, identity),
                 now));
     ThreadState afterTurnStart = thread.advanceHead(turnStartEntryId, now);
     tx.threads().update(afterTurnStart);

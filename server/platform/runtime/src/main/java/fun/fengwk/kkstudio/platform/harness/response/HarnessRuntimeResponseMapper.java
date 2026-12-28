@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
@@ -205,8 +206,7 @@ public final class HarnessRuntimeResponseMapper {
   /** TURN_START 的冻结身份不公开，只附带页面需要的 controlId。 */
   private static ObjectNode publicPayload(Entry entry, HarnessResponseCatalog.Lookup lookup) {
     ObjectNode payload = VisibleHistory.publicPayload(entry.payload(), lookup::publicSettingFields);
-    if (entry.payload() instanceof TurnStartPayload start
-        && start.compaction() != null
+    if (entry.payload() instanceof CompactionStartPayload start
         && start.compaction().childThreadId() != null) {
       ((ObjectNode) payload.path("compaction"))
           .put("childThreadId", start.compaction().childThreadId().toString());
@@ -508,7 +508,7 @@ public final class HarnessRuntimeResponseMapper {
     HarnessThreadCompactResultDTO dto = new HarnessThreadCompactResultDTO();
     dto.setThread(toThreadDto(currentSnapshot, lookup));
     dto.setControlId(result.controlId().toString());
-    dto.setTurnStartEntryId(result.turnStartEntryId().toString());
+    dto.setCompactionStartEntryId(result.compactionStartEntryId().toString());
     dto.setChildThreadId(result.childThreadId() == null ? null : result.childThreadId().toString());
     return dto;
   }

@@ -1,8 +1,10 @@
 package fun.fengwk.kkstudio.harness.runtime.join;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -69,8 +71,11 @@ public final class ThreadJoinProjector {
     if (path.head().payload() instanceof StopPayload stop) {
       return Optional.of(toStopReceipt(join, path, appliedStart, stop));
     }
+    if (path.head().payload() instanceof CompactionEndPayload end) {
+      return Optional.of(toReceipt(join, path, appliedStart, end.outcome(), end.reason()));
+    }
     TurnEndPayload end = requireTurnEnd(join, path);
-    return Optional.of(toReceipt(join, path, appliedStart, end));
+    return Optional.of(toReceipt(join, path, appliedStart, end.outcome(), end.reason()));
   }
 
   /** join 冻结的源命令：缺失即分支损坏，绝不返回空回执。 */
@@ -130,7 +135,6 @@ public final class ThreadJoinProjector {
     return end;
   }
 
-  /** 按已冻结的 TURN_END outcome 投影固定结果：COMPLETED 只取最终回答，其余带部分结果与错误说明。 */
   /** 纯控制停止边界没有 TURN_END：按 CANCELLED 投影边界前的部分结果与停止原因。 */
   private static ThreadJoinReceipt toStopReceipt(
       ThreadJoin join, EntryPath path, UUID appliedStart, StopPayload stop) {
@@ -147,12 +151,17 @@ public final class ThreadJoinProjector {
         lastErrorText != null ? lastErrorText : fallback);
   }
 
+  /** 按已冻结的回合或压缩结束结论投影固定结果：COMPLETED 只取最终回答，其余带部分结果与错误说明。 */
   private static ThreadJoinReceipt toReceipt(
-      ThreadJoin join, EntryPath path, UUID appliedStart, TurnEndPayload end) {
+      ThreadJoin join,
+      EntryPath path,
+      UUID appliedStart,
+      TurnEndOutcome outcome,
+      TurnEndReason reason) {
     int startIndex = indexOf(path, appliedStart);
     String lastAssistantText = extractLastAssistantText(path, startIndex);
     String lastErrorText = extractLastErrorText(path, startIndex);
-    return switch (end.outcome()) {
+    return switch (outcome) {
       case COMPLETED -> new ThreadJoinReceipt(
           join.invocationId(),
           join.childThreadId(),
@@ -166,7 +175,7 @@ public final class ThreadJoinProjector {
           ThreadJoinOutcome.ERROR,
           null,
           lastAssistantText,
-          lastErrorText != null ? lastErrorText : "subagent turn failed: " + end.reason());
+          lastErrorText != null ? lastErrorText : "subagent turn failed: " + reason);
       case STOPPED -> new ThreadJoinReceipt(
           join.invocationId(),
           join.childThreadId(),
@@ -181,7 +190,7 @@ public final class ThreadJoinProjector {
           null,
           lastAssistantText,
           lastErrorText != null ? lastErrorText : "Cancelled before completion.");
-      default -> throw new IllegalStateException("unsupported turn end outcome: " + end.outcome());
+      default -> throw new IllegalStateException("unsupported end outcome: " + outcome);
     };
   }
 

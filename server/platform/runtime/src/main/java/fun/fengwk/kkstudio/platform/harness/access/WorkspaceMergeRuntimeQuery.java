@@ -57,7 +57,7 @@ public class WorkspaceMergeRuntimeQuery {
       @Nullable UUID appliedEntryId,
       @Nullable UUID stopRequestId) {}
 
-  /** A STOP or TURN_END boundary on the target branch's current canonical path. */
+  /** A STOP, TURN_END or COMPACTION_END boundary on the target branch's current canonical path. */
   public record PathBoundary(
       UUID entryId,
       String kind,
@@ -147,17 +147,18 @@ public class WorkspaceMergeRuntimeQuery {
                 + """
                 , merge_starts as (
                     select p.id, p.sequence from path p
-                    where p.kind = 'TURN_START'
+                    where p.kind in ('TURN_START', 'COMPACTION_START')
                       and p.payload #>> '{ownerThreadId}' = cast(:target as text)
                       and p.payload ->> 'identity' = cast(:control as text)
                 ), candidates as (
-                    select e.sequence as seq, e.id as entry_id, 'TURN_END' as kind,
+                    select e.sequence as seq, e.id as entry_id, e.kind,
                            e.payload ->> 'outcome' as outcome, e.payload ->> 'reason' as reason
                     from path e
-                    where e.kind = 'TURN_END'
+                    where e.kind in ('TURN_END', 'COMPACTION_END')
                       and exists (
                         select 1 from merge_starts m
-                        where cast(m.id as text) = (e.payload ->> 'turnStartEntryId')
+                        where cast(m.id as text) = coalesce(
+                            e.payload ->> 'turnStartEntryId', e.payload ->> 'compactionStartEntryId')
                       )
                     union all
                     select s.sequence, s.id, 'STOP', 'STOPPED', s.payload ->> 'reason'

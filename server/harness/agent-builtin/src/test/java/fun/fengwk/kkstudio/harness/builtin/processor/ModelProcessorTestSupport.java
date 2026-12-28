@@ -589,7 +589,6 @@ abstract class ModelProcessorTestSupport {
                           TurnStartReason.INPUT,
                           branchSettings(),
                           threadId,
-                          null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       NOW.plusMillis(1)));
@@ -748,7 +747,6 @@ abstract class ModelProcessorTestSupport {
                           TurnStartReason.INPUT,
                           branchSettings(),
                           threadId,
-                          null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));

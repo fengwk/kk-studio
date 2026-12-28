@@ -18,7 +18,9 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -82,7 +84,7 @@ class CompactionHistoryTest {
                     compactionResultId,
                     COMPACTION_START_ID,
                     new CompactionPayload("summary", null)),
-                turnEnd(compactionEndId, compactionResultId, COMPACTION_START_ID, true),
+                compactionEnd(compactionEndId, compactionResultId, COMPACTION_START_ID, true),
                 entry(
                     continuationStartId,
                     compactionEndId,
@@ -99,20 +101,17 @@ class CompactionHistoryTest {
     assertEquals(continuationStartId, latest.start().id());
     CompactionHistory.ClosedTurn previous = CompactionHistory.previousClosedTurn(path, latest);
     assertNotNull(previous);
-    assertEquals(COMPACTION_START_ID, previous.start().id());
-    CompactionHistory.ClosedTurn first = CompactionHistory.previousClosedTurn(path, previous);
-    assertNotNull(first);
-    assertEquals(TURN_START_ID, first.start().id());
+    assertEquals(TURN_START_ID, previous.start().id());
     assertNull(
         CompactionHistory.previousClosedTurn(
             path,
             new CompactionHistory.ClosedTurn(
-                entry(id(999), null, new RootPayload(SETTINGS)), first.end())));
+                entry(id(999), null, new RootPayload(SETTINGS)), previous.end())));
 
-    assertTrue(CompactionHistory.compactionTurnAtStart(path, COMPACTION_START_ID).complete());
+    assertTrue(CompactionHistory.compactionAtStart(path, COMPACTION_START_ID).complete());
     assertThrows(
         IllegalStateException.class,
-        () -> CompactionHistory.compactionTurnAtStart(path, TURN_START_ID));
+        () -> CompactionHistory.compactionAtStart(path, TURN_START_ID));
     assertEquals(
         continuationAssistantId,
         CompactionHistory.turnResultEntry(path, path.entries().get(8)).id());
@@ -136,12 +135,12 @@ class CompactionHistoryTest {
       EntryPath path = compactionThenModelTurn(trigger);
       var modelTurn = CompactionHistory.latestClosedTurn(path);
       assertTrue(
-          CompactionHistory.isPostCompactionRetry(
-              path, CompactionHistory.previousClosedTurn(path, modelTurn)),
+          CompactionHistory.isPostCompactionRetry(path, path.entries().indexOf(modelTurn.start())),
           trigger.name());
-      assertFalse(CompactionHistory.isPostCompactionRetry(path, modelTurn), trigger.name());
+      assertFalse(
+          CompactionHistory.isPostCompactionRetry(path, path.entries().size()), trigger.name());
     }
-    assertFalse(CompactionHistory.isPostCompactionRetry(new EntryPath(List.of(root())), null));
+    assertFalse(CompactionHistory.isPostCompactionRetry(new EntryPath(List.of(root())), 0));
   }
 
   @Test
@@ -218,7 +217,7 @@ class CompactionHistoryTest {
               root(),
               compactionStartEntry(COMPACTION_START_ID, ROOT_ID, THREAD_ID, trigger),
               entry(id(40), COMPACTION_START_ID, new CompactionPayload("summary", null)),
-              turnEnd(id(41), id(40), COMPACTION_START_ID, false),
+              compactionEnd(id(41), id(40), COMPACTION_START_ID, false),
               entry(
                   TURN_START_ID,
                   id(41),
@@ -236,7 +235,7 @@ class CompactionHistoryTest {
             root(),
             compactionStartEntry(COMPACTION_START_ID, ROOT_ID, THREAD_ID, trigger),
             entry(compactionResultId, COMPACTION_START_ID, new CompactionPayload("summary", null)),
-            turnEnd(compactionEndId, compactionResultId, COMPACTION_START_ID, true),
+            compactionEnd(compactionEndId, compactionResultId, COMPACTION_START_ID, true),
             entry(
                 continuationStartId,
                 compactionEndId,
@@ -254,12 +253,16 @@ class CompactionHistoryTest {
     return entry(
         entryId,
         parentId,
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            SETTINGS,
-            ownerThreadId,
-            CompactionStart.pending(trigger, ROOT_ID),
-            null));
+        new CompactionStartPayload(
+            CompactionStart.pending(trigger, ROOT_ID), SETTINGS, ownerThreadId, null));
+  }
+
+  private static Entry compactionEnd(
+      UUID entryId, UUID parentId, UUID compactionStartId, boolean continueModel) {
+    return entry(
+        entryId,
+        parentId,
+        new CompactionEndPayload(compactionStartId, TurnEndOutcome.COMPLETED, continueModel, null));
   }
 
   private static Entry turnEnd(

@@ -43,7 +43,7 @@ class PostgresqlThreadNameTest {
     var runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
     UUID createdId = UUID.randomUUID();
     UUID cut = appendClosedInputTurn(store, baseline);

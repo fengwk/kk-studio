@@ -72,18 +72,21 @@ select pg_temp.assert_true('Entry path counters are non-null integers',
 
 -- Match the leading expression, lookup order and partial predicates used by authorization attribution.
 select pg_temp.assert_true('turn authorization reference and turn outcome partial indexes',
-    (select count(*) = 3 and bool_and(i.indisvalid and
+    (select count(*) = 4 and bool_and(i.indisvalid and
         pg_get_expr(i.indpred, i.indrelid) = expected.predicate and
         (select array_agg(pg_get_indexdef(i.indexrelid, key_no, true) order by key_no)
          from generate_series(1, i.indnkeyatts) key_no) = expected.keys and
         (i.indnkeyatts <> 3 or (i.indoption[2] & 1) = 1))
      from (values
         ('idx_harness_entry_control_authorization'::regclass, 'harness_entry'::regclass,
-            '(((kind)::text = ''TURN_START''::text) AND ((payload ->> ''identity''::text) IS NOT NULL))',
+            '(((kind)::text = ANY ((ARRAY[''TURN_START''::character varying, ''COMPACTION_START''::character varying])::text[])) AND ((payload ->> ''identity''::text) IS NOT NULL))',
             array['((payload ->> ''identity''::text)::uuid)']),
         ('idx_harness_entry_turn_end_start'::regclass, 'harness_entry'::regclass,
             '((kind)::text = ''TURN_END''::text)',
             array['(payload #>> ''{turnStartEntryId}''::text[])', 'session_id']),
+        ('idx_harness_entry_compaction_end_start'::regclass, 'harness_entry'::regclass,
+            '((kind)::text = ''COMPACTION_END''::text)',
+            array['(payload #>> ''{compactionStartEntryId}''::text[])', 'session_id']),
         ('idx_harness_thread_command_control_authorization'::regclass, 'harness_thread_command'::regclass,
             '((applied_entry_id IS NULL) AND (cancelled_at IS NULL) AND ((payload ->> ''identity''::text) IS NOT NULL))',
             array['((payload ->> ''identity''::text)::uuid)'])

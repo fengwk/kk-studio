@@ -22,7 +22,9 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -98,7 +100,6 @@ class EntryPathTest {
                 TurnStartReason.INPUT,
                 settings,
                 id(100L),
-                null,
                 new TurnIdentity(
                     id(902L),
                     id(903L),
@@ -475,9 +476,20 @@ class EntryPathTest {
     Entry root = root(settings("root"));
     Entry start = compactionStart(id(2L), id(1L), settings("turn"), trigger);
     Entry result = compactionResult(id(3L), id(2L));
-    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, continueModel, null);
+    Entry end =
+        new Entry(
+            id(4L),
+            SESSION_ID,
+            id(3L),
+            new CompactionEndPayload(id(2L), TurnEndOutcome.COMPLETED, continueModel, null),
+            time(id(4L)));
     Entry invalidEnd =
-        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, !continueModel, null);
+        new Entry(
+            id(4L),
+            SESSION_ID,
+            id(3L),
+            new CompactionEndPayload(id(2L), TurnEndOutcome.COMPLETED, !continueModel, null),
+            time(id(4L)));
 
     EntryPath path = new EntryPath(List.of(root, start, result, end));
     assertEquals(end, path.head());
@@ -535,20 +547,31 @@ class EntryPathTest {
   @Test
   void acceptsFailedAndStoppedCompactionBarriers() {
     Entry root = root(settings("root"));
-    // 失败压缩：ASSISTANT_ERROR + FAILED。
+    // 失败压缩协调：ASSISTANT_ERROR + FAILED COMPACTION_END（非 Turn）。
     new EntryPath(
         List.of(
             root,
             compactionStart(id(2L), id(1L), settings("turn")),
             assistantError(id(3L), id(2L)),
-            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED)));
-    // 停止压缩：ASSISTANT_ABORTED + STOPPED。
+            new Entry(
+                id(4L),
+                SESSION_ID,
+                id(3L),
+                new CompactionEndPayload(
+                    id(2L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
+                time(id(4L)))));
+    // 停止压缩协调：无结果 + STOPPED COMPACTION_END（非 Turn）。
     new EntryPath(
         List.of(
             root,
             compactionStart(id(2L), id(1L), settings("turn")),
-            assistantAborted(id(3L), id(2L)),
-            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP)));
+            new Entry(
+                id(4L),
+                SESSION_ID,
+                id(2L),
+                new CompactionEndPayload(
+                    id(2L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP),
+                time(id(4L)))));
   }
 
   @Test
@@ -1206,7 +1229,13 @@ class EntryPathTest {
     Entry notification = notification(id(2L), id(1L));
     Entry compaction = compactionStart(id(3L), id(2L), settings("turn"));
     Entry summary = compactionResult(id(4L), id(3L));
-    Entry compactionEnd = turnEnd(id(5L), id(4L), id(3L), TurnEndOutcome.COMPLETED, true, null);
+    Entry compactionEnd =
+        new Entry(
+            id(5L),
+            SESSION_ID,
+            id(4L),
+            new CompactionEndPayload(id(3L), TurnEndOutcome.COMPLETED, true, null),
+            time(id(5L)));
     Entry start = turnStart(id(6L), id(5L), TurnStartReason.INPUT, settings("turn"));
     Entry reply = assistantMessage(id(7L), id(6L));
     Entry end = turnEnd(id(8L), id(7L), id(6L), TurnEndOutcome.COMPLETED, null);
@@ -1432,12 +1461,8 @@ class EntryPathTest {
         id,
         SESSION_ID,
         parentId,
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            settings,
-            OWNER_THREAD_ID,
-            CompactionStart.pending(trigger, id(1L)),
-            null),
+        new CompactionStartPayload(
+            CompactionStart.pending(trigger, id(1L)), settings, OWNER_THREAD_ID, null),
         time(id));
   }
 
@@ -1510,11 +1535,17 @@ class EntryPathTest {
   }
 
   @Test
-  void nativeCompactionTurnRequiresAuditAndCannotContinueOrUseSummary() {
+  void nativeCompactionSpanRequiresAuditAndCannotContinueOrUseSummary() {
     Entry root = root(settings("root"));
     Entry start = nativeCompactionStart(id(2L), id(1L));
     Entry audit = nativeCompaction(id(3L), id(2L));
-    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, false, null);
+    Entry end =
+        new Entry(
+            id(4L),
+            SESSION_ID,
+            id(3L),
+            new CompactionEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null),
+            time(id(4L)));
 
     assertEquals(end, new EntryPath(List.of(root, start, audit, end)).head());
     assertThrows(
@@ -1524,7 +1555,12 @@ class EntryPathTest {
                 List.of(
                     root,
                     start,
-                    turnEnd(id(4L), id(2L), id(2L), TurnEndOutcome.COMPLETED, false, null))));
+                    new Entry(
+                        id(4L),
+                        SESSION_ID,
+                        id(2L),
+                        new CompactionEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null),
+                        time(id(4L))))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1533,7 +1569,12 @@ class EntryPathTest {
                     root,
                     start,
                     audit,
-                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, true, null))));
+                    new Entry(
+                        id(4L),
+                        SESSION_ID,
+                        id(3L),
+                        new CompactionEndPayload(id(2L), TurnEndOutcome.COMPLETED, true, null),
+                        time(id(4L))))));
     assertThrows(
         IllegalArgumentException.class,
         () -> new EntryPath(List.of(root, start, compactionResult(id(3L), id(2L)))));
@@ -1544,19 +1585,15 @@ class EntryPathTest {
         id,
         SESSION_ID,
         parentId,
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            settings("native"),
-            OWNER_THREAD_ID,
-            CompactionStart.nativeRequest(),
-            null),
+        new CompactionStartPayload(
+            CompactionStart.nativeRequest(), settings("native"), OWNER_THREAD_ID, null),
         time(id));
   }
 
   private static Entry nativeCompaction(UUID id, UUID parentId) {
     return new Entry(
         id,
-        OWNER_THREAD_ID,
+        SESSION_ID,
         parentId,
         new NativeCompactionPayload("auto", 100L, 50L, 50L, 10L),
         time(id));

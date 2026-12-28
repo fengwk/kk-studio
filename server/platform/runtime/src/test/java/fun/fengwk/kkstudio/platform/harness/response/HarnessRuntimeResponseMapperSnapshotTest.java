@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
@@ -304,7 +305,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             id(75),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, id(76), null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(76), identity),
             NOW);
 
     var payload =
@@ -326,7 +327,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             id(75),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, id(76), null, null),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(76), null),
             NOW);
     HarnessResponseCatalog.Lookup lookup =
         new HarnessResponseCatalog.Lookup(
@@ -382,16 +383,15 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             id(75),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings,
-                id(76),
+            new CompactionStartPayload(
                 new CompactionStart(
                     CompactionMode.SUMMARY,
                     CompactionTrigger.USER_REQUEST,
                     root.id(),
                     id(77),
                     id(78)),
+                settings,
+                id(76),
                 null),
             NOW);
 

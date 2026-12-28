@@ -16,7 +16,9 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -183,8 +185,7 @@ class CompactionPlannerTest {
 
     path.turn("turn D");
     EntryPath fullPath = path.path();
-    CompactionTurns.CompactionTurn firstComplete =
-        CompactionTurns.latestComplete(fullPath).orElseThrow();
+    Compactions.CompactionSpan firstComplete = Compactions.latestComplete(fullPath).orElseThrow();
 
     for (CompactionTrigger trigger :
         List.of(CompactionTrigger.THRESHOLD, CompactionTrigger.USER_REQUEST)) {
@@ -199,7 +200,7 @@ class CompactionPlannerTest {
       EntryPath childPrefix = new EntryPath(fullPath.entries().subList(0, secondCutIndex + 1));
       assertEquals(
           "summary after A",
-          CompactionTurns.latestComplete(childPrefix).orElseThrow().result().summaryText());
+          Compactions.latestComplete(childPrefix).orElseThrow().result().summaryText());
     }
   }
 
@@ -399,11 +400,10 @@ class CompactionPlannerTest {
               id(start),
               id(100L),
               parentId(),
-              new TurnStartPayload(
-                  TurnStartReason.COMPACTION,
+              new CompactionStartPayload(
+                  CompactionStart.pending(CompactionTrigger.THRESHOLD, cutEntryId),
                   SETTINGS,
                   id(200L),
-                  CompactionStart.pending(CompactionTrigger.THRESHOLD, cutEntryId),
                   null),
               NOW));
       entries.add(
@@ -414,7 +414,7 @@ class CompactionPlannerTest {
               id(nextId++),
               id(100L),
               parentId(),
-              new TurnEndPayload(id(start), TurnEndOutcome.COMPLETED, true, null),
+              new CompactionEndPayload(id(start), TurnEndOutcome.COMPLETED, true, null),
               NOW));
       return this;
     }

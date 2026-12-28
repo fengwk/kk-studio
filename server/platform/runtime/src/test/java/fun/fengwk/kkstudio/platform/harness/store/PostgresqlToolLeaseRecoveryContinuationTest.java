@@ -391,14 +391,12 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
 
   private PostgresqlThreadProcessorTestSupport.AdmittedRoot seedAdmittedRoot() {
     return PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
-        store,
-        builtinRegistry(store, (threadId, sessionId, path, preparation, prep) -> null),
-        "tool turn");
+        store, builtinRegistry(store, (threadId, sessionId, path, prep) -> null), "tool turn");
   }
 
   private ThreadProcessor newThreadProcessor() {
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation, preparationJson) ->
+        (threadId, rootSessionId, path, preparationJson) ->
             new TurnResolver.Resolved(
                 PostgresqlThreadProcessorTestSupport.consistentRequest(path, succeededRequest()));
     return new ThreadProcessor(

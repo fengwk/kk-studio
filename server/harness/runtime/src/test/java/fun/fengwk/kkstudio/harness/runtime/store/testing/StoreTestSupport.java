@@ -315,7 +315,6 @@ public final class StoreTestSupport {
         TurnStartReason.INPUT,
         branchSettings(),
         ownerThreadId,
-        null,
         TurnControlCommands.identity(
             ownerThreadId, ownerThreadId, ownerThreadId, branchSettings()));
   }

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.builtin.port;
 
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -24,24 +23,25 @@ import java.util.UUID;
  * reschedule；任何其它 RuntimeException、null 结果或 validator 契约失败都视为确定性失败，落成 durable AssistantError +
  * FAILED TURN_END 并结算 Join，绝不无限重排。
  *
- * <p>{@code preparationJson} 是被消费用户输入携带的 Driver 解释准备结果。{@code compactionPreparation} 非空当且仅当本次是
- * owner COMPACTION turn：实现按当前 Agent 的模型解析摘要预算，且不把摘要输入写入 spec。 {@code threadKind=COMPACTION}
- * 表示压缩分支自身的请求：它继承切点处的 SYSTEM 基线与工具定义，不重新解析 Agent。普通请求在冻结前估算输入；预计 加保留量超过冻结执行模型的上下文窗口时返回 {@link
- * CompactionRequired}，由调用方先压缩再重试同一请求。YOLO 不进入本端口。
+ * <p>{@code preparationJson} 是被消费用户输入携带的 Driver 解释准备结果。父 Thread 的 SUMMARY 压缩协调走 {@link
+ * #resolveCompaction(EntryPath)}（candidate path 开放 COMPACTION_START，非 TURN_START）：按当前 Agent
+ * 的模型解析摘要预算，且不把摘要输入写入 spec。{@code threadKind=COMPACTION} 表示压缩分支自身的请求：它继承切点处的 SYSTEM 基线与工具定义，不重新解析
+ * Agent。普通请求在冻结前估算输入；预计加保留量超过冻结执行模型的上下文窗口时返回 {@link CompactionRequired}，由调用方先压缩再重试同一请求。YOLO 不进入本端口。
  */
 public interface TurnResolver {
 
-  /** 解析一次普通 turn；{@code rootSessionId} 是该 Thread 不可变执行根所在会话。 */
-  Result resolve(
-      UUID threadId,
-      UUID rootSessionId,
-      EntryPath path,
-      CompactionPreparation compactionPreparation,
-      String preparationJson);
+  /** 解析一次普通模型 turn；{@code rootSessionId} 是该 Thread 不可变执行根所在会话。 */
+  Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson);
 
   /** 解析压缩分支自身的 turn：继承切点处的 SYSTEM 基线与工具定义；默认实现按普通请求解析。 */
   default Result resolveCompactionBranch(UUID threadId, UUID rootSessionId, EntryPath path) {
-    return resolve(threadId, rootSessionId, path, null, null);
+    return resolve(threadId, rootSessionId, path, null);
+  }
+
+  /** 解析父 Thread 的 SUMMARY 压缩协调预算：path 携带开放的 candidate COMPACTION_START；默认拒绝。 */
+  default Result resolveCompaction(EntryPath path) {
+    return new Rejected(
+        new AssistantError("COMPACTION_UNSUPPORTED", "Summary compaction is not supported"));
   }
 
   /** 当前 Agent（含可选模型覆盖）的上下文窗口；无法解析时为空。 */
@@ -71,7 +71,7 @@ public interface TurnResolver {
     }
   }
 
-  /** 压缩 turn 解析成功：输出预算由当前 Agent 模型与压缩配置确定。 */
+  /** 摘要压缩协调解析成功：输出预算由当前 Agent 模型与压缩配置确定。 */
   record CompactionResolved(int outputBudget) implements Result {
     public CompactionResolved {
       if (outputBudget <= 0) {

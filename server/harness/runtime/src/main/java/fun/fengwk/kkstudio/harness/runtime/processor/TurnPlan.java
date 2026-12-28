@@ -1,10 +1,10 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 
 import java.util.List;
 import java.util.Map;
@@ -13,13 +13,10 @@ import java.util.UUID;
 
 /**
  * 一次 turn 的不可变内存计划：在同一 store transaction 内锁 Thread、读取 queued Command 快照与 cutoff、校验 claim
- * 后构造，随即在同一事务内交给 {@link fun.fengwk.kkstudio.harness.spi.driver.AgentDriver} 并提交。它不写任何 durable
- * 状态，也不存在事务外解析或第二次 CAS。
+ * 后构造，随即在同一事务内交给 {@link AgentDriver} 并提交。它不写任何 durable 状态，也不存在事务外解析或第二次 CAS。
  *
  * <p>{@code candidatePath} 是 source path + candidate Entries 的完整合法 root-to-head 链（candidate Entry
- * 已分配稳定 ID 但尚未持久化），交给 {@link fun.fengwk.kkstudio.harness.spi.driver.AgentDriver} 使用；解析完成后
- * 直接在当前事务内原子提交。Thread YOLO 取自同一事务已锁定的当前值，不进入 plan。{@code preparation} 非空当且仅当 {@code reason ==
- * COMPACTION}。
+ * 已分配稳定 ID 但尚未持久化），交给 {@link AgentDriver} 使用；解析完成后 直接在当前事务内原子提交。Thread YOLO 取自同一事务已锁定的当前值，不进入 plan。
  *
  * <p>{@code cutoffSequence} 是本次 INPUT 冻结的已接受序列上界（{@code nextCommandSequence - 1}）； {@code
  * appliedEntryIds} 给出每条已消费 Command 的物化坐标：用户输入引用 TURN_START，系统通知引用自身 NOTIFICATION Entry。
@@ -37,7 +34,6 @@ record TurnPlan(
     UUID turnStartEntryId,
     UUID candidateHeadEntryId,
     TurnStartReason reason,
-    CompactionPreparation preparation,
     String preparationJson) {
 
   TurnPlan {
@@ -54,10 +50,6 @@ record TurnPlan(
     Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
     Objects.requireNonNull(candidateHeadEntryId, "candidateHeadEntryId");
     reason = Objects.requireNonNull(reason, "reason");
-    if ((reason == TurnStartReason.COMPACTION) != (preparation != null)) {
-      throw new IllegalArgumentException(
-          "compaction preparation must be present iff reason is COMPACTION");
-    }
   }
 
   /** 取该 sequence 已消费 Command 的物化坐标；未被消费返回 null。 */

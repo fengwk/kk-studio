@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -21,8 +22,7 @@ import java.util.UUID;
 /**
  * 自动压缩规划与手动压缩共用的 closed-turn 与 history 事实投影。
  *
- * <p>统一提供已关闭 Turn 配对扫描、前序 Turn 回溯、CompactionTurn 查询、Turn 结果 Entry 提取、 上下文溢出屏障与 pending continuation
- * obligation 判定，避免两套 closed-turn 逻辑漂移。
+ * <p>统一提供已关闭模型 Turn 配对扫描、前序 Turn 回溯、压缩协调区间查询、Turn 结果 Entry 提取、上下文溢出屏障与重试窗口判定。
  */
 public final class CompactionHistory {
 
@@ -72,17 +72,29 @@ public final class CompactionHistory {
     return startIndex < 0 ? null : latestClosedTurn(path, startIndex);
   }
 
-  /** 根据 startEntryId 查找对应的 CompactionTurn 事实。 */
-  public static CompactionTurns.CompactionTurn compactionTurnAtStart(
-      EntryPath path, UUID startEntryId) {
+  /** 按 startEntryId 查找对应的压缩协调区间事实。 */
+  public static Compactions.CompactionSpan compactionAtStart(EntryPath path, UUID startEntryId) {
     Objects.requireNonNull(path, "path");
     Objects.requireNonNull(startEntryId, "startEntryId");
-    for (CompactionTurns.CompactionTurn turn : CompactionTurns.scan(path)) {
-      if (path.entries().get(turn.startIndex()).id().equals(startEntryId)) {
-        return turn;
+    for (Compactions.CompactionSpan span : Compactions.scan(path)) {
+      if (path.entries().get(span.startIndex()).id().equals(startEntryId)) {
+        return span;
       }
     }
-    throw new IllegalStateException("closed COMPACTION turn is missing from derived turn facts");
+    throw new IllegalStateException("compaction span is missing from derived facts");
+  }
+
+  /** Planner 和 Fork 只以真实闭合模型回合为边界，按 TURN_END 的引用定位完整回合。 */
+  public static int closedTurnStartIndex(List<Entry> entries, int endIndex) {
+    TurnEndPayload end = (TurnEndPayload) entries.get(endIndex).payload();
+    for (int i = endIndex - 1; i > 0; i--) {
+      Entry entry = entries.get(i);
+      if (entry.payload() instanceof TurnStartPayload
+          && entry.id().equals(end.turnStartEntryId())) {
+        return i;
+      }
+    }
+    throw new IllegalStateException("missing turn start for closed turn boundary");
   }
 
   /**
@@ -102,7 +114,7 @@ public final class CompactionHistory {
         continue;
       }
       EntryPayload payload = entry.payload();
-      if (payload instanceof TurnEndPayload) {
+      if (payload instanceof TurnEndPayload || payload instanceof CompactionEndPayload) {
         return null;
       }
       if (payload instanceof MessagePayload message) {
@@ -117,25 +129,41 @@ public final class CompactionHistory {
     return null;
   }
 
-  /**
-   * 从当前请求之前最近的 closed turn 回溯：最近一次完整压缩之后尚无成功完成的 INPUT / CONTINUATION， 即仍处于压缩后的重试窗口，与压缩 trigger
-   * 无关。当前请求本身不参与判断。
-   */
-  public static boolean isPostCompactionRetry(EntryPath path, ClosedTurn precedingTurn) {
-    for (ClosedTurn turn = precedingTurn; turn != null; turn = previousClosedTurn(path, turn)) {
-      if (turn.end().outcome() != TurnEndOutcome.COMPLETED) {
-        continue;
-      }
-      TurnStartReason reason = ((TurnStartPayload) turn.start().payload()).reason();
-      if (reason == TurnStartReason.INPUT || reason == TurnStartReason.CONTINUATION) {
-        return false;
-      }
-      if (reason == TurnStartReason.COMPACTION
-          && compactionTurnAtStart(path, turn.start().id()).complete()) {
-        return true;
+  /** 从 {@code beforeExclusive} 之前回溯：最近一次完整摘要压缩之后尚无成功完成的 INPUT / CONTINUATION， 即仍处于压缩后的重试窗口。 */
+  public static boolean isPostCompactionRetry(EntryPath path, int beforeExclusive) {
+    List<Compactions.CompactionSpan> spans = Compactions.scan(path);
+    for (int i = Math.min(beforeExclusive, path.entries().size()) - 1; i >= 0; i--) {
+      EntryPayload payload = path.entries().get(i).payload();
+      if (payload instanceof CompactionEndPayload end) {
+        if (end.outcome() == TurnEndOutcome.COMPLETED) {
+          for (Compactions.CompactionSpan span : spans) {
+            if (span.endIndex() == i) {
+              if (span.complete()) {
+                return true;
+              }
+              break;
+            }
+          }
+        }
+      } else if (payload instanceof TurnEndPayload end
+          && end.outcome() == TurnEndOutcome.COMPLETED) {
+        Entry startEntry = findEntry(path.entries(), end.turnStartEntryId());
+        TurnStartReason reason = ((TurnStartPayload) startEntry.payload()).reason();
+        if (reason == TurnStartReason.INPUT || reason == TurnStartReason.CONTINUATION) {
+          return false;
+        }
       }
     }
     return false;
+  }
+
+  private static Entry findEntry(List<Entry> entries, UUID id) {
+    for (Entry entry : entries) {
+      if (entry.id().equals(id)) {
+        return entry;
+      }
+    }
+    throw new IllegalArgumentException("referenced TURN_START is missing on the path: " + id);
   }
 
   /** 判断是否达到上下文边界/溢出墙（ProviderErrorKind.CONTEXT_LIMIT 或 ContextPressureDetector 判定）。 */

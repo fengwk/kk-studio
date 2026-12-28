@@ -1,10 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.request;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
@@ -17,8 +14,7 @@ import java.util.Objects;
  * <p>可直接对照 candidate {@link EntryPath} 最新 {@link BranchSettings} 的字段只有可选的 Builtin 模型覆盖。 YOLO 不进入
  * spec，也不参与校验。
  *
- * <p>正常 turn 的 candidate path 末尾不得是 COMPACTION TURN_START：压缩 turn 只能解析为 {@link
- * TurnResolver.CompactionResolved} 并在隔离的 child Runtime Thread 内执行，绝不在父 Thread 直接调用模型。任何不一致都是
+ * <p>正常 Turn 的 candidate path 是真实模型 TURN_START：父 Thread 压缩协调走独立 COMPACTION_START，不进入本方法。任何不一致都是
  * Resolver 契约 / 编程错误：抛清晰的 {@link IllegalStateException}。
  */
 public final class ResolvedRequestValidator {
@@ -30,10 +26,8 @@ public final class ResolvedRequestValidator {
     Objects.requireNonNull(resolved, "resolved");
     ModelRequestSpec spec = resolved.spec();
     BranchSettings settings = candidatePath.baseSettings();
-    Entry head = candidatePath.head();
-    if (head.payload() instanceof TurnStartPayload start
-        && start.reason() == TurnStartReason.COMPACTION) {
-      throw new IllegalStateException("a normal turn must not carry a COMPACTION TURN_START");
+    if (candidatePath.openTurnStart().isEmpty()) {
+      throw new IllegalStateException("a normal turn candidate must contain an open TURN_START");
     }
     if (settings.execution() != null) {
       BuiltinExecution.Selection expected = BuiltinExecution.parse(settings.execution());

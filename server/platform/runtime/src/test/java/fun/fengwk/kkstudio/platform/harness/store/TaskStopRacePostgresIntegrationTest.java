@@ -69,7 +69,7 @@ class TaskStopRacePostgresIntegrationTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -225,7 +225,7 @@ class TaskStopRacePostgresIntegrationTest {
 
   private ThreadProcessor createThreadProcessor() {
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation, preparationJson) -> rejectUnexpectedModel();
+        (threadId, rootSessionId, path, preparationJson) -> rejectUnexpectedModel();
     return new ThreadProcessor(
         store,
         builtinRegistry(store, resolver),

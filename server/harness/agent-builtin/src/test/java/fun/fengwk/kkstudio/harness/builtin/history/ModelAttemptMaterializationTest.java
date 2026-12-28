@@ -3,21 +3,17 @@ package fun.fengwk.kkstudio.harness.builtin.history;
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -636,25 +632,6 @@ class ModelAttemptMaterializationTest {
     }
   }
 
-  @Test
-  void rejectsModelInvocationOnCompactionTurn() {
-    CompactionStart compaction = compactionStart();
-    ModelInvocation stored = compactionSucceededInvocation();
-    Entry result = new Entry(id(4L), id(100L), id(2L), new CompactionPayload("summary", null), T6);
-    EntryPath path =
-        new EntryPath(List.of(root(), compactionTurnStart(id(2L), id(1L), T1, compaction), result));
-    IllegalArgumentException error =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                ModelAttemptMaterialization.validate(
-                    stored, stored.attachResultEntry(result.id(), T6), path));
-    assertEquals(
-        "a COMPACTION turn must not have model invocations; compaction runs in a child runtime"
-            + " thread",
-        error.getMessage());
-  }
-
   private static ModelInvocation successfulEffortInvocation(boolean group) {
     ModelGroupExecution groupExecution = null;
     ModelGroupProgress groupProgress = null;
@@ -1043,22 +1020,6 @@ class ModelAttemptMaterializationTest {
         id(1L),
         new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID),
         T1);
-  }
-
-  /** COMPACTION turn 的 TURN_START（compaction 结果 Entry 必须位于 compaction turn 内）。 */
-  private static Entry compactionTurnStart(
-      UUID entryId, UUID parentId, Instant createdAt, CompactionStart compaction) {
-    return new Entry(
-        entryId, id(100L), parentId, resolvedCompactionTurnStart(compaction), createdAt);
-  }
-
-  private static TurnStartPayload resolvedCompactionTurnStart(CompactionStart compaction) {
-    return new TurnStartPayload(
-        TurnStartReason.COMPACTION, SETTINGS, OWNER_THREAD_ID, compaction, null);
-  }
-
-  private static CompactionStart compactionStart() {
-    return CompactionStart.pending(CompactionTrigger.THRESHOLD, id(1L));
   }
 
   private static Entry assistantToolMessage(UUID entryId, UUID parentId) {

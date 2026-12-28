@@ -518,7 +518,6 @@ class ExecutionActivityTest {
                         TurnStartReason.INPUT,
                         settings(),
                         thread.id(),
-                        null,
                         withIdentity ? identity : null),
                     T1);
             tx.entries().insert(start);

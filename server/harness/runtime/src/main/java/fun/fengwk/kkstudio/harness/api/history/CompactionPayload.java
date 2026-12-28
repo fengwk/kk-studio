@@ -1,13 +1,14 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 
 /**
- * SUMMARY 模式 COMPACTION turn 成功的 durable 摘要结果 payload（NATIVE 模式记录 NativeCompactionPayload，不写本类型）。
+ * SUMMARY 压缩协调成功的 durable 摘要结果 payload（NATIVE 模式记录 NativeCompactionPayload，不写本类型）。
  *
- * <p>{@code summaryText} 必须非空；mode / trigger / cut 从 enclosing TURN_START（{@link
- * TurnStartPayload#compaction()}）读取。一次压缩回合完成（complete）当且仅当 mode 为 SUMMARY、存在本结果且紧邻的 TURN_END
- * outcome 为 COMPLETED；trigger 决定是否产生模型续作义务。
+ * <p>{@code summaryText} 必须非空；mode / trigger / cut 从外层 COMPACTION_START 的 {@link CompactionStart}
+ * 读取。一次摘要压缩 complete 当且仅当 mode 为 SUMMARY、存在本结果且 COMPACTION_END outcome 为 COMPLETED；trigger 决定是否机械续作
+ * owner model。
  *
  * <p>{@code assistantMetadata} 是这次压缩模型调用的原始 provider 元数据（stopReason / usage /
  * decodeDuration）：只有正式模型输出才携带，纯摘要组装显式传 null。null 表示没有真实模型用量事实，读取侧绝不据此伪造 0 用量；cost / pricing /

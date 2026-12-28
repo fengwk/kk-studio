@@ -7,8 +7,11 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -163,10 +166,10 @@ public final class ExecutionExitLedger {
                   () ->
                       new IllegalArgumentException(
                           "turnStartEntryId " + validatedAssociation + " does not exist"));
-      if (!(start.payload() instanceof TurnStartPayload payload)
+      if (!(start.payload() instanceof HistoryStartPayload payload)
           || !threadId.equals(payload.ownerThreadId())) {
         throw new IllegalArgumentException(
-            "turnStartEntryId must identify a TURN_START owned by the execution thread");
+            "turnStartEntryId must identify a TURN_START or COMPACTION_START owned by the execution thread");
       }
     }
     Instant now = tx.now();
@@ -368,10 +371,21 @@ public final class ExecutionExitLedger {
       return false;
     }
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
-    if (path.openTurnStart().isPresent()) {
+    if (path.openTurnStart().isPresent() || path.openCompactionStart().isPresent()) {
       return false;
     }
     Entry terminal = path.headIgnoringTrailingControlEntries();
+    if (terminal.payload() instanceof CompactionEndPayload end) {
+      Entry source = tx.entries().find(end.compactionStartEntryId()).orElseThrow();
+      if (end.outcome() != TurnEndOutcome.FAILED
+          || !(source.payload() instanceof CompactionStartPayload compaction)
+          || !thread.id().equals(compaction.ownerThreadId())) {
+        return false;
+      }
+      ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
+          tx, thread, terminal.id(), null, tx.now(), false, drivers);
+      return true;
+    }
     if (!(terminal.payload() instanceof TurnEndPayload end)) {
       return false;
     }

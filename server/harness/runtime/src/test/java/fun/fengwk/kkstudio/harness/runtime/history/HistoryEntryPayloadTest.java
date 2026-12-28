@@ -9,8 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -18,6 +16,8 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
@@ -170,19 +170,13 @@ class HistoryEntryPayloadTest {
         TurnStartReason.INPUT,
         new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID).reason());
     assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION, SETTINGS, OWNER_THREAD_ID, null, null));
+        NullPointerException.class,
+        () -> new CompactionStartPayload(null, SETTINGS, OWNER_THREAD_ID, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new TurnStartPayload(
-                TurnStartReason.INPUT,
-                SETTINGS,
-                OWNER_THREAD_ID,
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, OWNER_THREAD_ID),
-                null));
+            new CompactionEndPayload(
+                OWNER_THREAD_ID, TurnEndOutcome.COMPLETED, true, TurnEndReason.USER_STOP));
     TurnIdentity mismatch =
         new TurnIdentity(
             UUID.randomUUID(),
@@ -194,8 +188,7 @@ class HistoryEntryPayloadTest {
             0);
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, null, mismatch));
+        () -> new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, mismatch));
   }
 
   @Test

@@ -1,11 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -281,7 +282,9 @@ final class PostgresqlJoinStore implements JoinStore {
           "join terminal entry must be on the child thread branch: " + join.terminalEntryId());
     }
     if (terminalPath.head().payload() instanceof TurnEndPayload end) {
-      requireTurnEndOwnedBy(end, childThreadId);
+      requireStartOwnedBy(end.turnStartEntryId(), childThreadId);
+    } else if (terminalPath.head().payload() instanceof CompactionEndPayload end) {
+      requireStartOwnedBy(end.compactionStartEntryId(), childThreadId);
     }
     if (join.finalAnswerEntryId() == null) {
       return;
@@ -313,9 +316,9 @@ final class PostgresqlJoinStore implements JoinStore {
   }
 
   /** TurnEnd 引用的 TurnStart 必须由指定 Thread 拥有。 */
-  private void requireTurnEndOwnedBy(TurnEndPayload end, UUID ownerThreadId) {
-    Entry turnStart = tx.requireExistingEntry(end.turnStartEntryId());
-    if (!(turnStart.payload() instanceof TurnStartPayload start)
+  private void requireStartOwnedBy(UUID startEntryId, UUID ownerThreadId) {
+    Entry source = tx.requireExistingEntry(startEntryId);
+    if (!(source.payload() instanceof HistoryStartPayload start)
         || !ownerThreadId.equals(start.ownerThreadId())) {
       throw new IllegalArgumentException(
           "join terminal turn must be owned by the child thread " + ownerThreadId);

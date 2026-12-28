@@ -40,7 +40,7 @@ class OwnJobsPostgresIntegrationTest {
             List.of(
                 builtinDriver(
                     store,
-                    (thread, session, path, preparation, preparationJson) ->
+                    (thread, session, path, preparationJson) ->
                         new TurnResolver.Resolved(
                             PostgresqlThreadProcessorTestSupport.consistentRequest(
                                 path, succeededRequest())))));

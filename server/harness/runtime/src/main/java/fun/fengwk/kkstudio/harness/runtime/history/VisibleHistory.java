@@ -8,13 +8,15 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
@@ -80,22 +82,27 @@ public final class VisibleHistory {
   /** Restricts a compaction summary to its frozen cut, after authorizing the request owner. */
   private static Optional<EntryPath> requestSummaryPath(
       EntryPath path, Predicate<TurnIdentity> mayInspect) {
-    TurnIdentity identity = openIdentity(path);
+    Entry open = path.openTurnStart().or(() -> path.openCompactionStart()).orElse(null);
+    if (open == null || !(open.payload() instanceof HistoryStartPayload start)) {
+      return Optional.empty();
+    }
+    TurnIdentity identity = start.identity();
     if (identity == null || !mayInspect.test(identity)) {
       return Optional.empty();
     }
-    TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
-    if (start.reason() != TurnStartReason.COMPACTION) {
+    if (start instanceof TurnStartPayload) {
       return Optional.of(path);
     }
-    if (start.compaction().mode() != CompactionMode.SUMMARY) {
+    CompactionStartPayload compactionStart = (CompactionStartPayload) start;
+    if (compactionStart.compaction().mode() != CompactionMode.SUMMARY) {
       return Optional.empty();
     }
     List<Entry> entries = path.entries();
     for (int i = 1; i < entries.size(); i++) {
       Entry entry = entries.get(i);
-      if (entry.id().equals(start.compaction().cutEntryId())
-          && entry.payload() instanceof TurnEndPayload) {
+      if (entry.id().equals(compactionStart.compaction().cutEntryId())
+          && (entry.payload() instanceof TurnEndPayload
+              || entry.payload() instanceof CompactionEndPayload)) {
         return Optional.of(new EntryPath(entries.subList(0, i + 1)));
       }
     }
@@ -163,7 +170,8 @@ public final class VisibleHistory {
 
   private static TurnIdentity openIdentity(EntryPath path) {
     return path.openTurnStart()
-        .map(entry -> ((TurnStartPayload) entry.payload()).identity())
+        .or(() -> path.openCompactionStart())
+        .map(entry -> ((HistoryStartPayload) entry.payload()).identity())
         .orElse(null);
   }
 
@@ -231,13 +239,16 @@ public final class VisibleHistory {
           start.reason(),
           sharedSettings(start.settings(), publicFields),
           start.ownerThreadId(),
-          start.compaction() == null
-              ? null
-              : start.compaction().mode() == CompactionMode.NATIVE
-                  ? CompactionStart.nativeRequest()
-                  : CompactionStart.pending(
-                      start.compaction().trigger(), start.compaction().cutEntryId()),
           null);
+      case CompactionStartPayload start -> new CompactionStartPayload(
+          start.compaction().mode() == CompactionMode.NATIVE
+              ? CompactionStart.nativeRequest()
+              : CompactionStart.pending(
+                  start.compaction().trigger(), start.compaction().cutEntryId()),
+          sharedSettings(start.settings(), publicFields),
+          start.ownerThreadId(),
+          null);
+      case CompactionEndPayload ignored -> source;
       case MessagePayload message -> sharedMessage(message);
       case AssistantAbortedPayload aborted -> new AssistantAbortedPayload(
           sharedMessage(aborted.message()));

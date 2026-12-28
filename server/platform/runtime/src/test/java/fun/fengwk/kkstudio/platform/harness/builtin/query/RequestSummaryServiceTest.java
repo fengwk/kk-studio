@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -79,7 +80,7 @@ class RequestSummaryServiceTest {
             id(148),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), identity),
             root.createdAt());
     var userFixture = HarnessRuntimeTestFixtures.userMessageEntry();
     var user =
@@ -131,7 +132,7 @@ class RequestSummaryServiceTest {
             id(148),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), identity),
             root.createdAt());
     var input =
         new Entry(
@@ -197,11 +198,10 @@ class RequestSummaryServiceTest {
             id(151),
             root.sessionId(),
             retainedEnd.id(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, normalEnd.id()),
                 settings,
                 id(1),
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, normalEnd.id()),
                 compactionIdentity),
             root.createdAt());
     var modelId = id(901);
@@ -292,7 +292,7 @@ class RequestSummaryServiceTest {
             user.parentEntryId(),
             root.sessionId(),
             system.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), identity),
             root.createdAt());
     var output =
         new Entry(
@@ -337,7 +337,7 @@ class RequestSummaryServiceTest {
             id(65),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(1), identity),
             root.createdAt());
     var user =
         new Entry(

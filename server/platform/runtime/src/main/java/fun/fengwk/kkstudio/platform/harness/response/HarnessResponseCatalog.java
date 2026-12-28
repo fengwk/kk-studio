@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -207,6 +208,7 @@ public final class HarnessResponseCatalog {
     return switch (payload) {
       case RootPayload root -> root.settings();
       case TurnStartPayload start -> start.settings();
+      case CompactionStartPayload start -> start.settings();
       case SettingsPayload settings -> settings.settings();
       default -> null;
     };

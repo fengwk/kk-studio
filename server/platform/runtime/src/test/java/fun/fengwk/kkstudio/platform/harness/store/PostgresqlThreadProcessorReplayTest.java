@@ -137,7 +137,7 @@ class PostgresqlThreadProcessorReplayTest {
   private PostgresqlThreadProcessorTestSupport.AdmittedRoot seedAdmittedRoot(HarnessStore store) {
     return PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
         store,
-        builtinRegistry(store, (threadId, rootSessionId, path, preparation, prep) -> null),
+        builtinRegistry(store, (threadId, rootSessionId, path, prep) -> null),
         "replay fixture turn");
   }
 
@@ -216,7 +216,7 @@ class PostgresqlThreadProcessorReplayTest {
     var runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (id, rootSessionId, path, preparation, prep) -> null),
+            builtinRegistry(store, (id, rootSessionId, path, prep) -> null),
             () -> new CompactionConfig(20_000));
     var result =
         runtime.stopTurn(
@@ -375,7 +375,7 @@ class PostgresqlThreadProcessorReplayTest {
           return null;
         });
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation, preparationJson) ->
+        (threadId, rootSessionId, path, preparationJson) ->
             new TurnResolver.Rejected(
                 new AssistantError("TEST_REJECTED", "stop after continuation"));
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();

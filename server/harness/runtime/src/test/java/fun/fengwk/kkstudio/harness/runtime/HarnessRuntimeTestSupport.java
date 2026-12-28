@@ -732,7 +732,6 @@ public final class HarnessRuntimeTestSupport {
             TurnStartReason.INPUT,
             settings(),
             ownerThreadId,
-            null,
             TurnControlCommands.identity(id, ownerThreadId, parentId, settings())),
         createdAt);
   }

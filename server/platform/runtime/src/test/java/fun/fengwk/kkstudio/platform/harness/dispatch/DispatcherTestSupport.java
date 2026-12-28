@@ -612,7 +612,6 @@ final class DispatcherTestSupport {
         TurnStartReason.INPUT,
         settings,
         ownerThreadId,
-        null,
         new TurnIdentity(
             UUID.randomUUID(),
             actor,

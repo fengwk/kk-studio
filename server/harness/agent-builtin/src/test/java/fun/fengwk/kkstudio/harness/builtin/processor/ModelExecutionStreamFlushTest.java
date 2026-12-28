@@ -1513,8 +1513,7 @@ class ModelExecutionStreamFlushTest {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT, branchSettings(), threadId, null, null),
+                      new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), threadId, null),
                       now.plusMillis(1)));
           UUID userId = tx.nextId();
           tx.entries()

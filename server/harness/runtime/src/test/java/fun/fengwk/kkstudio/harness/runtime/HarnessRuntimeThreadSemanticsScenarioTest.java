@@ -100,9 +100,8 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     seedQueuedCommand(store, child, 1L, userMessagePayload("task"), TestIds.id(21));
     insertJoin(joinId, root.threadId(), child, 1L);
 
-    StopResult stop =
-        runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L)));
+    var stopCommand = TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L));
+    StopResult stop = runtime.stopTurn(stopCommand);
     assertStopped(stop);
     ThreadJoin frozen = findJoin(store, joinId).orElseThrow();
     assertNotNull(frozen.terminalEntryId());
@@ -114,9 +113,7 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     UUID forked =
         createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
     assertNotNull(forked);
-    StopResult replay =
-        runtime.stopTurn(
-            TurnControlCommands.stop(runtime, new StopCommand(child, TestIds.id(12), 0L)));
+    StopResult replay = runtime.stopTurn(stopCommand);
     assertReplayed(replay);
     assertEquals(frozenTerminal, findJoin(store, joinId).orElseThrow().terminalEntryId());
     assertEquals(

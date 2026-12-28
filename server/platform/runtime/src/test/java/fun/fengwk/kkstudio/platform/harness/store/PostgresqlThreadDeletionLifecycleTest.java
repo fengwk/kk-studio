@@ -18,7 +18,6 @@ import static org.mockito.Mockito.mock;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -140,7 +139,7 @@ class PostgresqlThreadDeletionLifecycleTest {
         new DriverRegistry(
             List.of(
                 new BuiltinAgentDriver(
-                    (threadId, rootSessionId, path, preparation, preparationJson) -> null,
+                    (threadId, rootSessionId, path, preparationJson) -> null,
                     mock(ModelProcessor.class)),
                 alpha,
                 beta));
@@ -299,11 +298,7 @@ class PostgresqlThreadDeletionLifecycleTest {
 
     @Override
     public TurnResolution resolveTurn(
-        UUID rootSessionId,
-        ThreadState thread,
-        EntryPath candidatePath,
-        CompactionPreparation preparation,
-        String preparationJson) {
+        UUID rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
       throw new UnsupportedOperationException();
     }
 

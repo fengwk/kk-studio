@@ -4,6 +4,8 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -26,6 +28,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.ToolOutcomeAppender;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -59,9 +62,10 @@ final class StopTurnWrites {
   record MaterializedNotifications(UUID headEntryId, long inputThroughSequence) {}
 
   /**
-   * 空闲（无 live Invocation）Stop：不伪造 TURN_START/TURN_END。本 Thread 可合法收尾的 open Turn 在其内部以
-   * TURN_END(STOPPED) 正常关闭并作为停止边界；其余无模型停止写单个非模型 {@code STOP} 控制 Entry 作为停止边界与回执锚点，同事务把 head
-   * 推进到该边界、恰好递增一次 version、把执行控制置为 STOPPED。共享 open Turn 仅在有排队通知时在本分支做 history cut 再写 STOP 控制 Entry。
+   * 空闲（无 live Invocation）Stop：不伪造 TURN_START/TURN_END。本 Thread 开放压缩区间先以 COMPACTION_END(STOPPED)
+   * 关闭再以 STOP 承载停止边界；可合法收尾的 open Turn 在其内部以 TURN_END(STOPPED) 正常关闭并作为停止边界；其余无模型停止写单个非模型 {@code
+   * STOP} 控制 Entry 作为停止边界与回执锚点，同事务把 head 推进到该边界、恰好递增一次 version、把执行控制置为 STOPPED。共享 open Turn
+   * 仅在有排队通知时在本分支做 history cut 再写 STOP 控制 Entry。
    */
   static NodeStop stopIdle(
       HarnessStore.Transaction tx,
@@ -84,7 +88,27 @@ final class StopTurnWrites {
           tx, thread, withNotifications, now, notifications.inputThroughSequence(), reason);
     }
     EntryPath base = path;
-    if (openTurn.isPresent()) {
+    if (openTurn.isEmpty()
+        && path.openCompactionStart()
+            .map(
+                entry ->
+                    entry.payload() instanceof CompactionStartPayload start
+                        && thread.id().equals(start.ownerThreadId()))
+            .orElse(false)) {
+      Entry openCompaction = path.openCompactionStart().orElseThrow();
+      UUID compactionEndId = tx.nextId();
+      Entry compactionEnd =
+          new Entry(
+              compactionEndId,
+              thread.sessionId(),
+              path.head().id(),
+              new CompactionEndPayload(openCompaction.id(), TurnEndOutcome.STOPPED, false, reason),
+              now);
+      tx.entries().insert(compactionEnd);
+      List<Entry> entries = new ArrayList<>(path.entries());
+      entries.add(compactionEnd);
+      base = new EntryPath(entries);
+    } else if (openTurn.isPresent()) {
       OpenTurn turn = openTurn.get();
       HistoryNormalization.StopClose close = HistoryNormalization.stopClose(turn);
       if (close != HistoryNormalization.StopClose.HISTORY_CUT) {

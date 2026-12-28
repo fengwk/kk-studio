@@ -26,17 +26,14 @@ public sealed interface TurnResolution
     }
   }
 
-  /** 压缩 Turn：Runtime 使用中立计划创建子执行并冻结 TURN_START。 */
+  /** 父 Thread 摘要压缩协调解析成功：Runtime 使用中立计划创建子执行并写入 COMPACTION_START（非 TURN_START）。 */
   record Compaction(CompactionResolution resolution) implements TurnResolution {
     public Compaction {
       resolution = Objects.requireNonNull(resolution, "resolution");
     }
   }
 
-  /**
-   * 请求预算不足：Runtime 必须先执行压缩，再以同一输入重试；不产生 ModelInvocation。COMPACTION turn 本身不得返回本结果——它已经
-   * 是压缩子执行，Runtime 会记录一次契约违背日志并写入确定性的 FAILED turn（{@code TURN_RESOLVE_FAILED}），不重试同一请求。
-   */
+  /** 请求预算不足：Runtime 必须先执行压缩，再以同一输入重试；不产生 ModelInvocation。压缩协调区间本身不得返回本结果——摘要只在子执行内运行。 */
   record CompactionRequired(int conversationContextWindow) implements TurnResolution {
     public CompactionRequired {
       if (conversationContextWindow <= 0) {

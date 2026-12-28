@@ -1,7 +1,8 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -9,8 +10,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
@@ -19,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.history.ToolResultModelContents;
+import fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator;
 
 import java.util.Arrays;
 import java.util.List;
@@ -31,12 +31,11 @@ import java.util.UUID;
  * durable 状态。
  *
  * <p>本类是估算算法与「哪些 Entry 进入 provider 上下文」规则的唯一实现：压缩切分规划、no-gain 判定与 Turn 解析同用，调用方绝不复制口径。 估算对齐上游
- * Pi——文本按 {@code ceil(chars / 4)}，非文本媒体用固定占位字符；压缩投影复用 {@link CompactionTurns} 的 complete 事实与 {@link
+ * Pi——文本按 {@code ceil(chars / 4)}，非文本媒体用固定占位字符；压缩投影复用 {@link Compactions} 的 complete 事实与 {@link
  * CompactionPrompts#compactedContext} 的 summary wrapper，因此「估算的上下文」与正式发送的 provider 请求同源。
  *
- * <p>本类是 {@code runtime.compaction} 的实现细节：内核外部只经 {@link
- * fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator} 端口消费请求估算，端口实现由组合根用本类的 {@link
- * #estimateRequestTokens} 方法引用提供。
+ * <p>本类是 {@code runtime.compaction} 的实现细节：内核外部只经 {@link RequestTokenEstimator}
+ * 端口消费请求估算，端口实现由组合根用本类的 {@link #estimateRequestTokens} 方法引用提供。
  */
 public final class TokenEstimator {
 
@@ -65,9 +64,9 @@ public final class TokenEstimator {
     boolean[] visible = visibilityMask(entries);
     long tokens = 0L;
     int walkStart = 0;
-    Optional<CompactionTurns.CompactionTurn> latest = CompactionTurns.latestComplete(path);
+    Optional<Compactions.CompactionSpan> latest = Compactions.latestComplete(path);
     if (latest.isPresent()) {
-      CompactionTurns.CompactionTurn complete = latest.get();
+      Compactions.CompactionSpan complete = latest.get();
       tokens =
           estimateTextTokens(CompactionPrompts.compactedContext(complete.result().summaryText()));
       walkStart = cutIndex(entries, complete);
@@ -100,28 +99,23 @@ public final class TokenEstimator {
     return (text.length() + 3L) / 4L;
   }
 
-  /**
-   * 可见性掩码：TURN_START(COMPACTION)…TURN_END 控制 turn 内部的对话条目（MESSAGE / CUSTOM_MESSAGE /
-   * AssistantAborted）不可见； TURN 边界与 CompactionPayload 本身保持可见（后者是重绕边界与 complete 锚点）。返回的数组由调用方持有。
-   */
+  /** 可见性掩码：COMPACTION_START…COMPACTION_END 协调区间内部的对话条目不可见（正常也不允许出现）；摘要结果与边界本身保持可见。 */
   public static boolean[] visibilityMask(List<Entry> entries) {
     boolean[] visible = new boolean[entries.size()];
     Arrays.fill(visible, true);
-    boolean insideCompactionTurn = false;
+    boolean insideCompactionSpan = false;
     for (int i = 0; i < entries.size(); i++) {
       Entry entry = entries.get(i);
       EntryPayload payload = entry.payload();
-      if (payload instanceof TurnStartPayload start) {
-        if (start.reason() == TurnStartReason.COMPACTION) {
-          insideCompactionTurn = true;
-        }
+      if (payload instanceof CompactionStartPayload) {
+        insideCompactionSpan = true;
         continue;
       }
-      if (payload instanceof TurnEndPayload) {
-        insideCompactionTurn = false;
+      if (payload instanceof CompactionEndPayload) {
+        insideCompactionSpan = false;
         continue;
       }
-      if (insideCompactionTurn && isConversationMessage(entry)) {
+      if (insideCompactionSpan && isConversationMessage(entry)) {
         visible[i] = false;
       }
     }
@@ -136,7 +130,7 @@ public final class TokenEstimator {
         || entry.payload() instanceof AssistantAbortedPayload;
   }
 
-  private static int cutIndex(List<Entry> entries, CompactionTurns.CompactionTurn complete) {
+  private static int cutIndex(List<Entry> entries, Compactions.CompactionSpan complete) {
     int cut = indexOfId(entries, complete.freezing().cutEntryId());
     int result = complete.resultIndex();
     if (cut < 0 || result < 0 || cut > result) {

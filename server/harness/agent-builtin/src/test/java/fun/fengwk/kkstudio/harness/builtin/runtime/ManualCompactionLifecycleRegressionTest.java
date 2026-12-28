@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -445,11 +444,12 @@ class ManualCompactionLifecycleRegressionTest {
 
     @Override
     public Result resolve(
-        UUID threadId,
-        UUID rootSessionId,
-        EntryPath path,
-        CompactionPreparation preparation,
-        String preparationJson) {
+        UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+      return new CompactionResolved(4096);
+    }
+
+    @Override
+    public Result resolveCompaction(EntryPath path) {
       return new CompactionResolved(4096);
     }
   }

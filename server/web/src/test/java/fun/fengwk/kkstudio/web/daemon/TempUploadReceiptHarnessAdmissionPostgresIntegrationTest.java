@@ -422,8 +422,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
                       start,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT, SETTINGS, threadId, null, identity),
+                      new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, threadId, identity),
                       now));
           tx.entries()
               .insert(

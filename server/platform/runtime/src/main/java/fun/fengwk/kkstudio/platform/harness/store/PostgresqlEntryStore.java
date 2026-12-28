@@ -1,13 +1,15 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -87,11 +89,11 @@ final class PostgresqlEntryStore implements EntryStore {
       """;
 
   /**
-   * 窄查询递归 CTE：仅提取路径上的 ROOT、head、SETTINGS 及非 COMPACTION 的 TURN_START Entry。
+   * 窄查询递归 CTE：仅提取路径上的 ROOT、head、SETTINGS 及 TURN_START Entry。
    *
    * <p>用于解析 branch 生效 settings（等价于 {@link EntryPath#baseSettings()}）：递归仍遍历祖先链，但只返回决定 settings
-   * 的必要节点， 减少结果传输与 Java 侧完整 EntryPath 物化，其结果绝不回填完整路径缓存。COMPACTION turn 的 settings 只描述压缩执行模型，因此在 SQL
-   * 侧就被排除，绝不参与 branch settings 解析；安全边界上 append 的 SETTINGS 快照则与 TURN_START 一样参与解析。
+   * 的必要节点， 减少结果传输与 Java 侧完整 EntryPath 物化，其结果绝不回填完整路径缓存。COMPACTION_START 的 settings 只描述压缩执行模型且不参与
+   * branch settings 解析；安全边界上 append 的 SETTINGS 快照则与 TURN_START 一样参与解析。
    */
   private static final String LOAD_BRANCH_SETTINGS =
       """
@@ -110,15 +112,15 @@ final class PostgresqlEntryStore implements EntryStore {
       where depth = 0
          or kind = 'ROOT'
          or kind = 'SETTINGS'
-         or (kind = 'TURN_START' and payload ->> 'reason' <> 'COMPACTION')
+         or kind = 'TURN_START'
       order by depth desc
       """;
 
   /**
    * 冷 current 的定位递归：只携带 id、parent、类型和停止所需的 payload 字段，不读取 payload 正文。
    *
-   * <p>head、非控制锚点、open 或已关闭 Turn 引用、以及最近真实 settings 齐备后立即停止。COMPACTION 是回合而不是控制 Entry，其 settings
-   * 不参与真实模型。最终 join 只返回 head 与锚点行的完整列，按 depth 升序（head 在前），结果不回填完整路径缓存。
+   * <p>head、非控制锚点、open 或已关闭 Turn 引用、开放压缩锚点、以及最近真实 settings 齐备后立即停止。COMPACTION_START/END 是非 Turn
+   * 边界，其开放区间不参与真实模型 Turn 分类。最终 join 只返回 head 与锚点行的完整列，按 depth 升序（head 在前），结果不回填完整路径缓存。
    */
   private static final String LOAD_CURRENT_BATCH =
       """
@@ -130,6 +132,7 @@ final class PostgresqlEntryStore implements EntryStore {
               -1 as depth,
               cast(null as uuid) as non_control_id,
               cast(null as uuid) as turn_id,
+              cast(null as uuid) as compaction_id,
               cast(null as uuid) as settings_id,
               cast(null as uuid) as needed_ref,
               cast(null as uuid) as reference_id
@@ -140,14 +143,47 @@ final class PostgresqlEntryStore implements EntryStore {
               e.id,
               e.parent_entry_id,
               a.depth + 1,
-              coalesce(a.non_control_id, case when e.kind not in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION') then e.id end),
-              coalesce(a.turn_id, case when e.kind in ('TURN_START', 'TURN_END') then e.id end),
-              coalesce(a.settings_id, case
-                  when e.kind in ('ROOT', 'SETTINGS') or (e.kind = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id end),
-              coalesce(a.needed_ref, case
-                  when a.non_control_id is null and e.kind = 'TURN_END' then cast(e.payload ->> 'turnStartEntryId' as uuid) end),
-              coalesce(a.reference_id, case
-                  when a.needed_ref is not null and e.id = a.needed_ref and e.kind = 'TURN_START' then e.id end)
+              coalesce(
+                  a.non_control_id,
+                  case
+                      when e.kind not in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION') then e.id
+                  end
+              ),
+              coalesce(
+                  a.turn_id,
+                  case
+                      when e.kind in ('TURN_START', 'TURN_END') then e.id
+                  end
+              ),
+              coalesce(
+                  a.compaction_id,
+                  case
+                      when e.kind in ('COMPACTION_START', 'COMPACTION_END') then e.id
+                  end
+              ),
+              coalesce(
+                  a.settings_id,
+                  case
+                      when e.kind in ('ROOT', 'SETTINGS', 'TURN_START') then e.id
+                  end
+              ),
+              coalesce(
+                  a.needed_ref,
+                  case
+                      when a.non_control_id is null and e.kind = 'TURN_END'
+                          then cast(e.payload ->> 'turnStartEntryId' as uuid)
+                      when a.non_control_id is null and e.kind = 'COMPACTION_END'
+                          then cast(e.payload ->> 'compactionStartEntryId' as uuid)
+                  end
+              ),
+              coalesce(
+                  a.reference_id,
+                  case
+                      when a.needed_ref is not null and e.id = a.needed_ref
+                          and e.kind in ('TURN_START', 'COMPACTION_START')
+                          then e.id
+                  end
+              )
           from current_anchor a
           join lateral (
               select id, parent_entry_id, kind, payload from harness_entry where id = a.parent_entry_id
@@ -163,6 +199,7 @@ final class PostgresqlEntryStore implements EntryStore {
       where a.depth = 0
          or a.id = a.non_control_id
          or a.id = a.turn_id
+         or a.id = a.compaction_id
          or a.id = a.settings_id
          or a.id = a.reference_id
       order by a.query_head_id, a.depth asc
@@ -239,7 +276,7 @@ final class PostgresqlEntryStore implements EntryStore {
     List<Entry> nextPath = new ArrayList<>(parentPath.entries());
     nextPath.add(entry);
     EntryPath candidatePath = new EntryPath(nextPath);
-    if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+    if (entry.payload() instanceof HistoryStartPayload start && start.identity() != null) {
       TurnAuthorizationStore.persist(
           tx,
           List.of(
@@ -285,7 +322,7 @@ final class PostgresqlEntryStore implements EntryStore {
     EntryPath path = new EntryPath(candidate);
     List<TurnAuthorizationStore.Source> forkSources = new ArrayList<>();
     for (Entry entry : entries) {
-      if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+      if (entry.payload() instanceof HistoryStartPayload start && start.identity() != null) {
         forkSources.add(
             new TurnAuthorizationStore.Source(
                 entry.sessionId(), start.ownerThreadId(), start.identity()));
@@ -440,8 +477,24 @@ final class PostgresqlEntryStore implements EntryStore {
     Entry referenced = referencedTurnStart(rows, nonControl);
     Entry open =
         turnAnchor != null && turnAnchor.payload() instanceof TurnStartPayload ? turnAnchor : null;
+    Entry compactionAnchor =
+        firstMatching(
+            rows,
+            entry ->
+                entry.payload() instanceof CompactionStartPayload
+                    || entry.payload() instanceof CompactionEndPayload);
+    Entry openCompaction =
+        compactionAnchor != null && compactionAnchor.payload() instanceof CompactionStartPayload
+            ? compactionAnchor
+            : null;
     return new EntryCurrentState(
-        head(rows), nonControl, open, referenced, settingsOf(settingsAnchor));
+        head(rows),
+        nonControl,
+        open,
+        referenced,
+        openCompaction,
+        referencedCompactionStart(rows, nonControl),
+        settingsOf(settingsAnchor));
   }
 
   /** 非控制锚点为闭合该 Turn 的 TURN_END 时，它引用的 TURN_START 也是分类输入：只在同批锚点行中查找，绝不额外查询。 */
@@ -454,6 +507,13 @@ final class PostgresqlEntryStore implements EntryStore {
         rows,
         entry ->
             entry.id().equals(turnStartEntryId) && entry.payload() instanceof TurnStartPayload);
+  }
+
+  private static Entry referencedCompactionStart(List<Entry> rows, Entry nonControl) {
+    if (!(nonControl != null && nonControl.payload() instanceof CompactionEndPayload end)) {
+      return null;
+    }
+    return firstMatching(rows, entry -> entry.id().equals(end.compactionStartEntryId()));
   }
 
   private static Entry head(List<Entry> rows) {
@@ -577,9 +637,7 @@ final class PostgresqlEntryStore implements EntryStore {
     for (int i = rows.size() - 1; i >= 0; i--) {
       EntryPayload payload = rows.get(i).payload();
       if (payload instanceof TurnStartPayload start) {
-        if (start.reason() != TurnStartReason.COMPACTION) {
-          return start.settings();
-        }
+        return start.settings();
       } else if (payload instanceof SettingsPayload applied) {
         return applied.settings();
       } else if (payload instanceof RootPayload root) {
@@ -671,8 +729,7 @@ final class PostgresqlEntryStore implements EntryStore {
   }
 
   private static BranchSettings settingsOf(Entry entry) {
-    if (entry.payload() instanceof TurnStartPayload start
-        && start.reason() != TurnStartReason.COMPACTION) {
+    if (entry.payload() instanceof TurnStartPayload start) {
       return start.settings();
     }
     if (entry.payload() instanceof SettingsPayload applied) {

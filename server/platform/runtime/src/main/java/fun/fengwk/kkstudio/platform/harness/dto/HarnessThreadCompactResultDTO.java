@@ -14,8 +14,8 @@ public class HarnessThreadCompactResultDTO {
   /** Control target of the accepted compaction. */
   private String controlId;
 
-  /** 本次压缩 Turn 的 start Entry。 */
-  private String turnStartEntryId;
+  /** 本次压缩协调的 COMPACTION_START Entry（非 TURN_START）。 */
+  private String compactionStartEntryId;
 
   /** Created summary child Thread; native compaction has no child. */
   @JsonInclude(JsonInclude.Include.ALWAYS)

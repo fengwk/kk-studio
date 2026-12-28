@@ -263,11 +263,7 @@ class ExecutionExitSettlementTest {
                     List.of(
                         HarnessRuntimeTestSupport.driver(
                             fixture.store,
-                            (threadId,
-                                rootSessionId,
-                                candidatePath,
-                                preparation,
-                                preparationJson) -> null))),
+                            (threadId, rootSessionId, candidatePath, preparationJson) -> null))),
                 () -> new CompactionConfig(20_000),
                 ignored -> {},
                 processor::cancel,
@@ -419,8 +415,7 @@ class ExecutionExitSettlementTest {
         new DriverRegistry(
             List.of(
                 HarnessRuntimeTestSupport.driver(
-                    fixture.store,
-                    (threadId, rootSessionId, path, preparation, preparationJson) -> null))),
+                    fixture.store, (threadId, rootSessionId, path, preparationJson) -> null))),
         () -> new CompactionConfig(20_000),
         ignored -> {},
         fixture.processor::cancel,
@@ -481,8 +476,7 @@ class ExecutionExitSettlementTest {
             new DriverRegistry(
                 List.of(
                     HarnessRuntimeTestSupport.driver(
-                        fixture.store,
-                        (threadId1, rootSessionId, path, preparation, preparationJson) -> null))),
+                        fixture.store, (threadId1, rootSessionId, path, preparationJson) -> null))),
             new ThreadProcessorConfig(
                 () -> Duration.ofSeconds(1), () -> new CompactionConfig(20_000)));
     ClaimedWork claim = ThreadProcessorTestSupport.claimThreadWork(fixture.store, threadId, NOW);

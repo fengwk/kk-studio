@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -184,83 +185,61 @@ final class ManualCompactionControl {
             tx.nextId(),
             thread.sessionId(),
             thread.headEntryId(),
-            TurnStartPayload.execution(
-                TurnStartReason.COMPACTION,
-                plan.settings(),
-                thread.id(),
-                plan.compaction(),
-                identity),
+            new CompactionStartPayload(plan.compaction(), plan.settings(), thread.id(), identity),
             tx.now());
     var entries = new ArrayList<>(plan.path().entries());
     entries.add(candidate);
     TurnResolution resolution =
         plan.driver()
-            .resolveTurn(
+            .resolveCompaction(
                 ExecutionRootSession.resolve(tx, thread),
                 thread,
                 new EntryPath(entries),
-                plan.preparation(),
-                plan.intent().preparationJson(),
+                idle.preparationJson(),
                 DriverCommits.storageOf(tx, plan.driver().id()));
     if (resolution instanceof TurnResolution.Rejected) {
       throw conflict(
           HarnessConflictReason.MANUAL_COMPACTION_UNAVAILABLE,
           DisabledReason.EXECUTION_REJECTED.name());
     }
-    if ((plan.mode() == ManualCompaction.IDLE_SUMMARY
-            && !(resolution instanceof TurnResolution.Compaction))
-        || (plan.mode() == ManualCompaction.IDLE_NATIVE
-            && !(resolution instanceof TurnResolution.Accepted))) {
-      throw new IllegalStateException("Driver returned an invalid resolution for " + plan.mode());
-    }
-    return commit(tx, plan, candidate, resolution);
-  }
-
-  private CompactThreadResult commit(
-      HarnessStore.Transaction tx, Candidate plan, Entry entry, TurnResolution resolution) {
-    ThreadState thread = plan.thread();
-    TurnStartPayload start = (TurnStartPayload) entry.payload();
-    CompactionStart compaction = start.compaction();
-    TurnResolution.Accepted accepted = null;
-    if (resolution instanceof TurnResolution.Compaction summary) {
-      var resolved = summary.resolution();
-      compaction =
+    if (plan.mode() == ManualCompaction.IDLE_SUMMARY) {
+      if (!(resolution instanceof TurnResolution.Compaction summary)) {
+        throw new IllegalStateException("Driver returned an invalid resolution for IDLE_SUMMARY");
+      }
+      CompactionStart compaction =
           CompactionChildSpawn.start(
               tx,
               thread,
-              resolved,
+              summary.resolution(),
               plan.preparation(),
               driverRegistry,
-              start.identity(),
-              start.settings());
-    } else {
-      accepted = (TurnResolution.Accepted) resolution;
-      if (accepted.systemChange() != null) {
-        throw new IllegalStateException(
-            "Native compaction cannot replace the conversation context");
-      }
+              identity,
+              plan.settings());
+      tx.entries()
+          .insert(
+              new Entry(
+                  candidate.id(),
+                  candidate.sessionId(),
+                  candidate.parentEntryId(),
+                  new CompactionStartPayload(compaction, plan.settings(), thread.id(), identity),
+                  candidate.createdAt()));
+      ThreadState updated = thread.advanceHead(candidate.id(), candidate.createdAt());
+      tx.threads().update(updated);
+      return new CompactThreadResult(
+          updated, identity.controlId(), candidate.id(), compaction.childThreadId());
     }
-    tx.entries()
-        .insert(
-            new Entry(
-                entry.id(),
-                entry.sessionId(),
-                entry.parentEntryId(),
-                new TurnStartPayload(
-                    start.reason(),
-                    start.settings(),
-                    start.ownerThreadId(),
-                    compaction,
-                    start.identity()),
-                entry.createdAt()));
-    ThreadState updated = thread.advanceHead(entry.id(), entry.createdAt());
+    if (!(resolution instanceof TurnResolution.Accepted accepted)) {
+      throw new IllegalStateException("Driver returned an invalid resolution for IDLE_NATIVE");
+    }
+    if (accepted.systemChange() != null) {
+      throw new IllegalStateException("Native compaction cannot replace the conversation context");
+    }
+    tx.entries().insert(candidate);
+    ThreadState updated = thread.advanceHead(candidate.id(), candidate.createdAt());
     tx.threads().update(updated);
-    if (accepted != null) {
-      DriverCommits.installAccepted(
-          tx, plan.driver(), thread.id(), entry.id(), entry.id(), accepted);
-    }
-    return new CompactThreadResult(
-        updated, start.identity().controlId(), entry.id(), compaction.childThreadId());
+    DriverCommits.installAccepted(
+        tx, plan.driver(), thread.id(), candidate.id(), candidate.id(), accepted);
+    return new CompactThreadResult(updated, identity.controlId(), candidate.id(), null);
   }
 
   private static void requireHead(ThreadState thread, UUID expectedHead) {

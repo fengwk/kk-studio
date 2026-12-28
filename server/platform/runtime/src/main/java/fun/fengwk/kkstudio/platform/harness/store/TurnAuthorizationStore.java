@@ -242,7 +242,8 @@ final class TurnAuthorizationStore {
     List<Ref> refs = new ArrayList<>();
     for (int i = 0; i < raw.size(); i++) {
       RawEntry row = raw.get(i);
-      if (!EntryType.TURN_START.name().equals(row.kind())) {
+      if (!EntryType.TURN_START.name().equals(row.kind())
+          && !EntryType.COMPACTION_START.name().equals(row.kind())) {
         continue;
       }
       JsonNode tree = parse(row.payload());

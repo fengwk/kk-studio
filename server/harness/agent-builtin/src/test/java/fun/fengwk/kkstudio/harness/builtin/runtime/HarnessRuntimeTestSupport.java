@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -117,11 +116,7 @@ public final class HarnessRuntimeTestSupport {
 
         @Override
         public Result resolve(
-            UUID threadId,
-            UUID rootSessionId,
-            EntryPath path,
-            CompactionPreparation preparation,
-            String preparationJson) {
+            UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
           return null;
         }
       };
@@ -364,7 +359,6 @@ public final class HarnessRuntimeTestSupport {
                           TurnStartReason.CONTINUATION,
                           settings(),
                           threadId,
-                          null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, settings())),
                       T1));
@@ -1093,7 +1087,6 @@ public final class HarnessRuntimeTestSupport {
             TurnStartReason.INPUT,
             settings,
             ownerThreadId,
-            null,
             TurnControlCommands.identity(id, ownerThreadId, parentId, settings)),
         createdAt);
   }
@@ -1118,7 +1111,6 @@ public final class HarnessRuntimeTestSupport {
         TurnStartReason.INPUT,
         new BranchSettings(input.agent().agentId(), null),
         threadId,
-        null,
         new TurnIdentity(
             controlId,
             input.actorId(),

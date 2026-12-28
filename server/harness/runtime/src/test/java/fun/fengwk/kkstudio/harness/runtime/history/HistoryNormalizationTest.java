@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime.history;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -8,12 +9,12 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -25,7 +26,6 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -60,23 +60,16 @@ class HistoryNormalizationTest {
   private static final Instant NOW = Instant.ofEpochMilli(1_000);
 
   @Test
-  void compactionResultPrefixReusesTheExistingResultInsteadOfAppendingAnAssistant() {
-    // 已有 compaction 成功结果、尚未 TURN_END 的历史前缀：它已经是唯一 assistant 结果，可直接按 STOPPED 关闭。
+  void openCompactionSpanIsNotAnOpenTurnAndHasNoHistoryCutSuffix() {
     PathBuilder path = new PathBuilder();
     Entry root = path.root();
-    Entry turn = path.compactionStart(root.id());
-    path.append(turn.id(), new CompactionPayload("summary", null));
+    Entry compactionStart = path.compactionStart(root.id());
+    path.append(compactionStart.id(), new CompactionPayload("summary", null));
     EntryPath entryPath = path.build();
 
-    assertEquals(
-        StopClose.REUSE_ASSISTANT_RESULT,
-        HistoryNormalization.stopClose(entryPath.openTurn().orElseThrow()));
-
-    // history cut suffix 只补 TURN_END，不写第二个 assistant 结果。
-    List<Entry> suffix = HistoryNormalization.suffix(entryPath, path.ids(), NOW);
-    assertEquals(1, suffix.size());
-    assertEquals(
-        TurnEndOutcome.CANCELLED, ((TurnEndPayload) suffix.getFirst().payload()).outcome());
+    assertTrue(entryPath.openTurn().isEmpty());
+    assertTrue(entryPath.openCompactionStart().isPresent());
+    assertEquals(List.of(), HistoryNormalization.suffix(entryPath, path.ids(), NOW));
   }
 
   @Test
@@ -147,18 +140,13 @@ class HistoryNormalizationTest {
     Entry turn =
         path.append(
             root.id(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings(),
-                OWNER_THREAD_ID,
-                CompactionStart.nativeRequest(),
-                null));
+            new CompactionStartPayload(
+                CompactionStart.nativeRequest(), settings(), OWNER_THREAD_ID, null));
     path.append(turn.id(), new NativeCompactionPayload("manual", 100L, 50L, null, 5L));
     EntryPath entryPath = path.build();
 
-    assertEquals(
-        StopClose.REUSE_ASSISTANT_RESULT,
-        HistoryNormalization.stopClose(entryPath.openTurn().orElseThrow()));
+    assertTrue(entryPath.openTurn().isEmpty());
+    assertTrue(entryPath.openCompactionStart().isPresent());
   }
 
   @Test
@@ -244,11 +232,10 @@ class HistoryNormalizationTest {
     Entry compactionStart(UUID parentId) {
       return append(
           parentId,
-          new TurnStartPayload(
-              TurnStartReason.COMPACTION,
+          new CompactionStartPayload(
+              CompactionStart.pending(CompactionTrigger.THRESHOLD, new UUID(0L, 3L)),
               settings(),
               OWNER_THREAD_ID,
-              CompactionStart.pending(CompactionTrigger.THRESHOLD, new UUID(0L, 3L)),
               null));
     }
 

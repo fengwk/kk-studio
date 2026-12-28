@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -110,12 +111,12 @@ class ResolvedRequestValidatorTest {
     CompactionStart start = CompactionStart.pending(CompactionTrigger.THRESHOLD, CUT_ENTRY_ID);
     EntryPath path = compactionPath(SETTINGS, start);
 
-    // normal 校验不得借 candidate path 末尾的 COMPACTION TURN_START 携带压缩元数据。
+    // normal 校验不得借 candidate path 末尾的 COMPACTION_START 携带压缩元数据。
     IllegalStateException error =
         assertThrows(
             IllegalStateException.class,
             () -> ResolvedRequestValidator.validate(path, resolved(normalSpec(SETTINGS))));
-    assertEquals("a normal turn must not carry a COMPACTION TURN_START", error.getMessage());
+    assertEquals("a normal turn candidate must contain an open TURN_START", error.getMessage());
   }
 
   @Test
@@ -152,8 +153,7 @@ class ResolvedRequestValidatorTest {
                 TURN_START_ENTRY_ID,
                 SESSION_ID,
                 ROOT_ENTRY_ID,
-                TurnStartPayload.execution(
-                    TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                TurnStartPayload.execution(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                 NOW)));
   }
 
@@ -165,8 +165,7 @@ class ResolvedRequestValidatorTest {
                 TURN_START_ENTRY_ID,
                 SESSION_ID,
                 ROOT_ENTRY_ID,
-                new TurnStartPayload(
-                    TurnStartReason.COMPACTION, settings, THREAD_ID, compaction, null),
+                new CompactionStartPayload(compaction, settings, THREAD_ID, null),
                 NOW)));
   }
 

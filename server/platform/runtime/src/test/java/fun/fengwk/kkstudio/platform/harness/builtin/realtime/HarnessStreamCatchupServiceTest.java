@@ -229,7 +229,7 @@ class HarnessStreamCatchupServiceTest {
     when(foreignTurn.payload())
         .thenReturn(new TurnStartPayload(TurnStartReason.INPUT, settings, foreignThreadId));
     EntryCurrentState foreignCurrent =
-        new EntryCurrentState(foreignTurn, foreignTurn, foreignTurn, null, settings);
+        new EntryCurrentState(foreignTurn, foreignTurn, foreignTurn, null, null, null, settings);
     EntrySlice foreignSlice = new EntrySlice(foreignTurnId, List.of());
     GenerationProjection foreignGeneration =
         new GenerationProjection(

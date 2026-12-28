@@ -5,9 +5,10 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -33,8 +34,8 @@ import java.util.function.Supplier;
  *
  * <p>INPUT 收获快照内<b>全部</b> queued Command，消费到冻结 cutoff 为止：USER_MESSAGE / CUSTOM_MESSAGE
  * 追加对应消息，NOTIFICATION 追加为系统通知 Entry。cutoff 之后到达的输入留到下一轮。 只要快照含至少一条消息或通知就允许规划。CONTINUATION
- * 不消费任何命令，消息与通知留待下一轮 INPUT；COMPACTION 同样消费零 Command。本轮分支设置取 Start 输入携带的设置，未携带时为当前分支设置。candidate
- * Entry 使用调用方提供的 ID 分配器，createdAt 使用调用方时钟。
+ * 不消费任何命令，消息与通知留待下一轮 INPUT；不消费外部输入。本轮分支设置取 Start 输入携带的设置，未携带时为当前分支设置。candidate Entry 使用调用方提供的 ID
+ * 分配器，createdAt 使用调用方时钟。
  */
 final class TurnPlanBuilder {
 
@@ -46,7 +47,6 @@ final class TurnPlanBuilder {
       long cutoffSequence,
       Supplier<UUID> idAllocator,
       Instant now,
-      CompactionPreparation preparation,
       boolean pendingNotificationInput,
       List<ThreadCommand> pendingAppliedNotifications,
       TurnIdentity inheritedIdentity) {
@@ -59,10 +59,6 @@ final class TurnPlanBuilder {
     Objects.requireNonNull(threadId, "threadId");
     if (cutoffSequence < 0) {
       throw new IllegalArgumentException("cutoffSequence must not be negative");
-    }
-    if ((reason == TurnStartReason.COMPACTION) != (preparation != null)) {
-      throw new IllegalArgumentException(
-          "compaction preparation must be present iff reason is COMPACTION");
     }
     List<ThreadCommand> consumedCommands =
         consumedCommands(reason, plannedCommands, pendingNotificationInput);
@@ -82,7 +78,7 @@ final class TurnPlanBuilder {
     CandidateEntries candidates =
         new CandidateEntries(sessionId, sourcePath.head().id(), idAllocator, now);
     UUID turnStartEntryId =
-        appendTurnStart(candidates, sourcePath, reason, settings, threadId, preparation, identity);
+        appendTurnStart(candidates, sourcePath, reason, settings, threadId, identity);
     Map<Long, UUID> appliedEntryIds =
         appendConsumedCommands(candidates, reason, consumedCommands, turnStartEntryId);
     return new TurnPlan(
@@ -97,7 +93,6 @@ final class TurnPlanBuilder {
         turnStartEntryId,
         candidates.parentId(),
         reason,
-        preparation,
         preparationJson);
   }
 
@@ -195,6 +190,15 @@ final class TurnPlanBuilder {
       if (previous != null && previous.payload() instanceof TurnStartPayload start) {
         return start.identity();
       }
+      if (sourcePath.headIgnoringTrailingControlEntries().payload()
+          instanceof CompactionEndPayload) {
+        for (Entry entry : sourcePath.entries().reversed()) {
+          if (entry.payload() instanceof CompactionStartPayload compactStart
+              && threadId.equals(compactStart.ownerThreadId())) {
+            return compactStart.identity();
+          }
+        }
+      }
     }
     if (reason == TurnStartReason.COMPACTION_BRANCH_INPUT) {
       for (ThreadCommand command : consumedCommands) {
@@ -213,27 +217,14 @@ final class TurnPlanBuilder {
       TurnStartReason reason,
       BranchSettings settings,
       UUID threadId,
-      CompactionPreparation preparation,
       TurnIdentity identity) {
     if (reason == TurnStartReason.INPUT) {
       candidates.appendNormalization(sourcePath);
     }
     if (identity != null) {
-      return candidates.append(
-          TurnStartPayload.execution(
-              reason,
-              settings,
-              threadId,
-              preparation == null ? null : preparation.pendingStart(),
-              identity));
+      return candidates.append(TurnStartPayload.execution(reason, settings, threadId, identity));
     }
-    return candidates.append(
-        new TurnStartPayload(
-            reason,
-            settings,
-            threadId,
-            preparation == null ? null : preparation.pendingStart(),
-            null));
+    return candidates.append(new TurnStartPayload(reason, settings, threadId, null));
   }
 
   /** 消息与通知按 consumed 顺序追加并记录 applied Entry；消息的 applied 坐标为 TURN_START。 */
@@ -314,10 +305,7 @@ final class TurnPlanBuilder {
     }
   }
 
-  /**
-   * INPUT 消费全部 queued 快照；COMPACTION_BRANCH_INPUT 只消费 CUSTOM_MESSAGE；CONTINUATION 与 COMPACTION 消费零
-   * Command。
-   */
+  /** INPUT 消费全部 queued 快照；COMPACTION_BRANCH_INPUT 只消费 CUSTOM_MESSAGE；CONTINUATION 消费零 Command。 */
   static boolean isConsumed(TurnStartReason reason, ThreadCommand command) {
     if (reason == TurnStartReason.INPUT) {
       return true;

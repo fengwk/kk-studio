@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -50,7 +51,7 @@ public final class ActiveExecutionQuery {
     var startEntry = tx.entries().find(startId).orElse(null);
     if (startEntry == null
         || !startEntry.sessionId().equals(thread.sessionId())
-        || !(startEntry.payload() instanceof TurnStartPayload start)
+        || !(startEntry.payload() instanceof HistoryStartPayload start)
         || !start.ownerThreadId().equals(thread.id())
         || start.identity() == null
         || !belongsToRoot(tx, thread, root)) {

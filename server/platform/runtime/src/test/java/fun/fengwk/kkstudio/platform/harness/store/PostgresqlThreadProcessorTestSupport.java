@@ -188,7 +188,6 @@ final class PostgresqlThreadProcessorTestSupport {
         start.reason(),
         new BranchSettings(identity.agent().agentId(), start.settings().execution()),
         start.ownerThreadId(),
-        start.compaction(),
         identity);
   }
 

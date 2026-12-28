@@ -40,7 +40,7 @@ public class HarnessPlacementQuery {
             on a.control_id = cast(e.payload ->> 'identity' as uuid)
            and a.session_id = e.session_id
            and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
-          where e.kind = 'TURN_START'
+          where e.kind in ('TURN_START', 'COMPACTION_START')
             and e.payload ->> 'identity' is not null
             and a.actor_id = :actor
           group by 1, 2

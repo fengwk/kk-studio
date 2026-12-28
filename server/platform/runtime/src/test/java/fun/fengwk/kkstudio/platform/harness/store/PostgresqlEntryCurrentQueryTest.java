@@ -19,7 +19,9 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -203,22 +205,24 @@ class PostgresqlEntryCurrentQueryTest {
         insert(
             baseline,
             end,
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 settings("poison"),
                 baseline.threadId(),
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 null),
             4);
     fullPathCounter.set(0);
 
     EntryCurrentState open = store.transaction(tx -> tx.entries().loadCurrent(compaction));
 
-    assertEquals(compaction, open.openTurnStart().orElseThrow().id());
+    assertTrue(open.openTurnStart().isEmpty());
+    assertEquals(compaction, open.openCompactionStart().orElseThrow().id());
     assertNull(open.referencedTurnStartEntry());
     assertEquals(live, open.baseSettings());
     assertEquals(0, fullPathCounter.get());
     assertRecursiveRows(5, "open compaction 回溯到最近真实 settings 后停止，不读 ROOT");
+    assertEquals(
+        EntryCurrentState.from(store.transaction(tx -> tx.entries().loadPath(compaction))), open);
   }
 
   /** 测试意图：已缓存完整路径直接派生；另一分支与未知目标不是祖先，head 缺失被拒绝。 */
@@ -323,15 +327,19 @@ class PostgresqlEntryCurrentQueryTest {
         insert(
             baseline,
             continuationEnd,
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 settings("poison"),
                 baseline.threadId(),
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 null),
             9);
     UUID summary = insert(baseline, compaction, new CompactionPayload("summary", null), 10);
-    UUID compactionEnd = insert(baseline, summary, closed(compaction), 11);
+    UUID compactionEnd =
+        insert(
+            baseline,
+            summary,
+            new CompactionEndPayload(compaction, TurnEndOutcome.COMPLETED, true, null),
+            11);
     UUID stop =
         insert(
             baseline,
@@ -410,11 +418,10 @@ class PostgresqlEntryCurrentQueryTest {
         insert(
             baseline,
             closedPrefix,
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 settings("compaction"),
                 baseline.threadId(),
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
                 null),
             13);
     assertMetricsMatchFullPath(compaction, new EntryPathMetrics(1, 0));

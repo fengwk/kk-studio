@@ -65,7 +65,6 @@ class TurnPlanTest {
             TestIds.id(99),
             TestIds.id(100),
             TurnStartReason.INPUT,
-            null,
             null);
     assertEquals(baseline.threadId(), plan.threadId());
     assertEquals(TestIds.id(100), plan.candidateHeadEntryId());
@@ -101,7 +100,6 @@ class TurnPlanTest {
             TestIds.id(99),
             TestIds.id(100),
             TurnStartReason.CONTINUATION,
-            null,
             null);
     assertTrue(withDeferred.hasDeferredUserMessages());
     // 同一命令已被消费 -> 不需要 wake。
@@ -118,7 +116,6 @@ class TurnPlanTest {
             TestIds.id(99),
             TestIds.id(100),
             TurnStartReason.CONTINUATION,
-            null,
             null);
     assertFalse(consumed.hasDeferredUserMessages());
   }
@@ -162,7 +159,6 @@ class TurnPlanTest {
                 notice.sequence(),
                 ids(7300),
                 NOW,
-                null,
                 false,
                 List.of(),
                 null);
@@ -214,7 +210,6 @@ class TurnPlanTest {
                 withSettings.sequence(),
                 ids(7400),
                 NOW,
-                null,
                 false,
                 List.of(),
                 null);
@@ -233,7 +228,6 @@ class TurnPlanTest {
                 plain.sequence(),
                 ids(7500),
                 NOW,
-                null,
                 false,
                 List.of(),
                 null);
@@ -266,7 +260,6 @@ class TurnPlanTest {
                 1L,
                 ids(7_100L),
                 NOW,
-                null,
                 false,
                 List.of(),
                 null);
@@ -304,7 +297,7 @@ class TurnPlanTest {
             source.root().sessionId(),
             source.head().id(),
             TurnStartPayload.execution(
-                TurnStartReason.INPUT, source.baseSettings(), baseline.threadId(), null, original),
+                TurnStartReason.INPUT, source.baseSettings(), baseline.threadId(), original),
             NOW));
     history.add(
         new Entry(
@@ -329,7 +322,6 @@ class TurnPlanTest {
                 later.sequence(),
                 ids(7200),
                 NOW,
-                null,
                 false,
                 List.of(),
                 null);
@@ -374,7 +366,6 @@ class TurnPlanTest {
                 user.sequence(),
                 ids(7300),
                 NOW,
-                null,
                 true,
                 List.of(oldNotification),
                 null);
@@ -443,7 +434,6 @@ class TurnPlanTest {
                 TestIds.id(99),
                 TestIds.id(100),
                 TurnStartReason.INPUT,
-                null,
                 null));
     assertThrows(
         NullPointerException.class,
@@ -459,7 +449,6 @@ class TurnPlanTest {
                 candidatePath,
                 TestIds.id(99),
                 TestIds.id(100),
-                null,
                 null,
                 null));
   }
@@ -483,7 +472,6 @@ class TurnPlanTest {
         turnStartEntryId,
         candidateHeadEntryId,
         TurnStartReason.INPUT,
-        null,
         null);
   }
 }

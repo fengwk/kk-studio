@@ -31,7 +31,9 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
@@ -485,7 +487,7 @@ public abstract class HarnessStoreEntryTreeContract {
         });
   }
 
-  /** 测试意图：压缩节点仍留在增量链中，且只从压缩 TURN_START 之后截取。 */
+  /** 测试意图：压缩协调节点仍留在增量链中，且只从 COMPACTION_START 之后截取。 */
   @Test
   void loadSliceKeepsCompactionNodesAfterTheRequestedAncestor() {
     Baseline baseline = seedThreadBaseline(store);
@@ -498,10 +500,7 @@ public abstract class HarnessStoreEntryTreeContract {
           EntrySlice slice = tx.entries().loadSlice(compactionEnd, inputTurnEnd);
           assertEquals(inputTurnEnd, slice.baseEntryId());
           assertEquals(3, slice.entries().size());
-          assertInstanceOf(TurnStartPayload.class, slice.entries().get(0).payload());
-          assertEquals(
-              TurnStartReason.COMPACTION,
-              ((TurnStartPayload) slice.entries().get(0).payload()).reason());
+          assertInstanceOf(CompactionStartPayload.class, slice.entries().get(0).payload());
           assertInstanceOf(CompactionPayload.class, slice.entries().get(1).payload());
           assertEquals(compactionEnd, slice.entries().get(2).id());
           return null;
@@ -1063,18 +1062,17 @@ public abstract class HarnessStoreEntryTreeContract {
         store.transaction(
             tx -> {
               UUID id = tx.nextId();
-              BranchSettings compactionSettings = branchSettings();
+              BranchSettings compactionSettings = agentSettings("compaction-agent");
               tx.entries()
                   .insert(
                       new Entry(
                           id,
                           baseline.sessionId(),
                           inputTurnEnd,
-                          new TurnStartPayload(
-                              TurnStartReason.COMPACTION,
+                          new CompactionStartPayload(
+                              CompactionStart.pending(CompactionTrigger.THRESHOLD, inputTurnEnd),
                               compactionSettings,
                               StoreTestSupport.OWNER_THREAD_ID,
-                              CompactionStart.pending(CompactionTrigger.THRESHOLD, inputTurnEnd),
                               null),
                           T2));
               return id;
@@ -1159,11 +1157,10 @@ public abstract class HarnessStoreEntryTreeContract {
                       turnStartId,
                       sessionId,
                       parentId,
-                      new TurnStartPayload(
-                          TurnStartReason.COMPACTION,
+                      new CompactionStartPayload(
+                          CompactionStart.pending(CompactionTrigger.THRESHOLD, parentId),
                           branchSettings(),
                           StoreTestSupport.OWNER_THREAD_ID,
-                          CompactionStart.pending(CompactionTrigger.THRESHOLD, parentId),
                           null),
                       createdAt));
           tx.entries()
@@ -1180,7 +1177,7 @@ public abstract class HarnessStoreEntryTreeContract {
                       turnEndId,
                       sessionId,
                       summaryId,
-                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, true, null),
+                      new CompactionEndPayload(turnStartId, TurnEndOutcome.COMPLETED, true, null),
                       createdAt));
           return turnEndId;
         });

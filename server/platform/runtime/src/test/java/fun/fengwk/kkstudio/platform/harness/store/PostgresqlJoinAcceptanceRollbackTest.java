@@ -91,7 +91,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
     jdbcTemplate = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
   }
@@ -535,7 +535,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     try {
       TurnResolver resolver =
-          (threadId, rootSessionId, path, preparation, preparationJson) ->
+          (threadId, rootSessionId, path, preparationJson) ->
               new TurnResolver.Resolved(
                   PostgresqlThreadProcessorTestSupport.consistentRequest(path, modelRequest()));
       ThreadProcessor processor =

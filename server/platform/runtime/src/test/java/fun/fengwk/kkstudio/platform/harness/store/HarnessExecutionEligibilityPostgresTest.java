@@ -23,11 +23,16 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
@@ -281,7 +286,18 @@ class HarnessExecutionEligibilityPostgresTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"OPEN", "CONTINUATION", "QUEUED", "WAITING", "EXIT_PENDING", "STOPPED"})
+  @ValueSource(
+      strings = {
+        "OPEN",
+        "CONTINUATION",
+        "QUEUED",
+        "WAITING",
+        "EXIT_PENDING",
+        "STOPPED",
+        "COMPACTING",
+        "COMPACTED_CONTINUATION",
+        "COMPACTED_QUEUED"
+      })
   void sqlAndRuntimeResolveTheSameExecutionIdentity(String state) {
     var root = openTurn(false);
     var identity = runtime.findActiveThreadTurn(root).orElseThrow();
@@ -309,10 +325,18 @@ class HarnessExecutionEligibilityPostgresTest {
                       StoreTestSupport.withReservedSequences(
                           current, 1, ThreadExecutionControl.STOPPED, tx.now()));
             }
+            if (state.startsWith("COMPACT")) {
+              appendCompaction(
+                  tx,
+                  root,
+                  identity,
+                  !state.equals("COMPACTING"),
+                  state.equals("COMPACTED_CONTINUATION"));
+            }
             return null;
           });
     }
-    if (state.equals("QUEUED") || state.equals("WAITING")) {
+    if (state.endsWith("QUEUED") || state.equals("WAITING")) {
       var child = state.equals("WAITING") ? seedThreadBaseline(store).threadId() : root;
       store.transaction(
           tx -> {
@@ -323,7 +347,7 @@ class HarnessExecutionEligibilityPostgresTest {
                     StoreTestSupport.withReservedSequences(
                         thread, 1, thread.executionControl(), tx.now()));
             TurnIdentity childInputIdentity =
-                child.equals(root)
+                state.equals("QUEUED")
                     ? identity
                     : new TurnIdentity(
                         tx.nextId(),
@@ -400,6 +424,11 @@ class HarnessExecutionEligibilityPostgresTest {
                     tx.threads().find(root).orElseThrow(),
                     new DriverRegistry(new FakeAgentDriver("builtin"))));
     assertEquals(expected, actual, state);
+    if (state.startsWith("COMPACT")) {
+      assertNotNull(actual, state);
+      assertEquals(
+          state.equals("COMPACTED_QUEUED"), !identity.controlId().equals(actual.controlId()));
+    }
   }
 
   @Test
@@ -767,14 +796,56 @@ class HarnessExecutionEligibilityPostgresTest {
             thread.sessionId(),
             thread.headEntryId(),
             TurnStartPayload.execution(
-                TurnStartReason.INPUT,
-                new BranchSettings(agent.agentId(), null),
-                root,
-                null,
-                identity),
+                TurnStartReason.INPUT, new BranchSettings(agent.agentId(), null), root, identity),
             SAME_MILLISECOND);
     tx.entries().insert(start);
     tx.threads().update(thread.advanceHead(start.id(), tx.now()));
+  }
+
+  /** 在已闭合回合之后追加压缩区间；可选择只打开、或以给定续写义务闭合。 */
+  private static void appendCompaction(
+      HarnessStore.Transaction tx,
+      UUID root,
+      TurnIdentity identity,
+      boolean closed,
+      boolean continueModel) {
+    var thread = tx.threads().lock(root).orElseThrow();
+    UUID start = tx.nextId();
+    var trigger = continueModel ? CompactionTrigger.THRESHOLD : CompactionTrigger.USER_REQUEST;
+    tx.entries()
+        .insert(
+            new Entry(
+                start,
+                thread.sessionId(),
+                thread.headEntryId(),
+                new CompactionStartPayload(
+                    CompactionStart.pending(trigger, thread.headEntryId()),
+                    new BranchSettings(identity.agent().agentId(), null),
+                    root,
+                    identity),
+                tx.now()));
+    UUID head = start;
+    if (closed) {
+      UUID summary = tx.nextId();
+      tx.entries()
+          .insert(
+              new Entry(
+                  summary,
+                  thread.sessionId(),
+                  start,
+                  new CompactionPayload("summary", null),
+                  tx.now()));
+      head = tx.nextId();
+      tx.entries()
+          .insert(
+              new Entry(
+                  head,
+                  thread.sessionId(),
+                  summary,
+                  new CompactionEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null),
+                  tx.now()));
+    }
+    tx.threads().update(thread.advanceHead(head, tx.now()));
   }
 
   /** 以一条输入和一条回复结束当前回合，返回该回合的 TURN_START。 */

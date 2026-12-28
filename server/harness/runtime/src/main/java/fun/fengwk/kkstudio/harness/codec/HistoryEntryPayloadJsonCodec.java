@@ -21,7 +21,9 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
@@ -77,7 +79,11 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static final Set<String> ROOT_FIELDS = orderedSet("settings");
   private static final Set<String> TURN_START_FIELDS =
-      orderedSet("reason", "settings", "ownerThreadId", "compaction");
+      orderedSet("reason", "settings", "ownerThreadId");
+  private static final Set<String> COMPACTION_START_FIELDS =
+      orderedSet("compaction", "settings", "ownerThreadId");
+  private static final Set<String> COMPACTION_END_FIELDS =
+      orderedSet("compactionStartEntryId", "outcome", "continueModel", "reason");
   private static final Set<String> MESSAGE_FIELDS =
       orderedSet("message", "assistantMetadata", "toolResultMetadata");
   private static final Set<String> MODEL_ATTEMPT_FAILURE_FIELDS =
@@ -121,6 +127,8 @@ public final class HistoryEntryPayloadJsonCodec {
       case RootPayload value -> encodeRoot(value);
       case SystemPayload value -> HistorySystemJsonCodec.encodeSystem(value);
       case TurnStartPayload value -> encodeTurnStart(value);
+      case CompactionStartPayload value -> encodeCompactionStart(value);
+      case CompactionEndPayload value -> encodeCompactionEnd(value);
       case MessagePayload value -> encodeMessage(value);
       case ModelAttemptFailurePayload value -> encodeModelAttemptFailure(value);
       case NativeCompactionPayload value -> encodeNativeCompaction(value);
@@ -177,6 +185,8 @@ public final class HistoryEntryPayloadJsonCodec {
       case ROOT -> decodeRoot(value);
       case SYSTEM -> HistorySystemJsonCodec.decodeSystem(value);
       case TURN_START -> decodeTurnStart(value, identityResolver);
+      case COMPACTION_START -> decodeCompactionStart(value, identityResolver);
+      case COMPACTION_END -> decodeCompactionEnd(value);
       case MESSAGE -> decodeMessage(value);
       case MODEL_ATTEMPT_FAILURE -> decodeModelAttemptFailure(value);
       case NATIVE_COMPACTION -> decodeNativeCompaction(value);
@@ -204,13 +214,32 @@ public final class HistoryEntryPayloadJsonCodec {
     node.put("reason", value.reason().name());
     node.set("settings", HistoryValueCodecs.encodeBranchSettings(value.settings()));
     node.put("ownerThreadId", value.ownerThreadId().toString());
-    if (value.compaction() == null) {
-      node.putNull("compaction");
-    } else {
-      node.set("compaction", HistoryTurnStartJsonCodec.encodeCompactionStart(value.compaction()));
-    }
     if (value.identity() != null) {
       node.put("identity", value.identity().controlId().toString());
+    }
+    return node;
+  }
+
+  private static ObjectNode encodeCompactionStart(CompactionStartPayload value) {
+    ObjectNode node = NODES.objectNode();
+    node.set("compaction", HistoryCompactionJsonCodec.encodeCompaction(value.compaction()));
+    node.set("settings", HistoryValueCodecs.encodeBranchSettings(value.settings()));
+    node.put("ownerThreadId", value.ownerThreadId().toString());
+    if (value.identity() != null) {
+      node.put("identity", value.identity().controlId().toString());
+    }
+    return node;
+  }
+
+  private static ObjectNode encodeCompactionEnd(CompactionEndPayload value) {
+    ObjectNode node = NODES.objectNode();
+    node.put("compactionStartEntryId", value.compactionStartEntryId().toString());
+    node.put("outcome", value.outcome().name());
+    node.put("continueModel", value.continueModel());
+    if (value.reason() == null) {
+      node.putNull("reason");
+    } else {
+      node.put("reason", value.reason().name());
     }
     return node;
   }
@@ -435,10 +464,40 @@ public final class HistoryEntryPayloadJsonCodec {
         readEnum(TurnStartReason.class, JsonCodecSupport.text(node, "reason"), "TURN_START.reason"),
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "TURN_START.settings"),
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "TURN_START"),
-        HistoryTurnStartJsonCodec.decodeNullableCompactionStart(node.get("compaction")),
         node.has("identity")
             ? resolveIdentity(node.get("identity"), "TURN_START.identity", identityResolver)
             : null);
+  }
+
+  private static CompactionStartPayload decodeCompactionStart(
+      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
+    ObjectNode node = object(value, "COMPACTION_START");
+    JsonCodecSupport.requireFields(
+        node, COMPACTION_START_FIELDS, Set.of("identity"), "COMPACTION_START");
+    return new CompactionStartPayload(
+        HistoryCompactionJsonCodec.decodeCompaction(node.get("compaction")),
+        HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "COMPACTION_START.settings"),
+        HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "COMPACTION_START"),
+        node.has("identity")
+            ? resolveIdentity(node.get("identity"), "COMPACTION_START.identity", identityResolver)
+            : null);
+  }
+
+  private static CompactionEndPayload decodeCompactionEnd(JsonNode value) {
+    ObjectNode node = object(value, "COMPACTION_END");
+    JsonCodecSupport.requireFields(node, COMPACTION_END_FIELDS, "COMPACTION_END");
+    JsonNode reason = node.get("reason");
+    return new CompactionEndPayload(
+        HistoryValueCodecs.requiredPositiveId(node, "compactionStartEntryId", "COMPACTION_END"),
+        readEnum(
+            TurnEndOutcome.class, JsonCodecSupport.text(node, "outcome"), "COMPACTION_END.outcome"),
+        JsonCodecSupport.requiredBoolean(node, "continueModel", "COMPACTION_END"),
+        reason.isNull()
+            ? null
+            : readEnum(
+                TurnEndReason.class,
+                JsonCodecSupport.text(node, "reason"),
+                "COMPACTION_END.reason"));
   }
 
   private static MessagePayload decodeMessage(JsonNode value) {

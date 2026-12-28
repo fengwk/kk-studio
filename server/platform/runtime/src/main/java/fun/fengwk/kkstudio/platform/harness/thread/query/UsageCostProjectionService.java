@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -85,7 +86,7 @@ public class UsageCostProjectionService {
     // metadata; pricing itself depends solely on each reply's recorded model asset reference.
     String driver = null;
     for (Entry entry : entries) {
-      if (entry.payload() instanceof TurnStartPayload turnStart) {
+      if (entry.payload() instanceof HistoryStartPayload turnStart) {
         driver = turnStart.identity() == null ? null : turnStart.identity().agent().driverId();
         continue;
       }

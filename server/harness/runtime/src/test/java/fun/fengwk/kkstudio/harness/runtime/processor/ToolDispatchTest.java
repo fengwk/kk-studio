@@ -349,7 +349,6 @@ class ToolDispatchTest {
                           TurnStartReason.INPUT,
                           SETTINGS,
                           threadId,
-                          null,
                           TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, SETTINGS)),
                       NOW));

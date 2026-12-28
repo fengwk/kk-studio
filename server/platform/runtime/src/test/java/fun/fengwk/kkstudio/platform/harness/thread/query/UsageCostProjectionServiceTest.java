@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
@@ -544,7 +545,6 @@ class UsageCostProjectionServiceTest {
                 TurnStartReason.INPUT,
                 LOCAL_SETTINGS,
                 THREAD_ID,
-                null,
                 new TurnIdentity(
                     TURN_A_ID,
                     OWNER_ID,
@@ -561,7 +561,7 @@ class UsageCostProjectionServiceTest {
     assertTrue(service.project(List.of(user, assistant)).isEmpty());
     assertTrue(service.project(List.of(assistant)).isEmpty());
     EntryCurrentState state =
-        new EntryCurrentState(assistant, assistant, localTurn, null, LOCAL_SETTINGS);
+        new EntryCurrentState(assistant, assistant, localTurn, null, null, null, LOCAL_SETTINGS);
     assertTrue(service.project(new EntrySlice(USER_A_ID, List.of(assistant)), state).isEmpty());
     Entry nativeResult =
         new Entry(
@@ -705,7 +705,8 @@ class UsageCostProjectionServiceTest {
         new EntrySlice(null, List.of(root(settings), start, user(USER_A_ID, TURN_A_ID), assistant));
     EntrySlice delta = new EntrySlice(USER_A_ID, List.of(assistant));
 
-    EntryCurrentState state = new EntryCurrentState(assistant, assistant, start, null, settings);
+    EntryCurrentState state =
+        new EntryCurrentState(assistant, assistant, start, null, null, null, settings);
     Map<UUID, HarnessUsageCostDTO> fullCosts = service.project(full, state);
     assertEquals("1", fullCosts.get(ASSISTANT_A_ID).getAmount());
     assertEquals(fullCosts, service.project(delta, state));
@@ -719,7 +720,7 @@ class UsageCostProjectionServiceTest {
     Entry end = turnEnd(TURN_END_A_ID, ASSISTANT_A_ID, TURN_A_ID);
     BranchSettings settings = settings("model-a");
     Entry start = turnStart(TURN_A_ID, ROOT_ID, settings);
-    EntryCurrentState state = new EntryCurrentState(end, end, null, start, settings);
+    EntryCurrentState state = new EntryCurrentState(end, end, null, start, null, null, settings);
     EntrySlice delta = new EntrySlice(USER_A_ID, List.of(assistant, end));
     HarnessUsageCostDTO expected = new HarnessUsageCostDTO();
     expected.setCurrency("USD");
@@ -740,7 +741,8 @@ class UsageCostProjectionServiceTest {
     EntrySlice delta =
         new EntrySlice(
             USER_A_ID, List.of(assistantA, endA, startB, user(USER_B_ID, TURN_B_ID), assistantB));
-    EntryCurrentState state = new EntryCurrentState(assistantB, assistantB, startB, null, settings);
+    EntryCurrentState state =
+        new EntryCurrentState(assistantB, assistantB, startB, null, null, null, settings);
 
     Map<UUID, HarnessUsageCostDTO> costs = service.project(delta, state);
     assertEquals(2, costs.size());
@@ -851,16 +853,15 @@ class UsageCostProjectionServiceTest {
         id,
         SESSION_ID,
         parentEntryId,
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            settings("model-a"),
-            THREAD_ID,
+        new CompactionStartPayload(
             new CompactionStart(
                 CompactionMode.SUMMARY,
                 CompactionTrigger.THRESHOLD,
                 ROOT_ID,
                 new UUID(0L, 50L),
                 new UUID(0L, 51L)),
+            settings("model-a"),
+            THREAD_ID,
             turnIdentity(settings("model-b"))),
         NOW);
   }
@@ -870,8 +871,7 @@ class UsageCostProjectionServiceTest {
         id,
         SESSION_ID,
         parentEntryId,
-        new TurnStartPayload(
-            TurnStartReason.INPUT, settings, THREAD_ID, null, turnIdentity(settings)),
+        new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, turnIdentity(settings)),
         NOW);
   }
 

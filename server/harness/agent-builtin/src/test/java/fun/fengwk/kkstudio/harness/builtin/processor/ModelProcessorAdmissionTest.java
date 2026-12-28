@@ -199,7 +199,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                   List.of(
                       HarnessRuntimeTestSupport.driver(
                           fixture.store,
-                          (threadId, rootSessionId, path, preparation, preparationJson) -> null))),
+                          (threadId, rootSessionId, path, preparationJson) -> null))),
               new ThreadProcessorConfig(
                   () -> Duration.ofSeconds(1), () -> new CompactionConfig(20_000)));
       assertEquals(
@@ -309,8 +309,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                 List.of(
                     HarnessRuntimeTestSupport.driver(
                         fixture.store,
-                        (threadId, rootSessionId, candidatePath, preparation, preparationJson) ->
-                            null))),
+                        (threadId, rootSessionId, candidatePath, preparationJson) -> null))),
             () -> new CompactionConfig(20_000),
             processor::cancel,
             mock(ToolProcessor.class)::cancel,

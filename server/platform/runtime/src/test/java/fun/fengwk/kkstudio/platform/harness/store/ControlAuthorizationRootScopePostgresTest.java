@@ -285,7 +285,6 @@ class ControlAuthorizationRootScopePostgresTest {
                           TurnStartReason.INPUT,
                           new BranchSettings(identity.agent().agentId(), null),
                           base.threadId(),
-                          null,
                           identity),
                       tx.now()));
           if (head) {
@@ -334,7 +333,6 @@ class ControlAuthorizationRootScopePostgresTest {
                           TurnStartReason.INPUT,
                           new BranchSettings(ownIdentity.agent().agentId(), null),
                           childId,
-                          null,
                           ownIdentity),
                       tx.now()));
           ThreadState current = tx.threads().lock(childId).orElseThrow();

@@ -105,7 +105,6 @@ class LocalRuntimeCapabilityProjectionTest {
                 TurnStartReason.INPUT,
                 HarnessRuntimeTestFixtures.settings(),
                 threadId,
-                null,
                 identity(driver)),
             HarnessRuntimeTestFixtures.NOW);
     return HarnessRuntimeTestFixtures.snapshot(

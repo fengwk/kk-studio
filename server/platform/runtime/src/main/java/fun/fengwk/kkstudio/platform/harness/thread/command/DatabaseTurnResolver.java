@@ -5,11 +5,11 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -89,17 +89,9 @@ public final class DatabaseTurnResolver implements TurnResolver {
   }
 
   @Override
-  public Result resolve(
-      UUID threadId,
-      UUID rootSessionId,
-      EntryPath path,
-      CompactionPreparation compactionPreparation,
-      String preparationJson) {
+  public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
     Objects.requireNonNull(path, "path");
     try {
-      if (compactionPreparation != null) {
-        return resolveCompaction(path);
-      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(rootSessionId, "rootSessionId");
       RequestPlan request = planRequest(threadId, rootSessionId, path, preparationJson);
@@ -185,11 +177,13 @@ public final class DatabaseTurnResolver implements TurnResolver {
   }
 
   private AgentRuntime currentAgent(EntryPath path, TurnIdentity identity) {
+    return currentAgent(identity, openStart(path).settings());
+  }
+
+  private AgentRuntime currentAgent(TurnIdentity identity, BranchSettings settings) {
     if (spaceAccess.revoked(identity)) {
       throw TurnRejection.of("Turn authorization revoked");
     }
-    TurnStartPayload start = openStart(path);
-    BranchSettings settings = start.settings();
     AgentRuntime runtime =
         agentRuntimeReader.readCurrent(
             identity.agent().agentId(), identity.agent().ownerId(), settings.execution());
@@ -249,9 +243,25 @@ public final class DatabaseTurnResolver implements TurnResolver {
     }
   }
 
-  private Result resolveCompaction(EntryPath path) {
-    TurnIdentity identity = requiredIdentity(path);
-    AgentRuntime runtime = currentAgent(path, identity);
+  @Override
+  public Result resolveCompaction(EntryPath path) {
+    Objects.requireNonNull(path, "path");
+    try {
+      CompactionStartPayload compaction = compactionStart(path);
+      return resolveCompactionBudget(compaction.identity(), compaction.settings());
+    } catch (DomainException | TurnRejection | AgentTurnContextException rejection) {
+      return rejected(rejection.getMessage());
+    } catch (DataAccessException failure) {
+      throw new TurnResolveTransientException(
+          "turn resolution infrastructure unavailable", failure);
+    }
+  }
+
+  private Result resolveCompactionBudget(TurnIdentity identity, BranchSettings settings) {
+    if (identity == null || !BuiltinExecution.DRIVER.equals(identity.agent().driverId())) {
+      throw TurnRejection.of("Builtin Agent identity is unavailable for compaction");
+    }
+    AgentRuntime runtime = currentAgent(identity, settings);
     Model model = runtime.model();
     if (model == null) {
       throw TurnRejection.of("current Agent has no Builtin model");
@@ -405,6 +415,14 @@ public final class DatabaseTurnResolver implements TurnResolver {
     Entry open = path.openTurnStart().orElse(null);
     if (open == null || !(open.payload() instanceof TurnStartPayload start)) {
       throw TurnRejection.of("open turn start is unavailable");
+    }
+    return start;
+  }
+
+  private static CompactionStartPayload compactionStart(EntryPath path) {
+    Entry open = path.openCompactionStart().orElse(null);
+    if (open == null || !(open.payload() instanceof CompactionStartPayload start)) {
+      throw TurnRejection.of("open COMPACTION_START is unavailable");
     }
     return start;
   }

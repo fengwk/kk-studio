@@ -24,7 +24,9 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -58,8 +60,9 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
     EntryPath path = path(fixture.store, baseline.threadId());
-    TurnStartPayload start = assertInstanceOf(TurnStartPayload.class, path.head().payload());
-    assertEquals(TurnStartReason.COMPACTION, start.reason());
+    CompactionStartPayload start =
+        assertInstanceOf(CompactionStartPayload.class, path.head().payload());
+    assertTrue(path.openTurnStart().isEmpty());
     assertEquals(CompactionTrigger.THRESHOLD, start.compaction().trigger());
     assertNotNull(fixture.resolver.lastPreparation);
     assertEquals(CompactionTrigger.THRESHOLD, fixture.resolver.lastPreparation.trigger());
@@ -98,9 +101,9 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     assertTrue(inTx(fixture, tx -> tx.threads().listChildren(threadId).isEmpty()).booleanValue());
   }
 
-  /** 压缩 turn 本身要求再次压缩是 Driver 契约违背：落 durable FAILED，绝不在同一路径上无限重规划。 */
+  /** 父 Thread 压缩协调只开启非 Turn 区间并派生一个摘要子线程，自身不产生模型 TURN_START。 */
   @Test
-  void compactionTurnRequestingAnotherCompactionWritesDurableFailedTurn() {
+  void compactionCoordinationSpawnsSingleChildWithoutParentTurn() {
     Fixture fixture = fixture();
     ClosedTurnBaseline baseline =
         seedCompactionReadyClosedTurn(fixture.store, overThresholdUsage());
@@ -108,19 +111,17 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     seedCommand(
         fixture.store, threadId, new UserMessageCommandPayload(userMessage("queued input")));
     requestThreadWork(fixture.store, threadId);
-    // 第一次预算不足触发压缩；压缩 turn 自己再要求压缩必须被 Runtime 拒绝。
     fixture.resolver.results.add(new TurnResolver.CompactionRequired(CONTEXT_WINDOW));
-    fixture.resolver.results.add(new TurnResolver.CompactionRequired(CONTEXT_WINDOW));
+    fixture.resolver.results.add(new TurnResolver.CompactionResolved(4096));
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(threadId));
 
     EntryPath path = path(fixture.store, threadId);
-    AssistantErrorPayload error =
-        assertInstanceOf(
-            AssistantErrorPayload.class, path.entries().get(path.entries().size() - 2).payload());
-    assertEquals("TURN_RESOLVE_FAILED", error.error().code());
-    TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, path.head().payload());
-    assertEquals(TurnEndOutcome.FAILED, end.outcome());
+    CompactionStartPayload start =
+        assertInstanceOf(CompactionStartPayload.class, path.head().payload());
+    assertTrue(path.openTurnStart().isEmpty());
+    assertEquals(CompactionTrigger.THRESHOLD, start.compaction().trigger());
+    assertEquals(1, inTx(fixture, tx -> tx.threads().listChildren(threadId).size()).intValue());
   }
 
   /** 追加 complete COMPACTION turn 与其唯一的 CONTINUATION 恢复回合，head 停在恢复回合的 TURN_END。 */
@@ -136,12 +137,11 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       compactionStart,
                       baseline.sessionId(),
                       baseline.turnEndEntryId(),
-                      new TurnStartPayload(
-                          TurnStartReason.COMPACTION,
-                          branchSettings(),
-                          thread.id(),
+                      new CompactionStartPayload(
                           CompactionStart.pending(
                               CompactionTrigger.THRESHOLD, baseline.turnEndEntryId()),
+                          branchSettings(),
+                          thread.id(),
                           identity),
                       NOW));
           UUID result = tx.nextId();
@@ -160,7 +160,8 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       compactionEnd,
                       baseline.sessionId(),
                       result,
-                      new TurnEndPayload(compactionStart, TurnEndOutcome.COMPLETED, true, null),
+                      new CompactionEndPayload(
+                          compactionStart, TurnEndOutcome.COMPLETED, true, null),
                       NOW));
           UUID continuationStart = tx.nextId();
           tx.entries()
@@ -170,11 +171,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       baseline.sessionId(),
                       compactionEnd,
                       new TurnStartPayload(
-                          TurnStartReason.CONTINUATION,
-                          branchSettings(),
-                          thread.id(),
-                          null,
-                          identity),
+                          TurnStartReason.CONTINUATION, branchSettings(), thread.id(), identity),
                       NOW));
           UUID assistant = tx.nextId();
           tx.entries()

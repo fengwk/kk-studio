@@ -8,11 +8,10 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -211,11 +210,11 @@ final class TurnAdmission {
     if (active != null || !root.executionControl().isStopped()) {
       return active;
     }
-    Entry openStart = state.openTurnStartEntry();
-    if (openStart != null
-        && openStart.payload() instanceof TurnStartPayload start
+    Entry openCompaction = state.openCompactionStartEntry();
+    if (openCompaction != null
+        && openCompaction.payload() instanceof CompactionStartPayload start
         && start.ownerThreadId().equals(root.id())
-        && start.reason() == TurnStartReason.COMPACTION) {
+        && start.compaction().joinInvocationId() != null) {
       return start.identity();
     }
     return null;

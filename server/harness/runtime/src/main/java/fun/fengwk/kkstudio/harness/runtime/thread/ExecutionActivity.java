@@ -2,12 +2,12 @@ package fun.fengwk.kkstudio.harness.runtime.thread;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
@@ -105,11 +105,11 @@ public record ExecutionActivity(
         };
     boolean continuation = flow == ThreadLiveState.CONTINUATION_DUE;
     Entry open = state.openTurnStartEntry();
+    Entry openCompaction = state.openCompactionStartEntry();
     boolean compaction =
-        open != null
-            && open.payload() instanceof TurnStartPayload start
-            && thread.id().equals(start.ownerThreadId())
-            && start.reason() == TurnStartReason.COMPACTION;
+        openCompaction != null
+            && openCompaction.payload() instanceof CompactionStartPayload start
+            && thread.id().equals(start.ownerThreadId());
     var shellJobs = tx.shellJobs().loadUnfinished(thread.id());
     boolean exits = hasUnconfirmedExit(tx.exits().loadUnconfirmed(thread.id()), shellJobs, live);
     // 自有步骤尚未关闭时，即便 Driver 已清理私有状态，Stop 仍需完成公共步骤收尾，不能报告 IDLE。
@@ -118,6 +118,7 @@ public record ExecutionActivity(
             new Facts(
                 thread.executionControl().isStopped(),
                 active
+                    || compaction
                     || (open != null
                         && open.payload() instanceof TurnStartPayload start
                         && thread.id().equals(start.ownerThreadId()))
@@ -131,8 +132,14 @@ public record ExecutionActivity(
     TurnIdentity identity = null;
     if (!thread.executionControl().isStopped() && status != ThreadRuntimeStatus.IDLE) {
       identity = ownIdentity(open, thread.id());
+      if (identity == null) {
+        identity = ownIdentity(openCompaction, thread.id());
+      }
       if (identity == null && continuation) {
         identity = ownIdentity(state.referencedTurnStartEntry(), thread.id());
+      }
+      if (identity == null && continuation) {
+        identity = ownIdentity(state.referencedCompactionStartEntry(), thread.id());
       }
       if (identity == null && live != null) {
         identity =
@@ -182,8 +189,15 @@ public record ExecutionActivity(
         }
       }
       var active = ownIdentity(activity.state().openTurnStartEntry(), activity.threadId());
-      if (active == null && (!hasInput || continuationDue(activity.state(), activity.threadId()))) {
+      if (active == null) {
+        active = ownIdentity(activity.state().openCompactionStartEntry(), activity.threadId());
+      }
+      if (active == null && (!hasInput || activity.state().continuationDue(activity.threadId()))) {
         active = ownIdentity(activity.state().referencedTurnStartEntry(), activity.threadId());
+        if (active == null) {
+          active =
+              ownIdentity(activity.state().referencedCompactionStartEntry(), activity.threadId());
+        }
       }
       if (active != null) {
         controls.add(active.controlId());
@@ -256,9 +270,12 @@ public record ExecutionActivity(
           open != null
               && open.payload() instanceof TurnStartPayload start
               && id.equals(start.ownerThreadId());
+      Entry openCompaction = state.openCompactionStartEntry();
       boolean compaction =
-          openOwn && ((TurnStartPayload) open.payload()).reason() == TurnStartReason.COMPACTION;
-      boolean continuation = continuationDue(state, id);
+          openCompaction != null
+              && openCompaction.payload() instanceof CompactionStartPayload start
+              && id.equals(start.ownerThreadId());
+      boolean continuation = state.continuationDue(id);
       List<ShellJob> shells = shellsByThread.getOrDefault(id, List.of());
       var queued = queuedByThread.getOrDefault(id, List.of());
       result.add(
@@ -269,7 +286,7 @@ public record ExecutionActivity(
               evaluate(
                   new Facts(
                       thread.executionControl().isStopped(),
-                      openOwn || (live != null && !live.waiting()),
+                      openOwn || compaction || (live != null && !live.waiting()),
                       continuation,
                       compaction || ownerChildren.contains(id),
                       ThreadInputDemand.hasQueuedDemand(queued, thread.kind())
@@ -280,18 +297,6 @@ public record ExecutionActivity(
                           exitsByThread.getOrDefault(id, List.of()), shells, live)))));
     }
     return List.copyOf(result);
-  }
-
-  private static boolean continuationDue(EntryCurrentState state, UUID threadId) {
-    if (state.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end) {
-      Entry referenced = state.referencedTurnStartEntry();
-      return end.continueModel()
-          && referenced != null
-          && referenced.id().equals(end.turnStartEntryId())
-          && referenced.payload() instanceof TurnStartPayload start
-          && threadId.equals(start.ownerThreadId());
-    }
-    return false;
   }
 
   private static boolean hasUnconfirmedExit(
@@ -313,7 +318,7 @@ public record ExecutionActivity(
 
   private static TurnIdentity ownIdentity(Entry entry, UUID threadId) {
     return entry != null
-            && entry.payload() instanceof TurnStartPayload start
+            && entry.payload() instanceof HistoryStartPayload start
             && threadId.equals(start.ownerThreadId())
         ? start.identity()
         : null;

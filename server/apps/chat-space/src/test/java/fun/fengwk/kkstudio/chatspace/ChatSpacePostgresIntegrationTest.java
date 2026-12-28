@@ -247,7 +247,7 @@ class ChatSpacePostgresIntegrationTest {
             harnessStore,
             new DriverRegistry(
                 new BuiltinAgentDriver(
-                    (threadId, sessionId, path, preparation, preparationJson) -> null,
+                    (threadId, sessionId, path, preparationJson) -> null,
                     mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
     context.registerBean(HarnessRuntime.class, () -> harnessRuntime);

@@ -651,7 +651,6 @@ class PostgresqlHarnessExecutionLookupTest {
             TurnStartReason.INPUT,
             new BranchSettings(identity.agent().agentId(), StoreTestSupport.executionSelection()),
             threadId,
-            null,
             identity);
     tx.entries().insert(new Entry(turnStartId, sessionId, thread.headEntryId(), turnStart, now));
     tx.entries()
@@ -1317,7 +1316,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       start,
                       session,
                       root,
-                      new TurnStartPayload(TurnStartReason.INPUT, settings, thread, null, identity),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings, thread, identity),
                       now));
           UUID input = tx.nextId();
           tx.entries()
@@ -1393,7 +1392,7 @@ class PostgresqlHarnessExecutionLookupTest {
             List.of(),
             0);
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
-    var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
+    var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity);
     var now = StoreTestSupport.T1;
     var call = new ToolCall(toolCallId, "shell", "{}");
     var binding =

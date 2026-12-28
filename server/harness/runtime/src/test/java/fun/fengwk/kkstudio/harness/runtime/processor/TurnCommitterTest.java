@@ -80,7 +80,6 @@ class TurnCommitterTest {
                 0L,
                 () -> id(ids.incrementAndGet()),
                 NOW,
-                null,
                 false,
                 List.of(),
                 identity);

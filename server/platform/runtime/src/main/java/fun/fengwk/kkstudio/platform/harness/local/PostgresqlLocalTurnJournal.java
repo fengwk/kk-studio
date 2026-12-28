@@ -5,8 +5,8 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
@@ -632,7 +632,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               && (options.lockQueue() || tx.exits().find(initial.id()).isEmpty())) {
             var owner = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
             var start =
-                (TurnStartPayload)
+                (HistoryStartPayload)
                     tx.entries().find(initial.launchEntryId()).orElseThrow().payload();
             preparation.lockAuthorization(start.identity(), owner.rootThreadId());
           }

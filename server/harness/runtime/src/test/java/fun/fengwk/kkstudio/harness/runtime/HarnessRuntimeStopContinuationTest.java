@@ -22,8 +22,9 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -189,11 +190,10 @@ class HarnessRuntimeStopContinuationTest {
                           historyStartId,
                           sessionId,
                           inputEndId,
-                          new TurnStartPayload(
-                              TurnStartReason.COMPACTION,
+                          new CompactionStartPayload(
+                              compaction,
                               settings(),
                               threadId,
-                              compaction,
                               TurnControlCommands.identity(
                                   inputStartId, threadId, rootId, settings())),
                           T5));
@@ -211,7 +211,8 @@ class HarnessRuntimeStopContinuationTest {
                           historyEndId,
                           sessionId,
                           historyResultId,
-                          new TurnEndPayload(historyStartId, TurnEndOutcome.COMPLETED, true, null),
+                          new CompactionEndPayload(
+                              historyStartId, TurnEndOutcome.COMPLETED, true, null),
                           T5));
               tx.threads()
                   .insert(HarnessRuntimeTestSupport.thread(threadId, sessionId, historyEndId));
@@ -231,7 +232,7 @@ class HarnessRuntimeStopContinuationTest {
     assertEquals(ids[1], path.head().parentEntryId());
     assertEquals(path.head().id(), targetReceipt(first).stopBoundaryEntryId());
     assertEquals(
-        2, path.entries().stream().filter(e -> e.payload() instanceof TurnStartPayload).count());
+        1, path.entries().stream().filter(e -> e.payload() instanceof TurnStartPayload).count());
 
     StopResult replay =
         runtime.stopTurn(

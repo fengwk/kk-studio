@@ -79,9 +79,7 @@ class PostgresqlGenerationAttemptTest {
     jdbc = new JdbcTemplate(dataSource);
     builtinRuntime =
         new HarnessRuntime(
-            store,
-            builtinRegistry(store, (threadId, sessionId, path, preparation, prep) -> null),
-            () -> null);
+            store, builtinRegistry(store, (threadId, sessionId, path, prep) -> null), () -> null);
   }
 
   @Test

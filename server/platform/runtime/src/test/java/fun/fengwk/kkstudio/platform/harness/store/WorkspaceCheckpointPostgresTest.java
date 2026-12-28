@@ -296,7 +296,6 @@ class WorkspaceCheckpointPostgresTest {
                                           TurnStartReason.CONTINUATION,
                                           new BranchSettings(seed.agentId, null),
                                           seed.threadId,
-                                          null,
                                           seed.identity),
                                       tx.now()));
                           return null;
@@ -389,7 +388,6 @@ class WorkspaceCheckpointPostgresTest {
                           TurnStartReason.INPUT,
                           new BranchSettings(cut.agentId, null),
                           cut.threadId,
-                          null,
                           cut.identity),
                       tx.now()));
           return null;
@@ -478,7 +476,6 @@ class WorkspaceCheckpointPostgresTest {
                                   TurnStartReason.INPUT,
                                   new BranchSettings(root.agentId, null),
                                   subThread,
-                                  null,
                                   root.identity),
                               tx.now()));
                   return null;
@@ -508,7 +505,6 @@ class WorkspaceCheckpointPostgresTest {
                           TurnStartReason.INPUT,
                           new BranchSettings(childAgent, null),
                           subThread,
-                          null,
                           childIdentity),
                       tx.now()));
           return null;
@@ -831,7 +827,6 @@ class WorkspaceCheckpointPostgresTest {
                                       TurnStartReason.CONTINUATION,
                                       new BranchSettings(seed.agentId, null),
                                       seed.threadId,
-                                      null,
                                       seed.identity),
                                   tx.now()));
                       if (tx.work().lockClaimed(claim).isPresent()) {
@@ -975,7 +970,7 @@ class WorkspaceCheckpointPostgresTest {
                       startId,
                       sessionId,
                       rootEntry,
-                      new TurnStartPayload(startReason, settings, threadId, null, identity),
+                      new TurnStartPayload(startReason, settings, threadId, identity),
                       tx.now()));
           tx.entries()
               .insert(

@@ -70,7 +70,6 @@ class ExecutionSessionHistoryOperationTest {
                 TurnStartReason.INPUT,
                 settings,
                 UUID.randomUUID(),
-                null,
                 new TurnIdentity(
                     UUID.randomUUID(),
                     UUID.randomUUID(),
