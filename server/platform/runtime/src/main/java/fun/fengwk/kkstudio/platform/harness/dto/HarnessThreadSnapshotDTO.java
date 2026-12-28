@@ -20,7 +20,7 @@ public class HarnessThreadSnapshotDTO {
   /** 同一数据库快照下的完整 Thread 投影。 */
   private HarnessThreadDTO thread;
 
-  private @Nullable String activeTurnId;
+  private @Nullable String activeControlId;
   private @Nullable String currentActorId;
 
   /** Frozen Local runtime evidence; live controls also require an opened session. */

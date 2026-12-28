@@ -229,7 +229,7 @@ public final class ShellJobProcessor implements AutoCloseable {
         prepared.remaining(),
         new EnvironmentCapabilityExecutionRequest.Execution(
             prepared.job().id(),
-            prepared.identity().turnId(),
+            prepared.identity().controlId(),
             prepared.identity().placement().cwd()));
   }
 

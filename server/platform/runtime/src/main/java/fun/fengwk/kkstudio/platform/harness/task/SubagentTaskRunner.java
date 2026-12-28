@@ -151,7 +151,7 @@ public class SubagentTaskRunner implements SubagentRunner {
         new UserMessageCommandPayload(
             AgentMessage.user(request.prompt()),
             new TurnIdentity(
-                turnId(request.invocationId()),
+                controlId(request.invocationId()),
                 parentIdentity.actorId(),
                 parentIdentity.spaceId(),
                 AgentRuntimeAdapter.ref(snapshot),
@@ -237,7 +237,7 @@ public class SubagentTaskRunner implements SubagentRunner {
         .orElse("none");
   }
 
-  private static UUID turnId(UUID invocationId) {
+  private static UUID controlId(UUID invocationId) {
     return UUID.nameUUIDFromBytes(
         ("kk-studio/harness/subagent/turn/" + invocationId).getBytes(StandardCharsets.UTF_8));
   }

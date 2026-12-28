@@ -78,7 +78,7 @@ public interface ToolGateway {
       UUID threadId,
       UUID rootSessionId,
       TurnMediaCapabilities mediaCapabilities,
-      UUID turnId,
+      UUID controlId,
       UUID turnStartEntryId,
       ImageInputTier imageInputTier) {
 

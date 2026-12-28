@@ -54,7 +54,8 @@ public class InteractionService {
     Objects.requireNonNull(principal, "principal");
     Objects.requireNonNull(command, "command");
     UUID rootThreadId = rootResolver.requireRootId(command.threadId());
-    TurnIdentity target = runtime.requireThreadTurnIdentity(command.threadId(), command.turnId());
+    TurnIdentity target =
+        runtime.requireThreadTurnIdentity(command.threadId(), command.controlId());
     return lockingTransactions.execute(
         status -> {
           turnAuthorization.lockActive(principal.userId(), rootThreadId, target);
@@ -62,7 +63,7 @@ public class InteractionService {
               new TurnToolInputSubmissionCommand(
                   command.threadId(),
                   principal.userId(),
-                  command.turnId(),
+                  command.controlId(),
                   command.questionId(),
                   command.submissionId(),
                   command.declined(),
@@ -81,7 +82,8 @@ public class InteractionService {
     Objects.requireNonNull(command, "command");
     ToolApprovalCommand approval = command.approval();
     UUID rootThreadId = rootResolver.requireRootId(approval.threadId());
-    TurnIdentity target = runtime.requireThreadTurnIdentity(approval.threadId(), command.turnId());
+    TurnIdentity target =
+        runtime.requireThreadTurnIdentity(approval.threadId(), command.controlId());
     return lockingTransactions.execute(
         status -> {
           turnAuthorization.lockActive(principal.userId(), rootThreadId, target);
@@ -94,7 +96,7 @@ public class InteractionService {
                   approval.reason());
           return runtime.decideTurnToolApproval(
               new TurnToolApprovalCommand(
-                  principal.userId(), command.turnId(), authenticatedApproval));
+                  principal.userId(), command.controlId(), authenticatedApproval));
         });
   }
 }

@@ -121,7 +121,7 @@ public final class PostgresqlEnvOperationLedger {
           if (ActiveExecutionQuery.find(tx, intent.source(), drivers.get())
               .filter(
                   active ->
-                      active.turn().turnId().equals(intent.turn())
+                      active.turn().controlId().equals(intent.turn())
                           && !access.revoked(active.turn()))
               .isEmpty()) {
             return false;
@@ -246,7 +246,11 @@ public final class PostgresqlEnvOperationLedger {
               || ActiveExecutionQuery.find(tx, source, drivers.get())
                   .filter(
                       active ->
-                          active.turn().turnId().toString().equals(operation.key().getControlId())
+                          active
+                                  .turn()
+                                  .controlId()
+                                  .toString()
+                                  .equals(operation.key().getControlId())
                               && active
                                   .environmentId()
                                   .value()
@@ -318,7 +322,7 @@ public final class PostgresqlEnvOperationLedger {
             var turn = UUID.fromString(key.getControlId());
             if (!now.isBefore(fact.registeredAt().plus(deadline))
                 || ActiveExecutionQuery.find(tx, source, drivers.get())
-                    .filter(active -> active.turn().turnId().equals(turn))
+                    .filter(active -> active.turn().controlId().equals(turn))
                     .isEmpty()) {
               query.addSettleOperationIds(key.getOperationId());
             }

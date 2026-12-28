@@ -13,7 +13,7 @@ import java.util.UUID;
  * and is empty otherwise.
  */
 public record TurnIdentity(
-    UUID turnId,
+    UUID controlId,
     UUID actorId,
     UUID spaceId,
     AgentRef agent,
@@ -22,7 +22,7 @@ public record TurnIdentity(
     long authorizationEpoch) {
 
   public TurnIdentity {
-    Objects.requireNonNull(turnId, "turnId");
+    Objects.requireNonNull(controlId, "controlId");
     Objects.requireNonNull(actorId, "actorId");
     Objects.requireNonNull(spaceId, "spaceId");
     Objects.requireNonNull(agent, "agent");

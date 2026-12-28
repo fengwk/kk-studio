@@ -11,8 +11,8 @@ public class HarnessThreadCompactResultDTO {
   /** 提交后的权威 Thread projection。 */
   private HarnessThreadDTO thread;
 
-  /** Newly accepted compaction turn. */
-  private String turnId;
+  /** Control target of the accepted compaction. */
+  private String controlId;
 
   /** 本次压缩 Turn 的 start Entry。 */
   private String turnStartEntryId;

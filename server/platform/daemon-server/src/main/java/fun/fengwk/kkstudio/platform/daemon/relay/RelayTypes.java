@@ -51,14 +51,14 @@ public final class RelayTypes {
   /** File scope for one endpoint of a registered Environment copy operation. */
   public record CopyScope(
       UUID executionId,
-      UUID turnId,
+      UUID controlId,
       UUID operationId,
       String mode,
       String path,
       UUID otherEndpointId) {
     public CopyScope {
       Objects.requireNonNull(executionId, "executionId");
-      Objects.requireNonNull(turnId, "turnId");
+      Objects.requireNonNull(controlId, "controlId");
       Objects.requireNonNull(operationId, "operationId");
       Objects.requireNonNull(mode, "mode");
       Objects.requireNonNull(path, "path");

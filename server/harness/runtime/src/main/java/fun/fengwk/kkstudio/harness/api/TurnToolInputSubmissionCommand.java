@@ -16,7 +16,7 @@ import java.util.UUID;
 public record TurnToolInputSubmissionCommand(
     UUID threadId,
     UUID actorId,
-    UUID turnId,
+    UUID controlId,
     UUID questionId,
     UUID submissionId,
     boolean declined,
@@ -25,7 +25,7 @@ public record TurnToolInputSubmissionCommand(
   public TurnToolInputSubmissionCommand {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(actorId, "actorId");
-    Objects.requireNonNull(turnId, "turnId");
+    Objects.requireNonNull(controlId, "controlId");
     Objects.requireNonNull(questionId, "questionId");
     Objects.requireNonNull(submissionId, "submissionId");
     Objects.requireNonNull(answers, "answers");

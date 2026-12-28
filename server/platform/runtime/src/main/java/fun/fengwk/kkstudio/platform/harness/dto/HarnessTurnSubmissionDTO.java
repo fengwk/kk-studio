@@ -9,5 +9,5 @@ public record HarnessTurnSubmissionDTO(
     @Nullable String expectedHeadEntryId,
     @Nullable String agentId,
     @Nullable HarnessModelOverrideDTO modelOverride,
-    @Nullable String turnId,
+    @Nullable String controlId,
     List<HarnessUserMessageContentDTO> contents) {}

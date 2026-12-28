@@ -10,8 +10,8 @@ import lombok.Data;
  */
 @Data
 public class HarnessThreadStopDTO {
-  /** 必填活动回合 ID（canonical UUID string）。 */
-  private String turnId;
+  /** 必填控制目标 ID（canonical UUID string）。 */
+  private String controlId;
 
   /** 必填稳定幂等键（canonical UUID string）：同一 stop 请求重放返回既有结果。 */
   private String stopRequestId;

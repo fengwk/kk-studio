@@ -30,12 +30,12 @@ public sealed interface CompactThreadCommand
     }
   }
 
-  record Active(UUID threadId, UUID actorId, UUID turnId, TurnIdentity authorizedTarget)
+  record Active(UUID threadId, UUID actorId, UUID controlId, TurnIdentity authorizedTarget)
       implements CompactThreadCommand {
     public Active {
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(actorId, "actorId");
-      Objects.requireNonNull(turnId, "turnId");
+      Objects.requireNonNull(controlId, "controlId");
       Objects.requireNonNull(authorizedTarget, "authorizedTarget");
     }
   }

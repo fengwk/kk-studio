@@ -32,6 +32,6 @@ public class HarnessTurnController {
         receipt.sessionId().toString(),
         receipt.threadId().toString(),
         receipt.commandSequence(),
-        receipt.turnId().toString());
+        receipt.controlId().toString());
   }
 }

@@ -7,8 +7,8 @@ import org.jspecify.annotations.Nullable;
 @Data
 public class HarnessThreadYoloUpdateDTO {
 
-  /** 活动回合 ID（canonical UUID string）；省略时只允许修改空闲执行根。 */
-  private @Nullable String turnId;
+  /** 控制目标 ID（canonical UUID string）；省略时只允许修改空闲执行根。 */
+  private @Nullable String controlId;
 
   /** 必填目标 YOLO 策略。 */
   private Boolean yoloEnabled;

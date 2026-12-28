@@ -68,7 +68,7 @@ public sealed interface InteractionDTO
       String sessionId,
       String rootThreadId,
       String spaceId,
-      String turnId,
+      String controlId,
       String runId,
       String questionId,
       AnswerStatus answerStatus,

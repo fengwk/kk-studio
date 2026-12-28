@@ -111,7 +111,7 @@ final class LocalTurnWork {
     var identity = identity();
     var placement = identity.placement();
     return new Execution(
-        identity.turnId(),
+        identity.controlId(),
         identity.actorId(),
         turn.sessionId(),
         thread.rootThreadId(),
@@ -155,7 +155,7 @@ final class LocalTurnWork {
       }
       return command.payload() instanceof UserMessageCommandPayload message
               && message.isAppend()
-              && identity().turnId().equals(message.identity().turnId())
+              && identity().controlId().equals(message.identity().controlId())
           ? command
           : null;
     }

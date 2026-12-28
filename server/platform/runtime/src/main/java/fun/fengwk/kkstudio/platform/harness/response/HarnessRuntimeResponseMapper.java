@@ -202,7 +202,7 @@ public final class HarnessRuntimeResponseMapper {
     return dto;
   }
 
-  /** TURN_START 的冻结身份不公开，只附带页面需要的 turnId。 */
+  /** TURN_START 的冻结身份不公开，只附带页面需要的 controlId。 */
   private static ObjectNode publicPayload(Entry entry, HarnessResponseCatalog.Lookup lookup) {
     ObjectNode payload = VisibleHistory.publicPayload(entry.payload(), lookup::publicSettingFields);
     if (entry.payload() instanceof TurnStartPayload start
@@ -212,7 +212,7 @@ public final class HarnessRuntimeResponseMapper {
           .put("childThreadId", start.compaction().childThreadId().toString());
     }
     if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
-      payload.put("turnId", start.identity().turnId().toString());
+      payload.put("controlId", start.identity().controlId().toString());
     }
     if (entry.payload() instanceof NotificationPayload notification
         && notification.job() != null
@@ -466,7 +466,7 @@ public final class HarnessRuntimeResponseMapper {
         mapAll(snapshot.queuedCommands(), HarnessRuntimeResponseMapper::toCommandDto));
     var turn = snapshot.activeIdentity();
     if (turn != null) {
-      dto.setActiveTurnId(turn.turnId().toString());
+      dto.setActiveControlId(turn.controlId().toString());
       dto.setCurrentActorId(turn.actorId().toString());
     }
     GenerationProjection generation = snapshot.generation();
@@ -507,7 +507,7 @@ public final class HarnessRuntimeResponseMapper {
         "compact result and current snapshot thread do not match");
     HarnessThreadCompactResultDTO dto = new HarnessThreadCompactResultDTO();
     dto.setThread(toThreadDto(currentSnapshot, lookup));
-    dto.setTurnId(result.turnId().toString());
+    dto.setControlId(result.controlId().toString());
     dto.setTurnStartEntryId(result.turnStartEntryId().toString());
     dto.setChildThreadId(result.childThreadId() == null ? null : result.childThreadId().toString());
     return dto;
@@ -581,7 +581,7 @@ public final class HarnessRuntimeResponseMapper {
     execution.setExecutionId(summary.executionId().toString());
     execution.setKind(summary.kind());
     execution.setRegisteredAt(summary.registeredAt());
-    execution.setTurnId(summary.turnId() == null ? null : summary.turnId().toString());
+    execution.setControlId(summary.controlId() == null ? null : summary.controlId().toString());
     execution.setActorId(summary.actorId() == null ? null : summary.actorId().toString());
     execution.setExpectedVersion(summary.expectedVersion());
     return execution;

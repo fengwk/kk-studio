@@ -237,7 +237,8 @@ public class HarnessThreadService {
           CompactThreadCommand command;
           if (active != null) {
             command =
-                new CompactThreadCommand.Active(threadId, actor.userId(), active.turnId(), active);
+                new CompactThreadCommand.Active(
+                    threadId, actor.userId(), active.controlId(), active);
           } else {
             AgentRuntime current = catalogAgents.readCurrentAgent(agentId, grant.agentOwnerId());
             var localTarget = LocalCompactionTarget.find(history.path(), threadId).orElse(null);
@@ -353,7 +354,7 @@ public class HarnessThreadService {
     visibility.requireThread(actor, target.threadId());
     ManualThreadControlGuard.requireExecutionRoot(runtime, target.threadId());
     CompactThreadResult result;
-    if (target.turnId() == null) {
+    if (target.controlId() == null) {
       result =
           turnSubmission.compactIdle(
               actor.userId(), target.threadId(), target.expectedHeadEntryId());
@@ -361,7 +362,7 @@ public class HarnessThreadService {
       TurnIdentity active =
           runtime
               .findActiveTurn(target.threadId())
-              .filter(turn -> turn.turnId().equals(target.turnId()))
+              .filter(turn -> turn.controlId().equals(target.controlId()))
               .orElseThrow(
                   () -> DomainException.conflict("TURN_TARGET_INACTIVE", "turn is not active"));
       result =
@@ -370,7 +371,7 @@ public class HarnessThreadService {
                 turnAuthorization.lockActive(actor.userId(), target.threadId(), active);
                 return runtime.compactThread(
                     new CompactThreadCommand.Active(
-                        target.threadId(), actor.userId(), active.turnId(), active));
+                        target.threadId(), actor.userId(), active.controlId(), active));
               });
     }
     ThreadSnapshot currentSnapshot = readCurrent(actor, result.thread().id());
@@ -390,10 +391,10 @@ public class HarnessThreadService {
 
   /** 更新 YOLO policy 并回读权威当前 Thread。 */
   public HarnessThreadDTO updateYolo(
-      StudioPrincipal actor, SetThreadYoloCommand command, @Nullable UUID turnId) {
+      StudioPrincipal actor, SetThreadYoloCommand command, @Nullable UUID controlId) {
     UUID threadId = command.threadId();
     ThreadState updated;
-    if (turnId == null) {
+    if (controlId == null) {
       updated =
           lockingTransactions.execute(
               status -> {
@@ -405,22 +406,23 @@ public class HarnessThreadService {
           withTurnLock(
               actor,
               threadId,
-              runtime.requireThreadTurnIdentity(threadId, turnId),
-              () -> runtime.setTurnYolo(threadId, turnId, actor.userId(), command.enabled()));
+              runtime.requireThreadTurnIdentity(threadId, controlId),
+              () -> runtime.setTurnYolo(threadId, controlId, actor.userId(), command.enabled()));
     }
     ThreadSnapshot snapshot = readCurrent(actor, updated.id());
     return withAgentEnvironment(
         HarnessRuntimeResponseMapper.toThreadDto(snapshot, lookup(snapshot)));
   }
 
-  public void cancelJob(StudioPrincipal actor, UUID threadId, String jobId, UUID turnId) {
+  public void cancelJob(StudioPrincipal actor, UUID threadId, String jobId, UUID controlId) {
     visibility.requireThread(actor, threadId);
-    runtime.cancelJob(threadId, jobId, actor.userId(), turnId);
+    runtime.cancelJob(threadId, jobId, actor.userId(), controlId);
   }
 
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
   public HarnessThreadStopResultDTO stop(StudioPrincipal actor, TurnStopCommand command) {
-    TurnIdentity target = runtime.requireThreadTurnIdentity(command.threadId(), command.turnId());
+    TurnIdentity target =
+        runtime.requireThreadTurnIdentity(command.threadId(), command.controlId());
     StopResult result =
         lockingTransactions.execute(
             status -> {

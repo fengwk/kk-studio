@@ -343,7 +343,7 @@ public class ChatSpaceController {
         receipt.sessionId().toString(),
         receipt.threadId().toString(),
         receipt.commandSequence(),
-        receipt.turnId().toString());
+        receipt.controlId().toString());
   }
 
   @PatchMapping("/{spaceId}/sessions/{id}")

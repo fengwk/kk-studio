@@ -229,7 +229,7 @@ public final class ToolExecutionGateway implements ToolGateway {
                   execution.request().call().id(),
                   execution.expectedFile(),
                   execution.remoteExecutions(),
-                  scope.turnId(),
+                  scope.controlId(),
                   binding.workdir(),
                   scope.imageInputTier().wireName())
               : null;

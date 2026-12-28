@@ -106,7 +106,8 @@ final class ManualCompactionControl {
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
     if (command instanceof CompactThreadCommand.Active active) {
       TurnIdentity current =
-          TurnAdmission.requireActor(tx, thread, active.turnId(), active.actorId(), driverRegistry);
+          TurnAdmission.requireActor(
+              tx, thread, active.controlId(), active.actorId(), driverRegistry);
       if (!current.equals(active.authorizedTarget())) {
         throw conflict(HarnessConflictReason.TURN_TARGET_INACTIVE, "turn target changed");
       }
@@ -259,7 +260,7 @@ final class ManualCompactionControl {
           tx, plan.driver(), thread.id(), entry.id(), entry.id(), accepted);
     }
     return new CompactThreadResult(
-        updated, start.identity().turnId(), entry.id(), compaction.childThreadId());
+        updated, start.identity().controlId(), entry.id(), compaction.childThreadId());
   }
 
   private static void requireHead(ThreadState thread, UUID expectedHead) {

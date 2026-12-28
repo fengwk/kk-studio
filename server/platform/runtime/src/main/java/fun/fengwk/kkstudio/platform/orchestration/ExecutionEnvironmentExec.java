@@ -120,7 +120,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
                     false);
                 return ledger.register(
                     new Registration(
-                        id, source, execution.environment(), execution.turnId(), host, null));
+                        id, source, execution.environment(), execution.controlId(), host, null));
               }))) {
         return ExecutionOperations.forbidden();
       }
@@ -129,7 +129,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     }
     var issued = grants.issueExec(source, target, id, workdir);
     if (issued == null) {
-      ledger.notStarted(id, Kind.EXEC, source, execution.environment(), execution.turnId());
+      ledger.notStarted(id, Kind.EXEC, source, execution.environment(), execution.controlId());
       return ExecutionOperations.unavailable();
     }
     return ExecutionOperations.success(json, Map.of("target", issued));
@@ -144,7 +144,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
         ledger
             .visible(id)
             .filter(
-                op -> op.matches(Kind.EXEC, source, execution.environment(), execution.turnId()))
+                op -> op.matches(Kind.EXEC, source, execution.environment(), execution.controlId()))
             .orElse(null);
     if (operation == null) {
       return ExecutionOperations.forbidden();

@@ -43,7 +43,7 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
       UUID headEntryId,
       long version,
       Instant updatedAt,
-      @Nullable UUID activeTurnId) {}
+      @Nullable UUID activeControlId) {}
 
   @Override
   public String name() {
@@ -86,7 +86,7 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
             status.thread().headEntryId(),
             status.thread().version(),
             status.thread().updatedAt(),
-            active == null ? null : active.turnId()));
+            active == null ? null : active.controlId()));
   }
 
   private static ExecutionResult invalid() {

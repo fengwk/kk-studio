@@ -186,7 +186,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           Authorization authorization =
               new Authorization(
                   fact.executionId(),
-                  work.identity().turnId(),
+                  work.identity().controlId(),
                   daemon,
                   generation,
                   fact.registeredAt().toEpochMilli());

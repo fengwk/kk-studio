@@ -49,19 +49,19 @@ public final class HarnessRuntimeRequestMapper {
       String threadId, HarnessThreadCompactDTO dto) {
     requireNonNull(dto, "compactDTO");
     boolean idle = dto.expectedHeadEntryId() != null;
-    boolean active = dto.turnId() != null;
+    boolean active = dto.controlId() != null;
     if (idle == active) {
       throw DomainException.validation(
-          "request", "exactly one of expectedHeadEntryId or turnId is required");
+          "request", "exactly one of expectedHeadEntryId or controlId is required");
     }
     return new ManualCompactionTarget(
         parseUuid(threadId, "threadId"),
         idle ? parseUuid(dto.expectedHeadEntryId(), "expectedHeadEntryId") : null,
-        active ? parseUuid(dto.turnId(), "turnId") : null);
+        active ? parseUuid(dto.controlId(), "controlId") : null);
   }
 
   public record ManualCompactionTarget(
-      UUID threadId, @Nullable UUID expectedHeadEntryId, @Nullable UUID turnId) {}
+      UUID threadId, @Nullable UUID expectedHeadEntryId, @Nullable UUID controlId) {}
 
   public static TurnStopCommand toTurnStopCommand(
       String threadId, HarnessThreadStopDTO dto, UUID actorId) {
@@ -69,7 +69,7 @@ public final class HarnessRuntimeRequestMapper {
     return new TurnStopCommand(
         parseUuid(threadId, "threadId"),
         actorId,
-        parseUuid(dto.getTurnId(), "turnId"),
+        parseUuid(dto.getControlId(), "controlId"),
         parseUuid(dto.getStopRequestId(), "stopRequestId"),
         requireNonNegative(dto.getExpectedVersion(), "expectedVersion"));
   }
@@ -87,14 +87,14 @@ public final class HarnessRuntimeRequestMapper {
   /** 已校验的放弃退出确认目标。 */
   public record AbandonExecutionTarget(UUID threadId, UUID executionId, long expectedVersion) {}
 
-  public static UUID toTurnYoloTurnId(HarnessThreadYoloUpdateDTO dto) {
+  public static UUID toTurnYoloControlId(HarnessThreadYoloUpdateDTO dto) {
     requireNonNull(dto, "yoloUpdateDTO");
-    return dto.getTurnId() == null ? null : parseUuid(dto.getTurnId(), "turnId");
+    return dto.getControlId() == null ? null : parseUuid(dto.getControlId(), "controlId");
   }
 
-  public static UUID toJobCancelTurnId(HarnessJobCancelDTO dto) {
+  public static UUID toJobCancelControlId(HarnessJobCancelDTO dto) {
     requireNonNull(dto, "jobCancelDTO");
-    return parseUuid(dto.turnId(), "turnId");
+    return parseUuid(dto.controlId(), "controlId");
   }
 
   public static SetThreadYoloCommand toSetThreadYoloCommand(
@@ -112,7 +112,7 @@ public final class HarnessRuntimeRequestMapper {
         () ->
             switch (dto) {
               case HarnessToolInputDTO.Answer answer -> {
-                requireRequired(answer.turnId(), "turnId");
+                requireRequired(answer.controlId(), "controlId");
                 requireRequired(answer.questionId(), "questionId");
                 if (!invocationId.equals(answer.questionId())) {
                   throw DomainException.validation(
@@ -121,7 +121,7 @@ public final class HarnessRuntimeRequestMapper {
                 yield new TurnToolInputSubmissionCommand(
                     threadId,
                     actorId,
-                    answer.turnId(),
+                    answer.controlId(),
                     answer.questionId(),
                     requireRequired(answer.submissionId(), "submissionId"),
                     false,
@@ -130,7 +130,7 @@ public final class HarnessRuntimeRequestMapper {
               case HarnessToolInputDTO.Decline decline -> new TurnToolInputSubmissionCommand(
                   threadId,
                   actorId,
-                  requireRequired(decline.turnId(), "turnId"),
+                  requireRequired(decline.controlId(), "controlId"),
                   invocationId,
                   requireRequired(decline.submissionId(), "submissionId"),
                   true,
@@ -150,7 +150,7 @@ public final class HarnessRuntimeRequestMapper {
       String threadId, String toolInvocationId, HarnessToolApprovalDTO dto, UUID actorId) {
     return new TurnToolApprovalCommand(
         actorId,
-        parseUuid(dto == null ? null : dto.getTurnId(), "turnId"),
+        parseUuid(dto == null ? null : dto.getControlId(), "controlId"),
         toToolApprovalCommand(threadId, toolInvocationId, dto));
   }
 
@@ -179,7 +179,7 @@ public final class HarnessRuntimeRequestMapper {
       UUID expectedHeadEntryId,
       UUID agentId,
       ExecutionSelection modelOverride,
-      UUID turnId,
+      UUID controlId,
       AgentMessage message) {}
 
   static TurnSubmission toTurnSubmission(
@@ -188,14 +188,14 @@ public final class HarnessRuntimeRequestMapper {
     UUID thread = parseUuid(threadId, "threadId");
     UUID requestKey = parseUuid(key, "Idempotency-Key");
     var message = new AgentMessage(AgentMessageRole.USER, toUserMessageContents(dto.contents()));
-    if (dto.turnId() != null) {
+    if (dto.controlId() != null) {
       if (dto.expectedHeadEntryId() != null
           || dto.agentId() != null
           || dto.modelOverride() != null) {
         throw DomainException.validation("request", "An append must not include start fields");
       }
       return new TurnSubmission(
-          thread, requestKey, null, null, null, parseUuid(dto.turnId(), "turnId"), message);
+          thread, requestKey, null, null, null, parseUuid(dto.controlId(), "controlId"), message);
     }
     return new TurnSubmission(
         thread,

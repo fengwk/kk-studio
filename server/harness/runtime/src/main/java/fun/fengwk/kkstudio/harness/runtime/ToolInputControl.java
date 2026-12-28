@@ -92,12 +92,12 @@ final class ToolInputControl {
                     + " does not belong to thread "
                     + command.threadId());
           }
-          requireTurnAnchor(tx, probe.turnStartEntryId(), command.actorId(), command.turnId());
+          requireTurnAnchor(tx, probe.turnStartEntryId(), command.actorId(), command.controlId());
           if (probe.status() == ToolInvocationStatus.SUCCEEDED) {
             return replayAccepted(probe, command);
           }
           TurnAdmission.requireActor(
-              tx, thread, command.turnId(), command.actorId(), driverRegistry);
+              tx, thread, command.controlId(), command.actorId(), driverRegistry);
           LockedThreadContext locked = ThreadContextLock.loadTools(tx, thread);
           if (!(locked.context() instanceof ThreadContext.ToolActive active)) {
             throw notApplicable(
@@ -125,7 +125,7 @@ final class ToolInputControl {
     Objects.requireNonNull(command, "command");
     ToolApprovalCommand approval = command.approval();
     UUID actorId = command.actorId();
-    UUID turnId = command.turnId();
+    UUID controlId = command.controlId();
     return store.transaction(
         tx -> {
           ThreadState thread = lockForControl(tx, approval.threadId());
@@ -144,7 +144,7 @@ final class ToolInputControl {
                     + " does not belong to thread "
                     + approval.threadId());
           }
-          requireTurnAnchor(tx, probe.turnStartEntryId(), actorId, turnId);
+          requireTurnAnchor(tx, probe.turnStartEntryId(), actorId, controlId);
           ToolApproval probeApproval = probe.approval();
           if (probeApproval == null || !probeApproval.required()) {
             throw approvalNotApplicable(
@@ -153,7 +153,7 @@ final class ToolInputControl {
           if (probeApproval.decision() != null) {
             return replayDecidedApproval(tx, probe, approval, actorId);
           }
-          TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
+          TurnAdmission.requireActor(tx, thread, controlId, actorId, driverRegistry);
           return decideUndecidedApproval(tx, thread, probe, approval, actorId);
         });
   }
@@ -164,12 +164,12 @@ final class ToolInputControl {
   }
 
   private static void requireTurnAnchor(
-      HarnessStore.Transaction tx, UUID anchorId, UUID actorId, UUID turnId) {
+      HarnessStore.Transaction tx, UUID anchorId, UUID actorId, UUID controlId) {
     var entry = tx.entries().find(anchorId).orElseThrow();
     if (!(entry.payload() instanceof TurnStartPayload start)
         || start.identity() == null
         || !start.identity().actorId().equals(actorId)
-        || !start.identity().turnId().equals(turnId)) {
+        || !start.identity().controlId().equals(controlId)) {
       throw DomainException.conflict(
           HarnessConflictReason.TURN_TARGET_INACTIVE.name(),
           "interaction does not belong to this actor and turn");
@@ -189,7 +189,7 @@ final class ToolInputControl {
     ToolResultMetadata metadata = outcome.toolResultMetadata();
     var anchor =
         tx.entries().loadCurrent(metadata.assistantEntryId()).openTurnStart().orElseThrow();
-    requireTurnAnchor(tx, anchor.id(), command.actorId(), command.turnId());
+    requireTurnAnchor(tx, anchor.id(), command.actorId(), command.controlId());
     ToolInputReceipt receipt = metadata.inputReceipt();
     if (receipt == null) {
       throw notApplicable(

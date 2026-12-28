@@ -43,7 +43,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
   private final String modelCallId;
   private final ExpectedFile expectedFile;
   private final ToolGateway.RemoteExecutionObserver remoteExecutions;
-  private final UUID turnId;
+  private final UUID controlId;
   private final String executionCwd;
   private final String imageInputTier;
 
@@ -53,7 +53,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
       String modelCallId,
       ExpectedFile expectedFile,
       ToolGateway.RemoteExecutionObserver remoteExecutions,
-      UUID turnId,
+      UUID controlId,
       String executionCwd,
       String imageInputTier) {
     this.environmentId = Objects.requireNonNull(environmentId, "environmentId");
@@ -61,7 +61,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
     this.modelCallId = Objects.requireNonNull(modelCallId, "modelCallId");
     this.expectedFile = expectedFile;
     this.remoteExecutions = Objects.requireNonNull(remoteExecutions, "remoteExecutions");
-    this.turnId = turnId;
+    this.controlId = controlId;
     this.executionCwd = executionCwd;
     this.imageInputTier = imageInputTier;
   }
@@ -97,9 +97,11 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
             new EnvironmentCapabilityCall(remoteExecutionId.toString(), arguments),
             request.timeout(),
             expectedFile,
-            turnId != null && EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())
+            controlId != null && EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())
                 ? new Execution(
-                    remoteExecutionId, turnId, Objects.requireNonNull(executionCwd, "executionCwd"))
+                    remoteExecutionId,
+                    controlId,
+                    Objects.requireNonNull(executionCwd, "executionCwd"))
                 : null,
             imageInputTier);
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();

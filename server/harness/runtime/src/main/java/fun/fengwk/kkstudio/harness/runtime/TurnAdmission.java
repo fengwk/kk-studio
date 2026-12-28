@@ -81,7 +81,7 @@ final class TurnAdmission {
       if ((activity.status() != ThreadRuntimeStatus.RUNNING
               && activity.status() != ThreadRuntimeStatus.WAITING)
           || active == null
-          || !active.turnId().equals(append.turnId())
+          || !active.controlId().equals(append.controlId())
           || !active.actorId().equals(append.actorId())) {
         throw conflict(
             HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
@@ -174,7 +174,7 @@ final class TurnAdmission {
         .filter(command -> matchesRequest(command, append.actorId(), digest))
         .map(command -> CommandTurns.identity(tx, command))
         .filter(identity -> append.actorId().equals(identity.actorId()))
-        .filter(identity -> append.turnId().equals(identity.turnId()));
+        .filter(identity -> append.controlId().equals(identity.controlId()));
   }
 
   /** Rejects an append whose idempotency key was already used by a different request or actor. */
@@ -224,11 +224,13 @@ final class TurnAdmission {
   static TurnIdentity requireActor(
       HarnessStore.Transaction tx,
       ThreadState root,
-      UUID turnId,
+      UUID controlId,
       UUID actorId,
       DriverRegistry drivers) {
     TurnIdentity active = current(tx, root, drivers);
-    if (active == null || !active.turnId().equals(turnId) || !active.actorId().equals(actorId)) {
+    if (active == null
+        || !active.controlId().equals(controlId)
+        || !active.actorId().equals(actorId)) {
       throw conflict(
           HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
     }
@@ -241,7 +243,7 @@ final class TurnAdmission {
       throw conflict(
           HarnessConflictReason.IDEMPOTENCY_KEY_REUSED, "key does not match an accepted turn");
     }
-    return new TurnReceipt(root.sessionId(), root.id(), command.sequence(), identity.turnId());
+    return new TurnReceipt(root.sessionId(), root.id(), command.sequence(), identity.controlId());
   }
 
   static String requestDigest(TurnCommand command, UserMessageCommandPayload input) {
@@ -254,7 +256,9 @@ final class TurnAdmission {
             .add(start.agent().agentId().toString());
         scope.add(HarnessJson.STRICT_DECIMAL.valueToTree(start.modelOverride()));
       }
-      case TurnCommand.Append append -> scope.add("APPEND_TO_TURN").add(append.turnId().toString());
+      case TurnCommand.Append append -> scope
+          .add("APPEND_TO_TURN")
+          .add(append.controlId().toString());
     }
     scope.add(ThreadCommandPayloadJsonCodec.requestHash(input));
     return Sha256.hex(scope.toString().getBytes(StandardCharsets.UTF_8));

@@ -57,7 +57,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
 
     /** Handles only receipt messages from an authenticated source daemon, without active lookup. */
     default ExecutionResult receipt(
-        EnvironmentId source, UUID sourceExecutionId, UUID turnId, List<String> args) {
+        EnvironmentId source, UUID sourceExecutionId, UUID controlId, List<String> args) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
   }
@@ -89,22 +89,22 @@ public class ExecutionOperations implements ExecutionCallHandler {
     }
     var identity = call.getExecution();
     UUID executionId;
-    UUID turnId;
+    UUID controlId;
     try {
       executionId = UUID.fromString(identity.getExecutionId());
-      turnId = UUID.fromString(identity.getControlId());
+      controlId = UUID.fromString(identity.getControlId());
     } catch (IllegalArgumentException invalidIdentity) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
     var args = call.getArgsList();
     if (("env.exec".equals(call.getOperation()) || "env.cp".equals(call.getOperation()))
         && isReceipt(args)) {
-      return operation.receipt(source, executionId, turnId, args);
+      return operation.receipt(source, executionId, controlId, args);
     }
     var execution =
         executions
             .find(executionId)
-            .filter(active -> active.turnId().equals(turnId))
+            .filter(active -> active.controlId().equals(controlId))
             .filter(active -> Objects.equals(active.cwd(), identity.getCwd()))
             .filter(active -> source.value().equals(active.environment()))
             .orElse(null);
