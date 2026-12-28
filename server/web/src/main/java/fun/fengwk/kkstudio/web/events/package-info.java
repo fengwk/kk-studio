@@ -21,7 +21,7 @@
  * {"type":"unsubscribe","resource":{...}}
  * {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<canonical UUID>"}}
  * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","publicKey":"<base64url>","views":[{"environmentId":"<canonical UUID>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
- * {"type":"file-grant","mode":"upload","requestId":"<canonical UUID>","chatSpaceId":"<canonical UUID>","publicKey":"<base64url>","environmentId":"<canonical UUID>","cwd":"<string>","operationId":"<canonical UUID>","sessionId"|"createKey":"<canonical UUID>"}
+ * {"type":"file-grant","mode":"upload","requestId":"<canonical UUID>","chatSpaceId":"<canonical UUID>","publicKey":"<base64url>","environmentId":"<canonical UUID>","cwd":"<string>","operationId":"<canonical UUID>","sessionId":"<canonical UUID>","threadId":"<canonical UUID>"}
  * {"type":"file-grant","mode":"read","requestId":"<canonical UUID>","chatSpaceId":"<canonical UUID>","publicKey":"<base64url>","operationId":"<canonical UUID>","receiptId":"<canonical UUID>"}
  * {"type":"p2p-offer","signalId":"<canonical UUID>","environmentId":"<canonical UUID>","daemonInstanceId":"<canonical UUID>","publicKey":"<base64url>","offer":"<SDP>"}
  * }</pre>
@@ -32,8 +32,8 @@
  * 围栏字段显式 null 非法。每个连接固定一个 browserSessionId；同 revision 相同内容幂等， 更高 revision 原子替换。ACK 的 intents 每项对应一条
  * pending；持续登记的相同意图保留初次接受的 intentRevision。
  *
- * <p>{@code file-grant} 的 upload 必须且只能提供 sessionId 或 createKey 之一；{@code p2p-offer} 的 publicKey 是
- * 32 字节公钥的无填充 base64url，offer 不超过单帧 16384 字节。
+ * <p>{@code file-grant} 的 upload 既有会话必须同时提供 sessionId 与 threadId，或只提供 createKey 作为创建预绑定；{@code
+ * p2p-offer} 的 publicKey 是 32 字节公钥的无填充 base64url，offer 不超过单帧 16384 字节。
  *
  * <p>服务端帧：
  *

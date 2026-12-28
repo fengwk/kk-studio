@@ -274,13 +274,14 @@ describe('ThreadPaneRenderer', () => {
   it('keeps draft attachment retry identity through archive and restore', async () => {
     const user = userEvent.setup()
     const { tempUpload } = fakeTempUpload({ failTimes: 1 })
-    vi.spyOn(tempAttachments, 'bindTempAttachmentUpload').mockReturnValue(tempUpload)
+    const bindSpy = vi.spyOn(tempAttachments, 'bindTempAttachmentUpload').mockReturnValue(tempUpload)
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'Session', threads: [],
         environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     const { setArchived } = renderThreadPane()
     await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, fileOf('draft.txt', 'text/plain'))
+    expect(bindSpy).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sessionId: SESSION, threadId: THREAD }))
     const retry = { name: '重试上传 draft.txt' }
     expect(await screen.findByRole('button', retry)).toBeEnabled()
     setArchived(true)

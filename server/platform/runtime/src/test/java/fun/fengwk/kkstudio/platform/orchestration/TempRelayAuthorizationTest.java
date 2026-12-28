@@ -13,14 +13,21 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
@@ -32,6 +39,7 @@ import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,6 +50,7 @@ class TempRelayAuthorizationTest {
   private final UUID user = UUID.randomUUID();
   private final UUID space = UUID.randomUUID();
   private final UUID session = UUID.randomUUID();
+  private final UUID root = UUID.randomUUID();
   private final UUID environment = UUID.randomUUID();
   private final UUID operation = UUID.randomUUID();
   private final Daemon daemon =
@@ -53,15 +62,23 @@ class TempRelayAuthorizationTest {
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final SpaceRelations relations = mock(SpaceRelations.class);
   private final TempUploadReceiptService receipts = mock(TempUploadReceiptService.class);
+  private final HarnessPlacementQuery placements = mock(HarnessPlacementQuery.class);
+  private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
+
+  @SuppressWarnings("unchecked")
+  private final ObjectProvider<ThreadWorkspaces> workspacesProvider = mock(ObjectProvider.class);
+
   private final TempRelayAuthorization authorization =
       new TempRelayAuthorization(
           access,
           relations,
           receipts,
+          placements,
+          workspacesProvider,
           Clock.fixed(NOW, ZoneOffset.UTC),
           mock(PlatformTransactionManager.class));
 
-  // Environment use alone never grants a different space's session or another cwd.
+  // Environment use alone never grants a different space's session, root or cwd.
   @Test
   void rejectsSendsOutsideAuthorizedPlacement() {
     when(access.canUploadTemp(user, environment, space)).thenReturn(true);
@@ -69,39 +86,73 @@ class TempRelayAuthorizationTest {
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), environment, CWD)));
     assertThrows(
         DomainException.class,
-        () -> authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation));
+        () ->
+            authorization.authorizeUpload(
+                user, space, daemon, CWD, session, root, null, operation));
     when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, "/different")));
     assertThrows(
         DomainException.class,
-        () -> authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation));
+        () ->
+            authorization.authorizeUpload(
+                user, space, daemon, CWD, session, root, null, operation));
     assertThrows(
         DomainException.class,
         () ->
             authorization.authorizeUpload(
-                user, UUID.randomUUID(), daemon, CWD, null, SHA256, operation));
+                user, UUID.randomUUID(), daemon, CWD, null, null, SHA256, operation));
     verifyNoInteractions(receipts);
+  }
+
+  @Test
+  void distinguishesSameCwdRootsAndInheritsInternalChildrenToTheirPublicRoot() {
+    UUID otherRoot = UUID.randomUUID();
+    UUID child = UUID.randomUUID();
+    when(access.canUploadTemp(user, environment, space)).thenReturn(true);
+    when(access.visiblePlacement(user, session))
+        .thenReturn(Optional.of(new Placement(space, environment, CWD)));
+    when(workspacesProvider.getIfAvailable()).thenReturn(workspaces);
+    stubRoot(root, session, CWD);
+    stubRoot(otherRoot, session, CWD);
+    when(placements.threadRoots(List.of(child)))
+        .thenReturn(List.of(new ThreadRoot(child, root, session, ThreadKind.USER)));
+    when(workspaces.find(root))
+        .thenReturn(Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, CWD)));
+
+    var first =
+        authorization.authorizeUpload(user, space, daemon, CWD, session, root, null, operation);
+    var second =
+        authorization.authorizeUpload(
+            user, space, daemon, CWD, session, otherRoot, null, operation);
+    var inherited =
+        authorization.authorizeUpload(user, space, daemon, CWD, session, child, null, operation);
+
+    assertNotEquals(first.operationKey(), second.operationKey());
+    assertEquals(first.operationKey(), inherited.operationKey());
+    verify(workspaces, never()).find(child);
   }
 
   // A reconnect changes the route, not the operation key, and untrusted paths
   // or reports from a different route cannot be turned into receipts.
   @Test
   void registersOnlyVerifiedPublicationForTheGrantedRouteAndOperation() {
+    stubRoot(root, session, CWD);
     when(access.canUploadTemp(user, environment, space)).thenReturn(true);
     when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
-    var grant = authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation);
+    var grant =
+        authorization.authorizeUpload(user, space, daemon, CWD, session, root, null, operation);
     var reconnected =
         new Daemon(environment, daemon.instanceId(), UUID.randomUUID(), daemon.publicKey());
     assertEquals(
         grant.operationKey(),
         authorization
-            .authorizeUpload(user, space, reconnected, CWD, session, null, operation)
+            .authorizeUpload(user, space, reconnected, CWD, session, root, null, operation)
             .operationKey());
     assertNotEquals(
         grant.operationKey(),
         authorization
-            .authorizeUpload(user, space, daemon, CWD, null, SHA256, operation)
+            .authorizeUpload(user, space, daemon, CWD, null, null, SHA256, operation)
             .operationKey());
     UUID entry = UUID.randomUUID();
     String path = ".kk-studio/temp/" + environment + "/" + entry + "/file.txt";
@@ -136,7 +187,7 @@ class TempRelayAuthorizationTest {
     verifyNoInteractions(receipts);
     Registration expected =
         new Registration(
-            new Binding(user, space, session, null, environment, CWD),
+            new Binding(user, space, session, root, null, environment, CWD),
             entry,
             "file.txt",
             "text/plain",
@@ -159,10 +210,12 @@ class TempRelayAuthorizationTest {
 
   @Test
   void resolvesPublicationByCurrentDaemonRouteAndOperationIdWithoutTicketReference() {
+    stubRoot(root, session, CWD);
     when(access.canUploadTemp(user, environment, space)).thenReturn(true);
     when(access.visiblePlacement(user, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
-    var grant = authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation);
+    var grant =
+        authorization.authorizeUpload(user, space, daemon, CWD, session, root, null, operation);
     authorization.trackUpload(grant);
     UUID entry = UUID.randomUUID();
     var report =
@@ -200,21 +253,13 @@ class TempRelayAuthorizationTest {
   }
 
   @Test
-  void delegatesReadUsingTheAuthenticatedActorAndRequestedSpace() {
+  void keepsReadAndArchiveScopeSeparateFromUploaderIdentity() {
     UUID receiptId = UUID.randomUUID();
     var reference =
-        new Reference(
-            receiptId,
-            environment,
-            CWD,
-            ".kk-studio/temp/" + environment + "/" + receiptId + "/a.txt",
-            "a.txt",
-            "text/plain",
-            1,
-            SHA256);
+        new Reference(receiptId, environment, CWD, "path", "a.txt", "text/plain", 1, SHA256);
     var registration =
         new Registration(
-            new Binding(user, space, session, null, environment, CWD),
+            new Binding(user, space, session, root, null, environment, CWD),
             receiptId,
             "a.txt",
             "text/plain",
@@ -257,5 +302,14 @@ class TempRelayAuthorizationTest {
     assertNotEquals(
         TempRelayAuthorization.creationKeyHash(actor, targetSpace, key),
         TempRelayAuthorization.creationKeyHash(targetSpace, actor, key));
+  }
+
+  private void stubRoot(UUID threadId, UUID sessionId, String cwd) {
+    when(workspacesProvider.getIfAvailable()).thenReturn(workspaces);
+    when(placements.threadRoots(List.of(threadId)))
+        .thenReturn(List.of(new ThreadRoot(threadId, threadId, sessionId, ThreadKind.USER)));
+    when(workspaces.find(threadId))
+        .thenReturn(
+            Optional.of(new Directory(sessionId, environment, WorkspaceMode.EXISTING, cwd)));
   }
 }

@@ -3,12 +3,14 @@ package fun.fengwk.kkstudio.web.events;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
@@ -33,6 +35,9 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.RegisterAck;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeBody;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
@@ -49,6 +54,7 @@ import java.security.KeyPairGenerator;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -71,6 +77,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private JdbcClient jdbc;
   @Autowired private RelayGrants relayGrants;
   @Autowired private TempRelayAuthorization tempAuthorization;
+  @MockitoBean private ThreadWorkspaces threadWorkspaces;
 
   @Test
   @Timeout(45)
@@ -97,6 +104,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
           .param("environment", UUID.fromString(card.environmentId()))
           .param("actor", actor)
           .update();
+      UUID threadId = seedTarget(sessionId, UUID.fromString(card.environmentId()));
       try (var daemon = registerDaemon(http, card);
           var browser =
               MuxWebSocketTestClient.connect(
@@ -105,7 +113,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
         var target = relayGrants.requireReadyDaemon(UUID.fromString(card.environmentId()));
         UUID operationId = UUID.randomUUID();
         tempAuthorization.authorizeUpload(
-            actor, space, target, "/workspace", sessionId, null, operationId);
+            actor, space, target, "/workspace", sessionId, threadId, null, operationId);
         String requestId = UUID.randomUUID().toString();
         browser.sendText(
             json.writeValueAsString(
@@ -119,7 +127,8 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
                     "environmentId", card.environmentId(),
                     "cwd", "/workspace",
                     "operationId", operationId.toString(),
-                    "sessionId", sessionId.toString())));
+                    "sessionId", sessionId.toString(),
+                    "threadId", threadId.toString())));
 
         try (var io = Executors.newVirtualThreadPerTaskExecutor()) {
           var controlRead = io.submit(() -> readControlFrame(daemon.control().input()));
@@ -208,6 +217,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
           .param("environment", UUID.fromString(card.environmentId()))
           .param("actor", actor)
           .update();
+      UUID threadId = seedTarget(sessionId, UUID.fromString(card.environmentId()));
       try (var daemon = registerDaemon(http, card);
           var browser =
               MuxWebSocketTestClient.connect(
@@ -216,7 +226,7 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
         var target = relayGrants.requireReadyDaemon(UUID.fromString(card.environmentId()));
         UUID operationId = UUID.randomUUID();
         tempAuthorization.authorizeUpload(
-            actor, space, target, "/workspace", sessionId, null, operationId);
+            actor, space, target, "/workspace", sessionId, threadId, null, operationId);
         String requestId = UUID.randomUUID().toString();
         browser.sendText(
             json.writeValueAsString(
@@ -230,7 +240,8 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
                     "environmentId", card.environmentId(),
                     "cwd", "/workspace",
                     "operationId", operationId.toString(),
-                    "sessionId", sessionId.toString())));
+                    "sessionId", sessionId.toString(),
+                    "threadId", threadId.toString())));
 
         Envelope update = readControlFrame(daemon.control().input());
         assertGrantDetails(update, card, daemon, operationId);
@@ -381,6 +392,28 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
                                         .setAppliedVersion(
                                             config.getEnvironmentConfig().getVersion())))))
         .build();
+  }
+
+  private UUID seedTarget(UUID sessionId, UUID environmentId) {
+    UUID entryId = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    jdbc.sql(
+            "insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count) values (:id,:session,null,'ROOT','{}',0,0)")
+        .param("id", entryId)
+        .param("session", sessionId)
+        .update();
+    jdbc.sql(
+            "insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,root_thread_id,kind,execution_control,next_command_sequence,version) values (:id,:session,null,:head,:hash,'target',:id,'USER','RUNNABLE',1,0)")
+        .param("id", threadId)
+        .param("session", sessionId)
+        .param("head", entryId)
+        .param("hash", "a".repeat(64))
+        .update();
+    when(threadWorkspaces.find(threadId))
+        .thenReturn(
+            Optional.of(
+                new Directory(sessionId, environmentId, WorkspaceMode.EXISTING, "/workspace")));
+    return threadId;
   }
 
   private URI ws(String path) {

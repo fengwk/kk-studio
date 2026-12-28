@@ -59,6 +59,7 @@ public final class FileGrants {
       UUID operationId,
       String cwd,
       UUID sessionId,
+      UUID threadId,
       UUID createKey,
       UUID receiptId) {}
 
@@ -470,12 +471,17 @@ public final class FileGrants {
     }
     Request file = request.request();
     if (file.receiptId() != null) {
-      if (file.cwd() != null || file.sessionId() != null || file.createKey() != null) {
+      if (file.cwd() != null
+          || file.sessionId() != null
+          || file.threadId() != null
+          || file.createKey() != null) {
         throw DomainException.validation("request", "File read request has upload fields");
       }
     } else if (file.environmentId() == null
         || file.cwd() == null
-        || ((file.sessionId() == null) == (file.createKey() == null))) {
+        || (file.sessionId() != null
+            ? (file.threadId() == null || file.createKey() != null)
+            : (file.threadId() != null || file.createKey() == null))) {
       throw DomainException.validation("request", "File upload request is incomplete");
     }
   }
@@ -745,6 +751,7 @@ public final class FileGrants {
         target,
         request.cwd(),
         request.sessionId(),
+        request.threadId(),
         creationKeyHash,
         request.operationId());
   }

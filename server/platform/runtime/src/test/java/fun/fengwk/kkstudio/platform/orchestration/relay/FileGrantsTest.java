@@ -124,7 +124,7 @@ class FileGrantsTest {
             space,
             null,
             publicKey,
-            new FileGrants.Request(null, operation, null, null, null, receipt));
+            new FileGrants.Request(null, operation, null, null, null, null, receipt));
 
     assertEquals(expected, result);
     DomainException denied =
@@ -137,7 +137,7 @@ class FileGrantsTest {
                     space,
                     null,
                     publicKey,
-                    new FileGrants.Request(null, operation, null, null, null, receipt)));
+                    new FileGrants.Request(null, operation, null, null, null, null, receipt)));
     assertEquals("TEMP_RELAY_DENIED", denied.reason());
     ArgumentCaptor<FileGrants.IssueRequest> request =
         ArgumentCaptor.forClass(FileGrants.IssueRequest.class);
@@ -239,7 +239,7 @@ class FileGrantsTest {
         space,
         null,
         publicKey,
-        new FileGrants.Request(null, operation, null, null, null, receiptId));
+        new FileGrants.Request(null, operation, null, null, null, null, receiptId));
     when(authorization.authorizeRead(user, space, receiptId))
         .thenThrow(DomainException.forbidden("TEMP_RELAY_DENIED", "authorization revoked"));
     when(registry.revoke(any(), any(), any())).thenReturn(CompletableFuture.completedFuture(null));
@@ -381,7 +381,7 @@ class FileGrantsTest {
             space,
             null,
             publicKey,
-            new FileGrants.Request(null, operation, null, null, null, receiptId));
+            new FileGrants.Request(null, operation, null, null, null, null, receiptId));
 
     assertEquals(environment, result.environmentId());
     assertEquals(target.instanceId().toString(), result.daemonInstanceId());
@@ -425,7 +425,7 @@ class FileGrantsTest {
                     space,
                     null,
                     publicKey,
-                    new FileGrants.Request(null, operation, null, null, null, receiptId)));
+                    new FileGrants.Request(null, operation, null, null, null, null, receiptId)));
     assertEquals("TEMP_RELAY_DENIED", denied.reason());
     verify(registry, times(2)).upsert(eq(env), eq(instance), any(), any());
     verify(registry).setHoldersPresent(Map.of(ownerCaptor.getValue(), false));
@@ -482,13 +482,27 @@ class FileGrantsTest {
     var authorization = mock(TempRelayAuthorization.class);
     var upload =
         new FileGrants.Request(
-            environment, UUID.randomUUID(), "/work", UUID.randomUUID(), null, null);
-    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, UUID.randomUUID());
+            environment,
+            UUID.randomUUID(),
+            "/work",
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            null,
+            null);
+    var read =
+        new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, UUID.randomUUID());
     var grant = mock(TempRelayAuthorization.UploadGrant.class);
     when(grant.cwd()).thenReturn(upload.cwd());
     when(grant.operationKey()).thenReturn(upload.operationId().toString());
     when(authorization.authorizeUpload(
-            user, space, target, upload.cwd(), upload.sessionId(), null, upload.operationId()))
+            user,
+            space,
+            target,
+            upload.cwd(),
+            upload.sessionId(),
+            upload.threadId(),
+            null,
+            upload.operationId()))
         .thenReturn(grant);
     var receipt = mock(Reference.class);
     when(receipt.environmentId()).thenReturn(environment);
@@ -565,6 +579,7 @@ class FileGrantsTest {
                         f.target,
                         request.cwd(),
                         request.sessionId(),
+                        request.threadId(),
                         null,
                         request.operationId()))
                     .thenThrow(denied);
@@ -731,7 +746,14 @@ class FileGrantsTest {
       // Only the first check still sees the dormant upload; cleanup never revokes its receipt.
       verify(authorization, times(3))
           .authorizeUpload(
-              user, space, target, upload.cwd(), upload.sessionId(), null, upload.operationId());
+              user,
+              space,
+              target,
+              upload.cwd(),
+              upload.sessionId(),
+              upload.threadId(),
+              null,
+              upload.operationId());
       verify(authorization, never()).forgetUpload(any(), any());
     }
   }
@@ -782,6 +804,7 @@ class FileGrantsTest {
     UUID space = UUID.randomUUID();
     UUID environment = UUID.randomUUID();
     UUID session = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
     UUID operation = UUID.randomUUID();
     Daemon target =
         new Daemon(
@@ -798,7 +821,8 @@ class FileGrantsTest {
     var upload = mock(TempRelayAuthorization.UploadGrant.class);
     when(upload.cwd()).thenReturn("/workspace");
     when(upload.operationKey()).thenReturn(operation.toString());
-    when(authorization.authorizeUpload(user, space, target, "/workspace", session, null, operation))
+    when(authorization.authorizeUpload(
+            user, space, target, "/workspace", session, threadId, null, operation))
         .thenReturn(upload);
     StudioAccountService accounts = mock(StudioAccountService.class);
     ObjectProvider<EnvironmentDaemonServer> provider = mock(ObjectProvider.class);
@@ -827,7 +851,8 @@ class FileGrantsTest {
         holder,
         space,
         Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[32]),
-        new FileGrants.Request(environment, operation, "/workspace", session, null, null));
+        new FileGrants.Request(
+            environment, operation, "/workspace", session, threadId, null, null));
 
     verify(authorization).trackUpload(upload);
     ArgumentCaptor<DaemonGrantRegistry.Owner> owner =
@@ -901,6 +926,7 @@ class FileGrantsTest {
             f.target,
             f.upload.cwd(),
             f.upload.sessionId(),
+            f.upload.threadId(),
             null,
             f.upload.operationId()))
         .thenThrow(transientFailure);
@@ -929,10 +955,22 @@ class FileGrantsTest {
     UUID op2 = UUID.randomUUID();
     var req1 =
         new FileGrants.Request(
-            f.target.environmentId(), op1, "/work", f.upload.sessionId(), null, null);
+            f.target.environmentId(),
+            op1,
+            "/work",
+            f.upload.sessionId(),
+            f.upload.threadId(),
+            null,
+            null);
     var req2 =
         new FileGrants.Request(
-            f.target.environmentId(), op2, "/work", f.upload.sessionId(), null, null);
+            f.target.environmentId(),
+            op2,
+            "/work",
+            f.upload.sessionId(),
+            f.upload.threadId(),
+            null,
+            null);
     var grant1 = mock(TempRelayAuthorization.UploadGrant.class);
     when(grant1.cwd()).thenReturn("/work");
     when(grant1.operationKey()).thenReturn(op1.toString());
@@ -940,10 +978,24 @@ class FileGrantsTest {
     when(grant2.cwd()).thenReturn("/work");
     when(grant2.operationKey()).thenReturn(op2.toString());
     when(f.authorization.authorizeUpload(
-            f.source.userId(), f.space, f.target, "/work", f.upload.sessionId(), null, op1))
+            f.source.userId(),
+            f.space,
+            f.target,
+            "/work",
+            f.upload.sessionId(),
+            f.upload.threadId(),
+            null,
+            op1))
         .thenReturn(grant1);
     when(f.authorization.authorizeUpload(
-            f.source.userId(), f.space, f.target, "/work", f.upload.sessionId(), null, op2))
+            f.source.userId(),
+            f.space,
+            f.target,
+            "/work",
+            f.upload.sessionId(),
+            f.upload.threadId(),
+            null,
+            op2))
         .thenReturn(grant2);
 
     f.grants.issueSource(f.source.userId(), sharedHolder, f.space, f.target.publicKey(), req1);
@@ -955,7 +1007,14 @@ class FileGrantsTest {
     assertNotEquals(firstOwner, secondOwner);
 
     when(f.authorization.authorizeUpload(
-            f.source.userId(), f.space, f.target, "/work", f.upload.sessionId(), null, op1))
+            f.source.userId(),
+            f.space,
+            f.target,
+            "/work",
+            f.upload.sessionId(),
+            f.upload.threadId(),
+            null,
+            op1))
         .thenThrow(new TransientDataAccessResourceException("transient db error"));
 
     f.grants.reconcileFileGrants();
@@ -1023,7 +1082,8 @@ class FileGrantsTest {
     when(nodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     var authorization = mock(TempRelayAuthorization.class);
-    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, UUID.randomUUID());
+    var read =
+        new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, UUID.randomUUID());
     var receipt = mock(Reference.class);
     when(receipt.environmentId()).thenReturn(environment);
     when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());
@@ -1162,7 +1222,8 @@ class FileGrantsTest {
     when(nodes.route(new EnvironmentId(environment)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
     var authorization = mock(TempRelayAuthorization.class);
-    var read = new FileGrants.Request(null, UUID.randomUUID(), null, null, null, UUID.randomUUID());
+    var read =
+        new FileGrants.Request(null, UUID.randomUUID(), null, null, null, null, UUID.randomUUID());
     var receipt = mock(Reference.class);
     when(receipt.environmentId()).thenReturn(environment);
     when(receipt.managedEntryId()).thenReturn(UUID.randomUUID());

@@ -31,7 +31,13 @@ class TempUploadReceiptServiceTest {
         new TempUploadReceipt(
             new Registration(
                 new Binding(
-                    UUID.randomUUID(), UUID.randomUUID(), session, null, environment, "/work"),
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    session,
+                    UUID.randomUUID(),
+                    null,
+                    environment,
+                    "/work"),
                 receiptId,
                 "a.txt",
                 "text/plain",

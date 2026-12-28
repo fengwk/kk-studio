@@ -20,7 +20,8 @@ public class TempUploadReceiptRepository {
   public static final int MAX_EXPIRY_BATCH = 16;
   private static final String SELECT_SQL =
       """
-      select id, owner_user_id, space_id, session_id, creation_key_hash, environment_id,
+      select id, owner_user_id, space_id, target_session_id, target_thread_id, creation_key_hash,
+             consumed_session_id, environment_id,
              cwd, filename, declared_media_type, size_bytes, sha256,
              expires_at, consumed_at is not null as consumed,
              expires_at > statement_timestamp() as active
@@ -39,10 +40,10 @@ public class TempUploadReceiptRepository {
     return jdbc.sql(
                 """
         insert into temp_upload (
-            id, owner_user_id, space_id, session_id, creation_key_hash,
+            id, owner_user_id, space_id, target_session_id, target_thread_id, creation_key_hash,
             environment_id, cwd, filename, declared_media_type, size_bytes,
             sha256, created_at, expires_at
-        ) select :id, :ownerUserId, :spaceId, :sessionId, :creationKeyHash, :environmentId, :cwd, :filename,
+        ) select :id, :ownerUserId, :spaceId, :targetSessionId, :targetThreadId, :creationKeyHash, :environmentId, :cwd, :filename,
             :mediaType, :size, :sha256, date_trunc('milliseconds', statement_timestamp()), :expiry
         where :expiry > statement_timestamp()
         on conflict (id) do nothing
@@ -50,7 +51,8 @@ public class TempUploadReceiptRepository {
             .param("id", registration.managedEntryId())
             .param("ownerUserId", binding.userId())
             .param("spaceId", binding.spaceId())
-            .param("sessionId", binding.sessionId())
+            .param("targetSessionId", binding.targetSessionId())
+            .param("targetThreadId", binding.targetThreadId())
             .param("creationKeyHash", binding.creationKeyHash())
             .param("environmentId", binding.environmentId())
             .param("cwd", binding.cwd())
@@ -86,9 +88,9 @@ public class TempUploadReceiptRepository {
   public boolean markConsumed(UUID id, UUID sessionId) {
     return jdbc.sql(
                 """
-        update temp_upload set session_id = :sessionId,
+        update temp_upload set consumed_session_id = :sessionId,
             updated_at = current_timestamp, consumed_at = date_trunc('milliseconds', statement_timestamp())
-        where id = :id and consumed_at is null
+        where id = :id and consumed_at is null and consumed_session_id is null
         """
                     + ACTIVE)
             .param("id", id)
@@ -116,13 +118,15 @@ public class TempUploadReceiptRepository {
   }
 
   private static TempUploadReceipt mapRow(ResultSet rs, int rowNum) throws SQLException {
-    UUID sessionId = rs.getObject("session_id", UUID.class);
+    UUID targetSessionId = rs.getObject("target_session_id", UUID.class);
+    UUID targetThreadId = rs.getObject("target_thread_id", UUID.class);
     String creationKeyHash = rs.getString("creation_key_hash");
     Binding binding =
         new Binding(
             rs.getObject("owner_user_id", UUID.class),
             rs.getObject("space_id", UUID.class),
-            creationKeyHash == null ? sessionId : null,
+            targetSessionId,
+            targetThreadId,
             creationKeyHash,
             rs.getObject("environment_id", UUID.class),
             rs.getString("cwd"));
@@ -135,6 +139,6 @@ public class TempUploadReceiptRepository {
             rs.getLong("size_bytes"),
             rs.getString("sha256"),
             rs.getObject("expires_at", OffsetDateTime.class).toInstant()),
-        rs.getBoolean("consumed") ? sessionId : null);
+        rs.getObject("consumed_session_id", UUID.class));
   }
 }

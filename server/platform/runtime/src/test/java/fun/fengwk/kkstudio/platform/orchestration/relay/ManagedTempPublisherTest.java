@@ -50,8 +50,9 @@ class ManagedTempPublisherTest {
     UUID space = UUID.randomUUID();
     UUID sessionId = UUID.randomUUID();
     UUID entryId = UUID.randomUUID();
+    UUID rootThreadId = UUID.randomUUID();
     TempExecutionTarget execution =
-        new TempExecutionTarget(actor, space, sessionId, environment, "/work");
+        new TempExecutionTarget(actor, space, sessionId, rootThreadId, environment, "/work");
     byte[] content = "actual managed Temp content".getBytes(StandardCharsets.UTF_8);
 
     FileGrants fileGrants = mock(FileGrants.class);
@@ -136,6 +137,7 @@ class ManagedTempPublisherTest {
           .issueSource(
               eq(actor), holder.capture(), eq(space), any(String.class), grantRequest.capture());
       assertEquals(sessionId, grantRequest.getValue().sessionId());
+      assertEquals(rootThreadId, grantRequest.getValue().threadId());
       assertEquals("/work", grantRequest.getValue().cwd());
       ArgumentCaptor<byte[]> fileParams = ArgumentCaptor.forClass(byte[].class);
       verify(session).open(eq("file"), eq(2), fileParams.capture());

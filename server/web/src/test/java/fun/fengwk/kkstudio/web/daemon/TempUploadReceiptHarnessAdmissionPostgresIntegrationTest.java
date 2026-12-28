@@ -8,10 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -32,6 +34,9 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
@@ -46,6 +51,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -75,6 +81,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   @Autowired private TempUploadReceiptRepository receiptRepository;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
+  @MockitoBean private ThreadWorkspaces threadWorkspaces;
 
   @Test
   void openingTurnCreationConsumesCreationBoundTempReceipt() {
@@ -216,11 +223,28 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     var snapshot = new TurnIdentity.AgentRef(agentId, actor, "builtin");
     var writes = new TransactionTemplate(transactionManager);
     var binding =
-        new Binding(actor, scope.space(), root.sessionId(), null, scope.environment(), CWD);
+        new Binding(
+            actor,
+            scope.space(),
+            root.sessionId(),
+            root.threadId(),
+            null,
+            scope.environment(),
+            CWD);
     UUID invalid =
         register(
             new Binding(
-                actor, scope.space(), root.sessionId(), null, scope.environment(), "/other"));
+                actor,
+                scope.space(),
+                root.sessionId(),
+                root.threadId(),
+                null,
+                scope.environment(),
+                "/other"));
+    when(threadWorkspaces.find(root.threadId()))
+        .thenReturn(
+            Optional.of(
+                new Directory(root.sessionId(), scope.environment(), WorkspaceMode.EXISTING, CWD)));
     assertEquals(
         "TEMP_RECEIPT_BINDING_MISMATCH",
         assertThrows(
@@ -273,6 +297,105 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
       var payload = assertInstanceOf(UserMessageCommandPayload.class, command.payload());
       assertInstanceOf(TempFileMessageContent.class, payload.message().contents().getFirst());
     }
+  }
+
+  @Test
+  void sameCwdBranchesRejectSwappedReceiptsAndBranchCreationUsesPrebindingKey() {
+    var scope = scope();
+    var root = seedThreadBaseline(store);
+    UUID actor = scope.actor();
+    jdbc.update(
+        "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')",
+        scope.space(),
+        actor);
+    insertPlacement(scope, root.sessionId());
+    UUID branchThread = UUID.randomUUID();
+    jdbc.update(
+        "insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,root_thread_id,kind,execution_control,next_command_sequence,version) values (?,?,null,?,?,?,?,'USER','RUNNABLE',1,0)",
+        branchThread,
+        root.sessionId(),
+        root.rootEntryId(),
+        "b".repeat(64),
+        "same-cwd-branch",
+        branchThread);
+    when(threadWorkspaces.find(root.threadId()))
+        .thenReturn(
+            Optional.of(
+                new Directory(root.sessionId(), scope.environment(), WorkspaceMode.EXISTING, CWD)));
+    when(threadWorkspaces.find(branchThread))
+        .thenReturn(
+            Optional.of(
+                new Directory(root.sessionId(), scope.environment(), WorkspaceMode.EXISTING, CWD)));
+    UUID agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
+    var snapshot = new TurnIdentity.AgentRef(agentId, actor, "builtin");
+    var writes = new TransactionTemplate(transactionManager);
+
+    Binding branchABinding =
+        new Binding(
+            actor,
+            scope.space(),
+            root.sessionId(),
+            root.threadId(),
+            null,
+            scope.environment(),
+            CWD);
+    UUID receiptA = register(branchABinding);
+    assertEquals(
+        "TEMP_RECEIPT_BINDING_MISMATCH",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    start(
+                        writes,
+                        branchThread,
+                        root.rootEntryId(),
+                        snapshot,
+                        UUID.randomUUID(),
+                        receiptA))
+            .reason());
+    assertFalse(receiptRepository.find(receiptA).orElseThrow().consumed());
+    start(writes, root.threadId(), root.rootEntryId(), snapshot, UUID.randomUUID(), receiptA);
+    assertEquals(
+        root.sessionId(), receiptRepository.find(receiptA).orElseThrow().consumedBySessionId());
+    assertEquals(
+        root.threadId(),
+        receiptRepository.find(receiptA).orElseThrow().registration().binding().targetThreadId());
+
+    UUID branchKey = UUID.randomUUID();
+    UUID branchReceipt =
+        register(creationReceiptBinding(actor, scope.space(), branchKey, scope.environment()));
+    var branchSource = seedThreadBaseline(store);
+    insertPlacement(scope, branchSource.sessionId());
+    UUID createdThread = UUID.randomUUID();
+    var message = message(branchReceipt);
+    var opening =
+        new OpeningTurn(
+            actor,
+            branchKey,
+            null,
+            message,
+            snapshot,
+            new TurnIdentity.Placement(scope.environment(), actor, CWD),
+            scope.space());
+    writes.executeWithoutResult(
+        status ->
+            acceptance.createExecutionBranch(
+                branchSource.threadId(),
+                branchSource.rootEntryId(),
+                null,
+                createdThread,
+                "Branch",
+                opening,
+                null));
+    var consumed = receiptRepository.find(branchReceipt).orElseThrow();
+    assertTrue(consumed.consumed());
+    assertEquals(branchSource.sessionId(), consumed.consumedBySessionId());
+    assertEquals(branchReceipt, consumed.registration().managedEntryId());
+    assertEquals(
+        createdThread,
+        store.transaction(tx -> tx.threads().find(createdThread)).orElseThrow().id());
   }
 
   private TurnReceipt start(
@@ -345,6 +468,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     return new Binding(
         actor,
         space,
+        null,
         null,
         TempRelayAuthorization.creationKeyHash(actor, space, createKey),
         environment,

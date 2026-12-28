@@ -105,6 +105,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
                   operationId,
                   execution.cwd(),
                   execution.session(),
+                  execution.rootThread(),
                   null,
                   null));
       grantIssued = true;

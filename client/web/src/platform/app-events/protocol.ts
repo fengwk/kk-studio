@@ -176,8 +176,8 @@ export type ApplicationEventIdeUseView =
     } & ApplicationEventIdeOpenIntent)
 
 export type FileUploadTarget = { chatSpaceId: string; environmentId: string; cwd: string } & (
-  | { sessionId: string; createKey?: never }
-  | { createKey: string; sessionId?: never }
+  | { sessionId: string; threadId: string; createKey?: never }
+  | { createKey: string; sessionId?: never; threadId?: never }
 )
 
 /** File grant's shared intent fields; wire-only type, requestId and publicKey are added by the manager. */
