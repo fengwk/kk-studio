@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.MissingNode;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -19,8 +20,8 @@ import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.DisplayRow;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
@@ -54,16 +55,19 @@ public final class HarnessResponseCatalog {
   private final ModelRepository modelRepository;
   private final HarnessThreadTreeActorQuery treeActors;
   private final ModelRuntimeConfigParser modelConfigParser;
+  private final DriverRegistry driverRegistry;
 
   public HarnessResponseCatalog(
       AgentAccessQuery agentAccess,
       ModelRepository modelRepository,
       HarnessThreadTreeActorQuery treeActors,
-      ModelRuntimeConfigParser modelConfigParser) {
+      ModelRuntimeConfigParser modelConfigParser,
+      DriverRegistry driverRegistry) {
     this.agentAccess = Objects.requireNonNull(agentAccess, "agentAccess");
     this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
     this.treeActors = Objects.requireNonNull(treeActors, "treeActors");
     this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
+    this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
   }
 
   /** Model in effect and execution-override display data for one branch settings value. */
@@ -82,24 +86,32 @@ public final class HarnessResponseCatalog {
       Map<UUID, String> agentNames,
       Map<String, String> modelNames,
       Map<UUID, UUID> childAgentIds,
-      Map<BranchSettings, BranchView> branches) {
+      Map<BranchSettings, BranchView> branches,
+      Function<String, Set<String>> settingFieldWhitelists) {
     public Lookup {
       agentNames = Map.copyOf(agentNames);
       modelNames = Map.copyOf(modelNames);
       childAgentIds = Map.copyOf(childAgentIds);
       branches = Map.copyOf(branches);
+      settingFieldWhitelists =
+          Objects.requireNonNull(settingFieldWhitelists, "settingFieldWhitelists");
     }
 
     public static Lookup empty() {
-      return new Lookup(Map.of(), Map.of(), Map.of(), Map.of());
+      return new Lookup(Map.of(), Map.of(), Map.of(), Map.of(), driver -> Set.of());
+    }
+
+    /** Driver 提供的公开设置字段白名单；未提供时返回空集。 */
+    public Set<String> publicSettingFields(String driverId) {
+      return Set.copyOf(settingFieldWhitelists.apply(driverId));
     }
 
     public @Nullable String agentName(UUID agentId) {
       return agentNames.get(agentId);
     }
 
-    public @Nullable String modelName(String frozenModelName) {
-      return modelNames.get(frozenModelName);
+    public @Nullable String modelName(String modelRef) {
+      return modelNames.get(modelRef);
     }
 
     public BranchView branch(BranchSettings settings) {
@@ -124,7 +136,8 @@ public final class HarnessResponseCatalog {
       Collection<UUID> childThreadIds) {
     Set<BranchSettings> allBranches = new HashSet<>(branches);
     Set<UUID> children = new HashSet<>(childThreadIds);
-    Set<FrozenModelIdentity> modelIdentities = new HashSet<>();
+    Set<String> modelRefs = new HashSet<>();
+    Set<UUID> modelIds = new HashSet<>();
     for (Entry entry : entries) {
       if (entry.payload() instanceof NotificationPayload notification
           && notification.job() != null
@@ -137,7 +150,8 @@ public final class HarnessResponseCatalog {
       }
       ModelSelection selection = modelSelection(entry.payload());
       if (selection != null) {
-        modelIdentities.add(FrozenModelIdentity.decode(selection.modelName()));
+        modelRefs.add(selection.modelRef());
+        modelIds.add(Uuids.parseCanonical(selection.modelRef(), "modelRef"));
       }
     }
     Map<UUID, UUID> childAgentIds = treeActors.currentAgentIds(children);
@@ -151,10 +165,6 @@ public final class HarnessResponseCatalog {
             .stream()
             .collect(Collectors.toMap(DisplayRow::id, Function.identity()));
 
-    Set<UUID> modelIds = new HashSet<>();
-    for (FrozenModelIdentity identity : modelIdentities) {
-      modelIds.add(identity.assetId());
-    }
     for (BranchSettings branch : allBranches) {
       BuiltinExecution.Selection selection = builtinSelection(branch, agents.get(branch.agentId()));
       if (selection != null) {
@@ -178,10 +188,10 @@ public final class HarnessResponseCatalog {
       }
     }
     Map<String, String> modelNames = new HashMap<>();
-    for (FrozenModelIdentity identity : modelIdentities) {
-      Model model = ownedModel(models, identity.assetId(), identity.ownerUserId());
+    for (String modelRef : modelRefs) {
+      Model model = models.get(Uuids.parseCanonical(modelRef, "modelRef"));
       if (model != null) {
-        modelNames.put(identity.encode(), model.name());
+        modelNames.put(modelRef, model.name());
       }
     }
     Map<BranchSettings, BranchView> branchViews = new HashMap<>();
@@ -189,7 +199,8 @@ public final class HarnessResponseCatalog {
       branchViews.put(
           branch, branchView(branch, agents.get(branch.agentId()), models, groupMembers));
     }
-    return new Lookup(agentNames, modelNames, childAgentIds, branchViews);
+    return new Lookup(
+        agentNames, modelNames, childAgentIds, branchViews, driverRegistry::publicSettingFields);
   }
 
   static @Nullable BranchSettings branchSettings(EntryPayload payload) {

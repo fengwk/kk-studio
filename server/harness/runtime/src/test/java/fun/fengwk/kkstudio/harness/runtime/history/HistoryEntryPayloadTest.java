@@ -323,7 +323,7 @@ class HistoryEntryPayloadTest {
     assertEquals(
         "synthetic tool results must be UNKNOWN with HISTORY_CUT reason",
         syntheticWrongStatus.getMessage());
-    ToolInputReceipt receipt = new ToolInputReceipt(id(21L), "alice", Instant.EPOCH);
+    ToolInputReceipt receipt = new ToolInputReceipt(id(21L), id(22L), Instant.EPOCH);
     IllegalArgumentException syntheticWithReceipt =
         assertThrows(
             IllegalArgumentException.class,
@@ -346,102 +346,63 @@ class HistoryEntryPayloadTest {
 
   @Test
   void turnEndPayloadEnforcesOutcomeMatrix() {
-    assertEquals(
-        new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, true, null, null),
-        new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, true, null, null));
-    assertEquals(
-        new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, null, null),
-        new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, null, null));
+    for (boolean continues : List.of(true, false)) {
+      assertEquals(
+          new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, continues, null),
+          new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, continues, null));
+    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, TurnEndReason.CANCELLED));
 
+    for (TurnEndReason reason :
+        List.of(
+            TurnEndReason.TURN_FAILED,
+            TurnEndReason.OUTPUT_TRUNCATED,
+            TurnEndReason.CONTENT_FILTERED)) {
+      assertEquals(
+          new TurnEndPayload(id(7L), TurnEndOutcome.FAILED, false, reason).reason(), reason);
+    }
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.COMPLETED, false, TurnEndReason.CANCELLED, null));
+        () -> new TurnEndPayload(id(7L), TurnEndOutcome.FAILED, false, null));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, null, id(8L)));
+        () -> new TurnEndPayload(id(7L), TurnEndOutcome.FAILED, false, TurnEndReason.USER_STOP));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new TurnEndPayload(id(7L), TurnEndOutcome.FAILED, true, TurnEndReason.TURN_FAILED));
 
-    assertEquals(
-        new TurnEndPayload(id(7L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null),
-        new TurnEndPayload(id(7L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null));
+    for (TurnEndReason reason : List.of(TurnEndReason.USER_STOP, TurnEndReason.ACCESS_REVOKED)) {
+      assertEquals(
+          new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, reason).reason(), reason);
+    }
     assertThrows(
         IllegalArgumentException.class,
-        () -> new TurnEndPayload(id(7L), TurnEndOutcome.FAILED, false, null, null));
+        () -> new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.CANCELLED));
     assertThrows(
         IllegalArgumentException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.FAILED, false, TurnEndReason.USER_STOP, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.FAILED, false, TurnEndReason.CANCELLED, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.FAILED, true, TurnEndReason.TURN_FAILED, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, id(8L)));
+        () -> new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, true, TurnEndReason.USER_STOP));
 
-    assertEquals(
-        new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, id(8L)),
-        new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, id(8L)));
-    assertEquals(
-        new TurnEndPayload(
-            id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.ACCESS_REVOKED, id(8L)),
-        new TurnEndPayload(
-            id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.ACCESS_REVOKED, id(8L)));
+    for (TurnEndReason reason : List.of(TurnEndReason.HISTORY_CUT, TurnEndReason.CANCELLED)) {
+      assertEquals(
+          new TurnEndPayload(id(7L), TurnEndOutcome.CANCELLED, false, reason).reason(), reason);
+    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new TurnEndPayload(id(7L), TurnEndOutcome.CANCELLED, false, null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new TurnEndPayload(id(7L), TurnEndOutcome.CANCELLED, false, TurnEndReason.USER_STOP));
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.CANCELLED, id(8L)));
-    assertThrows(
-        NullPointerException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.STOPPED, true, TurnEndReason.USER_STOP, id(8L)));
-
-    assertEquals(
-        new TurnEndPayload(
-            id(7L), TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
-        new TurnEndPayload(
-            id(7L), TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null));
-    assertEquals(
-        new TurnEndPayload(
-            id(7L), TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, id(8L)),
-        new TurnEndPayload(
-            id(7L), TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, id(8L)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new TurnEndPayload(id(7L), TurnEndOutcome.CANCELLED, false, null, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.CANCELLED, false, TurnEndReason.USER_STOP, null));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new TurnEndPayload(
-                id(7L), TurnEndOutcome.CANCELLED, true, TurnEndReason.HISTORY_CUT, null));
+            new TurnEndPayload(id(7L), TurnEndOutcome.CANCELLED, true, TurnEndReason.HISTORY_CUT));
 
     assertThrows(
         NullPointerException.class,
-        () -> new TurnEndPayload(null, TurnEndOutcome.COMPLETED, false, null, null));
-    assertThrows(
-        NullPointerException.class, () -> new TurnEndPayload(id(7L), null, false, null, null));
+        () -> new TurnEndPayload(null, TurnEndOutcome.COMPLETED, false, null));
+    assertThrows(NullPointerException.class, () -> new TurnEndPayload(id(7L), null, false, null));
   }
 
   @Test

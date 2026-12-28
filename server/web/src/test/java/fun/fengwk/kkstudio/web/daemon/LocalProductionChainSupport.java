@@ -84,7 +84,7 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skillIds":[],"useProjectSkills":false,"subagentIds":[],"launchArgs":[]}
+        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"skillIds":[],"useProjectSkills":false,"allowDelegation":false,"subagentIds":[],"launchArgs":[]}
         """
                     .formatted(name, environment),
                 null,
@@ -135,8 +135,8 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
         "insert into chat_space_member(space_id,user_id,role) values (?,?,'OWNER')", space, actor);
     jdbc.update(
         """
-        insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values (?,0,?,?,?,?)
+        insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+        values ('EXISTING',?,0,?,?,?,?)
         """,
         space,
         session,

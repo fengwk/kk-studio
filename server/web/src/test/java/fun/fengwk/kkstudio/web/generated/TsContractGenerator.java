@@ -29,6 +29,8 @@ import tools.jackson.databind.introspect.BeanPropertyDefinition;
 import tools.jackson.databind.introspect.ClassIntrospector;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.harness.model.ModelPricing;
 import fun.fengwk.kkstudio.platform.catalog.dto.DecimalStringSerializer;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingRuleDTOSerializer;
@@ -830,6 +832,12 @@ final class TsContractGenerator {
     }
     if (type == SpaceRelations.Role.class) {
       return "ChatSpaceRelationsRole";
+    }
+    if (type == ScheduleTargetType.class) {
+      return "ChatSpaceScheduleTargetType";
+    }
+    if (type == ScheduleRunOutcome.class) {
+      return "ChatSpaceScheduleRunResult";
     }
     Class<?> enclosing = type.getEnclosingClass();
     if (enclosing == null) {

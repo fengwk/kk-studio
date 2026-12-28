@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -181,7 +182,7 @@ class HarnessExecutionEligibilityPostgresTest {
         TurnEndReason.ACCESS_REVOKED,
         store.transaction(
             tx ->
-                ((TurnEndPayload) tx.entries().find(stopped.headEntryId()).orElseThrow().payload())
+                ((StopPayload) tx.entries().find(stopped.headEntryId()).orElseThrow().payload())
                     .reason()));
     assertTrue(store.<Boolean>transaction(tx -> tx.work().lockClaimed(claim).isEmpty()));
     assertFalse(runtime.findThreadState(restored).orElseThrow().executionControl().isStopped());
@@ -296,7 +297,7 @@ class HarnessExecutionEligibilityPostgresTest {
                   tx.nextId(),
                   1,
                   tx.nextId(),
-                  ExecutionExitKind.LOCAL_TURN,
+                  ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(environment),
                   start);
@@ -339,7 +340,7 @@ class HarnessExecutionEligibilityPostgresTest {
                             child,
                             sequence,
                             new UserMessageCommandPayload(
-                                AgentMessage.user("input"), childInputIdentity, null, null, null),
+                                AgentMessage.user("input"), childInputIdentity, null, null),
                             tx.nextId(),
                             "0".repeat(64),
                             null,
@@ -472,7 +473,7 @@ class HarnessExecutionEligibilityPostgresTest {
               return String.join("\n", jdbc.queryForList("explain " + query, String.class));
             });
     assertTrue(plan.contains("idx_harness_entry_turn_end_start"), plan);
-    assertTrue(plan.contains("idx_local_turn_execution_thread_open"), plan);
+    assertTrue(plan.contains("idx_local_execution_thread_open"), plan);
   }
 
   @ParameterizedTest
@@ -527,7 +528,7 @@ class HarnessExecutionEligibilityPostgresTest {
                               childId,
                               1,
                               new UserMessageCommandPayload(
-                                  AgentMessage.user("child"), childIdentity, null, null, null),
+                                  AgentMessage.user("child"), childIdentity, null, null),
                               tx.nextId(),
                               "0".repeat(64),
                               null,
@@ -662,7 +663,7 @@ class HarnessExecutionEligibilityPostgresTest {
                   tx.nextId(),
                   1,
                   tx.nextId(),
-                  ExecutionExitKind.LOCAL_TURN,
+                  ExecutionExitKind.LOCAL_EXECUTION,
                   null,
                   EnvironmentId.of(environment),
                   start);
@@ -785,7 +786,7 @@ class HarnessExecutionEligibilityPostgresTest {
         List.of(
             StoreTestSupport.userMessagePayload(),
             StoreTestSupport.assistantPayload(),
-            new TurnEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null, null))) {
+            new TurnEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null))) {
       UUID entry = tx.nextId();
       tx.entries().insert(new Entry(entry, thread.sessionId(), parent, payload, tx.now()));
       parent = entry;
@@ -808,7 +809,7 @@ class HarnessExecutionEligibilityPostgresTest {
                       tx.nextId(),
                       1,
                       tx.nextId(),
-                      ExecutionExitKind.LOCAL_TURN,
+                      ExecutionExitKind.LOCAL_EXECUTION,
                       null,
                       EnvironmentId.of(environment),
                       start);
@@ -827,13 +828,18 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         """
         insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
-            turn_id, copy_from_environment_id, receipt_environment_id,
+            control_id, copy_from_environment_id, receipt_environment_id,
             receipt_daemon_instance_id, probe_until, next_probe_at)
         values (?, 'COPY', ?, ?, ?, ?, ?, now(), now())
         """,
         copy.executionId(),
         copy.parentExecutionId(),
-        copy.invocationId(),
+        store.<UUID>readSnapshot(
+            tx ->
+                ((TurnStartPayload)
+                        tx.entries().find(copy.turnStartEntryId()).orElseThrow().payload())
+                    .identity()
+                    .turnId()),
         copySource,
         destination,
         UUID.randomUUID());

@@ -288,9 +288,9 @@ class ChatOwnTable {
 
 test('table ownership includes every production module, but not test fixtures', () => {
   const root = createRoot({
-    'server/schema/src/main/resources/db/migration/V1__schema.sql': `${schema}create table local_turn_execution (id uuid primary key);`,
+    'server/schema/src/main/resources/db/migration/V1__schema.sql': `${schema}create table local_execution (id uuid primary key);`,
     'server/harness/runtime/src/main/java/example/Driver.java':
-      'class Driver { String sql = "select * from local_turn_execution"; }',
+      'class Driver { String sql = "select * from local_execution"; }',
     'server/common/src/main/java/example/Helper.java':
       'class Helper { String sql = "delete from harness_thread"; }',
     'server/mux/src/test/java/example/Fixture.java':
@@ -300,17 +300,30 @@ test('table ownership includes every production module, but not test fixtures', 
     const violations = diagnostics(root).filter(message => message.includes(' is owned by '))
     assert.deepEqual(violations.map(message => message.split(' is owned by ')[0]).sort(), [
       'server/common/src/main/java/example/Helper.java:1: harness_thread',
-      'server/harness/runtime/src/main/java/example/Driver.java:1: local_turn_execution',
+      'server/harness/runtime/src/main/java/example/Driver.java:1: local_execution',
     ])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 })
 
-test('table ownership guard allows only work-dependent read-only durable_work access', () => {
-  // Test intent: durable_work is the documented read-only exception for modules depending on work.
+test('table ownership guard restricts durable_work direct reads to Platform L3 read models', () => {
+  // Test intent: only Platform L3 read models may join durable_work directly; L2/apps must use the work read contract.
+  const platformDir = 'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform'
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': schema,
+    [`${platformDir}/harness/store/PlatformWorkRead.java`]:
+      `package fun.fengwk.kkstudio.platform.harness.store;
+class PlatformWorkRead {
+  static final String SQL = "select 1 from durable_work";
+}
+`,
+    [`${platformDir}/environment/EnvironmentWorkRead.java`]:
+      `package fun.fengwk.kkstudio.platform.environment;
+class EnvironmentWorkRead {
+  static final String SQL = "select exists (select 1 from durable_work where route_key = :id)";
+}
+`,
     'server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/infra/postgresql/ChatSpaceWorkRead.java':
       `package fun.fengwk.kkstudio.chatspace.infra.postgresql;
 class ChatSpaceWorkRead {
@@ -339,8 +352,21 @@ class IdeWorkRead {
   try {
     const messages = diagnostics(root)
     assert.equal(
-      messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
+      messages.some((message) => message.includes('PlatformWorkRead.java')),
       false,
+      'Platform L3 harness read model may join durable_work',
+    )
+    assert.equal(
+      messages.some((message) =>
+        message.includes('EnvironmentWorkRead.java:3: durable_work is owned by'),
+      ),
+      true,
+      'Platform L2 must use the centralized work read contract instead of reading durable_work',
+    )
+    assert.equal(
+      messages.some((message) => message.includes('ChatSpaceWorkRead.java')),
+      true,
+      'work-dependent apps must not read durable_work directly even for domain joins',
     )
     assert.equal(
       messages.some((message) =>
@@ -381,6 +407,41 @@ class BuiltinOwner {}
     assert.equal(
       messages.some((message) => message.includes('BuiltinOwner.java')),
       false,
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('driver history guard keeps product prompts in platform and model policy out of VisibleHistory', () => {
+  const root = createRoot({
+    'server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/system/2-collaboration.md':
+      'stale product prompt',
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/prompt/Prompts.java': `package fun.fengwk.kkstudio.harness.prompt;
+class Prompts { String path = "3-kk-cli.md"; }
+`,
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/history/VisibleHistory.java':
+      `package fun.fengwk.kkstudio.harness.runtime.history;
+class VisibleHistory {
+  boolean modelGroup;
+  String field = "modelId";
+}
+`,
+  })
+  try {
+    const messages = diagnostics(root).filter(
+      (message) =>
+        message.includes('product prompt') ||
+        message.includes('VisibleHistory must consume Driver whitelists'),
+    )
+    assert.equal(messages.length, 4, messages.join('\n'))
+    assert.equal(
+      messages.some((message) => message.includes('2-collaboration.md: product prompt templates')),
+      true,
+    )
+    assert.equal(
+      messages.some((message) => message.includes('product prompt templates must be assembled by platform (3-kk-cli.md)')),
+      true,
     )
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -441,7 +502,7 @@ test('private tables reject cross-package reads while owners keep access', () =>
   const root = createRoot({
     'server/schema/src/main/resources/db/migration/V1__schema.sql': `
 create table builtin_model_invocation (id uuid primary key);
-create table local_turn_execution (id uuid primary key);
+create table local_execution (id uuid primary key);
 create table login_session (token_hash char(64) primary key);
 create table harness_thread (id uuid primary key);
 `,
@@ -453,7 +514,7 @@ class OwnerPrivateRead {
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/OwnerPrivateRead.java': `package fun.fengwk.kkstudio.platform.harness.local;
 class OwnerPrivateRead {
-  static final String SQL = "select * from local_turn_execution";
+  static final String SQL = "select * from local_execution";
 }
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/OwnerLoginRead.java': `package fun.fengwk.kkstudio.platform.account;
@@ -468,7 +529,7 @@ class BuiltinPrivateLeak {
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/LocalPrivateLeak.java': `package fun.fengwk.kkstudio.platform.harness.store;
 class LocalPrivateLeak {
-  static final String SQL = "select * from local_turn_execution";
+  static final String SQL = "select * from local_execution";
 }
 `,
     'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/model/LoginPrivateLeak.java': `package fun.fengwk.kkstudio.platform.catalog.model;
@@ -494,7 +555,7 @@ class BuiltinPrivateWriteLeak {
     )
     assert.equal(
       messages.includes(
-        `${owner}/harness/store/LocalPrivateLeak.java:3: local_turn_execution is owned by ${owner}/harness/local and cannot be used here (from)`,
+        `${owner}/harness/store/LocalPrivateLeak.java:3: local_execution is owned by ${owner}/harness/local and cannot be used here (from)`,
       ),
       true,
       'local private table must reject cross-package read',

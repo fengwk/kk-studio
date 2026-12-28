@@ -2,8 +2,13 @@ package fun.fengwk.kkstudio.harness.spi.store;
 
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -37,8 +42,31 @@ public interface JoinStore {
   /** 统计父 Thread 下未完成的通知子 Join 数量。 */
   int countIncompleteChildren(UUID parentThreadId);
 
+  /** 批量统计各 parent 未完成通知子 Join 数（只含正计数键）；默认逐个回退，批量存储应覆盖。 */
+  default Map<UUID, Integer> countIncompleteChildrenByParent(Collection<UUID> parentIds) {
+    Map<UUID, Integer> result = new HashMap<>();
+    for (UUID parent : parentIds.stream().distinct().toList()) {
+      int count = countIncompleteChildren(parent);
+      if (count > 0) {
+        result.put(parent, count);
+      }
+    }
+    return result;
+  }
+
   /** 判断父 Thread 是否存在未完成的 SETTLE_OWNER_TURN 子 Join。 */
   boolean hasIncompleteOwnerChild(UUID parentThreadId);
+
+  /** 批量找出存在未完成 SETTLE_OWNER_TURN 子 Join 的 parent id；默认逐个回退。 */
+  default Set<UUID> parentIdsWithIncompleteOwnerChild(Collection<UUID> parentIds) {
+    Set<UUID> result = new HashSet<>();
+    for (UUID parent : parentIds.stream().distinct().toList()) {
+      if (hasIncompleteOwnerChild(parent)) {
+        result.add(parent);
+      }
+    }
+    return result;
+  }
 
   /** 全局统计未完成的执行子 Join 数量。 */
   int countIncompleteSubagent();

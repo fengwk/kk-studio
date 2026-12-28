@@ -6,10 +6,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Snapshot;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -18,14 +18,9 @@ import java.util.UUID;
 @Service
 public class TempUploadReceiptService {
   private final TempUploadReceiptRepository receipts;
-  private final TempScopeAccessChecker access;
 
-  public TempUploadReceiptService(
-      TempUploadReceiptRepository receipts, TempScopeAccessChecker access) {
+  public TempUploadReceiptService(TempUploadReceiptRepository receipts) {
     this.receipts = receipts;
-    // The product composition root supplies TempScopeAccessChecker; registration and consumption do
-    // not need it.
-    this.access = access;
   }
 
   /**
@@ -68,35 +63,29 @@ public class TempUploadReceiptService {
     return receipt.registration().reference();
   }
 
-  /** Checks Studio authorization only; the host must still grant a read lease for this entry. */
+  /** Reads publication facts once with the database's active flag at statement time. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Reference authorizeRead(UUID actorId, UUID spaceId, UUID receiptId) {
-    var active = receipts.findActive(receiptId);
-    Registration receipt =
-        active
-            .or(() -> receipts.find(receiptId))
-            .orElseThrow(TempUploadReceiptService::unavailable)
-            .registration();
-    Binding binding = receipt.binding();
-    if (!binding.spaceId().equals(spaceId)
-        || !access.canUseEnvironment(actorId, binding.environmentId(), binding.spaceId())) {
-      throw DomainException.forbidden(
-          "TEMP_RECEIPT_READ_FORBIDDEN", "Temp entry is not accessible in this space");
-    }
-    if (active.isEmpty()) {
-      throw DomainException.notFoundReason("TEMP_RECEIPT_EXPIRED", "Temp receipt has expired");
-    }
-    return receipt.reference();
+  public Snapshot requireSnapshot(UUID receiptId) {
+    return receipts.findSnapshot(receiptId).orElseThrow(TempUploadReceiptService::unavailable);
   }
 
-  /** Requires the receipt to have been accepted into this existing Session. */
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Reference authorizeArchive(UUID actorId, UUID spaceId, UUID sessionId, UUID receiptId) {
-    Reference reference = authorizeRead(actorId, spaceId, receiptId);
-    requireArchivedSource(
-        receipts.findActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable),
-        sessionId);
-    return reference;
+  /** Checks the database validity marker from the already-authorized snapshot. */
+  public Reference activeReference(Snapshot snapshot) {
+    requireActive(snapshot);
+    return snapshot.receipt().registration().reference();
+  }
+
+  /** Checks active and consumed Session facts on the same snapshot used for read authorization. */
+  public Reference archiveReference(Snapshot snapshot, UUID sessionId) {
+    requireActive(snapshot);
+    requireArchivedSource(snapshot.receipt(), sessionId);
+    return snapshot.receipt().registration().reference();
+  }
+
+  private static void requireActive(Snapshot snapshot) {
+    if (!snapshot.active()) {
+      throw DomainException.notFoundReason("TEMP_RECEIPT_EXPIRED", "Temp receipt has expired");
+    }
   }
 
   /**

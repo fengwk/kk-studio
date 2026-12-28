@@ -54,7 +54,7 @@ const ENVIRONMENT_WAIT_FIELDS = [
 
 const LOCAL_QUESTION_FIELDS = [
   'type', 'interactionId', 'threadId', 'sessionId', 'rootThreadId',
-  'spaceId', 'turnId', 'questionId', 'argumentsJson', 'createdAt',
+  'spaceId', 'controlId', 'questionId', 'argumentsJson', 'createdAt',
 ]
 
 /** 按判别属性返回该条目必须精确出现的字段。 */
@@ -71,7 +71,7 @@ const RECEIPT_FIELDS = [
   'threadId',
   'toolInvocationId',
   'submissionId',
-  'actor',
+  'actorId',
   'acceptedAt',
   'materialized',
 ]
@@ -205,7 +205,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；distributed 容器内无法回连宿主 loopback。
   requires: ['host-mock', 'tools'],
   title: '统一人工交互 API：ask_user 待处理列表、答案物化与门禁',
-  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按工具名冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 ChatSpace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页只含当前页 items、游标 nextCursor 与可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 返回 400；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），条目携带所属 ChatSpace 的 spaceId；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 turnId 和与路径 invocation 相等的 questionId，DECLINE 只携带 turnId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
+  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按工具名冻结为 WAITING_INPUT，不进审批）；ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon：GET /api/harness/interactions 按当前用户可见的 ChatSpace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页只含当前页 items、游标 nextCursor 与可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 返回 400；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），条目携带所属 ChatSpace 的 spaceId；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的 ANSWER 请求携带活动 controlId 和与路径 invocation 相等的 questionId，DECLINE 只携带 controlId（未知字段、缺失必填字段、未知判别、拒答携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const marker = `INTERACTION-PENDING-${suffix}`
@@ -229,7 +229,7 @@ registerCase({
     let space = null
     let sessionId = null
     let threadId = null
-    let activeTurnId = null
+    let activeControlId = null
     let primaryError = null
     try {
       const environment = await requireReadyEnvironment(ctx)
@@ -267,7 +267,7 @@ registerCase({
         agentId: catalog.agent.id,
         contents: [{ type: 'TEXT', text: marker }],
       })
-      activeTurnId = startReceipt.turnId
+      activeControlId = startReceipt.controlId
       assert(
         startReceipt.threadId === threadId && startReceipt.sessionId === sessionId,
         `interaction Start receipt: ${JSON.stringify(startReceipt)}`,
@@ -330,15 +330,16 @@ registerCase({
 
       // 提交请求形状严格校验：答案/拒答联合缺失判别、未知字段、拒答携带答案都在触达领域前 400。
       const submissionId = cid()
-      const turnId = activeTurnId
+      const controlId = activeControlId
       const inputPath =
         `/api/harness/threads/${threadId}/tool-invocations/${pending.toolInvocationId}/input`
       for (const body of [
-        { submissionId, turnId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
-        { type: 'ANSWER', submissionId, turnId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actor: 'forged' },
-        { type: 'DECLINE', submissionId, turnId, answers: [[chosenAnswer]] },
-        { type: 'ANSWER', submissionId, turnId, questionId: pending.toolInvocationId },
-        { type: 'ANSWER', submissionId: 'not-a-uuid', turnId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
+        { submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
+        { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actor: 'forged' },
+        { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actorId: cid() },
+        { type: 'DECLINE', submissionId, controlId, answers: [[chosenAnswer]] },
+        { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId },
+        { type: 'ANSWER', submissionId: 'not-a-uuid', controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
       ]) {
         await expectHttpError(() => ctx.call('POST', inputPath, body), { status: 400, code: 'validation' })
       }
@@ -352,7 +353,7 @@ registerCase({
             {
               type: 'ANSWER',
               submissionId: cid(),
-              turnId,
+              controlId,
               questionId: unknownToolInvocationId,
               answers: [[chosenAnswer]],
             },
@@ -364,7 +365,7 @@ registerCase({
           ctx.call('POST', inputPath, {
             type: 'ANSWER',
             submissionId: cid(),
-            turnId,
+            controlId,
             questionId: pending.toolInvocationId,
             answers: [['720P', '1080P']],
           }),
@@ -380,7 +381,7 @@ registerCase({
       const accepted = await ctx.call('POST', inputPath, {
         type: 'ANSWER',
         submissionId,
-        turnId,
+        controlId,
         questionId: pending.toolInvocationId,
         answers: [[chosenAnswer]],
       })
@@ -391,8 +392,8 @@ registerCase({
         receipt.threadId === threadId
           && receipt.toolInvocationId === pending.toolInvocationId
           && receipt.submissionId === submissionId
-          && typeof receipt.actor === 'string'
-          && receipt.actor.trim().length > 0
+          && typeof receipt.actorId === 'string'
+          && UUID_TEXT.test(receipt.actorId)
           && assertInstant(receipt.acceptedAt) >= 0
           && receipt.materialized === false,
         JSON.stringify(receipt),
@@ -410,7 +411,7 @@ registerCase({
           await ctx.call('POST', inputPath, {
             type: 'ANSWER',
             submissionId,
-            turnId,
+            controlId,
             questionId: pending.toolInvocationId,
             answers: [[chosenAnswer]],
           })
@@ -428,7 +429,7 @@ registerCase({
           ctx.call('POST', inputPath, {
             type: 'ANSWER',
             submissionId: cid(),
-            turnId,
+            controlId,
             questionId: pending.toolInvocationId,
             answers: [[chosenAnswer]],
           }),
@@ -512,7 +513,6 @@ registerCase({
         spaceId: space?.id,
         sessionId,
         threadId,
-        turnId: activeTurnId,
       })
       primaryError ??= cleanupError
     }

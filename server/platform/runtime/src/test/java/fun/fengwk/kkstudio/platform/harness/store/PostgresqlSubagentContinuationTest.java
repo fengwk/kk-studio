@@ -171,7 +171,8 @@ class PostgresqlSubagentContinuationTest {
     assertEquals(1, queued.queuedCommands().size());
     var input = (UserMessageCommandPayload) queued.queuedCommands().getFirst().payload();
     assertEquals(AgentMessage.user("second task"), input.message());
-    assertEquals(input.identity().turnId(), input.appendToTurnId());
+    assertTrue(input.isAppend());
+    assertEquals(running.activeIdentity(), input.identity());
     assertEquals(accepted, runtime.appendSubagentTask(request).orElseThrow());
     assertEquals(1, snapshot(childId).queuedCommands().size());
     assertTrue(findJoin(store, request.invocationId()).isEmpty());
@@ -341,7 +342,6 @@ class PostgresqlSubagentContinuationTest {
                             new UserMessageCommandPayload(
                                 AgentMessage.user("take over old child"),
                                 delegation.identity(),
-                                null,
                                 null,
                                 null))));
     assertEquals("subagent thread does not belong to this parent", rejected.getMessage());

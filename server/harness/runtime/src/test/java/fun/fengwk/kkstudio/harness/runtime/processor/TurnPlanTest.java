@@ -194,7 +194,7 @@ class TurnPlanTest {
                 store,
                 baseline.threadId(),
                 new UserMessageCommandPayload(
-                    AgentMessage.user("switch model"), null, null, override, null)));
+                    AgentMessage.user("switch model"), null, override, null)));
     ThreadCommand plain =
         command(
             store,
@@ -241,34 +241,6 @@ class TurnPlanTest {
         source.baseSettings(),
         ((TurnStartPayload) fallback.candidatePath().openTurnStart().orElseThrow().payload())
             .settings());
-  }
-
-  /** 测试意图：STOP Turn 只由 StopControl 在其停止事务内完整写入，planner 对 STOP 必须 fail closed，绝不生成模型工作计划。 */
-  @Test
-  void stopReasonIsNeverPlannedByTheProcessor() {
-    InMemoryHarnessStore store = new InMemoryHarnessStore();
-    var baseline = seedBaseline(store);
-    EntryPath sourcePath = path(store, baseline.threadId());
-
-    IllegalArgumentException error =
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                new TurnPlanBuilder()
-                    .build(
-                        baseline.threadId(),
-                        sourcePath,
-                        TurnStartReason.STOP,
-                        List.of(),
-                        0L,
-                        ids(7_000L),
-                        NOW,
-                        null,
-                        false,
-                        List.of(),
-                        null));
-
-    assertEquals("STOP turns are never planned by the processor", error.getMessage());
   }
 
   /** 测试意图：INPUT 计划把被消费的 CUSTOM_MESSAGE 冻结为 CustomMessagePayload Entry，且不改写 settings 快照。 */
@@ -340,7 +312,7 @@ class TurnPlanTest {
             source.root().sessionId(),
             previousStart,
             new TurnEndPayload(
-                previousStart, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+                previousStart, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             NOW));
     source = new EntryPath(history);
     var first = notification(store, baseline.threadId(), 108);
@@ -390,7 +362,7 @@ class TurnPlanTest {
                 store,
                 baseline.threadId(),
                 new UserMessageCommandPayload(
-                    AgentMessage.user("new execution"), newIdentity, null, null, null)));
+                    AgentMessage.user("new execution"), newIdentity, null, null)));
 
     var plan =
         new TurnPlanBuilder()
@@ -420,7 +392,15 @@ class TurnPlanTest {
                 NotificationKind.JOB_RESULT,
                 TestIds.id(111),
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null));
     return command(store, threadId, seedCommand(store, threadId, payload));
   }

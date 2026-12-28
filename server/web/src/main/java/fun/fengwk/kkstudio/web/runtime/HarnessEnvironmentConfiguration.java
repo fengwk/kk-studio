@@ -94,6 +94,10 @@ public class HarnessEnvironmentConfiguration {
   }
 
   @Bean(destroyMethod = "shutdownNow")
+  @ConditionalOnProperty(
+      prefix = "kk-studio.harness.runtime",
+      name = "workers-enabled",
+      havingValue = "true")
   public ScheduledExecutorService shellJobExpiryTimer(HarnessStore store) {
     var sweep = new ShellJobSweep(store);
     var timer =

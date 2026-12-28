@@ -13,12 +13,15 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadTitle;
 
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 class HarnessPlacementQueryPostgresTest {
@@ -81,6 +84,32 @@ class HarnessPlacementQueryPostgresTest {
     assertEquals(List.of(), recentIds(UUID.randomUUID(), 50));
   }
 
+  /**
+   * Public directory queries select user execution roots, never child Threads or shared-history
+   * links.
+   */
+  @Test
+  void pagesOnlyPublicThreadsAndIgnoresInternalChildren() {
+    UUID session = session();
+    UUID first = new UUID(0, 1);
+    UUID second = new UUID(0, 2);
+    insertThread(first, session, "main", null, null, ThreadKind.USER);
+    insertThread(second, session, "Alternative", null, null, ThreadKind.USER);
+    UUID child = thread(session, "Child", first, first, ThreadKind.SUBAGENT);
+
+    assertEquals(List.of(new ThreadTitle(first, "main")), query.publicThreadPage(session, null, 1));
+    assertEquals(
+        List.of(new ThreadTitle(second, "Alternative")),
+        query.publicThreadPage(session, first, 10));
+    assertTrue(query.publicThreadPage(session, second, 10).isEmpty());
+
+    var projected = query.threads(List.of(session));
+    assertEquals(
+        Set.of(first, second),
+        new HashSet<>(projected.stream().map(HarnessPlacementQuery.PublicThread::id).toList()));
+    assertTrue(projected.stream().noneMatch(item -> item.id().equals(child)));
+  }
+
   /** Truncate after deduplicating roots, ordered by timestamp and then PostgreSQL UUID order. */
   @Test
   void limitsToFiftyDistinctRootsInStableActivityOrder() {
@@ -101,6 +130,24 @@ class HarnessPlacementQueryPostgresTest {
     assertEquals(order.subList(0, 50), recentIds(actor, 50));
   }
 
+  @Test
+  void rejectsReferencesBorrowedFromAnotherRootInTheSameSession() {
+    UUID actor = UUID.randomUUID();
+    UUID session = session();
+    UUID source = thread(session, "source", null, null, ThreadKind.USER);
+    UUID target = thread(session, "target", null, null, ThreadKind.USER);
+    turnStart(session, target, actor, 1);
+    command(target, actor, 1, 2, null, false);
+    assertEquals(List.of(target), recentIds(actor, 50));
+    assertEquals(
+        2,
+        jdbc.update(
+            "update harness_control_authorization set thread_id = ? where thread_id = ?",
+            source,
+            target));
+    assertTrue(recentIds(actor, 50).isEmpty());
+  }
+
   private List<UUID> recentIds(UUID actor, int limit) {
     return query.recentActorThreads(actor, limit);
   }
@@ -113,7 +160,7 @@ class HarnessPlacementQueryPostgresTest {
   private UUID turnStart(UUID session, UUID owner, UUID actor, int second) {
     UUID startId = UUID.randomUUID();
     UUID turnId = UUID.randomUUID();
-    authorization(turnId, session, actor);
+    authorization(turnId, sessionOf(owner), owner, actor);
     jdbc.update(
         """
         insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
@@ -134,7 +181,7 @@ class HarnessPlacementQueryPostgresTest {
   private void command(
       UUID thread, UUID actor, int sequence, int second, UUID appliedEntry, boolean cancelled) {
     UUID turnId = UUID.randomUUID();
-    authorization(turnId, sessionOf(thread), actor);
+    authorization(turnId, sessionOf(thread), thread, actor);
     jdbc.update(
         """
         insert into harness_thread_command
@@ -158,14 +205,11 @@ class HarnessPlacementQueryPostgresTest {
         cancelled ? Timestamp.from(Instant.EPOCH) : null);
   }
 
-  private void authorization(UUID turnId, UUID session, UUID actor) {
+  private void authorization(UUID turnId, UUID session, UUID threadId, UUID actor) {
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         actor,
         "u" + actor.toString().replace("-", "").substring(0, 31));
-    UUID threadId =
-        jdbc.queryForObject(
-            "select id from harness_thread where session_id = ? limit 1", UUID.class, session);
     jdbc.update(
         """
         insert into harness_control_authorization (
@@ -297,7 +341,7 @@ insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, req
     jdbc.update(
         """
         insert into durable_work (target_kind, target_id, available_at, wake_version, lease_token,
-            lease_until, required_environment_id) values ('TOOL', ?, ?, 1, ?, ?, ?)
+            lease_until, route_key) values ('TOOL', ?, ?, 1, ?, ?, ?)
         """,
         invocation,
         Timestamp.from(availableAt),

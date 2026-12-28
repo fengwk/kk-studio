@@ -309,7 +309,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(Map.of("system", "Test system instruction."), system.sections());
     TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(2).payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelName());
+    assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelRef());
     MessagePayload userPayload = (MessagePayload) path.entries().get(3).payload();
     assertEquals(AgentMessageRole.USER, userPayload.message().role());
     assertEquals("hi", ((TextMessageContent) userPayload.message().contents().get(0)).text());
@@ -541,6 +541,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         null,
                         null,
                         null,
+                        null,
                         null)
                     : null,
                 kind == NotificationKind.TASK_BUDGET ? new TaskBudget(2, 5) : null)));
@@ -578,12 +579,20 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                 NotificationKind.JOB_RESULT,
                 UUID.randomUUID(),
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.CANCELLED, "task", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.CANCELLED,
+                    "task",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null)));
     seedCommand(
         fixture.store,
         baseline.threadId(),
-        new UserMessageCommandPayload(userMessage("new input"), next, null, null, null));
+        new UserMessageCommandPayload(userMessage("new input"), next, null, null));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
     fixture.nextClaim(baseline.threadId());
@@ -614,6 +623,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "agent",
+                        null,
                         null,
                         null,
                         null,
@@ -683,6 +693,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                                   JobKind.SUBAGENT,
                                   JobStatus.COMPLETED,
                                   "agent",
+                                  null,
                                   null,
                                   null,
                                   null,
@@ -798,8 +809,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                           endEntryId,
                           sessionId,
                           assistantEntryId,
-                          new TurnEndPayload(
-                              startEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+                          new TurnEndPayload(startEntryId, TurnEndOutcome.COMPLETED, false, null),
                           NOW));
               tx.threads().insert(threadState(threadId, sessionId, endEntryId, NOW));
               ownerIdentity.set(identity);

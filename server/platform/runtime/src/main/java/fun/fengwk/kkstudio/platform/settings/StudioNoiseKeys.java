@@ -17,9 +17,9 @@ import java.security.spec.XECPublicKeySpec;
 /**
  * Studio 的 Noise 静态 X25519 密钥，集群各节点共用。
  *
- * <p>私钥原始 32 字节存于 {@code system_setting.mux_static_key}，启动时加载一次，使用时不再访问数据库。库中为空时以 {@code
- * mux_static_key is null} 条件写入随机私钥，再回读权威值：多个节点同时首次启动也只有一份生效。私钥不经设置 API、配置同步或日志暴露；轮换后须重启各节点并重新绑定全部
- * Daemon。
+ * <p>私钥原始 32 字节独立存于 {@code system_identity.mux_static_key}，启动时加载一次，使用时不再访问数据库。首次启动以 {@code on
+ * conflict do nothing} 写入随机私钥再回读权威值：多个节点同时首次启动也只有一份生效，且写入不受设置版本 CAS 约束。身份表独立于 {@code
+ * system_setting}，设置修改、重置与配置导出/导入均不读写本表，私钥不经 HTTP 设置 API、配置导出或日志暴露；轮换后须重启各节点并重新绑定全部 Daemon。
  */
 @Component
 public class StudioNoiseKeys {
@@ -35,13 +35,13 @@ public class StudioNoiseKeys {
     new SecureRandom().nextBytes(candidate);
     jdbcClient
         .sql(
-            "update system_setting set updated_at = current_timestamp, mux_static_key = :key"
-                + " where id = 1 and mux_static_key is null")
+            "insert into system_identity (id, mux_static_key) values (1, :key)"
+                + " on conflict (id) do nothing")
         .param("key", candidate)
         .update();
     byte[] stored =
         jdbcClient
-            .sql("select mux_static_key from system_setting where id = 1")
+            .sql("select mux_static_key from system_identity where id = 1")
             .query(byte[].class)
             .single();
     try {

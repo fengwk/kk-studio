@@ -30,7 +30,7 @@ import fun.fengwk.kkstudio.ide.view.IdeGatewayConstants;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -130,8 +130,8 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     createEnvironment(environmentId, first.userId());
     jdbc.update(
         """
-        insert into chat_space_session (space_id, session_id, position, environment_id, cwd, created_by_user_id)
-        values (?, ?, 0, ?, '/work', ?)
+        insert into chat_space_session (workspace_mode, space_id, session_id, position, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',?, ?, 0, ?, '/work', ?)
         """,
         space.id(),
         sessionId,

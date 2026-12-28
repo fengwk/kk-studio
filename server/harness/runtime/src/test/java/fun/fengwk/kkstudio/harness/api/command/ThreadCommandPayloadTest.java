@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 
 import java.util.List;
 import java.util.UUID;
@@ -48,7 +49,7 @@ class ThreadCommandPayloadTest {
   }
 
   @Test
-  void appendTurnMustMatchFrozenTurnIdentity() {
+  void appendUsesOnlyTheFrozenControlTarget() {
     UUID turnId = UUID.fromString("00000000-0000-0000-0000-000000000001");
     UUID actorId = UUID.fromString("00000000-0000-0000-0000-000000000002");
     TurnIdentity identity =
@@ -64,22 +65,52 @@ class ThreadCommandPayloadTest {
                 "/work"),
             List.of(),
             0L);
-    assertEquals(
-        turnId,
-        new UserMessageCommandPayload(user("append"), identity, turnId, null, null)
-            .appendToTurnId());
+    var append = new UserMessageCommandPayload(user("append"), identity, null, null);
+    assertTrue(append.isAppend());
+    assertEquals(turnId, append.identity().turnId());
+    assertFalse(new UserMessageCommandPayload(user("request")).isAppend());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new UserMessageCommandPayload(user("append"), identity, null, "{}"));
+    var codec = new ThreadCommandPayloadJsonCodec();
+    String stored = codec.encode(append);
+    assertEquals(stored.indexOf(turnId.toString()), stored.lastIndexOf(turnId.toString()));
+    assertTrue(stored.contains(turnId.toString()));
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new UserMessageCommandPayload(
-                user("append"),
-                identity,
-                UUID.fromString("00000000-0000-0000-0000-000000000099"),
-                null,
-                null));
+            codec.decode(
+                ThreadCommandType.USER_MESSAGE,
+                "{\"appendToTurnId\":\"" + turnId + "\"," + stored.substring(1)));
+  }
+
+  @Test
+  void preparationEnvelopePreservesOpaqueCanonicalObjectWithoutInterpretingIt() {
+    String preparation = "{\"local\":{\"platformPrompt\":\"private prompt\",\"token\":\"secret\"}}";
+    var payload = new UserMessageCommandPayload(user("hi"), null, null, preparation);
+    assertEquals(preparation, payload.preparationJson());
+
+    var codec = new ThreadCommandPayloadJsonCodec();
+    var decoded =
+        (UserMessageCommandPayload)
+            codec.decode(ThreadCommandType.USER_MESSAGE, codec.encode(payload));
+    assertEquals(preparation, decoded.preparationJson());
+
     assertThrows(
         IllegalArgumentException.class,
-        () -> new UserMessageCommandPayload(user("append"), null, turnId, null, null));
+        () -> new UserMessageCommandPayload(user("hi"), null, null, "[]"));
+    String unsorted = "{\"b\":1,\"a\":2}";
+    assertEquals(
+        unsorted,
+        new UserMessageCommandPayload(user("hi"), null, null, unsorted).preparationJson());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new UserMessageCommandPayload(user("hi"), null, null, "{ \"b\": 1 }"));
+    String oversized =
+        "{\"x\":\"" + "a".repeat(UserMessageCommandPayload.MAX_PREPARATION_JSON_CHARS) + "\"}";
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new UserMessageCommandPayload(user("hi"), null, null, oversized));
   }
 
   /** 用户消息与定制消息是会话消息类型。 */

@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Session;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
 import java.util.UUID;
@@ -54,11 +55,38 @@ class ChatSpaceTreeEventPublisherTest {
   void deltaIdentifiesChangedAndRemovedSessionsBySessionId() {
     UUID environment = new UUID(0, 1);
     Session before =
-        new Session(new UUID(0, 2), null, 0, "Before", List.of(), environment, "/work", ACTOR);
+        new Session(
+            new UUID(0, 2),
+            null,
+            0,
+            "Before",
+            List.of(),
+            environment,
+            WorkspaceMode.EXISTING,
+            "/work",
+            ACTOR);
     Session changed =
-        new Session(before.id(), null, 0, "After", List.of(), environment, "/work", ACTOR);
+        new Session(
+            before.id(),
+            null,
+            0,
+            "After",
+            List.of(),
+            environment,
+            WorkspaceMode.EXISTING,
+            "/work",
+            ACTOR);
     Session removed =
-        new Session(new UUID(0, 3), null, 1, "Removed", List.of(), environment, "/work", ACTOR);
+        new Session(
+            new UUID(0, 3),
+            null,
+            1,
+            "Removed",
+            List.of(),
+            environment,
+            WorkspaceMode.EXISTING,
+            "/work",
+            ACTOR);
     ChatSpaceTreeProjection projection = mock(ChatSpaceTreeProjection.class);
     when(projection.project(ACTOR, SPACE))
         .thenReturn(new ChatSpaceTreeDTO("10", List.of(), List.of(before, removed)))
@@ -70,6 +98,43 @@ class ChatSpaceTreeEventPublisherTest {
     var delta = publisher.initialize(ACTOR, SPACE, "10").delta();
     assertEquals(List.of(changed), delta.sessions());
     assertEquals(List.of(removed.id()), delta.removedSessionIds());
+  }
+
+  @Test
+  void deltaIncludesSessionsWhosePublicThreadsChanged() {
+    UUID environment = new UUID(0, 1);
+    UUID threadId = new UUID(0, 4);
+    Session before =
+        new Session(
+            new UUID(0, 2),
+            null,
+            0,
+            "Session",
+            List.of(new ChatSpaceTreeDTO.Thread(threadId, "main", "/work")),
+            environment,
+            WorkspaceMode.EXISTING,
+            "/work",
+            ACTOR);
+    Session renamed =
+        new Session(
+            before.id(),
+            null,
+            0,
+            "Session",
+            List.of(new ChatSpaceTreeDTO.Thread(threadId, "Review", "/work")),
+            environment,
+            WorkspaceMode.EXISTING,
+            "/work",
+            ACTOR);
+    ChatSpaceTreeProjection projection = mock(ChatSpaceTreeProjection.class);
+    when(projection.project(ACTOR, SPACE))
+        .thenReturn(new ChatSpaceTreeDTO("10", List.of(), List.of(before)))
+        .thenReturn(new ChatSpaceTreeDTO("11", List.of(), List.of(renamed)));
+    ChatSpaceTreeEventPublisher publisher =
+        new ChatSpaceTreeEventPublisher(projection, mock(ChatSpaceService.class));
+
+    publisher.initialize(ACTOR, SPACE, null);
+    assertEquals(List.of(renamed), publisher.initialize(ACTOR, SPACE, "10").delta().sessions());
   }
 
   @Test

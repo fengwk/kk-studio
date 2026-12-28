@@ -240,7 +240,8 @@ class ExecutionLifecycleTest {
     EnvironmentId environmentId = new EnvironmentId(TestIds.id(8000));
     int index = 0;
     for (ExecutionExitKind rejected :
-        List.of(ExecutionExitKind.REMOTE, ExecutionExitKind.LOCAL_TURN, ExecutionExitKind.JOB)) {
+        List.of(
+            ExecutionExitKind.REMOTE, ExecutionExitKind.LOCAL_EXECUTION, ExecutionExitKind.JOB)) {
       ExecutionIdentity identity =
           ExecutionExitFixtures.identity(
               TestIds.id(4000 + index),

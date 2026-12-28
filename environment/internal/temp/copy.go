@@ -44,8 +44,8 @@ func (m *Manager) pruneExpiredCopiesLocked(now time.Time) {
 
 // BeginCopy atomically claims one execution/turn/operation tuple. Existing
 // terminal results and in-flight attempts are returned without starting again.
-func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bool) {
-	key, ok := copyKey(executionID, turnID, operationID)
+func (m *Manager) BeginCopy(executionID, controlID, operationID string) (string, bool) {
+	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return CopyFailed, false
 	}
@@ -71,8 +71,8 @@ func (m *Manager) BeginCopy(executionID, turnID, operationID string) (string, bo
 }
 
 // MarkCopyAdmitted records the grant admission before the capability handler is scheduled.
-func (m *Manager) MarkCopyAdmitted(executionID, turnID, operationID string) bool {
-	key, ok := copyKey(executionID, turnID, operationID)
+func (m *Manager) MarkCopyAdmitted(executionID, controlID, operationID string) bool {
+	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return false
 	}
@@ -98,8 +98,8 @@ func (m *Manager) MarkCopyAdmitted(executionID, turnID, operationID string) bool
 
 // ReleaseCopyAdmitted reclaims one unconsumed pre-handler admission slot without
 // disturbing concurrent admissions for the same key or already-started outcomes.
-func (m *Manager) ReleaseCopyAdmitted(executionID, turnID, operationID string) {
-	key, ok := copyKey(executionID, turnID, operationID)
+func (m *Manager) ReleaseCopyAdmitted(executionID, controlID, operationID string) {
+	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return
 	}
@@ -114,8 +114,8 @@ func (m *Manager) ReleaseCopyAdmitted(executionID, turnID, operationID string) {
 }
 
 // ReconcileCopyAbsent records absence only when this process has never admitted the operation.
-func (m *Manager) ReconcileCopyAbsent(executionID, turnID, operationID string) string {
-	key, ok := copyKey(executionID, turnID, operationID)
+func (m *Manager) ReconcileCopyAbsent(executionID, controlID, operationID string) string {
+	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return CopyUnknown
 	}
@@ -146,11 +146,11 @@ func (m *Manager) ReconcileCopyAbsent(executionID, turnID, operationID string) s
 }
 
 // FinishCopy records the outcome before the transport acknowledges it.
-func (m *Manager) FinishCopy(executionID, turnID, operationID, status string) {
+func (m *Manager) FinishCopy(executionID, controlID, operationID, status string) {
 	if !terminalCopyStatus(status) {
 		return
 	}
-	key, ok := copyKey(executionID, turnID, operationID)
+	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return
 	}
@@ -163,8 +163,8 @@ func (m *Manager) FinishCopy(executionID, turnID, operationID, status string) {
 }
 
 // CopyStatus returns UNKNOWN until an upload starts or has a terminal result.
-func (m *Manager) CopyStatus(executionID, turnID, operationID string) string {
-	key, ok := copyKey(executionID, turnID, operationID)
+func (m *Manager) CopyStatus(executionID, controlID, operationID string) string {
+	key, ok := copyKey(executionID, controlID, operationID)
 	if !ok {
 		return CopyUnknown
 	}
@@ -200,11 +200,11 @@ func (m *Manager) rememberCopyReferenceLocked(key string) bool {
 	return true
 }
 
-func copyKey(executionID, turnID, operationID string) (string, bool) {
-	if !uuid.Canonical(executionID) || !uuid.Canonical(turnID) || !uuid.Canonical(operationID) {
+func copyKey(executionID, controlID, operationID string) (string, bool) {
+	if !uuid.Canonical(executionID) || !uuid.Canonical(controlID) || !uuid.Canonical(operationID) {
 		return "", false
 	}
-	return executionID + "/" + turnID + "/" + operationID, true
+	return executionID + "/" + controlID + "/" + operationID, true
 }
 
 func terminalCopyStatus(status string) bool {

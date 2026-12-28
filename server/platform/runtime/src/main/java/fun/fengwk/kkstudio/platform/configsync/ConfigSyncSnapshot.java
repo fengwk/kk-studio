@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.environment.Environment;
@@ -10,6 +11,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRo
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 单次配置同步读取的一致快照。
@@ -35,10 +37,10 @@ public record ConfigSyncSnapshot(
   }
 
   public boolean agentAvailable(Agent agent) {
+    UUID environmentId = environmentId(agent);
     return !agent.deleted()
-        && (agent.environmentId() == null
-            || availableEnvironments().stream()
-                .anyMatch(e -> e.getId().equals(agent.environmentId())));
+        && (environmentId == null
+            || availableEnvironments().stream().anyMatch(e -> e.getId().equals(environmentId)));
   }
 
   public void requireAgentAvailable(Agent agent) {
@@ -54,12 +56,13 @@ public record ConfigSyncSnapshot(
   }
 
   public String agentKey(Agent agent) {
-    if (agent.environmentId() == null) {
+    UUID environmentId = environmentId(agent);
+    if (environmentId == null) {
       return agent.name();
     }
     String environment =
         environments.stream()
-            .filter(e -> e.getId().equals(agent.environmentId()))
+            .filter(e -> e.getId().equals(environmentId))
             .findFirst()
             .orElseThrow(
                 () ->
@@ -68,6 +71,10 @@ public record ConfigSyncSnapshot(
                         "Agent must be rebound to an available Environment before export"))
             .getName();
     return environment + "/" + agent.name();
+  }
+
+  private static UUID environmentId(Agent agent) {
+    return agent.config() instanceof AgentConfig.Local local ? local.environmentId() : null;
   }
 
   public ConfigSyncSnapshot {

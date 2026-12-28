@@ -43,6 +43,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   private final Map<String, PostgresqlDriverStorageFactory> driverFactories;
   private final Map<WorkTargetType, String> workDrivers;
   private final LockLedgerKey lockLedgerKey;
+  private final WorkspaceCheckpointHook checkpointHook;
 
   private record LockLedgerKey(DataSource dataSource) {}
 
@@ -55,6 +56,16 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
       Supplier<UUID> idGenerator,
       List<PostgresqlDriverStorageFactory> driverFactories,
       NotificationBus notificationBus) {
+    this(dataSource, transactionManager, idGenerator, driverFactories, notificationBus, null);
+  }
+
+  protected PostgresqlHarnessStore(
+      DataSource dataSource,
+      PlatformTransactionManager transactionManager,
+      Supplier<UUID> idGenerator,
+      List<PostgresqlDriverStorageFactory> driverFactories,
+      NotificationBus notificationBus,
+      WorkspaceCheckpointHook checkpointHook) {
     DataSource requiredDataSource = Objects.requireNonNull(dataSource, "dataSource");
     this.jdbc = new JdbcTemplate(requiredDataSource);
     this.lockLedgerKey = new LockLedgerKey(requiredDataSource);
@@ -83,6 +94,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
     this.driverFactories = Map.copyOf(factories);
     this.workDrivers = Map.copyOf(owners);
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
+    this.checkpointHook = checkpointHook;
   }
 
   /**
@@ -162,9 +174,13 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
                         driverFactories,
                         workDrivers,
                         lockLedger,
-                        notificationBus);
+                        notificationBus,
+                        checkpointHook);
                 try {
                   T value = callback.apply(transaction);
+                  if (checkpointHook != null) {
+                    checkpointHook.beforeCommit(transaction);
+                  }
                   transaction.rethrowDatabaseFailure();
                   if (outerTransaction && !pending.isEmpty()) {
                     registerOuterAfterCommit(List.copyOf(pending));

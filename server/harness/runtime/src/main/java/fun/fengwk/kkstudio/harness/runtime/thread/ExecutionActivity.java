@@ -3,12 +3,15 @@ package fun.fengwk.kkstudio.harness.runtime.thread;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -19,8 +22,13 @@ import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverExecution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -102,16 +110,7 @@ public record ExecutionActivity(
             && thread.id().equals(start.ownerThreadId())
             && start.reason() == TurnStartReason.COMPACTION;
     var shellJobs = tx.shellJobs().loadUnfinished(thread.id());
-    boolean exits =
-        tx.exits().loadUnconfirmed(thread.id()).stream()
-            .anyMatch(
-                fact ->
-                    (fact.kind() != ExecutionExitKind.JOB
-                            || shellJobs.stream()
-                                .noneMatch(job -> job.id().equals(fact.executionId())))
-                        && (live == null
-                            || (!live.executionId().equals(fact.executionId())
-                                && !live.executionId().equals(fact.parentExecutionId()))));
+    boolean exits = hasUnconfirmedExit(tx.exits().loadUnconfirmed(thread.id()), shellJobs, live);
     // 自有步骤尚未关闭时，即便 Driver 已清理私有状态，Stop 仍需完成公共步骤收尾，不能报告 IDLE。
     var status =
         evaluate(
@@ -152,6 +151,115 @@ public record ExecutionActivity(
       }
     }
     return new ExecutionActivity(status, identity, live == null ? List.of() : live.jobs());
+  }
+
+  /**
+   * 批量在同一事务快照内计算多个 Thread 的四态，顺序与输入一致。
+   *
+   * <p>所有持久事实与 Driver 存活执行均按批读取，不对单个 Thread 发 SQL；状态只经 {@link #evaluate} 判定，唤醒谓词集中在 {@link
+   * ThreadInputDemand}。
+   */
+  public static List<ThreadRuntimeStatus> readStatuses(
+      HarnessStore.Transaction tx, List<ThreadState> threads, DriverRegistry drivers) {
+    if (threads.isEmpty()) {
+      return List.of();
+    }
+    List<UUID> threadIds = threads.stream().map(ThreadState::id).toList();
+    List<UUID> headIds = threads.stream().map(ThreadState::headEntryId).distinct().toList();
+    Map<UUID, EntryCurrentState> byHead = tx.entries().loadCurrentBatch(headIds);
+    Map<UUID, EntryCurrentState> states = new HashMap<>();
+    for (ThreadState thread : threads) {
+      states.put(thread.id(), Objects.requireNonNull(byHead.get(thread.headEntryId())));
+    }
+
+    Map<AgentDriver, List<ThreadState>> byDriver = new LinkedHashMap<>();
+    for (ThreadState thread : threads) {
+      AgentDriver driver = TurnDrivers.driver(states.get(thread.id()), thread.id(), drivers);
+      if (driver != null) {
+        byDriver.computeIfAbsent(driver, key -> new ArrayList<>()).add(thread);
+      }
+    }
+    Map<UUID, DriverExecution> liveByThread = new HashMap<>();
+    for (var entry : byDriver.entrySet()) {
+      liveByThread.putAll(
+          entry
+              .getKey()
+              .liveExecutions(DriverCommits.storageOf(tx, entry.getKey().id()), entry.getValue()));
+    }
+
+    Map<UUID, List<ThreadCommand>> queuedByThread = new HashMap<>();
+    for (ThreadCommand command : tx.commands().listQueuedBatch(threadIds)) {
+      queuedByThread.computeIfAbsent(command.threadId(), key -> new ArrayList<>()).add(command);
+    }
+    Map<UUID, Long> afterByThread = new HashMap<>();
+    for (ThreadState thread : threads) {
+      afterByThread.put(thread.id(), thread.inputThroughSequence());
+    }
+    Set<UUID> unconsumed = tx.commands().threadsWithUnconsumedNotification(afterByThread);
+    Set<UUID> ownerChildren = tx.joins().parentIdsWithIncompleteOwnerChild(threadIds);
+    Map<UUID, Integer> childCounts = tx.joins().countIncompleteChildrenByParent(threadIds);
+    Map<UUID, List<ShellJob>> shellsByThread = new HashMap<>();
+    for (ShellJob job : tx.shellJobs().loadUnfinishedByThreads(threadIds)) {
+      shellsByThread.computeIfAbsent(job.threadId(), key -> new ArrayList<>()).add(job);
+    }
+    Map<UUID, List<ExecutionExitFact>> exitsByThread = new HashMap<>();
+    for (ExecutionExitFact fact : tx.exits().loadUnconfirmedByThreads(threadIds)) {
+      exitsByThread.computeIfAbsent(fact.threadId(), key -> new ArrayList<>()).add(fact);
+    }
+
+    List<ThreadRuntimeStatus> result = new ArrayList<>(threads.size());
+    for (ThreadState thread : threads) {
+      UUID id = thread.id();
+      EntryCurrentState state = states.get(id);
+      DriverExecution live = liveByThread.get(id);
+      Entry open = state.openTurnStartEntry();
+      boolean openOwn =
+          open != null
+              && open.payload() instanceof TurnStartPayload start
+              && id.equals(start.ownerThreadId());
+      boolean compaction =
+          openOwn && ((TurnStartPayload) open.payload()).reason() == TurnStartReason.COMPACTION;
+      boolean continuation = continuationDue(state, id);
+      List<ShellJob> shells = shellsByThread.getOrDefault(id, List.of());
+      result.add(
+          evaluate(
+              new Facts(
+                  thread.executionControl().isStopped(),
+                  openOwn || (live != null && !live.waiting()),
+                  continuation,
+                  compaction || ownerChildren.contains(id),
+                  ThreadInputDemand.hasQueuedDemand(
+                          queuedByThread.getOrDefault(id, List.of()), thread.kind())
+                      || unconsumed.contains(id),
+                  childCounts.getOrDefault(id, 0) + shells.size(),
+                  live != null && live.waiting(),
+                  hasUnconfirmedExit(exitsByThread.getOrDefault(id, List.of()), shells, live))));
+    }
+    return List.copyOf(result);
+  }
+
+  private static boolean continuationDue(EntryCurrentState state, UUID threadId) {
+    if (state.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end) {
+      Entry referenced = state.referencedTurnStartEntry();
+      return end.continueModel()
+          && referenced != null
+          && referenced.id().equals(end.turnStartEntryId())
+          && referenced.payload() instanceof TurnStartPayload start
+          && threadId.equals(start.ownerThreadId());
+    }
+    return false;
+  }
+
+  private static boolean hasUnconfirmedExit(
+      List<ExecutionExitFact> unconfirmed, List<ShellJob> shellJobs, DriverExecution live) {
+    return unconfirmed.stream()
+        .anyMatch(
+            fact ->
+                (fact.kind() != ExecutionExitKind.JOB
+                        || shellJobs.stream().noneMatch(job -> job.id().equals(fact.executionId())))
+                    && (live == null
+                        || (!live.executionId().equals(fact.executionId())
+                            && !live.executionId().equals(fact.parentExecutionId()))));
   }
 
   private static DriverExecution liveExecution(

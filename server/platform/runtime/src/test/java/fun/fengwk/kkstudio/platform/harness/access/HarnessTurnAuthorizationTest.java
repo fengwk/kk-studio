@@ -51,8 +51,9 @@ class HarnessTurnAuthorizationTest {
   private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
   private final SpaceRelations relations = mock(SpaceRelations.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
+  private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
   private final HarnessTurnAuthorization authorization =
-      new HarnessTurnAuthorization(harness, relations, access);
+      new HarnessTurnAuthorization(harness, relations, access, workspaces);
 
   @BeforeEach
   void setUp() {
@@ -60,6 +61,11 @@ class HarnessTurnAuthorizationTest {
         .thenReturn(List.of(new ThreadRoot(ROOT, ROOT, SESSION, ThreadKind.USER)));
     when(relations.placement(SESSION)).thenReturn(Optional.of(PLACEMENT));
     when(relations.lockPlacement(SPACE, SESSION)).thenReturn(Optional.of(PLACEMENT));
+    when(workspaces.find(ROOT))
+        .thenReturn(
+            Optional.of(
+                new ThreadWorkspaces.Directory(
+                    SESSION, ENVIRONMENT, WorkspaceMode.EXISTING, "/test")));
     when(access.lockUse(ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false))
         .thenReturn(
             List.of(
@@ -268,6 +274,11 @@ class HarnessTurnAuthorizationTest {
     var otherDirectory = Optional.of(new Placement(SPACE, ENVIRONMENT, "/other"));
     when(relations.placement(SESSION)).thenReturn(otherDirectory);
     when(relations.lockPlacement(SPACE, SESSION)).thenReturn(otherDirectory);
+    when(workspaces.find(ROOT))
+        .thenReturn(
+            Optional.of(
+                new ThreadWorkspaces.Directory(
+                    SESSION, ENVIRONMENT, WorkspaceMode.EXISTING, "/other")));
     assertDelegationConflict("TURN_AUTHORIZATION_CHANGED");
 
     when(relations.placement(SESSION))

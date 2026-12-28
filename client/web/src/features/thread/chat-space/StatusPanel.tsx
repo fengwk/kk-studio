@@ -3,7 +3,7 @@ import { request } from '@/shared/api/client'
 import type { ChatSpaceDTO, HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { formatBackendDate } from '@/shared/lib/date-format'
-import { isAcceptingExecutionInput } from '@/shared/lib/thread-execution-status'
+import { isThreadActiveStatus } from '@/shared/lib/thread-execution-status'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
@@ -44,9 +44,10 @@ export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; 
   const actionable = interactions.items.filter(item => item.type !== 'ENVIRONMENT_WAIT' && !archivedSpaces.has(item.spaceId))
   const waitingRoots = new Set(actionable.map(item => item.rootThreadId))
   const waiting = (threads.data ?? []).filter(thread => waitingRoots.has(thread.threadId))
-  const running = (threads.data ?? []).filter(thread => isAcceptingExecutionInput(thread.status) && !waitingRoots.has(thread.threadId))
-  const failed = (threads.data ?? []).filter(thread => thread.status === 'FAILED' && !waitingRoots.has(thread.threadId))
-  const completed = (threads.data ?? []).filter(thread => thread.status === 'COMPLETED' && !waitingRoots.has(thread.threadId))
+  const running = (threads.data ?? []).filter(thread => isThreadActiveStatus(thread.status) && !waitingRoots.has(thread.threadId))
+  const failed = (threads.data ?? []).filter(thread => thread.status === 'IDLE' && thread.lastExecution?.outcome === 'FAILED' && !waitingRoots.has(thread.threadId))
+  const completed = (threads.data ?? []).filter(thread => thread.status === 'IDLE' && thread.lastExecution?.outcome === 'COMPLETED' && !waitingRoots.has(thread.threadId))
+  const idle = (threads.data ?? []).filter(thread => thread.status === 'IDLE' && thread.lastExecution?.outcome !== 'COMPLETED' && thread.lastExecution?.outcome !== 'FAILED' && !waitingRoots.has(thread.threadId))
 
   return <section className="chat-space-sections" aria-label={t('chatSpace.status')}>
     {threads.isLoading && <LoadingIndicator label={t('chatSpace.statusLoading')} />}
@@ -68,6 +69,7 @@ export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; 
       <StatusGroup title={t('chatSpace.running')} rows={running} onOpen={onOpenThread} />
       <StatusGroup title={t('chatSpace.completed')} rows={completed} onOpen={onOpenThread} />
       <StatusGroup title={t('chatSpace.failed')} rows={failed} onOpen={onOpenThread} />
+      {idle.length > 0 && <StatusGroup title={t('chatSpace.idle')} rows={idle} onOpen={onOpenThread} />}
     </>}
   </section>
 }

@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
@@ -310,7 +311,10 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                             new CancelledThreadInput(
                                 1L,
                                 id(50),
-                                new UserMessageCommandPayload(AgentMessage.user("hello"))))))));
+                                new UserMessageCommandPayload(AgentMessage.user("hello")))),
+                        JobCancelReason.USER,
+                        null,
+                        null))));
     when(runtime.getCurrentThreadSnapshot(id(1)))
         .thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
     mockMvc
@@ -327,7 +331,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.status").value("STOPPED"))
         .andExpect(jsonPath("$.stoppedThreads[0].threadId").value(idText(1)))
         .andExpect(jsonPath("$.stoppedThreads[0].stopRequestId").value(idText(9)))
-        .andExpect(jsonPath("$.stoppedThreads[0].stoppedTurnEndEntryId").value(idText(6)))
+        .andExpect(jsonPath("$.stoppedThreads[0].stopBoundaryEntryId").value(idText(6)))
         .andExpect(jsonPath("$.stoppedThreads[0].cancelledCommandCount").value(2))
         .andExpect(jsonPath("$.stoppedThreads[0].cancelledInputs[0].sequence").value("1"))
         .andExpect(

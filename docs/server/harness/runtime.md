@@ -6,17 +6,23 @@
 
 会话（Session）保存一棵只追加的历史树，每个节点（Entry）通过 `parentEntryId` 指向父记录，只有 `ROOT` 没有父节点。对话分支（Thread）持有 `headEntryId`，从这个指针沿父链回到根，就能找到本分支的历史。追加记录只推进当前分支的指针。
 
-用户启动的回合（Turn）有自己的 `turnId`。它标识本次执行，记录发起人、所属空间、Agent 身份引用、执行环境与环境所有者、工作目录，以及非子任务为空的委派链（根 Agent 到父 Agent）；Agent 的模型、提示词、工具与子 Agent 在每次模型调用时按当前配置读取。历史里的 `TURN_START` 和 `TURN_END` 标记的是一次响应的起止，`TURN_END.turnStartEntryId` 指回对应的开始节点。**同一执行的全部响应原样复用冻结的 `TurnIdentity`**，追加输入不创建新执行身份；`acceptedHeadEntryId` 始终表示执行开始时的历史指针。输入回执按命令序号区分追加请求；追加重放先按原请求指纹和提交者返回原回执，不读取当前模型或设置，同键不同内容或提交者返回 `IDEMPOTENCY_KEY_REUSED`。例如，下面一次请求包含三次响应：
+**一次请求可以触发多个回合（Turn）。** 每个模型回合以 `TURN_START` 开始，由输入（`INPUT`）或续写（`CONTINUATION`）触发一次模型调用。模型调用最终失败时记录失败并闭合，不执行工具。成功时处理这次响应发起的零到多个工具调用。每项工具都有结果后才正常闭合；工具失败也是结果，下一回合可以据此调整方案。模型调用内部的重试是尝试（Attempt），不等于拿到响应后再续写。
 
-| 响应 | 分支上依次追加的内容 | 后续动作 |
+每个回合由各自的 `TURN_START` 节点 ID 标识。`TURN_END.turnStartEntryId` 必须指向本回合的开始节点。`continueModel=true` 表示本回合已经闭合，还需要开启下一回合。比如，下面一次请求触发三个回合：
+
+| 回合 | 分支上依次追加的内容 | 后续动作 |
 | --- | --- | --- |
 | 读文件（`INPUT`） | `TURN_START`、用户消息、助手请求 `read`、文件内容、`TURN_END` | 结束节点的 `continueModel` 为真，安排续写 |
 | 改命令（`CONTINUATION`） | `TURN_START`、助手请求 `edit`，批准并执行后追加工具结果和 `TURN_END` | 续写沿用本次执行身份，把修改结果交给模型 |
 | 答复（`CONTINUATION`） | `TURN_START`、助手说明改了什么、`TURN_END` | 无需继续时结束本次执行 |
 
+**历史回合和执行身份是两种不同的标识。** 当前接口字段 `TurnIdentity.turnId` 在接纳新执行时分配，续写沿用它，不能用它区分上表中的三个回合。冻结的执行身份包含发起人、所属空间、Agent 身份引用、执行环境与环境所有者、工作目录，以及非子任务为空的委派链（根 Agent 到父 Agent）。Agent 的模型、提示词、工具与子 Agent 在每次模型调用时按当前配置读取。
+
+首次接纳时核对 `expectedHeadEntryId`，不在每个回合重复保存该指针。追加输入沿用当前控制目标。输入回执按命令序号区分追加请求；追加重放先按原请求指纹和提交者返回原回执，不读取当前模型或设置，同键不同内容或提交者返回 `IDEMPOTENCY_KEY_REUSED`。
+
 消息、工具调用所在的助手回复和工具结果都用 `MESSAGE` 记录。审批期间，待决定的是工具调用，历史里还没有修改结果。每个节点保存从根累计的 `path_turn_count` 和 `path_tool_call_count`，检查路径预算时无需遍历整棵树。
 
-历史还会记录设置、通知、压缩和失败尝试等事件。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
+历史还会记录设置、通知、压缩和失败尝试等事件。没有打开的回合时，用单个 `STOP` 节点记录停止边界，不调用模型，也不增加回合计数。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
 
 ## 不可变历史树（Session 与 Entry）
 
@@ -100,7 +106,7 @@ flowchart TD
 
 `task` 登记子线程和 Join 后立即返回成功。父执行只有后台任务时为 `WAITING`；向运行中子线程续接时，在执行树锁内追加携带其冻结身份的用户消息，不创建新 Join。生成期间的追加在下一步骤边界收取，等待中的子线程立即开启输入步骤；子线程已收敛则创建新 Job。
 
-完成或失败回执通过 `JOB_RESULT` 驱动新的 INPUT 步骤，同一边界的回执合并处理。INPUT 步骤优先使用带身份用户消息的执行身份；只有通知时继承本线程最近一个自有 TURN_START 的身份，没有历史身份时仍由既有归约流程处理。通知不参与用户消息的身份分组。取消回执排队但不构成输入需求，在关闭步骤的边界随正常输入收取，或单独写入步骤之间的历史而不开启模型步骤。等待期间的中间层因此收敛时，以已有终态结算上级 Join：子任务取消不把中间层已完成的结果改为取消。停止父执行会停止全部后代，不调度新的模型步骤。工具参数、环境要求、预览和失败输出见[内置工具与异步委派](builtin-tools.md)。
+完成或失败回执通过 `JOB_RESULT` 驱动新的 INPUT 步骤，同一边界的回执合并处理。INPUT 步骤优先使用带身份用户消息的执行身份；只有通知时继承本线程最近一个自有 TURN_START 的身份，没有历史身份时仍由既有归约流程处理。通知不参与用户消息的身份分组。主 Agent 在生成期间收到取消回执时不打断当前调用，等安全边界再写入历史，不为它开启回合。停止整个对话后，排队和迟到的回执只写入历史；新用户消息或定时输入才可恢复执行。工具参数、环境要求、预览和失败输出见[内置工具与异步委派](builtin-tools.md)。
 
 **委派重放与准入**：同一任务调用重放先按 `invocation_id` 命中已有 Join 并返回原回执（不要求父执行仍活动）；未命中且为续用时，若目标子 Thread 上已有幂等键等于 `invocationId` 的命令，则返回该命令之前最近的 Join 并标记追加。
 
@@ -121,13 +127,13 @@ flowchart TD
 
 本地运行处于 WAITING 时虽没有打开的历史步骤，停止仍先锁定其存活运行记录，再获取 Work 锁。驱动在停止事务内保存已生成内容、物化已送达未生效的追加并关闭步骤后，Runtime 仍将执行控制持久化为 STOPPED；迟到帧只推进运行游标和确认退出，不改写历史或步骤检查点。
 
-`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生，并带 `closeRequestId`。需要单独记录停止边界时，Runtime 写入 `STOP` 起止记录和取消错误，不调用模型。
+`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生。停止请求 ID 和边界 Entry 的对应关系只保存在停止回执中。没有活跃回合时，Runtime 写入一条 `STOP`，不调用模型，也不增加回合计数。
 
-本分支的未关闭回合已不可能继续被模型推进时：回合内已有助手结果（含 `NATIVE_COMPACTION`）且工具结果齐全，直接复用该结果补写 `STOPPED` 的 `TURN_END`；尚无结果时，`INPUT` 回合须已有输入（含回合间通知被该回合接纳或输入段内的通知），其它回合原因允许直接追加取消错误屏障，按 `STOPPED` 关闭。空 `INPUT` 回合或工具结果不全时，先在当前历史切点以 `CANCELLED` 收尾再写独立 `STOP` 边界。驱动在停止时已写出带本次 `closeRequestId` 的 `STOPPED` `TURN_END`（含 Local 原生压缩回合）时直接采用，不重复关闭或另起停止回合。
+本分支的未关闭回合已不可能继续被模型推进时：回合内已有助手结果（含 `NATIVE_COMPACTION`）且工具结果齐全，直接复用该结果补写 `STOPPED` 的 `TURN_END`；尚无结果时，`INPUT` 回合须已有输入（含回合间通知被该回合接纳或输入段内的通知），其它回合原因允许直接追加取消错误屏障，按 `STOPPED` 关闭。空 `INPUT` 回合或工具结果不全时，先在当前历史切点以 `CANCELLED` 收尾再写独立 `STOP` 边界。驱动已在停止事务中写出 `STOPPED` 的 `TURN_END` 时直接采用，不重复关闭。
 
 ### 物理退出账本
 
-停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_TURN`）和后台 shell（`JOB`）每次执行的退出记录。
+停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_EXECUTION`）和后台 shell（`JOB`）每次执行的退出记录。
 
 | 记录 | 确认范围 |
 | --- | --- |
@@ -138,7 +144,7 @@ flowchart TD
 
 本地日志按 `1 / 2 / 4 / 8 / 16 / 30` 秒退避重放，身份或不变量冲突每 30 秒核对。远端按 `1 / 2 / 4 / 8 / 15` 秒退避探测，总预算为 `EXEC 86752 秒`、`COPY 2150 秒`。
 
-删除要求 `converged()`，并额外拒绝已放弃退出、排队命令、未消费通知或未完成 Join。Worker 在逻辑步骤已关闭但 LOCAL_TURN 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
+删除要求 `converged()`，并额外拒绝已放弃退出、排队命令、未消费通知或未完成 Join。Worker 在逻辑步骤已关闭但 LOCAL_EXECUTION 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
 
 本分支无未确认执行且直接子 Join 和压缩结算均已完成后，新的用户或定制消息可让停止的分支恢复为 `RUNNABLE`。通知或设置不会自动恢复它。
 
@@ -160,7 +166,7 @@ flowchart TD
 
 停止对话、停止子树或撤权时，对其中每个线程的存活任务按 ID 顺序锁定并请求取消：尚未启动的立即结束；运行中的保留到 Daemon 确认退出，期间线程为 `EXIT_PENDING`，提交后由持有该执行的节点立即发送取消，其他节点在心跳时读取取消意图。单独停止沿用同一取消入口，不影响其他任务与当前执行；任务行删除后重复停止仍按原 `job.started` 记录核验发起人并返回成功。状态与取消意图变化都会使线程快照失效。
 
-任务终态与一条 `JOB_RESULT` 回执在同一事务写入所属线程：完成、失败、超时和结果未知唤醒模型，取消只记录。输出超过 16 KiB 时保留末尾。终结前先取执行树锁，再锁线程、任务与 Work。回执已投递且远端退出已确认后删除任务行，历史由回执保留。
+任务终态与一条 `JOB_RESULT` 回执在同一事务写入所属线程：未请求取消的完成、失败、超时和结果未知唤醒模型。先记录取消请求的任务按取消来源和直接接收方判断，即使结果为 UNKNOWN 也保留取消原因，并明确未能确认停止。输出超过 16 KiB 时保留末尾。终结前先取执行树锁，再锁线程、任务与 Work。回执已投递且远端退出已确认后删除任务行，历史由回执保留。
 
 处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均使用 owning Thread 的真实 Session 和根 Thread，复核 TURN_START 冻结身份、账号授权代次和当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
 
@@ -170,7 +176,7 @@ flowchart TD
 - 取消使用句柄的协作 `cancel`，每次心跳重新读取取消意图并可重复发送。真实终态前保持 RUNNING；已有取消意图时真实结果保存不变，任务状态记 CANCELLED。宽限结束仍缺真实终态则记 UNKNOWN，不伪造退出证明。
 - 远端结果沿用工具结果 JSON，包括原始 `process.exec` details，编码后上限 **1 MiB**。退出确认独立调用公共确认器，不以任务结果或回执交付推断退出。
 
-每个节点每秒执行一次环境无关的清扫，按 deadline 顺序最多选择 32 项，条件为 deadline 加 1 分钟退出宽限、再加 1 分钟调度余量已过。每项独立事务按 Thread → ShellJob → Work 加锁，复核期限、状态与租约；有有效租约则跳过，否则 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN 并删除 Work。READY 的取消无需等环境上线，在取消事务内直接记 CANCELLED；确定未发送而回退的 READY 同样适用。READY 的未确认 JOB 退出记录一并确认为 NOT_STARTED，RUNNING 的 UNKNOWN 不提供退出证据。
+每个启用 `workers-enabled` 的节点每秒执行一次环境无关的清扫，按 deadline 顺序最多选择 32 项，条件为 deadline 加 1 分钟退出宽限、再加 1 分钟调度余量已过。每项独立事务按 Thread → ShellJob → Work 加锁，复核期限、状态与租约；有有效租约则跳过，否则 READY 记 TIMED_OUT、RUNNING 记 UNKNOWN 并删除 Work。READY 的取消无需等环境上线，在取消事务内直接记 CANCELLED；确定未发送而回退的 READY 同样适用。READY 的未确认 JOB 退出记录一并确认为 NOT_STARTED，RUNNING 的 UNKNOWN 不提供退出证据。
 
 Processor、取消入口与清扫共用 `ShellJobs` 的静态方法完成调度、取消与终结。`ShellJobs.finish` 是唯一的终结入口，在同一事务内更新任务终态、删除 JOB Work、写入一条 `JOB_RESULT` 回执并推进或唤醒所属线程。任务行以 `delivery_command_sequence` 记录交付命令序号，未交付时为 `null`；回执投递且远端退出已确认后删除任务行。
 
@@ -211,7 +217,7 @@ Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、
 
 仍在运行的任务要求父执行的发起人与 `turnId` 均匹配；已冻结或子线程已停止时只核验 Join 源命令保存的发起人，不要求旧执行仍活动，也不比较 `turnId`。没有冻结来源身份、非发起人按不可访问资源拒绝。无操作重放不修改历史或版本。
 
-取消事务先取执行树锁再读取与判断 Join，随后按 Session、Thread、执行资源与 Work 的既有停止锁序收敛子树。父线程只在锁集合内，不属于停止集合；兄弟任务不停止。事务提交后取消子树中的进程内执行。CANCELLED 回执沿用非唤醒通知规则：父生成期间排队，输出提交后或步骤边界固化；不为取消回执另起模型请求。
+取消事务先取执行树锁再读取与判断 Join，随后按 Session、Thread、执行资源与 Work 的既有停止锁序收敛子树。父线程只在锁集合内，不属于停止集合；兄弟任务不停止。事务提交后取消子树中的进程内执行。取消结果只交给直接上一级，不向祖先逐级转发。主 Agent 只写历史，不追加模型请求。用户单独取消内部子 Agent 正在等待的任务时，该子 Agent 可以继续，并以自己的正常报告答复上一级。Agent 自己取消任务时由工具返回，取消回执不重复唤醒。
 
 ## 停止原生后台任务
 
@@ -219,7 +225,7 @@ Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、
 
 运行 journal 的 `jobStops` 保存 `PENDING`、`SENT`、`UNKNOWN`。接受请求只写 `PENDING` 并请求 LocalTurn Work；Worker 在租约围栏内提交 `UNKNOWN` 后才发送 `stop_job`，明确接受后改为 `SENT`。发送结果不确定或进程中断时不自动重发。请求 ID 从运行 ID、原生任务 ID 与明确拒绝后的尝试序号派生；拒绝会清除标记，允许用户重试且不重放旧的拒绝回执。
 
-只要任务仍存活且有停止标记，投影为 `STOPPING`、不可再次停止。拒绝后恢复原生状态；任务终态、运行结束或整体停止时清理标记。停止请求不生成 CANCELLED 回执，只有原生终态帧写入最终结果。Daemon 校验运行与执行身份，将 `stop_job` 转发到 bridge，再返回控制回执；同一原生会话的其他任务与后续输入继续运行。
+只要任务仍存活且有停止标记，投影为 `STOPPING`、不可再次停止。拒绝后恢复原生状态；任务终态、运行结束或整体停止时清理标记。停止请求不生成 CANCELLED 回执，只有原生终态帧写入最终结果。Daemon 校验运行与执行身份，将 `stop_job` 转发到 bridge，再返回控制回执；同一原生会话的其他任务与后续输入继续运行。原生程序自行决定是否继续调用模型，Bridge 的停止回执不能保证原生程序不再调用模型。
 
 后台 shell 与子任务、Driver 原生任务合并投影到线程快照，按开始时间和任务 ID 排序。shell 任务提供截止时间，不重复提供活动描述；已请求取消的任务显示 `STOPPING` 且不可重复停止。云端压缩提交时，同时保存尚未结束的 shell 清单，包括任务 ID、标题、`SHELL` 类型、命令首行和截止时间；压缩不终止任务，终态仍通过原有结果回执交付。
 

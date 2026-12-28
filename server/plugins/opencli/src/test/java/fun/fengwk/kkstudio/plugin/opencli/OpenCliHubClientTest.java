@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 
 import java.io.IOException;
@@ -114,7 +115,8 @@ class OpenCliHubClientTest {
   private static PluginCredentialAccess fakeCredentialAccess(String apiKey) {
     String payload = "{\"apiKey\":\"" + apiKey + "\"}";
     PluginCredentialSnapshot snapshot =
-        new PluginCredentialSnapshot(UUID.randomUUID(), "opencli", null, null, 0L, payload);
+        new PluginCredentialSnapshot(
+            UUID.randomUUID(), "opencli", PluginCredentialKind.STATIC_KEY, null, null, 0L, payload);
     return new PluginCredentialAccess() {
       @Override
       public PluginCredentialSnapshot resolve() {

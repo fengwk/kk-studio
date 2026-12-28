@@ -90,7 +90,7 @@ class ControlProtocolLocalTurnTest {
   void allowsEmptyAttachEpochForDiscovery() {
     LocalLaunchAuthorization authorization =
         LocalLaunchAuthorization.newBuilder()
-            .setTurnId("66666666-6666-4666-8666-666666666666")
+            .setControlId("66666666-6666-4666-8666-666666666666")
             .setExecutionId("55555555-5555-4555-8555-555555555555")
             .setDaemonInstanceId("33333333-3333-4333-8333-333333333333")
             .setRouteGeneration("44444444-4444-4444-8444-444444444444")

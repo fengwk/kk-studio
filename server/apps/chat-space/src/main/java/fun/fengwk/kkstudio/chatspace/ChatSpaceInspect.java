@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
@@ -29,7 +30,7 @@ class ChatSpaceInspect implements Operation {
   private enum Kind {
     GROUP,
     SESSION,
-    BRANCH
+    THREAD
   }
 
   private record Cursor(
@@ -69,11 +70,17 @@ class ChatSpaceInspect implements Operation {
   private final JdbcClient jdbc;
   private final SpaceAccess access;
   private final HarnessPlacementQuery harness;
+  private final ThreadWorkspaces workspaces;
 
-  ChatSpaceInspect(JdbcClient jdbc, SpaceAccess access, HarnessPlacementQuery harness) {
+  ChatSpaceInspect(
+      JdbcClient jdbc,
+      SpaceAccess access,
+      HarnessPlacementQuery harness,
+      ThreadWorkspaces workspaces) {
     this.jdbc = jdbc;
     this.access = access;
     this.harness = harness;
+    this.workspaces = workspaces;
   }
 
   @Override
@@ -91,13 +98,20 @@ class ChatSpaceInspect implements Operation {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
     if (access
-        .visiblePlacement(execution.actor(), execution.session())
-        .filter(
-            placement ->
-                execution.space().equals(placement.spaceId())
-                    && execution.environment().equals(placement.environmentId())
-                    && execution.cwd().equals(placement.cwd()))
-        .isEmpty()) {
+            .visiblePlacement(execution.actor(), execution.session())
+            .filter(
+                placement ->
+                    execution.space().equals(placement.spaceId())
+                        && execution.environment().equals(placement.environmentId()))
+            .isEmpty()
+        || workspaces
+            .find(execution.rootThread())
+            .filter(
+                directory ->
+                    execution.session().equals(directory.sessionId())
+                        && execution.environment().equals(directory.environmentId())
+                        && execution.cwd().equals(directory.cwd()))
+            .isEmpty()) {
       return forbidden();
     }
 
@@ -111,8 +125,8 @@ class ChatSpaceInspect implements Operation {
         return forbidden();
       }
       entries =
-          harness.publicBranchPage(cursor.parentId(), cursor.afterId(), PAGE_SIZE + 1).stream()
-              .map(branch -> new Entry(Kind.BRANCH, branch.id(), branch.title(), null, null))
+          harness.publicThreadPage(cursor.parentId(), cursor.afterId(), PAGE_SIZE + 1).stream()
+              .map(thread -> new Entry(Kind.THREAD, thread.id(), thread.title(), null, null))
               .toList();
     } else {
       entries = directoryPage(cursor);
@@ -176,7 +190,7 @@ class ChatSpaceInspect implements Operation {
                       cursor.space(),
                       kind,
                       row.id(),
-                      kind == Kind.GROUP ? Kind.GROUP : Kind.BRANCH,
+                      kind == Kind.GROUP ? Kind.GROUP : Kind.THREAD,
                       null);
               return new Entry(
                   kind,
@@ -192,7 +206,7 @@ class ChatSpaceInspect implements Operation {
     return switch (kind) {
       case GROUP -> 0;
       case SESSION -> 1;
-      case BRANCH -> throw new IllegalArgumentException("branch is not a directory rank");
+      case THREAD -> throw new IllegalArgumentException("thread is not a directory rank");
     };
   }
 
@@ -211,8 +225,8 @@ class ChatSpaceInspect implements Operation {
     Kind scope = Kind.valueOf(fields[1]);
     Kind afterKind = Kind.valueOf(fields[3]);
     var cursor = new Cursor(space, scope, cursorId(fields[2]), afterKind, cursorId(fields[4]));
-    if (scope == Kind.BRANCH
-        || (scope == Kind.SESSION) != (afterKind == Kind.BRANCH)
+    if (scope == Kind.THREAD
+        || (scope == Kind.SESSION) != (afterKind == Kind.THREAD)
         || (scope == Kind.SESSION && cursor.parentId() == null)
         || !cursor.encode().equals(input)) {
       throw new IllegalArgumentException("invalid cursor fields");

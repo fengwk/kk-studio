@@ -216,11 +216,14 @@ public final class LocalStepProjector {
 
   public static Map<String, String> pendingInputs(JsonNode journal, List<ThreadCommand> commands) {
     var result = new LinkedHashMap<String, String>();
+    String pending = journal.path("pendingSteer").asString("");
     for (var command : commands) {
       String request = "steer:" + command.sequence();
       String receipt = journal.path("steerReceipts").path(request).asString();
       if (receipt.equals("DELIVERED") || receipt.equals("DELIVERY_UNKNOWN")) {
         result.put(request, receipt);
+      } else if (request.equals(pending)) {
+        result.put(request, "DELIVERY_UNKNOWN");
       }
     }
     return result;
@@ -262,6 +265,7 @@ public final class LocalStepProjector {
                   JobStatus.UNKNOWN,
                   job.title(),
                   job.toolCallId(),
+                  null,
                   null,
                   null,
                   null)));
@@ -368,6 +372,7 @@ public final class LocalStepProjector {
                   job.toolCallId(),
                   null,
                   null,
+                  null,
                   null)));
     }
     state.jobs.clear();
@@ -450,7 +455,8 @@ public final class LocalStepProjector {
                 null,
                 data.report(),
                 // 本地运行时对成功任务可能上报空串 error，回执以缺失表示没有错误。
-                status == JobStatus.COMPLETED && "".equals(data.error()) ? null : data.error());
+                status == JobStatus.COMPLETED && "".equals(data.error()) ? null : data.error(),
+                null);
         if (open != null) {
           receipts.add(value);
         } else {

@@ -7,7 +7,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.L
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,9 +27,9 @@ import java.util.UUID;
 
 /** Local turn private rows, using the current Harness transaction and its Driver lock rank. */
 public final class PostgresqlLocalTurnStorage
-    implements LocalTurnStore, PostgresqlDriverWorkStorage {
+    implements LocalExecutionStore, PostgresqlDriverWorkStorage {
 
-  private static final RowMapper<Turn> TURN = PostgresqlLocalTurnStorage::mapTurn;
+  private static final RowMapper<Execution> TURN = PostgresqlLocalTurnStorage::mapTurn;
 
   private final PostgresqlHarnessTransaction tx;
 
@@ -62,38 +63,53 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public Optional<Turn> find(UUID id) {
+  public Optional<Execution> find(UUID id) {
     tx.checkOpen();
     Objects.requireNonNull(id, "id");
-    return tx.queryOne("select * from local_turn_execution where id = ?", TURN, id);
+    return tx.queryOne("select * from local_execution where id = ?", TURN, id);
   }
 
   @Override
-  public Optional<Turn> lock(UUID id) {
+  public Optional<Execution> lock(UUID id) {
     tx.checkOpen();
     Objects.requireNonNull(id, "id");
     LockKey key = LockKey.driver(id);
     tx.requireCanLock(key);
-    Optional<Turn> turn =
-        tx.queryOne("select * from local_turn_execution where id = ? for update", TURN, id);
+    Optional<Execution> turn =
+        tx.queryOne("select * from local_execution where id = ? for update", TURN, id);
     turn.ifPresent(ignored -> tx.lockResource(key));
     return turn;
   }
 
   @Override
-  public List<Turn> forThread(UUID threadId) {
+  public List<Execution> forThread(UUID threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
-        "select * from local_turn_execution where thread_id = ? order by id", TURN, threadId);
+        "select * from local_execution where thread_id = ? order by id", TURN, threadId);
   }
 
   @Override
-  public List<Turn> openTurns(UUID threadId) {
+  public List<Execution> openExecutionsBatch(Collection<UUID> threadIds) {
+    tx.checkOpen();
+    List<UUID> ids = threadIds.stream().distinct().toList();
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return tx.queryList(
+        "select * from local_execution where thread_id in ("
+            + PostgresqlHarnessTransaction.placeholders(ids.size())
+            + ") and terminal_status is null order by thread_id, id",
+        TURN,
+        ids.toArray());
+  }
+
+  @Override
+  public List<Execution> openExecutions(UUID threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
-        "select * from local_turn_execution where thread_id = ? and terminal_status is null order by id",
+        "select * from local_execution where thread_id = ? and terminal_status is null order by id",
         TURN,
         threadId);
   }
@@ -103,7 +119,7 @@ public final class PostgresqlLocalTurnStorage
     tx.checkOpen();
     return tx.queryOne(
         """
-        select id from local_turn_execution
+        select id from local_execution
         where thread_id = ? and terminal_status is null
           and journal ->> 'stop' is distinct from 'true'
           and jsonb_typeof(journal #> '{checkpoint,openStep}') = 'object'
@@ -114,13 +130,13 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void insert(Turn turn) {
+  public void insert(Execution turn) {
     tx.checkOpen();
     Objects.requireNonNull(turn, "turn");
     Objects.requireNonNull(turn.id(), "turn.id");
     Objects.requireNonNull(turn.sessionId(), "turn.sessionId");
     Objects.requireNonNull(turn.threadId(), "turn.threadId");
-    Objects.requireNonNull(turn.startEntryId(), "turn.startEntryId");
+    Objects.requireNonNull(turn.launchEntryId(), "turn.launchEntryId");
     Objects.requireNonNull(turn.environmentId(), "turn.environmentId");
     Objects.requireNonNull(turn.plan(), "turn.plan");
     Objects.requireNonNull(turn.journal(), "turn.journal");
@@ -129,14 +145,14 @@ public final class PostgresqlLocalTurnStorage
     tx.requireCanLock(key);
     tx.updateJdbc(
         """
-        insert into local_turn_execution (
-            id, session_id, thread_id, turn_start_entry_id, environment_id, plan, journal
+        insert into local_execution (
+            id, session_id, thread_id, launch_entry_id, environment_id, plan, journal
         ) values (?, ?, ?, ?, ?, cast(? as jsonb), cast(? as jsonb))
         """,
         turn.id(),
         turn.sessionId(),
         turn.threadId(),
-        turn.startEntryId(),
+        turn.launchEntryId(),
         turn.environmentId(),
         turn.plan(),
         turn.journal());
@@ -148,7 +164,7 @@ public final class PostgresqlLocalTurnStorage
     tx.checkOpen();
     Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
     Objects.requireNonNull(routeGeneration, "routeGeneration");
-    Turn turn = requireLockedTurn(id);
+    Execution turn = requireLockedTurn(id);
     if (turn.daemonInstanceId() != null || turn.routeGeneration() != null) {
       if (daemonInstanceId.equals(turn.daemonInstanceId())
           && routeGeneration.equals(turn.routeGeneration())) {
@@ -159,7 +175,7 @@ public final class PostgresqlLocalTurnStorage
     int updated =
         tx.updateJdbc(
             """
-            update local_turn_execution
+            update local_execution
             set start_status = 'STARTING', daemon_instance_id = ?, route_generation = ?,
                 updated_at = current_timestamp
             where id = ? and start_status = 'READY'
@@ -173,7 +189,7 @@ public final class PostgresqlLocalTurnStorage
   @Override
   public void accept(UUID id) {
     tx.checkOpen();
-    Turn turn = requireLockedTurn(id);
+    Execution turn = requireLockedTurn(id);
     if (turn.accepted()) {
       return;
     }
@@ -183,7 +199,7 @@ public final class PostgresqlLocalTurnStorage
     int updated =
         tx.updateJdbc(
             """
-            update local_turn_execution
+            update local_execution
             set start_status = 'ACCEPTED', updated_at = current_timestamp
             where id = ? and start_status = 'STARTING'
             """,
@@ -203,7 +219,7 @@ public final class PostgresqlLocalTurnStorage
     }
     int updated =
         tx.updateJdbc(
-            "update local_turn_execution set stream_epoch = ?, event_cursor = ?, native_session_id = coalesce(?, native_session_id), updated_at = current_timestamp where id = ?",
+            "update local_execution set stream_epoch = ?, event_cursor = ?, native_session_id = coalesce(?, native_session_id), updated_at = current_timestamp where id = ?",
             epoch,
             cursor,
             nativeSessionId,
@@ -212,26 +228,27 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void closeStep(UUID id, UUID endEntryId) {
+  public void closeStep(UUID id, UUID lastTurnEndEntryId) {
     tx.checkOpen();
     requireLockedTurn(id);
-    Objects.requireNonNull(endEntryId, "endEntryId");
+    Objects.requireNonNull(lastTurnEndEntryId, "lastTurnEndEntryId");
     int updated =
         tx.updateJdbc(
-            "update local_turn_execution set last_step_entry_id = ?, updated_at = current_timestamp where id = ?",
-            endEntryId,
+            "update local_execution set last_turn_end_entry_id = ?, updated_at = current_timestamp where id = ?",
+            lastTurnEndEntryId,
             id);
     PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
   }
 
   @Override
-  public void end(UUID id, UUID endEntryId, String terminalStatus) {
+  public void end(UUID id, UUID terminalEntryId, String terminalStatus) {
     tx.checkOpen();
-    Objects.requireNonNull(endEntryId, "endEntryId");
+    Objects.requireNonNull(terminalEntryId, "terminalEntryId");
     Objects.requireNonNull(terminalStatus, "terminalStatus");
-    Turn turn = requireLockedTurn(id);
+    Execution turn = requireLockedTurn(id);
     if (turn.terminalStatus() != null) {
-      if (endEntryId.equals(turn.endEntryId()) && terminalStatus.equals(turn.terminalStatus())) {
+      if (terminalEntryId.equals(turn.terminalEntryId())
+          && terminalStatus.equals(turn.terminalStatus())) {
         return;
       }
       throw new IllegalStateException("local turn terminal state is immutable");
@@ -239,11 +256,11 @@ public final class PostgresqlLocalTurnStorage
     int updated =
         tx.updateJdbc(
             """
-            update local_turn_execution
-            set turn_end_entry_id = ?, terminal_status = ?, updated_at = current_timestamp
+            update local_execution
+            set terminal_entry_id = ?, terminal_status = ?, updated_at = current_timestamp
             where id = ? and terminal_status is null
             """,
-            endEntryId,
+            terminalEntryId,
             terminalStatus,
             id);
     PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
@@ -254,7 +271,7 @@ public final class PostgresqlLocalTurnStorage
 
   @Override
   public void journal(UUID id, String json) {
-    Turn turn = requireLockedTurn(id);
+    Execution turn = requireLockedTurn(id);
     var before = journalOf(turn);
     var after = (ObjectNode) JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, json);
     if (!after.has("question") && after.has("answerRequestId")) {
@@ -263,7 +280,7 @@ public final class PostgresqlLocalTurnStorage
     PostgresqlHarnessTransaction.requireSingleUpdate(
         tx.updateJdbc(
             """
-        update local_turn_execution set journal = cast(? as jsonb),
+        update local_execution set journal = cast(? as jsonb),
             updated_at = current_timestamp where id = ?
         """,
             after.toString(),
@@ -281,10 +298,10 @@ public final class PostgresqlLocalTurnStorage
     tx.checkOpen();
     Objects.requireNonNull(id, "id");
     tx.requireLocked(LockKey.driver(id));
-    tx.updateJdbc("delete from local_turn_execution where id = ?", id);
+    tx.updateJdbc("delete from local_execution where id = ?", id);
   }
 
-  private static JsonNode journalOf(Turn turn) {
+  private static JsonNode journalOf(Execution turn) {
     return JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, turn.journal());
   }
 
@@ -369,7 +386,7 @@ public final class PostgresqlLocalTurnStorage
     Objects.requireNonNull(threadId, "threadId");
     tx.requireLocked(LockKey.thread(threadId));
     boolean hasQuestion = false;
-    for (Turn turn : forThread(threadId)) {
+    for (Execution turn : forThread(threadId)) {
       tx.requireLocked(LockKey.driver(turn.id()));
       hasQuestion |= turn.terminalStatus() == null && questionProjection(journalOf(turn)) != null;
     }
@@ -377,7 +394,7 @@ public final class PostgresqlLocalTurnStorage
       notifyQuestion(threadId);
     }
     unbind(threadId);
-    tx.updateJdbc("delete from local_turn_execution where thread_id = ?", threadId);
+    tx.updateJdbc("delete from local_execution where thread_id = ?", threadId);
   }
 
   @Override
@@ -385,7 +402,7 @@ public final class PostgresqlLocalTurnStorage
     tx.checkOpen();
     Objects.requireNonNull(targetId, "targetId");
     return tx.queryOne(
-        "select thread_id from local_turn_execution where id = ?",
+        "select thread_id from local_execution where id = ?",
         (resultSet, rowNumber) -> resultSet.getObject("thread_id", UUID.class),
         targetId);
   }
@@ -396,25 +413,23 @@ public final class PostgresqlLocalTurnStorage
     Objects.requireNonNull(targetId, "targetId");
     return Boolean.TRUE.equals(
         tx.queryForObject(
-            "select exists (select 1 from local_turn_execution where id = ?)",
-            Boolean.class,
-            targetId));
+            "select exists (select 1 from local_execution where id = ?)", Boolean.class, targetId));
   }
 
-  private Turn requireLockedTurn(UUID id) {
+  private Execution requireLockedTurn(UUID id) {
     Objects.requireNonNull(id, "id");
     tx.requireLocked(LockKey.driver(id));
     return find(id)
         .orElseThrow(() -> new IllegalArgumentException("local turn " + id + " does not exist"));
   }
 
-  private static Turn mapTurn(ResultSet resultSet, int rowNumber) throws SQLException {
+  private static Execution mapTurn(ResultSet resultSet, int rowNumber) throws SQLException {
     Long cursor = resultSet.getObject("event_cursor", Long.class);
-    return new Turn(
+    return new Execution(
         resultSet.getObject("id", UUID.class),
         resultSet.getObject("session_id", UUID.class),
         resultSet.getObject("thread_id", UUID.class),
-        resultSet.getObject("turn_start_entry_id", UUID.class),
+        resultSet.getObject("launch_entry_id", UUID.class),
         resultSet.getObject("environment_id", UUID.class),
         resultSet.getString("plan"),
         resultSet.getString("journal"),
@@ -424,8 +439,8 @@ public final class PostgresqlLocalTurnStorage
         resultSet.getString("stream_epoch"),
         cursor == null ? 0 : cursor,
         resultSet.getString("native_session_id"),
-        resultSet.getObject("turn_end_entry_id", UUID.class),
-        resultSet.getObject("last_step_entry_id", UUID.class),
+        resultSet.getObject("terminal_entry_id", UUID.class),
+        resultSet.getObject("last_turn_end_entry_id", UUID.class),
         resultSet.getString("terminal_status"));
   }
 }

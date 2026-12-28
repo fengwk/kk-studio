@@ -41,6 +41,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -121,6 +123,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   private final Map<WorkTargetType, String> workDrivers;
   private final Map<String, PostgresqlDriverWorkStorage> driverViews = new HashMap<>();
   private final NotificationBus notificationBus;
+  private final WorkspaceCheckpointHook checkpointHook;
 
   PostgresqlHarnessTransaction(
       JdbcTemplate jdbc,
@@ -128,7 +131,8 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
       Map<String, PostgresqlDriverStorageFactory> driverFactories,
       Map<WorkTargetType, String> workDrivers,
       PostgresqlHarnessLocks sharedLocks,
-      NotificationBus notificationBus) {
+      NotificationBus notificationBus,
+      WorkspaceCheckpointHook checkpointHook) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.locks = sharedLocks == null ? new PostgresqlHarnessLocks(this) : sharedLocks;
@@ -136,6 +140,21 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     this.driverFactories = driverFactories;
     this.workDrivers = workDrivers;
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
+    this.checkpointHook = checkpointHook;
+  }
+
+  WorkspaceCheckpointHook checkpointHook() {
+    return checkpointHook;
+  }
+
+  private final Set<UUID> workspaceWorkRequests = new TreeSet<>(UuidOrder.COMPARATOR);
+
+  void addWorkspaceWorkRequest(UUID turnEndEntryId) {
+    workspaceWorkRequests.add(turnEndEntryId);
+  }
+
+  Set<UUID> workspaceWorkRequests() {
+    return workspaceWorkRequests;
   }
 
   /** 关闭事务 handle 并清空事务内 EntryPath 局部缓存。 */
@@ -388,7 +407,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   }
 
   /** 构造由 count 个 {@code ?} 组成的 JDBC 参数占位符列表，供可变长 IN 子句使用。 */
-  static String placeholders(int count) {
+  public static String placeholders(int count) {
     StringBuilder sql = new StringBuilder(count * 3);
     for (int i = 0; i < count; i++) {
       if (i > 0) {

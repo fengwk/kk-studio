@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -92,7 +93,8 @@ public final class HistoryEntryPayloadJsonCodec {
       orderedSet("summaryText", "assistantMetadata");
   private static final Set<String> SETTINGS_FIELDS = orderedSet("settings", "ownerThreadId");
   private static final Set<String> TURN_END_FIELDS =
-      orderedSet("turnStartEntryId", "outcome", "continueModel", "reason", "closeRequestId");
+      orderedSet("turnStartEntryId", "outcome", "continueModel", "reason");
+  private static final Set<String> STOP_FIELDS = orderedSet("reason", "ownerThreadId");
   private static final Set<String> ERROR_FIELDS = orderedSet("code", "message");
   private static final Set<String> ERROR_OPTIONAL_FIELDS = orderedSet("metadata");
   private static final Set<String> FAILURE_METADATA_FIELDS =
@@ -127,6 +129,7 @@ public final class HistoryEntryPayloadJsonCodec {
       case AssistantAbortedPayload value -> encodeAssistantAborted(value);
       case CompactionPayload value -> encodeCompaction(value);
       case TurnEndPayload value -> encodeTurnEnd(value);
+      case StopPayload value -> encodeStop(value);
       case NotificationPayload value -> encodeNotification(value);
       case SettingsPayload value -> encodeSettings(value);
     };
@@ -182,6 +185,7 @@ public final class HistoryEntryPayloadJsonCodec {
       case ASSISTANT_ABORTED -> decodeAssistantAborted(value);
       case COMPACTION -> decodeCompaction(value);
       case TURN_END -> decodeTurnEnd(value);
+      case STOP -> decodeStop(value);
       case NOTIFICATION -> decodeNotification(value);
       case SETTINGS -> decodeSettings(value);
     };
@@ -239,7 +243,7 @@ public final class HistoryEntryPayloadJsonCodec {
     attemptNode.put("thinking", attempt.thinking());
     node.set("attempt", attemptNode);
     ObjectNode modelNode = NODES.objectNode();
-    modelNode.put("modelName", value.model().modelName());
+    modelNode.put("modelRef", value.model().modelRef());
     if (value.model().variant() == null) {
       modelNode.putNull("variant");
     } else {
@@ -317,11 +321,13 @@ public final class HistoryEntryPayloadJsonCodec {
     } else {
       node.put("reason", value.reason().name());
     }
-    if (value.closeRequestId() == null) {
-      node.putNull("closeRequestId");
-    } else {
-      node.put("closeRequestId", value.closeRequestId().toString());
-    }
+    return node;
+  }
+
+  private static ObjectNode encodeStop(StopPayload value) {
+    ObjectNode node = NODES.objectNode();
+    node.put("reason", value.reason().name());
+    node.put("ownerThreadId", value.ownerThreadId().toString());
     return node;
   }
 
@@ -472,10 +478,10 @@ public final class HistoryEntryPayloadJsonCodec {
             JsonCodecSupport.text(attemptNode, "thinking"));
     ObjectNode modelNode = object(node.get("model"), "MODEL_ATTEMPT_FAILURE.model");
     JsonCodecSupport.requireFields(
-        modelNode, orderedSet("modelName", "variant"), "MODEL_ATTEMPT_FAILURE.model");
+        modelNode, orderedSet("modelRef", "variant"), "MODEL_ATTEMPT_FAILURE.model");
     ModelSelection model =
         ModelSelection.model(
-            JsonCodecSupport.text(modelNode, "modelName"),
+            JsonCodecSupport.text(modelNode, "modelRef"),
             modelNode.get("variant").isNull() ? null : JsonCodecSupport.text(modelNode, "variant"));
     Instant requestedAt =
         node.get("requestedAt").isNull()
@@ -561,8 +567,15 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.requiredPositiveId(node, "turnStartEntryId", "TURN_END"),
         readEnum(TurnEndOutcome.class, JsonCodecSupport.text(node, "outcome"), "TURN_END.outcome"),
         JsonCodecSupport.requiredBoolean(node, "continueModel", "TURN_END"),
-        HistoryValueCodecs.nullableEnum(TurnEndReason.class, node, "reason", "TURN_END.reason"),
-        HistoryValueCodecs.nullablePositiveId(node, "closeRequestId", "TURN_END"));
+        HistoryValueCodecs.nullableEnum(TurnEndReason.class, node, "reason", "TURN_END.reason"));
+  }
+
+  private static StopPayload decodeStop(JsonNode value) {
+    ObjectNode node = object(value, "STOP");
+    JsonCodecSupport.requireFields(node, STOP_FIELDS, "STOP");
+    return new StopPayload(
+        readEnum(TurnEndReason.class, JsonCodecSupport.text(node, "reason"), "STOP.reason"),
+        HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "STOP"));
   }
 
   static NotificationPayload decodeNotification(JsonNode value) {

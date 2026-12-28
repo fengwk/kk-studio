@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
@@ -192,7 +193,8 @@ class HistoryEntryPayloadJsonCodecTest {
             new AgentMessage(
                 AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("partial"))));
     EntryPayload turnEnd =
-        new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, id(1L));
+        new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP);
+    EntryPayload stop = new StopPayload(TurnEndReason.USER_STOP, OWNER_THREAD_ID);
 
     for (EntryPayload payload :
         List.of(
@@ -206,7 +208,8 @@ class HistoryEntryPayloadJsonCodecTest {
             attemptFailure,
             error,
             aborted,
-            turnEnd)) {
+            turnEnd,
+            stop)) {
       assertEquals(payload, CODEC.decode(payload.type(), CODEC.encode(payload)));
       assertEquals(payload, CODEC.decodeNode(payload.type(), CODEC.encodeNode(payload)));
     }
@@ -249,8 +252,7 @@ class HistoryEntryPayloadJsonCodecTest {
             new ToolResultMetadata(
                 null, id(2L), 1, ToolResultStatus.UNKNOWN, ToolResultReason.HISTORY_CUT, null));
     EntryPayload root = new RootPayload(settings());
-    EntryPayload completedEnd =
-        new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, null, null);
+    EntryPayload completedEnd = new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, null);
 
     assertEquals(tool, CODEC.decode(EntryType.MESSAGE, CODEC.encode(tool)));
     assertEquals(root, CODEC.decode(EntryType.ROOT, CODEC.encode(root)));
@@ -353,7 +355,7 @@ class HistoryEntryPayloadJsonCodecTest {
             ToolResultStatus.SUCCEEDED,
             null,
             new ToolInputReceipt(
-                new UUID(0L, 21L), "alice", Instant.parse("2026-09-27T00:00:00Z")));
+                new UUID(0L, 21L), new UUID(0L, 77L), Instant.parse("2026-09-27T00:00:00Z")));
     MessagePayload payload =
         new MessagePayload(
             new AgentMessage(
@@ -373,7 +375,7 @@ class HistoryEntryPayloadJsonCodecTest {
 
     assertTrue(
         encoded.contains(
-            "\"inputReceipt\":{\"submissionId\":\"00000000-0000-0000-0000-000000000015\""));
+            "\"inputReceipt\":{\"submissionId\":\"00000000-0000-0000-0000-000000000015\",\"actorId\":\"00000000-0000-0000-0000-00000000004d\""));
     assertTrue(encoded.contains("\"invocationId\":\"00000000-0000-0000-0000-00000000001f\""));
     assertEquals(payload, CODEC.decode(EntryType.MESSAGE, encoded));
     // 没有回执的元数据仍然编码为显式 null，并保持往返。
@@ -527,15 +529,29 @@ class HistoryEntryPayloadJsonCodecTest {
         "{\"turnStartEntryId\":\""
             + UUID_7
             + "\",\"outcome\":\"COMPLETED\",\"continueModel\":true,"
-            + "\"reason\":null,\"closeRequestId\":null}",
-        CODEC.encode(new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, true, null, null)));
+            + "\"reason\":null}",
+        CODEC.encode(new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, true, null)));
+    assertEquals(
+        "{\"reason\":\"USER_STOP\",\"ownerThreadId\":\"" + OWNER_THREAD_ID + "\"}",
+        CODEC.encode(new StopPayload(TurnEndReason.USER_STOP, OWNER_THREAD_ID)));
+    assertEquals(
+        EntryType.STOP, new StopPayload(TurnEndReason.ACCESS_REVOKED, OWNER_THREAD_ID).type());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(EntryType.STOP, "{\"reason\":\"HISTORY_CUT\"}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(EntryType.STOP, "{\"reason\":\"USER_STOP\"}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(EntryType.STOP, "{\"reason\":\"USER_STOP\",\"closeRequestId\":null}"));
     assertEquals(
         "{\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"hi\"}]},"
             + "\"assistantMetadata\":null,\"toolResultMetadata\":null}",
         CODEC.encode(new MessagePayload(user("hi"), null, null)));
     assertEquals(
         "{\"attempt\":{\"attempt\":1,\"sequence\":7,\"text\":\"partial\",\"thinking\":\"\"},"
-            + "\"model\":{\"modelName\":\"model\",\"variant\":\"v1\"},"
+            + "\"model\":{\"modelRef\":\"model\",\"variant\":\"v1\"},"
             + "\"requestedAt\":null,"
             + "\"error\":{\"code\":\"TRANSIENT\",\"message\":\"down\"},"
             + "\"retryAt\":\"2026-01-01T00:00:02Z\"}",
@@ -1078,7 +1094,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 "\"inputReceipt\":null",
                 "\"inputReceipt\":{\"submissionId\":\""
                     + UUID_7
-                    + "\",\"actor\":\"alice\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
+                    + "\",\"actorId\":\"00000000-0000-0000-0000-00000000004d\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
             + "}",
         "synthetic tool results must not carry an input receipt");
     assertToolResultRejected(
@@ -1185,7 +1201,15 @@ class HistoryEntryPayloadJsonCodecTest {
             NotificationKind.JOB_RESULT,
             new UUID(0L, 7L),
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null),
             null);
     String json = CODEC.encode(payload);
     assertEquals(
@@ -1298,7 +1322,7 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   private static String turnEndWith(String prefix) {
-    return prefix + "\"continueModel\":true,\"reason\":null,\"closeRequestId\":null}";
+    return prefix + "\"continueModel\":true,\"reason\":null}";
   }
 
   private static AgentMessage user(String text) {

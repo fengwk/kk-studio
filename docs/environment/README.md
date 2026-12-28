@@ -91,6 +91,7 @@ block-beta
 这一层记录当前连接可用的能力、正在运行的调用，以及重连后需要核对的本地状态：
 
 - **能力与会话**：`capability`（能力注册与版本协商）、`runtime`（会话协调、热配置与调用取消/对账）与 `protocol`（生成的 Protobuf 线协议）。
+- **托管工作区**：`workspace` 为每个会话维护一个本地 Git 裸仓库，每个公开 Thread 使用独立的工作目录。它按指定版本分叉、记录文件检查点和读取差异，不决定用户权限，也不替 Agent 合并文件。
 - **专用子系统与运维**：`localagent`（监管 [Node 桥接进程](../../environment/localagent-bridge/README.md)、管理回合账本与退出证据）、`skillstore`（校验技能包、替换和清理卡片上的技能）、`temp`（工作区受管临时文件与配额回收）、`update`（受管在线升级）、`card`（环境卡片目录与双锁）与 `config`（本地配置校验与发行版本）。
 
 ### L1 · 零内部依赖基础库

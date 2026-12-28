@@ -100,6 +100,10 @@ final class InMemoryCommandStore implements CommandStore {
   public boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
+    var thread = tx.threads().find(threadId).orElse(null);
+    if (thread == null) {
+      return false;
+    }
     for (ThreadCommand command : state.commands.values()) {
       if (command.threadId().equals(threadId)
           && command.sequence() > afterSequence
@@ -107,7 +111,7 @@ final class InMemoryCommandStore implements CommandStore {
           && command.type().isNotification()) {
         Entry applied = tx.requireExistingEntry(command.appliedEntryId());
         if (applied.payload() instanceof NotificationPayload notification
-            && notification.wakesModel()) {
+            && thread.kind().wakesModelFor(notification)) {
           return true;
         }
       }

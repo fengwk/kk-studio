@@ -25,7 +25,7 @@ func RecordFilePeerAdmission(manager *temp.Manager) func(string, []byte) bool {
 			return true
 		}
 		copyGrant := grant.GetCopy()
-		return copyGrant.GetWritePath() == "" || manager.MarkCopyAdmitted(copyGrant.GetExecutionId(), copyGrant.GetTurnId(), reference)
+		return copyGrant.GetWritePath() == "" || manager.MarkCopyAdmitted(copyGrant.GetExecutionId(), copyGrant.GetControlId(), reference)
 	}
 }
 
@@ -39,11 +39,11 @@ func (c *ControlConnection) ServeFilePeer(ctx context.Context, stream *mux.Strea
 	releaseCopy := func() {}
 	if c.temporary != nil && len(grant.ProtoReflect().GetUnknown()) == 0 {
 		if copyGrant := grant.GetCopy(); copyGrant != nil && copyGrant.GetWritePath() != "" {
-			execID, turnID := copyGrant.GetExecutionId(), copyGrant.GetTurnId()
+			execID, controlID := copyGrant.GetExecutionId(), copyGrant.GetControlId()
 			var once sync.Once
 			releaseCopy = func() {
 				once.Do(func() {
-					c.temporary.ReleaseCopyAdmitted(execID, turnID, reference)
+					c.temporary.ReleaseCopyAdmitted(execID, controlID, reference)
 				})
 			}
 		}
@@ -117,8 +117,8 @@ func (c *ControlConnection) serveFileGrantWithCopyHooks(ctx context.Context, str
 		return
 	}
 	if copyGrant := grant.GetCopy(); copyGrant != nil {
-		if copyGrant.GetExecutionId() == "" || copyGrant.GetTurnId() == "" ||
-			!uuid.Canonical(copyGrant.GetExecutionId()) || !uuid.Canonical(copyGrant.GetTurnId()) {
+		if copyGrant.GetExecutionId() == "" || copyGrant.GetControlId() == "" ||
+			!uuid.Canonical(copyGrant.GetExecutionId()) || !uuid.Canonical(copyGrant.GetControlId()) {
 			_ = stream.Reset(mux.Unauthorized)
 			return
 		}

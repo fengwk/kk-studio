@@ -128,6 +128,17 @@ describe('child thread presentation', () => {
     ))
   })
 
+  it('shows a child Thread named main and keeps navigation on its execution parent', () => {
+    const onParent = vi.fn()
+    const namedMain = { ...thread, name: 'main' }
+    const { result } = renderHook(useThreadPresentation, {
+      initialProps: { ...options(onParent), projection: { thread: namedMain } },
+    })
+    expect(result.current.name).toBe('main')
+    act(() => result.current.act('child', 'parent'))
+    expect(onParent).toHaveBeenCalledExactlyOnceWith('parent')
+  })
+
   it('does not offer child identity or parent navigation for a root thread', () => {
     const rootThread = { ...thread, parentThreadId: null }
     const { result } = renderHook(useThreadPresentation, { initialProps: {

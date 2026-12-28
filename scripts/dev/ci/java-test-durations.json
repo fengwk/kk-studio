@@ -785,7 +785,6 @@
   "fun.fengwk.kkstudio.platform.storage.service.StorageObjectCleanupServiceTest": 0.149,
   "fun.fengwk.kkstudio.platform.storage.service.StorageUploadOperationLockTest": 0.504,
   "fun.fengwk.kkstudio.platform.storage.service.StorageUploadTtlPolicyTest": 0.004,
-  "fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHashTest": 0.002,
   "fun.fengwk.kkstudio.plugin.minimaxmavis.MavisCallbackTest": 0.027,
   "fun.fengwk.kkstudio.plugin.minimaxmavis.MavisCapabilityTest": 0.066,
   "fun.fengwk.kkstudio.plugin.minimaxmavis.MavisClientTest": 1.928,

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.spi.store;
 
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,6 +19,11 @@ public interface ThreadStore {
 
   /** 按 id 读取 Thread；不存在返回 {@link Optional#empty()}。 */
   Optional<ThreadState> find(UUID id);
+
+  /** 批量按 id 读取存在的 Thread；默认逐个回退，支持批量存储的实现应覆盖以避免 N+1。 */
+  default List<ThreadState> findAll(Collection<UUID> ids) {
+    return ids.stream().map(this::find).flatMap(Optional::stream).toList();
+  }
 
   /** 锁定 Thread 行（FOR UPDATE）；不存在返回空且不产生锁。 */
   Optional<ThreadState> lock(UUID id);

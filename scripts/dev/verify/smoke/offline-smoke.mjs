@@ -168,6 +168,7 @@ export async function createStubCatalog({ jsonCall }) {
     tools: [],
     skillIds: [],
     useProjectSkills: false,
+    allowDelegation: false,
     subagentIds: [],
     launchArgs: [],
   })
@@ -202,7 +203,7 @@ async function offlineChatSpaceSession(client, { spaceId, environmentId, cwd, ag
   const session = tree.sessions.find(({ id }) => id === accepted.sessionId)
   assert.equal(session?.environmentId, environmentId)
   assert.equal(session.cwd, cwd)
-  assert.ok(Array.isArray(session.branches))
+  assert.ok(Array.isArray(session.threads))
   const threadId = accepted.threadId
   let current
   let quiescent = false

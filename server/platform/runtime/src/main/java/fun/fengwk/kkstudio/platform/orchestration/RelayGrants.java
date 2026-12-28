@@ -210,7 +210,7 @@ public final class RelayGrants implements AutoCloseable {
             operationId,
             ExecStreamGrant.newBuilder()
                 .setExecutionId(executionId.toString())
-                .setTurnId(execution.turnId().toString())
+                .setControlId(execution.turnId().toString())
                 .setWorkdir(workdir)
                 .build()
                 .toByteString());
@@ -235,7 +235,7 @@ public final class RelayGrants implements AutoCloseable {
     FileCopyGrant.Builder copy =
         FileCopyGrant.newBuilder()
             .setExecutionId(executionId.toString())
-            .setTurnId(execution.turnId().toString());
+            .setControlId(execution.turnId().toString());
     if (scope.mode().equals("read")) {
       copy.setReadPath(scope.path());
     } else {

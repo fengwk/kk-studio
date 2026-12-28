@@ -11,6 +11,7 @@ import type {
   ChatSpaceSessionPatchDTO,
   ChatSpaceSessionCreateDTO,
   ChatSpaceTreeDTO,
+  ChatSpaceMergeCreateDTO,
   HostDirectoryQuery,
 } from '@/shared/api/generated/contracts'
 import type { TreeDrop, TreeRow } from './resource-tree'
@@ -25,6 +26,12 @@ export const listChatSpaceSchedules = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/schedules', { path: { spaceId } }, { signal })
 export const getChatSpaceTree = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/tree', { path: { spaceId } }, { signal })
+
+export const getThreadMerge = (spaceId: string, threadId: string, signal?: AbortSignal) =>
+  request('GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge', { path: { spaceId, threadId } }, { signal })
+
+export const startThreadMerge = (spaceId: string, threadId: string, body: ChatSpaceMergeCreateDTO, idempotencyKey: string) =>
+  request('POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge', { path: { spaceId, threadId }, body }, { idempotencyKey })
 
 export const createGroup = (spaceId: string, body: ChatSpaceGroupCreateDTO) =>
   request('POST /api/chat-spaces/{spaceId}/groups', { path: { spaceId }, body })

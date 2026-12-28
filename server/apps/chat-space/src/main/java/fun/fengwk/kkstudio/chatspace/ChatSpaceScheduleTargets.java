@@ -3,8 +3,8 @@ package fun.fengwk.kkstudio.chatspace;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTarget;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -60,9 +60,9 @@ class ChatSpaceScheduleTargets {
       UUID spaceId,
       @Nullable UUID sessionId,
       UUID agentId,
-      ChatSpaceScheduleTargetDTO target,
+      ScheduleTarget target,
       boolean exclusiveBranchSpace) {
-    if (target.type() == Type.NEW_SESSION) {
+    if (target.type() == ScheduleTargetType.NEW_SESSION) {
       var grant =
           authorization.lockNewSession(
               actor, spaceId, target.environmentId(), target.cwd(), agentId);
@@ -80,7 +80,7 @@ class ChatSpaceScheduleTargets {
       throw DomainException.conflict("SCHEDULE_TARGET_CHANGED", "Schedule Thread changed");
     }
     Grant grant =
-        exclusiveBranchSpace && target.type() == Type.BRANCH
+        exclusiveBranchSpace && target.type() == ScheduleTargetType.BRANCH
             ? authorization.lockBranchStart(actor, threadId, agentId, spaceId)
             : authorization.lockStart(actor, threadId, agentId, spaceId);
     var locked =
@@ -88,18 +88,17 @@ class ChatSpaceScheduleTargets {
     var placement = grant.placement();
     if (!spaceId.equals(locked.spaceId())
         || !placement.environmentId().equals(locked.environmentId())
-        || !placement.cwd().equals(locked.cwd())) {
+        || (locked.cwd() != null && !placement.cwd().equals(locked.cwd()))) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Schedule placement changed");
     }
     return grant;
   }
 
-  @Nullable UUID requireTarget(
-      UUID actor, UUID spaceId, UUID agentId, ChatSpaceScheduleTargetDTO target) {
+  @Nullable UUID requireTarget(UUID actor, UUID spaceId, UUID agentId, ScheduleTarget target) {
     if (agentId == null || target == null || target.type() == null) {
       throw ChatSpaceScheduleRules.invalid();
     }
-    if (target.type() == Type.NEW_SESSION) {
+    if (target.type() == ScheduleTargetType.NEW_SESSION) {
       String cwd = target.cwd();
       if (target.threadId() != null
           || target.environmentId() == null
@@ -122,8 +121,8 @@ class ChatSpaceScheduleTargets {
     return session;
   }
 
-  @Nullable ThreadState source(ChatSpaceScheduleTargetDTO target) {
-    if (target.type() == Type.NEW_SESSION) {
+  @Nullable ThreadState source(ScheduleTarget target) {
+    if (target.type() == ScheduleTargetType.NEW_SESSION) {
       return null;
     }
     var state =

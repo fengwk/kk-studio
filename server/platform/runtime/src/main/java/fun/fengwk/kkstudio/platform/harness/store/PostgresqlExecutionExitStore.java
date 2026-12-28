@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.spi.store.ExecutionExitStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -163,6 +164,21 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     if (stored.state() == ExecutionExitState.UNCONFIRMED) {
       notifyUnconfirmedChange(stored.threadId());
     }
+  }
+
+  @Override
+  public List<ExecutionExitFact> loadUnconfirmedByThreads(Collection<UUID> threadIds) {
+    tx.checkOpen();
+    List<UUID> ids = threadIds.stream().distinct().toList();
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return tx.queryList(
+        "select * from harness_execution_exit where thread_id in ("
+            + PostgresqlHarnessTransaction.placeholders(ids.size())
+            + ") and status = 'UNCONFIRMED' order by thread_id, created_at, execution_id",
+        PostgresqlHarnessRows.EXECUTION_EXIT,
+        ids.toArray());
   }
 
   @Override

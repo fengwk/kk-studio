@@ -11,10 +11,10 @@
 | **公共历史与线程** | `harness_session`、`harness_entry`、`harness_thread`、`harness_thread_command` | 不可变分支树历史（含 `path_turn_count` / `path_tool_call_count`）、线程控制与 `yolo_enabled_by_user_id`、带 `submitted_by_user_id` 的命令邮箱 |
 | **工具、委派与实时** | `harness_tool_invocation`、`harness_thread_join`、`realtime_subscription` | 工具 8 态与审批/输入载荷、父子线程持久 Join 契约（`invocation_id` 为子代理工具调用或压缩分支的发起身份，无外键）、跨节点实时订阅租约 |
 | **后台 shell** | `harness_shell_job` | 后台 shell 的登记、期限、取消意图与终态；结果已投递且远端退出已确认后删除 |
-| **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、5 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_TURN` / `JOB` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
+| **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、5 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_EXECUTION` / `JOB` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
 | **资源与归档**（引用边由 L2 `storage` 写入；临时上传和归档由 `platform.temp` 写入） | `session_blob_ref`、`temp_upload`、`temp_upload_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
-| **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `JOB` / `LOCAL_TURN` |
-| **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | Builtin 每次调用的请求规格与检查点；Local 准入准备、原生会话绑定与回合对账账本 |
+| **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `JOB` / `LOCAL_EXECUTION` |
+| **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_execution` | Builtin 每次调用的请求规格与检查点；Local 准入准备、原生会话绑定与回合对账账本 |
 
 **强制锁阶梯**（逆序加锁即刻拒绝）：
 
@@ -60,7 +60,7 @@
 | `MODEL` | `harness-agent-builtin` | 否 | `1` | 驱动 Builtin 模型流式调用、检查点落盘与模型组重试降级 |
 | `TOOL` | `harness-runtime` | 允许 | `2` | 派发内置/宿主/委派工具，处理审批、问卷、超时与终态写回 |
 | `JOB` | `harness-runtime` | 必须 | `3` | 由持有目标环境连接的节点启动或重新挂接后台 shell，并提交任务终态 |
-| `LOCAL_TURN` | `harness-agent-local` | 必须 | `30` | 向目标 Daemon 发起单次 `START`、订阅流式记录、对账控制与进程退出 |
+| `LOCAL_EXECUTION` | `harness-agent-local` | 必须 | `30` | 向目标 Daemon 发起单次 `START`、订阅流式记录、对账控制与进程退出 |
 
 ## 网关、实时流与授权参数
 
@@ -194,9 +194,9 @@
 
 ### 当前用户最近执行事实
 
-`GET /api/harness/actor-threads` 按当前登录用户返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 是会话标题；非主分支再加上分支名，供活动列表和浏览器通知识别是哪个会话。`status` 为 `RUNNING`、`COMPLETED` 或 `FAILED`。`lastExecution` 必出现但可为 null：只有线程 runtimeStatus 为 IDLE，且存在该用户自己在此线程拥有的已关闭步骤时才有值。WAITING、EXIT_PENDING、RUNNING 时均为 null。
+`GET /api/harness/actor-threads` 按当前登录用户返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 采用「会话标题 · 分支名」，不按名称判断分支身份，供活动列表和浏览器通知识别是哪个会话。`status` 为 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE`。`lastExecution` 与当前状态独立；没有该用户在本分支已关闭的回合时为 null。
 
-`lastExecution` 包含 `turnId`（TURN_START 的 identity.turnId）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭步骤；不采用其他成员或继承历史的结果。未关闭步骤不替换已关闭事实，同一 turnId 的后续步骤可以产生新的 endEntryId。失败原因不下发，避免把敏感错误内容带入系统通知。
+`lastExecution` 包含 `turnStartEntryId`（TURN_START ID）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭回合；不采用其他成员或继承历史的结果。后续回合未关闭时保留上次结果。浏览器仅在线程空闲时判断是否通知。失败原因不下发，避免把敏感错误内容带入系统通知。
 
 ## 测试入口
 

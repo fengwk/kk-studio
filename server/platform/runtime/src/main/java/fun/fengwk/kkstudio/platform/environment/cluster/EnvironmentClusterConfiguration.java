@@ -6,6 +6,9 @@ import org.springframework.context.annotation.Import;
 @Import({
   EnvironmentHostPreparationAdapter.class,
   EnvironmentHostPreparationRoutingService.class,
+  EnvironmentHostWorkspaceAdapter.class,
+  EnvironmentHostWorkspaceRoutingService.class,
+  EnvironmentHostWorkspaceRpcHandler.class,
   EnvironmentNodeRpcHandler.class,
   EnvironmentRuntimeRoutingService.class
 })

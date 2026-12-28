@@ -54,7 +54,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -71,7 +70,7 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
@@ -733,8 +732,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .update();
     jdbc.sql(
             """
-        insert into chat_space_session(space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values (:space, 0, :session, :environment, '/history', :actor)
+        insert into chat_space_session(workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',:space, 0, :session, :environment, '/history', :actor)
         """)
         .param("space", space)
         .param("session", sessionId)
@@ -815,15 +814,14 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                         GenerationStopReason.COMPLETE,
                         new ModelUsage(1, 1, 0, 0, Map.of(), null, null),
                         null,
-                        ModelSelection.model(
-                            new FrozenModelIdentity(actor, UUID.randomUUID()).encode(), "default"),
+                        ModelSelection.model(UUID.randomUUID().toString(), "default"),
                         null,
                         null),
                     null)),
             new TestHistoryEntry(
                 endId,
                 assistantId,
-                new TurnEndPayload(turnId, TurnEndOutcome.COMPLETED, false, null, null)),
+                new TurnEndPayload(turnId, TurnEndOutcome.COMPLETED, false, null)),
             new TestHistoryEntry(
                 followupStart,
                 endId,
@@ -1285,10 +1283,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         placedSessionId ->
             jdbc.sql(
                     """
-                    insert into chat_space_session (
+                    insert into chat_space_session (workspace_mode,
                         space_id, session_id, position, environment_id, cwd,
                         created_by_user_id)
-                    values (:space, :session, 0, :environment, '/workspace', :creator)
+                    values ('EXISTING',:space, :session, 0, :environment, '/workspace', :creator)
                     """)
                 .param("space", spaceId)
                 .param("session", placedSessionId)

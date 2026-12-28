@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
@@ -72,7 +73,7 @@ class PostgresqlCancelledChildAgentNameTest {
             List.of(),
             0);
     var prompt =
-        new UserMessageCommandPayload(AgentMessage.user("child work"), identity, null, null, null);
+        new UserMessageCommandPayload(AgentMessage.user("child work"), identity, null, null);
     UUID invocation = UUID.randomUUID();
     UUID childThread = SpawnTestSupport.childThreadIdOf(invocation);
     SpawnTestSupport.acceptAndJoin(
@@ -98,7 +99,8 @@ class PostgresqlCancelledChildAgentNameTest {
             new AgentAccessQuery(JdbcClient.create(dataSource)),
             mock(ModelRepository.class),
             new HarnessThreadTreeActorQuery(JdbcClient.create(dataSource)),
-            new ModelRuntimeConfigParser(JsonMapper.builder().build()));
+            new ModelRuntimeConfigParser(JsonMapper.builder().build()),
+            new DriverRegistry());
     var snapshot = runtime.getThreadSnapshot(parent.threadId());
 
     var lookup = catalog.lookup(List.of(), snapshot.entrySlice().entries(), List.of(childThread));

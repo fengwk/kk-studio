@@ -24,8 +24,6 @@ const harnessBuiltinPublicPrefixes = [
 const platformHarnessRoot =
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/'
 const platformHarnessBuiltinRoot = `${platformHarnessRoot}builtin/`
-const platformTempRoot =
-  'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/temp/'
 const harnessStoreRoots = [
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/',
   'server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/',
@@ -98,8 +96,7 @@ export function checkHarnessPackageAccess(context) {
       if (imported.startsWith('fun.fengwk.kkstudio.harness.runtime.')) {
         if (
           harnessPublicPrefixes.some((prefix) => imported.startsWith(prefix)) ||
-          isPlatformHarness ||
-          isWithin(relativePath, platformTempRoot)
+          isPlatformHarness
         ) {
           continue
         }
@@ -135,6 +132,53 @@ export function checkHarnessPlatformLayering(context) {
       }
       if (isAccess && imported.startsWith(storePrefix)) {
         context.addError(`${relativePath}:${line}: platform.harness.access must not import ${imported}`)
+      }
+    }
+  }
+}
+
+/**
+ * S08：Studio 协作、CLI 与 Local 平台提示模板归平台资源；VisibleHistory 只消费公开字段白名单与
+ * allowPrivateReplay 判定，不内嵌 Driver 字段表或模型组策略。
+ */
+export function checkDriverHistoryOwnership(context) {
+  const forbiddenResources = [
+    'server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/system/2-collaboration.md',
+    'server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/system/3-kk-cli.md',
+    'server/harness/runtime/src/main/resources/fun/fengwk/kkstudio/harness/prompts/local/platform.md',
+  ]
+  for (const relativePath of forbiddenResources) {
+    if (existsSync(path.join(context.root, relativePath))) {
+      context.addError(`${relativePath}: product prompt templates belong to platform resources`)
+    }
+  }
+
+  const forbiddenTokens = ['2-collaboration.md', '3-kk-cli.md', 'prompts/local/platform.md']
+  for (const relativePath of mainJavaFiles(context, ['server/harness'])) {
+    for (const { line, text } of fileLines(context, relativePath)) {
+      for (const token of forbiddenTokens) {
+        if (text.includes(token)) {
+          context.addError(
+            `${relativePath}:${line}: product prompt templates must be assembled by platform (${token})`,
+          )
+        }
+      }
+    }
+  }
+
+  const visibleHistory =
+    'server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/history/VisibleHistory.java'
+  if (existsSync(path.join(context.root, visibleHistory))) {
+    for (const { line, text } of fileLines(context, visibleHistory)) {
+      if (
+        text.includes('modelGroup') ||
+        text.includes('groupExecution') ||
+        text.includes('"modelId"') ||
+        text.includes('"effort"')
+      ) {
+        context.addError(
+          `${visibleHistory}:${line}: VisibleHistory must consume Driver whitelists and allowPrivateReplay only`,
+        )
       }
     }
   }

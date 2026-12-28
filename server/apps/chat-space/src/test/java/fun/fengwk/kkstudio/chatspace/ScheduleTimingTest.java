@@ -6,9 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Frequency;
-import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Type;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 
 import java.time.Instant;
 import java.util.List;
@@ -17,8 +17,16 @@ import java.util.Optional;
 class ScheduleTimingTest {
   @Test
   void skipsSpringGapAndUsesFirstFallOverlap() {
-    ScheduleTriggerDTO trigger =
-        new ScheduleTriggerDTO(Type.REPEAT, Frequency.DAILY, null, "02:30", null, null, null, null);
+    ScheduleTrigger trigger =
+        new ScheduleTrigger(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.DAILY,
+            null,
+            "02:30",
+            null,
+            null,
+            null,
+            10);
     String zone = "Europe/Paris";
     Instant spring =
         ScheduleTiming.next(trigger, zone, Instant.parse("2024-03-30T02:00:00Z")).orElseThrow();
@@ -38,15 +46,23 @@ class ScheduleTimingTest {
   @Test
   void onlyCatchesUpTheLatestOccurrenceInTheGraceWindow() {
     var trigger =
-        new ScheduleTriggerDTO(
-            Type.REPEAT, Frequency.CRON, null, null, null, null, "*/5 * * * *", null);
+        new ScheduleTrigger(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "*/5 * * * *",
+            10);
     var now = Instant.parse("2024-01-01T10:09:00Z");
     assertEquals(
         Instant.parse("2024-01-01T10:05:00Z"),
         ScheduleTiming.previous(trigger, "UTC", now).orElseThrow());
 
     var once =
-        new ScheduleTriggerDTO(Type.ONCE, null, "2024-01-01", "09:59", null, null, null, null);
+        new ScheduleTrigger(
+            ScheduleTriggerType.ONCE, null, "2024-01-01", "09:59", null, null, null, 10);
     assertEquals(
         Instant.parse("2024-01-01T09:59:00Z"),
         ScheduleTiming.previous(once, "UTC", now).orElseThrow());
@@ -54,31 +70,60 @@ class ScheduleTimingTest {
   }
 
   @Test
-  void appliesConfiguredCatchUpWindowWithTenMinuteDefaultAndMinuteBoundaryCapacity() {
+  void appliesExplicitTenMinuteWindowAndMinuteBoundaryCapacity() {
     var defaultWindow =
-        new ScheduleTriggerDTO(
-            Type.REPEAT, Frequency.CRON, null, null, null, null, "0 10 * * *", null);
+        new ScheduleTrigger(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "0 10 * * *",
+            10);
     var now = Instant.parse("2024-01-02T10:09:59Z");
     assertEquals(
         Instant.parse("2024-01-02T10:00:00Z"),
         ScheduleTiming.previous(defaultWindow, "UTC", now).orElseThrow());
 
     var disabled =
-        new ScheduleTriggerDTO(Type.REPEAT, Frequency.CRON, null, null, null, null, "* * * * *", 0);
+        new ScheduleTrigger(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "* * * * *",
+            0);
     assertEquals(now.minusSeconds(59), ScheduleTiming.previous(disabled, "UTC", now).orElseThrow());
 
     var maximum =
-        new ScheduleTriggerDTO(
-            Type.REPEAT, Frequency.CRON, null, null, null, null, "* * * * *", 1440);
+        new ScheduleTrigger(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "* * * * *",
+            1440);
     assertEquals(
         Instant.parse("2024-01-02T00:00:00Z"),
         ScheduleTiming.previous(maximum, "UTC", Instant.parse("2024-01-02T00:00:00Z"))
             .orElseThrow());
   }
 
-  private static ScheduleTriggerDTO cron(String expression, int minutes) {
-    return new ScheduleTriggerDTO(
-        Type.REPEAT, Frequency.CRON, null, null, null, null, expression, minutes);
+  private static ScheduleTrigger cron(String expression, int minutes) {
+    return new ScheduleTrigger(
+        ScheduleTriggerType.REPEAT,
+        ScheduleTriggerFrequency.CRON,
+        null,
+        null,
+        null,
+        null,
+        expression,
+        minutes);
   }
 
   @Test
@@ -120,7 +165,8 @@ class ScheduleTimingTest {
     var tick = Instant.parse("2026-01-01T09:00:00Z");
     for (int minutes : List.of(0, 1)) {
       var once =
-          new ScheduleTriggerDTO(Type.ONCE, null, "2026-01-01", "09:00", null, null, null, minutes);
+          new ScheduleTrigger(
+              ScheduleTriggerType.ONCE, null, "2026-01-01", "09:00", null, null, null, minutes);
       for (var trigger : List.of(once, cron("0 9 * * *", minutes))) {
         for (long delay : List.of(0L, 1L, 1000L, 59999L)) {
           assertEquals(
@@ -138,11 +184,25 @@ class ScheduleTimingTest {
   @Test
   void rejectsCatchUpWindowsOutsideOneDay() {
     var belowMinimum =
-        new ScheduleTriggerDTO(
-            Type.REPEAT, Frequency.CRON, null, null, null, null, "* * * * *", -1);
+        new ScheduleTrigger(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "* * * * *",
+            -1);
     var aboveMaximum =
-        new ScheduleTriggerDTO(
-            Type.REPEAT, Frequency.CRON, null, null, null, null, "* * * * *", 1441);
+        new ScheduleTrigger(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.CRON,
+            null,
+            null,
+            null,
+            null,
+            "* * * * *",
+            1441);
     assertThrows(
         IllegalArgumentException.class,
         () -> ScheduleTiming.next(belowMinimum, "UTC", Instant.EPOCH));
@@ -154,7 +214,15 @@ class ScheduleTimingTest {
   @Test
   void rejectsFieldsThatDoNotBelongToTheTrigger() {
     var bad =
-        new ScheduleTriggerDTO(Type.REPEAT, Frequency.HOURLY, null, "08:00", null, 0, null, null);
+        new ScheduleTrigger(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.HOURLY,
+            null,
+            "08:00",
+            null,
+            0,
+            null,
+            10);
     assertThrows(
         IllegalArgumentException.class, () -> ScheduleTiming.next(bad, "UTC", Instant.EPOCH));
   }

@@ -33,12 +33,17 @@ public class HarnessTurnAuthorization {
   private final HarnessPlacementQuery harness;
   private final SpaceRelations relations;
   private final SpaceAccess access;
+  private final ThreadWorkspaces workspaces;
 
   public HarnessTurnAuthorization(
-      HarnessPlacementQuery harness, SpaceRelations relations, SpaceAccess access) {
+      HarnessPlacementQuery harness,
+      SpaceRelations relations,
+      SpaceAccess access,
+      ThreadWorkspaces workspaces) {
     this.harness = harness;
     this.relations = relations;
     this.access = access;
+    this.workspaces = workspaces;
   }
 
   /** Advisory qualification from a consistent read snapshot; does not grant execution. */
@@ -50,6 +55,7 @@ public class HarnessTurnAuthorization {
             .findFirst()
             .orElseThrow(HarnessVisibility::notFound);
     var placement = relations.placement(root.sessionId()).orElseThrow(HarnessVisibility::notFound);
+    String resolvedCwd = directoryCwd(placement, root.rootId(), root.sessionId());
     UUID space = placement.spaceId();
     UUID environmentId = placement.environmentId();
     Asset agent = new Asset(AssetKind.AGENT, agentId);
@@ -64,7 +70,7 @@ public class HarnessTurnAuthorization {
             env ->
                 new Grant(
                     qualification.get().ownerId(),
-                    new Placement(environmentId, env.ownerId(), placement.cwd()),
+                    new Placement(environmentId, env.ownerId(), resolvedCwd),
                     space));
   }
 
@@ -151,7 +157,8 @@ public class HarnessTurnAuthorization {
     if (!discovered.equals(placement)) {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session placement changed");
     }
-    return new LockedStartPlacement(space, environment, placement.cwd(), grants);
+    String cwd = directoryCwd(placement, root.rootId(), root.sessionId());
+    return new LockedStartPlacement(space, environment, cwd, grants);
   }
 
   /** Acquires all assets and the exclusive tree guard before inserting a new placement. */
@@ -253,6 +260,18 @@ public class HarnessTurnAuthorization {
       edges.add(new Delegation(identity.agent().ownerId(), chain.get(i - 1), chain.get(i)));
     }
     return List.copyOf(edges);
+  }
+
+  private String directoryCwd(SpaceRelations.Placement placement, UUID rootId, UUID sessionId) {
+    var directory =
+        workspaces
+            .find(rootId)
+            .filter(d -> sessionId.equals(d.sessionId()))
+            .orElseThrow(HarnessVisibility::notFound);
+    if (!placement.environmentId().equals(directory.environmentId())) {
+      throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session environment changed");
+    }
+    return directory.cwd();
   }
 
   private static Qualification qualification(List<Qualification> grants, Asset asset) {

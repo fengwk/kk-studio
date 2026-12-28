@@ -158,7 +158,7 @@ final class PostgresqlHarnessRows {
       (resultSet, rowNumber) ->
           new EnvironmentToolWait(
               uuid(resultSet, "invocation_id"),
-              nullableEnvironmentId(resultSet.getObject("required_environment_id")),
+              nullableEnvironmentId(resultSet.getObject("route_key")),
               resultSet.getBoolean("invocation_ready"),
               resultSet.getBoolean("work_available"),
               nullableInstant(resultSet, "work_freshness_at"));

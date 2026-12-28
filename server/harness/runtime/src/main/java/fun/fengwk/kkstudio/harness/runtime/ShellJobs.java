@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -37,7 +37,7 @@ public final class ShellJobs {
 
   /** 调用方必须先锁 Thread；重复取消和已结束任务都是 no-op。 */
   public static void requestCancel(
-      HarnessStore.Transaction tx, UUID jobId, ShellJobCancelReason reason) {
+      HarnessStore.Transaction tx, UUID jobId, JobCancelReason reason) {
     ShellJob job = tx.shellJobs().lockForUpdate(jobId).orElseThrow();
     if (!job.status().terminal()) {
       job = job.requestCancellation(reason, tx.now());

@@ -14,7 +14,6 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -156,9 +155,6 @@ public final class ThreadCommandPayloadJsonCodec {
         if (!requestForm && value.identity() != null) {
           node.put("identity", value.identity().turnId().toString());
         }
-        if (!requestForm && value.appendToTurnId() != null) {
-          node.put("appendToTurnId", value.appendToTurnId().toString());
-        }
         if (!requestForm && value.settings() != null) {
           node.set("settings", HistoryValueCodecs.encodeBranchSettings(value.settings()));
         }
@@ -194,10 +190,7 @@ public final class ThreadCommandPayloadJsonCodec {
       JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "USER_MESSAGE");
     requireFields(
-        node,
-        USER_MESSAGE_FIELDS,
-        Set.of("identity", "appendToTurnId", "settings", "preparation"),
-        "USER_MESSAGE");
+        node, USER_MESSAGE_FIELDS, Set.of("identity", "settings", "preparation"), "USER_MESSAGE");
     BranchSettings settings =
         node.has("settings")
             ? HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "USER_MESSAGE.settings")
@@ -209,7 +202,6 @@ public final class ThreadCommandPayloadJsonCodec {
     return new UserMessageCommandPayload(
         MESSAGE_CODEC.decodeNode(node.get("message")),
         decodeIdentity(node, "USER_MESSAGE", identityResolver),
-        node.has("appendToTurnId") ? requiredUuid(node, "appendToTurnId", "USER_MESSAGE") : null,
         settings,
         preparationJson);
   }
@@ -229,17 +221,5 @@ public final class ThreadCommandPayloadJsonCodec {
         ? HistoryEntryPayloadJsonCodec.resolveIdentity(
             node.get("identity"), context + ".identity", identityResolver)
         : null;
-  }
-
-  private static UUID requiredUuid(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be a UUID string");
-    }
-    try {
-      return Uuids.parseCanonical(value.stringValue(), context + "." + field);
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException(context + "." + field + " must be a UUID string", error);
-    }
   }
 }

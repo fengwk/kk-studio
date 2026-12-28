@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 
 import java.time.Instant;
@@ -261,7 +262,12 @@ class SubagentTaskRunnerTest {
     AgentRuntime.SubagentRuntime other =
         new AgentRuntime.SubagentRuntime(otherId, "beta", "beta", null);
     Agent agent =
-        Agent.builder().id(parentAgentId).ownerUserId(OWNER_ID).name("p").driver("builtin").build();
+        Agent.builder()
+            .id(parentAgentId)
+            .ownerUserId(OWNER_ID)
+            .name("p")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
+            .build();
     List<AgentRuntime.SubagentRuntime> subs =
         List.of(new AgentRuntime.SubagentRuntime(TARGET_AGENT_ID, AGENT, AGENT, null), other);
     when(admission.currentAgent(parentAgentId, OWNER_ID))
@@ -282,7 +288,12 @@ class SubagentTaskRunnerTest {
     AgentRuntime.SubagentRuntime remote =
         new AgentRuntime.SubagentRuntime(UUID.randomUUID(), "remote", "remote", envId);
     Agent parent =
-        Agent.builder().id(parentAgentId).ownerUserId(OWNER_ID).name("p").driver("builtin").build();
+        Agent.builder()
+            .id(parentAgentId)
+            .ownerUserId(OWNER_ID)
+            .name("p")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
+            .build();
     when(admission.currentAgent(parentAgentId, OWNER_ID))
         .thenReturn(
             new AgentRuntime(
@@ -431,7 +442,7 @@ class SubagentTaskRunnerTest {
             .id(agentId)
             .ownerUserId(OWNER_ID)
             .name("parent")
-            .driver("builtin")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, List.copyOf(subagents), null);
@@ -447,8 +458,10 @@ class SubagentTaskRunnerTest {
             .id(TARGET_AGENT_ID)
             .ownerUserId(OWNER_ID)
             .name(AGENT)
-            .driver(driver)
-            .defaultModelId(null)
+            .config(
+                driver.equals("local")
+                    ? new AgentConfig.Local(null, "claude", null, null, null, List.of())
+                    : new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);

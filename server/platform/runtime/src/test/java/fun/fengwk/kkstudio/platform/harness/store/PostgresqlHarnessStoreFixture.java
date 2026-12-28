@@ -130,7 +130,7 @@ final class PostgresqlHarnessStoreFixture {
   private static void insertAccounts(Set<UUID> users) {
     List<Object[]> batch = new ArrayList<>();
     for (UUID user : users) {
-      batch.add(new Object[] {user, "u" + user.toString().replace("-", "").substring(0, 31)});
+      batch.add(new Object[] {user, user.toString().replace("-", "")});
     }
     new JdbcTemplate(DATA_SOURCE)
         .batchUpdate(

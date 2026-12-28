@@ -70,7 +70,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -100,7 +99,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
@@ -174,9 +173,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private static final String AGENT = "default-assistant";
   private static final String HASH = "a".repeat(64);
-  private static final String ACTOR = "local-user";
-  private static final String MODEL_IDENTITY =
-      new FrozenModelIdentity(UUID.randomUUID(), UUID.randomUUID()).encode();
+  private static final String MODEL_IDENTITY = UUID.randomUUID().toString();
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(
           UUID.fromString("00000000-0000-0000-0000-000000000001"), StudioRole.ADMIN);
@@ -423,9 +420,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       candidates.add(seed);
       jdbc.update(
           """
-          insert into chat_space_session (
+          insert into chat_space_session (workspace_mode,
               space_id, session_id, position, environment_id, cwd, created_by_user_id
-          ) select space_id, ?, ?, environment_id, cwd, created_by_user_id
+          ) select 'EXISTING', space_id, ?, ?, environment_id, cwd, created_by_user_id
             from chat_space_session where session_id = ?
           """,
           seed.sessionId(),
@@ -707,11 +704,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 cInvocation,
                 ToolApprovalDecision.ALLOWED,
                 decisionId,
-                ACTOR,
                 null));
     assertEquals(ToolApprovalDecision.ALLOWED, decided.approval().decision());
     assertEquals(decisionId, decided.approval().decisionId());
-    assertEquals(PRINCIPAL.userId().toString(), decided.approval().actor());
+    assertEquals(PRINCIPAL.userId(), decided.approval().actorId());
     assertEquals(
         cThreadVersion + 1,
         threadState(tree.c()).version(),
@@ -743,7 +739,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 cInvocation,
                 ToolApprovalDecision.ALLOWED,
                 decisionId,
-                ACTOR,
                 null));
     assertEquals(decisionId, replayed.approval().decisionId());
     assertEquals(
@@ -764,10 +759,30 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                         cInvocation,
                         ToolApprovalDecision.DENIED,
                         decisionId,
-                        ACTOR,
                         "no")));
     assertEquals(DomainErrorCode.CONFLICT, conflict.code());
     assertEquals(HarnessConflictReason.APPROVAL_DECISION_MISMATCH.name(), conflict.reason());
+
+    // 另一个空间成员携带相同 decisionId 与 decision 也不能重放原决定人的审批。
+    var otherDecider =
+        accounts.create("another-decider", "workspace-interaction-test", StudioRole.USER);
+    chatSpaces.putMember(PRINCIPAL.userId(), workspaceId, otherDecider.id(), Role.MEMBER);
+    var otherDeciderPrincipal = new StudioPrincipal(otherDecider.id(), StudioRole.USER);
+    DomainException crossActorApproval =
+        assertThrows(
+            DomainException.class,
+            () ->
+                interactionService.decideApproval(
+                    otherDeciderPrincipal,
+                    approvalCommand(
+                        turnId(cInvocation),
+                        tree.c(),
+                        cInvocation,
+                        ToolApprovalDecision.ALLOWED,
+                        decisionId,
+                        null)));
+    assertEquals(DomainErrorCode.NOT_FOUND, crossActorApproval.code());
+    assertEquals(versionAfterDecision, threadState(tree.c()).version());
 
     // 审批不会改写 C 的直接派发边界；撤权止动前，Join 仍以 A 为父。
     assertEquals(tree.a(), joinParentOf(tree.c()));
@@ -795,7 +810,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                         cInvocation,
                         ToolApprovalDecision.ALLOWED,
                         decisionId,
-                        ACTOR,
                         null)));
     assertEquals(DomainErrorCode.NOT_FOUND, revoked.code());
     assertEquals(versionAfterRevocation, threadState(tree.c()).version());
@@ -821,13 +835,12 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 tree.c(),
                 cInvocation,
                 submissionId,
-                ACTOR,
                 false,
                 answers));
     assertEquals(tree.c(), accepted.threadId());
     assertEquals(cInvocation, accepted.toolInvocationId());
     assertEquals(submissionId, accepted.receipt().submissionId());
-    assertEquals(PRINCIPAL.userId().toString(), accepted.receipt().actor());
+    assertEquals(PRINCIPAL.userId(), accepted.receipt().actorId());
     assertFalse(accepted.materialized());
     assertEquals(ToolInvocationStatus.SUCCEEDED, toolInvocation(cInvocation).status());
     assertNotNull(toolInvocation(cInvocation).inputReceipt());
@@ -848,7 +861,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 tree.c(),
                 cInvocation,
                 submissionId,
-                ACTOR,
                 false,
                 answers));
     assertEquals(submissionId, replayed.receipt().submissionId());
@@ -871,7 +883,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                         tree.c(),
                         cInvocation,
                         submissionId,
-                        PRINCIPAL.userId().toString(),
                         false,
                         answers)));
     assertEquals(DomainErrorCode.NOT_FOUND, otherActor.code());
@@ -891,7 +902,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                         tree.c(),
                         cInvocation,
                         submissionId,
-                        ACTOR,
                         false,
                         List.of(List.of("canary"), List.of("typed-routing")))));
     assertEquals(DomainErrorCode.CONFLICT, changedAnswers.code());
@@ -910,7 +920,6 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                         tree.c(),
                         cInvocation,
                         UUID.randomUUID(),
-                        ACTOR,
                         false,
                         answers)));
     assertEquals(DomainErrorCode.CONFLICT, otherSubmission.code());
@@ -1452,9 +1461,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     UUID environmentId = bindEnvironment("space-env-" + UUID.randomUUID());
     jdbc.update(
         """
-        insert into chat_space_session (
+        insert into chat_space_session (workspace_mode,
             space_id, session_id, position, environment_id, cwd, created_by_user_id
-        ) values (?, ?, 0, ?, '/work', ?)
+        ) values ('EXISTING',?, ?, 0, ?, '/work', ?)
         """,
         spaceId,
         sessionId,
@@ -1764,12 +1773,11 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       UUID invocationId,
       ToolApprovalDecision decision,
       UUID decisionId,
-      String actor,
       String reason) {
     return new TurnToolApprovalCommand(
         PRINCIPAL.userId(),
         turnId,
-        new ToolApprovalCommand(threadId, invocationId, decision, decisionId, actor, reason));
+        new ToolApprovalCommand(threadId, invocationId, decision, decisionId, reason));
   }
 
   private static TurnToolInputSubmissionCommand inputCommand(
@@ -1778,11 +1786,10 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       UUID threadId,
       UUID invocationId,
       UUID submissionId,
-      String actor,
       boolean declined,
       List<List<String>> answers) {
     return new TurnToolInputSubmissionCommand(
-        threadId, actorId, turnId, invocationId, submissionId, actor, declined, answers);
+        threadId, actorId, turnId, invocationId, submissionId, declined, answers);
   }
 
   private static MessagePayload userMessage() {

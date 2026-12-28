@@ -61,6 +61,8 @@ final class PostgresqlToolStore implements ToolStore {
         join harness_thread t on t.id = ti.thread_id
         join harness_entry e on e.id = ti.turn_start_entry_id
         left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
+          and a.session_id = t.session_id and e.session_id = t.session_id
+          and a.thread_id = ti.thread_id and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
         where ti.id = ? and ti.status = 'RUNNING' and t.execution_control <> 'STOPPED'
         """
             .formatted(TurnAuthorizationStore.selectColumns("a", "auth_")),

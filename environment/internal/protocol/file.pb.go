@@ -391,7 +391,7 @@ func (x *FileReadGrant) GetManagedEntryId() string {
 type FileCopyGrant struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
 	ExecutionId string                 `protobuf:"bytes,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
-	TurnId      string                 `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	ControlId   string                 `protobuf:"bytes,2,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
 	// Absolute source path the peer may read.
 	ReadPath string `protobuf:"bytes,3,opt,name=read_path,json=readPath,proto3" json:"read_path,omitempty"`
 	// Absolute destination path the peer may write.
@@ -437,9 +437,9 @@ func (x *FileCopyGrant) GetExecutionId() string {
 	return ""
 }
 
-func (x *FileCopyGrant) GetTurnId() string {
+func (x *FileCopyGrant) GetControlId() string {
 	if x != nil {
-		return x.TurnId
+		return x.ControlId
 	}
 	return ""
 }
@@ -890,10 +890,11 @@ const file_file_proto_rawDesc = "" +
 	"\x03cwd\x18\x01 \x01(\tR\x03cwd\x12#\n" +
 	"\roperation_key\x18\x02 \x01(\tR\foperationKey\"9\n" +
 	"\rFileReadGrant\x12(\n" +
-	"\x10managed_entry_id\x18\x01 \x01(\tR\x0emanagedEntryId\"\x87\x01\n" +
+	"\x10managed_entry_id\x18\x01 \x01(\tR\x0emanagedEntryId\"\x8d\x01\n" +
 	"\rFileCopyGrant\x12!\n" +
-	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x17\n" +
-	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12\x1b\n" +
+	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x1d\n" +
+	"\n" +
+	"control_id\x18\x02 \x01(\tR\tcontrolId\x12\x1b\n" +
 	"\tread_path\x18\x03 \x01(\tR\breadPath\x12\x1d\n" +
 	"\n" +
 	"write_path\x18\x04 \x01(\tR\twritePath\"\x10\n" +

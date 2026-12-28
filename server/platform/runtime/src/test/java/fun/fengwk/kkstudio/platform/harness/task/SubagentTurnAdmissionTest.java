@@ -17,6 +17,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
@@ -43,7 +44,11 @@ class SubagentTurnAdmissionTest {
             0);
     var child =
         new AgentRuntime(
-            Agent.builder().id(childId).ownerUserId(owner).driver("builtin").build(),
+            Agent.builder()
+                .id(childId)
+                .ownerUserId(owner)
+                .config(new AgentConfig.Builtin(null, null, null, List.of()))
+                .build(),
             null,
             null,
             List.of(),
@@ -92,7 +97,7 @@ class SubagentTurnAdmissionTest {
             .id(agentId)
             .ownerUserId(ownerId)
             .name("parent")
-            .driver("builtin")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();
     AgentRuntime runtime = new AgentRuntime(agent, null, null, List.of(), null);

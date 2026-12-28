@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.platform.catalog.model;
 
 import lombok.Builder;
 
-import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -24,7 +22,7 @@ public record Model(
     Long version,
     Instant createdAt,
     Instant updatedAt,
-    List<ModelGroupMemberDTO> groupMembers) {
+    List<ModelGroupMember> groupMembers) {
 
   public Model {
     groupMembers = groupMembers == null ? List.of() : List.copyOf(groupMembers);

@@ -9,12 +9,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/fengwk/kk-studio/environment/internal/card"
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 )
@@ -23,7 +25,10 @@ const help = `Usage: kk-cli <command>
 
   daemon   Bind or start an Environment card
   space    Inspect the current ChatSpace
-  session  Read or export conversation history
+  agent     List or inspect Agents available in the current space
+  workspace Inspect Workspace state, checkpoints and diffs
+  session   Read or export conversation history, or create a session
+  thread    Inspect or coordinate public Threads
   env      List Environments, copy files or run a command
   mcp      Discover or call host MCP tools
   lsp      Query language servers in the current Agent execution
@@ -35,13 +40,26 @@ const help = `Usage: kk-cli <command>
 Use kk-cli <command> --help for usage.`
 
 var groups = map[string][]string{
-	"daemon":  {"bind --studio <origin> --env <uuid> [--card-root <absolute-dir>]", "start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]", "check <name|uuid> [--card-root <absolute-dir>]"},
-	"space":   {"inspect [--cursor <cursor>]"},
-	"session": {"history [--thread <id>] [--cursor <cursor>]", "export [<session-id>]"},
-	"env":     {"list", "cp --from <env> --to <env> <src> <dst>", "exec --env <env> --workdir <dir> -- <cmd...>"},
-	"mcp":     {"list [<server>] [--all-parameters]", "call <server>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
-	"lsp":     {"goto-definition <path> <line> [<character>]", "workspace-symbols <path> <query> [<limit>]", "java-decompile <path> <target>"},
-	"plugin":  {"list [<plugin>] [--all-parameters]", "call <plugin>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
+	"daemon":    {"bind --studio <origin> --env <uuid> [--card-root <absolute-dir>]", "start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]", "check <name|uuid> [--card-root <absolute-dir>]"},
+	"space":     {"inspect [--cursor <cursor>]"},
+	"agent":     {"list [--cursor <cursor>]", "inspect <agent-id>"},
+	"workspace": {"inspect --thread <uuid>", "checkpoint --thread <uuid> --entry <uuid>", "diff --thread <uuid> --from <uuid> --to <uuid>"},
+	"session": {
+		"history [--thread <id>] [--cursor <cursor>]",
+		"export [<session-id>]",
+		"create --key <uuid> --agent <uuid> --environment <uuid> --title <text> --message <text> [--cwd <absolute-dir>]",
+	},
+	"thread": {
+		"status [--thread <id>]",
+		"branch --key <uuid> --thread <uuid> --agent <uuid> --title <text> --message <text> (--head <uuid> | --entry <uuid>)",
+		"send --key <uuid> --thread <uuid> --message <text> (--head <uuid> --agent <uuid> | --control <uuid>)",
+		"stop --key <uuid> --thread <uuid> --control <uuid>",
+		"wait --thread <uuid> --sequence <n> [--timeout <n>]",
+	},
+	"env":    {"list", "cp --from <env> --to <env> <src> <dst>", "exec --env <env> --workdir <dir> -- <cmd...>"},
+	"mcp":    {"list [<server>] [--all-parameters]", "call <server>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
+	"lsp":    {"goto-definition <path> <line> [<character>]", "workspace-symbols <path> <query> [<limit>]", "java-decompile <path> <target>"},
+	"plugin": {"list [<plugin>] [--all-parameters]", "call <plugin>.<tool> [key=value | --key value | --key @path | --args <JSON object>]"},
 }
 
 func main() {
@@ -211,12 +229,20 @@ func userStore(root string) (card.Store, error) {
 // name and value operands, the only form the operation handlers read.
 func canonicalOperands(op executionipc.Operation, args []string) ([]string, bool) {
 	switch op {
-	case executionipc.SpaceInspect:
+	case executionipc.SpaceInspect, executionipc.AgentList:
 		return canonicalFlags(args, "cursor")
+	case executionipc.AgentInspect:
+		return args, len(args) == 1 && positional(args[0])
+	case executionipc.ThreadStatus:
+		return canonicalFlags(args, "thread")
 	case executionipc.SessionHistory:
 		return canonicalFlags(args, "cursor", "thread")
 	case executionipc.SessionExport:
 		return args, len(args) == 0 || (len(args) == 1 && positional(args[0]))
+	case executionipc.WorkspaceInspect, executionipc.WorkspaceCheckpoint, executionipc.WorkspaceDiff,
+		executionipc.SessionCreate, executionipc.ThreadBranch, executionipc.ThreadSend,
+		executionipc.ThreadStop, executionipc.ThreadWait:
+		return canonicalDelegateOperands(op, args)
 	case executionipc.EnvList:
 		return args, len(args) == 0
 	case executionipc.EnvCopy:
@@ -225,6 +251,47 @@ func canonicalOperands(op executionipc.Operation, args []string) ([]string, bool
 	default:
 		return nil, false
 	}
+}
+
+func canonicalDelegateOperands(op executionipc.Operation, args []string) ([]string, bool) {
+	values := make(map[string]string, len(args)/2)
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if !strings.HasPrefix(arg, "--") || len(arg) <= 2 {
+			return nil, false
+		}
+		name, value, inline := strings.Cut(arg[2:], "=")
+		if name == "" {
+			return nil, false
+		}
+		if !inline {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
+				return nil, false
+			}
+			i++
+			value = args[i]
+		}
+		if value == "" {
+			return nil, false
+		}
+		if _, duplicate := values[name]; duplicate {
+			return nil, false
+		}
+		values[name] = value
+	}
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	canonical := make([]string, 0, len(names)*2)
+	for _, name := range names {
+		canonical = append(canonical, "--"+name, values[name])
+	}
+	if protocol.ValidateExecutionArguments(string(op), canonical) != nil {
+		return nil, false
+	}
+	return canonical, true
 }
 
 func canonicalFlags(args []string, names ...string) ([]string, bool) {

@@ -50,6 +50,10 @@ import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
+import fun.fengwk.kkstudio.platform.harness.store.WorkspaceCheckpointHook;
+import fun.fengwk.kkstudio.platform.harness.store.WorkspaceCheckpointProcessor;
+import fun.fengwk.kkstudio.platform.harness.store.WorkspaceCheckpointThreadFence;
+import fun.fengwk.kkstudio.platform.harness.store.WorkspaceCheckpoints;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.resource.StoragePluginResourceGateway;
@@ -109,9 +113,15 @@ public class HarnessRuntimeConfiguration {
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
       NotificationBus notificationBus,
-      List<PostgresqlDriverStorageFactory> driverFactories) {
+      List<PostgresqlDriverStorageFactory> driverFactories,
+      WorkspaceCheckpointHook checkpointHook) {
     return new PostgresqlBuiltinHarnessStore(
-        dataSource, transactionManager, UUID::randomUUID, notificationBus, driverFactories);
+        dataSource,
+        transactionManager,
+        UUID::randomUUID,
+        notificationBus,
+        driverFactories,
+        checkpointHook);
   }
 
   /**
@@ -294,11 +304,14 @@ public class HarnessRuntimeConfiguration {
       ToolProcessor toolProcessor,
       ShellJobProcessor shellJobProcessor,
       DriverRegistry driverRegistry,
-      NotificationBus notifications) {
+      NotificationBus notifications,
+      WorkspaceCheckpointProcessor checkpointProcessor,
+      WorkspaceCheckpointThreadFence checkpointThreadFence) {
     Map<WorkTargetType, Consumer<ClaimedWork>> handlers = new HashMap<>();
-    handlers.put(WorkTargetType.THREAD, threadProcessor::process);
+    handlers.put(WorkTargetType.THREAD, checkpointThreadFence.wrap(threadProcessor::process));
     handlers.put(WorkTargetType.TOOL, toolProcessor::process);
     handlers.put(WorkTargetType.JOB, shellJobProcessor::process);
+    handlers.put(WorkspaceCheckpoints.WORK_TYPE, checkpointProcessor::process);
     handlers.putAll(driverRegistry.workHandlers());
     var dispatcher =
         new HarnessWorkDispatcher(

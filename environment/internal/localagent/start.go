@@ -191,7 +191,7 @@ func (s *Service) finalizeStart(req *startAttempt, gateAllows bool) *p.LocalTurn
 	if req.prepareErr != nil {
 		return s.rejectStart(req, "HANDOFF_UNAVAILABLE")
 	}
-	handle, revoke, err := s.registry.Issue(context.Background(), executionipc.Identity{ExecutionID: req.auth.ExecutionId, TurnID: req.auth.TurnId, CWD: req.plan.GetCwd()})
+	handle, revoke, err := s.registry.Issue(context.Background(), executionipc.Identity{ExecutionID: req.auth.ExecutionId, ControlID: req.auth.ControlId, CWD: req.plan.GetCwd()})
 	if err != nil {
 		return s.rejectStart(req, "INVALID_PLAN")
 	}
@@ -225,7 +225,7 @@ func (s *Service) launch(id string, r *journalRecord, plan Plan, compact bool, h
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			slog.Error("Local turn launcher panicked", "turnId", id, "panic", recovered)
+			slog.Error("Local turn launcher panicked", "nativeExecutionId", id, "panic", recovered)
 			revoke()
 			closeReady()
 			if !finished {

@@ -41,6 +41,21 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
                         + idText(1)
                         + "\",\"actor\":\"admin\"}"))
         .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(
+            put("/api/harness/threads/"
+                    + idText(1)
+                    + "/tool-invocations/"
+                    + idText(100)
+                    + "/approval")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"decision\":\"ALLOW\",\"decisionId\":\""
+                        + idText(1)
+                        + "\",\"actorId\":\""
+                        + idText(99)
+                        + "\"}"))
+        .andExpect(status().isBadRequest());
 
     verifyNoInteractions(interactionService);
     verifyNoInteractions(runtime);
@@ -151,7 +166,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
     verify(interactionService).decideApproval(eq(PRINCIPAL), captor.capture());
     assertEquals(ToolApprovalDecision.ALLOWED, captor.getValue().approval().decision());
     // 审批 actor 只能来自认证主体 userId，请求体不携带身份。
-    assertEquals(PRINCIPAL.userId().toString(), captor.getValue().approval().actor());
+    assertEquals(PRINCIPAL.userId(), captor.getValue().actorId());
   }
 
   /**
@@ -188,6 +203,6 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
     assertEquals(childThreadId, captor.getValue().approval().threadId());
     assertEquals(toolInvocationId, captor.getValue().approval().toolInvocationId());
     assertEquals(ToolApprovalDecision.ALLOWED, captor.getValue().approval().decision());
-    assertEquals(PRINCIPAL.userId().toString(), captor.getValue().approval().actor());
+    assertEquals(PRINCIPAL.userId(), captor.getValue().actorId());
   }
 }

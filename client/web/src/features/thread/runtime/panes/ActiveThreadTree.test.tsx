@@ -134,6 +134,7 @@ describe('ActiveThreadTree', () => {
     emitAckAndSnapshot(socket, WORKER_ID, nodes)
 
     const link = await screen.findByRole('button', { name: /Explorer/ })
+    expect(link).toHaveTextContent('main')
     expect(link).toHaveTextContent('轮次：7 · 工具：12')
     expect(screen.getByRole('button', { name: /Reviewer/ })).toBeInTheDocument()
     expect(link.closest('li')).toHaveAttribute('aria-current', 'true')

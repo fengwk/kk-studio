@@ -31,7 +31,7 @@ function sameExecution(left: UnconfirmedExecution, right: UnconfirmedExecution):
   return left.executionId === right.executionId
     && left.kind === right.kind
     && left.registeredAt === right.registeredAt
-    && left.turnId === right.turnId
+    && left.controlId === right.controlId
     && left.actorId === right.actorId
     && left.expectedVersion === right.expectedVersion
 }

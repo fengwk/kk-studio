@@ -17,10 +17,10 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -76,9 +76,9 @@ class ConfigSyncExporterTest {
     Agent local =
         Agent.builder()
             .name("orphan")
-            .driver("local")
-            .environmentId(deletedEnvironment.getId())
-            .runtime("claude")
+            .config(
+                new AgentConfig.Local(
+                    deletedEnvironment.getId(), "claude", null, null, null, List.of()))
             .build();
     DomainException error =
         assertThrows(
@@ -148,25 +148,26 @@ class ConfigSyncExporterTest {
     Model model = model("p", "m");
     Agent builtin =
         agent("builtin-agent", "m", List.of("tool"), List.of()).toBuilder()
-            .driver("builtin")
-            .defaultModelId(model.id())
-            .variant("default")
-            .tools(new ArrayList<>(List.of("tool")))
+            .config(
+                new AgentConfig.Builtin(
+                    model.id(), null, "default", new ArrayList<>(List.of("tool"))))
             .skillNames(List.of("skill"))
             .build();
     var environment = environment("dev-env");
     Agent local =
         Agent.builder()
             .name("local-agent")
-            .driver("local")
-            .environmentId(environment.getId())
-            .runtime("claude")
-            .model("sonnet")
-            .effort("high")
-            .nativeAgent("general-purpose")
-            .launchArgs(List.of("--verbose"))
+            .config(
+                new AgentConfig.Local(
+                    environment.getId(),
+                    "claude",
+                    "sonnet",
+                    "high",
+                    "general-purpose",
+                    List.of("--verbose")))
             .skillNames(List.of("Git Helper"))
             .useProjectSkills(true)
+            .allowDelegation(true)
             .build();
     var snapshot =
         snapshot(List.of(), List.of(model), List.of(builtin, local), List.of(environment));
@@ -187,6 +188,7 @@ class ConfigSyncExporterTest {
     assertEquals(List.of("tool"), builtinEntry.get("tools"));
     assertEquals(List.of("skill"), builtinEntry.get("skills"));
     assertFalse(builtinEntry.containsKey("useProjectSkills"));
+    assertFalse(builtinEntry.containsKey("allowDelegation"));
 
     Map<String, Object> localEntry = agents.get(1);
     assertEquals("local", localEntry.get("driver"));
@@ -198,6 +200,7 @@ class ConfigSyncExporterTest {
     assertEquals(List.of("--verbose"), localEntry.get("launchArgs"));
     assertEquals(List.of("Git Helper"), localEntry.get("skills"));
     assertEquals(true, localEntry.get("useProjectSkills"));
+    assertEquals(true, localEntry.get("allowDelegation"));
     assertFalse(localEntry.containsKey("environmentId"));
     assertFalse(localEntry.containsKey("defaultModelName"));
   }
@@ -245,14 +248,13 @@ class ConfigSyncExporterTest {
   @Test
   void environmentExportIncludesStudioFieldsButNeverMcpSecrets() {
     var env = environment("studio");
-    env.setDaemonConfig(
-        DaemonConfigCodec.read(
-            "{\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/etc/agents.md\"],"
-                + "\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],"
-                + "\"enabled\":false,\"env\":{\"JAVA_HOME\":\"/jdk\"}}}},"
-                + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
-                + "\"description\":\"Search\",\"timeoutSeconds\":90,\"cwd\":\"~/work\","
-                + "\"includeTools\":[\"find\"],\"env\":{\"TOKEN\":\"private-token\"}}}}"));
+    env.setConfigJson(
+        "{\"builtinAgentsMdPaths\":[\"~/.agents/AGENTS.md\",\"/etc/agents.md\"],"
+            + "\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],"
+            + "\"enabled\":false,\"env\":{\"JAVA_HOME\":\"/jdk\"}}}},"
+            + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
+            + "\"description\":\"Search\",\"timeoutSeconds\":90,\"cwd\":\"~/work\","
+            + "\"includeTools\":[\"find\"],\"env\":{\"TOKEN\":\"private-token\"}}}}");
     String text =
         exporter.export(
             snapshot(List.of(), List.of(), List.of(), List.of(env)),

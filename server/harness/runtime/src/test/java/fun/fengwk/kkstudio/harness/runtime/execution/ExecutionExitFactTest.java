@@ -452,7 +452,7 @@ class ExecutionExitFactTest {
             INVOCATION_ID,
             1,
             LEASE,
-            ExecutionExitKind.LOCAL_TURN,
+            ExecutionExitKind.LOCAL_EXECUTION,
             null,
             ENV);
 
@@ -470,7 +470,7 @@ class ExecutionExitFactTest {
             ExecutionExitKind.REMOTE,
             OTHER_PARENT_ID);
     assertEquals(
-        "remote execution parent must be the same generation's TOOL, DRIVER or LOCAL_TURN execution",
+        "remote execution parent must be the same generation's TOOL, DRIVER or LOCAL_EXECUTION execution",
         assertThrows(IllegalArgumentException.class, () -> remote.requireRemoteParent(remoteParent))
             .getMessage());
     assertThrows(

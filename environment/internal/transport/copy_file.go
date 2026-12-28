@@ -203,7 +203,7 @@ func (c *ControlConnection) PublishLocalCopy(ctx context.Context, execution, tur
 }
 
 func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference string, open *protocol.FileOpen, grant *protocol.FileCopyGrant, outcomes *temp.Manager, onBeginCopy, onReleaseCopy func()) {
-	if grant == nil || outcomes == nil || !uuid.Canonical(reference) || !uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetTurnId()) {
+	if grant == nil || outcomes == nil || !uuid.Canonical(reference) || !uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetControlId()) {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
@@ -251,7 +251,7 @@ func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference strin
 			_ = stream.Reset(mux.Cancel)
 			return
 		}
-		status, started := outcomes.BeginCopy(grant.GetExecutionId(), grant.GetTurnId(), reference)
+		status, started := outcomes.BeginCopy(grant.GetExecutionId(), grant.GetControlId(), reference)
 		if onBeginCopy != nil {
 			onBeginCopy()
 		}
@@ -262,18 +262,18 @@ func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference strin
 		finished := false
 		defer func() {
 			if !finished {
-				outcomes.FinishCopy(grant.GetExecutionId(), grant.GetTurnId(), reference, temp.CopyFailed)
+				outcomes.FinishCopy(grant.GetExecutionId(), grant.GetControlId(), reference, temp.CopyFailed)
 			}
 		}()
 		if !ackFile(stream, &protocol.FileReply{Status: "SEND"}) {
-			outcomes.FinishCopy(grant.GetExecutionId(), grant.GetTurnId(), reference, temp.CopyFailed)
+			outcomes.FinishCopy(grant.GetExecutionId(), grant.GetControlId(), reference, temp.CopyFailed)
 			finished = true
 			return
 		}
 		status = temp.PublishCopy(grant.GetWritePath(), &copyContextReader{ctx: ctx, reader: stream}, *open.Size, open.GetSha256(), func() bool {
 			return ctx.Err() == nil && stream.Context().Err() == nil
 		})
-		outcomes.FinishCopy(grant.GetExecutionId(), grant.GetTurnId(), reference, status)
+		outcomes.FinishCopy(grant.GetExecutionId(), grant.GetControlId(), reference, status)
 		finished = true
 		writeFileReply(stream, &protocol.FileReply{Status: status})
 	default:

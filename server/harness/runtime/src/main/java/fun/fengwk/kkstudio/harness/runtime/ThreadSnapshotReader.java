@@ -45,7 +45,7 @@ final class ThreadSnapshotReader {
     List<ToolInvocation> toolSiblings = toolSiblingsOf(context);
     var stops = tx.stops().loadByThread(thread.id());
     var activity = ExecutionActivity.read(tx, thread, driverRegistry, state, queued, context);
-    var jobs = LiveJobs.read(tx, thread, activity);
+    var jobs = LiveJobs.read(tx, thread, activity, driverRegistry);
     var unconfirmedExecutions =
         tx.exits().loadUnconfirmed(thread.id()).stream()
             .map(exit -> ExecutionExitAbandonment.summarize(tx, thread, exit))

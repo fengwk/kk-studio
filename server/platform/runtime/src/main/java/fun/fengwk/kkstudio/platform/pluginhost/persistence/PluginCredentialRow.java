@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.pluginhost.persistence;
 
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialProjection;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 
@@ -13,6 +14,7 @@ public record PluginCredentialRow(
     UUID generation,
     String pluginId,
     String payloadJson,
+    PluginCredentialKind authKind,
     String region,
     Instant expiresAt,
     Instant nextRefreshAt,
@@ -33,7 +35,13 @@ public record PluginCredentialRow(
     Objects.requireNonNull(generation, "generation");
     Objects.requireNonNull(pluginId, "pluginId");
     Objects.requireNonNull(payloadJson, "payloadJson");
+    Objects.requireNonNull(authKind, "authKind");
     Objects.requireNonNull(status, "status");
+    if (authKind == PluginCredentialKind.DEEP_LINK
+        ? (region == null || expiresAt == null || nextRefreshAt == null)
+        : (region != null || expiresAt != null || nextRefreshAt != null)) {
+      throw new IllegalArgumentException("credential route metadata does not match authKind");
+    }
     if (!status.isPersisted()) {
       throw new IllegalArgumentException("status must be a persisted credential status");
     }

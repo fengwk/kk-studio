@@ -71,7 +71,7 @@ public final class PostgresqlEnvOperationLedger {
     public boolean matches(Kind kind, UUID source, UUID environment, UUID turn) {
       return key.getKind() == kind
           && key.getSourceExecutionId().equals(source.toString())
-          && key.getTurnId().equals(turn.toString())
+          && key.getControlId().equals(turn.toString())
           && sourceEnvironment.equals(environment);
     }
   }
@@ -145,7 +145,7 @@ public final class PostgresqlEnvOperationLedger {
           jdbc.sql(
                   """
           insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
-              turn_id, copy_from_environment_id, receipt_environment_id,
+              control_id, copy_from_environment_id, receipt_environment_id,
               receipt_daemon_instance_id, probe_until, next_probe_at)
           values (:id, :kind, :source, :turn, :copyFrom, :host, :instance,
               statement_timestamp() + :window * interval '1 second', statement_timestamp())
@@ -200,6 +200,8 @@ public final class PostgresqlEnvOperationLedger {
         join harness_execution_exit f on f.execution_id=o.execution_id
         join harness_entry e on e.id=f.turn_start_entry_id and e.kind='TURN_START'
         left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
+          and a.session_id = e.session_id and a.control_id = o.control_id
+          and a.thread_id = f.thread_id and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
          where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
            and (not :active or f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED'))
         """)
@@ -244,7 +246,7 @@ public final class PostgresqlEnvOperationLedger {
               || ActiveExecutionQuery.find(tx, source, drivers.get())
                   .filter(
                       active ->
-                          active.turn().turnId().toString().equals(operation.key().getTurnId())
+                          active.turn().turnId().toString().equals(operation.key().getControlId())
                               && active
                                   .environmentId()
                                   .value()
@@ -313,7 +315,7 @@ public final class PostgresqlEnvOperationLedger {
             var fact = tx.exits().find(UUID.fromString(key.getOperationId())).orElseThrow();
             var deadline = key.getKind() == Kind.EXEC ? EXEC_START_DEADLINE : COPY_START_DEADLINE;
             var source = UUID.fromString(key.getSourceExecutionId());
-            var turn = UUID.fromString(key.getTurnId());
+            var turn = UUID.fromString(key.getControlId());
             if (!now.isBefore(fact.registeredAt().plus(deadline))
                 || ActiveExecutionQuery.find(tx, source, drivers.get())
                     .filter(active -> active.turn().turnId().equals(turn))
@@ -448,7 +450,7 @@ public final class PostgresqlEnvOperationLedger {
             .setKind(Kind.valueOf(rs.getString("kind")))
             .setOperationId(id(rs, "execution_id").toString())
             .setSourceExecutionId(id(rs, "source_execution_id").toString())
-            .setTurnId(id(rs, "turn_id").toString())
+            .setControlId(id(rs, "control_id").toString())
             .build();
     return new Operation(
         key,
@@ -481,7 +483,7 @@ public final class PostgresqlEnvOperationLedger {
   }
 
   private static ExecutionExitFact parent(HarnessStore.Transaction tx, ExecutionExitFact source) {
-    if (source.kind() == ExecutionExitKind.LOCAL_TURN) {
+    if (source.kind() == ExecutionExitKind.LOCAL_EXECUTION) {
       return source;
     }
     if (source.kind() != ExecutionExitKind.REMOTE) {

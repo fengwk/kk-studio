@@ -7,10 +7,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO.Result;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleDefinition;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRun;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -21,9 +22,11 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
@@ -105,16 +108,16 @@ public class ChatSpaceScheduleDispatcher {
       throw SpaceAccess.spaceArchived();
     }
     Instant requested = repository.now();
-    ChatSpaceScheduleDTO schedule =
+    ScheduleDefinition schedule =
         repository.find(spaceId, id, false).orElseThrow(ChatSpaceScheduleRules::notFound);
     ChatSpaceScheduleRules.requireOwner(actor, schedule);
     String occurrence = "manual:" + actor + ":" + requestKey;
-    Optional<ChatSpaceScheduleRunDTO> replay = repository.findRun(id, occurrence);
+    Optional<ScheduleRun> replay = repository.findRun(id, occurrence);
     if (replay.isPresent()) {
-      return replay.get();
+      return ScheduleMappings.toDto(replay.get());
     }
-    return Objects.requireNonNull(
-        runOccurrence(schedule, actor, occurrence, requested, false, null));
+    return ScheduleMappings.toDto(
+        Objects.requireNonNull(runOccurrence(schedule, actor, occurrence, requested, false, null)));
   }
 
   public Optional<WorkClaim> claim() {
@@ -126,7 +129,7 @@ public class ChatSpaceScheduleDispatcher {
   }
 
   public void dispatch(WorkClaim claim) {
-    ChatSpaceScheduleDTO schedule = repository.findById(claim.targetId()).orElse(null);
+    ScheduleDefinition schedule = repository.findById(claim.targetId()).orElse(null);
     if (schedule == null || !schedule.enabled()) {
       finishDispatchClaim(claim, null);
       return;
@@ -159,8 +162,8 @@ public class ChatSpaceScheduleDispatcher {
     }
   }
 
-  private @Nullable ChatSpaceScheduleRunDTO runOccurrence(
-      ChatSpaceScheduleDTO schedule,
+  private @Nullable ScheduleRun runOccurrence(
+      ScheduleDefinition schedule,
       UUID actor,
       String occurrence,
       Instant scheduledAt,
@@ -177,7 +180,7 @@ public class ChatSpaceScheduleDispatcher {
     }
     TurnPreparation.Prepared prepared;
     try {
-      if (schedule.target().type() == Type.NEW_SESSION) {
+      if (schedule.target().type() == ScheduleTargetType.NEW_SESSION) {
         var cwdStamp =
             sessions.requireCwd(schedule.target().environmentId(), schedule.target().cwd());
         prepared = turnPreparation.prepare(initial.selection(), cwdStamp);
@@ -197,8 +200,8 @@ public class ChatSpaceScheduleDispatcher {
                     initial.sessionId(),
                     schedule.agentId(),
                     schedule.target(),
-                    schedule.target().type() == Type.BRANCH);
-            ChatSpaceScheduleDTO current =
+                    schedule.target().type() == ScheduleTargetType.BRANCH);
+            ScheduleDefinition current =
                 repository
                     .find(schedule.chatSpaceId(), schedule.id(), true)
                     .orElseThrow(ChatSpaceScheduleRules::notFound);
@@ -211,8 +214,7 @@ public class ChatSpaceScheduleDispatcher {
                     claim)) {
               return null;
             }
-            Optional<ChatSpaceScheduleRunDTO> existing =
-                repository.findRun(schedule.id(), occurrence);
+            Optional<ScheduleRun> existing = repository.findRun(schedule.id(), occurrence);
             if (existing.isPresent()) {
               if (claim != null) {
                 work.finishUnchangedClaim(claim, following(current, repository.now()));
@@ -245,7 +247,8 @@ public class ChatSpaceScheduleDispatcher {
             UUID output = submit(actor, current, initial, currentAgent, preparation, currentGrant);
             Instant after = repository.now();
             Instant next = claim == null ? null : following(current, after);
-            var record = runRecord(actor, scheduledAt, after, Result.SUBMITTED, null, output);
+            var record =
+                runRecord(actor, scheduledAt, after, ScheduleRunOutcome.SUBMITTED, null, output);
             repository.insertRun(current.id(), occurrence, record);
             if (claim != null) {
               work.finishUnchangedClaim(claim, next);
@@ -259,7 +262,7 @@ public class ChatSpaceScheduleDispatcher {
   }
 
   private @Nullable Preparation prepare(
-      ChatSpaceScheduleDTO schedule,
+      ScheduleDefinition schedule,
       UUID actor,
       String occurrence,
       Instant scheduledAt,
@@ -278,7 +281,7 @@ public class ChatSpaceScheduleDispatcher {
                   schedule.agentId(),
                   schedule.target(),
                   false);
-          ChatSpaceScheduleDTO current =
+          ScheduleDefinition current =
               repository
                   .find(schedule.chatSpaceId(), schedule.id(), true)
                   .orElseThrow(ChatSpaceScheduleRules::notFound);
@@ -299,7 +302,7 @@ public class ChatSpaceScheduleDispatcher {
                   claim)) {
             return null;
           }
-          if (schedule.target().type() == Type.BRANCH
+          if (schedule.target().type() == ScheduleTargetType.BRANCH
               && !harness.isTreeConverged(schedule.target().threadId())) {
             throw DomainException.conflict("TURN_BUSY", "Source has an active turn");
           }
@@ -308,12 +311,12 @@ public class ChatSpaceScheduleDispatcher {
               UUID.nameUUIDFromBytes(
                   (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
           UUID sessionTarget =
-              schedule.target().type() == Type.NEW_SESSION
+              schedule.target().type() == ScheduleTargetType.NEW_SESSION
                   ? ChatSpaceSessionCreation.id("schedule-session", key.toString())
                   : sessionId;
           UUID threadTarget =
-              schedule.target().type() == Type.BRANCH
-                      || schedule.target().type() == Type.NEW_SESSION
+              schedule.target().type() == ScheduleTargetType.BRANCH
+                      || schedule.target().type() == ScheduleTargetType.NEW_SESSION
                   ? ChatSpaceSessionCreation.id("schedule-thread", key.toString())
                   : schedule.target().threadId();
           var target = new Target(sessionTarget, threadTarget);
@@ -324,8 +327,8 @@ public class ChatSpaceScheduleDispatcher {
         });
   }
 
-  private @Nullable ChatSpaceScheduleRunDTO recordFailure(
-      ChatSpaceScheduleDTO schedule,
+  private @Nullable ScheduleRun recordFailure(
+      ScheduleDefinition schedule,
       UUID actor,
       String occurrence,
       Instant scheduledAt,
@@ -345,12 +348,11 @@ public class ChatSpaceScheduleDispatcher {
                   claim)) {
             return null;
           }
-          ChatSpaceScheduleDTO current =
+          ScheduleDefinition current =
               repository
                   .find(schedule.chatSpaceId(), schedule.id(), true)
                   .orElseThrow(ChatSpaceScheduleRules::notFound);
-          Optional<ChatSpaceScheduleRunDTO> existing =
-              repository.findRun(schedule.id(), occurrence);
+          Optional<ScheduleRun> existing = repository.findRun(schedule.id(), occurrence);
           if (existing.isPresent()) {
             if (claim != null) {
               work.finishUnchangedClaim(claim, following(current, repository.now()));
@@ -367,7 +369,8 @@ public class ChatSpaceScheduleDispatcher {
                 "SCHEDULE_CHANGED", "Schedule changed before run result was recorded");
           }
           Instant started = repository.now();
-          Result result = busy ? Result.SKIPPED : Result.NOT_SUBMITTED;
+          ScheduleRunOutcome result =
+              busy ? ScheduleRunOutcome.SKIPPED : ScheduleRunOutcome.NOT_SUBMITTED;
           var record = runRecord(actor, scheduledAt, started, result, outcomeReason, null);
           repository.insertRun(schedule.id(), occurrence, record);
           if (claim != null) {
@@ -396,16 +399,16 @@ public class ChatSpaceScheduleDispatcher {
   }
 
   private TickAction lockedTargetAction(
-      ChatSpaceScheduleDTO schedule, Instant occurrence, Grant grant, boolean expired) {
+      ScheduleDefinition schedule, Instant occurrence, Grant grant, boolean expired) {
     // lockTarget already holds the participating accounts and space. Reuse the locked
     // placement and only read their recovery times, without taking qualification locks again.
     UUID environment = grant.placement().environmentId();
     return tickAction(acceptsTick(schedule, occurrence, environment, false), false, expired);
   }
 
-  private boolean acceptsTickWithoutGrant(ChatSpaceScheduleDTO schedule, Instant occurrence) {
+  private boolean acceptsTickWithoutGrant(ScheduleDefinition schedule, Instant occurrence) {
     UUID environmentId = schedule.target().environmentId();
-    if (schedule.target().type() != Type.NEW_SESSION) {
+    if (schedule.target().type() != ScheduleTargetType.NEW_SESSION) {
       environmentId =
           harness
               .findThreadState(schedule.target().threadId())
@@ -419,15 +422,15 @@ public class ChatSpaceScheduleDispatcher {
   }
 
   private boolean acceptsTick(
-      ChatSpaceScheduleDTO schedule, Instant occurrence, @Nullable UUID environment, boolean lock) {
+      ScheduleDefinition schedule, Instant occurrence, @Nullable UUID environment, boolean lock) {
     return !access
             .accountAvailability(schedule.ownerUserId(), schedule.agentId(), environment, lock)
             .excludes(occurrence)
         && repository.spaceAccepts(schedule.chatSpaceId(), occurrence, lock);
   }
 
-  private @Nullable ChatSpaceScheduleRunDTO rejectRun(
-      ChatSpaceScheduleDTO schedule,
+  private @Nullable ScheduleRun rejectRun(
+      ScheduleDefinition schedule,
       UUID actor,
       String occurrence,
       Instant scheduledAt,
@@ -460,7 +463,7 @@ public class ChatSpaceScheduleDispatcher {
 
   private boolean applyTickAction(
       TickAction action,
-      ChatSpaceScheduleDTO current,
+      ScheduleDefinition current,
       String occurrence,
       Instant scheduledAt,
       @Nullable WorkClaim claim) {
@@ -477,7 +480,13 @@ public class ChatSpaceScheduleDispatcher {
       case RECORD_EXPIRED -> {
         if (repository.findRun(current.id(), occurrence).isEmpty()) {
           var record =
-              runRecord(current.ownerUserId(), scheduledAt, null, Result.SKIPPED, "EXPIRED", null);
+              runRecord(
+                  current.ownerUserId(),
+                  scheduledAt,
+                  null,
+                  ScheduleRunOutcome.SKIPPED,
+                  "EXPIRED",
+                  null);
           repository.insertRun(current.id(), occurrence, record);
           ChatSpaceScheduleRules.changed(notifications, current.chatSpaceId());
         }
@@ -489,8 +498,8 @@ public class ChatSpaceScheduleDispatcher {
   }
 
   private void disableAfterAuthorizationLoss(
-      ChatSpaceScheduleDTO expected, @Nullable WorkClaim claim) {
-    ChatSpaceScheduleDTO current =
+      ScheduleDefinition expected, @Nullable WorkClaim claim) {
+    ScheduleDefinition current =
         repository.find(expected.chatSpaceId(), expected.id(), true).orElse(null);
     if (current == null
         || current.version() != expected.version()
@@ -511,7 +520,7 @@ public class ChatSpaceScheduleDispatcher {
 
   private UUID submit(
       UUID actor,
-      ChatSpaceScheduleDTO schedule,
+      ScheduleDefinition schedule,
       Preparation initial,
       AgentRuntime agent,
       String preparation,
@@ -523,7 +532,7 @@ public class ChatSpaceScheduleDispatcher {
             key,
             agent.executionOverride(),
             AgentMessage.user(schedule.message()),
-            agent.ref(),
+            AgentRuntimeAdapter.ref(agent),
             grant.placement(),
             grant.spaceId(),
             preparation);
@@ -563,6 +572,8 @@ public class ChatSpaceScheduleDispatcher {
               newThread,
               schedule.title(),
               ChatSpaceSessionCreation.sha256(key.toString()),
+              WorkspaceMode.EXISTING,
+              null,
               grant.placement(),
               new BranchSettings(agent.agentId(), agent.executionOverride()),
               opening,
@@ -586,18 +597,18 @@ public class ChatSpaceScheduleDispatcher {
         });
   }
 
-  private Instant following(ChatSpaceScheduleDTO schedule, Instant after) {
+  private Instant following(ScheduleDefinition schedule, Instant after) {
     return ChatSpaceScheduleRules.next(schedule.trigger(), schedule.timeZone(), after);
   }
 
-  private static ChatSpaceScheduleRunDTO runRecord(
+  private static ScheduleRun runRecord(
       UUID actor,
       Instant scheduled,
       @Nullable Instant started,
-      Result result,
+      ScheduleRunOutcome result,
       @Nullable String reason,
       @Nullable UUID outputThread) {
-    return new ChatSpaceScheduleRunDTO(
+    return new ScheduleRun(
         UUID.randomUUID(), scheduled, started, actor, result, reason, outputThread);
   }
 

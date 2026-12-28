@@ -25,8 +25,8 @@ export function adaptChatSpaceTree(tree: ChatSpaceTreeDTO, sessionLabel: string)
       const name = session.title || session.cwd || sessionLabel
       return {
         id: session.id, kind: 'session', name, parentId, level,
-        children: session.branches.map(branch => ({
-          id: branch.id, kind: 'thread', name: branch.title || name, parentId: session.id, level: level + 1, children: [],
+        children: session.threads.map(thread => ({
+          id: thread.id, kind: 'thread', name: thread.title || name, parentId: session.id, level: level + 1, children: [],
         })),
       }
     })

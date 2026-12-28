@@ -189,7 +189,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
         store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
 
     ClaimedWork woken = claimNext(store, node, Duration.ofMinutes(2)).orElse(null);
-    assertNotNull(woken, "Stop must wake backing-off LOCAL_TURN work immediately");
+    assertNotNull(woken, "Stop must wake backing-off LOCAL_EXECUTION work immediately");
     driver.works().getFirst().process(woken);
     assertTrue(
         sent.stream().anyMatch(Abort.class::isInstance),
@@ -238,12 +238,12 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
 
     assertTrue(
         store.readSnapshot(tx -> privateStore(tx).find(turnId)).isEmpty(),
-        "Provably unstarted local_turn_execution row must be deleted on Stop");
+        "Provably unstarted local_execution row must be deleted on Stop");
     assertTrue(
         store
             .readSnapshot(tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, turnId)))
             .isEmpty(),
-        "Provably unstarted LOCAL_TURN durable_work must be deleted on Stop");
+        "Provably unstarted LOCAL_EXECUTION durable_work must be deleted on Stop");
     assertTrue(store.readSnapshot(tx -> tx.exits().find(turnId)).isEmpty());
     var snapshot = runtime.getThreadSnapshot(seed.threadId());
     assertEquals(ThreadExecutionControl.STOPPED, snapshot.thread().executionControl());
@@ -442,7 +442,8 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
         ExecutionExitState.UNCONFIRMED,
         store.readSnapshot(tx -> tx.exits().find(turnId).orElseThrow().state()));
     ClaimedWork woken = claimNext(store, node, Duration.ofMinutes(2)).orElse(null);
-    assertNotNull(woken, "Stop must wake backing-off LOCAL_TURN work awaiting exit confirmation");
+    assertNotNull(
+        woken, "Stop must wake backing-off LOCAL_EXECUTION work awaiting exit confirmation");
     driver.works().getFirst().process(woken);
     assertTrue(sent.stream().anyMatch(Abort.class::isInstance));
   }
@@ -773,7 +774,7 @@ class LocalTurnStopAndLifecyclePostgresqlTest {
       Optional<ClaimedWork> reclaimed = claimNext(store, node, Duration.ofMinutes(2));
       assertTrue(
           reclaimed.isPresent(),
-          "handoverWork must release the in-flight LOCAL_TURN claim immediately");
+          "handoverWork must release the in-flight LOCAL_EXECUTION claim immediately");
       assertFalse(claim.leaseToken().equals(reclaimed.get().leaseToken()));
       var turn = store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow());
       assertNull(turn.terminalStatus());

@@ -9,20 +9,18 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
-import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.runtime.history.FinalAnswerEntry;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
+import fun.fengwk.kkstudio.harness.spi.driver.FinalAnswerEntry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -342,7 +340,8 @@ public final class ExecutionExitLedger {
             .find(fact.parentExecutionId())
             .filter(
                 parent ->
-                    parent.kind() == ExecutionExitKind.LOCAL_TURN && parent.state().confirmed())
+                    parent.kind() == ExecutionExitKind.LOCAL_EXECUTION
+                        && parent.state().confirmed())
             .isPresent()
         && !hasUnconfirmed(tx, fact.threadId());
   }
@@ -378,9 +377,12 @@ public final class ExecutionExitLedger {
     }
     int terminalIndex = path.entries().indexOf(terminal);
     Entry start = null;
-    for (Entry entry : path.entries()) {
+    int startIndex = -1;
+    for (int i = 0; i < path.entries().size(); i++) {
+      Entry entry = path.entries().get(i);
       if (entry.id().equals(end.turnStartEntryId())) {
         start = entry;
+        startIndex = i;
       }
     }
     if (!(start != null
@@ -392,26 +394,14 @@ public final class ExecutionExitLedger {
     if (end.continueModel()) {
       return false;
     }
-    // 普通终态只取紧邻 TURN_END 的助手消息；本地步骤允许其后跟随该步骤的原生工具结果。
-    Entry precedingEntry = terminalIndex > 0 ? path.entries().get(terminalIndex - 1) : null;
-    if (start.payload() instanceof TurnStartPayload step
-        && step.identity() != null
-        && step.identity().agent().driverId().equals("local")) {
-      int index = terminalIndex - 1;
-      while (index >= 0
-          && path.entries().get(index).payload() instanceof MessagePayload message
-          && message.message().role() == AgentMessageRole.TOOL
-          && message.message().contents().stream()
-              .allMatch(
-                  content ->
-                      content instanceof ToolResultMessageContent result
-                          && result.rendererKey().equals("native"))) {
-        index--;
-      }
-      precedingEntry = index >= 0 ? path.entries().get(index) : null;
-    }
+    // 正常关闭与退出补结算共用 Driver 的 finalAnswerEntry 规则；尾部关系由 Driver 声明而非核心按 Driver 名或展示键猜测。
+    List<Entry> turnEntries = path.entries().subList(startIndex + 1, terminalIndex);
     UUID finalAnswerEntryId =
-        FinalAnswerEntry.resolve(end.outcome(), end.continueModel(), precedingEntry);
+        turn.identity() == null
+            ? FinalAnswerEntry.resolve(end.outcome(), end.continueModel(), turnEntries)
+            : drivers
+                .of(turn.identity())
+                .finalAnswerEntry(end.outcome(), end.continueModel(), turnEntries);
     ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
         tx, thread, terminal.id(), finalAnswerEntryId, tx.now(), false, drivers);
     return true;
@@ -427,19 +417,23 @@ public final class ExecutionExitLedger {
         return;
       }
       // 停止边界的先后由当前 head 的历史路径确定；回执时间与 UUID 顺序都不能表达 Entry 历史先后。
+      // 纯停止锚点是 STOP 控制 Entry，在途 Turn 收尾锚点是 STOPPED TURN_END，其后均允许尾部通知 / SETTINGS。
       Entry terminal =
           tx.entries().loadPath(thread.headEntryId()).headIgnoringTrailingControlEntries();
-      if (!(terminal.payload() instanceof TurnEndPayload end)
-          || end.outcome() != TurnEndOutcome.STOPPED) {
+      boolean stopBoundary =
+          terminal.payload() instanceof StopPayload
+              || (terminal.payload() instanceof TurnEndPayload end
+                  && end.outcome() == TurnEndOutcome.STOPPED);
+      if (!stopBoundary) {
         return;
       }
       StoppedThreadReceipt receipt =
-          tx.stops().findReceipt(thread.id(), end.closeRequestId()).orElse(null);
-      if (receipt == null || !terminal.id().equals(receipt.stoppedTurnEndEntryId())) {
+          tx.stops().findByBoundary(thread.id(), terminal.id()).orElse(null);
+      if (receipt == null) {
         return;
       }
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, thread, receipt.stoppedTurnEndEntryId(), null, tx.now(), true, drivers);
+          tx, thread, receipt.stopBoundaryEntryId(), null, tx.now(), true, drivers);
     }
   }
 }

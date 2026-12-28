@@ -85,7 +85,6 @@ public final class TurnControlCommands {
         identity.turnId(),
         command.questionId(),
         command.submissionId(),
-        command.actor(),
         command.declined(),
         command.answers());
   }

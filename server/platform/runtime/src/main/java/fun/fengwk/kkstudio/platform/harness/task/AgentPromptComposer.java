@@ -17,6 +17,7 @@ import java.util.TreeMap;
 public final class AgentPromptComposer {
 
   private static final String SYSTEM = "fun/fengwk/kkstudio/harness/prompts/system/";
+  private static final String PLATFORM_SYSTEM = "fun/fengwk/kkstudio/platform/prompts/system/";
   private static final List<String> FILE_TOOLS =
       List.of(
           BuiltinTools.READ,
@@ -33,16 +34,18 @@ public final class AgentPromptComposer {
 
     if (hasText(input.agentInstructions())) {
       sections.put(
-          SystemSection.ROLE.key(), render("1-role.md", Map.of("role", input.agentInstructions())));
+          SystemSection.ROLE.key(),
+          render(SYSTEM + "1-role.md", Map.of("role", input.agentInstructions())));
     }
 
     sections.put(
         SystemSection.COLLABORATION.key(),
-        render("2-collaboration.md", input.collaboration().values()));
+        render(PLATFORM_SYSTEM + "2-collaboration.md", input.collaboration().values()));
 
     if (tools.contains(BuiltinTools.SHELL)) {
       sections.put(
-          SystemSection.CLI.key(), render("3-kk-cli.md", input.collaboration().cliValues()));
+          SystemSection.CLI.key(),
+          render(PLATFORM_SYSTEM + "3-kk-cli.md", input.collaboration().cliValues()));
     }
 
     if (!input.hostContext().skills().isEmpty()) {
@@ -57,7 +60,8 @@ public final class AgentPromptComposer {
                       Map.of("name", subagent.name(), "description", subagent.description()))
               .toList();
       sections.put(
-          SystemSection.SUBAGENTS.key(), render("5-subagents.md", Map.of("subagents", subagents)));
+          SystemSection.SUBAGENTS.key(),
+          render(SYSTEM + "5-subagents.md", Map.of("subagents", subagents)));
     }
 
     if (!input.hostContext().rules().isEmpty()) {
@@ -66,7 +70,8 @@ public final class AgentPromptComposer {
               .map(rule -> Map.of("path", rule.path(), "content", rule.content()))
               .toList();
       sections.put(
-          SystemSection.HOST_RULES.key(), render("6-host-rules.md", Map.of("rules", rules)));
+          SystemSection.HOST_RULES.key(),
+          render(SYSTEM + "6-host-rules.md", Map.of("rules", rules)));
     }
     sections.put(SystemSection.RULES.key(), rules(tools, input.delegated()));
     return Collections.unmodifiableMap(sections);
@@ -76,7 +81,7 @@ public final class AgentPromptComposer {
     List<String> fileTools =
         FILE_TOOLS.stream().filter(tools::contains).map(name -> "`" + name + "`").toList();
     return render(
-        "7-rules.md",
+        SYSTEM + "7-rules.md",
         Map.of(
             "delegated",
             delegated,
@@ -104,7 +109,7 @@ public final class AgentPromptComposer {
     return value != null && !value.isBlank();
   }
 
-  private static String render(String template, Map<String, ?> values) {
-    return PromptRenderer.render(SYSTEM + template, values).stripTrailing();
+  private static String render(String resource, Map<String, ?> values) {
+    return PromptRenderer.render(resource, values).stripTrailing();
   }
 }

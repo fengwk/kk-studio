@@ -22,20 +22,22 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 export type HarnessThreadCompactRequest =
-  | { expectedHeadEntryId: string; turnId?: never }
-  | { turnId: string; expectedHeadEntryId?: never }
+  | { expectedHeadEntryId: string; controlId?: never }
+  | { controlId: string; expectedHeadEntryId?: never }
 
-export type HarnessThreadTurnRequest =
-  | {
-      expectedHeadEntryId: string
-      agentId: string
-      modelOverride?: HarnessModelOverrideDTO
-      contents: HarnessUserMessageContentDTO[]
-    }
-  | {
-      turnId: string
-      contents: HarnessUserMessageContentDTO[]
-    }
+export interface HarnessThreadStartRequest {
+  expectedHeadEntryId: string
+  agentId: string
+  modelOverride?: HarnessModelOverrideDTO
+  contents: HarnessUserMessageContentDTO[]
+}
+
+export interface HarnessThreadAppendRequest {
+  controlId: string
+  contents: HarnessUserMessageContentDTO[]
+}
+
+export type HarnessThreadTurnRequest = HarnessThreadStartRequest | HarnessThreadAppendRequest
 
 interface GetThreadSnapshotOptions {
   afterEntryId?: string | null
@@ -52,7 +54,7 @@ interface GetCompactionAvailabilityOptions {
 
 /** Harness runtime 的 UI 调用入口；路由、参数与响应类型全部来自生成契约。 */
 export const harnessService = {
-  /** 既有执行根的开轮与追加；写授权来自认证账号和服务端的会话放置。 */
+  /** 既有执行根的按头启动（Start）与按 controlId 追加（Append）；HTTP 路径保持 /turns。 */
   sendThreadTurn: (
     threadId: string,
     data: HarnessThreadTurnRequest,

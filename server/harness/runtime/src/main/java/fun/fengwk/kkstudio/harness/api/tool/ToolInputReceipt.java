@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
-import fun.fengwk.kkstudio.harness.api.entry.CanonicalNames;
-
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -12,20 +10,16 @@ import java.util.UUID;
  * <p>回执只解决“结果尚未进入 Entry 时的重试与崩溃恢复”，因此不保存问卷或答案：答案本身是 ToolResult，问卷原文在 Assistant ToolCall。它只允许出现在
  * SUCCEEDED 且 result 非空的调用上；attempt 为 0（人工作答不是执行）且不携带 approval（问卷不能授权工具）。
  */
-public record ToolInputReceipt(UUID submissionId, String actor, Instant acceptedAt) {
+public record ToolInputReceipt(UUID submissionId, UUID actorId, Instant acceptedAt) {
 
   public ToolInputReceipt {
     submissionId = Objects.requireNonNull(submissionId, "submissionId");
-    actor = requireCanonicalActor(actor);
+    Objects.requireNonNull(actorId, "actorId");
     acceptedAt = Objects.requireNonNull(acceptedAt, "acceptedAt");
   }
 
-  /** 该回执是否由给定的提交身份与操作者重试而来（答案比较由调用方按规范化结构完成）。 */
-  public boolean replays(UUID candidateSubmissionId, String candidateActor) {
-    return submissionId.equals(candidateSubmissionId) && actor.equals(candidateActor);
-  }
-
-  private static String requireCanonicalActor(String actor) {
-    return CanonicalNames.requireName(actor, "actor");
+  /** 该回执是否由给定的提交身份与操作者 UUID 重试而来（答案比较由调用方按规范化结构完成）。 */
+  public boolean replays(UUID candidateSubmissionId, UUID candidateActorId) {
+    return submissionId.equals(candidateSubmissionId) && actorId.equals(candidateActorId);
   }
 }

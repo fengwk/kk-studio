@@ -4,7 +4,6 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 
 import java.time.OffsetDateTime;
@@ -296,23 +295,23 @@ public class ModelRepository {
     }
   }
 
-  public List<ModelGroupMemberDTO> listGroupMembers(UUID ownerUserId, UUID groupId) {
+  /** 按 {@code position} 读取不可变成员关系事实；展示 DTO 映射由上层负责。 */
+  public List<ModelGroupMember> listGroupMembers(UUID ownerUserId, UUID groupId) {
     return jdbcClient
         .sql(
             """
-        select m.name model_name, gm.variant from model_group_member gm
+        select m.id model_id, m.name model_name, gm.variant from model_group_member gm
         join model m on m.owner_user_id = gm.owner_user_id and m.id = gm.member_model_id
         where gm.owner_user_id = :owner and gm.group_model_id = :group order by gm.position
         """)
         .param("owner", ownerUserId)
         .param("group", groupId)
         .query(
-            (rs, row) -> {
-              ModelGroupMemberDTO dto = new ModelGroupMemberDTO();
-              dto.setModelName(rs.getString("model_name"));
-              dto.setVariant(rs.getString("variant"));
-              return dto;
-            })
+            (rs, row) ->
+                new ModelGroupMember(
+                    rs.getObject("model_id", UUID.class),
+                    rs.getString("model_name"),
+                    rs.getString("variant")))
         .list();
   }
 

@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
 import fun.fengwk.kkstudio.harness.model.provider.codec.ProviderToolCallDiagnosticJsonCodec;
+import fun.fengwk.kkstudio.harness.runtime.history.ToolResultModelContents;
 import fun.fengwk.kkstudio.harness.spi.driver.HistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
@@ -525,7 +526,8 @@ class HistoryPayloadMapperTest {
   @Test
   void answeredToolResultMigratesItsReceiptIntoMetadata() {
     ToolInputReceipt receipt =
-        new ToolInputReceipt(new UUID(0L, 21L), "alice", Instant.parse("2026-09-27T00:00:00Z"));
+        new ToolInputReceipt(
+            new UUID(0L, 21L), new UUID(0L, 91L), Instant.parse("2026-09-27T00:00:00Z"));
     ToolInvocation answered =
         new ToolInvocation(
             id(1L),
@@ -565,6 +567,98 @@ class HistoryPayloadMapperTest {
                 id(7L), 0, new ToolCallMessageContent("call-1", "bash", "bash", "{}"))
             .toolResultMetadata()
             .inputReceipt());
+  }
+
+  @Test
+  void modelDiffFollowsFrozenBindingToolNameAndIgnoresRendererKeyOrPluginForgery() {
+    String details =
+        "{\"editReview\":{\"path\":\"src/Main.java\",\"diff\":\"+new\",\"sha256\":null}}";
+    ToolResult successResult =
+        new ToolResult("call-edit", List.of(new TextResultContent("Edited.")), false, details);
+
+    // 可信 edit 绑定但展示键改成自定义值：模型仍看到权威 diff。
+    ToolBinding customRendererEdit =
+        new ToolBinding(
+            new AgentToolDefinition(
+                new ToolDescriptor(
+                    "edit",
+                    "desc",
+                    "custom-edit-card",
+                    new InputSchema("arguments", Map.of(), Set.of(), false),
+                    ToolSideEffect.NON_IDEMPOTENT,
+                    Duration.ofSeconds(30)),
+                ToolVisibility.SELECTABLE),
+            EnvironmentSupport.REQUIRED,
+            EnvironmentId.of(id(50L)),
+            "env",
+            "/repo");
+    ToolInvocation editInvocation =
+        new ToolInvocation(
+            id(1L),
+            id(2L),
+            id(3L),
+            id(7L),
+            0,
+            new ToolCall("call-edit", "edit", "{}"),
+            customRendererEdit,
+            ToolInvocationStatus.SUCCEEDED,
+            1,
+            ToolApproval.notRequired(),
+            successResult,
+            null,
+            NOW,
+            NOW);
+    ToolResultMessageContent editContent =
+        (ToolResultMessageContent)
+            MAPPER
+                .toolResultPayload(editInvocation, ImageInputTier.P1080)
+                .message()
+                .contents()
+                .get(0);
+    assertEquals("custom-edit-card", editContent.rendererKey());
+    assertEquals(2, ToolResultModelContents.contentsOf(editContent).size());
+
+    // 插件把自己的展示键伪装成 edit 并伪造 details.editReview：模型内容不附加 diff。
+    ToolBinding pluginBinding =
+        new ToolBinding(
+            new AgentToolDefinition(
+                new ToolDescriptor(
+                    "plugin-edit",
+                    "desc",
+                    "edit",
+                    new InputSchema("arguments", Map.of(), Set.of(), false),
+                    ToolSideEffect.READ_ONLY,
+                    Duration.ofSeconds(30)),
+                ToolVisibility.SELECTABLE),
+            EnvironmentSupport.NONE,
+            null,
+            null,
+            null);
+    ToolInvocation pluginInvocation =
+        new ToolInvocation(
+            id(11L),
+            id(2L),
+            id(3L),
+            id(7L),
+            0,
+            new ToolCall("call-edit", "plugin-edit", "{}"),
+            pluginBinding,
+            ToolInvocationStatus.SUCCEEDED,
+            1,
+            ToolApproval.notRequired(),
+            successResult,
+            null,
+            NOW,
+            NOW);
+    ToolResultMessageContent pluginContent =
+        (ToolResultMessageContent)
+            MAPPER
+                .toolResultPayload(pluginInvocation, ImageInputTier.P1080)
+                .message()
+                .contents()
+                .get(0);
+    assertEquals("edit", pluginContent.rendererKey());
+    assertEquals(pluginContent.contents(), ToolResultModelContents.contentsOf(pluginContent));
   }
 
   private static ToolInvocation succeededInvocation(ToolResult result) {

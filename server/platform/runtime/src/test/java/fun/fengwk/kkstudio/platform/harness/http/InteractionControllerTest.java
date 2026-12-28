@@ -27,7 +27,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
@@ -139,8 +139,7 @@ class InteractionControllerTest {
         new ToolInputAcceptance(
             THREAD,
             INVOCATION,
-            new ToolInputReceipt(
-                SUBMISSION, ACTOR.toString(), Instant.parse("2026-03-01T10:00:00Z")),
+            new ToolInputReceipt(SUBMISSION, ACTOR, Instant.parse("2026-03-01T10:00:00Z")),
             false);
     when(interactionService.submitInput(any(), any())).thenReturn(acceptance);
 
@@ -162,7 +161,7 @@ class InteractionControllerTest {
         .andExpect(jsonPath("$.threadId").value(THREAD.toString()))
         .andExpect(jsonPath("$.toolInvocationId").value(INVOCATION.toString()))
         .andExpect(jsonPath("$.submissionId").value(SUBMISSION.toString()))
-        .andExpect(jsonPath("$.actor").value(ACTOR.toString()))
+        .andExpect(jsonPath("$.actorId").value(ACTOR.toString()))
         .andExpect(jsonPath("$.materialized").value(false));
 
     ArgumentCaptor<TurnToolInputSubmissionCommand> captor =
@@ -174,7 +173,7 @@ class InteractionControllerTest {
     assertEquals(INVOCATION, command.questionId());
     assertEquals(TURN, command.turnId());
     assertEquals(SUBMISSION, command.submissionId());
-    assertEquals(ACTOR.toString(), command.actor());
+    assertEquals(ACTOR, command.actorId());
     assertFalse(command.declined());
     assertEquals(List.of(List.of("optionA", "optionB"), List.of("optionC")), command.answers());
   }
@@ -187,8 +186,7 @@ class InteractionControllerTest {
             new ToolInputAcceptance(
                 THREAD,
                 INVOCATION,
-                new ToolInputReceipt(
-                    SUBMISSION, ACTOR.toString(), Instant.parse("2026-03-01T10:00:00Z")),
+                new ToolInputReceipt(SUBMISSION, ACTOR, Instant.parse("2026-03-01T10:00:00Z")),
                 true));
 
     mvc.perform(
@@ -206,7 +204,7 @@ class InteractionControllerTest {
                     StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
                     new StudioPrincipal(ACTOR, StudioRole.USER)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.actor").value(ACTOR.toString()))
+        .andExpect(jsonPath("$.actorId").value(ACTOR.toString()))
         .andExpect(jsonPath("$.materialized").value(true));
 
     ArgumentCaptor<TurnToolInputSubmissionCommand> captor =
@@ -216,6 +214,6 @@ class InteractionControllerTest {
     TurnToolInputSubmissionCommand command = captor.getValue();
     assertTrue(command.declined());
     assertEquals(List.of(), command.answers());
-    assertEquals(ACTOR.toString(), command.actor());
+    assertEquals(ACTOR, command.actorId());
   }
 }

@@ -445,8 +445,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       end,
                       thread.sessionId(),
                       assistant,
-                      new TurnEndPayload(
-                          local.startId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(local.startId(), TurnEndOutcome.COMPLETED, false, null),
                       tx.now()));
           var second = tx.nextId();
           tx.entries()
@@ -484,7 +483,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       thread.sessionId(),
                       assistant,
                       new TurnEndPayload(
-                          thread.headEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                          thread.headEntryId(), TurnEndOutcome.COMPLETED, false, null),
                       tx.now()));
           tx.threads().update(thread.advanceHead(end, tx.now()));
           return null;
@@ -527,7 +526,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var registered = ledger.find(started).orElseThrow();
     assertEquals(source, registered.sourceEnvironment());
     assertEquals(local.id().toString(), registered.key().getSourceExecutionId());
-    assertEquals(local.identity().turnId().toString(), registered.key().getTurnId());
+    assertEquals(local.identity().turnId().toString(), registered.key().getControlId());
     var operation = store.readSnapshot(tx -> tx.exits().find(started).orElseThrow());
     assertEquals(local.id(), operation.parentExecutionId());
     assertEquals(local.startId(), operation.turnStartEntryId());
@@ -552,8 +551,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       end,
                       thread.sessionId(),
                       assistant,
-                      new TurnEndPayload(
-                          local.startId(), TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(local.startId(), TurnEndOutcome.COMPLETED, false, null),
                       tx.now()));
           tx.threads().update(thread.advanceHead(end, tx.now()));
           return null;
@@ -610,7 +608,7 @@ class PostgresqlHarnessExecutionLookupTest {
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
     EnvOperationKey wrongTurn =
         ledger.find(started).orElseThrow().key().toBuilder()
-            .setTurnId(UUID.randomUUID().toString())
+            .setControlId(UUID.randomUUID().toString())
             .build();
     ledger.accept(target.route(), execReceipt(wrongTurn, ExecOutcome.State.EXITED));
     assertEquals(
@@ -971,7 +969,7 @@ class PostgresqlHarnessExecutionLookupTest {
               turn,
               1,
               tx.nextId(),
-              ExecutionExitKind.LOCAL_TURN,
+              ExecutionExitKind.LOCAL_EXECUTION,
               null,
               ENVIRONMENT,
               start);

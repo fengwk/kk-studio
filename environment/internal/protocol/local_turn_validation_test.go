@@ -19,7 +19,7 @@ func TestLocalTurnReceiptOnlyShape(t *testing.T) {
 	}
 }
 
-func TestLocalModelListWithoutTurnID(t *testing.T) {
+func TestLocalModelListWithoutControlID(t *testing.T) {
 	query := &LocalTurnControl{RequestId: "request", Action: &LocalTurnControl_ListModels{ListModels: &LocalModelQuery{Runtime: "unknown", Cwd: "/workspace"}}}
 	if err := validateMessage(&Envelope{Payload: &Envelope_LocalTurnControl{LocalTurnControl: query}}); err != nil {
 		t.Fatalf("model list without turn ID rejected: %v", err)

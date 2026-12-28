@@ -41,7 +41,7 @@ func TestPluginCallUploadsNonStringFileAndOmitsLocalPath(t *testing.T) {
 	}
 	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
 	defer networks.close()
-	identity := executionipc.Identity{ExecutionID: "00000000-0000-4000-8000-000000000002", TurnID: "00000000-0000-4000-8000-000000000003"}
+	identity := executionipc.Identity{ExecutionID: "00000000-0000-4000-8000-000000000002", ControlID: "00000000-0000-4000-8000-000000000003"}
 	var phases []protocol.PluginTransferPhase
 	var operationIDs []string
 	forward := func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {

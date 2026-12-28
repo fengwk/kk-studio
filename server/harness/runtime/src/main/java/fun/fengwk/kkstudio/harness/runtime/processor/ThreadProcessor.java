@@ -226,16 +226,17 @@ public final class ThreadProcessor {
     // A queued append can retain its wake after the logical end. The managed Local scope
     // and its remote children each need independent exit evidence before collecting it.
     // 保留此物理退出围栏：逻辑 TURN_END 后 liveExecution 已为空，活动判据只能给出 EXIT_PENDING，
-    // 不能区分应在此等待的 LOCAL_TURN/REMOTE 与不阻止普通输入的其它退出事实。
+    // 不能区分应在此等待的 LOCAL_EXECUTION/REMOTE 与不阻止普通输入的其它退出事实。
     if (openTurn.isEmpty()
         && tx.exits().loadUnconfirmed(thread.id()).stream()
             .anyMatch(
                 fact ->
-                    fact.kind() == ExecutionExitKind.LOCAL_TURN
+                    fact.kind() == ExecutionExitKind.LOCAL_EXECUTION
                         || (fact.kind() == ExecutionExitKind.REMOTE
                             && tx.exits()
                                 .find(fact.parentExecutionId())
-                                .filter(parent -> parent.kind() == ExecutionExitKind.LOCAL_TURN)
+                                .filter(
+                                    parent -> parent.kind() == ExecutionExitKind.LOCAL_EXECUTION)
                                 .isPresent()))) {
       WorkClaims.complete(tx, claim);
       return;
@@ -335,7 +336,7 @@ public final class ThreadProcessor {
             .filter(
                 command ->
                     command.payload() instanceof NotificationCommandPayload notification
-                        && !notification.notification().wakesModel())
+                        && !thread.kind().wakesModelFor(notification.notification()))
             .toList();
     if (receipts.isEmpty()) {
       return false;

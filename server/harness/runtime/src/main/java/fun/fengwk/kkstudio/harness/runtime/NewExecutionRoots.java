@@ -94,7 +94,8 @@ final class NewExecutionRoots {
       UUID sourceThreadId,
       UUID turnEndEntryId,
       Consumer<UUID> insertPlacement,
-      BiConsumer<UUID, List<Entry>> retainCopied) {
+      BiConsumer<UUID, List<Entry>> retainCopied,
+      DriverRegistry drivers) {
     String name = Names.normalize(sessionName);
     String hash =
         hash(
@@ -111,7 +112,9 @@ final class NewExecutionRoots {
     }
     var source = lockIdleSource(tx, sourceThreadId);
     Entry cut = requireTurnEndCut(tx, source, turnEndEntryId);
-    var settings = VisibleHistory.sharedSettings(tx.entries().loadBranchSettings(cut.id()));
+    var settings =
+        VisibleHistory.sharedSettings(
+            tx.entries().loadBranchSettings(cut.id()), drivers::publicSettingFields);
     return createSession(
         tx,
         sessionId,
@@ -123,7 +126,12 @@ final class NewExecutionRoots {
         (root, now) -> {
           List<Entry> copied =
               SessionForkCopy.copyEffectiveContext(
-                  tx, sessionId, root, tx.entries().loadPath(cut.id()), now);
+                  tx,
+                  sessionId,
+                  root,
+                  tx.entries().loadPath(cut.id()),
+                  now,
+                  drivers::publicSettingFields);
           retainCopied.accept(sessionId, copied);
           return copied.getLast().id();
         });
@@ -159,7 +167,8 @@ final class NewExecutionRoots {
       String threadName,
       OpeningTurn firstTurn,
       AcceptancePreflight preflight,
-      DriverRegistry drivers) {
+      DriverRegistry drivers,
+      String creationRequestHash) {
     if ((expectedHeadEntryId == null) == (turnEndEntryId == null)) {
       throw DomainException.validation(
           "cut", "Specify exactly one current head or historical turn end");
@@ -167,14 +176,16 @@ final class NewExecutionRoots {
     Objects.requireNonNull(firstTurn, "firstTurn");
     String name = Names.normalize(threadName);
     String hash =
-        hash(
-            "BRANCH",
-            threadId,
-            firstTurn,
-            sourceThreadId,
-            expectedHeadEntryId,
-            turnEndEntryId,
-            name);
+        creationRequestHash == null
+            ? hash(
+                "BRANCH",
+                threadId,
+                firstTurn,
+                sourceThreadId,
+                expectedHeadEntryId,
+                turnEndEntryId,
+                name)
+            : requireSha256(creationRequestHash);
     lockTrees(tx, sourceThreadId, threadId);
     var existing = tx.threads().find(threadId).orElse(null);
     if (existing != null) {
@@ -207,6 +218,14 @@ final class NewExecutionRoots {
         tx, thread, firstTurn.at(threadId, cut.id()), preflight, drivers, authorizationEpoch);
   }
 
+  private static String requireSha256(String value) {
+    if (!value.matches("[0-9a-f]{64}")) {
+      throw DomainException.validation(
+          "creationRequestHash", "Expected a lowercase SHA-256 hex value");
+    }
+    return value;
+  }
+
   private static void lockTrees(HarnessStore.Transaction tx, UUID... ids) {
     Stream.of(ids).distinct().sorted(UuidOrder.COMPARATOR).forEach(tx.threads()::lockTree);
   }
@@ -237,7 +256,13 @@ final class NewExecutionRoots {
   private static TurnReceipt replay(
       HarnessStore.Transaction tx, ThreadState thread, OpeningTurn opening) {
     var command =
-        tx.commands().findByIdempotencyKey(thread.id(), opening.idempotencyKey()).orElseThrow();
+        tx.commands()
+            .findByIdempotencyKey(thread.id(), opening.idempotencyKey())
+            .orElseThrow(
+                () ->
+                    conflict(
+                        HarnessConflictReason.IDEMPOTENCY_KEY_REUSED,
+                        "creation key has no accepted command for the original branch"));
     return TurnAdmission.receipt(tx, thread, command);
   }
 

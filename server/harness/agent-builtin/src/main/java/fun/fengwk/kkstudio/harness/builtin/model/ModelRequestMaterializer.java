@@ -49,7 +49,7 @@ public final class ModelRequestMaterializer {
     Objects.requireNonNull(path, "path");
     Objects.requireNonNull(spec, "spec");
     EntryPath sourcePath = path;
-    path = VisibleHistory.forExecution(path, spec.groupExecution() != null);
+    path = VisibleHistory.forExecution(path, spec.groupExecution() == null);
     SystemContext context = path.systemContext("builtin").orElse(null);
     boolean incrementalSystem =
         spec.providerType() == ProviderType.ANTHROPIC
@@ -143,7 +143,7 @@ public final class ModelRequestMaterializer {
     AssistantMessageMetadata metadata =
         ((MessagePayload) lastAssistant.payload()).assistantMetadata();
     if (metadata.model() == null
-        || !spec.model().modelName().equals(metadata.model().modelName())
+        || !spec.model().modelRef().equals(metadata.model().modelRef())
         || !spec.variant().id().equals(metadata.model().variant())
         || metadata.requestedAt() == null
         || metadata.requestedAt().isAfter(lastAssistant.createdAt())

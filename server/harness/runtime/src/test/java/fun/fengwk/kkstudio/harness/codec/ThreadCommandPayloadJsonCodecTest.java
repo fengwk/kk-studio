@@ -81,7 +81,7 @@ class ThreadCommandPayloadJsonCodecTest {
     Function<UUID, TurnIdentity> resolver = Map.of(identity.turnId(), identity)::get;
     for (ThreadCommandPayload payload :
         List.of(
-            new UserMessageCommandPayload(user("user"), identity, null, null, null),
+            new UserMessageCommandPayload(user("user"), identity, null, null),
             new CustomMessageCommandPayload(user("custom"), identity))) {
       String encoded = codec.encode(payload);
       ObjectNode node = (ObjectNode) codecNode(encoded);
@@ -120,7 +120,7 @@ class ThreadCommandPayloadJsonCodecTest {
   void rejectsNonCanonicalIdentityReferences() {
     TurnIdentity identity = identity();
     ObjectNode encoded =
-        codec.encodeNode(new UserMessageCommandPayload(user("user"), identity, null, null, null));
+        codec.encodeNode(new UserMessageCommandPayload(user("user"), identity, null, null));
     for (ObjectNode corrupted :
         List.of(
             withIdentity(encoded, "not-a-uuid"),

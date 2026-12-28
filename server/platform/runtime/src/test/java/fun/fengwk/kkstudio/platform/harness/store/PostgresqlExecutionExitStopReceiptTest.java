@@ -15,19 +15,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.AssistantError;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
@@ -117,8 +113,8 @@ class PostgresqlExecutionExitStopReceiptTest {
 
     StoppedThreadReceipt firstReceipt = findReceipt(tree.targetThreadId(), FIRST_STOP_REQUEST_ID);
     StoppedThreadReceipt secondReceipt = findReceipt(tree.targetThreadId(), SECOND_STOP_REQUEST_ID);
-    assertEquals(firstBoundary, firstReceipt.stoppedTurnEndEntryId());
-    assertEquals(secondBoundary, secondReceipt.stoppedTurnEndEntryId());
+    assertEquals(firstBoundary, firstReceipt.stopBoundaryEntryId());
+    assertEquals(secondBoundary, secondReceipt.stopBoundaryEntryId());
 
     // 两条回执的真实写入时间可能落在不同毫秒；固定为同一合法时间后，排序只能由 UUID 决定。
     jdbcTemplate.update(
@@ -142,9 +138,8 @@ class PostgresqlExecutionExitStopReceiptTest {
                     .loadPath(
                         tx.threads().find(tree.targetThreadId()).orElseThrow().headEntryId()));
     Entry terminal = path.headIgnoringTrailingControlEntries();
-    assertTrue(
-        terminal.payload() instanceof TurnEndPayload end
-            && end.closeRequestId().equals(SECOND_STOP_REQUEST_ID));
+    assertTrue(terminal.payload() instanceof StopPayload);
+    assertEquals(secondBoundary, terminal.id());
     ThreadJoin before = findJoin(tree.joinId());
     assertFalse(before.matched());
     assertEquals(ExecutionExitState.UNCONFIRMED, findExecution(tree.executionId()).state());
@@ -294,38 +289,14 @@ class PostgresqlExecutionExitStopReceiptTest {
     return store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();
-          UUID startId = tx.nextId();
-          UUID barrierId = tx.nextId();
-          UUID endId = tx.nextId();
-          var settings = StoreTestSupport.branchSettings();
+          UUID stopEntryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
-                      startId,
+                      stopEntryId,
                       thread.sessionId(),
                       thread.headEntryId(),
-                      new TurnStartPayload(TurnStartReason.STOP, settings, threadId),
-                      tx.now()));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      barrierId,
-                      thread.sessionId(),
-                      startId,
-                      new AssistantErrorPayload(new AssistantError("CANCELLED", "Stopped"), null),
-                      tx.now()));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      endId,
-                      thread.sessionId(),
-                      barrierId,
-                      new TurnEndPayload(
-                          startId,
-                          TurnEndOutcome.STOPPED,
-                          false,
-                          TurnEndReason.USER_STOP,
-                          stopRequestId),
+                      new StopPayload(TurnEndReason.USER_STOP, threadId),
                       tx.now()));
           tx.threads()
               .update(
@@ -333,7 +304,7 @@ class PostgresqlExecutionExitStopReceiptTest {
                       thread.id(),
                       thread.sessionId(),
                       thread.parentThreadId(),
-                      endId,
+                      stopEntryId,
                       thread.creationRequestHash(),
                       thread.name(),
                       thread.rootThreadId(),
@@ -358,7 +329,7 @@ class PostgresqlExecutionExitStopReceiptTest {
                       new StoppedThreadReceipt(
                           threadId,
                           stopRequestId,
-                          endId,
+                          stopEntryId,
                           queued.size(),
                           queued.stream()
                               .map(
@@ -367,8 +338,11 @@ class PostgresqlExecutionExitStopReceiptTest {
                                           command.sequence(),
                                           command.idempotencyKey(),
                                           command.payload()))
-                              .toList())));
-          return endId;
+                              .toList(),
+                          JobCancelReason.USER,
+                          null,
+                          null)));
+          return stopEntryId;
         });
   }
 

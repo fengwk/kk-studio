@@ -358,7 +358,6 @@ describe('thread timeline edge branches', () => {
           outcome: 'STOPPED',
           continueModel: false,
           reason: 'USER_STOP',
-          closeRequestId: 'stop-1',
         }),
         entry('completed-start', 'TURN_START', { reason: 'COMPACTION', settings: {} }),
         entry('compaction', 'COMPACTION', {
@@ -369,7 +368,6 @@ describe('thread timeline edge branches', () => {
           outcome: 'COMPLETED',
           continueModel: true,
           reason: null,
-          closeRequestId: null,
         }),
       ],
       [],

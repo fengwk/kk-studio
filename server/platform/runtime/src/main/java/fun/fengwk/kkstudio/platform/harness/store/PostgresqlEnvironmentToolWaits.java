@@ -19,8 +19,8 @@ final class PostgresqlEnvironmentToolWaits {
   /**
    * 「等待环境」只读聚合查询：按 {@code (真实执行根, 冻结的所需环境)} 分组，代表取组内最早 {@code (created_at, id)}。
    *
-   * <p>候选是「调用已 READY、其 TOOL Work 已到期且无有效执行 lease、冻结了非空 {@code required_environment_id}」的调用； 根取自
-   * Thread 不可变的 {@code root_thread_id}，分组后按代表 keyset 过滤并升序输出。
+   * <p>候选是「调用已 READY、其 TOOL Work 已到期且无有效执行 lease、冻结了非空环境 {@code route_key}」的调用； 根取自 Thread 不可变的
+   * {@code root_thread_id}，分组后按代表 keyset 过滤并升序输出。
    */
   private static final String LIST_PENDING_ENVIRONMENT_WAITS =
       """
@@ -28,12 +28,12 @@ final class PostgresqlEnvironmentToolWaits {
           select i.id as invocation_id,
                  i.created_at as created_at,
                  t.root_thread_id as root_thread_id,
-                 w.required_environment_id as environment_id
+                 w.route_key as environment_id
           from harness_tool_invocation i
           join harness_thread t on t.id = i.thread_id
           join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
           where i.status = 'READY'
-            and w.required_environment_id is not null
+            and w.route_key is not null
             and w.available_at <= transaction_timestamp()
             and (w.lease_until is null or w.lease_until <= transaction_timestamp())
       ),
@@ -91,9 +91,9 @@ final class PostgresqlEnvironmentToolWaits {
     return tx.queryList(
         """
         select i.id as invocation_id,
-               w.required_environment_id,
+               w.route_key,
                i.status = 'READY' as invocation_ready,
-               case when i.status = 'READY' and w.required_environment_id is not null then
+               case when i.status = 'READY' and w.route_key is not null then
                  least(
                    case when w.available_at > statement_timestamp() then w.available_at end,
                    case when w.lease_until > statement_timestamp() then w.lease_until end
@@ -101,7 +101,7 @@ final class PostgresqlEnvironmentToolWaits {
                end as work_freshness_at,
                i.status = 'READY'
                  and w.target_id is not null
-                 and w.required_environment_id is not null
+                 and w.route_key is not null
                  and w.available_at <= statement_timestamp()
                  and (w.lease_until is null or w.lease_until <= statement_timestamp())
                  as work_available

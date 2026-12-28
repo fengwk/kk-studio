@@ -7,7 +7,10 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -40,6 +43,15 @@ public interface EntryStore {
    * {@link #loadPath(UUID)} 拒绝。
    */
   EntryCurrentState loadCurrent(UUID headEntryId);
+
+  /** 批量读取多个 head 的当前分类状态（按 headEntryId 键）；默认逐个回退，支持批量 SQL 的实现应覆盖。 */
+  default Map<UUID, EntryCurrentState> loadCurrentBatch(Collection<UUID> headEntryIds) {
+    Map<UUID, EntryCurrentState> result = new LinkedHashMap<>();
+    for (UUID head : headEntryIds.stream().distinct().toList()) {
+      result.put(head, loadCurrent(head));
+    }
+    return result;
+  }
 
   /**
    * 读取 root-to-head 的精确轮次与工具调用计数。

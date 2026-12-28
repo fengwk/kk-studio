@@ -18,7 +18,6 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
-import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
@@ -102,7 +101,7 @@ public class HarnessCommandAcceptanceOrchestrator {
               firstTurn.actorId(),
               spaceId,
               null,
-              TempCreationBindingHash.sha256(
+              TempRelayAuthorization.creationKeyHash(
                   firstTurn.actorId(), spaceId, firstTurn.idempotencyKey()),
               placement.environmentId(),
               placement.cwd());
@@ -157,6 +156,27 @@ public class HarnessCommandAcceptanceOrchestrator {
       String name,
       OpeningTurn firstTurn,
       Integer protocolMaxImages) {
+    return createExecutionBranch(
+        sourceThreadId,
+        expectedHeadEntryId,
+        turnEndEntryId,
+        threadId,
+        name,
+        firstTurn,
+        protocolMaxImages,
+        null);
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TurnReceipt createExecutionBranch(
+      UUID sourceThreadId,
+      UUID expectedHeadEntryId,
+      UUID turnEndEntryId,
+      UUID threadId,
+      String name,
+      OpeningTurn firstTurn,
+      Integer protocolMaxImages,
+      String creationRequestHash) {
     return runtime.createExecutionBranch(
         sourceThreadId,
         expectedHeadEntryId,
@@ -169,7 +189,8 @@ public class HarnessCommandAcceptanceOrchestrator {
             sid ->
                 sessionBinding(
                     firstTurn.actorId(), sid, firstTurn.placement(), firstTurn.spaceId()),
-            protocolMaxImages));
+            protocolMaxImages),
+        creationRequestHash);
   }
 
   /**

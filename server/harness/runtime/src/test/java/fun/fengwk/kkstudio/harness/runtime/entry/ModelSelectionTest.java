@@ -8,17 +8,19 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 
-/** ModelSelection 的全局名称、可选 variant、canonical 和长度边界。 */
+/** ModelSelection 的稳定资产引用、可选 variant、canonical 和长度边界。 */
 class ModelSelectionTest {
 
   @Test
   void keepsCanonicalReferences() {
-    ModelSelection selection = ModelSelection.model("claude-sonnet", "default");
-    assertEquals("claude-sonnet", selection.modelName());
+    String modelRef = "00000000-0000-0000-0000-000000000002";
+    String groupRef = "00000000-0000-0000-0000-000000000003";
+    ModelSelection selection = ModelSelection.model(modelRef, "default");
+    assertEquals(modelRef, selection.modelRef());
     assertEquals("default", selection.variant());
 
-    ModelSelection group = new ModelSelection("fallback-group", null);
-    assertEquals("fallback-group", group.modelName());
+    ModelSelection group = new ModelSelection(groupRef, null);
+    assertEquals(groupRef, group.modelRef());
     assertNull(group.variant());
   }
 

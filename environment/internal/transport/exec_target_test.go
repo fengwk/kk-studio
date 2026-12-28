@@ -208,12 +208,12 @@ func TestExecHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.
 	}
 	target.mu.Unlock()
 
-	grant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), TurnId: uuid.New()}
+	grant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), ControlId: uuid.New()}
 	scope, err := proto.Marshal(grant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := execKey{grant.GetExecutionId(), grant.GetTurnId(), uuid.New()}
+	key := execKey{grant.GetExecutionId(), grant.GetControlId(), uuid.New()}
 	if !target.RecordPeerAdmission(key.operationID, scope) {
 		t.Fatal("new operation admission refused after history saturation")
 	}
@@ -324,11 +324,11 @@ func TestExecStartFailureControlReceipt(t *testing.T) {
 }
 
 type execGrant struct {
-	executionID, turnID, operationID, workdir string
+	executionID, controlID, operationID, workdir string
 }
 
 func execGrantMessage(grant execGrant) *protocol.ExecStreamGrant {
-	return &protocol.ExecStreamGrant{ExecutionId: grant.executionID, TurnId: grant.turnID, Workdir: grant.workdir}
+	return &protocol.ExecStreamGrant{ExecutionId: grant.executionID, ControlId: grant.controlID, Workdir: grant.workdir}
 }
 
 type execStartFailureSupervisor struct {
@@ -372,7 +372,7 @@ func queryExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, gra
 	selectCapabilities(t, peer, []string{"exec"}, false)
 	environment := productionEnvironmentID
 	key := &protocol.EnvOperationKey{Kind: protocol.EnvOperationKey_EXEC, OperationId: grant.operationID,
-		SourceExecutionId: grant.executionID, TurnId: grant.turnID}
+		SourceExecutionId: grant.executionID, ControlId: grant.controlID}
 	request := &protocol.EnvOperationReceiptQuery{RequestId: uuid.New(), Operations: []*protocol.EnvOperationKey{key}}
 	encoded, err := protocol.MarshalEnvelope(&protocol.Envelope{MessageType: protocol.MessageType_ENV_OPERATION_RECEIPT_QUERY,
 		EnvironmentId: &environment, Payload: &protocol.Envelope_EnvOperationReceiptQuery{EnvOperationReceiptQuery: request}})
@@ -434,7 +434,7 @@ func execFixture(t *testing.T) (context.Context, *ExecTarget, execGrant) {
 			t.Error(err)
 		}
 	})
-	grant := execGrant{executionID: uuid.New(), turnID: uuid.New(), operationID: uuid.New(), workdir: t.TempDir()}
+	grant := execGrant{executionID: uuid.New(), controlID: uuid.New(), operationID: uuid.New(), workdir: t.TempDir()}
 	return ctx, NewExecTarget(processes), grant
 }
 
@@ -529,7 +529,7 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 
 	// Exhaust well past execCapacity (4096) with early rejections and pre-canceled streams.
 	for i := range execCapacity + 32 {
-		grant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), TurnId: uuid.New(), Workdir: workdir}
+		grant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), ControlId: uuid.New(), Workdir: workdir}
 		scope, err := proto.Marshal(grant)
 		if err != nil {
 			t.Fatal(err)
@@ -578,12 +578,12 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 	}
 
 	// Fresh operation must still be admitted and reserved after > execCapacity early rejections.
-	freshGrant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), TurnId: uuid.New(), Workdir: workdir}
+	freshGrant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), ControlId: uuid.New(), Workdir: workdir}
 	freshScope, err := proto.Marshal(freshGrant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	freshKey := execKey{freshGrant.ExecutionId, freshGrant.TurnId, uuid.New()}
+	freshKey := execKey{freshGrant.ExecutionId, freshGrant.ControlId, uuid.New()}
 	if !target.RecordPeerAdmission(freshKey.operationID, freshScope) {
 		t.Fatal("fresh operation refused after early rejections")
 	}
@@ -604,12 +604,12 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 	}
 
 	// Concurrent same-key admission: Stream A early-rejects must NOT delete Stream B's pending admission.
-	sharedGrant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), TurnId: uuid.New(), Workdir: workdir}
+	sharedGrant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), ControlId: uuid.New(), Workdir: workdir}
 	sharedScope, err := proto.Marshal(sharedGrant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sharedKey := execKey{sharedGrant.ExecutionId, sharedGrant.TurnId, uuid.New()}
+	sharedKey := execKey{sharedGrant.ExecutionId, sharedGrant.ControlId, uuid.New()}
 	if !target.RecordPeerAdmission(sharedKey.operationID, sharedScope) {
 		t.Fatal("stream A admission refused")
 	}

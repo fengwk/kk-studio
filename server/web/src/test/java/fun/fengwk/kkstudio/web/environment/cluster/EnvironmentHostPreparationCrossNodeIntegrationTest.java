@@ -52,7 +52,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -245,7 +245,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         "{\"name\":\"cross-node-local\",\"driver\":\"local\",\"environmentId\":\""
                             + envId
-                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
+                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"allowDelegation\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     UUID localAgentId = UUID.fromString(localAgent.required("id").asString());
     JsonNode unsupportedAgent =
@@ -257,7 +257,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         "{\"name\":\"cross-node-unsupported\",\"driver\":\"local\",\"environmentId\":\""
                             + envId
-                            + "\",\"runtime\":\"opencode\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
+                            + "\",\"runtime\":\"opencode\",\"tools\":[],\"skillIds\":[],\"useProjectSkills\":false,\"allowDelegation\":false,\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     UUID unsupportedAgentId = UUID.fromString(unsupportedAgent.required("id").asString());
 
@@ -266,6 +266,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("title", "B-created")
             .put("environmentId", envId)
             .put("cwd", cwd.toAbsolutePath().toString())
+            .put("workspaceMode", "EXISTING")
             .put("agentId", agentId.toString())
             .toString();
     JsonNode created =
@@ -352,6 +353,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("title", "B-fork")
             .put("environmentId", envId)
             .put("cwd", cwd.toAbsolutePath().toString())
+            .put("workspaceMode", "EXISTING")
             .toString();
     JsonNode fork =
         send(
@@ -557,6 +559,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("title", "skills")
             .put("environmentId", host.environmentId())
             .put("cwd", cwd.toString())
+            .put("workspaceMode", "EXISTING")
             .put("agentId", agentId.toString())
             .toString();
     JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
@@ -841,6 +844,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("title", "shared-agent-skills")
             .put("environmentId", host.environmentId())
             .put("cwd", cwd.toString())
+            .put("workspaceMode", "EXISTING")
             .put("agentId", sharedAgentId.toString())
             .toString();
     JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
@@ -895,7 +899,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("driver", "builtin")
             .put("defaultModelId", modelId.toString())
             .put("variant", "default")
-            .put("useProjectSkills", true);
+            .put("useProjectSkills", true)
+            .put("allowDelegation", false);
     body.set("tools", JSON.valueToTree(List.of("read")));
     body.set("skillIds", JSON.valueToTree(skillIds));
     body.set("subagentIds", JSON.valueToTree(subagentIds.stream().map(UUID::toString).toList()));
@@ -1084,7 +1089,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     "select default_model_id::text from agent where name='default-assistant'",
                     String.class))
             .put("variant", "default")
-            .put("useProjectSkills", true);
+            .put("useProjectSkills", true)
+            .put("allowDelegation", false);
     body.set("tools", JSON.valueToTree(List.of("read")));
     body.set("skillIds", JSON.valueToTree(skillIds));
     body.set("subagentIds", JSON.createArrayNode());
@@ -1104,7 +1110,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("driver", "local")
             .put("environmentId", environmentId)
             .put("runtime", "claude")
-            .put("useProjectSkills", false);
+            .put("useProjectSkills", false)
+            .put("allowDelegation", false);
     body.set("tools", JSON.createArrayNode());
     body.set("skillIds", JSON.valueToTree(List.of(skillId)));
     body.set("subagentIds", JSON.createArrayNode());
@@ -1324,7 +1331,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         """
         select x.execution_id from harness_execution_exit x
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
+        where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         UUID.class,
@@ -1337,7 +1344,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             """
             select x.execution_id from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
+            where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getObject(1, UUID.class),
@@ -1354,7 +1361,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             select b.preparation #> '{local}' from harness_execution_exit x
             join local_thread_binding b on b.thread_id = x.thread_id
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
+            where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             String.class,
@@ -1387,7 +1394,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             join harness_entry start_entry on start_entry.id = x.turn_start_entry_id
             join harness_entry e on e.kind = 'TURN_END'
               and (e.payload ->> 'turnStartEntryId')::uuid = start_entry.id
-            where x.kind = 'LOCAL_TURN' and start_entry.payload ->> 'identity' = ?
+            where x.kind = 'LOCAL_EXECUTION' and start_entry.payload ->> 'identity' = ?
             order by x.created_at desc, e.sequence desc limit 1
             """,
             (rs, row) -> {
@@ -1411,7 +1418,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             """
             select x.status from harness_execution_exit x
             join harness_entry e on e.id = x.turn_start_entry_id
-            where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
+            where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
             order by x.created_at desc limit 1
             """,
             (rs, row) -> rs.getString(1),
@@ -1429,8 +1436,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     Boolean cleaned =
         jdbc.queryForObject(
             """
-            select not exists(select 1 from local_turn_execution where id = ?)
-              and not exists(select 1 from durable_work where target_kind = 'LOCAL_TURN' and target_id = ?)
+            select not exists(select 1 from local_execution where id = ?)
+              and not exists(select 1 from durable_work where target_kind = 'LOCAL_EXECUTION' and target_id = ?)
             """,
             Boolean.class,
             runId,
@@ -1484,7 +1491,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         select b.native_session_id from local_thread_binding b
         join harness_execution_exit x on x.thread_id = b.thread_id
         join harness_entry e on e.id = x.turn_start_entry_id
-        where x.kind = 'LOCAL_TURN' and e.payload ->> 'identity' = ?
+        where x.kind = 'LOCAL_EXECUTION' and e.payload ->> 'identity' = ?
         order by x.created_at desc limit 1
         """,
         String.class,

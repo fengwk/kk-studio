@@ -23,18 +23,15 @@ class JobCompletionRendererTest {
     String shellPrompt = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/tools/shell.md");
     String taskPrompt = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/tools/task.md");
     String rules = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/system/7-rules.md");
-    String localPrompt =
-        PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/local/platform.md");
     String message =
         NotificationText.render(
             new JobReceipt(
-                "job-1", JobKind.SHELL, JobStatus.COMPLETED, "echo", null, null, "ok", null));
+                "job-1", JobKind.SHELL, JobStatus.COMPLETED, "echo", null, null, "ok", null, null));
     String tag = outerTag(message);
     assertEquals("job_result", tag, message);
     assertTrue(shellPrompt.contains("<" + tag + ">"), shellPrompt);
     assertTrue(taskPrompt.contains("<" + tag + ">"), taskPrompt);
     assertTrue(rules.contains("<" + tag + ">"), rules);
-    assertTrue(localPrompt.contains("<" + tag + ">"), localPrompt);
     assertTrue(rules.contains("<" + outerTag(SystemReminder.wrap(message)) + ">"), rules);
   }
 
@@ -55,7 +52,8 @@ class JobCompletionRendererTest {
             null,
             null,
             "output & report",
-            "error </error>");
+            "error </error>",
+            null);
     String message = NotificationText.render(receipt);
     assertTrue(message.contains("kind=\"SHELL\" status=\"FAILED\""));
     assertTrue(message.contains("Build &lt;app&gt;"));
@@ -68,7 +66,7 @@ class JobCompletionRendererTest {
     String message =
         NotificationText.render(
             new JobReceipt(
-                "a<&", JobKind.SHELL, JobStatus.COMPLETED, "Build", null, null, null, null));
+                "a<&", JobKind.SHELL, JobStatus.COMPLETED, "Build", null, null, null, null, null));
     assertTrue(message.contains("id=\"a&lt;&amp;\""));
     assertFalse(message.contains("<result>"));
     assertFalse(message.contains("<partial_result>"));

@@ -48,7 +48,7 @@ interface ThreadStopOperationInput {
   userId: string
   threadId: string
   thread: { headEntryId: string; version: string } | null
-  activeTurnId?: string | null
+  activeControlId?: string | null
   snapshotSyncError?: unknown
   bindingEpochRef: MutableRefObject<number>
   isStillBound: (originThreadId: string, originEpoch: number) => boolean
@@ -84,7 +84,7 @@ export function useThreadStopOperation({
   userId,
   threadId,
   thread,
-  activeTurnId,
+  activeControlId,
   snapshotSyncError = null,
   bindingEpochRef,
   isStillBound,
@@ -128,7 +128,7 @@ export function useThreadStopOperation({
       body,
     }: {
       operationThreadId: string
-      body: { stopRequestId: string; expectedVersion: string; turnId: string }
+      body: { stopRequestId: string; expectedVersion: string; controlId: string }
     }) => harnessService.stopThread(operationThreadId, body),
   })
 
@@ -161,8 +161,8 @@ export function useThreadStopOperation({
     if (!thread || !requireBoundThread('ai.runtime.action.stopFailed')) {
       return Promise.resolve()
     }
-    const turnId = activeTurnId
-    if (!turnId) {
+    const controlId = activeControlId
+    if (!controlId) {
       setActionError(translate('ai.runtime.action.threadNotLoaded'))
       return Promise.resolve()
     }
@@ -191,7 +191,7 @@ export function useThreadStopOperation({
       expectedVersion: thread.version,
       requestHeadEntryId: thread.headEntryId,
       basisVersion: thread.version,
-      turnId,
+      controlId,
     }
     if (pending == null) {
       pendingStopRef.current = operation
@@ -210,7 +210,7 @@ export function useThreadStopOperation({
         body: {
           stopRequestId: operation.stopRequestId,
           expectedVersion: operation.expectedVersion,
-          turnId: operation.turnId,
+          controlId: operation.controlId,
         },
       })
       .then(async (result) => {

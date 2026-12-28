@@ -276,7 +276,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
                   tx,
                   root.sessionId(),
                   closedAnswer,
-                  new TurnEndPayload(closedStart, TurnEndOutcome.COMPLETED, false, null, null),
+                  new TurnEndPayload(closedStart, TurnEndOutcome.COMPLETED, false, null),
                   now);
           UUID start =
               append(tx, root.sessionId(), closedEnd, resolvedTurnStartPayload(thread.id()), now);

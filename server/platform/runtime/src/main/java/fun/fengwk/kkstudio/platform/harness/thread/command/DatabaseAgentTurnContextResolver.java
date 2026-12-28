@@ -15,7 +15,7 @@ import fun.fengwk.kkstudio.harness.tool.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -73,7 +73,9 @@ public final class DatabaseAgentTurnContextResolver {
         || !runtime.driverId().equals(identity.agent().driverId())) {
       throw rejection("current Agent does not match the turn identity");
     }
-    Agent agent = runtime.agent();
+    if (!(runtime.agent().config() instanceof AgentConfig.Builtin agent)) {
+      throw rejection("current Agent is not a Builtin Agent");
+    }
     TurnIdentity.Placement placement = identity.placement();
     List<SubagentBinding> subagentBindings = subagents(runtime, placement);
     BuiltinPreparation prepared = builtinPreparation(preparationJson);

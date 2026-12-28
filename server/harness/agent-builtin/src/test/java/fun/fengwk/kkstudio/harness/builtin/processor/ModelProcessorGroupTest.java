@@ -94,7 +94,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
         ProcessResult.STARTED,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
 
-    assertEquals("model2", fixture.gateway.executions.getFirst().request().model().modelName());
+    assertEquals("model2", fixture.gateway.executions.getFirst().request().model().modelRef());
     ModelInvocation running = model(fixture.store, fixture.invocationId);
     assertEquals(ModelInvocationStatus.RUNNING, running.status());
     assertEquals(1, running.attempt());
@@ -150,7 +150,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     assertEquals(
         ProcessResult.STARTED,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
-    assertEquals("model2", fixture.gateway.executions.get(1).request().model().modelName());
+    assertEquals("model2", fixture.gateway.executions.get(1).request().model().modelRef());
   }
 
   /** 非 fallback 的可重试错误先消耗当前成员预算；预算耗尽后才冻结并推进，失败审计逐次指向真实成员。 */

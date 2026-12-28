@@ -169,7 +169,6 @@ class PostgresqlTaskCreationConcurrencyTest {
                                     thread.headEntryId(),
                                     StoreTestSupport.branchSettings()),
                                 null,
-                                null,
                                 null);
                           })));
       assertTrue(firstInputEntered.await(10, TimeUnit.SECONDS));

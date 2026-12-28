@@ -65,10 +65,11 @@ class LocalTurnRejectionWakePostgresqlTest {
     assertEquals(1, threadWork(child.threadId()));
 
     processChildThread();
-    var next = store.readSnapshot(tx -> privateStore(tx).openTurns(child.threadId()).getFirst());
+    var next =
+        store.readSnapshot(tx -> privateStore(tx).openExecutions(child.threadId()).getFirst());
     assertNotEquals(run, next.id());
     assertEquals(
-        next.startEntryId(),
+        next.launchEntryId(),
         store.readSnapshot(
             tx -> tx.commands().find(child.threadId(), 2).orElseThrow().appliedEntryId()));
   }
@@ -149,7 +150,6 @@ class LocalTurnRejectionWakePostgresqlTest {
                           new UserMessageCommandPayload(
                               AgentMessage.user("queued"),
                               start.identity(),
-                              null,
                               start.settings(),
                               preparation),
                           tx.now())));
@@ -203,7 +203,9 @@ class LocalTurnRejectionWakePostgresqlTest {
                 String.class));
     journal.yield(claim, false, false);
     assertEquals(
-        0, store.<Integer>readSnapshot(tx -> privateStore(tx).openTurns(child.threadId()).size()));
+        0,
+        store.<Integer>readSnapshot(
+            tx -> privateStore(tx).openExecutions(child.threadId()).size()));
   }
 
   private void processChildThread() {

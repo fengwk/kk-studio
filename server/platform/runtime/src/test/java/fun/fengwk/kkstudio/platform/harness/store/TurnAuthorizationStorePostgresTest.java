@@ -70,8 +70,7 @@ class TurnAuthorizationStorePostgresTest {
             tx -> {
               tx.threads().lock(baseline.threadId());
               var commandPayload =
-                  new UserMessageCommandPayload(
-                      AgentMessage.user("hello"), first, null, null, null);
+                  new UserMessageCommandPayload(AgentMessage.user("hello"), first, null, null);
               tx.commands()
                   .insert(
                       List.of(
@@ -118,7 +117,7 @@ class TurnAuthorizationStorePostgresTest {
                           end1,
                           baseline.sessionId(),
                           asst1,
-                          new TurnEndPayload(e1, TurnEndOutcome.COMPLETED, true, null, null),
+                          new TurnEndPayload(e1, TurnEndOutcome.COMPLETED, true, null),
                           T1));
               tx.entries()
                   .insert(
@@ -141,7 +140,7 @@ class TurnAuthorizationStorePostgresTest {
                           end2,
                           baseline.sessionId(),
                           asst2,
-                          new TurnEndPayload(e2, TurnEndOutcome.COMPLETED, true, null, null),
+                          new TurnEndPayload(e2, TurnEndOutcome.COMPLETED, true, null),
                           T2));
               // Re-referencing the same control target on another Entry reuses the same row.
               tx.entries()
@@ -225,8 +224,7 @@ class TurnAuthorizationStorePostgresTest {
             tx -> {
               tx.threads().lock(baseline.threadId());
               var cmdPayload =
-                  new UserMessageCommandPayload(
-                      AgentMessage.user("queued"), original, null, null, null);
+                  new UserMessageCommandPayload(AgentMessage.user("queued"), original, null, null);
               tx.commands()
                   .insert(
                       List.of(
@@ -266,7 +264,7 @@ class TurnAuthorizationStorePostgresTest {
                   tx.threads().lock(baseline.threadId());
                   var extraPayload =
                       new UserMessageCommandPayload(
-                          AgentMessage.user("rollback"), original, null, null, null);
+                          AgentMessage.user("rollback"), original, null, null);
                   tx.commands()
                       .insert(
                           List.of(
@@ -308,7 +306,7 @@ class TurnAuthorizationStorePostgresTest {
                   tx.threads().lock(baseline.threadId());
                   var conflictingPayload =
                       new UserMessageCommandPayload(
-                          AgentMessage.user("conflict"), conflicting, null, null, null);
+                          AgentMessage.user("conflict"), conflicting, null, null);
                   tx.commands()
                       .insert(
                           List.of(
@@ -342,6 +340,19 @@ class TurnAuthorizationStorePostgresTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var baseline = seedTurnBaseline(store);
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          UUID input = tx.nextId();
+          UUID answer = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      input, thread.sessionId(), thread.headEntryId(), userMessagePayload(), T1));
+          tx.entries().insert(new Entry(answer, thread.sessionId(), input, assistantPayload(), T2));
+          tx.threads().update(thread.advanceHead(answer, T2));
+          return null;
+        });
     runtime.stopRoot(baseline.threadId());
     UUID cut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
     TurnIdentity original =
@@ -355,6 +366,13 @@ class TurnAuthorizationStorePostgresTest {
                     .findFirst()
                     .orElseThrow());
 
+    assertEquals(
+        1,
+        new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
+            .queryForObject(
+                "select count(*) from harness_control_authorization where control_id = ?",
+                Integer.class,
+                original.turnId()));
     var fork =
         runtime.createForkedSession(
             UUID.randomUUID(),
@@ -399,7 +417,7 @@ class TurnAuthorizationStorePostgresTest {
         tx -> {
           tx.threads().lock(firstBaseline.threadId());
           var payload =
-              new UserMessageCommandPayload(AgentMessage.user("owner"), original, null, null, null);
+              new UserMessageCommandPayload(AgentMessage.user("owner"), original, null, null);
           tx.commands()
               .insert(
                   List.of(
@@ -426,7 +444,7 @@ class TurnAuthorizationStorePostgresTest {
                   tx.threads().lock(secondBaseline.threadId());
                   var borrowed =
                       new UserMessageCommandPayload(
-                          AgentMessage.user("borrow"), original, null, null, null);
+                          AgentMessage.user("borrow"), original, null, null);
                   tx.commands()
                       .insert(
                           List.of(
@@ -468,7 +486,7 @@ class TurnAuthorizationStorePostgresTest {
                   tx.threads().lock(unrelatedId);
                   var borrowed =
                       new UserMessageCommandPayload(
-                          AgentMessage.user("root-borrow"), original, null, null, null);
+                          AgentMessage.user("root-borrow"), original, null, null);
                   tx.commands()
                       .insert(
                           List.of(
@@ -494,7 +512,7 @@ class TurnAuthorizationStorePostgresTest {
           tx.threads().lock(secondBaseline.threadId());
           var secondPayload =
               new UserMessageCommandPayload(
-                  AgentMessage.user("second"), secondIdentity, null, null, null);
+                  AgentMessage.user("second"), secondIdentity, null, null);
           tx.commands()
               .insert(
                   List.of(
@@ -622,8 +640,7 @@ class TurnAuthorizationStorePostgresTest {
     store.transaction(
         tx -> {
           var payload =
-              new UserMessageCommandPayload(
-                  AgentMessage.user("seed"), seedIdentity, null, null, null);
+              new UserMessageCommandPayload(AgentMessage.user("seed"), seedIdentity, null, null);
           tx.threads().lock(baseline.threadId());
           tx.commands()
               .insert(

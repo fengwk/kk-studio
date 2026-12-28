@@ -35,11 +35,13 @@ public class LocalPendingQuestionQuery {
                  l.journal #>> '{answerRequestId}' as attempt_id,
                  l.journal #> '{answerAttempts}'
                    -> (l.journal #>> '{answerRequestId}') ->> 'status' as answer_status
-          from local_turn_execution l
-          join harness_entry e on e.id = l.turn_start_entry_id and e.session_id = l.session_id
+          from local_execution l
+          join harness_entry e on e.id = l.launch_entry_id and e.session_id = l.session_id
           join harness_thread t on t.id = l.thread_id and t.session_id = e.session_id
           join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
             and a.session_id = e.session_id
+            and a.thread_id = l.thread_id
+            and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
           where l.terminal_status is null and t.execution_control = 'RUNNABLE'
             and a.actor_id = ?
             and (cast(? as uuid) is null or t.root_thread_id = ?)

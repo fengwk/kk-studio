@@ -69,7 +69,7 @@ const localAgent: AgentDTO = {
   defaultModelId: null,
   variant: null,
   tools: [],
-  skillIds: [], useProjectSkills: false,
+  skillIds: [], useProjectSkills: false, allowDelegation: false,
   subagentIds: [],
   environmentId: SOURCE_ENVIRONMENT_ID,
   runtime: 'codex',
@@ -86,8 +86,9 @@ const threadTree: ChatSpaceTreeDTO = {
   treeVersion: '1',
   groups: [],
   sessions: [{
+      workspaceMode: 'EXISTING',
     id: LOCAL_COMPOSER_SESSION_ID,
-    branches: [{ id: THREAD_ID, title: 'Main' }],
+    threads: [{ id: THREAD_ID, title: 'Main', cwd: SOURCE_CWD }],
     groupId: null,
     position: 0,
     title: 'Local composer example',
@@ -193,6 +194,14 @@ test('renders the active Local turn and forks a completed turn to an online envi
       await route.fulfill({ status: 202, body: '' })
       return
     }
+    if (method === 'GET' && pathname.endsWith('/workspace-capability')) {
+      await route.fulfill({ json: { available: true } })
+      return
+    }
+    if (method === 'GET' && /\/threads\/[^/]+\/workspace$/.test(pathname)) {
+      await route.fulfill({ json: { mode: 'EXISTING', cwd: SOURCE_CWD, commit: null, unavailableReason: null, rebuildable: false } })
+      return
+    }
     if (method === 'POST' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {
       await route.fulfill({ json: { path: TARGET_CWD, parent: '/work', roots: ['/'], directories: [], hasMore: false } })
       return
@@ -224,7 +233,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
   await expect(activeAssistant.locator('.thread-assistant-text')).toContainText('Realtime output is also visible.')
   await expect(page.locator('.thread-block-thinking')).toContainText('Checking the local project state before replying.')
   await expect(page.locator('[data-turn-end="00000000-0000-4000-8000-000000000109"]')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Fork to new session' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Fork session' })).toBeVisible()
   const runningAgent = page.getByRole('button', { name: 'Local Agent', exact: true })
   await expect(runningAgent).toBeVisible()
   await expect(runningAgent).toBeDisabled()
@@ -240,13 +249,15 @@ test('renders the active Local turn and forks a completed turn to an online envi
   await expectNoHorizontalOverflow(page)
   await page.screenshot({ path: testInfo.outputPath('composer-local-turn-narrow.png'), fullPage: true })
 
-  await page.getByRole('button', { name: 'Fork to new session' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Fork to new session' })
+  await page.getByRole('button', { name: 'Fork session' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Fork session' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('textbox', { name: 'Session name' })).toHaveValue('Local composer example · Fork')
   await expect(dialog.getByRole('alert')).toContainText('The inherited Environment is offline.')
   await expect(dialog.getByRole('button', { name: 'Target space' })).toHaveCount(0)
   await expect(dialog.getByRole('button', { name: 'Environment' })).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Directory type' }).click()
+  await page.getByRole('option', { name: 'Use existing directory' }).click()
   await expect(dialog.getByRole('combobox', { name: 'Working directory' })).toBeDisabled()
   await expect(dialog.getByRole('button', { name: 'Create' })).toBeDisabled()
   await page.setViewportSize({ width: 1440, height: 1000 })
@@ -275,6 +286,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
       turnEndEntryId: LOCAL_COMPOSER_TURN_END_ID,
       title: 'Local composer example · Fork',
       environmentId: LOCAL_COMPOSER_TARGET_ENVIRONMENT_ID,
+      workspaceMode: 'EXISTING',
       cwd: TARGET_CWD,
     },
   })

@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
@@ -102,7 +103,10 @@ class HarnessRuntimeResponseMapperResultTest {
                             AgentMessageRole.USER,
                             List.of(
                                 ResourceMessageContent.media(
-                                    id(70), "report.txt", "preview", null)))))));
+                                    id(70), "report.txt", "preview", null)))))),
+            JobCancelReason.USER,
+            null,
+            null);
     StopResult stopped =
         new StopResult(false, HarnessRuntimeTestFixtures.thread(id(1)), List.of(receipt));
     HarnessThreadStopResultDTO stoppedDto =
@@ -116,7 +120,7 @@ class HarnessRuntimeResponseMapperResultTest {
     HarnessStoppedThreadReceiptDTO receiptDto = stoppedDto.getStoppedThreads().getFirst();
     assertEquals(idText(1), receiptDto.getThreadId());
     assertEquals(idText(5), receiptDto.getStopRequestId());
-    assertEquals(idText(6), receiptDto.getStoppedTurnEndEntryId());
+    assertEquals(idText(6), receiptDto.getStopBoundaryEntryId());
     assertEquals(3, receiptDto.getCancelledCommandCount());
     assertEquals(2, receiptDto.getCancelledInputs().size());
     assertEquals(
@@ -148,7 +152,10 @@ class HarnessRuntimeResponseMapperResultTest {
             1,
             List.of(
                 new CancelledThreadInput(
-                    1, id(50), new UserMessageCommandPayload(AgentMessage.user("draft")))));
+                    1, id(50), new UserMessageCommandPayload(AgentMessage.user("draft")))),
+            JobCancelReason.USER,
+            null,
+            null);
     ThreadSnapshot snapshot =
         snapshot(
             HarnessRuntimeTestFixtures.thread(id(1)),
@@ -170,7 +177,7 @@ class HarnessRuntimeResponseMapperResultTest {
     HarnessStoppedThreadReceiptDTO receiptDto = dto.getStopReceipts().getFirst();
     assertEquals(idText(1), receiptDto.getThreadId());
     assertEquals(idText(5), receiptDto.getStopRequestId());
-    assertNull(receiptDto.getStoppedTurnEndEntryId());
+    assertNull(receiptDto.getStopBoundaryEntryId());
     assertTrue(
         JsonValues.write(receiptDto.getCancelledInputs().getFirst().getPayload())
             .contains("draft"));
@@ -180,7 +187,9 @@ class HarnessRuntimeResponseMapperResultTest {
   void acceptsStopSnapshotAdvancedAfterCommit() {
     // 测试意图：Stop 事务提交后，被取消的执行体（退出确认事务）又推进了同一 Thread 的 version；
     // 回读快照的版本更高只是一次合法的并发推进，不能用 version 等值断言把已生效的 Stop 报成失败响应。
-    StoppedThreadReceipt receipt = new StoppedThreadReceipt(id(1), id(5), null, 0, List.of());
+    StoppedThreadReceipt receipt =
+        new StoppedThreadReceipt(
+            id(1), id(5), null, 0, List.of(), JobCancelReason.USER, null, null);
     StopResult result =
         new StopResult(false, HarnessRuntimeTestFixtures.thread(id(1)), List.of(receipt));
     ThreadSnapshot readBack = withVersion(HarnessRuntimeTestFixtures.idleSnapshot(), 4);

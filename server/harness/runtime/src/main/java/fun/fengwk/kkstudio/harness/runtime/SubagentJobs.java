@@ -4,20 +4,28 @@ import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/** 云端通知子任务的只读批量展示投影，不参与执行收敛判定。 */
+/** 云端通知子任务的只读批量展示投影；waitingJobs 仅对有后台工作的子线程按同事务活动判定计算。 */
 public final class SubagentJobs {
   private SubagentJobs() {}
 
-  public static List<JobView> read(HarnessStore.Transaction tx, ThreadState parent) {
+  public static List<JobView> read(
+      HarnessStore.Transaction tx, ThreadState parent, DriverRegistry drivers) {
     var joins = tx.joins().loadIncompleteChildren(parent.id());
     if (joins.isEmpty()) {
       return List.of();
@@ -25,10 +33,32 @@ public final class SubagentJobs {
     var facts =
         tx.joins().loadChildJobFacts(parent.id()).stream()
             .collect(Collectors.toMap(ChildJobFacts::childThreadId, Function.identity()));
+    Map<UUID, Integer> backgroundByChild = new LinkedHashMap<>();
+    for (var join : joins) {
+      var fact = facts.get(join.childThreadId());
+      int background = fact.childJoins() + fact.shellJobs();
+      if (background > 0) {
+        backgroundByChild.put(join.childThreadId(), background);
+      }
+    }
+    Map<UUID, ThreadRuntimeStatus> childStatuses = new HashMap<>();
+    if (!backgroundByChild.isEmpty()) {
+      List<ThreadState> children = tx.threads().findAll(backgroundByChild.keySet());
+      List<ThreadRuntimeStatus> statuses = ExecutionActivity.readStatuses(tx, children, drivers);
+      for (int i = 0; i < children.size(); i++) {
+        childStatuses.put(children.get(i).id(), statuses.get(i));
+      }
+    }
     return joins.stream()
         .map(
             join -> {
               var fact = facts.get(join.childThreadId());
+              int backgroundTasks = backgroundByChild.getOrDefault(join.childThreadId(), 0);
+              Integer waitingJobs =
+                  backgroundTasks > 0
+                          && childStatuses.get(join.childThreadId()) == ThreadRuntimeStatus.WAITING
+                      ? backgroundTasks
+                      : null;
               return new JobView(
                   join.invocationId().toString(),
                   JobKind.SUBAGENT,
@@ -37,7 +67,7 @@ public final class SubagentJobs {
                   join.toolCallId(),
                   null,
                   activity(fact),
-                  fact.waitingJobs(),
+                  waitingJobs,
                   fact.turns(),
                   fact.toolCalls(),
                   join.childThreadId(),

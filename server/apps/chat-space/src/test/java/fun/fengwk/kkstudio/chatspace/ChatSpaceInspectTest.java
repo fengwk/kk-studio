@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 
 import java.util.List;
 import java.util.UUID;
@@ -29,7 +30,8 @@ class ChatSpaceInspectTest {
   private final JdbcClient jdbc = mock(JdbcClient.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
-  private final ChatSpaceInspect inspect = new ChatSpaceInspect(jdbc, access, harness);
+  private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
+  private final ChatSpaceInspect inspect = new ChatSpaceInspect(jdbc, access, harness, workspaces);
 
   /** Invalid and cross-space cursors must fail before any directory query can run. */
   @Test
@@ -39,6 +41,8 @@ class ChatSpaceInspectTest {
     assertInvalid(List.of("--cursor", "not-a-cursor"));
     assertInvalid(List.of("--cursor", UUID.randomUUID() + ":GROUP:-:GROUP:-"));
     assertInvalid(List.of("--cursor", SPACE + ":SESSION:-:BRANCH:-"));
+    assertInvalid(List.of("--cursor", SPACE + ":SESSION:" + UUID.randomUUID() + ":GROUP:-"));
+    assertInvalid(List.of("--cursor", SPACE + ":THREAD:" + UUID.randomUUID() + ":GROUP:-"));
     assertInvalid(List.of("--cursor", SPACE + ":UNKNOWN:" + UUID.randomUUID() + ":GROUP:-"));
     verifyNoInteractions(jdbc, access, harness);
   }

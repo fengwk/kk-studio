@@ -37,8 +37,7 @@ export function ThreadTreeRows({ rows, currentThreadId }: {
               </span>
               <span className="thread-tree-content ui-list-row">
                 <strong className="thread-tree-identity ui-list-row-label">{formatAgentLabel(node.agentName, node.agentEnvironmentName)}</strong>
-                {node.name !== 'main'
-                  ? <span className="thread-tree-detail">{node.name}</span> : null}
+                <span className="thread-tree-detail">{node.name}</span>
                 {node.status === 'RUNNING' ? (
                   <span className={`thread-tree-status ${statusClass}`} title={formatThreadStatusLabel(node.status, t)} aria-label={formatThreadStatusLabel(node.status, t)}>
                     <LoadingSpinner size={12} decorative className="ui-list-row-running" />

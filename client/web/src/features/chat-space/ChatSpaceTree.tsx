@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { ChevronRight, Folder, FolderOpen, FolderPlus, GitBranch, MessageCircle, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, FolderPlus, MessageCircle, MessageSquare, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import '@/shared/ui/layout/list-row.css'
@@ -12,7 +12,7 @@ import { bindTreeDrag } from './tree-drag'
 function RowIcon({ row, expanded }: { row: TreeRow; expanded?: boolean }) {
   if (row.kind === 'folder') return expanded ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />
   if (row.kind === 'session') return <MessageCircle aria-hidden="true" />
-  return <GitBranch aria-hidden="true" />
+  return <MessageSquare aria-hidden="true" />
 }
 
 export function ChatSpaceTree({
@@ -26,6 +26,7 @@ export function ChatSpaceTree({
   createSession,
   rename,
   remove,
+  removeDisabled = () => false,
   move,
   selectedId,
   onSelect,
@@ -44,6 +45,7 @@ export function ChatSpaceTree({
   createSession: (parentId?: string) => void
   rename: (row: TreeRow) => void
   remove: (row: TreeRow) => void
+  removeDisabled?: (row: TreeRow) => boolean
   move: (row: TreeRow, drop: TreeDrop) => void
   selectedId?: string
   onSelect?: (id: string, userInitiated: boolean) => void
@@ -167,7 +169,7 @@ export function ChatSpaceTree({
         break
       case 'Enter': case ' ': activate(row, event.currentTarget); break
       case 'r': case 'F2': rename(row); break
-      case 'd': case 'Delete': remove(row); break
+      case 'd': case 'Delete': if (!removeDisabled(row)) remove(row); break
       case 'ContextMenu': case 'F10': {
         if (event.key === 'F10' && !event.shiftKey) return
         const anchor = event.currentTarget.querySelector('button')
@@ -189,7 +191,7 @@ export function ChatSpaceTree({
     return [
       ...(row.kind === 'folder' ? createItems(row.id) : []),
       { icon: <Pencil />, label: t('chatSpace.rename'), onSelect: () => rename(row) },
-      { icon: <Trash2 />, label: t('chatSpace.delete'), onSelect: () => remove(row) },
+      { icon: <Trash2 />, label: t('chatSpace.delete'), onSelect: () => remove(row), disabled: removeDisabled(row) },
     ]
   }
 

@@ -127,7 +127,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
   private static LocalLaunchAuthorization authorization(Authorization authorization) {
     return LocalLaunchAuthorization.newBuilder()
         .setExecutionId(authorization.executionId().toString())
-        .setTurnId(authorization.turnId().toString())
+        .setControlId(authorization.controlId().toString())
         .setDaemonInstanceId(authorization.instance().toString())
         .setRouteGeneration(authorization.generation().toString())
         .setIssuedAtMillis(authorization.issuedAtMillis())
@@ -334,7 +334,7 @@ public final class DaemonLocalTurnGateway implements LocalTurnGateway {
       } catch (IllegalArgumentException invalid) {
         throw new IOException("Daemon returned an invalid Local turn event", invalid);
       }
-      if (!runId.equals(mapped.turnId()) || !epoch.equals(mapped.epoch())) {
+      if (!runId.equals(mapped.runId()) || !epoch.equals(mapped.epoch())) {
         throw new IOException("Daemon returned a Local turn event with different identities");
       }
       return mapped;

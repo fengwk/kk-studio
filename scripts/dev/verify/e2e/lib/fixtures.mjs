@@ -535,6 +535,15 @@ export function agentConfigMatrix() {
       }),
     },
     {
+      id: 'invalid.missing_allow_delegation',
+      ok: false,
+      expectStatus: 400,
+      expectCode: 'validation',
+      messageIncludes: /allowDelegation is required/,
+      title: 'allowDelegation 必填',
+      build: () => ({ allowDelegation: undefined }),
+    },
+    {
       id: 'invalid.missing_subagents',
       ok: false,
       expectStatus: 400,

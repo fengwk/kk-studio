@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
@@ -97,6 +98,11 @@ public class PlatformTestApplication {
       EnvironmentAccessQuery environments,
       AgentAccessQuery agents) {
     return new SpaceAccess(relations, users, jdbc, environments, agents);
+  }
+
+  @Bean
+  ThreadWorkspaces threadWorkspaces() {
+    return mock(ThreadWorkspaces.class);
   }
 
   @Bean

@@ -76,7 +76,6 @@ class SubagentTasksTest {
                     thread.headEntryId(),
                     HarnessRuntimeTestSupport.settings()),
                 null,
-                null,
                 null));
   }
 

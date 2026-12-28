@@ -34,7 +34,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -683,7 +683,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
         agentId,
         environmentId);
     jdbc.update(
-        "insert into durable_work(target_kind,target_id,available_at,wake_version,required_environment_id) values ('SCHEDULE',?,current_timestamp,1,?)",
+        "insert into durable_work(target_kind,target_id,available_at,wake_version,route_key) values ('SCHEDULE',?,current_timestamp,1,?)",
         scheduleId,
         environmentId);
     jdbc.update(
@@ -866,7 +866,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     String id = UUID.randomUUID().toString();
     String body =
         """
-        {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s","title":"Fork","environmentId":"%s","cwd":"/tmp"}
+        {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s","title":"Fork","environmentId":"%s","workspaceMode":"EXISTING","cwd":"/tmp"}
         """
             .formatted(id, id, id, id);
     mvc.perform(

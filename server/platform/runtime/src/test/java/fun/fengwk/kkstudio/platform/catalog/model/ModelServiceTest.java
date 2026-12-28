@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelDTO;
@@ -73,7 +72,7 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     assertEquals(
         List.of("second", "first"),
         models.listGroupMembers(owner, group.id()).stream()
-            .map(ModelGroupMemberDTO::getModelName)
+            .map(ModelGroupMember::modelName)
             .toList());
     assertEquals(
         List.of(secondProviderId, providerId), models.groupMemberProviderIds(owner, group.id()));
@@ -85,11 +84,11 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     assertEquals(
         List.of("second", "renamed"),
         models.listGroupMembers(owner, group.id()).stream()
-            .map(ModelGroupMemberDTO::getModelName)
+            .map(ModelGroupMember::modelName)
             .toList());
 
-    String groupIdentity = new FrozenModelIdentity(owner, group.id()).encode();
-    String memberIdentity = new FrozenModelIdentity(owner, first.id()).encode();
+    String groupIdentity = group.id().toString();
+    String memberIdentity = first.id().toString();
     harnessStore.transaction(
         tx -> {
           var cooldowns = tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
@@ -137,7 +136,8 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     config.setMembers(reversed);
     update.setExpectedVersion(updated.getVersion());
     modelService.updateModel(owner, group.name(), update);
-    assertEquals(reversed, models.listGroupMembers(owner, group.id()));
+    assertEquals(
+        reversed, ModelGroupConfigCodec.toMemberDtos(models.listGroupMembers(owner, group.id())));
 
     var changed = new ModelGroupMemberDTO();
     changed.setModelName("renamed");
@@ -145,7 +145,9 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     config.setMembers(List.of(changed, reversed.get(1)));
     update.setExpectedVersion(updated.getVersion() + 1);
     modelService.updateModel(owner, group.name(), update);
-    assertEquals(config.getMembers(), models.listGroupMembers(owner, group.id()));
+    assertEquals(
+        config.getMembers(),
+        ModelGroupConfigCodec.toMemberDtos(models.listGroupMembers(owner, group.id())));
   }
 
   /** 收窄成员的输入类型后，引用它的每个模型组仍须有共同输入类型；否则拒绝，且不留下任何修改。 */

@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocation
 import static fun.fengwk.kkstudio.harness.runtime.invocation.tool.ToolInvocationTestData.descriptor;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -93,7 +94,7 @@ class ToolInvocationInputTest {
   }
 
   private static ToolInputReceipt receipt() {
-    return new ToolInputReceipt(id(9L), "alice", T1);
+    return new ToolInputReceipt(id(9L), id(91L), T1);
   }
 
   /** READY -&gt; WAITING_INPUT：冻结等待，不改 attempt、不引入 approval、不产生 terminal 事实。 */
@@ -224,7 +225,7 @@ class ToolInvocationInputTest {
         IllegalArgumentException.class,
         () ->
             ToolInvocation.validateTransition(
-                answered, answered(answered.status(), new ToolInputReceipt(id(10L), "bob", T2))));
+                answered, answered(answered.status(), new ToolInputReceipt(id(10L), id(92L), T2))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -282,19 +283,18 @@ class ToolInvocationInputTest {
                     T1));
   }
 
-  /** 回执只接受规范化的非空 actor 标识。 */
+  /** 回执只持有非空 UUID actorId，且 replay 必须同时匹配 submissionId 与 actorId。 */
   @Test
-  void receiptRequiresCanonicalActor() {
+  void receiptRequiresActorUuidAndMatchesExactIdentity() {
     UUID submissionId = id(11L);
+    UUID actorId = id(91L);
+    assertThrows(NullPointerException.class, () -> new ToolInputReceipt(null, actorId, T1));
+    assertThrows(NullPointerException.class, () -> new ToolInputReceipt(submissionId, null, T1));
     assertThrows(
-        IllegalArgumentException.class, () -> new ToolInputReceipt(submissionId, "  alice  ", T1));
-    assertThrows(IllegalArgumentException.class, () -> new ToolInputReceipt(submissionId, "", T1));
-    assertThrows(NullPointerException.class, () -> new ToolInputReceipt(null, "alice", T1));
-    assertThrows(
-        NullPointerException.class, () -> new ToolInputReceipt(submissionId, "alice", null));
-    ToolInputReceipt receipt = new ToolInputReceipt(submissionId, "alice", T1);
-    assertTrue(receipt.replays(submissionId, "alice"));
-    assertEquals(false, receipt.replays(id(12L), "alice"));
-    assertEquals(false, receipt.replays(submissionId, "bob"));
+        NullPointerException.class, () -> new ToolInputReceipt(submissionId, actorId, null));
+    ToolInputReceipt receipt = new ToolInputReceipt(submissionId, actorId, T1);
+    assertTrue(receipt.replays(submissionId, actorId));
+    assertFalse(receipt.replays(id(12L), actorId));
+    assertFalse(receipt.replays(submissionId, id(92L)));
   }
 }

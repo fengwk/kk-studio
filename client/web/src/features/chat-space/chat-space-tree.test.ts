@@ -14,11 +14,11 @@ it('lists groups before content and sorts both segments independently', () => {
       { id: id(3), parentId: id(1), name: 'First child', position: 0 },
     ],
     sessions: [
-      { id: id(10), groupId: null, position: 0, branches: [], title: 'Root session', environmentId: id(90), cwd: '/work', createdByUserId: id(90) },
-      { id: id(12), groupId: id(1), position: 1, branches: [], title: 'Second session', environmentId: id(90), cwd: '/work', createdByUserId: id(90) },
-      { id: id(11), groupId: id(1), position: 0, branches: [], title: 'First session', environmentId: id(90), cwd: '/work', createdByUserId: id(90) },
-      { id: id(13), groupId: id(1), position: 2, branches: [], title: 'Planning', environmentId: id(90), cwd: '/project', createdByUserId: id(90) },
-      { id: id(14), groupId: id(1), position: 3, branches: [], title: '', environmentId: id(90), cwd: '/fallback', createdByUserId: id(90) },
+      { workspaceMode: 'EXISTING', id: id(10), groupId: null, position: 0, threads: [], title: 'Root session', environmentId: id(90), cwd: '/work', createdByUserId: id(90) },
+      { workspaceMode: 'EXISTING', id: id(12), groupId: id(1), position: 1, threads: [], title: 'Second session', environmentId: id(90), cwd: '/work', createdByUserId: id(90) },
+      { workspaceMode: 'EXISTING', id: id(11), groupId: id(1), position: 0, threads: [], title: 'First session', environmentId: id(90), cwd: '/work', createdByUserId: id(90) },
+      { workspaceMode: 'EXISTING', id: id(13), groupId: id(1), position: 2, threads: [], title: 'Planning', environmentId: id(90), cwd: '/project', createdByUserId: id(90) },
+      { workspaceMode: 'EXISTING', id: id(14), groupId: id(1), position: 3, threads: [], title: '', environmentId: id(90), cwd: '/fallback', createdByUserId: id(90) },
     ],
   }
 

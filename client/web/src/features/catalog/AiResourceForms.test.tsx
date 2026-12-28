@@ -312,7 +312,7 @@ describe('AiResourceForms', () => {
             defaultModelId: '',
             variant: 'default',
             tools: [],
-            skillIds: [], useProjectSkills: false,
+            skillIds: [], useProjectSkills: false, allowDelegation: false,
             subagentIds: [],
             environmentId: '',
             runtime: '',
@@ -908,7 +908,7 @@ describe('AiResourceForms', () => {
         draft={{
           name: '',
           description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
-          variant: 'default', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId: '', runtime: '',
+          variant: 'default', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], environmentId: '', runtime: '',
           model: '', effort: '', nativeAgent: '', launchArgs: [],
         }}
         models={[]}
@@ -1003,7 +1003,7 @@ function AgentFormHarness() {
   const [queryClient] = useState(() => new QueryClient())
   const [draft, setDraft] = useState<AgentDraft>({
     name: '', description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
-    variant: 'default', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], environmentId: '', runtime: '', model: '',
+    variant: 'default', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], environmentId: '', runtime: '', model: '',
     effort: '', nativeAgent: '', launchArgs: [],
   })
   return (

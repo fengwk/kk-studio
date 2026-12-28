@@ -105,7 +105,8 @@ final class TurnAuthorizationStore {
 
   private record Ref(@Nullable UUID sessionId, UUID threadId, UUID controlId) {}
 
-  private record ThreadScope(UUID threadId, UUID sessionId, UUID rootThreadId) {}
+  private record ThreadScope(
+      UUID threadId, UUID sessionId, UUID rootThreadId, @Nullable UUID compactionParentId) {}
 
   private record ScopedSnapshot(
       TurnIdentity identity, UUID sessionId, @Nullable UUID rootThreadId, UUID anchorThreadId) {}
@@ -211,7 +212,29 @@ final class TurnAuthorizationStore {
 
   static List<Entry> queryEntries(
       PostgresqlHarnessTransaction tx, String sql, Object... arguments) {
-    List<RawEntry> raw = tx.queryList(sql, RAW_ENTRY, arguments);
+    return decodeEntries(tx, tx.queryList(sql, RAW_ENTRY, arguments));
+  }
+
+  static Map<UUID, List<Entry>> queryEntriesByHead(
+      PostgresqlHarnessTransaction tx, String sql, Object... arguments) {
+    List<UUID> heads = new ArrayList<>();
+    List<RawEntry> raw =
+        tx.queryList(
+            sql,
+            (rs, row) -> {
+              heads.add(rs.getObject("query_head_id", UUID.class));
+              return RAW_ENTRY.mapRow(rs, row);
+            },
+            arguments);
+    List<Entry> entries = decodeEntries(tx, raw);
+    Map<UUID, List<Entry>> grouped = new LinkedHashMap<>();
+    for (int i = 0; i < entries.size(); i++) {
+      grouped.computeIfAbsent(heads.get(i), key -> new ArrayList<>()).add(entries.get(i));
+    }
+    return grouped;
+  }
+
+  private static List<Entry> decodeEntries(PostgresqlHarnessTransaction tx, List<RawEntry> raw) {
     if (raw.isEmpty()) {
       return List.of();
     }
@@ -333,12 +356,17 @@ final class TurnAuthorizationStore {
     List<UUID> threadIds = refs.stream().map(Ref::threadId).distinct().toList();
     Map<UUID, ThreadScope> threads = new LinkedHashMap<>();
     tx.queryList(
-            "select id, session_id, root_thread_id from harness_thread where id = any(cast(? as uuid[]))",
+            """
+            select id, session_id, root_thread_id,
+                   case when kind = 'COMPACTION' then parent_thread_id end as compaction_parent_id
+            from harness_thread where id = any(cast(? as uuid[]))
+            """,
             (rs, row) ->
                 new ThreadScope(
                     rs.getObject("id", UUID.class),
                     rs.getObject("session_id", UUID.class),
-                    rs.getObject("root_thread_id", UUID.class)),
+                    rs.getObject("root_thread_id", UUID.class),
+                    rs.getObject("compaction_parent_id", UUID.class)),
             arrayLiteral(threadIds))
         .forEach(scope -> threads.put(scope.threadId(), scope));
     for (Ref ref : refs) {
@@ -357,9 +385,9 @@ final class TurnAuthorizationStore {
         mismatch =
             (ref.sessionId() != null && !ref.sessionId().equals(thread.sessionId()))
                 || !snapshot.sessionId().equals(thread.sessionId())
-                || (snapshot.rootThreadId() != null
-                    ? !snapshot.rootThreadId().equals(thread.rootThreadId())
-                    : !ref.threadId().equals(snapshot.anchorThreadId()));
+                || !thread.rootThreadId().equals(snapshot.rootThreadId())
+                || (!snapshot.anchorThreadId().equals(thread.threadId())
+                    && !snapshot.anchorThreadId().equals(thread.compactionParentId()));
       }
       if (mismatch) {
         String message =

@@ -1,7 +1,5 @@
 package fun.fengwk.kkstudio.harness.api;
 
-import fun.fengwk.kkstudio.harness.api.entry.CanonicalNames;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -9,10 +7,11 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * An immutable answer scoped to the actor and turn; {@code questionId} is the tool invocation UUID.
- * Actor is canonicalized, and a declined submission must not carry answers. Questionnaire coverage
- * is only checked by the runtime against the frozen questionnaire; null inner lists are preserved
- * for unanswered questions. Retries with the same {@code submissionId} must carry the same answers.
+ * An immutable answer scoped to the single trusted UUID actorId and turn; {@code questionId} is the
+ * tool invocation UUID. A declined submission must not carry answers. Questionnaire coverage is
+ * only checked by the runtime against the frozen questionnaire; null inner lists are preserved for
+ * unanswered questions. Retries with the same {@code submissionId} and {@code actorId} must carry
+ * the same answers.
  */
 public record TurnToolInputSubmissionCommand(
     UUID threadId,
@@ -20,7 +19,6 @@ public record TurnToolInputSubmissionCommand(
     UUID turnId,
     UUID questionId,
     UUID submissionId,
-    String actor,
     boolean declined,
     List<List<String>> answers) {
 
@@ -30,7 +28,6 @@ public record TurnToolInputSubmissionCommand(
     Objects.requireNonNull(turnId, "turnId");
     Objects.requireNonNull(questionId, "questionId");
     Objects.requireNonNull(submissionId, "submissionId");
-    actor = CanonicalNames.requireName(actor, "actor");
     Objects.requireNonNull(answers, "answers");
     List<List<String>> copied = new ArrayList<>(answers.size());
     for (List<String> questionAnswers : answers) {

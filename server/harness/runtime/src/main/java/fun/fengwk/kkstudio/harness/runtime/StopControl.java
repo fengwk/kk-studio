@@ -10,12 +10,11 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
@@ -121,19 +120,23 @@ final class StopControl {
     }
     var parent = tx.threads().find(parentThreadId).orElseThrow();
     TurnAdmission.requireActor(tx, parent, turnId, actorId, driverRegistry);
-    stopChild(tx, child, afterCommit);
+    stopChild(tx, child, JobCancelReason.USER, afterCommit);
   }
 
   /** 停止一个仍可运行的子任务及其后代；调用方已持有执行树锁。 */
   private void stopChild(
-      HarnessStore.Transaction tx, ThreadState child, Consumer<Commit> afterCommit) {
+      HarnessStore.Transaction tx,
+      ThreadState child,
+      JobCancelReason cancelReason,
+      Consumer<Commit> afterCommit) {
     UUID stopId = tx.nextId();
     var tree = StopTreeCollector.collect(tx, child, stopId);
     var locked = lockSessionsAndThreads(tx, tree);
     var target = locked.get(child.id());
     var command = new StopCommand(child.id(), stopId, target.version());
     var contexts = lockStopRows(tx, requireUnusedStopIdentities(tx, tree, locked));
-    var commit = converge(tx, command, target, contexts, null, TurnEndReason.USER_STOP);
+    var commit =
+        converge(tx, command, target, contexts, TurnEndReason.USER_STOP, cancelReason, null, null);
     store.afterCommit(() -> afterCommit.accept(commit));
   }
 
@@ -155,7 +158,7 @@ final class StopControl {
             }
             var child = tx.threads().find(join.childThreadId()).orElseThrow();
             if (!child.executionControl().isStopped()) {
-              stopChild(tx, child, afterCommit);
+              stopChild(tx, child, JobCancelReason.MODEL, afterCommit);
             }
             return "Cancellation requested.";
           }
@@ -169,7 +172,7 @@ final class StopControl {
               return "Already finished.";
             }
             tx.threads().lock(threadId).orElseThrow();
-            ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
+            ShellJobs.requestCancel(tx, jobId, JobCancelReason.MODEL);
             store.afterCommit(() -> shellCanceller.accept(jobId));
             return "Cancellation requested.";
           }
@@ -263,7 +266,7 @@ final class StopControl {
         });
   }
 
-  private record RevokedSubtree(StopCommand command, TurnIdentity identity) {}
+  private record RevokedSubtree(StopCommand command) {}
 
   void stopRevokedTurns(
       Collection<UUID> rootIds,
@@ -328,7 +331,7 @@ final class StopControl {
                   for (var member : members) {
                     subtreeByThread.put(member.thread().id(), thread.id());
                   }
-                  subtrees.add(new RevokedSubtree(command, identity));
+                  subtrees.add(new RevokedSubtree(command));
                   candidates.addAll(members);
                 }
               }
@@ -352,8 +355,10 @@ final class StopControl {
                     subtree.command(),
                     locked.get(target),
                     byTarget.get(target),
-                    subtree.identity(),
-                    TurnEndReason.ACCESS_REVOKED);
+                    TurnEndReason.ACCESS_REVOKED,
+                    JobCancelReason.ACCESS_REVOKED,
+                    null,
+                    null);
             store.afterCommit(() -> afterCommit.accept(commit));
           }
           return null;
@@ -420,11 +425,21 @@ final class StopControl {
       }
       return replayed.get();
     }
-    TurnIdentity targetIdentity =
-        actorId == null ? null : stopIdentity(tx, lockedTarget, turnId, actorId);
+    if (actorId != null) {
+      // 首次 Stop 必须验证目标属于当前 actor/turn；重放身份核对只读 root 回执持久化的目标对。
+      stopIdentity(tx, lockedTarget, turnId, actorId);
+    }
     List<StopTreeCollector.Candidate> toStop = requireUnusedStopIdentities(tx, tree, lockedThreads);
     List<ThreadStopContext> contexts = lockStopRows(tx, toStop);
-    return converge(tx, command, lockedTarget, contexts, targetIdentity, TurnEndReason.USER_STOP);
+    return converge(
+        tx,
+        command,
+        lockedTarget,
+        contexts,
+        TurnEndReason.USER_STOP,
+        JobCancelReason.USER,
+        actorId,
+        actorId == null ? null : turnId);
   }
 
   private TurnIdentity stopIdentity(
@@ -450,7 +465,7 @@ final class StopControl {
     return tx.exits().loadUnconfirmed(thread.id()).stream()
             .anyMatch(
                 fact ->
-                    fact.kind() == ExecutionExitKind.LOCAL_TURN
+                    fact.kind() == ExecutionExitKind.LOCAL_EXECUTION
                         && fact.turnStartEntryId() != null
                         && tx.entries()
                             .find(fact.turnStartEntryId())
@@ -466,18 +481,12 @@ final class StopControl {
 
   private static void requireStopReplayTurn(
       HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID turnId) {
-    boolean owned =
-        tx.stops().loadByRootRequest(command.threadId(), command.stopRequestId()).stream()
-            .filter(receipt -> receipt.threadId().equals(command.threadId()))
-            .map(StoppedThreadReceipt::stoppedTurnEndEntryId)
-            .filter(Objects::nonNull)
-            .map(id -> (TurnEndPayload) tx.entries().find(id).orElseThrow().payload())
-            .map(
-                end ->
-                    (TurnStartPayload)
-                        tx.entries().find(end.turnStartEntryId()).orElseThrow().payload())
-            .anyMatch(start -> matchesIdentity(start.identity(), actorId, turnId));
-    if (owned) {
+    StoppedThreadReceipt rootReceipt =
+        tx.stops().findReceipt(command.threadId(), command.stopRequestId()).orElseThrow();
+    // 只比较首次持久化的 root 目标对，绝不扫历史 TurnStart 或混配取消命令；系统停止的目标对为空，不可被 actor 冒充。
+    if (rootReceipt.actorId() != null
+        && rootReceipt.actorId().equals(actorId)
+        && rootReceipt.controlId().equals(turnId)) {
       return;
     }
     throw conflict(
@@ -653,14 +662,16 @@ final class StopControl {
     }
   }
 
-  /** 自底向上逐节点收敛，然后结算 Join、落回执并组装提交结果。 */
+  /** 自底向上逐节点收敛，然后落回执、结算 Join 并组装提交结果。 */
   private Commit converge(
       HarnessStore.Transaction tx,
       StopCommand command,
       ThreadState lockedTarget,
       List<ThreadStopContext> contexts,
-      TurnIdentity targetIdentity,
-      TurnEndReason reason) {
+      TurnEndReason reason,
+      JobCancelReason targetCancelReason,
+      UUID targetActorId,
+      UUID targetControlId) {
     Set<UUID> driverExecutionIds = new LinkedHashSet<>();
     Set<UUID> toolExecutionIds = new LinkedHashSet<>();
     List<StoppedThreadReceipt> receipts = new ArrayList<>();
@@ -669,14 +680,23 @@ final class StopControl {
     Instant now = tx.now();
 
     for (ThreadStopContext original : contexts.reversed()) {
+      JobCancelReason nodeCancelReason =
+          original.thread().id().equals(command.threadId())
+              ? targetCancelReason
+              : reason == TurnEndReason.ACCESS_REVOKED
+                  ? JobCancelReason.ACCESS_REVOKED
+                  : JobCancelReason.OWNER_STOPPED;
+      boolean isTarget = original.thread().id().equals(command.threadId());
       StopNodeConverger.Converged node =
           nodeConverger.converge(
               tx,
               original,
               committedTerminals,
               now,
-              original.thread().id().equals(command.threadId()) ? targetIdentity : null,
-              reason);
+              reason,
+              nodeCancelReason,
+              isTarget ? targetActorId : null,
+              isTarget ? targetControlId : null);
       for (var job :
           tx.shellJobs().loadUnfinished(node.thread().id()).stream()
               .sorted(Comparator.comparing(ShellJob::id, UuidOrder.COMPARATOR))
@@ -685,8 +705,8 @@ final class StopControl {
             tx,
             job.id(),
             reason == TurnEndReason.ACCESS_REVOKED
-                ? ShellJobCancelReason.ACCESS_REVOKED
-                : ShellJobCancelReason.OWNER_STOPPED);
+                ? JobCancelReason.ACCESS_REVOKED
+                : JobCancelReason.OWNER_STOPPED);
         store.afterCommit(() -> shellCanceller.accept(job.id()));
       }
       driverExecutionIds.addAll(node.driverExecutionIds());
@@ -696,8 +716,8 @@ final class StopControl {
     }
 
     StopReceipts.requireTargetReceipt(receipts, command.threadId());
-    deliverJoins(tx, committedTerminals, stoppedStates, receipts, now);
     tx.stops().insertReceipts(command.threadId(), command.stopRequestId(), receipts);
+    deliverJoins(tx, committedTerminals, stoppedStates, receipts, now);
     ThreadState target = tx.threads().find(command.threadId()).orElse(lockedTarget);
     return StopReceipts.commit(target, receipts, driverExecutionIds, toolExecutionIds);
   }
@@ -736,7 +756,7 @@ final class StopControl {
   private static UUID stoppedBoundary(List<StoppedThreadReceipt> receipts, ThreadState stopped) {
     for (StoppedThreadReceipt receipt : receipts) {
       if (receipt.threadId().equals(stopped.id())) {
-        return receipt.stoppedTurnEndEntryId();
+        return receipt.stopBoundaryEntryId();
       }
     }
     return null;

@@ -33,7 +33,7 @@ final class ModelGroupFailureCommitter {
   private final UUID threadId;
   private final UUID invocationId;
   private final int attempt;
-  private final String providerName;
+  private final String providerRef;
   private final boolean groupInvocation;
   private final ModelStreamPublisher stream;
 
@@ -44,7 +44,7 @@ final class ModelGroupFailureCommitter {
       UUID threadId,
       UUID invocationId,
       int attempt,
-      String providerName,
+      String providerRef,
       boolean groupInvocation,
       ModelStreamPublisher stream) {
     this.commits = Objects.requireNonNull(commits);
@@ -53,7 +53,7 @@ final class ModelGroupFailureCommitter {
     this.threadId = Objects.requireNonNull(threadId);
     this.invocationId = Objects.requireNonNull(invocationId);
     this.attempt = attempt;
-    this.providerName = Objects.requireNonNull(providerName);
+    this.providerRef = Objects.requireNonNull(providerRef);
     this.groupInvocation = groupInvocation;
     this.stream = Objects.requireNonNull(stream);
   }
@@ -101,7 +101,7 @@ final class ModelGroupFailureCommitter {
       return ModelTerminalCommitter.Applied.LOST;
     }
     Instant now = tx.now();
-    boolean retryable = ModelFailureRetry.isRetryable(error, config, providerName);
+    boolean retryable = ModelFailureRetry.isRetryable(error, config, providerRef);
     InvocationRetryPolicy policy = config.retryPolicyProvider().get();
     InvocationRetryDecision decision =
         InvocationRetryDecision.decide(
@@ -148,9 +148,9 @@ final class ModelGroupFailureCommitter {
     ModelGroupMemberExecution member = group.members().get(progress.memberIndex());
     return tx.privateStorage(ModelGroupCooldowns.class)
         .lock(
-            group.groupName(),
+            group.groupRef(),
             group.groupVersion(),
-            member.model().modelName(),
+            member.model().modelRef(),
             member.variant().id())
         .orElse(null);
   }

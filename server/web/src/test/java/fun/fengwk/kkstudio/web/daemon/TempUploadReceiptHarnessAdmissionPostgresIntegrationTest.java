@@ -33,7 +33,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
-import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
@@ -202,8 +202,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         actor);
     jdbc.update(
         """
-        insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values (?,0,?,?,?,?)
+        insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+        values ('EXISTING',?,0,?,?,?,?)
         """,
         scope.space(),
         root.sessionId(),
@@ -332,7 +332,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private void insertPlacement(Scope scope, UUID session) {
     jdbc.update(
-        "insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
+        "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,0,?,?,?,?)",
         scope.space(),
         session,
         scope.actor(),
@@ -346,7 +346,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         actor,
         space,
         null,
-        TempCreationBindingHash.sha256(actor, space, createKey),
+        TempRelayAuthorization.creationKeyHash(actor, space, createKey),
         environment,
         CWD);
   }

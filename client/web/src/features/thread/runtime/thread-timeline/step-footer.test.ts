@@ -6,7 +6,7 @@ import type { DialogueMessage } from './thread-timeline-types'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 
 const start = {
-  turnId: 'turn',
+  controlId: 'turn',
   settings: {
     agentId: 'agent-1',
     agentName: 'Coder',
@@ -34,8 +34,8 @@ describe('step labels', () => {
     const messages: DialogueMessage[] = []
     let index = 0
     const project = (entryType: HarnessSessionEntryDTO['entryType'], payload: unknown) => projectDurableEntry({ entryId: String(++index), sessionId: 'session', parentEntryId: null, entryType, payload, createdAt: 1, usageCost: null }, messages, new Map(), context)
-    for (const turnId of ['turn', 'turn', 'next']) {
-      project('TURN_START', { ...start, turnId })
+    for (const controlId of ['turn', 'turn', 'next']) {
+      project('TURN_START', { ...start, controlId })
       project('MESSAGE', {
         message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'reply' }] },
         modelName: 'model-a',
@@ -51,8 +51,8 @@ describe('step labels', () => {
     const messages: DialogueMessage[] = []
     let index = 0
     const project = (entryType: HarnessSessionEntryDTO['entryType'], payload: unknown) => projectDurableEntry({ entryId: String(++index), sessionId: 'session', parentEntryId: null, entryType, payload, createdAt: 1, usageCost: null }, messages, new Map(), context)
-    for (const [turnId, modelName] of [['turn-a', 'model-a'], ['turn-b', 'model-b']]) {
-      project('TURN_START', { ...start, turnId })
+    for (const [controlId, modelName] of [['turn-a', 'model-a'], ['turn-b', 'model-b']]) {
+      project('TURN_START', { ...start, controlId })
       project('MESSAGE', {
         message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'reply' }] },
         modelName,

@@ -34,7 +34,7 @@ function threadSnapshot(version = '43') {
         agentId: AGENT_ID, agentName: 'agent', driver: 'builtin', execution: null, modelName: null, variant: null,
       }, contextWindow: 200_000, createdAt: 0, updatedAt: 0,
     },
-    activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    activeControlId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     baseEntryId: null, entries: [], queuedCommands: [], activeAssistantOutput: null,
     jobs: [], generationFailures: [], toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
   }
@@ -349,12 +349,42 @@ describe('decodeServerMessage', () => {
   it('decodes versioned ChatSpace tree snapshots and rejects cursor mismatches', () => {
     // The production NON_NULL mapper omits the root group's parent and a root session’s group.
     const data = { treeVersion: '7', groups: [{ id: THREAD_ID, name: 'Root', position: 0 }],
-      sessions: [{ id: SESSION_ID, position: 0, title: 'Session', branches: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }] }
+      sessions: [{ workspaceMode: 'EXISTING', id: SESSION_ID, position: 0, title: 'Session', threads: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }] }
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7',
     }))).toEqual({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7' })
     expect(decodeServerMessage(JSON.stringify({
       type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '6',
+    }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+    for (const sessions of [
+      [{ ...data.sessions[0], workspaceMode: 'MANAGED', cwd: '/unexpected' }],
+      [{ ...data.sessions[0], workspaceMode: 'EXISTING', cwd: null }],
+      [{ id: SESSION_ID, position: 0, title: 'Session', threads: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }],
+    ]) {
+      expect(decodeServerMessage(JSON.stringify({
+        type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { ...data, sessions }, cursor: '7',
+      }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+    }
+    const frame = (sessions: unknown[]) => JSON.stringify({
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', cursor: '7',
+      data: { ...data, sessions },
+    })
+    expect(decodeServerMessage(frame([{ ...data.sessions[0], workspaceMode: 'UNKNOWN' }])))
+      .toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+    expect(decodeServerMessage(frame([{
+      ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null,
+      threads: [{ id: THREAD_ID, title: 'Main' }],
+    }]))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+    expect(decodeServerMessage(frame([{
+      ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null,
+      threads: [{ id: THREAD_ID, title: 'Main', cwd: '/managed/worktree' }],
+    }]))).toEqual(expect.objectContaining({ name: 'snapshot' }))
+    const legacyBranches = {
+      ...data,
+      sessions: [{ id: SESSION_ID, position: 0, title: 'Session', branches: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }],
+    }
+    expect(decodeServerMessage(JSON.stringify({
+      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: legacyBranches, cursor: '7',
     }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
   })
 
@@ -610,7 +640,7 @@ describe('decodeServerMessage', () => {
   it('decodes only the public unconfirmed execution summary', () => {
     const summary = {
       executionId: CLAIM_ID, kind: 'TOOL', registeredAt: 0,
-      turnId: EVENT_NODE_ID, actorId: CONNECTION_ID, expectedVersion: '43',
+      controlId: EVENT_NODE_ID, actorId: CONNECTION_ID, expectedVersion: '43',
     }
     const frame = {
       type: 'event', resource: threadResource, name: 'snapshot',
@@ -618,7 +648,7 @@ describe('decodeServerMessage', () => {
     }
     expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
     const withoutIdentity = {
-      ...frame, data: { ...frame.data, unconfirmedExecutions: [{ ...summary, turnId: null, actorId: null }] },
+      ...frame, data: { ...frame.data, unconfirmedExecutions: [{ ...summary, controlId: null, actorId: null }] },
     }
     expect(decodeServerMessage(JSON.stringify(withoutIdentity))).toEqual(withoutIdentity)
     for (const invalid of [{ ...summary, expectedVersion: 43 }, { ...summary, invocationId: HEAD_ID }]) {

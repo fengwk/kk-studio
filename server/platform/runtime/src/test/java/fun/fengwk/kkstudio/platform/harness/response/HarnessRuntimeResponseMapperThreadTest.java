@@ -14,11 +14,14 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
@@ -29,6 +32,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +41,47 @@ import java.util.UUID;
 
 class HarnessRuntimeResponseMapperThreadTest {
   private static final UUID AGENT_ID = new UUID(0L, 4242L);
+
+  @Test
+  void webEntrySettingsFollowWhitelistAndDefaultToEmpty() {
+    BranchSettings settings =
+        new BranchSettings(
+            AGENT_ID,
+            new ExecutionSelection(
+                "local", "{\"model\":\"m\",\"effort\":\"high\",\"token\":\"secret\"}"));
+    Entry entry =
+        new Entry(
+            id(501),
+            id(502),
+            id(500),
+            new SettingsPayload(settings, id(502)),
+            Instant.parse("2026-01-01T00:00:00Z"));
+    var lookup =
+        new HarnessResponseCatalog.Lookup(
+            Map.of(AGENT_ID, "assistant"),
+            Map.of(),
+            Map.of(),
+            Map.of(
+                settings,
+                new HarnessResponseCatalog.BranchView(
+                    "local", "Local Model", null, "Local Model", null)),
+            driver -> "local".equals(driver) ? Set.of("model") : Set.of());
+
+    var projected =
+        HarnessRuntimeResponseMapper.toEntryDto(entry, null, lookup).getPayload().path("settings");
+    assertEquals("Local Model", projected.path("execution").path("modelName").asString());
+    assertEquals("m", projected.path("execution").path("settings").path("model").asString());
+    assertTrue(projected.path("execution").path("settings").path("effort").isMissingNode());
+    assertTrue(projected.path("execution").path("settings").path("token").isMissingNode());
+
+    var failClosed =
+        HarnessRuntimeResponseMapper.toEntryDto(entry, null, HarnessResponseCatalog.Lookup.empty())
+            .getPayload()
+            .path("settings")
+            .path("execution")
+            .path("settings");
+    assertTrue(failClosed.isObject() && failClosed.isEmpty());
+  }
 
   @Test
   void projectsThreadIdentityAndSettings() {
@@ -53,7 +98,8 @@ class HarnessRuntimeResponseMapperThreadTest {
                 Map.of(
                     settings,
                     new HarnessResponseCatalog.BranchView(
-                        "builtin", "gpt-5", "default", "gpt-5", 128000))));
+                        "builtin", "gpt-5", "default", "gpt-5", 128000)),
+                driver -> Set.of("modelId", "variant")));
 
     assertEquals(idText(1), dto.getThreadId());
     assertEquals("thread", dto.getName());
@@ -190,7 +236,8 @@ class HarnessRuntimeResponseMapperThreadTest {
                 Map.of(
                     parent.branchSettings(),
                     new HarnessResponseCatalog.BranchView(
-                        "builtin", "gpt-5", "default", "gpt-5", 128000))));
+                        "builtin", "gpt-5", "default", "gpt-5", 128000)),
+                driver -> Set.of("modelId", "variant")));
 
     assertEquals(2, nodes.size());
     HarnessThreadTreeNodeDTO node = nodes.get(0);

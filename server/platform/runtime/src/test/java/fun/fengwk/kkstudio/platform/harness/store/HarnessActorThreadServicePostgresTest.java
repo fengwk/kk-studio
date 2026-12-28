@@ -56,7 +56,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -67,6 +67,7 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessActorThreadService;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -152,31 +153,145 @@ class HarnessActorThreadServicePostgresTest {
         TurnControlCommands.stop(runtime, new StopCommand(stopped.id(), UUID.randomUUID(), 1)));
 
     var rows = list();
-    assertStatus(rows, queued.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
-    assertStatus(rows, running.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
-    assertStatus(rows, continuation.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
-    assertStatus(rows, waiting.id(), ThreadRuntimeStatus.WAITING, "RUNNING", actor);
-    assertStatus(rows, exitPending.id(), ThreadRuntimeStatus.EXIT_PENDING, "RUNNING", actor);
-    assertStatus(rows, stopped.id(), ThreadRuntimeStatus.IDLE, "COMPLETED", null);
+    assertStatus(rows, queued.id(), ThreadRuntimeStatus.RUNNING, actor);
+    assertStatus(rows, running.id(), ThreadRuntimeStatus.RUNNING, actor);
+    assertStatus(rows, continuation.id(), ThreadRuntimeStatus.RUNNING, actor);
+    assertStatus(rows, waiting.id(), ThreadRuntimeStatus.WAITING, actor);
+    assertStatus(rows, exitPending.id(), ThreadRuntimeStatus.EXIT_PENDING, actor);
+    assertStatus(rows, stopped.id(), ThreadRuntimeStatus.IDLE, null);
   }
 
-  /** 主分支固定叫 main，列表和通知必须用会话标题区分；其他分支再带上分支名。 */
+  /** 同一个 head 与同一个最近自有 Turn 结果下，活动事实变化得到四种运行状态，互不覆盖。 */
   @Test
-  void namesRowsAfterTheirSessionAndNonMainBranch() {
+  void sameHeadKeepsFourRuntimeStatesSeparateFromLastTurnResult() {
     var root = newRoot(1);
-    queue(root.id(), actor, 1);
+    UUID end = closeTurn(root.id(), actor, 1, TurnEndOutcome.COMPLETED, false);
+    UUID turnStart = turnStartOf(end);
+    assertEquals(ThreadRuntimeStatus.IDLE, singleRow(root.id()).getStatus());
+    UUID head = runtime.getCurrentThreadSnapshot(root.id()).thread().headEntryId();
+
+    UUID exitId = UUID.randomUUID();
+    store.transaction(
+        tx -> {
+          tx.threads().lock(root.id()).orElseThrow();
+          tx.exits()
+              .register(
+                  ExecutionExitFixtures.fact(
+                      exitId,
+                      root.id(),
+                      UUID.randomUUID(),
+                      1,
+                      UUID.randomUUID(),
+                      ExecutionExitKind.DRIVER,
+                      null,
+                      null,
+                      ExecutionExitState.UNCONFIRMED,
+                      T0,
+                      null,
+                      null));
+          return null;
+        });
+    assertStateAtHead(root.id(), head, turnStart, end, ThreadRuntimeStatus.EXIT_PENDING);
+
+    store.transaction(
+        tx -> {
+          tx.threads().lock(root.id()).orElseThrow();
+          var fact = tx.exits().loadUnconfirmed(root.id()).getFirst();
+          tx.exits().confirm(fact, ExecutionExitState.NOT_STARTED, T0.plusSeconds(10));
+          return null;
+        });
+    addWaitingChild(runtime.getCurrentThreadSnapshot(root.id()).thread());
+    assertStateAtHead(root.id(), head, turnStart, end, ThreadRuntimeStatus.WAITING);
+
+    queue(root.id(), actor, 5);
+    assertStateAtHead(root.id(), head, turnStart, end, ThreadRuntimeStatus.RUNNING);
+  }
+
+  /** STOPPED / CANCELLED 与无自有闭合回合不冒充成功；执行控制仍保留 STOPPED。 */
+  @Test
+  void projectsCancelledAndMissingOwnedHistoryWithoutInferringSuccess() {
+    var cancelled = newRoot(1);
+    UUID cancelledEnd = closeTurn(cancelled.id(), actor, 1, TurnEndOutcome.CANCELLED, false);
+    var noOwn = newRoot(2);
+    openTurn(noOwn.id(), other, 2);
+    queue(noOwn.id(), actor, 3);
+    var stopped = newRoot(3);
+    openTurn(stopped.id(), actor, 4);
+    runtime.stopTurn(
+        TurnControlCommands.stop(runtime, new StopCommand(stopped.id(), UUID.randomUUID(), 1)));
+
+    var cancelledRow = singleRow(cancelled.id());
+    assertEquals(ThreadRuntimeStatus.IDLE, cancelledRow.getStatus());
+    assertEquals(TurnEndOutcome.CANCELLED, cancelledRow.getLastExecution().outcome());
+    assertEquals(
+        turnStartOf(cancelledEnd).toString(), cancelledRow.getLastExecution().turnStartEntryId());
+
+    var openRow = singleRow(noOwn.id());
+    assertEquals(ThreadRuntimeStatus.RUNNING, openRow.getStatus());
+    assertEquals(null, openRow.getLastExecution());
+
+    var stoppedRow = singleRow(stopped.id());
+    assertEquals(ThreadRuntimeStatus.IDLE, stoppedRow.getStatus());
+    assertEquals(TurnEndOutcome.STOPPED, stoppedRow.getLastExecution().outcome());
+    var state = store.readSnapshot(tx -> tx.threads().find(stopped.id()).orElseThrow());
+    assertEquals(ThreadExecutionControl.STOPPED, state.executionControl());
+  }
+
+  private HarnessActorThreadDTO singleRow(UUID threadId) {
+    return list().stream()
+        .filter(row -> row.getThreadId().equals(threadId.toString()))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private void assertStateAtHead(
+      UUID threadId, UUID head, UUID turnStart, UUID end, ThreadRuntimeStatus expectedRuntime) {
+    assertEquals(
+        expectedRuntime, runtime.getThreadStatuses(List.of(threadId)).getFirst().runtimeStatus());
+    assertEquals(expectedRuntime, singleRow(threadId).getStatus());
+    assertEquals(head, runtime.getCurrentThreadSnapshot(threadId).thread().headEntryId());
+    var last = singleRow(threadId).getLastExecution();
+    assertEquals(turnStart.toString(), last.turnStartEntryId());
+    assertEquals(end.toString(), last.endEntryId());
+    assertEquals(TurnEndOutcome.COMPLETED, last.outcome());
+  }
+
+  private UUID turnStartOf(UUID endEntryId) {
+    var end = store.readSnapshot(tx -> tx.entries().find(endEntryId).orElseThrow()).payload();
+    return ((TurnEndPayload) end).turnStartEntryId();
+  }
+
+  /** main is only a display name: row labels always use both Session and Thread names. */
+  @Test
+  void labelsRowsWithoutTreatingMainAsThreadIdentity() {
+    var initial = newRoot(1);
+    queue(initial.id(), actor, 1);
     jdbc.sql("update harness_session set title = 'Fix login' where id = :id")
-        .param("id", root.sessionId())
+        .param("id", initial.sessionId())
         .update();
     jdbc.sql("update harness_thread set name = 'main' where id = :id")
-        .param("id", root.id())
+        .param("id", initial.id())
         .update();
-    assertEquals("Fix login", list().getFirst().getName());
 
     jdbc.sql("update harness_thread set name = 'try again' where id = :id")
-        .param("id", root.id())
+        .param("id", initial.id())
         .update();
-    assertEquals("Fix login · try again", list().getFirst().getName());
+    UUID alternativeId = new UUID(0, 99);
+    store.transaction(
+        tx -> {
+          var alternative = thread(alternativeId, initial.sessionId(), initial.headEntryId(), null);
+          tx.threads().insert(alternative);
+          return null;
+        });
+    jdbc.sql("update harness_thread set name = 'main' where id = :id")
+        .param("id", alternativeId)
+        .update();
+    queue(alternativeId, actor, 2);
+
+    var names = new HashMap<UUID, String>();
+    list().forEach(row -> names.put(UUID.fromString(row.getThreadId()), row.getName()));
+    assertEquals(
+        Map.of(initial.id(), "Fix login · try again", alternativeId, "Fix login · main"), names);
   }
 
   @Test
@@ -274,14 +389,16 @@ class HarnessActorThreadServicePostgresTest {
     openTurn(success.id(), actor, 6); // Skip this unclosed turn when selecting the outcome.
 
     var rows = list();
-    assertStatus(rows, source.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
-    assertStatus(rows, branch.threadId(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
+    assertStatus(rows, source.id(), ThreadRuntimeStatus.RUNNING, actor);
+    assertStatus(rows, branch.threadId(), ThreadRuntimeStatus.RUNNING, actor);
+    assertEquals(TurnEndOutcome.FAILED, singleRow(source.id()).getLastExecution().outcome());
+    assertEquals(null, singleRow(branch.threadId()).getLastExecution());
     // The queued first turn makes the row RUNNING, but must not make the inherited failure owned.
     assertTrue(
         new HarnessPlacementQuery(jdbc)
             .latestOwnedExecutions(actor, List.of(branch.threadId()))
             .isEmpty());
-    assertStatus(rows, success.id(), ThreadRuntimeStatus.RUNNING, "RUNNING", actor);
+    assertStatus(rows, success.id(), ThreadRuntimeStatus.RUNNING, actor);
     var owned =
         new HarnessPlacementQuery(jdbc)
             .latestOwnedExecutions(actor, List.of(source.id(), success.id()));
@@ -336,8 +453,8 @@ class HarnessActorThreadServicePostgresTest {
               ? TurnEndOutcome.COMPLETED
               : id.equals(failed.id()) ? TurnEndOutcome.FAILED : TurnEndOutcome.STOPPED;
       assertEquals(expectedEnd.toString(), last.endEntryId());
+      assertEquals(turnStartOf(expectedEnd).toString(), last.turnStartEntryId());
       assertEquals(expectedOutcome, last.outcome());
-      assertTrue(last.turnId() != null);
       assertTrue(last.endedAt() != null);
     }
     assertEquals(3, rows.size());
@@ -351,7 +468,6 @@ class HarnessActorThreadServicePostgresTest {
       List<HarnessActorThreadDTO> rows,
       UUID thread,
       ThreadRuntimeStatus runtimeStatus,
-      String status,
       UUID currentActor) {
     var full = runtime.getThreadSnapshot(thread);
     assertEquals(runtimeStatus, full.runtimeStatus());
@@ -366,18 +482,16 @@ class HarnessActorThreadServicePostgresTest {
             .filter(item -> item.getThreadId().equals(thread.toString()))
             .findFirst()
             .orElseThrow();
-    assertEquals(status, row.getStatus());
-    if (runtimeStatus != ThreadRuntimeStatus.IDLE) {
+    assertEquals(runtimeStatus, row.getStatus());
+    var owned =
+        new HarnessPlacementQuery(jdbc).latestOwnedExecutions(actor, List.of(thread)).get(thread);
+    if (owned == null) {
       assertEquals(null, row.getLastExecution());
     } else {
-      var owned =
-          new HarnessPlacementQuery(jdbc).latestOwnedExecutions(actor, List.of(thread)).get(thread);
-      if (owned != null) {
-        assertEquals(owned.turnId().toString(), row.getLastExecution().turnId());
-        assertEquals(owned.endEntryId().toString(), row.getLastExecution().endEntryId());
-        assertEquals(owned.outcome(), row.getLastExecution().outcome());
-        assertEquals(owned.endedAt(), row.getLastExecution().endedAt());
-      }
+      assertEquals(owned.turnStartEntryId().toString(), row.getLastExecution().turnStartEntryId());
+      assertEquals(owned.endEntryId().toString(), row.getLastExecution().endEntryId());
+      assertEquals(owned.outcome(), row.getLastExecution().outcome());
+      assertEquals(owned.endedAt(), row.getLastExecution().endedAt());
     }
     assertEquals(currentActor == null ? null : currentActor.toString(), row.getCurrentActorId());
     assertEquals(full.thread().updatedAt(), row.getUpdatedAt());
@@ -399,8 +513,8 @@ class HarnessActorThreadServicePostgresTest {
     jdbc.sql(
             """
         insert into chat_space_session
-          (space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values (:space, :position, :session, :environment, '/', :actor)
+          (workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',:space, :position, :session, :environment, '/', :actor)
         """)
         .param("space", spaceId)
         .param("position", nextSpacePosition++)
@@ -517,8 +631,11 @@ class HarnessActorThreadServicePostgresTest {
                       continues,
                       failed
                           ? TurnEndReason.TURN_FAILED
-                          : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null,
-                      outcome == TurnEndOutcome.STOPPED ? UUID.randomUUID() : null));
+                          : outcome == TurnEndOutcome.STOPPED
+                              ? TurnEndReason.USER_STOP
+                              : outcome == TurnEndOutcome.CANCELLED
+                                  ? TurnEndReason.CANCELLED
+                                  : null));
           tx.threads().update(thread.advanceHead(end, at));
           return end;
         });
@@ -555,7 +672,6 @@ class HarnessActorThreadServicePostgresTest {
                           new UserMessageCommandPayload(
                               message,
                               identity(user, tx.nextId(), thread.headEntryId()),
-                              null,
                               null,
                               null),
                           tx.nextId(),

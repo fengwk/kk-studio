@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.local;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -15,17 +16,24 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 class LocalHistoryHandoffTest {
@@ -68,6 +76,67 @@ class LocalHistoryHandoffTest {
     assertTrue(context.startsWith("<handoff_context>"));
   }
 
+  @Test
+  void excludesThinkingAttachmentsAndSystemPrompts() {
+    UUID sessionId = UUID.randomUUID();
+    UUID rootId = UUID.randomUUID();
+    UUID systemId = UUID.randomUUID();
+    UUID startId = UUID.randomUUID();
+    UUID userId = UUID.randomUUID();
+    UUID assistantId = UUID.randomUUID();
+    var settings = new BranchSettings(UUID.randomUUID(), new ExecutionSelection("local", "{}"));
+    var assistant =
+        new MessagePayload(
+            new AgentMessage(
+                AgentMessageRole.ASSISTANT,
+                List.of(
+                    new TextMessageContent("visible reply"),
+                    new ThinkingMessageContent("private-thought"))),
+            new AssistantMessageMetadata(
+                GenerationStopReason.COMPLETE, new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
+            null);
+    var userWithUpload =
+        new MessagePayload(
+            new AgentMessage(
+                AgentMessageRole.USER,
+                List.of(
+                    new AttachmentMessageContent(UUID.randomUUID(), null),
+                    new TextMessageContent("next step"))),
+            null,
+            null);
+    var path =
+        new EntryPath(
+            List.of(
+                new Entry(rootId, sessionId, null, new RootPayload(settings), Instant.EPOCH),
+                new Entry(
+                    systemId,
+                    sessionId,
+                    rootId,
+                    new SystemPayload(
+                        Map.of("private", "frozen-system-prompt"),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        List.of(),
+                        true),
+                    Instant.EPOCH),
+                new Entry(
+                    startId,
+                    sessionId,
+                    systemId,
+                    new TurnStartPayload(TurnStartReason.INPUT, settings, UUID.randomUUID()),
+                    Instant.EPOCH),
+                new Entry(userId, sessionId, startId, userWithUpload, Instant.EPOCH),
+                new Entry(assistantId, sessionId, userId, assistant, Instant.EPOCH)));
+
+    String summary = LocalHistoryHandoff.summarize(path);
+    assertTrue(summary.contains("visible reply"));
+    assertTrue(summary.contains("next step"));
+    assertFalse(summary.contains("private-thought"));
+    assertFalse(summary.contains("frozen-system-prompt"));
+  }
+
   /** 任务结果通知与 Builtin 模型输入使用同一文本。 */
   @Test
   void includesJobResultNotificationAsModelInputText() {
@@ -84,6 +153,7 @@ class LocalHistoryHandoffTest {
                 null,
                 null,
                 "artifact ready",
+                null,
                 null),
             null);
     UUID sessionId = UUID.randomUUID();

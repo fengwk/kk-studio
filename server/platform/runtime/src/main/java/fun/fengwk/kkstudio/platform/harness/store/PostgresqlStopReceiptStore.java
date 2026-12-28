@@ -6,8 +6,10 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -29,14 +31,22 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
           new StopReceiptIdentity(
               PostgresqlHarnessRows.uuid(resultSet, "thread_id"),
               PostgresqlHarnessRows.uuid(resultSet, "stop_request_id"),
-              PostgresqlHarnessRows.nullableUuid(resultSet, "stopped_turn_end_entry_id"));
+              PostgresqlHarnessRows.nullableUuid(resultSet, "stop_boundary_entry_id"),
+              JobCancelReason.valueOf(resultSet.getString("cancel_reason")),
+              PostgresqlHarnessRows.nullableUuid(resultSet, "actor_id"),
+              PostgresqlHarnessRows.nullableUuid(resultSet, "control_id"));
 
   private final PostgresqlHarnessTransaction tx;
 
   private record StopReceiptKey(UUID threadId, UUID stopRequestId) {}
 
   private record StopReceiptIdentity(
-      UUID threadId, UUID stopRequestId, UUID stoppedTurnEndEntryId) {}
+      UUID threadId,
+      UUID stopRequestId,
+      UUID stopBoundaryEntryId,
+      JobCancelReason cancelReason,
+      UUID actorId,
+      UUID controlId) {}
 
   PostgresqlStopReceiptStore(PostgresqlHarnessTransaction tx) {
     this.tx = tx;
@@ -69,8 +79,8 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
               "root stop receipt must carry the root stop request id " + rootStopRequestId);
         }
       }
-      if (receipt.stoppedTurnEndEntryId() != null) {
-        requireStoppedTurnEnd(receipt.threadId(), receipt.stoppedTurnEndEntryId());
+      if (receipt.stopBoundaryEntryId() != null) {
+        requireStopBoundary(receipt.threadId(), receipt.stopBoundaryEntryId());
       }
       requireReceiptMatchesCancelledCommands(receipt);
     }
@@ -83,14 +93,17 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
           """
           insert into harness_thread_stop_receipt (
               thread_id, stop_request_id, root_thread_id, root_stop_request_id,
-              stopped_turn_end_entry_id, created_at
-          ) values (?, ?, ?, ?, ?, date_trunc('milliseconds', statement_timestamp()))
+              stop_boundary_entry_id, cancel_reason, actor_id, control_id, created_at
+          ) values (?, ?, ?, ?, ?, ?, ?, ?, date_trunc('milliseconds', statement_timestamp()))
           """,
           receipt.threadId(),
           receipt.stopRequestId(),
           rootThreadId,
           rootStopRequestId,
-          receipt.stoppedTurnEndEntryId());
+          receipt.stopBoundaryEntryId(),
+          receipt.cancelReason().name(),
+          receipt.actorId(),
+          receipt.controlId());
     }
   }
 
@@ -150,31 +163,53 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
   }
 
   /**
-   * 停止边界必须是该 Thread 自己 Session 内的 STOPPED TurnEnd，且该 TurnEnd 关闭的是由该 Thread 拥有的 Turn；任意已存在 Entry
-   * 或属于其它 Thread/Session 的 TurnEnd 均被拒绝。
+   * 停止边界必须是该 Thread Session 内的 {@link StopPayload} 控制 Entry，或关闭其自有 Turn 的 STOPPED TURN_END； 任意其它
+   * Entry 或属于其它 Thread/Session 的边界均被拒绝。
    */
-  private void requireStoppedTurnEnd(UUID threadId, UUID stoppedTurnEndEntryId) {
+  private void requireStopBoundary(UUID threadId, UUID stopBoundaryEntryId) {
     ThreadState thread =
         tx.threads()
             .find(threadId)
             .orElseThrow(
                 () -> new IllegalArgumentException("thread " + threadId + " does not exist"));
-    Entry turnEnd = tx.requireExistingEntry(stoppedTurnEndEntryId);
-    if (!turnEnd.sessionId().equals(thread.sessionId())) {
-      throw new IllegalArgumentException(
-          "stopped turn end must be in the receipt thread's session");
+    Entry boundary = tx.requireExistingEntry(stopBoundaryEntryId);
+    if (!boundary.sessionId().equals(thread.sessionId())) {
+      throw new IllegalArgumentException("stop boundary must be in the receipt thread's session");
     }
-    if (!(turnEnd.payload() instanceof TurnEndPayload end)
+    if (boundary.payload() instanceof StopPayload stop) {
+      if (threadId.equals(stop.ownerThreadId())) {
+        return;
+      }
+      throw new IllegalArgumentException("stop boundary owner must match receipt thread");
+    }
+    if (!(boundary.payload() instanceof TurnEndPayload end)
         || end.outcome() != TurnEndOutcome.STOPPED) {
       throw new IllegalArgumentException(
-          "stopped turn end must be a STOPPED TurnEnd entry: " + stoppedTurnEndEntryId);
+          "stop boundary must be a STOP control or STOPPED TurnEnd entry: " + stopBoundaryEntryId);
     }
     Entry turnStart = tx.requireExistingEntry(end.turnStartEntryId());
     if (!(turnStart.payload() instanceof TurnStartPayload start)
         || !threadId.equals(start.ownerThreadId())) {
       throw new IllegalArgumentException(
-          "stopped turn end must close a turn owned by thread " + threadId);
+          "stop boundary must close a turn owned by thread " + threadId);
     }
+  }
+
+  @Override
+  public Optional<StoppedThreadReceipt> findByBoundary(UUID threadId, UUID stopBoundaryEntryId) {
+    tx.checkOpen();
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(stopBoundaryEntryId, "stopBoundaryEntryId");
+    return tx.queryOne(
+            """
+            select thread_id, stop_request_id, stop_boundary_entry_id, cancel_reason, actor_id, control_id
+            from harness_thread_stop_receipt
+            where thread_id = ? and stop_boundary_entry_id = ?
+            """,
+            STOP_RECEIPT_IDENTITY,
+            threadId,
+            stopBoundaryEntryId)
+        .map(this::toReceipt);
   }
 
   @Override
@@ -184,7 +219,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     Objects.requireNonNull(stopRequestId, "stopRequestId");
     return tx.queryOne(
             """
-            select thread_id, stop_request_id, stopped_turn_end_entry_id
+            select thread_id, stop_request_id, stop_boundary_entry_id, cancel_reason, actor_id, control_id
             from harness_thread_stop_receipt
             where thread_id = ? and stop_request_id = ?
             """,
@@ -201,7 +236,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     return tx
         .queryList(
             """
-            select thread_id, stop_request_id, stopped_turn_end_entry_id
+            select thread_id, stop_request_id, stop_boundary_entry_id, cancel_reason, actor_id, control_id
             from harness_thread_stop_receipt
             where thread_id = ?
             order by created_at, stop_request_id
@@ -221,7 +256,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     return tx
         .queryList(
             """
-            select thread_id, stop_request_id, stopped_turn_end_entry_id
+            select thread_id, stop_request_id, stop_boundary_entry_id, cancel_reason, actor_id, control_id
             from harness_thread_stop_receipt
             where root_thread_id = ? and root_stop_request_id = ?
             order by thread_id
@@ -240,8 +275,11 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     return new StoppedThreadReceipt(
         identity.threadId(),
         identity.stopRequestId(),
-        identity.stoppedTurnEndEntryId(),
+        identity.stopBoundaryEntryId(),
         cancelled.size(),
-        cancelledInputs(cancelled));
+        cancelledInputs(cancelled),
+        identity.cancelReason(),
+        identity.actorId(),
+        identity.controlId());
   }
 }
