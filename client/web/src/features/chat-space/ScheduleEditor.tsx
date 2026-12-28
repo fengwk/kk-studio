@@ -12,7 +12,7 @@ import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { PlacementField } from './PlacementField'
 import type { PlacementAgentChoices, PlacementChoices } from './useSpacePlacementOptions'
-import { HostDirectoryField } from './HostDirectoryField'
+import { WorkspaceDirectoryFields } from './HostDirectoryField'
 import { repeatTrigger, weekdays } from './schedule-trigger'
 
 const today = () => {
@@ -105,7 +105,7 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
               const type = value as Target['type']
               onChange({
                 target: type === 'NEW_SESSION'
-                  ? { type, environmentId: boundEnvironmentId ?? environments.options[0]?.value ?? '', cwd: '' }
+                  ? { type, environmentId: boundEnvironmentId ?? environments.options[0]?.value ?? '', workspaceMode: 'MANAGED' }
                   : { type },
               })
             }} />
@@ -119,11 +119,16 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
               <Select disabled={locked} id={id} value={target.groupId ?? ''} options={[{ value: '', label: t('chatSpace.scheduleRoot') }, ...groups]}
                 onChange={groupId => onChange({ target: { ...target, groupId: groupId || undefined } })} />
             }</ScheduleField>
-            <ScheduleField label={t('chatSpace.scheduleCwd')} required wide>{id =>
-              <HostDirectoryField key={targetEnvironmentId} id={id} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
-                environmentId={environments.options.find(item => item.value === targetEnvironmentId)?.value} value={target.cwd ?? ''}
-                disabled={busy || retryOnly || unavailable || loading} onChange={cwd => onChange({ target: { ...target, cwd } })} />
-            }</ScheduleField>
+            <div className="chat-space-schedule-field" data-wide>
+              <WorkspaceDirectoryFields spaceId={spaceId} environmentId={targetEnvironmentId}
+                workspaceMode={target.workspaceMode} cwd={target.cwd ?? ''}
+                disabled={busy || retryOnly || unavailable || loading}
+                onChange={next => onChange({
+                  target: next.workspaceMode === 'MANAGED'
+                    ? { type: 'NEW_SESSION', environmentId: target.environmentId, workspaceMode: 'MANAGED', ...(target.groupId ? { groupId: target.groupId } : {}) }
+                    : { ...target, workspaceMode: 'EXISTING', cwd: next.cwd },
+                })} />
+            </div>
           </> : <>
             <ScheduleField required label={t('chatSpace.scheduleThread')} wide>{id =>
               <Select required disabled={locked} id={id} value={target.threadId ?? ''} options={threads} placeholder={t('chatSpace.scheduleThreadHint')} onChange={threadId => onChange({ target: { ...target, threadId } })} />

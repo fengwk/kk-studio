@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { ArrowUp, Check, Folder, FolderOpen, HardDrive } from 'lucide-react'
+import type { WorkspaceMode } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
+import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
+import { Select } from '@/shared/ui/controls/Select'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { LoadingIndicator } from '@/shared/ui/feedback/LoadingSpinner'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { browseHostDirectories } from './chat-space-api'
+import { workspaceCapabilityQuery } from './queries'
 import './host-directory.css'
 
 function folderPrefix(input: string) {
@@ -136,6 +140,44 @@ export function HostDirectoryField({ id, label, spaceId, environmentId, value, o
       </div> : seeking ? null : listing.hasNextPage ? <Button variant="secondary" size="compact" disabled={listing.isFetchingNextPage}
         onClick={() => void listing.fetchNextPage()}>{t('chatSpace.loadFolders')}</Button>
         : listing.isSuccess && !folders.length && <p role="status">{t(prefix ? 'chatSpace.noMatches' : 'chatSpace.noSubfolders')}</p>}
+    </div>}
+  </div>
+}
+
+/** Shared MANAGED/EXISTING selector: managed sends no path, existing requires a host-confirmed absolute path. */
+export function WorkspaceDirectoryFields({ spaceId, environmentId, directoryEnvironmentId = environmentId, resetKey, workspaceMode, cwd, disabled, onChange }: {
+  spaceId: string
+  environmentId: string
+  directoryEnvironmentId?: string
+  resetKey?: string | number
+  workspaceMode?: WorkspaceMode
+  cwd: string
+  disabled?: boolean
+  onChange: (next: { workspaceMode: WorkspaceMode; cwd: string }) => void
+}) {
+  const { t } = useI18n()
+  const id = useId()
+  const capability = useQuery(workspaceCapabilityQuery(spaceId, environmentId))
+  const unsupported = capability.isSuccess && !capability.data.available
+
+  return <div className="workspace-directory-fields">
+    <div className="workspace-directory-field">
+      <FieldLabel htmlFor={`${id}-mode`} required>{t('chatSpace.workspaceMode')}</FieldLabel>
+      <Select id={`${id}-mode`} aria-label={t('chatSpace.workspaceMode')} required value={workspaceMode ?? ''}
+        disabled={disabled || !environmentId} placeholder={t('chatSpace.workspaceModePlaceholder')}
+        options={[
+          { value: 'MANAGED', label: t('chatSpace.workspaceManaged'), disabled: unsupported },
+          { value: 'EXISTING', label: t('chatSpace.workspaceExisting') },
+        ]}
+        onChange={value => onChange({ workspaceMode: value as WorkspaceMode, cwd })} />
+      {unsupported && <p className="chat-space-space-hint" role="status">{t('chatSpace.workspaceManagedUnavailable')}</p>}
+      {capability.isError && <p className="chat-space-space-hint" role="status">{t('chatSpace.workspaceCapabilityFailed')}</p>}
+    </div>
+    {workspaceMode === 'EXISTING' && <div className="workspace-directory-field">
+      <FieldLabel htmlFor={`${id}-cwd`} required>{t('chatSpace.scheduleCwd')}</FieldLabel>
+      <HostDirectoryField key={`${environmentId}:${resetKey ?? ''}`} id={`${id}-cwd`} label={t('chatSpace.scheduleCwd')} spaceId={spaceId}
+        environmentId={directoryEnvironmentId || undefined} value={cwd} disabled={disabled || !directoryEnvironmentId}
+        onChange={nextCwd => onChange({ workspaceMode: 'EXISTING', cwd: nextCwd })} />
     </div>}
   </div>
 }

@@ -84,10 +84,10 @@ function isChatSpaceTree(value: unknown): value is ChatSpaceTreeDTO {
       && Number.isSafeInteger(item.position)
       && typeof item.title === 'string'
       && (Array.isArray(item.threads) && item.threads.every(thread =>
-        isRecord(thread) && hasExactFields(thread, ['id', 'title'])
-          && isCanonicalUuid(thread.id) && typeof thread.title === 'string'))
+        isRecord(thread) && hasExactFields(thread, ['id', 'title', 'cwd'])
+          && isCanonicalUuid(thread.id) && typeof thread.title === 'string' && typeof thread.cwd === 'string'))
       && isCanonicalUuid(item.environmentId)
-      && (item.workspaceMode === 'MANAGED' || item.workspaceMode === 'EXISTING')
-      && typeof item.cwd === 'string'
+      && ((item.workspaceMode === 'MANAGED' && item.cwd == null)
+        || (item.workspaceMode === 'EXISTING' && typeof item.cwd === 'string' && item.cwd.length > 0))
       && isCanonicalUuid(item.createdByUserId))
 }

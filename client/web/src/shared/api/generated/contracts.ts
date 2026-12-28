@@ -123,6 +123,7 @@ export interface ChatSpaceBranchCreateDTO {
   turnEndEntryId?: string | null
   agentId: string
   contents: HarnessUserMessageContentDTO[]
+  useCurrentFiles: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO */
@@ -171,9 +172,31 @@ export interface ChatSpaceForksRequest {
   turnEndEntryId: string
   title: string
   environmentId: string
-  cwd: string
+  workspaceMode: WorkspaceMode
+  cwd?: string | null
   groupId?: string | null
 }
+
+// BEGIN 手工预置 workspace-contracts 契约：后续由集成方统一真实生成（TsContractGenerator）替换核对。
+export type WorkspaceMode = 'MANAGED' | 'EXISTING'
+
+export interface ChatSpaceWorkspaceCapabilityDTO {
+  available: boolean
+}
+
+export interface ChatSpaceThreadWorkspaceDTO {
+  mode: WorkspaceMode
+  cwd: string
+  commit: string | null
+  unavailableReason: string | null
+  rebuildable: boolean
+}
+
+export interface ChatSpaceWorkspaceCheckpointDTO {
+  commit: string | null
+  unavailableReason: string | null
+}
+// END 手工预置 workspace-contracts 契约。
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreateDTO */
 export interface ChatSpaceGroupCreateDTO {
@@ -303,6 +326,7 @@ export interface ChatSpaceScheduleTargetDTO {
   threadId?: string | null
   groupId?: string | null
   environmentId?: string | null
+  workspaceMode?: WorkspaceMode
   cwd?: string | null
 }
 
@@ -323,7 +347,8 @@ export interface ChatSpaceSessionCreateDTO {
   title: string
   groupId?: string | null
   environmentId: string
-  cwd: string
+  workspaceMode: WorkspaceMode
+  cwd?: string | null
   agentId: string
   contents?: HarnessUserMessageContentDTO[] | null
 }
@@ -372,8 +397,8 @@ export interface ChatSpaceTreeSession {
   title: string
   threads: ChatSpaceTreeThread[]
   environmentId: string
-  workspaceMode: 'MANAGED' | 'EXISTING'
-  cwd: string
+  workspaceMode: WorkspaceMode
+  cwd: string | null
   createdByUserId: string
 }
 
@@ -408,6 +433,7 @@ export interface ChatSpaceMergeCreateDTO {
 export interface ChatSpaceTreeThread {
   id: string
   title: string
+  cwd: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO */
@@ -2760,6 +2786,10 @@ export interface ApiRoutes {
     path: { spaceId: string }
     response: ChatSpaceEnvironmentDTO[]
   }
+  'GET /api/chat-spaces/{spaceId}/environments/{environmentId}/workspace-capability': {
+    path: { environmentId: string; spaceId: string }
+    response: ChatSpaceWorkspaceCapabilityDTO
+  }
   'GET /api/chat-spaces/{spaceId}/members': {
     path: { spaceId: string }
     response: ChatSpaceMemberDTO[]
@@ -2785,6 +2815,14 @@ export interface ApiRoutes {
   'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge': {
     path: { spaceId: string; threadId: string }
     response: ChatSpaceMergeStateDTO
+  }
+  'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace': {
+    path: { spaceId: string; threadId: string }
+    response: ChatSpaceThreadWorkspaceDTO
+  }
+  'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/checkpoints/{turnEndEntryId}': {
+    path: { spaceId: string; threadId: string; turnEndEntryId: string }
+    response: ChatSpaceWorkspaceCheckpointDTO
   }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
@@ -3003,6 +3041,11 @@ export interface ApiRoutes {
     path: { spaceId: string; threadId: string }
     body: ChatSpaceMergeCreateDTO
     response: ChatSpaceMergeDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild': {
+    path: { spaceId: string; threadId: string }
+    body: { confirm: true }
+    response: ChatSpaceThreadWorkspaceDTO
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO

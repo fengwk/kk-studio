@@ -35,7 +35,7 @@ import { bindTempAttachmentUpload } from '@/platform/app-events/temp-attachments
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
-import { chatSpaceEnvironmentsQuery, chatSpaceKeys, threadMergeQuery } from '@/features/chat-space/queries'
+import { chatSpaceEnvironmentsQuery, chatSpaceKeys, threadMergeQuery, threadWorkspaceQuery } from '@/features/chat-space/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
@@ -51,6 +51,7 @@ import { useComposerModels } from './useComposerModels'
 import { CreateBranchDialog, type BranchCut } from './CreateBranchDialog'
 import { ForkSessionDialog } from './ForkSessionDialog'
 import { ThreadMergePanel } from './ThreadMergePanel'
+import { WorkspacePanel } from './WorkspacePanel'
 import './thread-chat-space.css'
 
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
@@ -104,6 +105,9 @@ function LoadedPane(props: Props) {
     syncOn: name => name === 'changed',
   })
   const placedEnvironment = environments?.find(item => item.id === environmentId)
+  const placedThreadCwd = placement?.threads.find(thread => thread.id === props.target.threadId)?.cwd ?? placement?.cwd ?? undefined
+  const workspaceStatus = useQuery(threadWorkspaceQuery(chatSpaceId, props.target.threadId)).data
+  const branchCwd = workspaceStatus?.cwd ?? placedThreadCwd
   const { user } = useAccount()
   const isEnvironmentOwner = placedEnvironment != null && placedEnvironment.ownerId === user?.id
   const fileCapabilityUnavailable = threadEnvironmentCapabilityState(placedEnvironment, 'file') === 'unavailable'
@@ -120,7 +124,7 @@ function LoadedPane(props: Props) {
     environmentName: placedEnvironment?.name,
     online: placedEnvironment?.status === 'READY',
     capabilityEnvironments,
-    cwd: placement?.cwd ?? undefined,
+    cwd: branchCwd,
   }
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   const editableRoot = projection.isRoot === true && !unavailable
@@ -147,18 +151,21 @@ function LoadedPane(props: Props) {
         fileCapabilityUnavailable={fileCapabilityUnavailable}
         localAgentCapabilityUnavailable={localAgentCapabilityUnavailable}
         isEnvironmentOwner={isEnvironmentOwner} rootRef={rootRef} />
-      : <ReadOnlyPane projection={projection} environment={environment} onUnsentChange={props.onUnsentChange} />}
+      : <ReadOnlyPane projection={projection} environment={environment} spaceId={chatSpaceId} threadId={props.target.threadId} onUnsentChange={props.onUnsentChange} />}
   </TempAttachmentContext.Provider>
 }
 
-function ReadOnlyPane({ projection, environment, onUnsentChange }: {
+function ReadOnlyPane({ projection, environment, spaceId, threadId, onUnsentChange }: {
   projection: ThreadProjection
   environment: ThreadPaneEnvironment
+  spaceId: string
+  threadId: string
   onUnsentChange: Props['onUnsentChange']
 }) {
   useLayoutEffect(() => { onUnsentChange(false) }, [onUnsentChange])
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   return <ThreadPane projection={{ ...projection, unavailable }} environment={environment} activity={{}}
+    heading={<WorkspacePanel spaceId={spaceId} threadId={threadId} fallbackCwd={environment?.cwd} canRebuild={false} />}
     views={{ initialConversationScrollTop: null }} />
 }
 
@@ -193,15 +200,16 @@ function RootPane({
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
   const archived = useContext(ArchivedSpaceContext)
-  const forkPlacement = !archived && placement?.environmentId && placement.cwd
-    ? { environmentId: placement.environmentId, cwd: placement.cwd }
+  const threadCwd = environment?.cwd
+  const forkPlacement = !archived && placement?.environmentId
+    ? { environmentId: placement.environmentId, cwd: threadCwd ?? '' }
     : null
   const tempUpload = useMemo(() => {
-    if (archived || !sessionId || !placement?.environmentId || !placement.cwd || fileCapabilityUnavailable) return null
+    if (archived || !sessionId || !placement?.environmentId || !threadCwd || fileCapabilityUnavailable) return null
     return bindTempAttachmentUpload(applicationEvents, {
-      chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
+      chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: threadCwd,
     })
-  }, [applicationEvents, archived, fileCapabilityUnavailable, placement, sessionId, space.id])
+  }, [applicationEvents, archived, fileCapabilityUnavailable, placement, sessionId, space.id, threadCwd])
   const { controller, draft, selectModel, selectLocalModel, clearModelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id, environmentId: environment?.environmentId ?? placement?.environmentId ?? null })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
@@ -398,7 +406,9 @@ function RootPane({
               </header>
             )}
             <ThreadPane projection={projection} environment={environment} views={views}
-              heading={archived ? undefined : <ThreadMergePanel
+              heading={<>
+                <WorkspacePanel spaceId={space.id} threadId={threadId} fallbackCwd={threadCwd} canRebuild={!archived && canStart && !mergeLocked} />
+                {archived ? undefined : <ThreadMergePanel
                 spaceId={space.id}
                 targetThreadId={threadId}
                 targetTitle={thread?.name || placement?.title || threadId}
@@ -411,6 +421,7 @@ function RootPane({
                 mergeError={mergeQuery.isError && !mergeQuery.data}
                 onRefreshMerge={() => void mergeQuery.refetch()}
               />}
+              </>}
               permission={!archived && showPermission && draft ? {
                 yoloEnabled: draft.yoloEnabled,
                 disabled: !canChangePermission || settings.yoloPending,
@@ -462,7 +473,7 @@ function RootPane({
                   attachmentsDisabled: fileCapabilityUnavailable,
                   attachmentsUnavailableShared: fileCapabilityUnavailable && !isEnvironmentOwner,
                   focusOnEscape: active,
-                  scope: JSON.stringify([user?.id ?? '', threadId, placement?.environmentId, placement?.cwd]),
+                  scope: JSON.stringify([user?.id ?? '', threadId, placement?.environmentId, threadCwd]),
                   tempUpload,
                   onPartsChange: controller.setDraft,
                   onHistoryPartsChange: (parts) => controller.setDraft(parts, 'history'),
@@ -508,6 +519,7 @@ function RootPane({
     {!archived && branchCut && <CreateBranchDialog cut={branchCut} spaceId={space.id} sourceThreadId={threadId}
       title={t('ai.runtime.branch.suggestedBranch', { title: thread?.name ?? '' })}
       agentOptions={settings.agentOptions} agentId={draft?.agentId ?? settings.selectedAgent?.id}
+      workspaceMode={placement?.workspaceMode} environmentId={placement?.environmentId}
       onClose={() => setBranchCut(undefined)} onCreated={createdThreadId => {
         setBranchCut(undefined)
         openBeside({ kind: 'thread', threadId: createdThreadId })
