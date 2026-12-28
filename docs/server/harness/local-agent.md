@@ -75,7 +75,7 @@ Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`
 
 1. **保存 Agent**：Platform 的 `AgentService.validateLocalRuntime` 校验运行时选项。只有 Claude 支持 `nativeAgent`；pi、dsh、bottega 禁止非空 `launchArgs`；CodeBuddy 和 Devin 不支持绑定技能或使用项目技能。
 2. **接纳执行**：Server 通过 `DriverRegistry.validate` 调用驱动的 `validateSettings`，检查本次执行设置。
-3. **启动会话**：[Bridge](../../../environment/localagent-bridge/runtime.mjs) 按实际安装版本检查能力。设置了 `nativeAgent` 时，Bridge 拒绝用户同时传入 `--agent` 或 `--agent=…`，并在参数末尾追加所选角色。OAR 0.157.0 在启动时拒绝与其管理的参数冲突的选项。
+3. **启动会话**：[Bridge](../../../environment/localagent-bridge/runtime.mjs) 按实际安装版本检查能力。设置了 `nativeAgent` 时，Bridge 拒绝用户同时传入 `--agent` 或 `--agent=…`，并在参数末尾追加所选角色。OAR 0.159.1 在启动时拒绝与其管理的参数冲突的选项。
 
 下表列出平台追加文本的传递方式和相关限制。提示词参数的拒绝规则也适用于 `--参数名=值`。
 

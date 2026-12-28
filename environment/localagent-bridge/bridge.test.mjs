@@ -466,7 +466,7 @@ test('the probe CLI covers all fifteen default runtimes without failing on missi
     assert.equal(typeof result.installed, 'boolean');
     if (id === 'bottega' && result.installed) {
       assert.equal(result.supported, true);
-      assert.equal(result.version, 'bundled-oar-0.157.0');
+      assert.equal(result.version, 'bundled-oar-0.159.1');
       assert.equal(result.capabilities.steer, 'supported');
       assert.equal(result.capabilities.compact, false);
     }
@@ -483,7 +483,7 @@ test('probe reports the bundled OAR identity for bundled bottega', async () => {
   const calls = [];
   const registry = stubRegistry('bottega', { kind: 'available', via: 'bundled' }, calls);
   assert.deepEqual(await probe('bottega', registry), {
-    runtime: 'bottega', installed: true, version: 'bundled-oar-0.157.0', supported: true,
+    runtime: 'bottega', installed: true, version: 'bundled-oar-0.159.1', supported: true,
     capabilities: { answer: false, steer: 'supported', compact: false, nativeAgent: false, permissionMode: 'native' },
   });
 });

@@ -18,7 +18,7 @@ import { qoderRuntime } from '@botiverse/oar/runtimes/qoder';
 import { qwenRuntime } from '@botiverse/oar/runtimes/qwen';
 import { atLeast, parseVersion } from './version.mjs';
 
-const bundledOarVersion = 'bundled-oar-0.157.0';
+const bundledOarVersion = 'bundled-oar-0.159.1';
 const bottegaCli = fileURLToPath(new URL('./bottega.cjs', import.meta.url));
 const bottega = existsSync(bottegaCli)
   ? createBottegaRuntime({ carried: () => ({ command: process.execPath, args: [bottegaCli] }) })
@@ -70,7 +70,7 @@ function runtimeQuestions(selected, version) {
 }
 
 export function permissionMode(id, launchArgs = []) {
-  // OAR 0.157.0: claude/launch-args.js defaults to bypass; pi/rpc/session.js
+  // OAR 0.159.1: claude/launch-args.js defaults to bypass; pi/rpc/session.js
   // cancels select/confirm/input/editor UI requests. Other policies stay native.
   if (launchArgs.some(arg => /^--(?:permission-mode|permission-prompts|dangerously-skip-permissions|allow-dangerously-skip-permissions|settings)(?:=|$)/u.test(arg))) return 'native';
   if (id === 'claude') return 'bypass';
