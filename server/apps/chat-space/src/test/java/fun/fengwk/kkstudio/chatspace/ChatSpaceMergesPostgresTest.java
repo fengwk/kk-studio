@@ -42,6 +42,9 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
@@ -55,6 +58,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
@@ -119,6 +123,7 @@ class ChatSpaceMergesPostgresTest {
   private final AtomicBoolean loseLeaseOnSourceSnapshot = new AtomicBoolean();
   private final AtomicBoolean expireLeaseBeforeAcceptance = new AtomicBoolean();
   private final AtomicBoolean changeAgentAfterPreRead = new AtomicBoolean();
+  private final AtomicBoolean exerciseNativeLocksInAcceptance = new AtomicBoolean();
   private final AtomicInteger snapshotCalls = new AtomicInteger();
   private final AtomicInteger materialCalls = new AtomicInteger();
   private final AtomicInteger admittedCommands = new AtomicInteger();
@@ -138,6 +143,7 @@ class ChatSpaceMergesPostgresTest {
   private ChatSpaceThreadOperations operations;
   private ChatSpaceMerges nodeA;
   private ChatSpaceMerges nodeB;
+  private HarnessStore nativeHarnessStore;
 
   @BeforeAll
   static void migrate() {
@@ -161,7 +167,8 @@ class ChatSpaceMergesPostgresTest {
 
   @BeforeEach
   void seedAndWire() {
-    jdbc.sql("delete from durable_work where target_kind = 'WORKSPACE_MERGE'").update();
+    jdbc.sql("delete from durable_work where target_kind in ('WORKSPACE_MERGE', 'THREAD')")
+        .update();
     actor = seedUser();
     agentId = UUID.randomUUID();
     selectedAgent.set(agentId);
@@ -313,6 +320,18 @@ class ChatSpaceMergesPostgresTest {
                                     .param("commandKey", commandKey)
                                     .param("hash", "b".repeat(64))
                                     .update();
+                                if (exerciseNativeLocksInAcceptance.get()) {
+                                  nativeHarnessStore.transaction(
+                                      storeTx -> {
+                                        storeTx.threads().lockTree(targetThread);
+                                        storeTx.threads().lock(targetThread);
+                                        WorkTarget threadWork =
+                                            new WorkTarget(WorkTargetType.THREAD, targetThread);
+                                        storeTx.work().request(threadWork);
+                                        storeTx.work().lock(threadWork);
+                                        return null;
+                                      });
+                                }
                                 lastControlId.set(controlId);
                                 return new TurnReceipt(
                                     sessionId, targetThread, sequence, controlId);
@@ -322,6 +341,9 @@ class ChatSpaceMergesPostgresTest {
         .when(submissions)
         .submitWorkspaceMerge(any(), any(), any(), any(), any(), any(), any(), any());
 
+    nativeHarnessStore =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource, transactions, UUID::randomUUID, mock(NotificationBus.class));
     operations = new ChatSpaceThreadOperations(jdbc);
     NotificationBus notifications = mock(NotificationBus.class);
     nodeA = service(notifications, threadWorkspaces, submissions);
@@ -527,6 +549,135 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(TARGET_SNAPSHOT, materialTargetCommit.get());
     assertEquals(2, snapshotCalls.get());
     assertEquals(2L, snapshotKeys.stream().distinct().count());
+  }
+
+  @Test
+  void ordinaryAdmissionAndMergeApplicantsSerializeOnCanonicalTreeLocksWithoutDeadlock()
+      throws Exception {
+    ThreadOperationAdmission admission = new ThreadOperationAdmission(jdbc, operations);
+    ExecutorService pool = Executors.newFixedThreadPool(8);
+    try {
+      CountDownLatch start = new CountDownLatch(1);
+      List<Future<UUID>> mergeFutures = new ArrayList<>();
+      for (int i = 0; i < 4; i++) {
+        ChatSpaceMerges node = i % 2 == 0 ? nodeA : nodeB;
+        mergeFutures.add(
+            pool.submit(
+                () -> {
+                  start.await(5, TimeUnit.SECONDS);
+                  try {
+                    return node.start(actor, spaceId, targetId, UUID.randomUUID(), request("race"))
+                        .id();
+                  } catch (DomainException expectedConflict) {
+                    assertEquals(DomainErrorCode.CONFLICT, expectedConflict.code());
+                    return null;
+                  }
+                }));
+      }
+      List<Future<Integer>> ordinaryFutures = new ArrayList<>();
+      for (int i = 0; i < 4; i++) {
+        ordinaryFutures.add(
+            pool.submit(
+                () -> {
+                  start.await(5, TimeUnit.SECONDS);
+                  int admitted = 0;
+                  for (int round = 0; round < 10; round++) {
+                    try {
+                      new TransactionTemplate(transactions)
+                          .executeWithoutResult(
+                              tx -> {
+                                admission.requireFree(targetId);
+                                nativeHarnessStore.transaction(
+                                    storeTx -> {
+                                      storeTx.threads().lockTree(targetId);
+                                      return null;
+                                    });
+                              });
+                      admitted++;
+                    } catch (DomainException occupied) {
+                      assertEquals(DomainErrorCode.CONFLICT, occupied.code());
+                    }
+                  }
+                  return admitted;
+                }));
+      }
+      start.countDown();
+      List<UUID> winners = new ArrayList<>();
+      for (Future<UUID> future : mergeFutures) {
+        UUID id = future.get(20, TimeUnit.SECONDS);
+        if (id != null) {
+          winners.add(id);
+        }
+      }
+      assertEquals(1, winners.size());
+      for (Future<Integer> future : ordinaryFutures) {
+        future.get(20, TimeUnit.SECONDS);
+      }
+      assertEquals(2L, occupancyCount(winners.getFirst()));
+      assertThrows(DomainException.class, () -> admission.requireFree(targetId));
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  void mergeWorkLockDuringNativeTreeAndThreadWorkAdmissionDoesNotDeadlockWithOrdinaryWrites()
+      throws Exception {
+    ChatSpaceMergeDTO merge =
+        nodeA.start(actor, spaceId, targetId, UUID.randomUUID(), request("lock race"));
+    WorkClaim claim = nodeA.claim().orElseThrow();
+    ThreadOperationAdmission admission = new ThreadOperationAdmission(jdbc, operations);
+    exerciseNativeLocksInAcceptance.set(true);
+
+    ExecutorService pool = Executors.newFixedThreadPool(5);
+    try {
+      CountDownLatch start = new CountDownLatch(1);
+      Future<?> mergeFuture =
+          pool.submit(
+              () -> {
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                nodeA.dispatch(claim);
+                return null;
+              });
+      List<Future<Integer>> ordinary = new ArrayList<>();
+      for (int i = 0; i < 4; i++) {
+        ordinary.add(
+            pool.submit(
+                () -> {
+                  start.await(5, TimeUnit.SECONDS);
+                  int attempts = 0;
+                  for (int round = 0; round < 20; round++) {
+                    try {
+                      new TransactionTemplate(transactions)
+                          .executeWithoutResult(
+                              tx -> {
+                                admission.requireFree(targetId);
+                                nativeHarnessStore.transaction(
+                                    storeTx -> {
+                                      storeTx.threads().lockTree(targetId);
+                                      return null;
+                                    });
+                              });
+                      attempts++;
+                    } catch (DomainException expectedOccupied) {
+                      assertEquals(DomainErrorCode.CONFLICT, expectedOccupied.code());
+                    }
+                  }
+                  return attempts;
+                }));
+      }
+      start.countDown();
+      mergeFuture.get(20, TimeUnit.SECONDS);
+      for (Future<Integer> future : ordinary) {
+        future.get(20, TimeUnit.SECONDS);
+      }
+      assertEquals(ChatSpaceMergeStatus.EXECUTING, statusOf(merge.id()).status());
+      assertEquals(2L, occupancyCount(merge.id()));
+      assertEquals(1L, admittedCommands.get());
+      assertEquals(1L, threadWorkCount(targetId));
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   @Test
@@ -1118,6 +1269,14 @@ class ChatSpaceMergesPostgresTest {
   private long occupancyRowsForSpace() {
     return jdbc.sql("select count(*) from chat_space_thread_operation where space_id = :space")
         .param("space", spaceId)
+        .query(Long.class)
+        .single();
+  }
+
+  private long threadWorkCount(UUID threadId) {
+    return jdbc.sql(
+            "select count(*) from durable_work where target_kind = 'THREAD' and target_id = :id")
+        .param("id", threadId)
         .query(Long.class)
         .single();
   }
