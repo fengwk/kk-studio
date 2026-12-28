@@ -385,6 +385,39 @@ class EnvironmentHostWorkspaceAdapterTest {
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.HOST_WORKSPACE).id().value());
   }
 
+  @Test
+  void inspectStatusWhitelistAndSafeRebuildSetAreClosed() {
+    assertEquals(10, EnvironmentHostWorkspaceAdapter.INSPECT_REASONS.size());
+    for (String reason : EnvironmentHostWorkspaceAdapter.INSPECT_REASONS) {
+      reply(
+          false,
+          "{\"directory\":\""
+              + DIR
+              + "\",\"commit\":null,\"unavailableReason\":\""
+              + reason
+              + "\"}");
+      HostWorkspace.Status status = adapter.inspect(TARGET);
+      assertEquals(reason, status.unavailableReason());
+    }
+    assertEquals(
+        Set.of(
+            "REPOSITORY_CORRUPT",
+            "UNSAFE_GIT_CONFIG",
+            "WORKTREE_GIT_FILE_MISSING",
+            "THREAD_BRANCH_MISSING"),
+        EnvironmentHostWorkspaceAdapter.SAFE_REBUILD_REASONS);
+    // Transient/ordinary failures, ownership and unsafe metadata are never in the rebuildable set.
+    for (String forbidden :
+        Set.of(
+            "REPOSITORY_UNAVAILABLE",
+            "NOT_PREPARED",
+            "UNSAFE_METADATA",
+            "WORKTREE_OWNERSHIP_UNVERIFIED",
+            "THREAD_BRANCH_MISMATCH")) {
+      assertFalse(EnvironmentHostWorkspaceAdapter.SAFE_REBUILD_REASONS.contains(forbidden));
+    }
+  }
+
   private void assertSent(String op, int timeoutSeconds, String... fragments) {
     EnvironmentCapabilityExecutionRequest request = lastRequest.get();
     assertEquals(EnvironmentCapabilityIds.HOST_WORKSPACE, request.descriptor().id());

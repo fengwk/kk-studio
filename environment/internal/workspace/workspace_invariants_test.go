@@ -310,8 +310,11 @@ func TestOwnershipMarkersCheckedByCheckBareAndVerifyWorktree(t *testing.T) {
 		if _, err := m.ForkThread(ctx, sessionA, threadB, owner.InitialCommit); err != nil {
 			t.Fatalf("ForkThread failed marker checks on newly initialized repo: %v", err)
 		}
-		if _, err := m.RebuildBaseline(ctx, sessionA, threadA); err != nil {
-			t.Fatalf("healthy Rebuild failed unified marker checks: %v", err)
+		if _, err := m.RebuildBaseline(ctx, sessionA, threadA); err == nil {
+			t.Fatal("healthy workspace rebuild must be refused")
+		}
+		if got := gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "rev-parse", branchRef(threadA)); got != owner.InitialCommit {
+			t.Fatalf("healthy rebuild refusal moved branch from initial commit %s to %s", owner.InitialCommit, got)
 		}
 	})
 }

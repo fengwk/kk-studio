@@ -55,16 +55,27 @@ final class EnvironmentHostWorkspaceAdapter {
   private static final Pattern COMMIT = Pattern.compile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$");
   private static final Set<String> CHANGE_KINDS =
       Set.of("ADDED", "MODIFIED", "DELETED", "TYPE_CHANGED");
-  private static final Set<String> INSPECT_REASONS =
+  static final Set<String> INSPECT_REASONS =
       Set.of(
           "NOT_PREPARED",
-          "UNSAFE_GIT_CONFIG",
+          "REPOSITORY_CORRUPT",
           "REPOSITORY_UNAVAILABLE",
+          "UNSAFE_GIT_CONFIG",
+          "UNSAFE_METADATA",
           "WORKTREE_OWNERSHIP_UNVERIFIED",
           "WORKTREE_GIT_FILE_MISSING",
           "WORKTREE_GIT_METADATA_UNSAFE",
           "THREAD_BRANCH_MISMATCH",
           "THREAD_BRANCH_MISSING");
+
+  /** Only confirmed corruption/metadata loss (and quarantined unsafe Git config) may rebuild. */
+  static final Set<String> SAFE_REBUILD_REASONS =
+      Set.of(
+          "REPOSITORY_CORRUPT",
+          "UNSAFE_GIT_CONFIG",
+          "WORKTREE_GIT_FILE_MISSING",
+          "THREAD_BRANCH_MISSING");
+
   private static final Set<String> PROBE_FALSE_REASONS =
       Set.of(
           EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
