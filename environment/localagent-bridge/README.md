@@ -50,7 +50,7 @@ Codex 子会话没有任务事件时，以子会话自己的开始与结束事�
 
 ## 权限与发现
 
-`--probe <runtime>` 查询安装、版本和能力，不打开模型会话。`permissionMode` 根据 OAR 0.159.1 源码确定：Claude 默认 `bypass`；运行时支持宿主审批时为 `approval`；pi RPC 为 `prompts_denied`；其他运行时或显式权限参数为 `native`。
+`--probe <runtime>` 查询安装、版本和能力，不打开模型会话。`permissionMode` 根据 OAR 0.159.1 源码确定：依次判断：带显式权限参数为 `native`；运行时支持宿主审批为 `approval`；Claude 为 `bypass`；pi RPC 为 `prompts_denied`；其他为 `native`。
 
 安装检查移除 `KK_IPC_ADDR` 和 `KK_EXECUTION_HANDLE`，只有打开原生会话才显式传入。未安装时报告 `installed:false`；可执行文件存在也要检查 `supported`。除 OAR 的版本要求外，pi、Antigravity 和 Qoder 排除预发布版；OpenCode 仅接受 1.x ≥ 1.18.30 或 2.x ≥ 2.0.27。探测时仅 Muse、Claude ≥ 2.1.274、Codex ≥ 0.107.0 在版本受支持时报告问卷能力。若 OAR 未声明支持追加输入，OpenCode 2.x ≥ 2.2.7 报告 `steer:handshake`，要以实际 `session` 帧为准。
 

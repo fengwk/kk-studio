@@ -13,12 +13,12 @@ block-beta
 
   CS["Server L4 · ChatSpace（13 表）：chat_space*"]:::info
 
-  block:plat["Server L3 · Platform Runtime（42 表）"]
+  block:plat["Server L3 · Platform Runtime（44 表）"]
     columns 1
-    block:p3["Platform L3 · Harness 与 Driver（16 表）"]
+    block:p3["Platform L3 · Harness 与 Driver（18 表）"]
       columns 3
       HR["Harness 适配与订阅（13）<br>harness_* · realtime_subscription<br>workspace_checkpoint"]
-      DR["Driver 私有（3）<br>builtin_* · local_*"]
+      DR["Driver 私有（5）<br>builtin_* · local_*"]
     end
     block:p2["Platform L2 · 核心业务域与临时上传（25 表）"]
       columns 3

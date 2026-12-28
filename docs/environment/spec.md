@@ -160,11 +160,13 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 ## 本地运行控制
 
-`abort`、`answer`、`steer`、`stop_job` 先按 `run_id` 和 `execution_id` 查找执行，不匹配返回 `UNKNOWN_EXECUTION`。`answer_json` 最多 16 KiB，必须能解析且 `kind` 非空，否则返回 `INVALID_ANSWER`。追加输入不得全为空白，最多 16 KiB；任务 ID 非空，最多 256 字节，参数不符返回 `INVALID_INPUT`。
+`abort`、`answer`、`approve`、`steer`、`stop_job` 先按 `run_id` 和 `execution_id` 查找执行，不匹配返回 `UNKNOWN_EXECUTION`。`answer_json` 最多 16 KiB，必须能解析且 `kind` 非空，否则返回 `INVALID_ANSWER`。追加输入不得全为空白，最多 16 KiB；任务 ID 非空，最多 256 字节，参数不符返回 `INVALID_INPUT`。
 
 1. 每次运行按 `request_id` 去重，摘要不计 `receipt_only`。同 ID 不同内容返回 `REQUEST_CONFLICT`，正在准备或投递返回 `DELIVERY_PENDING`，已完成则返回已记录的错误码与回执。只查回执且未命中时，活动运行返回 `DELIVERY_UNKNOWN`，非活动返回 `NOT_ACTIVE`，不派发命令。
 2. 新控制只接受活动运行。追加输入要求原 Daemon 实例；问卷 ID 必须匹配当前问题（`STALE_QUESTION`），同一问题不得重复提交（`ANSWER_ALREADY_SUBMITTED`）。已记录和准备中的请求合计上限 32，`abort` 可用第 33 个名额，超限返回 `CAPACITY`。
 3. Daemon 先持久化投递意图，再释放服务锁调用原生进程，最后持锁保存结果。日志不可用返回 `JOURNAL_UNAVAILABLE`，不能据此推断命令未到达。
+
+`approve` 不适用以上编号规则：它不登记回执，也不占用请求名额，直接交给活动运行，非活动返回 `NOT_ACTIVE`。审批 ID 须为 1–256 字节，原因最多 4 KiB，决定只能是允许或拒绝，否则返回 `INVALID_INPUT`。桥接程序不复用审批 ID，因此重复发送只会得到该请求已关闭的结果。
 
 ## 本地日志持久化与背压
 
