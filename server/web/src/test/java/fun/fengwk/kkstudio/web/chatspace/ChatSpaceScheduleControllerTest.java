@@ -39,6 +39,7 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.HttpBoundaryConfiguration;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
@@ -73,7 +74,12 @@ class ChatSpaceScheduleControllerTest {
           ACTOR_ID,
           AGENT_ID,
           new ChatSpaceScheduleTargetDTO(
-              ScheduleTargetType.NEW_SESSION, null, null, ENVIRONMENT_ID, "/schedule-work"),
+              ScheduleTargetType.NEW_SESSION,
+              null,
+              null,
+              ENVIRONMENT_ID,
+              "/schedule-work",
+              WorkspaceMode.EXISTING),
           DUE,
           7);
   private MockMvc mvc;
@@ -244,7 +250,12 @@ class ChatSpaceScheduleControllerTest {
         "UTC",
         AGENT_ID,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, ENVIRONMENT_ID, "/schedule-work"));
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            ENVIRONMENT_ID,
+            "/schedule-work",
+            WorkspaceMode.EXISTING));
   }
 
   private static String createBody() {
@@ -258,6 +269,7 @@ class ChatSpaceScheduleControllerTest {
           "agentId": "%s",
           "target": {
             "type": "NEW_SESSION",
+            "workspaceMode": "EXISTING",
             "environmentId": "%s",
             "cwd": "/schedule-work"
           }

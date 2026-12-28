@@ -95,18 +95,21 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
@@ -144,6 +147,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   private JdbcClient jdbc;
   private Instant scheduleNow;
   private AgentRuntimeReader agentRuntimes;
+  private EnvironmentHostQueries hostQueries;
+  private HostWorkspace hostWorkspace;
   private HarnessStore harnessStore;
   private HarnessRuntime harness;
   private ChatSpaceService spaces;
@@ -189,6 +194,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     context.registerBean(JdbcTransactionManager.class, () -> transactions);
+    context.registerBean(TransactionTemplate.class, () -> new TransactionTemplate(transactions));
+    context.registerBean(
+        WorkspaceVersions.class,
+        () -> new PostgresqlWorkspaceVersions(JdbcClient.create(dataSource)));
     // Control only schedule decisions; work claims and leases still use PostgreSQL time.
     context.registerBean(
         "timedRepository",
@@ -237,7 +246,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         });
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     // The package scan includes the host directory browser; schedules never browse host folders.
-    context.registerBean(EnvironmentHostQueries.class, () -> mock(EnvironmentHostQueries.class));
+    hostQueries = mock(EnvironmentHostQueries.class);
+    context.registerBean(EnvironmentHostQueries.class, () -> hostQueries);
+    hostWorkspace = mock(HostWorkspace.class);
+    context.registerBean(HostWorkspace.class, () -> hostWorkspace);
     agentRuntimes = mock(AgentRuntimeReader.class);
     context.registerBean(AgentRuntimeReader.class, () -> agentRuntimes);
     context.registerBean(TurnPreparation.class, this::mockTurnPreparation);
@@ -375,7 +387,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 null),
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(
+                ScheduleTargetType.CONTINUE, thread, null, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
     var result = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
     assertEquals(ScheduleRunOutcome.SKIPPED, result.result());
@@ -402,7 +415,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             trigger,
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(
+                ScheduleTargetType.CONTINUE, thread, null, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
     jdbc.sql(
@@ -469,7 +483,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             trigger,
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(
+                ScheduleTargetType.CONTINUE, thread, null, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
     var paused =
@@ -544,7 +559,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   void newSessionScheduleUsesCreatorAndReplayDoesNotCreateAnotherRoot() {
     var target =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, "/schedule-work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
     var schedule =
         schedules.create(
             actor,
@@ -654,7 +674,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 "UTC",
                 agent,
                 new ChatSpaceScheduleTargetDTO(
-                    ScheduleTargetType.BRANCH, thread, null, null, null)));
+                    ScheduleTargetType.BRANCH, thread, null, null, null, null)));
     long treeVersion = spaces.requireMember(actor, space).treeVersion();
     UUID requestKey = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), requestKey);
@@ -941,15 +961,30 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     UUID editorAgent = agent(editor);
     var available =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment(editor), "/schedule-work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment(editor),
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
     var missing =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            UUID.randomUUID(),
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
     var privateTarget =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, "/schedule-work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
     var malformed =
-        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null);
+        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null, null);
 
     assertAll(
         () -> assertEditRequiresCreator(created.id(), editor, editorAgent, available),
@@ -1015,31 +1050,42 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertTargetRejected(
         "INVALID_SCHEDULE",
         trigger,
-        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null));
+        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null, null));
     assertTargetRejected(
         "RESOURCE_NOT_FOUND",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.CONTINUE, UUID.randomUUID(), null, null, null));
-    assertTargetRejected(
-        "INVALID_SCHEDULE",
-        trigger,
-        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.BRANCH, thread, null, environment, null));
-    assertTargetRejected(
-        "RESOURCE_NOT_FOUND",
-        trigger,
-        new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.BRANCH, UUID.randomUUID(), null, null, null));
+            ScheduleTargetType.CONTINUE, UUID.randomUUID(), null, null, null, null));
     assertTargetRejected(
         "INVALID_SCHEDULE",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, "relative"));
+            ScheduleTargetType.BRANCH, thread, null, environment, null, null));
     assertTargetRejected(
         "RESOURCE_NOT_FOUND",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work"));
+            ScheduleTargetType.BRANCH, UUID.randomUUID(), null, null, null, null));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "relative",
+            WorkspaceMode.EXISTING));
+    assertTargetRejected(
+        "RESOURCE_NOT_FOUND",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            UUID.randomUUID(),
+            "/schedule-work",
+            WorkspaceMode.EXISTING));
     assertTrue(schedules.list(actor, space).isEmpty());
   }
 
@@ -1746,7 +1792,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             10);
     var target =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, "/work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "/work",
+            WorkspaceMode.EXISTING);
     var created =
         schedules.create(
             actor, space, UUID.randomUUID(), draft("once", once("2099-01-01"), target));
@@ -1808,7 +1859,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   private ChatSpaceScheduleTargetDTO continueTarget() {
-    return new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null);
+    return new ChatSpaceScheduleTargetDTO(
+        ScheduleTargetType.CONTINUE, thread, null, null, null, null);
   }
 
   private static ScheduleTriggerDTO once(String date) {

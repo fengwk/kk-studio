@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 
 import java.util.List;
@@ -100,14 +101,21 @@ class ChatSpaceScheduleTargets {
     }
     if (target.type() == ScheduleTargetType.NEW_SESSION) {
       String cwd = target.cwd();
-      if (target.threadId() != null
-          || target.environmentId() == null
-          || cwd == null
+      WorkspaceMode mode = target.workspaceMode();
+      if (target.threadId() != null || target.environmentId() == null || mode == null) {
+        throw ChatSpaceScheduleRules.invalid();
+      }
+      if (mode == WorkspaceMode.MANAGED) {
+        if (cwd != null) {
+          throw ChatSpaceScheduleRules.invalid();
+        }
+      } else if (cwd == null
           || (!DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.LINUX)
               && !DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS))) {
         throw ChatSpaceScheduleRules.invalid();
       }
     } else if (target.threadId() == null
+        || target.workspaceMode() != null
         || target.environmentId() != null
         || target.cwd() != null
         || target.groupId() != null) {

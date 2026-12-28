@@ -552,9 +552,9 @@ select pg_temp.rejects('schedule creation keys are unique per actor and space',
       values(pg_temp.uid(96),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(91),repeat('4',64))$$,
     '23505', 'uk_chat_space_schedule_creation_request');
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
-    target_kind,group_id,agent_id,environment_id,cwd)
+    target_kind,group_id,agent_id,environment_id,workspace_mode,cwd)
     values(pg_temp.uid(50),pg_temp.uid(90),'new session','hello',true,'{}','UTC',
-        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),'/work');
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),'EXISTING','/work');
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
     target_kind,agent_id,session_id,thread_id)
     values(pg_temp.uid(50),pg_temp.uid(94),'continue session','continue',true,'{}','UTC',
@@ -593,20 +593,43 @@ select pg_temp.rejects('NEW_SESSION target requires environment and cwd',
       owner_user_id,target_kind,agent_id)
       values(pg_temp.uid(50),pg_temp.uid(92),'bad','hello',true,'{}','UTC',
         pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(30))$$,
-    '23514');
+    '23514', 'ck_chat_space_schedule_target');
+select pg_temp.rejects('NEW_SESSION requires explicit workspace mode',
+    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+      owner_user_id,target_kind,agent_id,environment_id,cwd)
+      values(pg_temp.uid(50),pg_temp.uid(92),'bad','hello',true,'{}','UTC',
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(30),pg_temp.uid(40),'/work')$$,
+    '23514', 'ck_chat_space_schedule_target');
+select pg_temp.rejects('MANAGED NEW_SESSION rejects a user directory',
+    $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+      owner_user_id,target_kind,agent_id,environment_id,workspace_mode,cwd)
+      values(pg_temp.uid(50),pg_temp.uid(92),'bad','hello',true,'{}','UTC',
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(30),pg_temp.uid(40),'MANAGED','/work')$$,
+    '23514', 'ck_chat_space_schedule_target');
+insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
+    owner_user_id,target_kind,agent_id,environment_id,workspace_mode,cwd)
+    values(pg_temp.uid(50),pg_temp.uid(92),'managed new session','hello',true,'{}','UTC',
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(30),pg_temp.uid(40),'MANAGED',null);
+select pg_temp.rejects('CONTINUE rejects an explicit workspace mode',
+    $$update chat_space_schedule set workspace_mode='EXISTING' where id=pg_temp.uid(94)$$,
+    '23514', 'ck_chat_space_schedule_target');
+select pg_temp.rejects('BRANCH rejects a workspace mode and directory',
+    $$update chat_space_schedule set workspace_mode='MANAGED', cwd=null
+      where id=pg_temp.uid(95)$$, '23514', 'ck_chat_space_schedule_target');
+delete from chat_space_schedule where id=pg_temp.uid(92);
 select pg_temp.rejects('schedule group must be in same space',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,group_id,agent_id,environment_id,cwd)
+      owner_user_id,target_kind,group_id,agent_id,environment_id,workspace_mode,cwd)
       values(pg_temp.uid(50),pg_temp.uid(93),'bad','hello',true,'{}','UTC',
-        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(70),pg_temp.uid(30),pg_temp.uid(40),'/work')$$,
+        pg_temp.uid(1),'NEW_SESSION',pg_temp.uid(70),pg_temp.uid(30),pg_temp.uid(40),'EXISTING','/work')$$,
     '23503', 'fk_chat_space_schedule_group');
-select pg_temp.rejects('BRANCH excludes environment, cwd, and group',
+select pg_temp.rejects('BRANCH excludes environment, cwd, mode, and group',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
-      owner_user_id,target_kind,group_id,agent_id,environment_id,cwd,
+      owner_user_id,target_kind,group_id,agent_id,environment_id,workspace_mode,cwd,
       session_id,thread_id)
       values(pg_temp.uid(50),pg_temp.uid(96),'bad branch','branch',true,'{}','UTC',
         pg_temp.uid(1),'BRANCH',pg_temp.uid(60),pg_temp.uid(30),pg_temp.uid(40),
-        '/work',pg_temp.uid(70),pg_temp.uid(81))$$,
+        'MANAGED','/work',pg_temp.uid(70),pg_temp.uid(81))$$,
     '23514', 'ck_chat_space_schedule_target');
 select pg_temp.rejects('schedule session must be placed in the same space',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,

@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTrigger;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.work.DurableWorkQueries;
 
 import java.nio.charset.StandardCharsets;
@@ -32,7 +33,8 @@ class ChatSpaceScheduleRepository {
   private static final int RETAINED_RUNS = 100;
   private static final String SCHEDULE_COLUMNS =
       "s.id,s.space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
-          + "s.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.group_id,s.environment_id,s.cwd,"
+          + "s.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.group_id,s.environment_id,"
+          + "s.workspace_mode,s.cwd,"
           + "s.version,w.available_at next_due_at";
 
   private static final String SCHEDULE_FROM =
@@ -103,9 +105,10 @@ class ChatSpaceScheduleRepository {
   void insert(ScheduleDefinition schedule, UUID sessionId) {
     jdbc.sql(
             "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,time_zone,"
-                + "owner_user_id,version,target_kind,agent_id,session_id,thread_id,group_id,environment_id,cwd)"
+                + "owner_user_id,version,target_kind,agent_id,session_id,thread_id,group_id,environment_id,"
+                + "workspace_mode,cwd)"
                 + " values(:id,:space,:title,:message,:enabled,cast(:trigger as jsonb),:zone,:owner,1,"
-                + ":type,:agent,:session,:thread,:group,:environment,:cwd)")
+                + ":type,:agent,:session,:thread,:group,:environment,:workspaceMode,:cwd)")
         .param("id", schedule.id())
         .param("space", schedule.chatSpaceId())
         .param("title", schedule.title())
@@ -120,6 +123,7 @@ class ChatSpaceScheduleRepository {
         .param("type", schedule.target().type().name())
         .param("group", schedule.target().groupId())
         .param("environment", schedule.target().environmentId())
+        .param("workspaceMode", modeName(schedule.target().workspaceMode()))
         .param("cwd", schedule.target().cwd())
         .update();
   }
@@ -129,7 +133,8 @@ class ChatSpaceScheduleRepository {
         jdbc.sql(
                 "update chat_space_schedule set updated_at = current_timestamp, title=:title,message=:message,enabled=:enabled,"
                     + "trigger=cast(:trigger as jsonb),time_zone=:zone,agent_id=:agent,thread_id=:thread,"
-                    + "session_id=:session,target_kind=:type,group_id=:group,environment_id=:environment,cwd=:cwd,"
+                    + "session_id=:session,target_kind=:type,group_id=:group,environment_id=:environment,"
+                    + "workspace_mode=:workspaceMode,cwd=:cwd,"
                     + "version=version+1 where id=:id and version=:previous")
             .param("title", schedule.title())
             .param("message", schedule.message())
@@ -141,6 +146,7 @@ class ChatSpaceScheduleRepository {
             .param("type", schedule.target().type().name())
             .param("group", schedule.target().groupId())
             .param("environment", schedule.target().environmentId())
+            .param("workspaceMode", modeName(schedule.target().workspaceMode()))
             .param("cwd", schedule.target().cwd())
             .param("session", sessionId)
             .param("id", schedule.id())
@@ -300,9 +306,18 @@ class ChatSpaceScheduleRepository {
             result.getObject("thread_id", UUID.class),
             result.getObject("group_id", UUID.class),
             result.getObject("environment_id", UUID.class),
-            result.getString("cwd")),
+            result.getString("cwd"),
+            mode(result.getString("workspace_mode"))),
         instant(result, "next_due_at"),
         result.getLong("version"));
+  }
+
+  private static WorkspaceMode mode(String value) {
+    return value == null ? null : WorkspaceMode.valueOf(value);
+  }
+
+  private static String modeName(WorkspaceMode mode) {
+    return mode == null ? null : mode.name();
   }
 
   private ScheduleRun mapRun(ResultSet result, int row) throws SQLException {

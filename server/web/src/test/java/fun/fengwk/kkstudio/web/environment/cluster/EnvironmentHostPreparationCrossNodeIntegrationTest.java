@@ -389,7 +389,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             {"title":"Cross-node schedule","message":"scheduled host routing","enabled":true,
              "trigger":{"type":"REPEAT","frequency":"CRON","cron":"* * * * *"},
              "timeZone":"UTC","agentId":"%s",
-             "target":{"type":"NEW_SESSION","environmentId":"%s","cwd":"%s"}}
+             "target":{"type":"NEW_SESSION","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s"}}
             """
                             .formatted(agentId, envId, cwd.toAbsolutePath()))),
             200);

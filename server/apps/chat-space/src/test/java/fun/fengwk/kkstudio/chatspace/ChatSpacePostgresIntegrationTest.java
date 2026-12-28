@@ -51,9 +51,9 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -1326,8 +1326,8 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-          target_kind,agent_id,environment_id,cwd)
-        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'/work')
+          target_kind,agent_id,environment_id,workspace_mode,cwd)
+        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'EXISTING','/work')
         """)
         .param("id", schedule)
         .param("space", space)
@@ -1407,8 +1407,8 @@ class ChatSpacePostgresIntegrationTest {
       jdbc.sql(
               """
           insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-            target_kind,agent_id,environment_id,cwd)
-          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,'NEW_SESSION',:agent,:env,'/work')
+            target_kind,agent_id,environment_id,workspace_mode,cwd)
+          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,'NEW_SESSION',:agent,:env,'EXISTING','/work')
           """)
           .param("id", schedule)
           .param("space", space)
@@ -1588,8 +1588,8 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-          target_kind,agent_id,environment_id,cwd)
-        values (:id,:space,'daily','ping',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'/work')
+          target_kind,agent_id,environment_id,workspace_mode,cwd)
+        values (:id,:space,'daily','ping',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'EXISTING','/work')
         """)
         .param("id", scheduleId)
         .param("space", space)
@@ -1863,13 +1863,7 @@ class ChatSpacePostgresIntegrationTest {
                   var history = storeTx.entries().loadPath(thread.headEntryId());
                   assertEquals(
                       TurnEndReason.ACCESS_REVOKED,
-                      ((TurnEndPayload) history.head().payload()).reason());
-                  assertEquals(
-                      "Access revoked",
-                      ((AssistantErrorPayload)
-                              history.entries().get(history.entries().size() - 2).payload())
-                          .error()
-                          .message());
+                      ((StopPayload) history.head().payload()).reason());
                   assertTrue(thread.executionControl().isStopped());
                   assertTrue(storeTx.commands().listQueued(rootThreadId).isEmpty());
                   assertTrue(receipt.cancelledCommandCount() > 0);
@@ -2440,8 +2434,8 @@ class ChatSpacePostgresIntegrationTest {
     UUID root = UUID.randomUUID();
     seedHarnessRoot(session, head, root, branchSettings("discover"));
     jdbc.sql(
-            "insert into chat_space_session(space_id,position,session_id,environment_id,cwd,created_by_user_id)"
-                + " values (:space,0,:session,:env,'/workspace/project',:owner)")
+            "insert into chat_space_session(workspace_mode,space_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " values('EXISTING',:space,0,:session,:env,'/workspace/project',:owner)")
         .param("space", space)
         .param("session", session)
         .param("env", environment)
@@ -2452,8 +2446,8 @@ class ChatSpacePostgresIntegrationTest {
     UUID otherRoot = UUID.randomUUID();
     seedHarnessRoot(otherSession, UUID.randomUUID(), otherRoot, branchSettings("other"));
     jdbc.sql(
-            "insert into chat_space_session(space_id,position,session_id,environment_id,cwd,created_by_user_id)"
-                + " values (:space,0,:session,:env,'/other',:owner)")
+            "insert into chat_space_session(workspace_mode,space_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " values ('EXISTING',:space,0,:session,:env,'/other',:owner)")
         .param("space", otherSpace)
         .param("session", otherSession)
         .param("env", environment)
