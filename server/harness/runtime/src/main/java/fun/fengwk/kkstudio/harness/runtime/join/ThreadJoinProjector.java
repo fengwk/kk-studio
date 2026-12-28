@@ -154,24 +154,25 @@ public final class ThreadJoinProjector {
   private static ThreadJoinReceipt toNativeTerminalReceipt(
       ThreadJoin join, NativeTerminalPayload terminal) {
     return switch (terminal.status()) {
-      case "FAILED" -> new ThreadJoinReceipt(
-          join.invocationId(),
-          join.childThreadId(),
-          ThreadJoinOutcome.ERROR,
-          null,
-          null,
-          terminal.error().message());
-      case "CANCELLED" -> new ThreadJoinReceipt(
-          join.invocationId(),
-          join.childThreadId(),
-          ThreadJoinOutcome.CANCELLED,
-          null,
-          null,
-          "Cancelled before completion.");
-      case "SUCCEEDED" -> new ThreadJoinReceipt(
-          join.invocationId(), join.childThreadId(), ThreadJoinOutcome.COMPLETED, null, null, null);
-      default -> throw new IllegalStateException(
-          "unsupported native terminal status: " + terminal.status());
+      case FAILED ->
+          new ThreadJoinReceipt(
+              join.invocationId(),
+              join.childThreadId(),
+              ThreadJoinOutcome.ERROR,
+              null,
+              null,
+              terminal.error().message());
+      case CANCELLED ->
+          new ThreadJoinReceipt(
+              join.invocationId(),
+              join.childThreadId(),
+              ThreadJoinOutcome.CANCELLED,
+              null,
+              null,
+              "Cancelled before completion.");
+      case SUCCEEDED ->
+          new ThreadJoinReceipt(
+              join.invocationId(), join.childThreadId(), ThreadJoinOutcome.COMPLETED, null, null, null);
     };
   }
 

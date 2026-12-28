@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -346,7 +347,7 @@ class LocalHistoryWriterPostgresqlTest {
                 kind.equals("completed")
                     ? "SUCCEEDED"
                     : kind.equals("aborted") ? "CANCELLED" : "FAILED";
-            assertEquals(expectedStatus, terminal.status());
+            assertEquals(NativeTerminalStatus.valueOf(expectedStatus), terminal.status());
             var runRow = privateStore(tx).find(runId).orElseThrow();
             assertEquals(expectedStatus, runRow.terminalStatus());
             assertEquals(last.id(), runRow.terminalEntryId());

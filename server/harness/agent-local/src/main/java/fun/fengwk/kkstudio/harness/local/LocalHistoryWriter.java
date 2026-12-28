@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -168,10 +169,12 @@ public final class LocalHistoryWriter {
               default -> "FAILED";
             };
         if (writer.lastEnd == null) {
-          String terminalStatus =
+          NativeTerminalStatus terminalStatus =
               kind.equals("aborted")
-                  ? "CANCELLED"
-                  : !finish.unansweredRequestIds().isEmpty() ? "FAILED" : writer.status;
+                  ? NativeTerminalStatus.CANCELLED
+                  : !finish.unansweredRequestIds().isEmpty()
+                      ? NativeTerminalStatus.FAILED
+                      : NativeTerminalStatus.valueOf(writer.status);
           List<AgentMessage> unanswered = new ArrayList<>();
           List<ThreadCommand> applied = new ArrayList<>();
           for (String requestId : finish.unansweredRequestIds()) {
@@ -181,7 +184,7 @@ public final class LocalHistoryWriter {
             applied.add(command);
           }
           AssistantError error = null;
-          if (terminalStatus.equals("FAILED")) {
+          if (terminalStatus == NativeTerminalStatus.FAILED) {
             String code = finish.outcome().code();
             String message = finish.outcome().message();
             error =
@@ -193,14 +196,18 @@ public final class LocalHistoryWriter {
           }
           UUID terminalFactId =
               writer.add(
-                  new NativeTerminalPayload(
-                      writer.identity, writer.ownerThreadId, terminalStatus, error, unanswered));
+                  NativeTerminalPayload.execution(
+                      Objects.requireNonNull(writer.identity, "identity"),
+                      writer.ownerThreadId,
+                      terminalStatus,
+                      error,
+                      unanswered));
           if (!applied.isEmpty()) {
             tx.commands()
                 .update(
                     applied.stream().map(command -> command.markApplied(terminalFactId)).toList());
           }
-          writer.local.end(run.id(), terminalFactId, terminalStatus);
+          writer.local.end(run.id(), terminalFactId, terminalStatus.name());
         } else {
           writer.local.end(run.id(), writer.lastEnd, writer.status);
         }
