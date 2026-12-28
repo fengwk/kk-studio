@@ -28,6 +28,14 @@ test('a request reported on the root lane belongs to the subagent whose tool cal
   assert.equal(frames[0].subagent, true);
 });
 
+test('a reason that repeats the command description is left out', () => {
+  const { frames, approvals, ask } = setup(undefined, 'claude');
+  approvals.event({ kind: 'tool_call_started', sessionId: 'root', agentPath: [], callId: 'item', tool: 'Bash', input: JSON.stringify({ command: 'ls', description: 'List files' }) });
+  ask('7', 'can_use_tool', { request: { tool_name: 'Bash', tool_use_id: 'item', input: { command: 'ls', description: 'List files' }, description: 'List files' } });
+  assert.equal(frames[0]?.action.description, 'List files');
+  assert.equal('reason' in frames[0], false);
+});
+
 test('extra permissions are shown as requested instead of as the tool call', () => {
   const { frames, approvals, ask } = setup();
   approvals.event({ kind: 'tool_call_started', sessionId: 'root', agentPath: [], callId: 'item', tool: 'commandExecution', input: 'curl x' });

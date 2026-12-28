@@ -41,7 +41,9 @@ export class Approvals {
     const tool = call?.tool ?? toolName ?? kind ?? 'unknown';
     const text = call?.input ?? (typeof input === 'string' ? input : input === undefined ? undefined : JSON.stringify(input));
     const frame = toolFrame(this.runtime, { kind: 'tool_call_started', callId: toolCallId, tool, input: text });
-    const reason = line(record.body.native?.reason) ?? (title === tool || title === text ? undefined : line(title));
+    const native = line(record.body.native?.reason) ?? (title === tool || title === text ? undefined : line(title));
+    // Claude titles a Bash request with the command's own description, which the input already shows.
+    const reason = native === frame.action?.description ? undefined : native;
     const requestId = `approval-${++this.sequence}`;
     this.pending.set(requestId, record.id);
     this.emit('approval', { requestId, callId: frame.callId, tool: frame.tool, action: frame.action, input: frame.input, inputTruncated: frame.inputTruncated,

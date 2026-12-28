@@ -7,11 +7,13 @@ import { LocalSubagentView } from './LocalSubagentView'
 import './local-subagent-view.css'
 
 /** 为一个 Thread 的对话提供原生子 Agent 入口，并在原位逐层打开；对话保持挂载，返回时不丢状态。 */
-export function LocalSubagentHost({ threadId, version, messages, jobs, children }: {
+export function LocalSubagentHost({ threadId, version, messages, jobs, controls, children }: {
   threadId: string
   version: string | undefined
   messages: readonly DialogueMessage[]
   jobs: readonly HarnessJobDTO[]
+  /** 打开子 Agent 时对话被隐藏，待处理的审批必须在这里继续可见。 */
+  controls?: ReactNode
   children: ReactNode
 }) {
   const [opened, setOpened] = useState<{ threadId: string; stack: LocalSubagentDTO[] }>({ threadId, stack: [] })
@@ -28,7 +30,7 @@ export function LocalSubagentHost({ threadId, version, messages, jobs, children 
   const current = stack.at(-1)
   return <LocalSubagentContext.Provider value={context}>
     <div className="local-subagent-host" hidden={current != null}>{children}</div>
-    {current ? <LocalSubagentView key={`${current.runId}:${current.subagentId}`} threadId={threadId} subagent={current}
+    {current ? <LocalSubagentView key={`${current.runId}:${current.subagentId}`} threadId={threadId} subagent={current} controls={controls}
       onBack={() => setOpened({ threadId, stack: stack.slice(0, -1) })} /> : null}
   </LocalSubagentContext.Provider>
 }

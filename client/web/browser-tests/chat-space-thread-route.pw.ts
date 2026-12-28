@@ -451,7 +451,7 @@ async function mockChatSpace(
       return json(snapshotFor(yoloMatch[1]!, snapshots.get(yoloMatch[1]!)!.sessionId).thread)
     }
 
-    const threadMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)(?:\/(tree|turns|compaction-availability))?$/)
+    const threadMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)(?:\/(tree|turns|compaction-availability|local-subagents))?$/)
     if (threadMatch) {
       const threadId = threadMatch[1]!
       const endpoint = threadMatch[2]
@@ -460,6 +460,7 @@ async function mockChatSpace(
         return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
       }
       if (method === 'GET' && endpoint === undefined) return json(snapshotFor(threadId, current.sessionId, current.text))
+      if (method === 'GET' && endpoint === 'local-subagents') return json([])
       if (method === 'GET' && endpoint === 'compaction-availability') return json({ available: false, disabledReason: 'NOT_AVAILABLE' })
       if (method === 'POST' && endpoint === 'turns') {
         const body = request.postDataJSON() as Record<string, unknown>
@@ -793,7 +794,8 @@ test('production Thread sends builtin and Local model-effort overrides only on t
   await selectAgent(/^local owner/)
   await expect(model).toHaveText('sonnet (high)')
   await expect(model).toBeEnabled()
-  await expect(pane.getByRole('button', { name: 'Permission mode' })).toHaveCount(0)
+  // Whether the runtime can ask is unknown until its first run, which needs the switch.
+  await expect(pane.getByRole('button', { name: 'Permission mode' })).toBeVisible()
   await model.click()
   await expect(pane.getByText('Anthropic', { exact: true })).toBeVisible()
   await expect(pane.getByText('OpenAI', { exact: true })).toBeVisible()
@@ -879,7 +881,7 @@ function sharedLocalThread(snapshot: HarnessThreadSnapshotDTO, compact?: boolean
     },
     entries: mockThreadSnapshot(snapshot.thread.threadId, snapshot.thread.sessionId, undefined, true).entries,
     localRuntimeCapabilities: compact === undefined ? undefined
-      : { runtime: 'claude', steer: false, answer: false, compact, nativeAgent: false },
+      : { runtime: 'claude', steer: false, answer: false, approvals: false, compact, nativeAgent: false },
   }
 }
 

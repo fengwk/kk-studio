@@ -66,6 +66,7 @@ export function ThreadPane({
   environment,
   heading,
   controls,
+  subagentControls,
   activity,
   views,
   permission,
@@ -75,6 +76,8 @@ export function ThreadPane({
   heading?: ReactNode
   /** 输入与控制区：仅根面板传入；只读身份与导航由宿主单一顶栏呈现。 */
   controls?: ReactNode
+  /** 查看原生子 Agent 时仍需处理的交互：仅根面板传入。 */
+  subagentControls?: ReactNode
   activity: ThreadPaneActivityInput
   views: ThreadPaneViews
   permission?: {
@@ -195,7 +198,7 @@ export function ThreadPane({
         <ToolWorkdirContext.Provider value={environment?.cwd}>
         <ToolCapabilityUpgradeContext.Provider value={environment?.capabilityEnvironments ?? []}>
         <LocalSubagentHost threadId={projection.threadId} version={projection.thread?.version}
-          messages={projection.timeline.messages} jobs={projection.jobs}>
+          messages={projection.timeline.messages} jobs={projection.jobs} controls={subagentControls}>
         <ThreadPanel
           heading={heading}
           transcript={transcript}

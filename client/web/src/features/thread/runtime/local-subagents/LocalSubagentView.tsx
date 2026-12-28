@@ -1,4 +1,4 @@
-import { useContext, useMemo, useRef } from 'react'
+import { useContext, useMemo, useRef, type ReactNode } from 'react'
 import { Button } from '@/shared/ui/controls/Button'
 import { useI18n } from '@/shared/i18n'
 import type { LocalSubagentDTO } from '@/shared/api/generated/contracts'
@@ -9,10 +9,11 @@ import { useLocalSubagentContent } from './local-subagent-queries'
 import '../panes/child-thread-view.css'
 import './local-subagent-view.css'
 
-/** 原生子 Agent 的只读过程：它不是 Thread，因此没有输入、停止或历史操作。 */
-export function LocalSubagentView({ threadId, subagent: opened, onBack }: {
+/** 原生子 Agent 的只读过程：它不是 Thread，因此没有输入、停止或历史操作；controls 只处理待审批的请求。 */
+export function LocalSubagentView({ threadId, subagent: opened, controls, onBack }: {
   threadId: string
   subagent: LocalSubagentDTO
+  controls?: ReactNode
   onBack: () => void
 }) {
   const { t } = useI18n()
@@ -54,6 +55,7 @@ export function LocalSubagentView({ threadId, subagent: opened, onBack }: {
           resetKey: `${opened.runId}:${opened.subagentId}`,
         }}
         activity={{ working: false }}
+        controls={controls}
       />
     </div>
   </LocalSubagentContext.Provider>

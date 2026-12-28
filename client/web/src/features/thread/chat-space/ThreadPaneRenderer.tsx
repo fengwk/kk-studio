@@ -14,7 +14,7 @@ import { EntryCutContext } from '@/features/thread/runtime/thread-panel/entry-br
 import { ActiveThreadTree } from '@/features/thread/runtime/panes/ActiveThreadTree'
 import { ConnectedThreadView } from '@/features/thread/runtime/panes/ChildThreadView'
 import { CompactionBranchView } from '@/features/thread/runtime/panes/CompactionBranchView'
-import { RootThreadControlArea } from '@/features/thread/runtime/panes/RootThreadControlArea'
+import { RootInteractionList, RootThreadControlArea } from '@/features/thread/runtime/panes/RootThreadControlArea'
 import { ThreadPane, type ThreadPaneEnvironment } from '@/features/thread/runtime/panes/ThreadPane'
 import { ThreadNavigationContext, type ThreadNavigationOptions } from '@/features/thread/runtime/panes/thread-navigation-context'
 import { isDebugCloseEscape } from '@/features/thread/runtime/panes/thread-presentation'
@@ -383,6 +383,8 @@ function RootPane({
     item => item.kind === 'LOCAL_EXECUTION' && item.actorId === user.id,
   ))
   const showStop = controller.stopReplayPending || controller.stopPending || (ownsExecution && !stopAvailability.disabled)
+  const interactionsEnabled = !archived && !stopInProgress && thread?.executionControl !== 'STOPPED' && isAcceptingExecutionInput(thread?.status)
+  const nativeQuestionControlId = canAppend && localRuntimeCapabilities?.answer === true ? activeControlId ?? undefined : undefined
   const archivedControls = <div className="thread-archived-actions">
     <Button variant="secondary" size="compact" onClick={() => views.switchMode('debug')}>{t('ai.runtime.debug.title')}</Button>
     {showStop && <Button variant="secondary" size="compact" disabled={controller.stopPending}
@@ -441,11 +443,13 @@ function RootPane({
                 stopPending: controller.stopPending,
                 stopPhase: controller.stopPhase,
               }}
+              subagentControls={interactionsEnabled && !debug && !covered && threadDriver === 'local'
+                ? <RootInteractionList rootThreadId={threadId} localOnly nativeQuestionControlId={nativeQuestionControlId} /> : undefined}
               controls={<RootThreadControlArea rootThreadId={threadId} messages={timeline.messages} queuedMessages={timeline.queuedMessages}
                 hidden={debug || covered}
-                interactionsEnabled={!archived && !stopInProgress && thread?.executionControl !== 'STOPPED' && isAcceptingExecutionInput(thread?.status)}
+                interactionsEnabled={interactionsEnabled}
                 localInteractionsOnly={threadDriver === 'local'}
-                nativeQuestionControlId={canAppend && localRuntimeCapabilities?.answer === true ? activeControlId ?? undefined : undefined}
+                nativeQuestionControlId={nativeQuestionControlId}
                 notice={archived ? archivedControls : <>
                   {localAgentSendBlocked && <div className="thread-draft-notice" role="status">
                     {t(isEnvironmentOwner

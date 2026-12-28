@@ -85,6 +85,19 @@ it('运行中只读取新增内容，结束后停止读取', async () => {
   expect(read).toHaveBeenCalledTimes(2)
 })
 
+it('打开子 Agent 后仍能处理待审批的请求', async () => {
+  const user = userEvent.setup()
+  vi.spyOn(localSubagentService, 'list').mockResolvedValue([subagent({ status: 'RUNNING' })])
+  vi.spyOn(localSubagentService, 'content').mockResolvedValue(content({ subagent: subagent({ status: 'RUNNING' }) }))
+  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <LocalSubagentHost threadId="thread" version="1" messages={[launch]} jobs={[]} controls={<button>允许</button>}>
+      <MessageList messages={[launch]} />
+    </LocalSubagentHost>
+  </QueryClientProvider>)
+  await user.click(await screen.findByRole('button', { name: '查看子 Agent 执行' }))
+  expect(await screen.findByRole('button', { name: '允许' })).toBeVisible()
+})
+
 it('没有可能启动子 Agent 的调用时不查询', () => {
   const list = vi.spyOn(localSubagentService, 'list')
   show([{ ...launch, native: { action: { kind: 'run_command' } } }])
