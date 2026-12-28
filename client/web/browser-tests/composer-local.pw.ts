@@ -87,7 +87,7 @@ const threadTree: ChatSpaceTreeDTO = {
   groups: [],
   sessions: [{
     id: LOCAL_COMPOSER_SESSION_ID,
-    threads: [{ id: THREAD_ID, title: 'Main' }],
+    threads: [{ id: THREAD_ID, title: 'Main' }], workspaceMode: 'EXISTING',
     groupId: null,
     position: 0,
     title: 'Local composer example',

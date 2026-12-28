@@ -78,7 +78,7 @@ function isChatSpaceTree(value: unknown): value is ChatSpaceTreeDTO {
     && typeof group.name === 'string'
     && Number.isSafeInteger(group.position))
     && value.sessions.every(item => isRecord(item)
-      && hasOnlyFields(item, ['id', 'groupId', 'position', 'title', 'threads', 'environmentId', 'cwd', 'createdByUserId'])
+      && hasOnlyFields(item, ['id', 'groupId', 'position', 'title', 'threads', 'environmentId', 'workspaceMode', 'cwd', 'createdByUserId'])
       && isCanonicalUuid(item.id)
       && (item.groupId == null || isCanonicalUuid(item.groupId))
       && Number.isSafeInteger(item.position)
@@ -87,6 +87,7 @@ function isChatSpaceTree(value: unknown): value is ChatSpaceTreeDTO {
         isRecord(thread) && hasExactFields(thread, ['id', 'title'])
           && isCanonicalUuid(thread.id) && typeof thread.title === 'string'))
       && isCanonicalUuid(item.environmentId)
+      && (item.workspaceMode === 'MANAGED' || item.workspaceMode === 'EXISTING')
       && typeof item.cwd === 'string'
       && isCanonicalUuid(item.createdByUserId))
 }

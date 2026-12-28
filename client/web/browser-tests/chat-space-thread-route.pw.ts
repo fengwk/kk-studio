@@ -69,13 +69,13 @@ function entrySettings(settings: HarnessBranchSettingsDTO) {
 const tree = {
   treeVersion: '1',
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', threads: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }],
+  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', threads: [{ id: THREAD_ID, title: 'Main' }, { id: REVIEW_THREAD_ID, title: 'Review' }], workspaceMode: 'MANAGED',
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 const otherTree = {
   treeVersion: '1', groups: [], sessions: [{ id: OTHER_SESSION_ID, groupId: null, position: 0,
     title: 'B session',
-    threads: [{ id: OTHER_THREAD_ID, title: 'B main' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
+    threads: [{ id: OTHER_THREAD_ID, title: 'B main' }], workspaceMode: 'MANAGED', environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
 }
 
 function completedHead(turnCount: number) {
@@ -302,6 +302,7 @@ async function mockChatSpace(
       if (otherSpaceDenied) return route.fulfill({ status: 404, contentType: 'application/problem+json', json: { status: 404 } })
       return json(otherTree)
     }
+    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/merge$/.test(path) && method === 'GET') return json({ active: null, last: null })
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const placement = testChatSpaceEnvironment({
         id: ENVIRONMENT_ID,

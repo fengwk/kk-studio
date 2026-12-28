@@ -202,7 +202,7 @@ describe('SchedulesPanel', () => {
     const rejected = outcome === 'rejection'
     const post = stubScheduleRequests(`/api/chat-spaces/${spaceId}/schedules`, [],
       rejected ? () => problem(409, 'IDEMPOTENCY_KEY_REUSED') : undefined)
-    renderPanel({ ...emptyTree, sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }] }] })
+    renderPanel({ ...emptyTree, sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Create schedule' }))
@@ -278,7 +278,7 @@ describe('SchedulesPanel', () => {
 
   const threadTree: ChatSpaceTreeDTO = {
     treeVersion: '0', groups: [],
-    sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }] }],
+    sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }],
   }
 
   function stubCreate(rejection?: Response) {
@@ -416,7 +416,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [], sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }] }] })
+    renderPanel({ treeVersion: '0', groups: [], sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })

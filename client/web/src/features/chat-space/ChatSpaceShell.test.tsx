@@ -19,11 +19,11 @@ const space: ChatSpaceDTO = { id: spaceId, title: 'Studio', version: '0', treeVe
 const tree: ChatSpaceTreeDTO = {
   treeVersion: '1',
   groups: [{ id: groupId, parentId: null, name: 'General', position: 0 }],
-  sessions: [{ id: architectureId, groupId, position: 0, title: 'Architecture', threads: [{ id: architectureThreadId, title: 'Design' }], environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
+  sessions: [{ id: architectureId, groupId, position: 0, title: 'Architecture', threads: [{ id: architectureThreadId, title: 'Design' }], workspaceMode: 'EXISTING' as const, environmentId: id(90), cwd: '/work', createdByUserId: id(1) }],
 }
 const initialThreadId = id(51), reviewThreadId = id(52), sessionId = id(53)
 const publicThreadsTree: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
-  id: sessionId, environmentId: id(90), cwd: '/work', groupId, position: 1, createdByUserId: id(1), title: 'Planning', threads: [{ id: initialThreadId, title: '' }, { id: reviewThreadId, title: 'Review' }],
+  id: sessionId, environmentId: id(90), cwd: '/work', groupId, position: 1, createdByUserId: id(1), title: 'Planning', threads: [{ id: initialThreadId, title: '' }, { id: reviewThreadId, title: 'Review' }], workspaceMode: 'EXISTING' as const,
 }] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -221,7 +221,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         expect(key).toBeTruthy()
         if (sessionAttempts === 1) return json({ code: 'unavailable' }, 503)
         current = { ...tree, treeVersion: '2', sessions: [...tree.sessions, {
-          id: sessionId, groupId: null, position: 0, title: 'Planning', threads: [{ id: threadId, title: 'Main' }],
+          id: sessionId, groupId: null, position: 0, title: 'Planning', threads: [{ id: threadId, title: 'Main' }], workspaceMode: 'EXISTING' as const,
           environmentId, cwd: '/project', createdByUserId: id(1),
         }] }
         publish(current)
@@ -453,7 +453,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     const sessionId = id(60)
     let current: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
       id: sessionId, groupId, position: 1, title: 'Before',
-      threads: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
+      threads: [], workspaceMode: 'EXISTING' as const, environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }] }
     let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -584,7 +584,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     const sessionId = id(60)
     let snapshot: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, {
       id: sessionId, groupId, position: 1, title: '',
-      threads: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
+      threads: [], workspaceMode: 'EXISTING' as const, environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }] }
     let publish = (_snapshot: ChatSpaceTreeDTO) => {}
     const versions: string[] = []
@@ -643,7 +643,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('skips PATCH on unchanged rename, updates cache immediately before WS delta, and applies subsequent delta cleanly', async () => {
     const sessionItem = {
       id: sessionId, groupId, position: 1, title: 'Planning',
-      threads: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
+      threads: [], workspaceMode: 'EXISTING' as const, environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }
     const initial: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, sessionItem] }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -697,7 +697,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('retries rename once when an unrelated tree change causes a version conflict', async () => {
     const sessionItem = {
       id: sessionId, groupId, position: 1, title: 'Before',
-      threads: [], environmentId: id(90), cwd: '/project', createdByUserId: id(1),
+      threads: [], workspaceMode: 'EXISTING' as const, environmentId: id(90), cwd: '/project', createdByUserId: id(1),
     }
     const initial: ChatSpaceTreeDTO = { ...tree, sessions: [...tree.sessions, sessionItem] }
     const latestSnapshot: ChatSpaceTreeDTO = { ...initial, treeVersion: '2', groups: [{ ...tree.groups[0]!, name: 'Updated folder' }] }
