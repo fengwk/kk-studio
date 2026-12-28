@@ -372,9 +372,37 @@ export interface ChatSpaceTreeSession {
   title: string
   threads: ChatSpaceTreeThread[]
   environmentId: string
+  workspaceMode: 'MANAGED' | 'EXISTING'
   cwd: string
   createdByUserId: string
 }
+
+// BEGIN 手工预置 F004 merge-contract 契约，后续由集成方统一生成替换。
+export type ChatSpaceMergeStatus = 'PREPARING' | 'EXECUTING' | 'COMPLETED' | 'STOPPED' | 'FAILED'
+
+export interface ChatSpaceMergeDTO {
+  id: string
+  sourceThreadId: string
+  targetThreadId: string
+  status: ChatSpaceMergeStatus
+  sourceCommit: string | null
+  targetBefore: string | null
+  targetAfter: string | null
+  reason: string | null
+}
+
+export interface ChatSpaceMergeStateDTO {
+  active: ChatSpaceMergeDTO | null
+  last: ChatSpaceMergeDTO | null
+}
+
+export interface ChatSpaceMergeCreateDTO {
+  sourceThreadId: string
+  sourceHeadEntryId: string
+  targetHeadEntryId: string
+  instructions: string
+}
+// END 手工预置 F004 merge-contract 契约。
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Thread */
 export interface ChatSpaceTreeThread {
@@ -2754,6 +2782,10 @@ export interface ApiRoutes {
     path: { receiptId: string; sessionId: string; spaceId: string }
     response: TempAttachmentArchiveControllerArchiveStatus
   }
+  'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge': {
+    path: { spaceId: string; threadId: string }
+    response: ChatSpaceMergeStateDTO
+  }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
     response: ChatSpaceTreeDTO
@@ -2966,6 +2998,11 @@ export interface ApiRoutes {
     path: { sourceId: string; spaceId: string }
     body: ChatSpaceBranchCreateDTO
     response: HarnessTurnReceiptDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge': {
+    path: { spaceId: string; threadId: string }
+    body: ChatSpaceMergeCreateDTO
+    response: ChatSpaceMergeDTO
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO

@@ -15,7 +15,7 @@ import { chatSpaceKeys } from '@/features/chat-space/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { ChatSpaceEnvironmentDTO, ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceEnvironmentDTO, ChatSpaceMergeDTO, ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { testChatSpaceEnvironment } from '@/test-support/environment-test-fixtures'
 import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
@@ -219,7 +219,7 @@ describe('ThreadPaneRenderer', () => {
     // The workbench caches the directory's WebSocket baseline before opening the pane.
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session',
-        threads: [], environmentId: placed.id, cwd: '/workspace', createdByUserId: 'u-test' }],
+        threads: [], workspaceMode: 'EXISTING', environmentId: placed.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.mocked(fetch).mockImplementation(async (url) => {
       const json = (value: unknown) => new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } })
@@ -237,7 +237,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('keep this draft')], [])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'Session', threads: [],
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'Session', threads: [], workspaceMode: 'EXISTING',
         environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     const { setArchived, onUnsentChange } = renderThreadPane()
@@ -276,7 +276,7 @@ describe('ThreadPaneRenderer', () => {
     const { tempUpload } = fakeTempUpload({ failTimes: 1 })
     vi.spyOn(tempAttachments, 'bindTempAttachmentUpload').mockReturnValue(tempUpload)
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'Session', threads: [],
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'Session', threads: [], workspaceMode: 'EXISTING',
         environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     const { setArchived } = renderThreadPane()
@@ -379,7 +379,7 @@ describe('ThreadPaneRenderer', () => {
     const user = userEvent.setup()
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('unsent draft')], [])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session', threads: [],
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session', threads: [], workspaceMode: 'EXISTING',
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     queryClient.setQueryData(queryKeys.threads.snapshot(CHILD_THREAD), {
@@ -437,7 +437,7 @@ describe('ThreadPaneRenderer', () => {
         treeVersion: '1',
         groups: [],
         sessions: [{
-          id: SESSION, position: 0, title: 'My Session', threads: [],
+          id: SESSION, position: 0, title: 'My Session', threads: [], workspaceMode: 'EXISTING',
           environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test',
         }],
       }
@@ -658,7 +658,7 @@ describe('ThreadPaneRenderer', () => {
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session',
-        threads: [], environmentId: ownerEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
+        threads: [], workspaceMode: 'EXISTING', environmentId: ownerEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [ownerEnvironment]
@@ -697,7 +697,7 @@ describe('ThreadPaneRenderer', () => {
     }
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
       treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session',
-        threads: [], environmentId: sharedEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
+        threads: [], workspaceMode: 'EXISTING', environmentId: sharedEnvironment.id, cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/environments') return [sharedEnvironment]
@@ -942,7 +942,7 @@ describe('ThreadPaneRenderer', () => {
       launchArgs: [], sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
     }])
     queryClient.setQueryData(chatSpaceKeys.tree('space'), {
-      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session', threads: [],
+      treeVersion: '1', groups: [], sessions: [{ id: SESSION, position: 0, title: 'My Session', threads: [], workspaceMode: 'EXISTING',
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     const requestSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
@@ -1195,6 +1195,64 @@ describe('ThreadPaneRenderer', () => {
 
     const model = await screen.findByRole('button', { name: '模型与预设: Agent 默认值' })
     expect(model).toBeDisabled()
+  })
+
+  it('keeps merge direction, active locks and terminal result outside execution status on both participants', async () => {
+    const OTHER_ROOT = '12121212-2222-4333-8444-555555555555'
+    const base = idleThreadWithSentMessage()
+    const waiting: HarnessThreadSnapshotDTO = {
+      ...base,
+      activeControlId: 'turn-running',
+      currentActorId: 'u-test',
+      thread: { ...base.thread, status: 'WAITING', version: '2' },
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), waiting)
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(waiting)
+    vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
+    const compactSpy = vi.spyOn(harnessService, 'getCompactionAvailability')
+    vi.spyOn(interactionService, 'listInteractions').mockResolvedValue({
+      items: [{
+        type: 'APPROVAL', toolInvocationId: 'inv-merge-1', threadId: THREAD, sessionId: SESSION,
+        rootThreadId: THREAD, spaceId: 'space', toolCallId: 'call-merge-1', toolName: 'shell',
+        argumentsJson: '{"command":"ls"}', approval: { required: true }, queuedSameFileCount: 0, createdAt: 1,
+      }],
+      nextCursor: null, freshnessAt: null,
+    })
+    const runningMerge = {
+      id: 'merge-pane', sourceThreadId: OTHER_ROOT, targetThreadId: THREAD,
+      status: 'EXECUTING' as const, sourceCommit: 's', targetBefore: 'b', targetAfter: null, reason: null,
+    }
+    let mergeState: { active: ChatSpaceMergeDTO | null; last: ChatSpaceMergeDTO | null } = { active: runningMerge, last: null }
+    queryClient.setQueryData(chatSpaceKeys.tree('space'), {
+      treeVersion: '1', groups: [], sessions: [{
+        id: SESSION, position: 0, title: 'Managed Session',
+        threads: [{ id: THREAD, title: '主线 A' }, { id: OTHER_ROOT, title: '实验 B' }],
+        workspaceMode: 'MANAGED' as const, environmentId: 'env', cwd: '/workspace', createdByUserId: 'u-test',
+      }],
+    } satisfies ChatSpaceTreeDTO)
+    vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge') return mergeState
+      return []
+    }) as unknown as typeof apiClient.request)
+
+    renderThreadPane({ seedSnapshot: false })
+
+    expect(await screen.findByText('实验 B → 主线 A')).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '给 AI 发送消息' })).toHaveAttribute('contenteditable', 'false'))
+    expect(compactSpy).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '从此处分支' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '复制会话' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '合并其他 Thread…' })).toBeNull()
+    expect(screen.getByText('sent earlier')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '允许' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '停止全部' })).toBeEnabled()
+
+    mergeState = { active: null, last: { ...runningMerge, status: 'COMPLETED', targetAfter: 'after' } }
+    act(() => { queryClient.setQueryData(chatSpaceKeys.threadMerge('space', THREAD), mergeState) })
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '给 AI 发送消息' })).toHaveAttribute('contenteditable', 'true'))
+    expect(screen.getByText('实验 B → 主线 A · 执行完成')).toBeVisible()
+    expect(screen.getByText('仅表示执行结局，不代表全部采纳。')).toBeVisible()
+    expect(await screen.findByRole('button', { name: '合并其他 Thread…' })).toBeVisible()
   })
 
 })

@@ -26,6 +26,7 @@ export function ChatSpaceTree({
   createSession,
   rename,
   remove,
+  removeDisabled = () => false,
   move,
   selectedId,
   onSelect,
@@ -44,6 +45,7 @@ export function ChatSpaceTree({
   createSession: (parentId?: string) => void
   rename: (row: TreeRow) => void
   remove: (row: TreeRow) => void
+  removeDisabled?: (row: TreeRow) => boolean
   move: (row: TreeRow, drop: TreeDrop) => void
   selectedId?: string
   onSelect?: (id: string, userInitiated: boolean) => void
@@ -167,7 +169,7 @@ export function ChatSpaceTree({
         break
       case 'Enter': case ' ': activate(row, event.currentTarget); break
       case 'r': case 'F2': rename(row); break
-      case 'd': case 'Delete': remove(row); break
+      case 'd': case 'Delete': if (!removeDisabled(row)) remove(row); break
       case 'ContextMenu': case 'F10': {
         if (event.key === 'F10' && !event.shiftKey) return
         const anchor = event.currentTarget.querySelector('button')
@@ -189,7 +191,7 @@ export function ChatSpaceTree({
     return [
       ...(row.kind === 'folder' ? createItems(row.id) : []),
       { icon: <Pencil />, label: t('chatSpace.rename'), onSelect: () => rename(row) },
-      { icon: <Trash2 />, label: t('chatSpace.delete'), onSelect: () => remove(row) },
+      { icon: <Trash2 />, label: t('chatSpace.delete'), onSelect: () => remove(row), disabled: removeDisabled(row) },
     ]
   }
 
