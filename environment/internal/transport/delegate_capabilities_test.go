@@ -28,7 +28,7 @@ func TestDelegateExecutionCallCapabilityMapping(t *testing.T) {
 		{operation: "thread.send", capability: "process.exec", args: []string{"--key", id1, "--thread", id2, "--message", "m", "--control", id3}, want: true},
 		{operation: "workspace.inspect", capability: "exec", args: []string{"--thread", id1}},
 		{operation: "thread.stop", capability: "file", args: []string{"--key", id1, "--thread", id2, "--control", id3}},
-		{operation: "session.create", capability: "custom-tool", args: []string{"--key", id1, "--agent", id2, "--environment", id3, "--title", "t", "--message", "m"}},
+		{operation: "session.create", capability: "custom-tool", args: []string{"--key", id1, "--agent", id2, "--environment", id3, "--title", "t", "--message", "m", "--workspace-mode", "MANAGED"}},
 	} {
 		t.Run(test.operation+"/"+test.capability, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
