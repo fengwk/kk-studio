@@ -75,7 +75,7 @@
 
 ## 技能同步与发现
 
-`agent.context` 与 `file` 的能力版本为 2。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
+`agent.context` 与 `file` 的能力版本为 3。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
 
 1. Daemon 持锁返回 `SkillInventory`。清单和计划均以 4 字节大端无符号长度开始，后接最多 4 MiB 的 protobuf，长度 0 表示空消息。
 2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空技能目录**。不完整的消息不是 FIN。
