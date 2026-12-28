@@ -2462,6 +2462,7 @@ create table chat_space_merge (
     instructions          text            not null,
     status                varchar(16)     not null,
     control_id            uuid,
+    prepare_attempt       integer         not null default 0,
     reason                varchar(128),
     created_at            timestamptz(3)  not null default current_timestamp,
     updated_at            timestamptz(3)  not null default current_timestamp,
@@ -2487,6 +2488,7 @@ create table chat_space_merge (
         target_after is null or target_after ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
     ),
     constraint ck_chat_space_merge_instructions check (btrim(instructions) <> ''),
+    constraint ck_chat_space_merge_attempt check (prepare_attempt >= 0),
     constraint ck_chat_space_merge_reason_code check (
         reason is null or reason ~ '^[A-Z0-9]+(_[A-Z0-9]+)*$'
     ),
@@ -2523,6 +2525,7 @@ comment on column chat_space_merge.agent_id is '无外键：准入锁内确认�
 comment on column chat_space_merge.instructions is '用户合并要求原文，非空白且最多 8192 UTF-16 字符';
 comment on column chat_space_merge.status is '执行状态：PREPARING、EXECUTING、COMPLETED、STOPPED 或 FAILED';
 comment on column chat_space_merge.control_id is '无外键：已接纳合并的控制引用 UUID（跨续作回合保持不变），未派发时为空';
+comment on column chat_space_merge.prepare_attempt is 'PREPARING 阶段临时失败的已有次数；用于有界重试并在超限后落 FAILED';
 comment on column chat_space_merge.reason is '稳定大写结局原因码；STOPPED/FAILED 必填，不保存内部异常原文';
 comment on column chat_space_merge.created_at is '创建时间（毫秒精度）';
 comment on column chat_space_merge.updated_at is '最后更新时间（毫秒精度），原地更新时同步维护';

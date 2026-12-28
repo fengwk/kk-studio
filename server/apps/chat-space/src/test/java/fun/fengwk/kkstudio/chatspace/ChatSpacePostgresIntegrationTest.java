@@ -46,9 +46,9 @@ import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -84,6 +84,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.DirectoryUse;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AgentDelegationRemoved;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
@@ -96,6 +97,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
@@ -203,6 +206,9 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(StorageBlobManager.class, () -> mock(StorageBlobManager.class));
     cwdQueries = mock(EnvironmentHostQueries.class);
     context.registerBean(EnvironmentHostQueries.class, () -> cwdQueries);
+    context.registerBean(ThreadWorkspaces.class, () -> mock(ThreadWorkspaces.class));
+    context.registerBean(WorkspaceVersions.class, () -> mock(WorkspaceVersions.class));
+    context.registerBean(HostWorkspace.class, () -> mock(HostWorkspace.class));
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     agentRuntimes = mock(AgentRuntimeReader.class);
     context.registerBean(AgentRuntimeReader.class, () -> agentRuntimes);
@@ -1259,15 +1265,13 @@ class ChatSpacePostgresIntegrationTest {
                   ThreadState thread = storeTx.threads().find(rootThreadId).orElseThrow();
                   var receipt = storeTx.stops().loadByThread(rootThreadId).getLast();
                   var history = storeTx.entries().loadPath(thread.headEntryId());
+                  Object headPayload = history.head().payload();
                   assertEquals(
                       TurnEndReason.ACCESS_REVOKED,
-                      ((TurnEndPayload) history.head().payload()).reason());
-                  assertEquals(
-                      "Access revoked",
-                      ((AssistantErrorPayload)
-                              history.entries().get(history.entries().size() - 2).payload())
-                          .error()
-                          .message());
+                      headPayload instanceof StopPayload stop
+                          ? stop.reason()
+                          : ((TurnEndPayload) headPayload).reason());
+                  assertEquals(receipt.stoppedTurnEndEntryId(), history.head().id());
                   assertTrue(thread.executionControl().isStopped());
                   assertTrue(storeTx.commands().listQueued(rootThreadId).isEmpty());
                   assertTrue(receipt.cancelledCommandCount() > 0);

@@ -323,43 +323,47 @@ class HarnessTurnSubmissionServiceTest {
   }
 
   @Test
-  void mergeAcceptanceWrapsAdmissionInTransactionWithoutExposingMergeKeyToOrdinarySubmit() {
+  void mergeAcceptanceWrapsDedicatedSubmissionInsideTransaction() {
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("merge")));
     TurnReceipt expected = new TurnReceipt(SESSION_ID, THREAD, 4, UUID.randomUUID());
     when(acceptance.submitTurn(any(), any(), any())).thenReturn(expected);
     AtomicBoolean callbackCalled = new AtomicBoolean();
 
-    TurnReceipt receipt =
-        service.submitWorkspaceMerge(
-            ACTOR,
-            THREAD,
-            KEY,
-            HEAD,
-            AGENT_ID,
-            null,
-            message,
-            submission -> {
-              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-              callbackCalled.set(true);
-              return submission.get();
-            });
+    service.submitWorkspaceMerge(
+        ACTOR,
+        THREAD,
+        KEY,
+        HEAD,
+        AGENT_ID,
+        null,
+        message,
+        submission -> {
+          assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+          assertEquals(expected, submission.get());
+          callbackCalled.set(true);
+        });
 
-    assertEquals(expected, receipt);
     assertTrue(callbackCalled.get());
     verify(acceptance).submitTurn(any(TurnCommand.Start.class), any(), isNull());
   }
 
   @Test
-  void mergeAcceptanceRunsOnReplayAndCanRejectBeforeAnyTurnIsAccepted() {
+  void mergeAcceptanceRunsOnReplayAndCanSkipOrRejectBeforeTurnAdmission() {
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("merge")));
     when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(true);
-    TurnReceipt recorded = new TurnReceipt(SESSION_ID, THREAD, 9, UUID.randomUUID());
 
-    TurnReceipt replay =
-        service.submitWorkspaceMerge(
-            ACTOR, THREAD, KEY, HEAD, AGENT_ID, null, message, submission -> recorded);
-
-    assertEquals(recorded, replay);
+    service.submitWorkspaceMerge(
+        ACTOR,
+        THREAD,
+        KEY,
+        HEAD,
+        AGENT_ID,
+        null,
+        message,
+        submission -> {
+          assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+          // Already-recorded merge receipt: do not invoke the admission supplier.
+        });
     verify(acceptance, never()).submitTurn(any(), any(), any());
 
     DomainException rejected =

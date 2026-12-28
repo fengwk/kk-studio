@@ -4,10 +4,11 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -19,6 +20,20 @@ import java.util.UUID;
 public class WorkspaceMergeRuntimeQuery {
   private static final String THREAD_COLUMNS =
       "id, session_id, parent_thread_id, root_thread_id, kind, head_entry_id, execution_control";
+  private static final String PATH_CTE =
+      """
+      with recursive path as (
+          select e.session_id, e.id, e.parent_entry_id, e.sequence, e.kind, e.payload
+          from harness_thread t
+          join harness_entry e on e.id = t.head_entry_id and e.session_id = t.session_id
+          where t.id = :target
+          union all
+          select p.session_id, p.id, p.parent_entry_id, p.sequence, p.kind, p.payload
+          from path c
+          join harness_entry p on p.session_id = c.session_id and p.id = c.parent_entry_id
+          where p.sequence < c.sequence
+      )
+      """;
 
   public record MergeThread(
       UUID id,
@@ -33,7 +48,19 @@ public class WorkspaceMergeRuntimeQuery {
     }
   }
 
-  public record TurnEnd(UUID entryId, TurnEndOutcome outcome, @Nullable String reason) {}
+  public record MergeCommand(
+      boolean applied,
+      boolean cancelled,
+      @Nullable UUID appliedEntryId,
+      @Nullable UUID stopRequestId) {}
+
+  /** A STOP or TURN_END boundary on the target branch's current canonical path. */
+  public record PathBoundary(
+      UUID entryId,
+      String kind,
+      @Nullable String outcome,
+      @Nullable String reason,
+      @Nullable UUID checkpointEntryId) {}
 
   private final JdbcClient jdbc;
 
@@ -41,9 +68,16 @@ public class WorkspaceMergeRuntimeQuery {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  /** Locks public Thread rows in database UUID order and returns their committed columns. */
+  /**
+   * Locks Thread rows in database UUID order; call in ascending Thread ID order with other locks.
+   */
   public List<MergeThread> lockThreads(Collection<UUID> threadIds) {
     return queryThreads(threadIds, " for update");
+  }
+
+  /** Share-locks Thread rows in database UUID order for consistent completion verification. */
+  public List<MergeThread> lockThreadsForShare(Collection<UUID> threadIds) {
+    return queryThreads(threadIds, " for share");
   }
 
   public List<MergeThread> findThreads(Collection<UUID> threadIds) {
@@ -73,40 +107,109 @@ public class WorkspaceMergeRuntimeQuery {
         .list();
   }
 
-  public Optional<TurnEnd> findTurnEnd(UUID ownerThreadId, UUID turnId) {
+  public Optional<MergeCommand> findCommand(UUID targetThreadId, UUID commandKey) {
     return jdbc.sql(
             """
-            select e.id as end_entry_id, e.payload ->> 'outcome' as outcome,
-                   e.payload ->> 'reason' as reason
-            from harness_entry s
-            join harness_entry e on e.session_id = s.session_id and e.kind = 'TURN_END'
-              and e.payload #>> '{turnStartEntryId}' = s.id::text
-            where s.kind = 'TURN_START'
-              and s.payload #>> '{ownerThreadId}' = cast(:thread as text)
-              and s.payload #>> '{identity,turnId}' = cast(:turn as text)
-            order by e.sequence desc limit 1
+            select applied_entry_id, cancelled_at is not null as cancelled, stop_request_id
+            from harness_thread_command
+            where thread_id = :target and idempotency_key = :commandKey
             """)
-        .param("thread", Objects.requireNonNull(ownerThreadId, "ownerThreadId"))
-        .param("turn", Objects.requireNonNull(turnId, "turnId"))
+        .param("target", Objects.requireNonNull(targetThreadId, "targetThreadId"))
+        .param("commandKey", Objects.requireNonNull(commandKey, "commandKey"))
         .query(
-            (rs, row) ->
-                new TurnEnd(
-                    rs.getObject("end_entry_id", UUID.class),
-                    TurnEndOutcome.valueOf(rs.getString("outcome")),
-                    rs.getString("reason")))
+            (rs, row) -> {
+              UUID appliedEntryId = rs.getObject("applied_entry_id", UUID.class);
+              return new MergeCommand(
+                  appliedEntryId != null,
+                  rs.getBoolean("cancelled"),
+                  appliedEntryId,
+                  rs.getObject("stop_request_id", UUID.class));
+            })
         .optional();
   }
 
-  public boolean isCommandCancelled(UUID threadId, long commandSequence) {
+  /** Resolves a Stop receipt's boundary only when that boundary lies on the target current path. */
+  public Optional<PathBoundary> findStopBoundary(UUID targetThreadId, UUID stopRequestId) {
     return jdbc.sql(
-            """
-            select cancelled_at is not null from harness_thread_command
-            where thread_id = :thread and sequence = :sequence
-            """)
-        .param("thread", Objects.requireNonNull(threadId, "threadId"))
-        .param("sequence", commandSequence)
-        .query(Boolean.class)
+            PATH_CTE
+                + """
+                select b.id as entry_id, b.kind,
+                       case when b.kind = 'TURN_END' then b.payload ->> 'outcome' else 'STOPPED' end as outcome,
+                       b.payload ->> 'reason' as reason, cp.checkpoint_entry_id
+                from harness_thread_stop_receipt r
+                join path b on b.id = r.stopped_turn_end_entry_id
+                left join lateral (
+                    select t.id as checkpoint_entry_id from path t
+                    where t.kind = 'TURN_END' and t.sequence <= b.sequence
+                    order by t.sequence desc limit 1
+                ) cp on true
+                where r.thread_id = :target and r.stop_request_id = :stopRequest
+                """)
+        .param("target", Objects.requireNonNull(targetThreadId, "targetThreadId"))
+        .param("stopRequest", Objects.requireNonNull(stopRequestId, "stopRequestId"))
+        .query(WorkspaceMergeRuntimeQuery::mapBoundary)
+        .optional();
+  }
+
+  /**
+   * Latest merge control boundary on the target current path only. Continuation turns share the
+   * accepted control identity, and later non-model STOP entries outrank earlier TURN_END results.
+   * Unrelated branches' CANCELLED/HISTORY_CUT entries are excluded by the path CTE.
+   */
+  public Optional<PathBoundary> findLatestControlBoundary(UUID targetThreadId, UUID controlId) {
+    return jdbc.sql(
+            PATH_CTE
+                + """
+                , merge_starts as (
+                    select p.id, p.sequence from path p
+                    where p.kind = 'TURN_START'
+                      and p.payload #>> '{ownerThreadId}' = cast(:target as text)
+                      and p.payload #>> '{identity,turnId}' = cast(:control as text)
+                ), candidates as (
+                    select e.sequence as seq, e.id as entry_id, 'TURN_END' as kind,
+                           e.payload ->> 'outcome' as outcome, e.payload ->> 'reason' as reason
+                    from path e
+                    where e.kind = 'TURN_END'
+                      and exists (
+                        select 1 from merge_starts m
+                        where cast(m.id as text) = (e.payload ->> 'turnStartEntryId')
+                      )
+                    union all
+                    select s.sequence, s.id, 'STOP', 'STOPPED', s.payload ->> 'reason'
+                    from path s
+                    where s.kind = 'STOP'
+                      and s.sequence > (select min(m.sequence) from merge_starts m)
+                )
+                select b.entry_id, b.kind, b.outcome, b.reason, cp.checkpoint_entry_id
+                from candidates b
+                left join lateral (
+                    select t.id as checkpoint_entry_id from path t
+                    where t.kind = 'TURN_END' and t.sequence <= b.seq
+                    order by t.sequence desc limit 1
+                ) cp on true
+                order by b.seq desc limit 1
+                """)
+        .param("target", Objects.requireNonNull(targetThreadId, "targetThreadId"))
+        .param("control", Objects.requireNonNull(controlId, "controlId"))
+        .query(WorkspaceMergeRuntimeQuery::mapBoundary)
+        .optional();
+  }
+
+  public boolean isOnTargetPath(UUID targetThreadId, UUID entryId) {
+    return jdbc.sql(PATH_CTE + "select 1 from path where id = :entry")
+        .param("target", Objects.requireNonNull(targetThreadId, "targetThreadId"))
+        .param("entry", Objects.requireNonNull(entryId, "entryId"))
+        .query(Integer.class)
         .optional()
-        .orElse(false);
+        .isPresent();
+  }
+
+  private static PathBoundary mapBoundary(ResultSet rs, int row) throws SQLException {
+    return new PathBoundary(
+        rs.getObject("entry_id", UUID.class),
+        rs.getString("kind"),
+        rs.getString("outcome"),
+        rs.getString("reason"),
+        rs.getObject("checkpoint_entry_id", UUID.class));
   }
 }

@@ -68,12 +68,12 @@ public class HarnessTurnSubmissionService {
 
   /**
    * Trusted acceptance boundary for a persisted workspace merge. The callback runs inside the
-   * admission transaction and must lock/check the merge row and atomically record the receipt.
-   * Ordinary submissions cannot supply or forge a merge operation identity.
+   * acceptance transaction and must lock/check the lease, merge row and occupancy, then invoke
+   * {@code submission} (or skip it for an already-recorded receipt) before returning.
    */
   @FunctionalInterface
   public interface MergeAcceptance {
-    TurnReceipt acceptInTransaction(Supplier<TurnReceipt> submission);
+    void acceptInTransaction(Supplier<TurnReceipt> submission);
   }
 
   /**
@@ -121,15 +121,15 @@ public class HarnessTurnSubmissionService {
                     append, imageLimits.resolve(agent.ownerId(), agent.model()), target);
               }));
     }
-    return start(actorId, input, null);
+    return start(actorId, input);
   }
 
   /**
    * Dedicated merge-only start path, independent of ordinary {@code submit}. Its only admission is
    * wrapped by {@link MergeAcceptance} inside the acceptance transaction, which locks and verifies
-   * the merge operation and atomically persists the dispatch receipt.
+   * the lease and merge operation before atomically recording the dispatch control reference.
    */
-  public TurnReceipt submitWorkspaceMerge(
+  public void submitWorkspaceMerge(
       UUID actorId,
       UUID threadId,
       UUID key,
@@ -137,8 +137,8 @@ public class HarnessTurnSubmissionService {
       UUID agentId,
       @Nullable ExecutionSelection modelOverride,
       AgentMessage message,
-      MergeAcceptance acceptance) {
-    Objects.requireNonNull(acceptance, "acceptance");
+      MergeAcceptance mergeAcceptance) {
+    Objects.requireNonNull(mergeAcceptance, "mergeAcceptance");
     Objects.requireNonNull(message, "message");
     if (expectedHeadEntryId == null) {
       throw DomainException.validation("expectedHeadEntryId", "Merge start requires a head");
@@ -146,13 +146,36 @@ public class HarnessTurnSubmissionService {
     var input =
         new HarnessRuntimeRequestMapper.TurnSubmission(
             threadId, key, expectedHeadEntryId, agentId, modelOverride, null, message);
-    return start(actorId, input, acceptance);
+    MergeProbe probe =
+        Objects.requireNonNull(
+            writes.execute(
+                status -> {
+                  var selection = selectMessage(actorId, input);
+                  boolean replay =
+                      startProbe.replayOrCheckHead(
+                          input.threadId(), input.key(), input.expectedHeadEntryId());
+                  return new MergeProbe(selection, replay);
+                }));
+    if (probe.replay()) {
+      writes.executeWithoutResult(
+          status -> {
+            var current = selectMessage(actorId, input);
+            mergeAcceptance.acceptInTransaction(() -> accept(actorId, input, current, null));
+          });
+      return;
+    }
+    var prepared = turnPreparation.prepare(probe.selection());
+    writes.executeWithoutResult(
+        status -> {
+          var current = selectMessage(actorId, input);
+          String preparation = turnPreparation.freeze(prepared, current);
+          mergeAcceptance.acceptInTransaction(() -> accept(actorId, input, current, preparation));
+        });
   }
 
-  private TurnReceipt start(
-      UUID actorId,
-      HarnessRuntimeRequestMapper.TurnSubmission input,
-      @Nullable MergeAcceptance mergeAcceptance) {
+  private record MergeProbe(TurnPreparation.Selection selection, boolean replay) {}
+
+  private TurnReceipt start(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
     Probe probe =
         Objects.requireNonNull(
             writes.execute(
@@ -162,8 +185,7 @@ public class HarnessTurnSubmissionService {
                       startProbe.replayOrCheckHead(
                           input.threadId(), input.key(), input.expectedHeadEntryId());
                   return new Probe(
-                      selection,
-                      replay ? accept(actorId, input, selection, null, mergeAcceptance) : null);
+                      selection, replay ? accept(actorId, input, selection, null) : null);
                 }));
     if (probe.replay() != null) {
       return probe.replay();
@@ -175,7 +197,7 @@ public class HarnessTurnSubmissionService {
             status -> {
               var current = selectMessage(actorId, input);
               String preparation = turnPreparation.freeze(prepared, current);
-              return accept(actorId, input, current, preparation, mergeAcceptance);
+              return accept(actorId, input, current, preparation);
             }));
   }
 
@@ -312,28 +334,21 @@ public class HarnessTurnSubmissionService {
       UUID actorId,
       HarnessRuntimeRequestMapper.TurnSubmission input,
       TurnPreparation.Selection selection,
-      @Nullable String preparationJson,
-      @Nullable MergeAcceptance mergeAcceptance) {
-    Supplier<TurnReceipt> submission =
-        () -> {
-          AgentRuntime agent = selection.agent();
-          return acceptance.submitTurn(
-              new TurnCommand.Start(
-                  input.threadId(),
-                  actorId,
-                  input.key(),
-                  input.expectedHeadEntryId(),
-                  agent.executionOverride(),
-                  input.message(),
-                  AgentRuntimeAdapter.ref(agent),
-                  selection.placement(),
-                  selection.spaceId(),
-                  preparationJson),
-              imageLimits.resolve(agent.ownerId(), agent.model()),
-              null);
-        };
-    return mergeAcceptance == null
-        ? submission.get()
-        : mergeAcceptance.acceptInTransaction(submission);
+      @Nullable String preparationJson) {
+    AgentRuntime agent = selection.agent();
+    return acceptance.submitTurn(
+        new TurnCommand.Start(
+            input.threadId(),
+            actorId,
+            input.key(),
+            input.expectedHeadEntryId(),
+            agent.executionOverride(),
+            input.message(),
+            AgentRuntimeAdapter.ref(agent),
+            selection.placement(),
+            selection.spaceId(),
+            preparationJson),
+        imageLimits.resolve(agent.ownerId(), agent.model()),
+        null);
   }
 }
