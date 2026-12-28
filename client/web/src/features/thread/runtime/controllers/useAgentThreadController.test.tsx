@@ -1960,6 +1960,166 @@ describe('useAgentThreadController', () => {
     expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).not.toHaveProperty('controlId')
   })
 
+  it('restores the draft and explains unknown outcome when send-failure reconciliation discards an incompatible clear target', async () => {
+    let rejectSend!: (error: unknown) => void
+    vi.mocked(harnessService.sendThreadTurn).mockImplementationOnce(
+      () => new Promise<HarnessTurnReceiptDTO>((_resolve, reject) => { rejectSend = reject }),
+    )
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    act(() => result.current.setDraft([createTextPart('draft lost by clear')]))
+    let submission!: Promise<void>
+    act(() => { submission = result.current.submitMessage() })
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
+
+    // 在途期间其他标签页把 sidecar 写成不兼容形状：本次 definite 失败的 clear 会删掉它并报告 discardedInvalid。
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { turnId: 'other-incompatible', contents: [{ type: 'TEXT', text: 'other' }] },
+        idempotencyKey: 'other-key', localDraft: [], attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+    await act(async () => {
+      rejectSend(new ApiError('rejected', 400))
+      await submission
+    })
+
+    expect(result.current.pendingMessage).toBeNull()
+    expect(result.current.replayPending).toBe(false)
+    expect(result.current.actionError).toBe(t('ai.runtime.action.pendingDiscardedCheckHistory'))
+    expect(draftText(result.current.draft)).toBe('draft lost by clear')
+    await waitFor(async () => expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('draft lost by clear'))
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores the draft and explains unknown outcome when post-failure load discards an incompatible pending record', async () => {
+    let rejectSend!: (error: unknown) => void
+    vi.mocked(harnessService.sendThreadTurn).mockImplementationOnce(
+      () => new Promise<HarnessTurnReceiptDTO>((_resolve, reject) => { rejectSend = reject }),
+    )
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    act(() => result.current.setDraft([createTextPart('draft lost by load')]))
+    let submission!: Promise<void>
+    act(() => { submission = result.current.submitMessage() })
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
+
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { controlId: 'mixed', turnId: 'legacy', contents: [{ type: 'TEXT', text: 'mixed' }] },
+        idempotencyKey: 'mixed-key', localDraft: [], attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+    await act(async () => {
+      rejectSend(new Error('network lost'))
+      await submission
+    })
+
+    expect(result.current.pendingMessage).toBeNull()
+    expect(result.current.replayPending).toBe(false)
+    expect(result.current.actionError).toBe(t('ai.runtime.action.pendingDiscardedCheckHistory'))
+    expect(draftText(result.current.draft)).toBe('draft lost by load')
+    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual({ pending: null, discardedInvalid: false })
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the incompatible-cleanup warning across StrictMode remount and consumes it once', async () => {
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { turnId: 'strict-old', contents: [{ type: 'TEXT', text: 'old' }] },
+        idempotencyKey: 'strict-key', localDraft: [], attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+    await saveThreadDraftParts(TEST_USER_ID, THREAD_ID, [createTextPart('strict draft')], [])
+
+    const base = branchDraftFromThread(currentThread)
+    const { result, rerender } = renderHook(
+      ({ tid }: { tid: string }) => useTestController(tid, [], buildBatchFor(currentThread, base, base)),
+      { wrapper, reactStrictMode: true, initialProps: { tid: THREAD_ID } },
+    )
+    await waitFor(() => expect(result.current.actionError).toBe(
+      t('ai.runtime.action.pendingDiscardedCheckHistory'),
+    ))
+    expect(draftText(result.current.draft)).toBe('strict draft')
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+
+    rerender({ tid: THREAD_ID_2 })
+    await waitFor(() => expect(result.current.actionError).toBeNull())
+    rerender({ tid: THREAD_ID })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+    await act(async () => { await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID) })
+    expect(result.current.actionError).toBeNull()
+  })
+
+  it('hands the warning to a later active binding when the cleanup effect became inactive while viewing another thread', async () => {
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { turnId: 'switch-old', contents: [{ type: 'TEXT', text: 'old' }] },
+        idempotencyKey: 'switch-key', localDraft: [], attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error)
+    })
+
+    const base = branchDraftFromThread(currentThread)
+    const { result, rerender } = renderHook(
+      ({ tid }: { tid: string }) => useTestController(tid, [], buildBatchFor(currentThread, base, base)),
+      { wrapper, initialProps: { tid: THREAD_ID } },
+    )
+    // 在 A 的异步读取落定前切到 B，使 A 的旧 effect 在清理提交时已处于 inactive。
+    rerender({ tid: THREAD_ID_2 })
+    await waitFor(async () => expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toEqual({ pending: null, discardedInvalid: false }))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+
+    rerender({ tid: THREAD_ID })
+    await waitFor(() => expect(result.current.actionError).toBe(
+      t('ai.runtime.action.pendingDiscardedCheckHistory'),
+    ))
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+  })
+
   it('retries a controlId append verbatim when activeControlId is gone and never converts its rejection to a Start', async () => {
     const currentThread = threadFixture({ status: 'IDLE' })
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(

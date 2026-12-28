@@ -158,6 +158,27 @@ describe('pending-request-store', () => {
     expect(await getRawPending(thread)).toBeUndefined()
   })
 
+  it('shares one in-flight load so overlapping callers all see the incompatible cleanup result', async () => {
+    await putRawPending({
+      threadId: thread, turnRequest: { turnId: 'old', contents: pending.turnRequest.contents },
+      idempotencyKey: 'old', localDraft: pending.localDraft, attempt: 1,
+    })
+    const db = await openThreadDatabase(indexedDB, user)
+    const transaction = vi.spyOn(db, 'transaction')
+    try {
+      const [first, second] = await Promise.all([
+        loadBoundPendingMessage(user, thread),
+        loadBoundPendingMessage(user, thread),
+      ])
+      expect(first).toBe(second)
+      expect(first).toEqual({ pending: null, discardedInvalid: true })
+      expect(transaction).toHaveBeenCalledTimes(1)
+      expect(await loadBoundPendingMessage(user, thread)).toEqual({ pending: null, discardedInvalid: false })
+    } finally {
+      transaction.mockRestore()
+    }
+  })
+
   it('serializes cleanup with concurrent valid claims so a freshly written valid record is never deleted', async () => {
     const targetThread = 'thread-race'
     const validNew: BoundPendingMessage = { ...next, threadId: targetThread, idempotencyKey: 'fresh-valid' }

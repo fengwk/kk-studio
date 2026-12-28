@@ -151,11 +151,37 @@ export interface ClearBoundPendingResult {
   discardedInvalid: boolean
 }
 
-export async function loadBoundPendingMessage(userId: string, threadId: string): Promise<LoadBoundPendingResult> {
+const inFlightLoads = new WeakMap<IDBFactory, Map<string, Promise<LoadBoundPendingResult>>>()
+
+async function loadBoundPendingMessageOnce(userId: string, threadId: string): Promise<LoadBoundPendingResult> {
   const { stored, discardedInvalid } = await transact(userId, threadId, { type: 'load' })
   if (!stored) return { pending: null, discardedInvalid }
   const { turnRequest, idempotencyKey, localDraft } = stored
   return { pending: { threadId, turnRequest, idempotencyKey, localDraft, unknownOutcome: true }, discardedInvalid }
+}
+
+/**
+ * 并发读取同一 (userId, threadId) 时共享同一次加载与原子清理结果，保证后挂载的活跃 effect 也能拿到 discardedInvalid。
+ * Promise 落定即移出表，后续调用仍重新读取权威存储。
+ */
+export function loadBoundPendingMessage(userId: string, threadId: string): Promise<LoadBoundPendingResult> {
+  const factory = globalThis.indexedDB
+  if (!factory || !threadId) return loadBoundPendingMessageOnce(userId, threadId)
+  let byThread = inFlightLoads.get(factory)
+  if (!byThread) {
+    byThread = new Map()
+    inFlightLoads.set(factory, byThread)
+  }
+  const key = JSON.stringify([userId, threadId])
+  const existing = byThread.get(key)
+  if (existing) return existing
+  const load = loadBoundPendingMessageOnce(userId, threadId)
+  byThread.set(key, load)
+  const release = () => {
+    if (byThread.get(key) === load) byThread.delete(key)
+  }
+  void load.then(release, release)
+  return load
 }
 
 export async function saveBoundPendingMessage(
