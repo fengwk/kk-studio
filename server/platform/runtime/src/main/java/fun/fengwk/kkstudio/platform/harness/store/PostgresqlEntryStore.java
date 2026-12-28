@@ -8,6 +8,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -110,6 +112,7 @@ final class PostgresqlEntryStore implements EntryStore {
       where depth = 0
          or kind = 'ROOT'
          or kind = 'SETTINGS'
+         or kind = 'NATIVE_LAUNCH'
          or (kind = 'TURN_START' and payload ->> 'reason' <> 'COMPACTION')
       order by depth desc
       """;
@@ -143,7 +146,7 @@ final class PostgresqlEntryStore implements EntryStore {
               coalesce(a.non_control_id, case when e.kind not in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION') then e.id end),
               coalesce(a.turn_id, case when e.kind in ('TURN_START', 'TURN_END') then e.id end),
               coalesce(a.settings_id, case
-                  when e.kind in ('ROOT', 'SETTINGS') or (e.kind = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id end),
+                  when e.kind in ('ROOT', 'SETTINGS', 'NATIVE_LAUNCH') or (e.kind = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id end),
               coalesce(a.needed_ref, case
                   when a.non_control_id is null and e.kind = 'TURN_END' then cast(e.payload ->> 'turnStartEntryId' as uuid) end),
               coalesce(a.reference_id, case
@@ -239,7 +242,7 @@ final class PostgresqlEntryStore implements EntryStore {
     List<Entry> nextPath = new ArrayList<>(parentPath.entries());
     nextPath.add(entry);
     EntryPath candidatePath = new EntryPath(nextPath);
-    if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+    if (entry.payload() instanceof IdentityPayload start && start.identity() != null) {
       TurnAuthorizationStore.persist(
           tx,
           List.of(
@@ -285,7 +288,7 @@ final class PostgresqlEntryStore implements EntryStore {
     EntryPath path = new EntryPath(candidate);
     List<TurnAuthorizationStore.Source> forkSources = new ArrayList<>();
     for (Entry entry : entries) {
-      if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+      if (entry.payload() instanceof IdentityPayload start && start.identity() != null) {
         forkSources.add(
             new TurnAuthorizationStore.Source(
                 entry.sessionId(), start.ownerThreadId(), start.identity()));
@@ -580,6 +583,8 @@ final class PostgresqlEntryStore implements EntryStore {
         if (start.reason() != TurnStartReason.COMPACTION) {
           return start.settings();
         }
+      } else if (payload instanceof NativeLaunchPayload launch) {
+        return launch.settings();
       } else if (payload instanceof SettingsPayload applied) {
         return applied.settings();
       } else if (payload instanceof RootPayload root) {
@@ -674,6 +679,9 @@ final class PostgresqlEntryStore implements EntryStore {
     if (entry.payload() instanceof TurnStartPayload start
         && start.reason() != TurnStartReason.COMPACTION) {
       return start.settings();
+    }
+    if (entry.payload() instanceof NativeLaunchPayload launch) {
+      return launch.settings();
     }
     if (entry.payload() instanceof SettingsPayload applied) {
       return applied.settings();

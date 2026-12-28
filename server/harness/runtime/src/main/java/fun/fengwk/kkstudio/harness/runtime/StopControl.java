@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -377,7 +378,7 @@ final class StopControl {
         continue;
       }
       var anchor = tx.entries().find(fact.turnStartEntryId()).orElseThrow();
-      if (anchor.payload() instanceof TurnStartPayload start
+      if (anchor.payload() instanceof IdentityPayload start
           && start.ownerThreadId().equals(thread.id())
           && start.identity() != null
           && (revoked.test(start.identity()) || revokedExecution.test(start.identity(), fact))) {
@@ -443,9 +444,12 @@ final class StopControl {
   private static TurnIdentity closedLocalAwaitingExit(
       HarnessStore.Transaction tx, ThreadState thread) {
     var current = tx.entries().loadCurrent(thread.headEntryId());
-    var anchor = current.referencedTurnStartEntry();
+    var anchor =
+        current.referencedTurnStartEntry() != null
+            ? current.referencedTurnStartEntry()
+            : current.headIgnoringTrailingControlEntries();
     if (anchor == null
-        || !(anchor.payload() instanceof TurnStartPayload start)
+        || !(anchor.payload() instanceof IdentityPayload start)
         || !start.ownerThreadId().equals(thread.id())
         || start.identity() == null) {
       return null;
@@ -459,7 +463,7 @@ final class StopControl {
                             .find(fact.turnStartEntryId())
                             .filter(
                                 entry ->
-                                    entry.payload() instanceof TurnStartPayload source
+                                    entry.payload() instanceof IdentityPayload source
                                         && thread.id().equals(source.ownerThreadId())
                                         && start.identity().equals(source.identity()))
                             .isPresent())
@@ -497,7 +501,7 @@ final class StopControl {
       HarnessStore.Transaction tx, StopCommand command, Entry boundary, UUID actorId, UUID turnId) {
     List<Entry> entries = tx.entries().loadPath(boundary.id()).entries();
     for (int i = entries.size() - 1; i >= 0; i--) {
-      if (entries.get(i).payload() instanceof TurnStartPayload start
+      if (entries.get(i).payload() instanceof IdentityPayload start
           && command.threadId().equals(start.ownerThreadId())
           && start.identity() != null) {
         if (matchesIdentity(start.identity(), actorId, turnId)) {

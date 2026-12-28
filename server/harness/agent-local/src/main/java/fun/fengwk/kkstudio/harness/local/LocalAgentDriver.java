@@ -233,6 +233,11 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   @Override
+  public boolean defersTurnStart(TurnStartReason reason) {
+    return reason == TurnStartReason.INPUT;
+  }
+
+  @Override
   public TurnResolution resolveTurn(
       UUID rootSessionId,
       ThreadState thread,

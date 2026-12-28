@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedEnvironment;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalLaunch;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -22,7 +23,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -308,7 +309,7 @@ class LocalHistoryWriterPostgresqlTest {
       var env = EnvironmentId.of(UUID.randomUUID());
       seedEnvironment(env.value());
       UUID runId = UUID.randomUUID();
-      var seed = seedLocalTurn(store, env, runId);
+      var seed = seedLocalLaunch(store, env, runId);
       UUID close = requested ? UUID.randomUUID() : null;
       store.transaction(
           tx -> {
@@ -333,21 +334,31 @@ class LocalHistoryWriterPostgresqlTest {
                         TurnEndReason.USER_STOP);
             assertEquals(thread.version() + 1, result.thread().version());
             var path = tx.entries().loadPath(result.thread().headEntryId());
-            var endId = path.entries().getLast().id();
-            var end = (TurnEndPayload) path.entries().getLast().payload();
-            assertEquals(
-                kind.equals("completed")
-                    ? TurnEndOutcome.COMPLETED
-                    : kind.equals("aborted")
-                        ? (requested ? TurnEndOutcome.STOPPED : TurnEndOutcome.CANCELLED)
-                        : TurnEndOutcome.FAILED,
-                end.outcome());
-            assertEquals(
+            assertTrue(
+                path.entries().stream()
+                    .noneMatch(
+                        e ->
+                            e.payload() instanceof TurnStartPayload
+                                || e.payload() instanceof TurnEndPayload));
+            var last = path.entries().getLast();
+            var terminal = (NativeTerminalPayload) last.payload();
+            String expectedStatus =
                 kind.equals("completed")
                     ? "SUCCEEDED"
-                    : kind.equals("aborted") ? "CANCELLED" : "FAILED",
-                privateStore(tx).find(runId).orElseThrow().terminalStatus());
-            assertEquals(endId, privateStore(tx).find(runId).orElseThrow().lastTurnEndEntryId());
+                    : kind.equals("aborted") ? "CANCELLED" : "FAILED";
+            assertEquals(expectedStatus, terminal.status());
+            var runRow = privateStore(tx).find(runId).orElseThrow();
+            assertEquals(expectedStatus, runRow.terminalStatus());
+            assertEquals(last.id(), runRow.terminalEntryId());
+            assertNull(runRow.lastTurnEndEntryId());
+            if (expectedStatus.equals("FAILED")) {
+              assertEquals(
+                  kind.equals("handled") ? "LOCAL_INPUT_HANDLED" : "NATIVE_REJECTED",
+                  terminal.error().code());
+              assertFalse(terminal.error().message().isBlank());
+            } else {
+              assertNull(terminal.error());
+            }
             return null;
           });
     }

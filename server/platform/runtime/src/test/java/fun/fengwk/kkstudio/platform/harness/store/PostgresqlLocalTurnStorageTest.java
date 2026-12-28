@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.localPreparation;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalLaunch;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -547,7 +549,7 @@ class PostgresqlLocalTurnStorageTest {
           assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, second.id())).isEmpty());
           assertEquals(
               identity,
-              ((TurnStartPayload) tx.entries().find(second.launchEntryId()).orElseThrow().payload())
+              ((IdentityPayload) tx.entries().find(second.launchEntryId()).orElseThrow().payload())
                   .identity());
           return null;
         });
@@ -775,7 +777,7 @@ class PostgresqlLocalTurnStorageTest {
                 epoch,
                 1,
                 EventKind.RECORD,
-                "{\"type\":\"session\",\"nativeSessionId\":\"old\"}",
+                "{\"type\":\"session\",\"nativeSessionId\":\"old\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}",
                 false)));
     var target = runtime.findExecutionAbandonmentTarget(threadId, turnId).orElseThrow();
     assertEquals(fixture.start(), target.turnStartEntryId());
@@ -851,7 +853,7 @@ class PostgresqlLocalTurnStorageTest {
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    seedLocalTurn(store, env, turnId);
+    seedLocalLaunch(store, env, turnId);
     var journal =
         new PostgresqlLocalTurnJournal(
             store,
@@ -876,9 +878,8 @@ class PostgresqlLocalTurnStorageTest {
         "The Local turn was rejected: LOCAL_PLAN_INCOMPATIBLE",
         jdbc.queryForObject(
             """
-            select failure.payload #>> '{error,message}' from local_execution turn
-            join harness_entry turn_end on turn_end.id = turn.terminal_entry_id
-            join harness_entry failure on failure.id = turn_end.parent_entry_id
+            select terminal.payload #>> '{error,message}' from local_execution turn
+            join harness_entry terminal on terminal.id = turn.terminal_entry_id and terminal.kind = 'NATIVE_TERMINAL'
             where turn.id = ?
             """,
             String.class,
@@ -973,7 +974,7 @@ class PostgresqlLocalTurnStorageTest {
                           1,
                           EventKind.RECORD,
                           """
-                          {"type":"session","nativeSessionId":"fixture","capabilities":{}}
+                          {"type":"session","nativeSessionId":"fixture","capabilities":{"answer":false,"steer":false,"stopJob":false}}
                           """,
                           false);
                     }

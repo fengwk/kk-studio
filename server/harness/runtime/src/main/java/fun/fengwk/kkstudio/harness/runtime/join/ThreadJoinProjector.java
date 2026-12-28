@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -68,6 +69,9 @@ public final class ThreadJoinProjector {
     EntryPath path = requireTerminalPath(tx, join, appliedStart);
     if (path.head().payload() instanceof StopPayload stop) {
       return Optional.of(toStopReceipt(join, path, appliedStart, stop));
+    }
+    if (path.head().payload() instanceof NativeTerminalPayload terminal) {
+      return Optional.of(toNativeTerminalReceipt(join, terminal));
     }
     TurnEndPayload end = requireTurnEnd(join, path);
     return Optional.of(toReceipt(join, path, appliedStart, end));
@@ -145,6 +149,30 @@ public final class ThreadJoinProjector {
         null,
         extractLastAssistantText(path, startIndex),
         lastErrorText != null ? lastErrorText : fallback);
+  }
+
+  private static ThreadJoinReceipt toNativeTerminalReceipt(
+      ThreadJoin join, NativeTerminalPayload terminal) {
+    return switch (terminal.status()) {
+      case "FAILED" -> new ThreadJoinReceipt(
+          join.invocationId(),
+          join.childThreadId(),
+          ThreadJoinOutcome.ERROR,
+          null,
+          null,
+          terminal.error().message());
+      case "CANCELLED" -> new ThreadJoinReceipt(
+          join.invocationId(),
+          join.childThreadId(),
+          ThreadJoinOutcome.CANCELLED,
+          null,
+          null,
+          "Cancelled before completion.");
+      case "SUCCEEDED" -> new ThreadJoinReceipt(
+          join.invocationId(), join.childThreadId(), ThreadJoinOutcome.COMPLETED, null, null, null);
+      default -> throw new IllegalStateException(
+          "unsupported native terminal status: " + terminal.status());
+    };
   }
 
   private static ThreadJoinReceipt toReceipt(

@@ -5,8 +5,8 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -58,7 +58,7 @@ public final class ExecutionExitAbandonment {
         .flatMap(
             entry -> {
               if (!entry.sessionId().equals(thread.sessionId())
-                  || !(entry.payload() instanceof TurnStartPayload start)
+                  || !(entry.payload() instanceof IdentityPayload start)
                   || !thread.id().equals(start.ownerThreadId())
                   || start.identity() == null) {
                 return Optional.empty();

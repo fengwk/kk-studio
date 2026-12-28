@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.driver;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -25,12 +26,19 @@ public final class TurnDrivers {
   public static TurnIdentity latestOwnedIdentity(EntryCurrentState state, UUID threadId) {
     Objects.requireNonNull(state, "state");
     Objects.requireNonNull(threadId, "threadId");
-    Entry entry =
-        state.openTurnStartEntry() != null
-            ? state.openTurnStartEntry()
-            : state.referencedTurnStartEntry();
+    Entry entry = state.openTurnStartEntry();
+    if (entry == null) {
+      Entry semanticHead = state.headIgnoringTrailingControlEntries();
+      if (semanticHead.payload() instanceof IdentityPayload
+          && !(semanticHead.payload() instanceof TurnStartPayload)) {
+        entry = semanticHead;
+      }
+    }
+    if (entry == null) {
+      entry = state.referencedTurnStartEntry();
+    }
     if (entry != null
-        && entry.payload() instanceof TurnStartPayload start
+        && entry.payload() instanceof IdentityPayload start
         && threadId.equals(start.ownerThreadId())
         && start.identity() != null) {
       return start.identity();

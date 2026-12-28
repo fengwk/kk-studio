@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -30,6 +31,7 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -132,12 +134,12 @@ final class LocalTurnWork {
     }
   }
 
-  TurnStartPayload start() {
-    return (TurnStartPayload) tx.entries().find(turn.launchEntryId()).orElseThrow().payload();
+  IdentityPayload launchAnchor() {
+    return (IdentityPayload) tx.entries().find(turn.launchEntryId()).orElseThrow().payload();
   }
 
   TurnIdentity identity() {
-    return start().identity();
+    return launchAnchor().identity();
   }
 
   ThreadCommand steerCommand() {
@@ -244,6 +246,10 @@ final class LocalTurnWork {
                   runtime);
       thread = result.thread();
       turn = local.find(turn.id()).orElseThrow();
+      if (turn.terminalStatus() != null && turn.terminalEntryId() != null) {
+        ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
+            tx, thread, turn.terminalEntryId(), null, tx.now(), false, drivers.get());
+      }
     }
     var liveIds =
         projection.checkpoint().liveJobs().stream()
@@ -304,12 +310,13 @@ final class LocalTurnWork {
         && "SUCCEEDED".equals(ended.terminalStatus())
         && fact.abandonedAt() == null
         && evidence == ExecutionExitState.REMOTE_ACKNOWLEDGED) {
-      var start = start();
+      var anchor = launchAnchor();
       local
           .binding(thread.id())
           .ifPresent(
               binding -> {
-                if (start.reason() == TurnStartReason.COMPACTION) {
+                if (anchor instanceof TurnStartPayload start
+                    && start.reason() == TurnStartReason.COMPACTION) {
                   // Compact never sends a reminder; retain the previous injection hash.
                   if (binding.head() != null
                       && binding

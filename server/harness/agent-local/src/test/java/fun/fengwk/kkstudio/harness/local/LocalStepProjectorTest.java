@@ -47,13 +47,11 @@ class LocalStepProjectorTest {
                   : checkpoint.nativeSession().nativeSessionId());
       var failed =
           projector.terminate(checkpoint, new LocalStepFrame.Outcome("completed", null, null));
-      var open = (LocalStepAction.OpenStep) failed.actions().getFirst();
-      assertEquals(
-          List.of("steer:1"), ((LocalStepAction.Opening.SteerInputs) open.opening()).requestIds());
-      var close = (LocalStepAction.CloseStep) failed.actions().get(1);
+      var finish = (LocalStepAction.Finish) failed.actions().getFirst();
+      assertEquals(List.of("steer:1"), finish.unansweredRequestIds());
       assertEquals(
           receipt.equals("DELIVERED") ? "LOCAL_INPUT_UNANSWERED" : "LOCAL_INPUT_UNCERTAIN",
-          close.errorCode());
+          finish.outcome().code());
       assertTrue(failed.checkpoint().ended());
       assertTrue(
           projector
@@ -62,9 +60,9 @@ class LocalStepProjectorTest {
               .isEmpty());
       var stopped =
           projector.terminate(checkpoint, new LocalStepFrame.Outcome("aborted", null, null));
-      assertEquals(
-          LocalStepAction.StepOutcome.STOPPED,
-          ((LocalStepAction.CloseStep) stopped.actions().get(1)).outcome());
+      var stoppedFinish = (LocalStepAction.Finish) stopped.actions().getFirst();
+      assertEquals("aborted", stoppedFinish.outcome().kind());
+      assertEquals(List.of("steer:1"), stoppedFinish.unansweredRequestIds());
     }
   }
 
@@ -249,14 +247,9 @@ class LocalStepProjectorTest {
                     1,
                     "\"outcome\":{\"kind\":\"failed\",\"code\":\"session_open_failed\",\"message\":\"not signed in\"}"));
     assertTrue(projection.checkpoint().ended());
-    var failed =
-        projection.actions().stream()
-            .filter(LocalStepAction.CloseStep.class::isInstance)
-            .map(LocalStepAction.CloseStep.class::cast)
-            .findFirst()
-            .orElseThrow();
-    assertEquals("SESSION_OPEN_FAILED", failed.errorCode());
-    assertEquals("not signed in", failed.errorMessage());
+    var failed = (LocalStepAction.Finish) projection.actions().getLast();
+    assertEquals("SESSION_OPEN_FAILED", failed.outcome().code());
+    assertEquals("not signed in", failed.outcome().message());
     assertThrows(
         LocalStepProtocol.ProtocolException.class,
         () ->
@@ -274,14 +267,13 @@ class LocalStepProjectorTest {
             "{\"type\":\"ended\",\"streamEpoch\":\"e\",\"seq\":1,\"outcome\":{\"kind\":\"failed\","
                 + "\"code\":\"launch_failed\",\"message\":\"could not launch the local bridge\"}}");
     var failed =
-        new LocalStepProjector(EXECUTION, "claude")
-            .apply(LocalStepCheckpoint.initial(), ended).actions().stream()
-                .filter(LocalStepAction.CloseStep.class::isInstance)
-                .map(LocalStepAction.CloseStep.class::cast)
-                .findFirst()
-                .orElseThrow();
-    assertEquals("LAUNCH_FAILED", failed.errorCode());
-    assertEquals("could not launch the local bridge", failed.errorMessage());
+        (LocalStepAction.Finish)
+            new LocalStepProjector(EXECUTION, "claude")
+                .apply(LocalStepCheckpoint.initial(), ended)
+                .actions()
+                .getLast();
+    assertEquals("LAUNCH_FAILED", failed.outcome().code());
+    assertEquals("could not launch the local bridge", failed.outcome().message());
   }
 
   @Test

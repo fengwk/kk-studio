@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.local;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.*;
@@ -12,6 +13,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -44,17 +46,22 @@ public final class LocalHistoryWriter {
     for (var action : actions) {
       if (action instanceof LocalStepAction.OpenStep open) {
         if (writer.start == null) {
-          var first = writer.first;
+          TurnStartReason turnReason =
+              open.opening() instanceof LocalStepAction.Opening.Continuation
+                  ? TurnStartReason.CONTINUATION
+                  : TurnStartReason.INPUT;
           writer.start =
               writer.add(
                   new TurnStartPayload(
-                      open.opening() instanceof LocalStepAction.Opening.Continuation
-                          ? TurnStartReason.CONTINUATION
-                          : TurnStartReason.INPUT,
-                      first.settings(),
-                      first.ownerThreadId(),
-                      null,
-                      first.identity()));
+                      turnReason, writer.settings, writer.ownerThreadId, null, writer.identity));
+          if (writer.initialInputPending) {
+            writer.initialInputPending = false;
+            if (turnReason == TurnStartReason.INPUT) {
+              for (AgentMessage message : writer.initialInput) {
+                writer.add(new MessagePayload(message, null, null));
+              }
+            }
+          }
         }
         if (open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
           for (String requestId : steer.requestIds()) {
@@ -116,7 +123,7 @@ public final class LocalHistoryWriter {
       } else if (action instanceof LocalStepAction.Finish finish) {
         String kind = finish.outcome().kind();
         if (writer.start != null) {
-          boolean compact = writer.first.reason() == TurnStartReason.COMPACTION;
+          boolean compact = writer.reason == TurnStartReason.COMPACTION;
           if (kind.equals("completed")) {
             if (compact) {
               if (!writer.compacted) {
@@ -160,7 +167,43 @@ public final class LocalHistoryWriter {
               case "aborted" -> "CANCELLED";
               default -> "FAILED";
             };
-        writer.local.end(run.id(), writer.lastEnd, writer.status);
+        if (writer.lastEnd == null) {
+          String terminalStatus =
+              kind.equals("aborted")
+                  ? "CANCELLED"
+                  : !finish.unansweredRequestIds().isEmpty() ? "FAILED" : writer.status;
+          List<AgentMessage> unanswered = new ArrayList<>();
+          List<ThreadCommand> applied = new ArrayList<>();
+          for (String requestId : finish.unansweredRequestIds()) {
+            ThreadCommand command = steerCommands.apply(requestId);
+            var userInput = (UserMessageCommandPayload) command.payload();
+            unanswered.add(userInput.message());
+            applied.add(command);
+          }
+          AssistantError error = null;
+          if (terminalStatus.equals("FAILED")) {
+            String code = finish.outcome().code();
+            String message = finish.outcome().message();
+            error =
+                new AssistantError(
+                    code == null || code.isBlank() ? "LOCAL_EXECUTION_FAILED" : code,
+                    message == null || message.isBlank()
+                        ? "The Local native execution ended before a model turn."
+                        : message);
+          }
+          UUID terminalFactId =
+              writer.add(
+                  new NativeTerminalPayload(
+                      writer.identity, writer.ownerThreadId, terminalStatus, error, unanswered));
+          if (!applied.isEmpty()) {
+            tx.commands()
+                .update(
+                    applied.stream().map(command -> command.markApplied(terminalFactId)).toList());
+          }
+          writer.local.end(run.id(), terminalFactId, terminalStatus);
+        } else {
+          writer.local.end(run.id(), writer.lastEnd, writer.status);
+        }
       }
     }
     if (!writer.head.equals(thread.headEntryId())) {
@@ -174,7 +217,12 @@ public final class LocalHistoryWriter {
     final LocalExecutionStore.Execution run;
     final DriverCommit commit;
     final LocalExecutionStore local;
-    final TurnStartPayload first;
+    final BranchSettings settings;
+    final UUID ownerThreadId;
+    final TurnIdentity identity;
+    final TurnStartReason reason;
+    final List<AgentMessage> initialInput;
+    boolean initialInputPending;
     UUID head;
     UUID start;
     UUID lastEnd;
@@ -190,12 +238,39 @@ public final class LocalHistoryWriter {
       this.run = run;
       commit = DriverCommits.of(tx, LocalAgentDriver.ID);
       local = commit.privateStorage(LocalExecutionStore.class);
-      first = (TurnStartPayload) tx.entries().find(run.launchEntryId()).orElseThrow().payload();
+      var launchEntry = tx.entries().find(run.launchEntryId()).orElseThrow();
+      if (launchEntry.payload() instanceof NativeLaunchPayload launch) {
+        settings = launch.settings();
+        ownerThreadId = launch.ownerThreadId();
+        identity = launch.identity();
+        reason = TurnStartReason.INPUT;
+        initialInput = launch.input();
+      } else if (launchEntry.payload() instanceof TurnStartPayload first) {
+        settings = first.settings();
+        ownerThreadId = first.ownerThreadId();
+        identity = first.identity();
+        reason = first.reason();
+        initialInput = List.of();
+      } else {
+        throw new IllegalStateException("local launch entry is not a launch anchor");
+      }
       this.runtime = runtime == null ? LocalAgentDriver.decodePlan(run.plan()).runtime() : runtime;
       head = thread.headEntryId();
+      var headPath = tx.entries().loadPath(head).entries();
+      boolean turnAlreadyStarted = false;
+      boolean afterLaunch = false;
+      for (Entry entry : headPath) {
+        if (entry.id().equals(run.launchEntryId())) {
+          afterLaunch = true;
+        } else if (afterLaunch && entry.payload() instanceof TurnStartPayload) {
+          turnAlreadyStarted = true;
+          break;
+        }
+      }
+      initialInputPending = !initialInput.isEmpty() && !turnAlreadyStarted;
       var open = tx.entries().loadCurrent(head).openTurnStartEntry();
       start = open == null ? null : open.id();
-      if (open != null && first.reason() == TurnStartReason.COMPACTION) {
+      if (open != null && reason == TurnStartReason.COMPACTION) {
         var path = tx.entries().loadPath(head).entries();
         boolean current = false;
         for (var entry : path) {

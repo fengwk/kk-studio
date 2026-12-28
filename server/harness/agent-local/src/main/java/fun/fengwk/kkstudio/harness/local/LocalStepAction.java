@@ -63,5 +63,14 @@ public sealed interface LocalStepAction {
 
   record Resume() implements LocalStepAction {}
 
-  record Finish(LocalStepFrame.Outcome outcome) implements LocalStepAction {}
+  record Finish(LocalStepFrame.Outcome outcome, List<String> unansweredRequestIds)
+      implements LocalStepAction {
+    public Finish(LocalStepFrame.Outcome outcome) {
+      this(outcome, List.of());
+    }
+
+    public Finish {
+      unansweredRequestIds = List.copyOf(unansweredRequestIds);
+    }
+  }
 }

@@ -79,7 +79,7 @@ select pg_temp.assert_true('turn authorization reference and turn outcome partia
         (i.indnkeyatts <> 3 or (i.indoption[2] & 1) = 1))
      from (values
         ('idx_harness_entry_control_authorization'::regclass, 'harness_entry'::regclass,
-            '(((kind)::text = ''TURN_START''::text) AND ((payload ->> ''identity''::text) IS NOT NULL))',
+            '(((kind)::text = ANY ((ARRAY[''TURN_START''::character varying, ''NATIVE_LAUNCH''::character varying, ''NATIVE_TERMINAL''::character varying])::text[])) AND ((payload ->> ''identity''::text) IS NOT NULL))',
             array['((payload ->> ''identity''::text)::uuid)']),
         ('idx_harness_entry_turn_end_start'::regclass, 'harness_entry'::regclass,
             '((kind)::text = ''TURN_END''::text)',

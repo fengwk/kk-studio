@@ -104,7 +104,7 @@ class LocalNativeBindingTest {
                 LocalExecutionStore.class.getClassLoader(),
                 new Class<?>[] {LocalExecutionStore.class},
                 (proxy, method, args) -> {
-                  if (method.getName().equals("openTurns")) {
+                  if (method.getName().equals("openExecutions")) {
                     assertEquals(threadId, args[0]);
                     return hasRun ? List.of(run) : List.of();
                   }

@@ -19,6 +19,8 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
@@ -224,6 +226,8 @@ public final class VisibleHistory {
     return switch (source) {
       case SystemPayload ignored -> null;
       case NativeCompactionPayload ignored -> null;
+      case NativeLaunchPayload ignored -> null;
+      case NativeTerminalPayload ignored -> null;
       case RootPayload root -> new RootPayload(sharedSettings(root.settings(), publicFields));
       case SettingsPayload settings -> new SettingsPayload(
           sharedSettings(settings.settings(), publicFields), settings.ownerThreadId());

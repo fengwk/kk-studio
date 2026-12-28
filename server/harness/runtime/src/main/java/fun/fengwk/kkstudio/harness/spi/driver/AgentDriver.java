@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -117,6 +118,15 @@ public interface AgentDriver {
       CompactThreadCommand.Idle target, ThreadState thread, EntryPath path, DriverStorage storage) {
     return ManualCompactionAvailability.disabled(
         ManualCompactionAvailability.DisabledReason.EXECUTION_UNSUPPORTED);
+  }
+
+  /**
+   * 该 Driver 对给定 reason 是否在准入时延后写入模型 TURN_START：返回 true 时 Runtime 先写原生启动事实 Entry
+   * 锚定本次输入与身份，直到模型步骤证据由 Driver 自行写 TURN_START；准入/启动阶段无模型的拒绝或终止由 Runtime/Driver 写独立终止事实 Entry 闭合，不写
+   * TURN_END。
+   */
+  default boolean defersTurnStart(TurnStartReason reason) {
+    return false;
   }
 
   /**

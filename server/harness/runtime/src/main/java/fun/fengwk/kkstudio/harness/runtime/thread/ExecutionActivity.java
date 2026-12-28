@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -147,6 +148,9 @@ public record ExecutionActivity(
         }
       }
       if (identity == null) {
+        identity = ownIdentity(state.headIgnoringTrailingControlEntries(), thread.id());
+      }
+      if (identity == null) {
         identity = ownIdentity(state.referencedTurnStartEntry(), thread.id());
       }
     }
@@ -268,7 +272,7 @@ public record ExecutionActivity(
 
   private static TurnIdentity ownIdentity(Entry entry, UUID threadId) {
     return entry != null
-            && entry.payload() instanceof TurnStartPayload start
+            && entry.payload() instanceof IdentityPayload start
             && threadId.equals(start.ownerThreadId())
         ? start.identity()
         : null;

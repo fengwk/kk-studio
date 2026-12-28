@@ -11,6 +11,8 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -206,6 +208,117 @@ public final class LocalTurnStoreTestSupport {
 
   public static LocalExecutionStore privateStore(HarnessStore.Transaction tx) {
     return tx.driverStorage(LocalAgentDriver.ID, LocalExecutionStore.class);
+  }
+
+  /**
+   * Seeds a pre-model native launch whose anchor is an independent NATIVE_LAUNCH fact, not an open
+   * TURN_START.
+   */
+  public static Seed seedLocalLaunch(HarnessStore store, EnvironmentId env, UUID runId) {
+    UUID controlId = UUID.randomUUID();
+    var plan =
+        new LocalTurnPlan(
+            "claude",
+            "",
+            "",
+            "",
+            List.of(),
+            "/fixture",
+            "",
+            "",
+            "",
+            List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "fixture")),
+            false);
+    String preparationJson = localPreparation(env);
+    String configHash = LocalAgentDriver.configHash(preparationJson, LOCAL_EXECUTION);
+    UUID actor = UUID.randomUUID();
+    UUID agent = UUID.randomUUID();
+    var settings =
+        new BranchSettings(agent, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    jdbc.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        actor,
+        actor.toString().replace("-", ""));
+    UUID agentEnvironment = UUID.randomUUID();
+    jdbc.update(
+        "insert into environment(id, owner_user_id, name, config) values (?, ?, 'fixture', '{}'::jsonb)",
+        agentEnvironment,
+        actor);
+    jdbc.update(
+        "insert into agent(id, owner_user_id, name, driver, environment_id, runtime) values (?, ?, 'fixture', 'local', ?, 'claude')",
+        agent,
+        actor,
+        agentEnvironment);
+    UUID environmentOwner =
+        jdbc.queryForObject(
+            "select owner_user_id from environment where id = ?", UUID.class, env.value());
+    return store.transaction(
+        tx -> {
+          UUID sessionId = tx.nextId();
+          UUID threadId = tx.nextId();
+          UUID root = tx.nextId();
+          UUID start = tx.nextId();
+          var identity =
+              new TurnIdentity(
+                  controlId,
+                  actor,
+                  new UUID(0L, 999L),
+                  new TurnIdentity.AgentRef(agent, actor, "local"),
+                  new TurnIdentity.Placement(env.value(), environmentOwner, "/fixture"),
+                  List.of(),
+                  0);
+          tx.sessions().insert(session(sessionId));
+          tx.entries()
+              .insert(new Entry(root, sessionId, null, new RootPayload(settings), tx.now()));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      start,
+                      sessionId,
+                      root,
+                      new NativeLaunchPayload(
+                          identity,
+                          settings,
+                          threadId,
+                          List.of(((MessagePayload) userMessagePayload()).message())),
+                      tx.now()));
+          tx.threads().insert(threadState(threadId, sessionId, start, 1, 0, tx.now(), tx.now()));
+          privateStore(tx)
+              .bind(
+                  new LocalExecutionStore.Binding(
+                      threadId,
+                      sessionId,
+                      actor,
+                      agent,
+                      env.value(),
+                      "/fixture",
+                      preparationJson,
+                      configHash,
+                      null,
+                      null));
+          privateStore(tx)
+              .insert(
+                  new LocalExecutionStore.Execution(
+                      runId,
+                      sessionId,
+                      threadId,
+                      start,
+                      env.value(),
+                      HarnessJson.STRICT_DECIMAL.valueToTree(plan).toString(),
+                      "{}",
+                      null,
+                      null,
+                      false,
+                      null,
+                      0,
+                      null,
+                      null,
+                      null,
+                      null));
+          tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, runId), env);
+          return new Seed(threadId, start, start, actor);
+        });
   }
 
   public static void setNativeSessionId(

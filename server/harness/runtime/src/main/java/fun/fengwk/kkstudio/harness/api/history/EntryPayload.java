@@ -19,7 +19,9 @@ public sealed interface EntryPayload
         TurnEndPayload,
         StopPayload,
         NotificationPayload,
-        SettingsPayload {
+        SettingsPayload,
+        NativeLaunchPayload,
+        NativeTerminalPayload {
 
   /** 返回该负载对应的 Entry 类型。 */
   EntryType type();

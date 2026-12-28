@@ -76,25 +76,34 @@ class LocalAppendPostgresqlTest {
   private final UUID run = UUID.randomUUID();
   private final UUID node = UUID.randomUUID();
   private final Route route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
-  private final Seed seed;
-  private final PostgresqlLocalTurnJournal journal;
+  private Seed seed;
+  private PostgresqlLocalTurnJournal journal;
   private final PostgresqlLocalTurnJournal.Preparation preparation =
       mock(PostgresqlLocalTurnJournal.Preparation.class);
   private ClaimedWork claim;
   private int sequence;
 
   LocalAppendPostgresqlTest() {
+    setup(false);
+  }
+
+  private void setup(boolean launch) {
+    resetStore();
+    reset(preparation);
     seedEnvironment(environment.value());
+    sequence = 0;
     String preparationJson = localPreparation(environment);
     seed =
-        seedLocalTurn(
-            store,
-            environment,
-            run,
-            preparationJson,
-            run,
-            LocalAgentDriver.configHash(
-                preparationJson, new ExecutionSelection("local", "{\"runtime\":\"claude\"}")));
+        (launch
+            ? seedLocalLaunch(store, environment, run)
+            : seedLocalTurn(
+                store,
+                environment,
+                run,
+                preparationJson,
+                run,
+                LocalAgentDriver.configHash(
+                    preparationJson, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"))));
     connectEnvironment(environment, node, route.instance(), route.generation());
     when(preparation.prepare(any(), any(), any(), any(), any()))
         .thenAnswer(
@@ -475,6 +484,17 @@ class LocalAppendPostgresqlTest {
                 privateStore(tx).find(run).orElseThrow().journal()));
   }
 
+  private List<String> launchTexts(UUID launchEntryId) {
+    return store.readSnapshot(
+        tx ->
+            ((NativeLaunchPayload) tx.entries().find(launchEntryId).orElseThrow().payload())
+                .input().stream()
+                    .flatMap(message -> message.contents().stream())
+                    .filter(TextMessageContent.class::isInstance)
+                    .map(content -> ((TextMessageContent) content).text())
+                    .toList());
+  }
+
   private List<String> appliedTexts() {
     return history().stream()
         .map(Entry::payload)
@@ -516,7 +536,7 @@ class LocalAppendPostgresqlTest {
             .filter(input -> input.type() == LocalTurnPlan.InputType.TEXT)
             .map(LocalTurnPlan.Input::value)
             .toList());
-    assertEquals(List.of("append-1", "append-2"), appliedTexts());
+    assertEquals(List.of("append-1", "append-2"), launchTexts(next.launchEntryId()));
     store.readSnapshot(
         tx -> {
           for (int i = 1; i <= 2; i++) {
@@ -642,7 +662,7 @@ class LocalAppendPostgresqlTest {
     assertEquals(List.of(), appliedTexts());
     exit();
     var next = advanceThread();
-    assertEquals(List.of("append-1", "append-2"), appliedTexts());
+    assertEquals(List.of("append-1", "append-2"), launchTexts(next.launchEntryId()));
     assertEquals(
         next.launchEntryId(),
         store.readSnapshot(
@@ -1067,7 +1087,7 @@ class LocalAppendPostgresqlTest {
         tx -> {
           var original = (TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload();
           var restarted =
-              (TurnStartPayload) tx.entries().find(next.launchEntryId()).orElseThrow().payload();
+              (IdentityPayload) tx.entries().find(next.launchEntryId()).orElseThrow().payload();
           assertEquals(original.identity().turnId(), restarted.identity().turnId());
           assertEquals(
               next.launchEntryId(),
@@ -1451,6 +1471,7 @@ class LocalAppendPostgresqlTest {
 
   @Test
   void explicitSnapshotRejectionPreservesItsCodeWithoutClaimingRemoteExit() {
+    setup(true);
     assertTrue(
         journal.observe(
             claim,
@@ -1467,12 +1488,9 @@ class LocalAppendPostgresqlTest {
                 null,
                 false,
                 NoStart.UNSPECIFIED)));
-    assertTrue(
-        history().stream()
-            .anyMatch(
-                e ->
-                    e.payload() instanceof AssistantErrorPayload error
-                        && error.error().code().equals("INVALID_PLAN")));
+    var lastEntry = history().getLast().payload();
+    assertInstanceOf(NativeTerminalPayload.class, lastEntry);
+    assertEquals("INVALID_PLAN", ((NativeTerminalPayload) lastEntry).error().code());
     assertFalse(
         store.<Boolean>readSnapshot(tx -> tx.exits().find(run).orElseThrow().state().confirmed()));
   }
@@ -1545,6 +1563,7 @@ class LocalAppendPostgresqlTest {
 
   @Test
   void projectorFailureEndsTurnWithProtocolErrorAndAbortsNative() {
+    setup(true);
     var logger = (Logger) LoggerFactory.getLogger(LocalTurnEventWriter.class);
     var logs = new ListAppender<ILoggingEvent>();
     logs.start();
@@ -1658,6 +1677,7 @@ class LocalAppendPostgresqlTest {
   /** 协议接受的帧必须能写进历史并读回；拒绝的帧以协议错误结束回合。两者都不能让同一批事件反复失败。 */
   @RepeatedTest(24)
   void everyFrameSequenceEndsTheTurnWithReadableHistory(RepetitionInfo repetition) {
+    setup(true);
     var random = new Random(repetition.getCurrentRepetition());
     if (random.nextBoolean()) {
       append(1);
@@ -1674,7 +1694,9 @@ class LocalAppendPostgresqlTest {
     assertNotNull(
         store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));
     var entries = history();
-    assertInstanceOf(TurnEndPayload.class, entries.getLast().payload());
+    assertTrue(
+        entries.getLast().payload() instanceof TurnEndPayload
+            || entries.getLast().payload() instanceof NativeTerminalPayload);
     var costs =
         new UsageCostProjectionService(
                 mock(ModelRepository.class), mock(ModelRuntimeConfigParser.class))

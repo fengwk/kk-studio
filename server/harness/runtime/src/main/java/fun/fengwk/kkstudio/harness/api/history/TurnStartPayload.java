@@ -21,7 +21,7 @@ public record TurnStartPayload(
     UUID ownerThreadId,
     CompactionStart compaction,
     TurnIdentity identity)
-    implements EntryPayload {
+    implements EntryPayload, IdentityPayload {
 
   public TurnStartPayload(TurnStartReason reason, BranchSettings settings, UUID ownerThreadId) {
     this(reason, settings, ownerThreadId, null, null);

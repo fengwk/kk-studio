@@ -130,6 +130,8 @@ public record EntryPath(List<Entry> entries) {
       if (entry.payload() instanceof TurnStartPayload start
           && start.reason() != TurnStartReason.COMPACTION) {
         settings = start.settings();
+      } else if (entry.payload() instanceof NativeLaunchPayload launch) {
+        settings = launch.settings();
       } else if (entry.payload() instanceof SettingsPayload applied) {
         settings = applied.settings();
       }
@@ -153,7 +155,9 @@ public record EntryPath(List<Entry> entries) {
       if (entry.payload() instanceof TurnStartPayload) {
         return Optional.of(entry);
       }
-      if (entry.payload() instanceof TurnEndPayload) {
+      if (entry.payload() instanceof TurnEndPayload
+          || entry.payload() instanceof NativeLaunchPayload
+          || entry.payload() instanceof NativeTerminalPayload) {
         return Optional.empty();
       }
     }
