@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -193,7 +194,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     await(
         () -> hasCompletedSummary(thread.threadId()), "threshold summary child", thread.threadId());
     assertCompactionSummary(thread.threadId(), CompactionTrigger.THRESHOLD, triggeringTurn);
-    assertRecoveryCompleted(thread.threadId(), 4);
+    assertRecoveryCompleted(thread.threadId(), 3);
   }
 
   @Test
@@ -218,7 +219,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
     await(
         () -> hasCompletedSummary(thread.threadId()), "overflow summary child", thread.threadId());
     assertCompactionSummary(thread.threadId(), CompactionTrigger.OVERFLOW, triggeringTurn);
-    assertRecoveryCompleted(thread.threadId(), 5);
+    assertRecoveryCompleted(thread.threadId(), 4);
   }
 
   private void seedCompactionHistory(CreatedThread thread) throws Exception {
@@ -381,6 +382,12 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
             .orElseThrow();
     assertEquals(trigger, start.compaction().trigger());
     assertEquals(triggeringTurn, start.identity().turnId());
+    assertTrue(
+        entries.stream()
+            .anyMatch(
+                e ->
+                    e.payload() instanceof CompactionEndPayload end
+                        && end.outcome() == TurnEndOutcome.COMPLETED));
     assertTrue(hasSummaryChild(threadId));
     assertTrue(entries.stream().anyMatch(entry -> entry.payload() instanceof CompactionPayload));
     assertCompactionChildInheritsIdentity(threadId, start.identity());

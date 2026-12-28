@@ -1499,8 +1499,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
         """
         select e.kind from harness_entry start_entry
           join harness_execution_exit x on x.turn_start_entry_id = start_entry.id
-          join harness_entry end_entry on end_entry.kind = 'TURN_END'
-            and (end_entry.payload ->> 'turnStartEntryId')::uuid = start_entry.id
+          join local_turn_execution l on l.id = x.execution_id and l.turn_start_entry_id = start_entry.id
+          join harness_entry end_entry on end_entry.id = l.turn_end_entry_id
           join harness_entry e on e.session_id = start_entry.session_id
             and e.sequence > start_entry.sequence and e.sequence < end_entry.sequence
         where x.execution_id = ? order by e.sequence

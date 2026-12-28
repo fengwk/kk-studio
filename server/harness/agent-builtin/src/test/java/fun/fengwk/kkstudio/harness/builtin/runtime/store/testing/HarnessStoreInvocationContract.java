@@ -45,17 +45,16 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.JsonNodeFactory;
 
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -2486,7 +2485,10 @@ public abstract class HarnessStoreInvocationContract {
 
   // ---- 压缩协调 ----
 
-  /** Closes the baseline INPUT turn and opens a non-Turn COMPACTION_START span at its complete boundary. */
+  /**
+   * Closes the baseline INPUT turn and opens a non-Turn COMPACTION_START span at its complete
+   * boundary.
+   */
   private UUID openCompactionTurn() {
     return store.transaction(
         tx -> {
@@ -2563,7 +2565,8 @@ public abstract class HarnessStoreInvocationContract {
   }
 
   /** 向已开放的 COMPACTION_START 区间追加 COMPACTION 摘要结果与 COMPACTION_END 并推进 Thread head。 */
-  private UUID seedDurableCompletedCompactionTurn(CompactionPayload resultPayload, UUID startEntryId) {
+  private UUID seedDurableCompletedCompactionTurn(
+      CompactionPayload resultPayload, UUID startEntryId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
@@ -2573,15 +2576,9 @@ public abstract class HarnessStoreInvocationContract {
           UUID resultEntryId = tx.nextId();
           tx.entries()
               .insert(
-                  new Entry(
-                      resultEntryId,
-                      baseline.sessionId(),
-                      startEntryId,
-                      resultPayload,
-                      T2));
+                  new Entry(resultEntryId, baseline.sessionId(), startEntryId, resultPayload, T2));
           UUID endId = tx.nextId();
-          boolean continueModel =
-              compaction.trigger() != CompactionTrigger.USER_REQUEST;
+          boolean continueModel = compaction.trigger() != CompactionTrigger.USER_REQUEST;
           tx.entries()
               .insert(
                   new Entry(
@@ -2592,8 +2589,7 @@ public abstract class HarnessStoreInvocationContract {
                           startEntryId, TurnEndOutcome.COMPLETED, continueModel, null),
                       T2));
           tx.threads()
-              .update(
-                  tx.threads().find(baseline.threadId()).orElseThrow().advanceHead(endId, T2));
+              .update(tx.threads().find(baseline.threadId()).orElseThrow().advanceHead(endId, T2));
           return endId;
         });
   }
@@ -2649,7 +2645,8 @@ public abstract class HarnessStoreInvocationContract {
             () -> insertCompactionInvocation(compactionStart, requestSpec));
     assertTrue(rejected.getMessage().contains("must reference a TURN_START"));
 
-    int turnsBefore = store.transaction(tx -> tx.entries().loadPathMetrics(compactionStart).turnCount());
+    int turnsBefore =
+        store.transaction(tx -> tx.entries().loadPathMetrics(compactionStart).turnCount());
     UUID compactionEnd =
         seedDurableCompletedCompactionTurn(new CompactionPayload("summary", null), compactionStart);
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(compactionEnd));
@@ -2660,7 +2657,9 @@ public abstract class HarnessStoreInvocationContract {
     assertTrue(path.openCompactionStart().isEmpty());
     assertEquals(
         turnsBefore,
-        store.transaction(tx -> tx.entries().loadPathMetrics(compactionEnd).turnCount()).intValue());
+        store
+            .transaction(tx -> tx.entries().loadPathMetrics(compactionEnd).turnCount())
+            .intValue());
   }
 
   // ---- 待处理 ToolInvocation 分页与结果反查 ----
