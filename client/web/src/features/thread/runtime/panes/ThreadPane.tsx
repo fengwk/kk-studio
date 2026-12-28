@@ -142,10 +142,10 @@ export function ThreadPane({
     jobRuntime: {
       jobs: isActor ? projection.jobs : projection.jobs.map(job => ({ ...job, stoppable: false })),
       threadId: projection.threadId,
-      turnId: projection.snapshotQuery.data?.activeTurnId,
-      onCancelJob: isActor && projection.snapshotQuery.data?.activeTurnId
+      controlId: projection.snapshotQuery.data?.activeControlId,
+      onCancelJob: isActor && projection.snapshotQuery.data?.activeControlId
         ? async (jobId) => {
-          await cancelJob(projection.threadId, jobId, projection.snapshotQuery.data!.activeTurnId!)
+          await cancelJob(projection.threadId, jobId, projection.snapshotQuery.data!.activeControlId!)
           await projection.snapshotQuery.refetch()
         }
         : undefined,

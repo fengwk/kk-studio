@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
@@ -140,7 +141,7 @@ final class ModelExecutionLauncher {
         dispatched.compactionThread(),
         request.toolBindings(),
         executionConfig(leaseConfig),
-        request.model().providerName(),
+        request.model().providerRef(),
         request.groupExecution() != null,
         clock,
         scheduler,
@@ -172,8 +173,11 @@ final class ModelExecutionLauncher {
       ClaimAdmissionGuard.Ticket<ModelExecution> ticket,
       Duration admitFailureDelay) {
     ProviderRequest providerRequest;
+    TurnIdentity turnIdentity;
     try {
-      providerRequest = materializeRequest(claim, dispatched, request);
+      MaterializedRequest materialized = materializeRequest(claim, dispatched, request);
+      providerRequest = materialized.request();
+      turnIdentity = materialized.turnIdentity();
     } catch (ClaimLostSignal lost) {
       return ProcessResult.LOST_OWNERSHIP;
     } catch (ProviderException setupFailure) {
@@ -198,7 +202,11 @@ final class ModelExecutionLauncher {
       admission =
           gateway.admit(
               new ModelGateway.Execution(
-                  claim.target().id(), attempt, request.providerType(), providerRequest));
+                  claim.target().id(),
+                  attempt,
+                  request.providerType(),
+                  providerRequest,
+                  turnIdentity));
     } catch (RuntimeException failure) {
       // 契约：admit 抛异常表示尚未占用任何名额也未发出请求，按兜底延迟重排。
       log.warn(
@@ -220,7 +228,7 @@ final class ModelExecutionLauncher {
   }
 
   /** 在 MODEL claim 仍 owned 期间加载不可变 basis EntryPath，并纯重建内存 ProviderRequest。 */
-  private ProviderRequest materializeRequest(
+  private MaterializedRequest materializeRequest(
       ClaimedWork claim,
       ModelClaimPreparer.Result.Dispatched dispatched,
       ModelRequestSpec request) {
@@ -240,8 +248,10 @@ final class ModelExecutionLauncher {
     if (config.revoked().test(identity)) {
       throw new IllegalStateException("Turn authorization revoked");
     }
-    return materializer.materialize(path, request);
+    return new MaterializedRequest(materializer.materialize(path, request), identity);
   }
+
+  private record MaterializedRequest(ProviderRequest request, TurnIdentity turnIdentity) {}
 
   /** 先持久化 RUNNING（陈旧启动围栏），再把阻塞运行与终态提交交给执行线程。 */
   private ProcessResult runAdmitted(

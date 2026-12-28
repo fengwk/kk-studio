@@ -43,7 +43,7 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
         'chat_space', 'chat_space_agent', 'chat_space_environment', 'chat_space_group',
         'chat_space_member', 'chat_space_schedule', 'chat_space_schedule_creation',
-        'chat_space_schedule_run', 'chat_space_session',
+        'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation',
         'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
@@ -52,7 +52,8 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
         'session_blob_ref', 'skill', 'skill_repository', 'storage_blob', 'storage_image_model_view',
-        'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_identity', 'system_setting', 'temp_upload', 'temp_upload_archive'
+        'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_identity', 'system_setting', 'temp_upload', 'temp_upload_archive',
+        'workspace_checkpoint'
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
 

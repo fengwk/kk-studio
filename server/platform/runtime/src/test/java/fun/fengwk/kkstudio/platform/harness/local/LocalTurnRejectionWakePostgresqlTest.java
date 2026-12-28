@@ -149,7 +149,6 @@ class LocalTurnRejectionWakePostgresqlTest {
                           new UserMessageCommandPayload(
                               AgentMessage.user("queued"),
                               start.identity(),
-                              null,
                               start.settings(),
                               preparation),
                           tx.now())));

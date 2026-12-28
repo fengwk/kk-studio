@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.port;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
@@ -18,7 +19,8 @@ import java.util.UUID;
  * 必须为正数；execution 携带 {@link ProviderType} 与内存 {@link ProviderRequest}。
  *
  * <p>调用顺序：{@link #admit} 不产生任何外部副作用，只回答「本进程现在能否执行」；{@link Admitted#run} 阻塞到 Provider 调用结束并返回 {@link
- * Outcome}。取消就是中断运行线程：实现必须随之关闭连接并尽快返回，返回值此时被调用方忽略。
+ * Outcome}。取消就是中断运行线程：实现必须随之关闭连接并尽快返回，返回值此时被调用方忽略。{@code turnIdentity} 是本次调用的原始授权身份， 平台适配器据此核验模型与
+ * Provider 归属。
  *
  * <p>确定性语义：{@link Busy} 与 {@link Rejected} 都发生在任何请求发出之前（前者稍后重试、后者终止 invocation）；{@link Unknown}
  * 表示请求可能已发出且结果无法确认，不可重放；{@link Failed} 是已确认失败（可重试与否由 error kind 决定）。
@@ -33,7 +35,11 @@ public interface ModelGateway {
    * ProviderRequest。
    */
   record Execution(
-      UUID invocationId, int proposedAttempt, ProviderType providerType, ProviderRequest request) {
+      UUID invocationId,
+      int proposedAttempt,
+      ProviderType providerType,
+      ProviderRequest request,
+      TurnIdentity turnIdentity) {
 
     public Execution {
       Objects.requireNonNull(invocationId, "invocationId");
@@ -42,6 +48,7 @@ public interface ModelGateway {
       }
       providerType = Objects.requireNonNull(providerType, "providerType");
       request = Objects.requireNonNull(request, "request");
+      turnIdentity = Objects.requireNonNull(turnIdentity, "turnIdentity");
     }
   }
 

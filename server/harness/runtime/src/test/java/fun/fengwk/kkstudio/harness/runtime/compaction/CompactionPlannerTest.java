@@ -382,7 +382,7 @@ class CompactionPlannerTest {
               id(nextId++),
               id(100L),
               parentId(),
-              new TurnEndPayload(id(openTurnStart), TurnEndOutcome.COMPLETED, false, null, null),
+              new TurnEndPayload(id(openTurnStart), TurnEndOutcome.COMPLETED, false, null),
               NOW));
       return this;
     }
@@ -414,7 +414,7 @@ class CompactionPlannerTest {
               id(nextId++),
               id(100L),
               parentId(),
-              new TurnEndPayload(id(start), TurnEndOutcome.COMPLETED, true, null, null),
+              new TurnEndPayload(id(start), TurnEndOutcome.COMPLETED, true, null),
               NOW));
       return this;
     }

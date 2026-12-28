@@ -66,11 +66,11 @@ public class HarnessPlacementQuery {
         .list();
   }
 
-  /** Durable terminal facts for an actor-owned execution step. */
+  /** Durable terminal facts for an actor-owned Turn, positioned by its TURN_START Entry. */
   public record OwnedExecution(
-      UUID turnId, UUID endEntryId, TurnEndOutcome outcome, Instant endedAt) {}
+      UUID turnStartEntryId, UUID endEntryId, TurnEndOutcome outcome, Instant endedAt) {}
 
-  /** Latest closed turn owned by each named Thread and attributable to this Actor. */
+  /** Latest closed Turn owned by each named Thread and attributable to this Actor. */
   public Map<UUID, OwnedExecution> latestOwnedExecutions(UUID actorId, Collection<UUID> threadIds) {
     if (threadIds.isEmpty()) {
       return Map.of();
@@ -80,13 +80,14 @@ public class HarnessPlacementQuery {
         select t.id, latest.*
         from harness_thread t
         cross join lateral (
-          select s.payload #>> '{identity,turnId}' as turn_id, e.id as end_entry_id,
+          select s.id as turn_start_entry_id, e.id as end_entry_id,
             e.payload ->> 'outcome' as outcome, e.created_at as ended_at
           from harness_entry s
           join lateral (
             select id, payload, created_at from harness_entry
             where kind = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
               and session_id = s.session_id
+            order by sequence desc
             limit 1
           ) e on true
           where s.session_id = t.session_id and s.kind = 'TURN_START'
@@ -106,7 +107,7 @@ public class HarnessPlacementQuery {
                 outcomes.put(
                     rs.getObject("id", UUID.class),
                     new OwnedExecution(
-                        UUID.fromString(rs.getString("turn_id")),
+                        rs.getObject("turn_start_entry_id", UUID.class),
                         rs.getObject("end_entry_id", UUID.class),
                         TurnEndOutcome.valueOf(rs.getString("outcome")),
                         rs.getTimestamp("ended_at").toInstant()));

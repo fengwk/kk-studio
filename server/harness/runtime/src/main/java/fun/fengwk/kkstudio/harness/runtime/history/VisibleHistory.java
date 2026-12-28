@@ -47,8 +47,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /** Disclosure policy for the Harness ledger. Callers must authorize access to the source first. */
 public final class VisibleHistory {
@@ -61,8 +61,8 @@ public final class VisibleHistory {
    * tool or Provider text, which may contain secrets even in the owner's view.
    */
   public static Optional<List<RequestSummaryMessage>> requestSummary(
-      EntryPath path, UUID viewerId) {
-    EntryPath requestPath = requestSummaryPath(path, viewerId).orElse(null);
+      EntryPath path, Predicate<TurnIdentity> mayInspect) {
+    EntryPath requestPath = requestSummaryPath(path, mayInspect).orElse(null);
     if (requestPath == null) {
       return Optional.empty();
     }
@@ -78,8 +78,10 @@ public final class VisibleHistory {
   }
 
   /** Restricts a compaction summary to its frozen cut, after authorizing the request owner. */
-  private static Optional<EntryPath> requestSummaryPath(EntryPath path, UUID viewerId) {
-    if (!ownsOpenTurnConfiguration(path, viewerId)) {
+  private static Optional<EntryPath> requestSummaryPath(
+      EntryPath path, Predicate<TurnIdentity> mayInspect) {
+    TurnIdentity identity = openIdentity(path);
+    if (identity == null || !mayInspect.test(identity)) {
       return Optional.empty();
     }
     TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
@@ -98,14 +100,6 @@ public final class VisibleHistory {
       }
     }
     return Optional.empty();
-  }
-
-  /**
-   * An authenticated viewer may inspect diagnostic facts only for their own frozen configuration.
-   */
-  public static boolean ownsOpenTurnConfiguration(EntryPath path, UUID viewerId) {
-    TurnIdentity identity = openIdentity(path);
-    return identity != null && identity.agent().ownerId().equals(viewerId);
   }
 
   /**
@@ -213,11 +207,7 @@ public final class VisibleHistory {
     if (shared == null) {
       return JsonNodeFactory.instance.objectNode();
     }
-    ObjectNode result = CODEC.encodeNode(shared);
-    if (shared instanceof TurnEndPayload) {
-      result.remove("closeRequestId");
-    }
-    return result;
+    return CODEC.encodeNode(shared);
   }
 
   /**

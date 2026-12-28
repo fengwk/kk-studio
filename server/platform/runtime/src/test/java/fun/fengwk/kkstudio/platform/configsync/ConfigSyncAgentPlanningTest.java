@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.tool.Tool;
@@ -19,6 +18,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
+import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.BuiltinModelSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
@@ -44,7 +44,10 @@ class ConfigSyncAgentPlanningTest {
             .plan(
                 List.of(
                     agent(
-                        "missing-model", new ModelSelection("absent", null), List.of(), List.of()),
+                        "missing-model",
+                        new BuiltinModelSpec("absent", null),
+                        List.of(),
+                        List.of()),
                     agent("missing-subagent", null, List.of(), List.of("ghost")),
                     agent("missing-environment", null, List.of(), List.of(), "absent-env")),
                 ConfigSyncFixtures.snapshot(List.of(), List.of(), List.of(), List.of()),
@@ -109,7 +112,7 @@ class ConfigSyncAgentPlanningTest {
             .plan(
                 List.of(
                     agent("parent", null, List.of(), List.of("child")),
-                    agent("child", new ModelSelection("absent", null), List.of(), List.of())),
+                    agent("child", new BuiltinModelSpec("absent", null), List.of(), List.of())),
                 ConfigSyncFixtures.snapshot(List.of(), List.of(), List.of(), List.of()),
                 Set.of(),
                 Set.of("env"),
@@ -161,13 +164,13 @@ class ConfigSyncAgentPlanningTest {
   }
 
   private static AgentSpec agent(
-      String name, ModelSelection selection, List<String> tools, List<String> subagents) {
+      String name, BuiltinModelSpec selection, List<String> tools, List<String> subagents) {
     return agent(name, selection, tools, subagents, null);
   }
 
   private static AgentSpec agent(
       String name,
-      ModelSelection selection,
+      BuiltinModelSpec selection,
       List<String> tools,
       List<String> subagents,
       String environmentName) {

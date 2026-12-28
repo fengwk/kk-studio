@@ -135,7 +135,6 @@ class InteractionRootAttributionConsistencyTest {
             id(103),
             id(102),
             id(104),
-            "spoofed",
             false,
             List.of(List.of("ans")));
     when(runtime.submitTurnToolInput(any(TurnToolInputSubmissionCommand.class)))

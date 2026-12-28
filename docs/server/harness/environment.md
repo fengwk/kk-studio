@@ -49,7 +49,7 @@ sequenceDiagram
 | 进程执行 | `process.exec` | `2m`（后台 `30m`） | 公开；执行超时上限 **86 400 秒**，唯一接受 `workdir` 与可选执行身份（用于注入 `kk-cli` IPC） |
 | 宿主信息 | `agent.context`、`host.directories` | `15s` | 内部；`agent.context` ≤ 128 个选中技能、另可读取 ≤ 128 个项目技能、单规则 ≤ 32 KiB、总详情 ≤ 1 MiB；`host.directories` 每页 ≤ 64 项 |
 
-- **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。`lsp`（版本 2）用于协商启用状态和下发配置，不属于 `invoke` 的原子能力目录；定义查询、符号搜索和 Java 反编译由活跃执行中的 `kk-cli lsp` 在本机 Daemon 处理。`fs.read` 仍返回 LSP 支持标识。
+- **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。`lsp`（版本 3）用于协商启用状态和下发配置，不属于 `invoke` 的原子能力目录；定义查询、符号搜索和 Java 反编译由活跃执行中的 `kk-cli lsp` 在本机 Daemon 处理。`fs.read` 仍返回 LSP 支持标识。
 
 ## 调用恢复与重放限制
 

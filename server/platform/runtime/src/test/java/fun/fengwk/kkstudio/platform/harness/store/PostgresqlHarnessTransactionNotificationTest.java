@@ -368,7 +368,12 @@ class PostgresqlHarnessTransactionNotificationTest {
           grandChildChain.toolId(),
           tool ->
               tool.decideApproval(
-                  ToolApprovalDecision.ALLOWED, UUID.randomUUID(), "tester", "ok", T3, T3));
+                  ToolApprovalDecision.ALLOWED,
+                  UUID.randomUUID(),
+                  UUID.randomUUID(),
+                  "ok",
+                  T3,
+                  T3));
       listener.expectExactly(
           interactionNotification(interactionRoot), treeNotification(interactionRoot));
 

@@ -24,7 +24,7 @@ export function App() {
     threadId: 'thread', sessionId: '', unavailable: false, thread: { status, executionControl: 'RUNNABLE' },
     timeline: { messages: [], queuedMessages: [], compactionInProgress: false }, jobs,
     entries: [], toolInvocations: [], unconfirmedExecutions: [], activeAssistantOutput: null,
-    snapshotQuery: { data: { activeTurnId: status === 'IDLE' ? null : 'turn', currentActorId: 'me' } },
+    snapshotQuery: { data: { activeControlId: status === 'IDLE' ? null : 'turn', currentActorId: 'me' } },
     queuedCustomMessages: [], messagesLoading: false, bodyRef,
   } as unknown as ThreadProjection
   return <><nav aria-label="Fixture controls">{(['RUNNING', 'WAITING', 'IDLE'] as const).map(value => <button key={value} onClick={() => { setStatus(value); setJobs(value === 'IDLE' ? [] : live) }}>{value}</button>)}<button onClick={() => setJobs([])}>No jobs</button></nav>

@@ -12,8 +12,12 @@ import fun.fengwk.kkstudio.harness.spi.store.CommandStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockRank;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -21,6 +25,13 @@ import java.util.UUID;
 
 /** ThreadCommand 聚合的 PostgreSQL 实现。 */
 final class PostgresqlCommandStore implements CommandStore {
+
+  private static final String UNCONSUMED_NOTIFICATION_FROM =
+      "from harness_thread_command c join harness_entry e on e.id = c.applied_entry_id ";
+
+  private static final String UNCONSUMED_NOTIFICATION_PREDICATE =
+      " and c.kind = 'NOTIFICATION' and c.applied_entry_id is not null"
+          + " and e.payload #>> '{job,status}' is distinct from 'CANCELLED'";
 
   private static final String QUEUED_SQL =
       """
@@ -77,6 +88,50 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
+  public List<ThreadCommand> listQueuedBatch(Collection<UUID> threadIds) {
+    tx.checkOpen();
+    List<UUID> ids = threadIds.stream().distinct().toList();
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return tx.queryList(
+        "select * from harness_thread_command where thread_id in ("
+            + PostgresqlHarnessTransaction.placeholders(ids.size())
+            + ") and applied_entry_id is null and cancelled_at is null order by thread_id, sequence",
+        PostgresqlHarnessRows.COMMAND,
+        ids.toArray());
+  }
+
+  @Override
+  public Set<UUID> threadsWithUnconsumedNotification(Map<UUID, Long> afterByThread) {
+    tx.checkOpen();
+    if (afterByThread.isEmpty()) {
+      return Set.of();
+    }
+    String values =
+        String.join(
+            ", ",
+            Collections.nCopies(afterByThread.size(), "(cast(? as uuid), cast(? as bigint))"));
+    List<Object> params = new ArrayList<>();
+    for (var entry : afterByThread.entrySet()) {
+      params.add(entry.getKey());
+      params.add(entry.getValue());
+    }
+    List<UUID> found =
+        tx.queryList(
+            "select distinct c.thread_id "
+                + UNCONSUMED_NOTIFICATION_FROM
+                + "join (values "
+                + values
+                + ") as w(tid, after_sequence) on c.thread_id = w.tid and c.sequence > w.after_sequence"
+                + " where true"
+                + UNCONSUMED_NOTIFICATION_PREDICATE,
+            (rs, row) -> rs.getObject(1, UUID.class),
+            params.toArray());
+    return Set.copyOf(found);
+  }
+
+  @Override
   public List<ThreadCommand> loadAppliedNotificationsAfter(UUID threadId, long afterSequence) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
@@ -99,16 +154,11 @@ final class PostgresqlCommandStore implements CommandStore {
     Objects.requireNonNull(threadId, "threadId");
     Boolean found =
         tx.queryForObject(
-            """
-            select exists(
-              select 1
-              from harness_thread_command c
-              join harness_entry e on e.id = c.applied_entry_id
-              where c.thread_id = ? and c.sequence > ?
-                and c.kind = 'NOTIFICATION' and c.applied_entry_id is not null
-                and e.payload #>> '{job,status}' is distinct from 'CANCELLED'
-            )
-            """,
+            "select exists(select 1 "
+                + UNCONSUMED_NOTIFICATION_FROM
+                + "where c.thread_id = ? and c.sequence > ?"
+                + UNCONSUMED_NOTIFICATION_PREDICATE
+                + ")",
             Boolean.class,
             threadId,
             afterSequence);

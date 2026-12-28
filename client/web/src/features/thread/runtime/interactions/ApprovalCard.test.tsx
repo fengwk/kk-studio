@@ -16,7 +16,7 @@ afterEach(() => {
 function wrapper({ children }: { children: ReactNode }) {
   const queryClient = new QueryClient()
   queryClient.setQueryData(queryKeys.threads.snapshot('source-child'), {
-    activeTurnId: 'turn-source-child',
+    activeControlId: 'turn-source-child',
   })
   return (
     <ApplicationEventTestProvider>
@@ -167,7 +167,7 @@ it('拒绝在途禁用；失败精确复用 decisionId，写回原始来源身�
   await waitFor(() => expect(done).toHaveBeenCalledTimes(1))
   expect(decide.mock.calls[1]).toEqual(decide.mock.calls[0])
   expect(decide).toHaveBeenLastCalledWith('source-child', 'original-invocation', {
-    decision: 'DENY', decisionId: expect.any(String), reason: null, turnId: 'turn-source-child',
+    decision: 'DENY', decisionId: expect.any(String), reason: null, controlId: 'turn-source-child',
   })
 })
 
@@ -178,7 +178,7 @@ it('输入拒绝原因后按 Enter 提交该原因；空白原因交由后端默
   fireEvent.change(input, { target: { value: '不应执行此命令' } })
   fireEvent.keyDown(input, { key: 'Enter' })
   await waitFor(() => expect(decide).toHaveBeenLastCalledWith('source-child', 'original-invocation', {
-    decision: 'DENY', decisionId: expect.any(String), reason: '不应执行此命令', turnId: 'turn-source-child',
+    decision: 'DENY', decisionId: expect.any(String), reason: '不应执行此命令', controlId: 'turn-source-child',
   }))
 
   decide.mockClear()
@@ -186,7 +186,7 @@ it('输入拒绝原因后按 Enter 提交该原因；空白原因交由后端默
   fireEvent.change(input, { target: { value: '   ' } })
   fireEvent.click(screen.getByRole('button', { name: '拒绝' }))
   await waitFor(() => expect(decide).toHaveBeenLastCalledWith('source-child', 'original-invocation', {
-    decision: 'DENY', decisionId: expect.any(String), reason: null, turnId: 'turn-source-child',
+    decision: 'DENY', decisionId: expect.any(String), reason: null, controlId: 'turn-source-child',
   }))
 })
 

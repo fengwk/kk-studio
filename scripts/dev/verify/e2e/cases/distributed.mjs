@@ -204,9 +204,9 @@ async function createDistributedSession(ctx, suffix, agent, message, environment
   const receipt = response.json
   assert(receipt?.sessionId === created.sessionId, `start distributed Turn returned wrong Session: ${JSON.stringify(receipt)}`)
   assert(receipt?.threadId === created.threadId, `start distributed Turn returned wrong Thread: ${JSON.stringify(receipt)}`)
-  assert(typeof receipt?.turnId === 'string', `start distributed Turn returned no turnId: ${JSON.stringify(receipt)}`)
+  assert(typeof receipt?.controlId === 'string', `start distributed Turn returned no controlId: ${JSON.stringify(receipt)}`)
   const yolo = await ctx.call('PUT', `${threadPath}/yolo`, {
-    turnId: receipt.turnId,
+    controlId: receipt.controlId,
     yoloEnabled: true,
   })
   assert(yolo.status === 200, `set thread yolo status ${yolo.status}: ${JSON.stringify(yolo.json)}`)
@@ -1198,7 +1198,7 @@ registerCase({
         const snap = await getThreadSnapshotFromNode(ctx.callNode, ownerNode, threadId)
         const tool = snap.toolInvocations?.[0]
         const ownerExit = snap.unconfirmedExecutions.find((exit) =>
-          exit.kind === 'TOOL' && exit.turnId != null && exit.turnId === snap.activeTurnId,
+          exit.kind === 'TOOL' && exit.controlId != null && exit.controlId === snap.activeControlId,
         )
         if (tool?.status === 'RUNNING' && tool.attempt === 1 && ownerExit) {
           ownerExecutionId = ownerExit.executionId

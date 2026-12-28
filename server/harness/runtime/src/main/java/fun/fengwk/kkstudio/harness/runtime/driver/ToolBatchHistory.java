@@ -56,7 +56,7 @@ public final class ToolBatchHistory {
                 turnEndId,
                 sessionId,
                 parentId,
-                new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, true, null, null),
+                new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, true, null),
                 now));
     tx.tools().deleteByIds(siblings.stream().map(ToolInvocation::id).toList());
     ThreadState advanced = thread.advanceHead(turnEndId, now);

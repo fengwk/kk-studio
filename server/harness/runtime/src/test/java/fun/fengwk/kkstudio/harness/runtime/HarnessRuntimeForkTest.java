@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -328,7 +329,7 @@ class HarnessRuntimeForkTest {
     var input = (MessagePayload) copied.entries().get(2).payload();
     assertEquals(AgentMessage.user("shared question"), input.message());
     var output = (MessagePayload) copied.entries().get(3).payload();
-    assertFalse(VisibleHistory.ownsOpenTurnConfiguration(copied, TestIds.id(1)));
+    assertTrue(VisibleHistory.requestSummary(copied, context -> true).isEmpty());
   }
 
   @Test
@@ -854,7 +855,7 @@ class HarnessRuntimeForkTest {
       boolean continueModel,
       TurnEndReason reason) {
     return append(
-        tx, path, sessionId, new TurnEndPayload(turnStartId, outcome, continueModel, reason, null));
+        tx, path, sessionId, new TurnEndPayload(turnStartId, outcome, continueModel, reason));
   }
 
   private static UUID appendTurnStart(
@@ -871,5 +872,52 @@ class HarnessRuntimeForkTest {
         compaction == null
             ? resolvedTurnStartPayload(owner)
             : new TurnStartPayload(TurnStartReason.COMPACTION, settings, owner, compaction, null));
+  }
+
+  @Test
+  void pureStopControlBoundaryIsNotForkCutAndPriorTurnEndForkExcludesTrailingStop() {
+    var baseline = HarnessRuntimeTestSupport.seedContinuationChain(store, true);
+    int turnsBefore =
+        store
+            .transaction(tx -> tx.entries().loadPathMetrics(baseline.turnEndEntryId()))
+            .turnCount();
+    runtime.stopRoot(baseline.threadId());
+    ThreadState stopped =
+        store.transaction(tx -> tx.threads().find(baseline.threadId()).orElseThrow());
+    EntryPath stoppedPath = store.transaction(tx -> tx.entries().loadPath(stopped.headEntryId()));
+    assertTrue(stoppedPath.head().payload() instanceof StopPayload);
+    assertEquals(stoppedPath.head().id(), stoppedPath.headIgnoringTrailingControlEntries().id());
+    assertEquals(
+        turnsBefore,
+        store.transaction(tx -> tx.entries().loadPathMetrics(stopped.headEntryId())).turnCount());
+
+    // 纯控制 STOP 不能成为可恢复的模型切点 / Fork 切点。
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.createForkedSession(
+                    TestIds.id(911),
+                    TestIds.id(912),
+                    "fork-at-stop",
+                    baseline.threadId(),
+                    stopped.headEntryId(),
+                    ignored -> {},
+                    (sessionId, entries) -> {}));
+    assertEquals(HarnessConflictReason.INVALID_TURN_END.name(), error.reason());
+
+    // 在之前真实闭合 TURN_END 处 Fork 仍然可用，且不携带切点之后的 STOP 控制边界。
+    var fork =
+        runtime.createForkedSession(
+            TestIds.id(913),
+            TestIds.id(914),
+            "fork-before-stop",
+            baseline.threadId(),
+            baseline.turnEndEntryId(),
+            ignored -> {},
+            (sessionId, entries) -> {});
+    EntryPath forkPath = store.transaction(tx -> tx.entries().loadPath(fork.headEntryId()));
+    assertFalse(forkPath.entries().stream().anyMatch(e -> e.payload() instanceof StopPayload));
+    assertTrue(forkPath.head().payload() instanceof TurnEndPayload);
   }
 }

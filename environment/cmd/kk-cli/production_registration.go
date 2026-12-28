@@ -13,6 +13,8 @@ import (
 var studioExecutionOperations = []string{
 	"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export",
 	"agent.list", "agent.inspect", "thread.status",
+	"workspace.inspect", "workspace.checkpoint", "workspace.diff", "session.create",
+	"thread.branch", "thread.send", "thread.stop", "thread.wait",
 }
 
 func productionRegistrations(initial config.DaemonConfig, assembly productionAssembly, execTarget *transport.ExecTarget, declarations []capability.Declaration, c *transport.ControlConnection) []capability.Registration {

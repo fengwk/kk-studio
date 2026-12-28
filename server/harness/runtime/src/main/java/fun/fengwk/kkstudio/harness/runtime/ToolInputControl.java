@@ -47,9 +47,10 @@ import java.util.UUID;
  * 锁定当前真实调用，校验它仍在当前 TOOL_ACTIVE 上下文且状态为 WAITING_INPUT，再按冻结问卷 （Assistant ToolCall 的
  * arguments）校验并规范化答案；非法提交是 {@link Reason#INPUT_SUBMISSION_INVALID}，不写入任何事实。
  *
- * <p>接受事务依序写入 SUCCEEDED + ToolResult、inputReceipt（submissionId / actor / acceptedAt，与结果同事务）、Thread
- * version +1 与 THREAD Work：结果由既有 terminal Tool 物化路径进入 Entry 并删除调用行，因此崩溃只可能发生在回执落盘之前或之后——之后的重试按
- * 回执与已存答案精确 replay，绝不追加第二条 ToolResult。审批与问答互不代替：回答不会授权工具，审批也不会代替回答。
+ * <p>接受事务依序写入 SUCCEEDED + ToolResult、inputReceipt（submissionId / actorId /
+ * acceptedAt，与结果同事务）、Thread version +1 与 THREAD Work：结果由既有 terminal Tool 物化路径进入 Entry
+ * 并删除调用行，因此崩溃只可能发生在回执落盘之前或之后——之后的重试按 回执与已存答案精确 replay，绝不追加第二条
+ * ToolResult。审批与问答互不代替：回答不会授权工具，审批也不会代替回答。
  *
  * <p>已接受但尚未物化的调用（SUCCEEDED + inputReceipt）只接受相同提交身份与相同规范化答案的精确 replay；另一个提交身份、不同操作者或 不同答案都是 {@link
  * Reason#INPUT_SUBMISSION_MISMATCH}。当调用行已被结果物化删除时，本控制按 Entry 的 runtime 元数据（{@code
@@ -122,28 +123,26 @@ final class ToolInputControl {
 
   ToolInvocation decideApproval(TurnToolApprovalCommand command) {
     Objects.requireNonNull(command, "command");
-    return decideApproval(command.approval(), command.actorId(), command.turnId());
-  }
-
-  private ToolInvocation decideApproval(ToolApprovalCommand command, UUID actorId, UUID turnId) {
-    Objects.requireNonNull(command, "command");
+    ToolApprovalCommand approval = command.approval();
+    UUID actorId = command.actorId();
+    UUID turnId = command.turnId();
     return store.transaction(
         tx -> {
-          ThreadState thread = lockForControl(tx, command.threadId());
+          ThreadState thread = lockForControl(tx, approval.threadId());
           if (thread == null) {
-            throw approvalNotApplicable("thread " + command.threadId() + " does not exist");
+            throw approvalNotApplicable("thread " + approval.threadId() + " does not exist");
           }
-          ToolInvocation probe = tx.tools().find(command.toolInvocationId()).orElse(null);
+          ToolInvocation probe = tx.tools().find(approval.toolInvocationId()).orElse(null);
           if (probe == null) {
             throw approvalNotApplicable(
-                "tool invocation " + command.toolInvocationId() + " does not exist");
+                "tool invocation " + approval.toolInvocationId() + " does not exist");
           }
-          if (!probe.threadId().equals(command.threadId())) {
+          if (!probe.threadId().equals(approval.threadId())) {
             throw approvalNotApplicable(
                 "tool invocation "
                     + probe.id()
                     + " does not belong to thread "
-                    + command.threadId());
+                    + approval.threadId());
           }
           requireTurnAnchor(tx, probe.turnStartEntryId(), actorId, turnId);
           ToolApproval probeApproval = probe.approval();
@@ -152,10 +151,10 @@ final class ToolInputControl {
                 "tool invocation " + probe.id() + " has no required approval");
           }
           if (probeApproval.decision() != null) {
-            return replayDecidedApproval(tx, probe, command);
+            return replayDecidedApproval(tx, probe, approval, actorId);
           }
           TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
-          return decideUndecidedApproval(tx, thread, probe, command);
+          return decideUndecidedApproval(tx, thread, probe, approval, actorId);
         });
   }
 
@@ -196,7 +195,7 @@ final class ToolInputControl {
       throw notApplicable(
           "tool invocation " + command.questionId() + " is not waiting for user input");
     }
-    if (!receipt.replays(command.submissionId(), command.actor())) {
+    if (!receipt.replays(command.submissionId(), command.actorId())) {
       throw mismatch(
           "tool invocation "
               + command.questionId()
@@ -262,7 +261,7 @@ final class ToolInputControl {
     if (receipt == null) {
       throw notApplicable("tool invocation " + tool.id() + " is not waiting for user input");
     }
-    if (!receipt.replays(command.submissionId(), command.actor())) {
+    if (!receipt.replays(command.submissionId(), command.actorId())) {
       throw mismatch(
           "tool invocation " + tool.id() + " was already answered by another submission");
     }
@@ -293,7 +292,7 @@ final class ToolInputControl {
     String canonical = canonicalAnswerJson(questionnaire(tool), command);
     ToolResult result =
         new ToolResult(tool.call().id(), List.of(new JsonResultContent(canonical)), false, "{}");
-    ToolInputReceipt receipt = new ToolInputReceipt(command.submissionId(), command.actor(), now);
+    ToolInputReceipt receipt = new ToolInputReceipt(command.submissionId(), command.actorId(), now);
     ToolInvocation accepted = tool.acceptInput(result, receipt, now);
     tx.tools().update(List.of(accepted));
     tx.threads().update(thread.touchVersion(now));
@@ -332,7 +331,10 @@ final class ToolInputControl {
    * ToolInvocation。工具归属固定在 Thread/TurnStart/Assistant，不读取 Model。
    */
   private ToolInvocation replayDecidedApproval(
-      HarnessStore.Transaction tx, ToolInvocation probe, ToolApprovalCommand command) {
+      HarnessStore.Transaction tx,
+      ToolInvocation probe,
+      ToolApprovalCommand command,
+      UUID actorId) {
     ToolInvocation tool =
         tx.tools()
             .lock(probe.id())
@@ -356,8 +358,7 @@ final class ToolInputControl {
     try {
       Instant now = tx.now();
       ToolApproval replayed =
-          approval.decide(
-              command.decision(), command.decisionId(), command.actor(), command.reason(), now);
+          approval.decide(command.decision(), command.decisionId(), actorId, command.reason(), now);
       if (replayed != approval) {
         throw new IllegalStateException("a decided approval must replay exactly");
       }
@@ -377,7 +378,8 @@ final class ToolInputControl {
       HarnessStore.Transaction tx,
       ThreadState thread,
       ToolInvocation probe,
-      ToolApprovalCommand command) {
+      ToolApprovalCommand command,
+      UUID actorId) {
     LockedThreadContext locked = ThreadContextLock.loadTools(tx, thread);
     if (!(locked.context() instanceof ThreadContext.ToolActive active)) {
       throw approvalNotApplicable(
@@ -407,7 +409,7 @@ final class ToolInputControl {
         tool.decideApproval(
             command.decision(),
             command.decisionId(),
-            command.actor(),
+            actorId,
             command.reason(),
             mutationNow,
             mutationNow);

@@ -9,7 +9,7 @@ const CUT_ID = '00000000-0000-4000-8000-000000000011'
 const ROOT_ID = '00000000-0000-4000-8000-000000000001'
 const SESSION_ID = '00000000-0000-4000-8000-000000000099'
 const TURN_START_ID = '00000000-0000-4000-8000-00000000000a'
-const TURN_ID = '00000000-0000-4000-8000-00000000000b'
+const CONTROL_ID = '00000000-0000-4000-8000-00000000000b'
 
 function isChildThreadResource(resource: unknown): resource is { kind: 'thread'; id: string } {
   return resource != null
@@ -42,7 +42,7 @@ function entry(
 function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    activeTurnId: stopped ? null : TURN_ID,
+    activeControlId: stopped ? null : CONTROL_ID,
     baseEntryId: null,
     thread: {
       threadId: CHILD_ID,
@@ -278,7 +278,7 @@ test('shows every compaction lifecycle state and opens the execution view', asyn
   expect(stopRequests[0]?.body).toMatchObject({
     stopRequestId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
     expectedVersion: '7',
-    turnId: TURN_ID,
+    controlId: CONTROL_ID,
   })
   expect(stopRequests[0]?.path).toBe(`/api/harness/threads/${CHILD_ID}/stop`)
   await expect(stop).toHaveCount(0)

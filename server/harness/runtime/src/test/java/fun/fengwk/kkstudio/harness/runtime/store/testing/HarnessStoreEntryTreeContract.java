@@ -14,6 +14,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.turnStartEntry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,13 +31,14 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.AssistantError;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
+import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -361,64 +363,31 @@ public abstract class HarnessStoreEntryTreeContract {
         });
   }
 
-  /**
-   * STOP barrier Turn（显式 idle Stop 的持久形态）端到端往返：TURN_START(STOP) → ASSISTANT_ERROR(CANCELLED) →
-   * TURN_END(STOPPED, closeRequestId) 必须逐字段持久化并可重新加载（新枚举值只走 JSON，无 DDL 影响）。
-   */
+  /** STOP 控制 Entry（无模型停止边界）端到端往返：kind 与 reason 持久化精确，且不计入模型回合数。 */
   @Test
-  void stopBarrierTurnRoundTripsThroughTheStore() {
+  void stopControlBoundaryRoundTripsThroughTheStore() {
     Baseline baseline = seedThreadBaseline(store);
     EntryPath reloaded =
         store.transaction(
             tx -> {
-              UUID turnStartId = tx.nextId();
+              UUID stopId = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
-                          turnStartId,
+                          stopId,
                           baseline.sessionId(),
                           baseline.rootEntryId(),
-                          new TurnStartPayload(
-                              TurnStartReason.STOP, branchSettings(), baseline.threadId()),
+                          new StopPayload(TurnEndReason.USER_STOP),
                           T1));
-              UUID barrierId = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          barrierId,
-                          baseline.sessionId(),
-                          turnStartId,
-                          new AssistantErrorPayload(
-                              new AssistantError("CANCELLED", "Cancelled by user"), null),
-                          T1));
-              UUID closeRequestId = tx.nextId();
-              UUID turnEndId = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          turnEndId,
-                          baseline.sessionId(),
-                          barrierId,
-                          new TurnEndPayload(
-                              turnStartId,
-                              TurnEndOutcome.STOPPED,
-                              false,
-                              TurnEndReason.USER_STOP,
-                              closeRequestId),
-                          T1));
-              return tx.entries().loadPath(turnEndId);
+              return tx.entries().loadPath(stopId);
             });
 
-    assertEquals(4, reloaded.entries().size());
-    TurnStartPayload start = (TurnStartPayload) reloaded.entries().get(1).payload();
-    assertEquals(TurnStartReason.STOP, start.reason());
-    assertEquals(baseline.threadId(), start.ownerThreadId());
-    assertInstanceOf(AssistantErrorPayload.class, reloaded.entries().get(2).payload());
-    TurnEndPayload end = (TurnEndPayload) reloaded.head().payload();
-    assertEquals(TurnEndOutcome.STOPPED, end.outcome());
-    assertEquals(TurnEndReason.USER_STOP, end.reason());
-    assertEquals(start.ownerThreadId(), start.ownerThreadId());
-    assertEquals(reloaded.entries().get(1).id(), end.turnStartEntryId());
+    assertEquals(2, reloaded.entries().size());
+    StopPayload stop = (StopPayload) reloaded.head().payload();
+    assertEquals(TurnEndReason.USER_STOP, stop.reason());
+    assertEquals(EntryType.STOP, stop.type());
+    assertFalse(stop.type().isControl());
+    assertEquals(0, EntryPathMetrics.increment(reloaded.head()).turnCount());
   }
 
   @Test
@@ -462,8 +431,7 @@ public abstract class HarnessStoreEntryTreeContract {
                             turnEndId,
                             baseline.sessionId(),
                             assistantId,
-                            new TurnEndPayload(
-                                turnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                            new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null),
                             turnTime));
                 return new UUID[] {turnStartId, userId, assistantId, turnEndId};
               });
@@ -1212,7 +1180,7 @@ public abstract class HarnessStoreEntryTreeContract {
                       turnEndId,
                       sessionId,
                       summaryId,
-                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, true, null),
                       createdAt));
           return turnEndId;
         });
@@ -1246,7 +1214,7 @@ public abstract class HarnessStoreEntryTreeContract {
                       turnEndId,
                       sessionId,
                       assistantId,
-                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, true, null),
                       createdAt));
           return turnEndId;
         });

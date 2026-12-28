@@ -17,12 +17,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -46,8 +47,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
@@ -63,22 +68,43 @@ class DatabaseProviderResolutionServiceTest {
   private static final UUID PROVIDER_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
   private static final UUID MODEL_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
   private static final String PROVIDER_DISPLAY_NAME = "test-provider";
-  private static final String PROVIDER_NAME =
-      new FrozenModelIdentity(OWNER_ID, PROVIDER_ID).encode();
-  private static final String MODEL_NAME = new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode();
+  private static final String PROVIDER_NAME = PROVIDER_ID.toString();
+  private static final String MODEL_NAME = MODEL_ID.toString();
   private static final String ENDPOINT = "https://example/v1";
   private final ModelProviderFactory factory = mock(ModelProviderFactory.class);
   private final ProviderRepository repository = mock(ProviderRepository.class);
+  private final ModelRepository modelRepository = mock(ModelRepository.class);
+  private final SpaceAccess spaceAccess = mock(SpaceAccess.class);
+  private static final TurnIdentity TURN_IDENTITY =
+      new TurnIdentity(
+          new UUID(0L, 11L),
+          OWNER_ID,
+          new UUID(0L, 12L),
+          new TurnIdentity.AgentRef(new UUID(0L, 13L), OWNER_ID, "builtin"),
+          null,
+          List.of(),
+          new UUID(0L, 14L),
+          0L);
+
+  @BeforeEach
+  void stubOwnedModel() {
+    when(modelRepository.getById(OWNER_ID, MODEL_ID)).thenReturn(model());
+  }
 
   // ---------- resolve 失败路径 ----------
 
   @Test
-  void resolveRejectsNullFrozenTypeAndRequest() {
+  void resolveRejectsNullIdentityTypeAndRequest() {
     DatabaseProviderResolutionService resolution = resolution();
     assertThrows(
         NullPointerException.class,
-        () -> resolution.resolve(null, request(ProviderCacheControl.none())));
-    assertThrows(NullPointerException.class, () -> resolution.resolve(ProviderType.OPENAI, null));
+        () -> resolution.resolve(null, ProviderType.OPENAI, request(ProviderCacheControl.none())));
+    assertThrows(
+        NullPointerException.class,
+        () -> resolution.resolve(TURN_IDENTITY, null, request(ProviderCacheControl.none())));
+    assertThrows(
+        NullPointerException.class,
+        () -> resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, null));
   }
 
   @Test
@@ -88,35 +114,108 @@ class DatabaseProviderResolutionServiceTest {
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
+            () ->
+                resolution.resolve(
+                    TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none())));
     assertEquals("provider not found", failure.getMessage());
   }
 
   @Test
-  void resolveRejectsMismatchedOwnersBeforeReadingProvider() {
-    String foreignModel =
-        new FrozenModelIdentity(UUID.fromString("00000000-0000-0000-0000-000000000004"), MODEL_ID)
-            .encode();
-    ProviderRequest request = requestWithIdentities(PROVIDER_NAME, foreignModel);
+  void resolveRejectsMismatchedOwnersUsingOwnerScopedReads() {
+    UUID foreignModelId = UUID.fromString("00000000-0000-0000-0000-000000000004");
+    UUID foreignOwnerId = UUID.fromString("00000000-0000-0000-0000-000000000099");
+    when(repository.getById(OWNER_ID, PROVIDER_ID))
+        .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
+    when(modelRepository.getById(OWNER_ID, foreignModelId))
+        .thenReturn(
+            Model.builder()
+                .id(foreignModelId)
+                .ownerUserId(foreignOwnerId)
+                .name(model().name())
+                .kind(ModelKind.MODEL)
+                .providerId(PROVIDER_ID)
+                .build());
+    ProviderRequest request = requestWithIdentities(PROVIDER_NAME, foreignModelId.toString());
 
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
-            () -> resolution().resolve(ProviderType.OPENAI, request));
+            () -> resolution().resolve(TURN_IDENTITY, ProviderType.OPENAI, request));
 
-    assertEquals("provider and model owners do not match", failure.getMessage());
-    verify(repository, never()).getById(any(), any());
+    assertEquals("provider and model must belong to the turn agent owner", failure.getMessage());
+    verify(modelRepository).getById(OWNER_ID, foreignModelId);
+    verify(repository, never()).getById(eq(foreignOwnerId), any());
+    verify(modelRepository, never()).getById(eq(foreignOwnerId), any());
   }
 
   @Test
-  void resolveRejectsMalformedFrozenIdentityWithoutUnscopedLookup() {
-    ProviderRequest request = requestWithIdentities("test-provider", MODEL_NAME);
-
+  void resolveRejectsMalformedRefsWithoutRepositoryLookup() {
     assertThrows(
-        IllegalArgumentException.class, () -> resolution().resolve(ProviderType.OPENAI, request));
+        IllegalArgumentException.class,
+        () ->
+            resolution()
+                .resolve(
+                    TURN_IDENTITY,
+                    ProviderType.OPENAI,
+                    requestWithIdentities("test-provider", MODEL_NAME)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            resolution()
+                .resolve(
+                    TURN_IDENTITY,
+                    ProviderType.OPENAI,
+                    requestWithIdentities(PROVIDER_NAME, "owner:asset")));
 
     verify(repository, never()).getByName(any(), anyString());
     verify(repository, never()).getById(any(), any());
+    verify(modelRepository, never()).getById(any(), any());
+  }
+
+  @Test
+  void resolveRejectsDeletedModelProviderDriftAndRevokedAuthorization() {
+    when(repository.getById(OWNER_ID, PROVIDER_ID))
+        .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
+
+    when(modelRepository.getById(OWNER_ID, MODEL_ID)).thenReturn(null);
+    assertEquals(
+        "model not found",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    resolution()
+                        .resolve(
+                            TURN_IDENTITY,
+                            ProviderType.OPENAI,
+                            request(ProviderCacheControl.none())))
+            .getMessage());
+
+    when(modelRepository.getById(OWNER_ID, MODEL_ID)).thenReturn(modelWith(UUID.randomUUID()));
+    assertEquals(
+        "model provider does not match frozen provider",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    resolution()
+                        .resolve(
+                            TURN_IDENTITY,
+                            ProviderType.OPENAI,
+                            request(ProviderCacheControl.none())))
+            .getMessage());
+
+    when(modelRepository.getById(OWNER_ID, MODEL_ID)).thenReturn(model());
+    when(spaceAccess.revoked(TURN_IDENTITY)).thenReturn(true);
+    assertEquals(
+        "turn authorization revoked",
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                    resolution()
+                        .resolve(
+                            TURN_IDENTITY,
+                            ProviderType.OPENAI,
+                            request(ProviderCacheControl.none())))
+            .getMessage());
   }
 
   @Test
@@ -124,7 +223,7 @@ class DatabaseProviderResolutionServiceTest {
     when(repository.getById(OWNER_ID, PROVIDER_ID))
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
 
-    resolution().resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
+    resolution().resolve(TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none()));
 
     verify(repository).getById(OWNER_ID, PROVIDER_ID);
     verify(repository, never()).getByName(any(), anyString());
@@ -138,7 +237,9 @@ class DatabaseProviderResolutionServiceTest {
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
+            () ->
+                resolution.resolve(
+                    TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none())));
     assertEquals("provider type drift: frozen=OPENAI current=ANTHROPIC", failure.getMessage());
   }
 
@@ -149,7 +250,9 @@ class DatabaseProviderResolutionServiceTest {
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none())));
+            () ->
+                resolution.resolve(
+                    TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none())));
     assertEquals("endpoint must not be blank", failure.getMessage());
   }
 
@@ -163,7 +266,7 @@ class DatabaseProviderResolutionServiceTest {
       when(repository.getById(OWNER_ID, PROVIDER_ID)).thenReturn(provider(providerType, ENDPOINT));
       DatabaseProviderResolutionService resolution = resolution();
       resolution
-          .resolve(providerType, request(ProviderCacheControl.none()))
+          .resolve(TURN_IDENTITY, providerType, request(ProviderCacheControl.none()))
           .openProvider(ModelCallTimeoutPolicy.DEFAULT);
     }
   }
@@ -180,7 +283,7 @@ class DatabaseProviderResolutionServiceTest {
     ProviderRequest persisted =
         request(ProviderCacheControl.session(PromptCacheRetention.SHORT, "pc-key"));
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, persisted);
+        resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted);
 
     // 有效 request 与持久 request 共享模型 / variant / 消息 / tools 与规划期冻结的 cache control。
     assertEquals(persisted.model(), resolved.effectiveRequest().model());
@@ -240,7 +343,7 @@ class DatabaseProviderResolutionServiceTest {
 
     // 意图：验证解析服务交给后续 Provider transport 的 effectiveRequest 不包含嵌套 durable Resource。
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, persisted);
+        resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted);
 
     ProviderToolResultBlock effectiveResult =
         assertInstanceOf(
@@ -302,7 +405,7 @@ class DatabaseProviderResolutionServiceTest {
             List.of());
 
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, persisted);
+        resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted);
 
     List<ProviderMessage> effective = resolved.effectiveRequest().messages();
     assertEquals(2, effective.size());
@@ -327,7 +430,8 @@ class DatabaseProviderResolutionServiceTest {
         .thenThrow(new IllegalStateException("factory boom"));
     DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
+        resolution.resolve(
+            TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none()));
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class, () -> resolved.openProvider(resolved.timeoutPolicy()));
@@ -344,7 +448,8 @@ class DatabaseProviderResolutionServiceTest {
         .thenThrow(new IllegalArgumentException());
     DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
+        resolution.resolve(
+            TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none()));
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class, () -> resolved.openProvider(resolved.timeoutPolicy()));
@@ -362,7 +467,8 @@ class DatabaseProviderResolutionServiceTest {
         .thenThrow(new IllegalArgumentException("broken factory"));
     DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
+        resolution.resolve(
+            TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none()));
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class, () -> resolved.openProvider(resolved.timeoutPolicy()));
@@ -381,7 +487,8 @@ class DatabaseProviderResolutionServiceTest {
     when(factory.create(any(ProviderDescriptor.class), anyString())).thenThrow(original);
     DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
+        resolution.resolve(
+            TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none()));
     IllegalArgumentException failure =
         assertThrows(
             IllegalArgumentException.class, () -> resolved.openProvider(resolved.timeoutPolicy()));
@@ -398,7 +505,8 @@ class DatabaseProviderResolutionServiceTest {
         .thenReturn(provider(ProviderType.OPENAI, ENDPOINT));
     DatabaseProviderResolutionService resolution = resolution();
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, request(ProviderCacheControl.none()));
+        resolution.resolve(
+            TURN_IDENTITY, ProviderType.OPENAI, request(ProviderCacheControl.none()));
     assertEquals(ProviderCacheControl.none(), resolved.effectiveRequest().cacheControl());
   }
 
@@ -412,7 +520,7 @@ class DatabaseProviderResolutionServiceTest {
         ProviderCacheControl.session(PromptCacheRetention.LONG, "session-key");
 
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, request(frozen));
+        resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, request(frozen));
 
     assertSame(frozen, resolved.effectiveRequest().cacheControl());
   }
@@ -462,7 +570,7 @@ class DatabaseProviderResolutionServiceTest {
             Set.of(ModelInputModality.IMAGE));
 
     ProviderResolutionService.ResolvedExecution resolved =
-        resolution.resolve(ProviderType.OPENAI, persisted);
+        resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted);
 
     ProviderImageBlock image =
         assertInstanceOf(
@@ -517,7 +625,7 @@ class DatabaseProviderResolutionServiceTest {
               ProviderCacheControl.none(),
               baseline);
       ProviderResolutionService.ResolvedExecution resolved =
-          resolution.resolve(ProviderType.ANTHROPIC, persisted);
+          resolution.resolve(TURN_IDENTITY, ProviderType.ANTHROPIC, persisted);
       assertEquals(baseline, resolved.effectiveRequest().baselineHasClientTools());
       assertEquals(persisted.model(), resolved.effectiveRequest().model());
       assertEquals(persisted.tools(), resolved.effectiveRequest().tools());
@@ -572,7 +680,7 @@ class DatabaseProviderResolutionServiceTest {
     IllegalArgumentException error =
         assertThrows(
             IllegalArgumentException.class,
-            () -> resolution.resolve(ProviderType.OPENAI, persisted));
+            () -> resolution.resolve(TURN_IDENTITY, ProviderType.OPENAI, persisted));
 
     assertTrue(error.getMessage().contains("model does not declare IMAGE"), error.getMessage());
     verify(contentService, never()).readBlobContent(any(), anyLong(), any());
@@ -588,6 +696,8 @@ class DatabaseProviderResolutionServiceTest {
       StorageBlobManager blobManager, StorageBlobContentService contentService) {
     return new DatabaseProviderResolutionService(
         repository,
+        modelRepository,
+        spaceAccess,
         factory,
         new ProviderResourceMaterializer(
             blobManager,
@@ -604,6 +714,21 @@ class DatabaseProviderResolutionServiceTest {
         .providerType(type)
         .baseUrl(baseUrl)
         .credential("secret")
+        .build();
+  }
+
+  private static Model model() {
+    return modelWith(PROVIDER_ID);
+  }
+
+  private static Model modelWith(UUID providerId) {
+    return Model.builder()
+        .id(MODEL_ID)
+        .ownerUserId(OWNER_ID)
+        .name("catalog-display-name")
+        .kind(ModelKind.MODEL)
+        .providerId(providerId)
+        .modelId("different-current-wire")
         .build();
   }
 

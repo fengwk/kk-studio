@@ -156,7 +156,7 @@ sequenceDiagram
 
 - **协商流程**：Server 收到 `READY` 后在管理连接打开 `capabilities` 流 → Daemon 上报本机能力与整数版本 → Server 按自身实现核对并回发 `Select` 启用清单 → Daemon 回复 `Applied` → Server 持久化启用集合、下发 `CAPABILITY_CONFIG` 并重发有效 Grant。
 - **基础与能力配置分离**：`control` 流的 `ENVIRONMENT_CONFIG` 下发带 `version` 的完整配置快照，`config` 包含可选的 `proxy_url` 与 `bash_executable`（本地缓存）。`capabilities` 流的 `CAPABILITY_CONFIG` 独立配置 `mcp`、`lsp`、`local-agent`（单项报错只保留旧配置并回报诊断，不影响其他能力，单条消息上限 **16 MiB**）。
-- **LSP 功能与本机执行**：`lsp` 版本 2 用于协商本机语言服务是否启用及下发语言服务器配置，不是 Studio 远程调用的工具。Builtin 和 Local 只在活跃执行中通过 `kk-cli lsp` 请求所在 Daemon 查询，不经 Studio RPC。`local-agent` 版本为 4，控制协议版本仍为 1。
+- **LSP 功能与本机执行**：`lsp` 版本 3 用于协商本机语言服务是否启用及下发语言服务器配置，不是 Studio 远程调用的工具。Builtin 和 Local 只在活跃执行中通过 `kk-cli lsp` 请求所在 Daemon 查询，不经 Studio RPC。`local-agent` 版本为 5，控制协议版本仍为 1。
 - **16 项能力与 9 份协议源**：[`capability-versions.json`](../server/platform/daemon-server/src/main/protocol/capability-versions.json) 统一登记全部 **16** 项能力版本，契约变更须递增版本并运行 [`scripts/dev/verify/generated-contracts/write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 同步 Go 副本与校验摘要。未启用能力以 `RST(REFUSED_STREAM)` 拒绝，缺授权以 `RST(UNAUTHORIZED)` 拒绝。
 
 ## 7. 全仓 10 类逻辑流注册表
@@ -178,7 +178,7 @@ sequenceDiagram
 
 ## 8. IDE 能力与多节点集群要点
 
-- **IDE 三路分离**：`ide` 能力仅在契约版本（3）与 `codeServerVersion`（当前 `4.150.0-kk.2`，见 [`environment/runtime-manifest.json`](../environment/runtime-manifest.json)）均与 Server 内置静态资源匹配时启用。VS Code 核心静态文件由独立 IDE Origin 从 Server 本地 `ide-static/` 长期缓存直出，入口页与宿主动态接口经 `ide-http` 转发，编辑器/终端/LSP 实时数据经 `ide-data` 端到端传输。
+- **IDE 三路分离**：`ide` 能力仅在契约版本（4）与 `codeServerVersion`（当前 `4.150.0-kk.2`，见 [`environment/runtime-manifest.json`](../environment/runtime-manifest.json)）均与 Server 内置静态资源匹配时启用。VS Code 核心静态文件由独立 IDE Origin 从 Server 本地 `ide-static/` 长期缓存直出，入口页与宿主动态接口经 `ide-http` 转发，编辑器/终端/LSP 实时数据经 `ide-data` 端到端传输。
 - **多节点集群互联**：节点间按需经 `/ws/cluster`（强制内部 TLS（HTTPS/WSS 证书校验）+ HMAC 防重放，无 Noise）建立单条复用连接，校验双方构建版本完全一致，空闲 **60 秒**自动关闭，仅传输 `rpc`、`relay` 与 `ide-http` 三类流；滚动升级前须确认版本一致或停齐旧节点再起新节点。
 
 ## 参考文档

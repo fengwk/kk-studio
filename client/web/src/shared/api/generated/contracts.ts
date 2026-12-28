@@ -585,6 +585,7 @@ export type EntryType =
   | 'TURN_END'
   | 'NOTIFICATION'
   | 'SETTINGS'
+  | 'STOP'
 
 export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'ROOT',
@@ -600,6 +601,7 @@ export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'TURN_END',
   'NOTIFICATION',
   'SETTINGS',
+  'STOP',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO */
@@ -959,8 +961,8 @@ export interface HarnessActiveToolDTO {
 export interface HarnessActorThreadDTO {
   threadId: string
   name: string
-  status: string
-  currentActorId: string
+  status: ThreadRuntimeStatus
+  currentActorId?: string | null
   chatSpaceId: string
   chatSpaceName: string
   updatedAt: number
@@ -1021,7 +1023,7 @@ export interface HarnessExecutionExitDTO {
   executionId: string
   kind: ExecutionExitKind
   registeredAt: number
-  turnId: string | null
+  controlId: string | null
   actorId: string | null
   expectedVersion: string
 }
@@ -1062,7 +1064,7 @@ export const HARNESS_IMAGE_INPUT_TIER_VALUES: readonly HarnessImageInputTier[] =
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobCancelDTO */
 export interface HarnessJobCancelDTO {
-  turnId: string
+  controlId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO */
@@ -1086,7 +1088,7 @@ export interface HarnessJobDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLastExecutionDTO */
 export interface HarnessLastExecutionDTO {
-  turnId: string
+  turnStartEntryId: string
   endEntryId: string
   outcome: TurnEndOutcome
   endedAt: number
@@ -1217,13 +1219,13 @@ export interface HarnessThreadCommandDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO */
 export interface HarnessThreadCompactDTO {
   expectedHeadEntryId?: string | null
-  turnId?: string | null
+  controlId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO */
 export interface HarnessThreadCompactResultDTO {
   thread: HarnessThreadDTO
-  turnId: string
+  controlId: string
   turnStartEntryId: string
   childThreadId: string | null
 }
@@ -1249,7 +1251,7 @@ export interface HarnessThreadDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO */
 export interface HarnessThreadSnapshotDTO {
   thread: HarnessThreadDTO
-  activeTurnId?: string | null
+  activeControlId?: string | null
   currentActorId?: string | null
   localRuntimeCapabilities?: HarnessLocalRuntimeCapabilitiesDTO | null
   baseEntryId: string | null
@@ -1265,7 +1267,7 @@ export interface HarnessThreadSnapshotDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopDTO */
 export interface HarnessThreadStopDTO {
-  turnId: string
+  controlId: string
   stopRequestId: string
   expectedVersion: string
 }
@@ -1316,13 +1318,13 @@ export interface HarnessThreadTreeNodeDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO */
 export interface HarnessThreadYoloUpdateDTO {
-  turnId?: string | null
+  controlId?: string | null
   yoloEnabled: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessToolApprovalDTO */
 export interface HarnessToolApprovalDTO {
-  turnId: string
+  controlId: string
   decision: HarnessToolApprovalDecision
   decisionId: string
   reason?: string | null
@@ -1342,7 +1344,7 @@ export const HARNESS_TOOL_APPROVAL_DECISION_VALUES: readonly HarnessToolApproval
 export interface HarnessToolInputAnswer {
   type: 'ANSWER'
   submissionId: string
-  turnId: string
+  controlId: string
   questionId: string
   answers: (string[])[]
 }
@@ -1351,7 +1353,7 @@ export interface HarnessToolInputAnswer {
 export interface HarnessToolInputDecline {
   type: 'DECLINE'
   submissionId: string
-  turnId: string
+  controlId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessToolInputDTO */
@@ -1364,7 +1366,7 @@ export interface HarnessToolInputResultDTO {
   threadId: string
   toolInvocationId: string
   submissionId: string
-  actor: string
+  actorId: string
   acceptedAt: number
   materialized: boolean
 }
@@ -1374,7 +1376,7 @@ export interface HarnessTurnReceiptDTO {
   sessionId: string
   threadId: string
   commandSequence: string
-  turnId: string
+  controlId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO */
@@ -1382,7 +1384,7 @@ export interface HarnessTurnSubmissionDTO {
   expectedHeadEntryId?: string | null
   agentId?: string | null
   modelOverride?: HarnessModelOverrideDTO | null
-  turnId?: string | null
+  controlId?: string | null
   contents: HarnessUserMessageContentDTO[]
 }
 
@@ -1477,7 +1479,7 @@ export interface InteractionLocalQuestion {
   sessionId: string
   rootThreadId: string
   spaceId: string
-  turnId: string
+  controlId: string
   runId: string
   questionId: string
   answerStatus: InteractionLocalQuestionAnswerStatus

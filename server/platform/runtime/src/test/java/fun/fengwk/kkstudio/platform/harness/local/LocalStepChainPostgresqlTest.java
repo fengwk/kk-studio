@@ -605,7 +605,6 @@ class LocalStepChainPostgresqlTest {
               var end = (TurnEndPayload) current.entries().getLast().payload();
               assertEquals(TurnEndOutcome.STOPPED, end.outcome());
               assertEquals(reason, end.reason());
-              assertEquals(request, end.closeRequestId());
               assertTrue(
                   current.entries().stream()
                       .anyMatch(
@@ -646,7 +645,7 @@ class LocalStepChainPostgresqlTest {
                       end,
                       thread.sessionId(),
                       assistant,
-                      new TurnEndPayload(seed.start(), TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(seed.start(), TurnEndOutcome.COMPLETED, false, null),
                       tx.now()));
           tx.threads().update(thread.advanceHead(end, tx.now()));
           privateStore(tx).lock(runId).orElseThrow();

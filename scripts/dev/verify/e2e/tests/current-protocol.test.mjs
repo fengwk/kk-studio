@@ -45,7 +45,7 @@ test('ChatSpace cases require tools and submit Start/Append using production tur
 
   const threadId = '33333333-3333-4333-8333-333333333333'
   const agentId = '44444444-4444-4444-8444-444444444444'
-  const turnId = '55555555-5555-4555-8555-555555555555'
+  const controlId = '55555555-5555-4555-8555-555555555555'
   const calls = []
   const ctx = {
     async request(path, options) {
@@ -55,7 +55,7 @@ test('ChatSpace cases require tools and submit Start/Append using production tur
         json: {
           sessionId: identity.eventNodeId,
           threadId,
-          turnId,
+          controlId,
           commandSequence: String(calls.length),
         },
       }
@@ -69,7 +69,7 @@ test('ChatSpace cases require tools and submit Start/Append using production tur
   }
   const appendBody = {
     idempotencyKey: '77777777-7777-4777-8777-777777777777',
-    turnId,
+    controlId,
     contents: [{ type: 'TEXT', text: 'append' }],
   }
   await submitTurn(ctx, threadId, startBody)
@@ -80,7 +80,7 @@ test('ChatSpace cases require tools and submit Start/Append using production tur
   ])
   assert.deepEqual(calls.map(({ options }) => options.body), [
     { expectedHeadEntryId: identity.connectionId, agentId, contents: startBody.contents },
-    { turnId, contents: appendBody.contents },
+    { controlId, contents: appendBody.contents },
   ])
   assert.deepEqual(calls.map(({ options }) => options.headers['Idempotency-Key']), [
     startBody.idempotencyKey,
@@ -277,7 +277,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
   const heldThreadId = '33333333-3333-4333-8333-333333333333'
   const unrelatedSessionId = '33333333-3333-4333-8333-333333333334'
   const unrelatedThreadId = '33333333-3333-4333-8333-333333333335'
-  const turnId = '33333333-3333-4333-8333-333333333336'
+  const controlId = '33333333-3333-4333-8333-333333333336'
   const headEntryId = '33333333-3333-4333-8333-333333333337'
   const invocationId = '33333333-3333-4333-8333-333333333338'
   const blobId = '33333333-3333-4333-8333-333333333339'
@@ -365,7 +365,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
         ] }),
       })).text()
       mockFinalChunk = JSON.parse(secondSse.split('\n\n')[0].replace(/^data: /, ''))
-      return { status: 200, json: { sessionId: heldSessionId, threadId: heldThreadId, turnId, commandSequence: '1' } }
+      return { status: 200, json: { sessionId: heldSessionId, threadId: heldThreadId, controlId, commandSequence: '1' } }
     }
     if (method === 'PUT' && route === `/api/harness/threads/${heldThreadId}/tool-invocations/${invocationId}/approval`) {
       approvedBody = body
@@ -385,7 +385,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
               parentThreadId: null, rootThreadId: heldThreadId, yoloEnabled: false,
               name: 'main', version: '0', executionControl: 'RUNNABLE', status: 'IDLE',
             },
-            activeTurnId: null, activeAssistantOutput: null, queuedCommands: [], toolInvocations: [], entries: [],
+            activeControlId: null, activeAssistantOutput: null, queuedCommands: [], toolInvocations: [], entries: [],
           },
         }
       }
@@ -398,7 +398,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
               parentThreadId: null, rootThreadId: heldThreadId, yoloEnabled: false,
               name: 'main', version: '1', executionControl: 'RUNNABLE', status: 'RUNNING',
             },
-            activeTurnId: turnId,
+            activeControlId: controlId,
             activeAssistantOutput: null,
             queuedCommands: [],
             toolInvocations: [{ id: invocationId, toolName: 'read', status: 'WAITING_APPROVAL' }],
@@ -414,7 +414,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
             parentThreadId: null, rootThreadId: heldThreadId, yoloEnabled: false,
             name: 'main', version: '2', executionControl: 'RUNNABLE', status: 'IDLE',
           },
-          activeTurnId: null,
+          activeControlId: null,
           activeAssistantOutput: null,
           queuedCommands: [],
           toolInvocations: [],
@@ -508,7 +508,7 @@ test('session.tool_read_image_sign_and_stream reads TINY_PNG via mock read tool,
   assert.match(mockFinalChunk?.choices?.[0]?.delta?.content ?? '', /^E2E_SESSION_ATTACHMENT_READ /)
   assert.ok(createdModel.config.abilities.inputModalities.includes('IMAGE'), 'mock model must declare IMAGE input')
   assert.deepEqual(createdAgent.tools, ['read'])
-  assert.equal(approvedBody?.turnId, turnId)
+  assert.equal(approvedBody?.controlId, controlId)
   assert.equal(approvedBody?.decision, 'ALLOW')
   assert.equal(readdirSync(directory).length, 0, 'temp PNG must be removed in finally')
   const nonMemberHits = notFoundChecks.filter((item) => !item.isMember)

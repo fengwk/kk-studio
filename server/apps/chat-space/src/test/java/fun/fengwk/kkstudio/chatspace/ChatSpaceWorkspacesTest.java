@@ -1,0 +1,439 @@
+package fun.fengwk.kkstudio.chatspace;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.ActiveExecution;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Status;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+class ChatSpaceWorkspacesTest {
+  private static final UUID ACTOR = UUID.randomUUID();
+  private static final UUID SPACE = UUID.randomUUID();
+  private static final UUID ENV = UUID.randomUUID();
+  private static final UUID SESSION = UUID.randomUUID();
+  private static final UUID THREAD = UUID.randomUUID();
+  private static final String CWD = "/work/managed";
+
+  private final SpaceAccess access = mock(SpaceAccess.class);
+  private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
+  private final WorkspaceVersions versions = mock(WorkspaceVersions.class);
+  private final EnvironmentHostQueries hosts = mock(EnvironmentHostQueries.class);
+  private final HostWorkspace hostWorkspace = mock(HostWorkspace.class);
+  private final HarnessPlacementQuery harness = mock(HarnessPlacementQuery.class);
+  private final ChatSpaceThreadOperations threadOperations = mock(ChatSpaceThreadOperations.class);
+  private final HarnessRuntime runtime = mock(HarnessRuntime.class);
+
+  @SuppressWarnings("unchecked")
+  private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
+
+  private final AtomicBoolean inDatabaseTx = new AtomicBoolean();
+
+  private final TransactionTemplate transactions =
+      new TransactionTemplate(
+          new PlatformTransactionManager() {
+            @Override
+            public TransactionStatus getTransaction(TransactionDefinition definition) {
+              inDatabaseTx.set(true);
+              return new SimpleTransactionStatus();
+            }
+
+            @Override
+            public void commit(TransactionStatus status) {
+              inDatabaseTx.set(false);
+            }
+
+            @Override
+            public void rollback(TransactionStatus status) {
+              inDatabaseTx.set(false);
+            }
+          });
+
+  private final ChatSpaceWorkspaces service =
+      new ChatSpaceWorkspaces(
+          access,
+          workspaces,
+          versions,
+          hosts,
+          hostWorkspace,
+          harness,
+          threadOperations,
+          transactions,
+          runtimes);
+  private final HostStamp stamp = new HostStamp(EnvironmentId.of(ENV), UUID.randomUUID());
+  private final UUID executionId = UUID.randomUUID();
+
+  @BeforeEach
+  void setUp() {
+    when(access.isMember(ACTOR, SPACE)).thenReturn(true);
+    when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
+    when(access.visiblePlacement(ACTOR, SESSION))
+        .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));
+    when(workspaces.find(THREAD))
+        .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
+    when(harness.threadRoots(List.of(THREAD)))
+        .thenReturn(List.of(new ThreadRoot(THREAD, THREAD, SESSION, ThreadKind.USER)));
+    when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.of(stamp));
+    when(hostWorkspace.available(stamp)).thenReturn(true);
+    when(runtimes.getObject()).thenReturn(runtime);
+    when(access.lockUse(any(), any(), anyCollection(), ArgumentMatchers.eq(false)))
+        .thenReturn(List.of());
+  }
+
+  @Test
+  void capabilityChecksMembershipAndEnvironmentGrantBeforeAndAfterHostProbe() {
+    when(access.isMember(ACTOR, SPACE)).thenReturn(false);
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(DomainException.class, () -> service.capability(ACTOR, SPACE, ENV)).code());
+    verifyNoInteractions(hosts, hostWorkspace);
+
+    when(access.isMember(ACTOR, SPACE)).thenReturn(true);
+    when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(false);
+    assertThrows(DomainException.class, () -> service.capability(ACTOR, SPACE, ENV));
+    verifyNoInteractions(hosts);
+
+    when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
+    when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.empty());
+    assertFalse(service.capability(ACTOR, SPACE, ENV).available());
+    when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.of(stamp));
+    assertTrue(service.capability(ACTOR, SPACE, ENV).available());
+
+    // Membership revoked during the slow probe must hide the result.
+    when(access.isMember(ACTOR, SPACE)).thenReturn(true, false);
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(DomainException.class, () -> service.capability(ACTOR, SPACE, ENV)).code());
+  }
+
+  @Test
+  void nonPublicRootsCrossSpaceAndRevokedGrantsAreIndistinguishableNotFound() {
+    when(access.visiblePlacement(ACTOR, SESSION))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV, CWD)));
+    assertNotFound(() -> service.workspace(ACTOR, SPACE, THREAD));
+
+    when(access.visiblePlacement(ACTOR, SESSION))
+        .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));
+    when(harness.threadRoots(List.of(THREAD)))
+        .thenReturn(
+            List.of(new ThreadRoot(THREAD, UUID.randomUUID(), SESSION, ThreadKind.SUBAGENT)));
+    assertNotFound(() -> service.workspace(ACTOR, SPACE, THREAD));
+    assertNotFound(() -> service.checkpoint(ACTOR, SPACE, THREAD, UUID.randomUUID()));
+
+    when(harness.threadRoots(List.of(THREAD)))
+        .thenReturn(List.of(new ThreadRoot(THREAD, THREAD, SESSION, ThreadKind.USER)));
+    when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(false);
+    assertNotFound(() -> service.workspace(ACTOR, SPACE, THREAD));
+  }
+
+  @Test
+  void statusReportsExistingOfflineGitUnavailableAndManagedStatesHonestly() {
+    when(workspaces.find(THREAD))
+        .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.EXISTING, "/shared")));
+    ChatSpaceThreadWorkspaceDTO existing = service.workspace(ACTOR, SPACE, THREAD);
+    assertEquals(WorkspaceMode.EXISTING, existing.mode());
+    assertNull(existing.commit());
+    assertEquals(WorkspaceVersions.REASON_EXISTING_WORKSPACE, existing.unavailableReason());
+    verify(hostWorkspace, never()).inspect(any());
+
+    when(workspaces.find(THREAD))
+        .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
+    when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.empty());
+    assertEquals(
+        ChatSpaceWorkspaces.HOST_OFFLINE,
+        service.workspace(ACTOR, SPACE, THREAD).unavailableReason());
+
+    when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.of(stamp));
+    when(hostWorkspace.available(stamp)).thenReturn(false);
+    assertEquals(
+        HostWorkspace.WORKSPACE_GIT_UNAVAILABLE,
+        service.workspace(ACTOR, SPACE, THREAD).unavailableReason());
+
+    when(hostWorkspace.available(stamp)).thenReturn(true);
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, "commit-1", null));
+    ChatSpaceThreadWorkspaceDTO healthy = service.workspace(ACTOR, SPACE, THREAD);
+    assertEquals("commit-1", healthy.commit());
+    assertNull(healthy.unavailableReason());
+  }
+
+  @Test
+  void slowWorkspaceInspectRechecksAccessBeforeReturningStatus() {
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, "commit-1", null));
+    when(access.visiblePlacement(ACTOR, SESSION))
+        .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)), Optional.empty());
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(DomainException.class, () -> service.workspace(ACTOR, SPACE, THREAD)).code());
+  }
+
+  @Test
+  void checkpointReadsOneSnapshotAndReportsMissingPendingOrUnrecorded() {
+    UUID onPathEnd = UUID.randomUUID();
+    UUID onPathNote = UUID.randomUUID();
+    UUID otherBranchEnd = UUID.randomUUID();
+    stubPath(entry(onPathEnd, true), entry(onPathNote, false));
+    when(versions.findSnapshot(SESSION, onPathEnd))
+        .thenReturn(Optional.of(new WorkspaceVersions.Snapshot("sha-1", null)))
+        .thenReturn(
+            Optional.of(
+                new WorkspaceVersions.Snapshot(null, WorkspaceVersions.REASON_SNAPSHOT_FAILED)))
+        .thenReturn(Optional.of(new WorkspaceVersions.Snapshot(null, null)))
+        .thenReturn(Optional.empty());
+
+    ChatSpaceWorkspaceCheckpointDTO found = service.checkpoint(ACTOR, SPACE, THREAD, onPathEnd);
+    assertEquals("sha-1", found.commit());
+    assertNull(found.unavailableReason());
+    verify(versions, never()).findMissingReason(any(), any());
+
+    ChatSpaceWorkspaceCheckpointDTO specific = service.checkpoint(ACTOR, SPACE, THREAD, onPathEnd);
+    assertNull(specific.commit());
+    assertEquals(WorkspaceVersions.REASON_SNAPSHOT_FAILED, specific.unavailableReason());
+
+    ChatSpaceWorkspaceCheckpointDTO pending = service.checkpoint(ACTOR, SPACE, THREAD, onPathEnd);
+    assertNull(pending.commit());
+    assertEquals(ChatSpaceWorkspaces.COMMIT_UNAVAILABLE, pending.unavailableReason());
+
+    assertNotFound(() -> service.checkpoint(ACTOR, SPACE, THREAD, otherBranchEnd));
+    assertNotFound(() -> service.checkpoint(ACTOR, SPACE, THREAD, onPathNote));
+    verify(versions, never()).findSnapshot(SESSION, otherBranchEnd);
+    assertEquals(pending, service.checkpoint(ACTOR, SPACE, THREAD, onPathEnd));
+  }
+
+  @Test
+  void invalidatedWhitelistExcludesNullUnexplainedTimeoutAndGitUnavailable() {
+    List<Status> nonInvalidated =
+        List.of(
+            new Status(CWD, null, null),
+            new Status(CWD, "", null),
+            new Status(CWD, null, HostWorkspace.WORKSPACE_GIT_UNAVAILABLE),
+            new Status(CWD, null, HostWorkspace.WORKSPACE_UNAVAILABLE),
+            new Status(CWD, null, "HOST_PREPARATION_UNAVAILABLE"),
+            new Status(CWD, "still-healthy-commit", null),
+            new Status(CWD, "still-healthy-commit", HostWorkspace.WORKSPACE_UNHEALTHY));
+    for (Status status : nonInvalidated) {
+      when(hostWorkspace.inspect(any())).thenReturn(status);
+      assertEquals(
+          "WORKSPACE_NOT_INVALIDATED",
+          assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD))
+              .reason());
+    }
+    when(hostWorkspace.inspect(any())).thenReturn(null);
+    assertEquals(
+        "WORKSPACE_NOT_INVALIDATED",
+        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+    verify(hostWorkspace, never()).rebuild(any());
+    verifyNoInteractions(threadOperations);
+  }
+
+  @Test
+  void rebuildRefusesExistingOrBusyTargetsAndPropagatesHostTimeoutWithoutRebuilding() {
+    when(workspaces.find(THREAD))
+        .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.EXISTING, "/shared")));
+    assertEquals(
+        "WORKSPACE_REBUILD_NOT_MANAGED",
+        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+
+    when(workspaces.find(THREAD))
+        .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
+    when(hostWorkspace.inspect(any()))
+        .thenReturn(new Status(CWD, null, HostWorkspace.WORKSPACE_UNHEALTHY));
+    when(runtime.isTreeConverged(THREAD)).thenReturn(false);
+    assertEquals(
+        "WORKSPACE_THREAD_BUSY",
+        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+
+    // Timeout while inspecting is propagated and never interpreted as permission to rebuild.
+    when(runtime.isTreeConverged(THREAD)).thenReturn(true);
+    DomainException timeout =
+        DomainException.unavailable("HOST_PREPARATION_UNAVAILABLE", "host timed out");
+    when(hostWorkspace.inspect(any())).thenThrow(timeout);
+    assertEquals(
+        "HOST_PREPARATION_UNAVAILABLE",
+        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
+    verify(hostWorkspace, never()).rebuild(any());
+    verifyNoInteractions(threadOperations);
+  }
+
+  @Test
+  void rebuildRunsHostIoOutsideDatabaseTransactionsAndReleasesOccupancy() {
+    AtomicBoolean insideHostIo = new AtomicBoolean();
+    when(hostWorkspace.inspect(any()))
+        .thenAnswer(
+            call -> {
+              assertFalse(inDatabaseTx.get());
+              return new Status(CWD, null, "WORKTREE_GIT_LINK_BROKEN");
+            });
+    when(runtime.isTreeConverged(THREAD)).thenReturn(true);
+    when(hostWorkspace.rebuild(any()))
+        .thenAnswer(
+            call -> {
+              assertFalse(inDatabaseTx.get());
+              insideHostIo.set(true);
+              return "new-baseline-sha";
+            });
+
+    ChatSpaceThreadWorkspaceDTO result = service.rebuild(ACTOR, SPACE, THREAD);
+    assertTrue(insideHostIo.get());
+    assertEquals("new-baseline-sha", result.commit());
+    assertNull(result.unavailableReason());
+    assertFalse(inDatabaseTx.get());
+    verify(threadOperations)
+        .acquire(
+            ArgumentMatchers.eq(ACTOR),
+            ArgumentMatchers.eq(SPACE),
+            any(UUID.class),
+            ArgumentMatchers.eq(ChatSpaceThreadOperations.KIND_WORKSPACE_REBUILD),
+            ArgumentMatchers.eq(List.of(THREAD)));
+    verify(threadOperations).release(any(UUID.class));
+  }
+
+  @Test
+  void rebuildReleasesOccupancyAfterHostFailure() {
+    when(hostWorkspace.inspect(any()))
+        .thenReturn(new Status(CWD, null, HostWorkspace.WORKSPACE_UNHEALTHY));
+    when(runtime.isTreeConverged(THREAD)).thenReturn(true);
+    when(hostWorkspace.rebuild(any()))
+        .thenThrow(new IllegalStateException("host failed mid-operation"));
+    DomainException failed =
+        assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
+    assertEquals(HostWorkspace.WORKSPACE_UNAVAILABLE, failed.reason());
+    verify(threadOperations).release(any(UUID.class));
+  }
+
+  @Test
+  void executionScopeAllowsInternalSubagentsAndChecksRevocations() {
+    Execution execution = new Execution(UUID.randomUUID(), ACTOR, SESSION, THREAD, SPACE, ENV, CWD);
+    assertFalse(service.validExecutionScope(execution, null));
+    assertFalse(service.validExecutionScope(execution, executionId));
+
+    UUID rootAgent = UUID.randomUUID();
+    UUID childAgent = UUID.randomUUID();
+    ActiveSpec twoLayers = active(executionId, childAgent, List.of(rootAgent, UUID.randomUUID()));
+    when(runtime.findActiveExecution(executionId)).thenReturn(Optional.of(twoLayers.execution));
+    when(access.revoked(twoLayers.turn)).thenReturn(false);
+    assertTrue(service.validExecutionScope(execution, executionId));
+
+    when(access.revoked(twoLayers.turn)).thenReturn(true);
+    assertFalse(service.validExecutionScope(execution, executionId));
+
+    when(access.revoked(twoLayers.turn)).thenReturn(false);
+    ActiveSpec crossSpaceTurn = activeInSpace(executionId, UUID.randomUUID());
+    when(runtime.findActiveExecution(executionId))
+        .thenReturn(Optional.of(crossSpaceTurn.execution));
+    assertFalse(service.validExecutionScope(execution, executionId));
+  }
+
+  private record ActiveSpec(ActiveExecution execution, TurnIdentity turn) {}
+
+  private static ActiveSpec active(UUID turnId, UUID agent, List<UUID> path) {
+    var turn =
+        new TurnIdentity(
+            turnId,
+            ACTOR,
+            SPACE,
+            new TurnIdentity.AgentRef(agent, ACTOR, "builtin"),
+            null,
+            path,
+            UUID.randomUUID(),
+            1L);
+    return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
+  }
+
+  private static ActiveSpec activeInSpace(UUID turnId, UUID space) {
+    var turn =
+        new TurnIdentity(
+            turnId,
+            ACTOR,
+            space,
+            new TurnIdentity.AgentRef(UUID.randomUUID(), ACTOR, "builtin"),
+            null,
+            List.of(),
+            UUID.randomUUID(),
+            1L);
+    return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
+  }
+
+  private void stubPath(Entry... entries) {
+    ThreadHistory history = mock(ThreadHistory.class);
+    ThreadState thread = mock(ThreadState.class);
+    EntryPath path = mock(EntryPath.class);
+    when(thread.sessionId()).thenReturn(SESSION);
+    when(history.thread()).thenReturn(thread);
+    when(history.path()).thenReturn(path);
+    when(path.entries()).thenReturn(List.of(entries));
+    when(runtime.getThreadHistory(THREAD)).thenReturn(history);
+  }
+
+  private static Entry entry(UUID id, boolean turnEnd) {
+    EntryPayload payload =
+        turnEnd
+            ? new TurnEndPayload(UUID.randomUUID(), TurnEndOutcome.COMPLETED, false, null)
+            : new NotificationPayload(
+                UUID.randomUUID(),
+                NotificationKind.TASK_BUDGET,
+                UUID.randomUUID(),
+                null,
+                new TaskBudget(1, 10));
+    return new Entry(id, SESSION, UUID.randomUUID(), payload, Instant.now());
+  }
+
+  private static void assertNotFound(Runnable call) {
+    DomainException failure = assertThrows(DomainException.class, call::run);
+    assertEquals(DomainErrorCode.NOT_FOUND, failure.code());
+  }
+}

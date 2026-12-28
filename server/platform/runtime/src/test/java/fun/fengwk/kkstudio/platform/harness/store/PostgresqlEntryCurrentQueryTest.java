@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -323,8 +324,7 @@ class PostgresqlEntryCurrentQueryTest {
             9);
     UUID summary = insert(baseline, compaction, new CompactionPayload("summary", null), 10);
     UUID compactionEnd = insert(baseline, summary, closed(compaction), 11);
-    UUID stop =
-        insert(baseline, compactionEnd, turn(baseline, TurnStartReason.STOP, settings("live")), 12);
+    UUID stop = insert(baseline, compactionEnd, new StopPayload(TurnEndReason.USER_STOP), 12);
     fullPathCounter.set(0);
 
     store.transaction(
@@ -385,8 +385,7 @@ class PostgresqlEntryCurrentQueryTest {
     UUID continuationEnd = insert(baseline, continuationAssistant, closed(continuationStart), 11);
     assertMetricsMatchFullPath(continuationEnd, new EntryPathMetrics(2, 0));
 
-    UUID stop =
-        insert(baseline, closedPrefix, turn(baseline, TurnStartReason.STOP, settings("stop")), 12);
+    UUID stop = insert(baseline, closedPrefix, new StopPayload(TurnEndReason.USER_STOP), 12);
     assertMetricsMatchFullPath(stop, new EntryPathMetrics(1, 0));
 
     UUID compaction =
@@ -469,7 +468,7 @@ class PostgresqlEntryCurrentQueryTest {
 
   private static TurnEndPayload closed(UUID turnStartId) {
     return new TurnEndPayload(
-        turnStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null);
+        turnStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT);
   }
 
   private static MessagePayload userPayload() {

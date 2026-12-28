@@ -538,14 +538,14 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       expect(closeAllSpy).toHaveBeenCalledTimes(1)
       expect(onClearSession).not.toHaveBeenCalled()
       expect(interactionDraftStore.getDraft(interactionId)?.questionDrafts[0]?.customText).toBe('unsent answer')
-      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId))?.idempotencyKey).toBe('idem-1')
+      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)).pending?.idempotencyKey).toBe('idem-1')
 
       // Same-account relogin keeps both in-memory and persistent drafts intact.
       await user.type(relogin.getByLabelText('密码'), 'password123')
       await user.click(relogin.getByRole('button', { name: '登录' }))
       await waitFor(() => expect(screen.queryByRole('dialog', { name: '登录已失效' })).toBeNull())
       expect(interactionDraftStore.getDraft(interactionId)?.questionDrafts[0]?.customText).toBe('unsent answer')
-      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId))?.idempotencyKey).toBe('idem-1')
+      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)).pending?.idempotencyKey).toBe('idem-1')
 
       // Explicit sign-out closes daemonConnections and invokes clear-session cleanup (wiping un-scoped memory drafts).
       await user.click(screen.getByRole('button', { name: 'logout' }))
@@ -554,7 +554,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       expect(onClearSession).toHaveBeenCalledTimes(1)
       expect(interactionDraftStore.getDraft(interactionId)).toBeUndefined()
       // User-scoped persistent pending message remains isolated by userId rather than destroyed.
-      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId))?.idempotencyKey).toBe('idem-1')
+      expect((await loadBoundPendingMessage(ADMIN_ACCOUNT.id, threadId)).pending?.idempotencyKey).toBe('idem-1')
     } finally {
       closeAllSpy.mockRestore()
       await clearBoundPendingMessage(ADMIN_ACCOUNT.id, threadId, 'idem-1')

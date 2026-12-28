@@ -39,7 +39,7 @@ const MESSAGE = 'Route-level thread renderer check'
 const CREATED_MESSAGE = 'Created session thread is active'
 const LOCAL_TOOL_ENTRY_ID = 'fa000000-0000-4000-8000-0000000000a1'
 const LOCAL_EXECUTION_ID = 'fa000000-0000-4000-8000-000000000001'
-const LOCAL_TURN_ID = 'fa000000-0000-4000-8000-000000000002'
+const LOCAL_CONTROL_ID = 'fa000000-0000-4000-8000-000000000002'
 const LOCAL_USER_ENTRY_ID = 'fa000000-0000-4000-8000-000000000003'
 const LOCAL_ASSISTANT_ENTRY_ID = 'fa000000-0000-4000-8000-000000000004'
 const LOCAL_TURN_END_ENTRY_ID = 'fa000000-0000-4000-8000-000000000005'
@@ -129,7 +129,7 @@ function mockThreadSnapshot(
   ] : []
   return {
     jobs: [],
-    activeTurnId: null,
+    activeControlId: null,
     currentActorId: null,
     thread: {
       threadId, name: 'assistant', sessionId,
@@ -145,7 +145,7 @@ function mockThreadSnapshot(
       payload: { settings: entrySettings(branchSettings) }, createdAt: 0, usageCost: null },
     ...(localTurn ? localEntries : tempAttachment ? tempEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
-    unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, turnId: LOCAL_TURN_ID, actorId,
+    unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, controlId: LOCAL_CONTROL_ID, actorId,
       expectedVersion: '7', kind: 'LOCAL_TURN', registeredAt: 1 }] : [],
   }
 }
@@ -178,7 +178,7 @@ async function mockChatSpace(
     const withQueue = threadId === THREAD_ID && queuedCommands.length > 0
       ? {
           ...snapshot,
-          activeTurnId: 'f9000000-0000-4000-8000-000000000099',
+          activeControlId: 'f9000000-0000-4000-8000-000000000099',
           thread: { ...snapshot.thread, status: 'RUNNING' as const },
           queuedCommands,
         }
@@ -439,7 +439,7 @@ async function mockChatSpace(
     const yoloMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)\/yolo$/)
     if (method === 'PUT' && yoloMatch) {
       const body = request.postDataJSON() as Record<string, unknown>
-      expect(body.turnId).toBeNull()
+      expect(body.controlId).toBeNull()
       yoloWrites.push(body)
       yoloEnabled = body.yoloEnabled === true
       return json(snapshotFor(yoloMatch[1]!, snapshots.get(yoloMatch[1]!)!.sessionId).thread)
@@ -499,7 +499,7 @@ async function mockChatSpace(
           data: snapshotFor(threadId, current.sessionId, text) }
         expect(decodeServerMessage(JSON.stringify(updated))).toMatchObject({ type: 'event' })
         push?.(updated)
-        return json({ sessionId: current.sessionId, threadId, commandSequence: '1', turnId: 'f9000000-0000-4000-8000-000000000001' })
+        return json({ sessionId: current.sessionId, threadId, commandSequence: '1', controlId: 'f9000000-0000-4000-8000-000000000001' })
       }
     }
 
@@ -737,7 +737,7 @@ test('production composer and permission footer fit desktop and mobile layouts',
   await yolo.hover()
   await page.screenshot({ path: testInfo.outputPath('composer-footer-permission-mobile-390x844.png'), animations: 'disabled' })
   await yolo.click()
-  await expect.poll(() => mock.yoloWrites).toEqual([{ turnId: null, yoloEnabled: true }])
+  await expect.poll(() => mock.yoloWrites).toEqual([{ controlId: null, yoloEnabled: true }])
   await expect(permission).toContainText('YOLO')
 })
 
@@ -909,7 +909,7 @@ test('production Thread compacts an idle shared Local root by head, not as a mes
     compactions.push(route.request().postDataJSON())
     await route.fulfill({ json: {
       thread: sharedLocalThread(mockThreadSnapshot(THREAD_ID, SESSION_ID), true).thread,
-      turnId: LOCAL_TURN_ID, turnStartEntryId: LOCAL_TURN_END_ENTRY_ID, childThreadId: null,
+      controlId: LOCAL_CONTROL_ID, turnStartEntryId: LOCAL_TURN_END_ENTRY_ID, childThreadId: null,
     } })
   })
   await page.setViewportSize({ width: 1440, height: 960 })
@@ -933,7 +933,7 @@ for (const reason of ['missing capability', 'false capability', 'access revoked'
     const mock = await mockChatSpace(context, { sharedLocalSnapshot: snapshot => {
       const local = sharedLocalThread(snapshot, reason === 'missing capability' ? undefined : reason !== 'false capability')
       return reason === 'busy' ? {
-        ...local, activeTurnId: LOCAL_TURN_ID, thread: { ...local.thread, status: 'RUNNING' },
+        ...local, activeControlId: LOCAL_CONTROL_ID, thread: { ...local.thread, status: 'RUNNING' },
       } : local
     } })
     const disabledReason = reason === 'access revoked' ? 'EXECUTION_FORBIDDEN'

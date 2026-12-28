@@ -182,8 +182,12 @@ function requestSummaryFixture() {
           },
           entries: [],
           queuedCommands: [],
+          activeControlId: active ? id(55) : null,
           activeAssistantOutput: active
-            ? { generationId: id(50), turnId: id(55), assistantOutputId: id(51), status: 'RUNNING' }
+            ? {
+              generationId: id(50), turnStartEntryId: id(51), requestHeadEntryId: id(52), status: 'RUNNING',
+              attempt: 1, sequence: '1', contents: [], error: null, resultEntryId: null, createdAt: 1, updatedAt: 1,
+            }
             : null,
           toolInvocations: [],
           generationFailures: [],
@@ -214,13 +218,13 @@ function requestSummaryFixture() {
         json: {
           sessionId: session.sessionId,
           threadId: thread.threadId,
-          turnId: id(55),
+          controlId: id(55),
           commandSequence: '1',
         },
       }
     }
     if (method === 'POST' && pathname === `/api/harness/threads/${thread?.threadId}/stop`) {
-      assert.equal(body.turnId, id(55))
+      assert.equal(body.controlId, id(55))
       assert.equal(body.expectedVersion, '2')
       active = false
       stopped = true

@@ -33,7 +33,7 @@ final class HistoryValueCodecs {
   static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private static final Set<String> BRANCH_SETTINGS_FIELDS = orderedSet("agentId", "execution");
-  private static final Set<String> MODEL_SELECTION_FIELDS = orderedSet("modelName", "variant");
+  private static final Set<String> MODEL_SELECTION_FIELDS = orderedSet("modelRef", "variant");
   private static final Set<String> METADATA_FIELDS = orderedSet("stopReason", "usage");
 
   /** 可选的 assistantMetadata 字段：缺失或 null 表示没有对应事实。 */
@@ -86,7 +86,7 @@ final class HistoryValueCodecs {
 
   static ObjectNode encodeModelSelection(ModelSelection selection) {
     ObjectNode node = NODES.objectNode();
-    node.put("modelName", selection.modelName());
+    node.put("modelRef", selection.modelRef());
     node.put("variant", selection.variant());
     return node;
   }
@@ -95,7 +95,7 @@ final class HistoryValueCodecs {
     ObjectNode node = object(value, context);
     JsonCodecSupport.requireFields(node, MODEL_SELECTION_FIELDS, context);
     return new ModelSelection(
-        JsonCodecSupport.requiredNonBlankText(node, "modelName", context),
+        JsonCodecSupport.requiredNonBlankText(node, "modelRef", context),
         JsonCodecSupport.nullableText(node, "variant", context));
   }
 

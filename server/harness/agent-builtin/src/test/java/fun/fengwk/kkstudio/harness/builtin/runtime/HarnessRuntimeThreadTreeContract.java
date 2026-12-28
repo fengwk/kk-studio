@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -136,8 +137,8 @@ public abstract class HarnessRuntimeThreadTreeContract {
   }
 
   @Test
-  protected void countsIgnoreCompactionAndStopAndResumeKeepsAccumulating() {
-    // STOP/COMPACTION 不是模型工作轮；resume 后新的 INPUT 继续累加，离开当前 head 的分支不计入。
+  protected void countsIgnoreCompactionAndStopBoundaryAndResumeKeepsAccumulating() {
+    // STOP 控制边界/COMPACTION 不是模型工作轮；resume 后新的 INPUT 继续累加，离开当前 head 的分支不计入。
     UUID threadId = seedCountedHistory(store);
 
     ThreadTreeNode snapshot = runtime.getThreadTree(threadId).get(0);
@@ -451,7 +452,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
                 sessionId,
                 errorId,
                 new TurnEndPayload(
-                    startId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null),
+                    startId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
                 T2));
     return endId;
   }
@@ -545,8 +546,6 @@ public abstract class HarnessRuntimeThreadTreeContract {
     UUID compactionStart = TestIds.id(12);
     UUID compactionBody = TestIds.id(13);
     UUID compactionEnd = TestIds.id(14);
-    UUID stopStart = TestIds.id(15);
-    UUID stopError = TestIds.id(16);
     UUID stopEnd = TestIds.id(17);
     UUID resumeStart = TestIds.id(18);
     UUID resumeUser = TestIds.id(19);
@@ -579,7 +578,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
                       inputEnd,
                       sessionId,
                       secondResult,
-                      new TurnEndPayload(inputStart, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(inputStart, TurnEndOutcome.COMPLETED, false, null),
                       T1));
           tx.entries()
               .insert(
@@ -609,8 +608,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
                       continuationEnd,
                       sessionId,
                       continuationAssistant,
-                      new TurnEndPayload(
-                          continuationStart, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(continuationStart, TurnEndOutcome.COMPLETED, false, null),
                       T2));
           tx.entries()
               .insert(
@@ -630,40 +628,15 @@ public abstract class HarnessRuntimeThreadTreeContract {
                       compactionEnd,
                       sessionId,
                       compactionBody,
-                      new TurnEndPayload(
-                          compactionStart, TurnEndOutcome.COMPLETED, true, null, null),
-                      T2));
-          tx.entries()
-              .insert(
-                  turn(
-                      stopStart,
-                      sessionId,
-                      compactionEnd,
-                      T2,
-                      TurnStartReason.STOP,
-                      settings(),
-                      threadId));
-          tx.entries()
-              .insert(
-                  new Entry(
-                      stopError,
-                      sessionId,
-                      stopStart,
-                      new AssistantErrorPayload(
-                          new AssistantError(AssistantError.CANCELLED_CODE, "cancelled"), null),
+                      new TurnEndPayload(compactionStart, TurnEndOutcome.COMPLETED, true, null),
                       T2));
           tx.entries()
               .insert(
                   new Entry(
                       stopEnd,
                       sessionId,
-                      stopError,
-                      new TurnEndPayload(
-                          stopStart,
-                          TurnEndOutcome.STOPPED,
-                          false,
-                          TurnEndReason.USER_STOP,
-                          TestIds.id(20)),
+                      compactionEnd,
+                      new StopPayload(TurnEndReason.USER_STOP),
                       T2));
           tx.entries()
               .insert(
@@ -683,7 +656,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
                       resumeEnd,
                       sessionId,
                       resumeAssistant,
-                      new TurnEndPayload(resumeStart, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(resumeStart, TurnEndOutcome.COMPLETED, false, null),
                       T3));
           tx.threads().insert(idle(threadId, sessionId, null, resumeEnd, "counted", T0));
           return null;

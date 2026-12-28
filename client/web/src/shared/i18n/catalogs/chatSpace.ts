@@ -13,6 +13,7 @@ export const chatSpaceCatalog = {
   'chatSpace.running': { 'en-US': 'Running', 'zh-CN': '运行中' },
   'chatSpace.failed': { 'en-US': 'Failed', 'zh-CN': '失败' },
   'chatSpace.completed': { 'en-US': 'Completed', 'zh-CN': '完成' },
+  'chatSpace.idle': { 'en-US': 'Idle', 'zh-CN': '空闲' },
   'chatSpace.noActive': { 'en-US': 'No active spaces', 'zh-CN': '没有活跃的空间' },
   'chatSpace.archived': { 'en-US': 'Archived', 'zh-CN': '已归档' },
   'chatSpace.newSpace': { 'en-US': 'New space', 'zh-CN': '新建空间' },

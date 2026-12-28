@@ -9,8 +9,8 @@ import java.util.Objects;
 /**
  * 一条 root-to-head 路径的精确计数。
  *
- * <p>{@code INPUT} 与 {@code CONTINUATION} 计入轮次，{@code COMPACTION} 与 {@code STOP} 不计；工具调用只计 {@code
- * ASSISTANT MESSAGE} 中的 {@link ToolCallMessageContent}。
+ * <p>仅 {@code INPUT} 与 {@code CONTINUATION} 计入轮次（其余启动原因与控制 Entry 均不计）；工具调用只计 {@code ASSISTANT
+ * MESSAGE} 中的 {@link ToolCallMessageContent}。
  */
 public record EntryPathMetrics(int turnCount, int toolCallCount) {
 

@@ -8,20 +8,16 @@ import java.util.UUID;
 /**
  * 一次 Model response turn 结束的 immutable durable 边界。
  *
- * <p>精确规则：COMPLETED 的 continueModel 可 true/false，reason 与 closeRequestId 必须 null；FAILED 必须
- * continueModel=false、reason=TURN_FAILED / OUTPUT_TRUNCATED / CONTENT_FILTERED、closeRequestId null；
- * STOPPED 必须 reason=USER_STOP 或 ACCESS_REVOKED、continueModel=false、closeRequestId 非 null；CANCELLED
- * 必须 reason=HISTORY_CUT 或 CANCELLED、continueModel=false，closeRequestId 可为 null。
+ * <p>精确规则：COMPLETED 的 continueModel 可 true/false，reason 必须为 null；FAILED 必须
+ * continueModel=false、reason=TURN_FAILED / OUTPUT_TRUNCATED / CONTENT_FILTERED；STOPPED 必须
+ * reason=USER_STOP 或 ACCESS_REVOKED、continueModel=false；CANCELLED 必须 reason=HISTORY_CUT 或
+ * CANCELLED、continueModel=false。
  *
- * <p>STOPPED 的 {@code closeRequestId} 是 Stop 幂等键：用户 Stop 使用客户端提供的值，系统撤权 Stop 使用内部生成的值。作用域按被引用的
- * TURN_START {@code ownerThreadId} 界定（Runtime 做 Session 级查找），raw 值可在不同 Thread 上独立复用。
+ * <p>Stop 幂等身份只由 {@code harness_thread_stop_receipt} 的 {@code (threadId, stopRequestId)}
+ * 回执表达，TURN_END 不重复携带。
  */
 public record TurnEndPayload(
-    UUID turnStartEntryId,
-    TurnEndOutcome outcome,
-    boolean continueModel,
-    TurnEndReason reason,
-    UUID closeRequestId)
+    UUID turnStartEntryId, TurnEndOutcome outcome, boolean continueModel, TurnEndReason reason)
     implements EntryPayload {
 
   public TurnEndPayload {
@@ -29,9 +25,8 @@ public record TurnEndPayload(
     outcome = Objects.requireNonNull(outcome, "outcome");
     switch (outcome) {
       case COMPLETED -> {
-        if (reason != null || closeRequestId != null) {
-          throw new IllegalArgumentException(
-              "completed turns must not carry reason or closeRequestId");
+        if (reason != null) {
+          throw new IllegalArgumentException("completed turns must not carry reason");
         }
       }
       case FAILED -> {
@@ -43,9 +38,6 @@ public record TurnEndPayload(
         if (continueModel) {
           throw new IllegalArgumentException("continueModel must be false for failed turns");
         }
-        if (closeRequestId != null) {
-          throw new IllegalArgumentException("failed turns must not carry closeRequestId");
-        }
       }
       case STOPPED -> {
         if (reason != TurnEndReason.USER_STOP && reason != TurnEndReason.ACCESS_REVOKED) {
@@ -55,7 +47,6 @@ public record TurnEndPayload(
         if (continueModel) {
           throw new IllegalArgumentException("continueModel must be false for stopped turns");
         }
-        Objects.requireNonNull(closeRequestId, "closeRequestId");
       }
       case CANCELLED -> {
         if (reason != TurnEndReason.HISTORY_CUT && reason != TurnEndReason.CANCELLED) {

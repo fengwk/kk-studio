@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.history;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -154,7 +156,7 @@ class VisibleHistoryTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
                 null));
-    append(prefix, new TurnEndPayload(firstTurn.id(), TurnEndOutcome.COMPLETED, false, null, null));
+    append(prefix, new TurnEndPayload(firstTurn.id(), TurnEndOutcome.COMPLETED, false, null));
     TurnIdentity differentPlacement =
         new TurnIdentity(
             uuid(100),
@@ -214,8 +216,8 @@ class VisibleHistoryTest {
       assertEquals(
           List.of(new TextMessageContent("shared answer")),
           message(projected, assistant).message().contents());
-      assertTrue(VisibleHistory.ownsOpenTurnConfiguration(branch, next.agent().ownerId()));
-      assertFalse(VisibleHistory.ownsOpenTurnConfiguration(branch, uuid(99)));
+      assertTrue(VisibleHistory.requestSummary(branch, next::equals).isPresent());
+      assertTrue(VisibleHistory.requestSummary(branch, original::equals).isEmpty());
     }
     append(prefix, start(original));
     var same = new EntryPath(prefix);
@@ -242,8 +244,7 @@ class VisibleHistoryTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
                 null));
-    append(
-        entries, new TurnEndPayload(firstStart.id(), TurnEndOutcome.COMPLETED, false, null, null));
+    append(entries, new TurnEndPayload(firstStart.id(), TurnEndOutcome.COMPLETED, false, null));
     append(entries, start(delegatedIdentity(uuid(3), uuid(4))));
     var projected = VisibleHistory.forExecution(new EntryPath(entries), true);
     assertEquals(
@@ -273,7 +274,7 @@ class VisibleHistoryTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
                 null));
-    append(entries, new TurnEndPayload(turn.id(), TurnEndOutcome.COMPLETED, false, null, null));
+    append(entries, new TurnEndPayload(turn.id(), TurnEndOutcome.COMPLETED, false, null));
     append(entries, start(identity(1, 1, 3, BUILTIN)));
     var projected = VisibleHistory.forExecution(new EntryPath(entries), true);
     assertEquals(
@@ -306,12 +307,18 @@ class VisibleHistoryTest {
                 0,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                new ToolInputReceipt(uuid(2), "operator", Instant.EPOCH)));
+                new ToolInputReceipt(uuid(2), uuid(99), Instant.EPOCH)));
     var publicPayload = VisibleHistory.publicPayload(source);
     var projected = publicPayload.toString();
     assertTrue(projected.contains("shared result"));
     assertFalse(projected.contains("private reasoning"));
     assertFalse(projected.contains("operator"));
+    assertFalse(projected.contains(uuid(99).toString()));
+    assertTrue(publicPayload.path("toolResultMetadata").path("inputReceipt").isNull());
+    assertNull(
+        ((MessagePayload) VisibleHistory.sharedPayload(source))
+            .toolResultMetadata()
+            .inputReceipt());
     assertFalse(publicPayload.path("toolResultMetadata").has("toolCallId"));
     assertFalse(publicPayload.path("toolResultMetadata").has("synthetic"));
   }
@@ -355,10 +362,15 @@ class VisibleHistoryTest {
     assertEquals("{}", defaultSharedRoot.settings().execution().settingsJson());
     assertTrue(
         VisibleHistory.publicPayload(
-                new TurnEndPayload(
-                    uuid(1), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, uuid(2)))
+                new TurnEndPayload(uuid(1), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP))
             .path("closeRequestId")
             .isMissingNode());
+    assertEquals(
+        "{\"reason\":\"USER_STOP\"}",
+        VisibleHistory.publicPayload(new StopPayload(TurnEndReason.USER_STOP)).toString());
+    assertEquals(
+        new StopPayload(TurnEndReason.ACCESS_REVOKED),
+        VisibleHistory.sharedPayload(new StopPayload(TurnEndReason.ACCESS_REVOKED)));
 
     var message =
         new MessagePayload(
@@ -434,8 +446,8 @@ class VisibleHistoryTest {
         List.of(
             new RequestSummaryMessage(AgentMessageRole.USER, 1),
             new RequestSummaryMessage(AgentMessageRole.ASSISTANT, 2)),
-        VisibleHistory.requestSummary(new EntryPath(entries), uuid(2)).orElseThrow());
-    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), uuid(99)).isEmpty());
+        VisibleHistory.requestSummary(new EntryPath(entries), context -> true).orElseThrow());
+    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), context -> false).isEmpty());
   }
 
   private static MessagePayload message(EntryPath path, Entry source) {

@@ -69,7 +69,7 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
   } satisfies HarnessThreadSnapshotDTO['entries'][number]
   return {
     jobs: [],
-    activeTurnId: null,
+    activeControlId: null,
     thread: {
       threadId: THREAD,
       name: 'Thread',
@@ -260,7 +260,7 @@ describe('ThreadPaneRenderer', () => {
     const snapshot = idleThreadWithSentMessage()
     snapshot.thread.status = status
     snapshot.currentActorId = 'u-test'
-    snapshot.activeTurnId = 'running'
+    snapshot.activeControlId = 'running'
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshot)
     const stop = vi.spyOn(harnessService, 'stopThread').mockRejectedValue(new Error('network drop'))
@@ -297,7 +297,7 @@ describe('ThreadPaneRenderer', () => {
     const snapshot = idleThreadWithSentMessage()
     snapshot.thread.status = 'RUNNING'
     snapshot.currentActorId = 'other'
-    snapshot.activeTurnId = 'running'
+    snapshot.activeControlId = 'running'
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), snapshot)
     renderThreadPane({ seedSnapshot: false }).setArchived(true)
     expect(screen.queryByRole('button', { name: '停止全部' })).toBeNull()
@@ -315,7 +315,7 @@ describe('ThreadPaneRenderer', () => {
       setArchived(true)
       await waitFor(() => expect(onUnsentChange).toHaveBeenLastCalledWith(true))
       expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
-      expect(await loadBoundPendingMessage('u-test', THREAD)).toEqual(pending)
+      expect((await loadBoundPendingMessage('u-test', THREAD)).pending).toEqual(pending)
       setArchived(false)
       expect(screen.getByRole('button', { name: '重试' })).toBeEnabled()
     } finally {
@@ -568,7 +568,7 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(option).toBeEnabled())
 
     act(() => queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), {
-      ...base, activeTurnId: 'turn-running',
+      ...base, activeControlId: 'turn-running',
       thread: { ...base.thread, version: '2', status: 'RUNNING' },
     } satisfies HarnessThreadSnapshotDTO))
     await waitFor(() => expect(screen.getByRole('option', { name: /^compact\b/i }))
@@ -786,7 +786,7 @@ describe('ThreadPaneRenderer', () => {
     // Another pane starts a turn with a different Agent while this picker is open.
     const base = idleThreadWithSentMessage()
     const running: HarnessThreadSnapshotDTO = {
-      ...base, activeTurnId: 'turn-running',
+      ...base, activeControlId: 'turn-running',
       thread: { ...base.thread, version: '2', status: 'RUNNING',
         branchSettings: { ...base.thread.branchSettings, agentName: 'Running Agent' } },
     }
@@ -821,7 +821,7 @@ describe('ThreadPaneRenderer', () => {
     const base = idleThreadWithSentMessage()
     const running: HarnessThreadSnapshotDTO = {
       ...base,
-      activeTurnId: 'turn-running',
+      activeControlId: 'turn-running',
       localRuntimeCapabilities: supported === undefined ? undefined
         : { runtime: 'claude', steer: supported, answer: supported, compact: true, nativeAgent: false },
       thread: {
@@ -859,13 +859,13 @@ describe('ThreadPaneRenderer', () => {
     const compactAvailability = vi.spyOn(harnessService, 'getCompactionAvailability')
     const question = {
       type: 'LOCAL_QUESTION' as const, threadId: THREAD, rootThreadId: THREAD, sessionId: SESSION,
-      interactionId: 'native-interaction', turnId: 'turn-running', runId: 'native-run', questionId: 'native-question',
+      interactionId: 'native-interaction', controlId: 'turn-running', runId: 'native-run', questionId: 'native-question',
       answerStatus: 'UNANSWERED' as const, answerRequestId: null, createdAt: 1,
       spaceId: SESSION,
       argumentsJson: JSON.stringify({ questions: [{ id: 'choice', question: 'Pick one', options: [{ label: 'Yes' }] }] }),
     }
     vi.spyOn(interactionService, 'listInteractions').mockResolvedValue({
-      items: [question, { ...question, interactionId: 'stale-interaction', turnId: 'earlier-turn',
+      items: [question, { ...question, interactionId: 'stale-interaction', controlId: 'earlier-turn',
         argumentsJson: JSON.stringify({ questions: [{ id: 'old-choice', question: 'Earlier question', options: [{ label: 'No' }] }] }) }],
       nextCursor: null, freshnessAt: null,
     })
@@ -897,7 +897,7 @@ describe('ThreadPaneRenderer', () => {
     await user.click(screen.getByRole('button', { name: '发送消息' }))
     await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1))
     expect(sendSpy.mock.calls[0]?.[1]).toEqual({
-      turnId: 'turn-running',
+      controlId: 'turn-running',
       contents: [{ type: 'TEXT', text: 'queue this next turn' }],
     })
   })
@@ -1018,7 +1018,7 @@ describe('ThreadPaneRenderer', () => {
     const baseSnapshot = idleThreadWithSentMessage()
     const runningSnapshot: HarnessThreadSnapshotDTO = {
       ...baseSnapshot,
-      activeTurnId: 'turn-running',
+      activeControlId: 'turn-running',
       thread: {
         ...baseSnapshot.thread,
         headEntryId: TURN_END_ENTRY,
@@ -1027,7 +1027,7 @@ describe('ThreadPaneRenderer', () => {
         executionControl: 'RUNNABLE',
       },
       unconfirmedExecutions: [
-        { executionId: 'exec-1', turnId: 'turn-running', actorId: 'u-test', expectedVersion: '4', kind: 'LOCAL_TURN', registeredAt: 0 },
+        { executionId: 'exec-1', controlId: 'turn-running', actorId: 'u-test', expectedVersion: '4', kind: 'LOCAL_TURN', registeredAt: 0 },
       ],
     }
     const stoppedExitSnapshot: HarnessThreadSnapshotDTO = {
@@ -1097,7 +1097,7 @@ describe('ThreadPaneRenderer', () => {
     const baseSnapshot = idleThreadWithSentMessage()
     const runningSnapshot: HarnessThreadSnapshotDTO = {
       ...baseSnapshot,
-      activeTurnId: 'turn-running',
+      activeControlId: 'turn-running',
       thread: {
         ...baseSnapshot.thread,
         headEntryId: TURN_END_ENTRY,
@@ -1106,7 +1106,7 @@ describe('ThreadPaneRenderer', () => {
         executionControl: 'RUNNABLE',
       },
       unconfirmedExecutions: [
-        { executionId: 'exec-1', turnId: 'turn-running', actorId: 'user-1', expectedVersion: '4', kind: 'TOOL', registeredAt: 0 },
+        { executionId: 'exec-1', controlId: 'turn-running', actorId: 'user-1', expectedVersion: '4', kind: 'TOOL', registeredAt: 0 },
       ],
     }
     queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), runningSnapshot)

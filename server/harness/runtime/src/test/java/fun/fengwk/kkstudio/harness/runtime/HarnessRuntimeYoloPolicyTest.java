@@ -136,7 +136,6 @@ class HarnessRuntimeYoloPolicyTest {
                     thread.headEntryId(),
                     HarnessRuntimeTestSupport.settings()),
                 null,
-                null,
                 null));
   }
 

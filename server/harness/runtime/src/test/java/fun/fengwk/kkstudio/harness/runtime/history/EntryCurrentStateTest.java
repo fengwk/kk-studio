@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -148,7 +149,7 @@ class EntryCurrentStateTest {
 
   @Test
   void metricsCountInputAndContinuationButOnlyAssistantToolCalls() {
-    // 意图：COMPACTION/STOP 不计轮次；USER/TOOL 消息里的 ToolCall 内容不计工具调用。
+    // 意图：COMPACTION 与 STOP 控制边界不计轮次；USER/TOOL 消息里的 ToolCall 内容不计工具调用。
     Entry root = root(settings("root"));
     Entry input = turn(id(2L), root.id(), TurnStartReason.INPUT, settings("live"));
     Entry user = message(id(3L), input.id(), AgentMessageRole.USER, false);
@@ -159,7 +160,13 @@ class EntryCurrentStateTest {
     Entry compaction = compaction(id(8L), continuationEnd.id(), settings("poison"));
     Entry summary = compactionResult(id(9L), compaction.id());
     Entry compactionEnd = turnEnd(id(10L), summary.id(), compaction.id());
-    Entry stop = turn(id(11L), compactionEnd.id(), TurnStartReason.STOP, settings("live"));
+    Entry stop =
+        new Entry(
+            id(11L),
+            SESSION,
+            compactionEnd.id(),
+            new StopPayload(TurnEndReason.USER_STOP),
+            BASE.plusSeconds(11));
 
     EntryPathMetrics metrics =
         EntryPathTestMetrics.from(
@@ -226,8 +233,7 @@ class EntryCurrentStateTest {
         entryId,
         SESSION,
         parentId,
-        new TurnEndPayload(
-            turnStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+        new TurnEndPayload(turnStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }
 

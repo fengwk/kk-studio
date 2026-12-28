@@ -267,7 +267,7 @@ class CompactionHistoryTest {
     return entry(
         entryId,
         parentId,
-        new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, continueModel, null, null));
+        new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, continueModel, null));
   }
 
   private static AssistantMessageMetadata assistantMetadata(long inputTokens, long outputTokens) {

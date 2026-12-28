@@ -79,7 +79,7 @@ public class InteractionController {
         acceptance.threadId().toString(),
         acceptance.toolInvocationId().toString(),
         acceptance.receipt().submissionId().toString(),
-        acceptance.receipt().actor(),
+        acceptance.receipt().actorId().toString(),
         acceptance.receipt().acceptedAt(),
         acceptance.materialized());
   }

@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api.history;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionBranchContract;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -22,7 +21,7 @@ import java.util.List;
  * 内（NATIVE_COMPACTION 透明除外）；INPUT turn 必须包含 USER/CUSTOM 输入，CONTINUATION 不消费外部输入， COMPACTION turn
  * 不消费外部输入且成功时必须保存 COMPACTION 结果；仅 USER_REQUEST 不续跑 owner model。COMPACTION branch 首轮只允许固定内部
  * 摘要指令，后续只允许继续轮次及固定失败工具结果，不执行平台工具。普通 Assistant 结果只能出现一次；Tool 结果必须严格匹配 Assistant ToolCall 的连续前缀。STOP
- * turn 只允许取消错误屏障和带 closeRequestId 的 STOPPED TURN_END。路径可以在任意 prefix 截断。
+ * 控制 Entry 只允许位于回合之间。路径可以在任意 prefix 截断。
  */
 final class TurnPathValidator {
 
@@ -62,6 +61,11 @@ final class TurnPathValidator {
       requireBetweenTurns("SETTINGS");
       return;
     }
+    if (payload instanceof StopPayload) {
+      // STOP 是纯控制停止边界：只位于回合之间，不打开/关闭 Turn，也不改变通知输入水位或续写锚点归约状态。
+      requireBetweenTurns("STOP");
+      return;
+    }
     if (payload instanceof TurnStartPayload start) {
       openTurn(entry, start);
       return;
@@ -69,10 +73,6 @@ final class TurnPathValidator {
     if (openTurnStart == null) {
       throw new IllegalArgumentException(
           payload.type() + " entry must be inside an open TURN_START");
-    }
-    if (openReason == TurnStartReason.STOP) {
-      visitStopTurn(entry, payload);
-      return;
     }
     if (payload instanceof ModelAttemptFailurePayload failure) {
       visitModelAttemptFailure(failure);
@@ -384,7 +384,7 @@ final class TurnPathValidator {
 
   /**
    * NOTIFICATION 的系统通知只能位于回合之间，或 INPUT 输入段（assistant 结果之前）；它计入 INPUT 输入，从而支持 notification-only 规划，
-   * 但绝不插入未闭合的 tool-call/result 中间，也不出现在 COMPACTION / STOP / CONTINUATION turn。
+   * 但绝不插入未闭合的 tool-call/result 中间，也不出现在 COMPACTION / CONTINUATION turn。
    */
   private void visitNotification() {
     if (openTurnStart == null) {
@@ -401,66 +401,6 @@ final class TurnPathValidator {
       throw new IllegalArgumentException("notifications must not follow an assistant result");
     }
     inputSeen = true;
-  }
-
-  /**
-   * STOP turn 的严格形状：显式停止的持久屏障，不是模型工作轮。
-   *
-   * <p>只允许唯一一条 ASSISTANT_ERROR(CANCELLED) 取消屏障，及其后 {@code continueModel=false}、{@code
-   * closeRequestId} 非 null 的 STOPPED TURN_END；USER/CUSTOM MESSAGE、真实 Assistant 结果、Tool 结果、
-   * ModelAttemptFailure、ASSISTANT_ABORTED、COMPACTION 载荷与其它 outcome（含 COMPLETED/FAILED）一律拒绝。 既有的
-   * INPUT/CONTINUATION/COMPACTION 约束不因 STOP 而放宽。
-   */
-  private void visitStopTurn(Entry entry, EntryPayload payload) {
-    // 不校验 provider replay state：Entry 不变式只允许它出现在 ASSISTANT MESSAGE 上，而本 turn 拒绝一切
-    // ASSISTANT MESSAGE，因此 STOP turn 在结构上不可能携带 replay state。
-    if (payload instanceof TurnEndPayload end) {
-      closeStopTurn(end);
-      return;
-    }
-    if (payload instanceof AssistantErrorPayload barrier) {
-      if (assistantSeen) {
-        throw new IllegalArgumentException("assistant result must not repeat");
-      }
-      requireCancelBarrier(barrier);
-      assistantSeen = true;
-      assistantResultEntry = entry;
-      return;
-    }
-    throw new IllegalArgumentException(
-        "STOP turns may only contain one ASSISTANT_ERROR cancel barrier and their STOPPED TURN_END, not "
-            + payload.type());
-  }
-
-  private void closeStopTurn(TurnEndPayload end) {
-    if (!end.turnStartEntryId().equals(openTurnStart.id())) {
-      throw new IllegalArgumentException("TURN_END must reference its open TURN_START entry id");
-    }
-    if (end.outcome() != TurnEndOutcome.STOPPED
-        || end.continueModel()
-        || end.closeRequestId() == null) {
-      throw new IllegalArgumentException(
-          "STOP turns require a STOPPED outcome with continueModel=false and a closeRequestId");
-    }
-    if (!(assistantResultEntry != null
-        && assistantResultEntry.payload() instanceof AssistantErrorPayload barrier)) {
-      throw new IllegalArgumentException(
-          "stopped turns require a stop barrier or assistant result");
-    }
-    requireCancelBarrier(barrier);
-    requireCompleteToolResults("stopped");
-    openTurnStart = null;
-  }
-
-  /** STOP barrier 必须是稳定 CANCELLED code；其它 error code 属于模型失败，不属于显式停止。 */
-  private static void requireCancelBarrier(AssistantErrorPayload barrier) {
-    if (!AssistantError.CANCELLED_CODE.equals(barrier.error().code())) {
-      throw new IllegalArgumentException(
-          "STOP barrier error code must be "
-              + AssistantError.CANCELLED_CODE
-              + " but was "
-              + barrier.error().code());
-    }
   }
 
   private void requireInput(String context) {

@@ -240,7 +240,7 @@ class PostgresqlCompactionChildTest {
                       turn1EndId,
                       owner.sessionId(),
                       turn1AssistantId,
-                      new TurnEndPayload(turn1StartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turn1StartId, TurnEndOutcome.COMPLETED, false, null),
                       T1));
           tx.entries()
               .insert(
@@ -285,7 +285,7 @@ class PostgresqlCompactionChildTest {
                       turn2EndId,
                       owner.sessionId(),
                       turn2AssistantId,
-                      new TurnEndPayload(turn2StartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turn2StartId, TurnEndOutcome.COMPLETED, false, null),
                       T1));
           ThreadCommand appliedSource =
               tx.commands().loadQueued(ownerThreadId).stream()
@@ -1448,7 +1448,7 @@ class PostgresqlCompactionChildTest {
               Integer.MAX_VALUE,
               (thread, epoch) ->
                   new UserMessageCommandPayload(
-                      AgentMessage.user("outer task"), outer.identity(), null, null, null)));
+                      AgentMessage.user("outer task"), outer.identity(), null, null)));
 
       seedOwnerCompactionHistory(ownerThreadId);
       seedUserCommand(ownerThreadId, "queued input");
@@ -1785,7 +1785,7 @@ class PostgresqlCompactionChildTest {
                       endId,
                       child.sessionId(),
                       toolResultId,
-                      new TurnEndPayload(startId, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(startId, TurnEndOutcome.COMPLETED, true, null),
                       T1));
           ThreadCommand childCommand =
               tx.commands().loadQueued(childThreadId).stream()
@@ -2010,7 +2010,7 @@ class PostgresqlCompactionChildTest {
                       turn1EndId,
                       sessionId,
                       turn1AssistantId,
-                      new TurnEndPayload(turn1StartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turn1StartId, TurnEndOutcome.COMPLETED, false, null),
                       T1));
 
           // turn2：长 USER + 短 ASSISTANT（携带越过阈值的 usage）
@@ -2056,7 +2056,7 @@ class PostgresqlCompactionChildTest {
                       turn2EndId,
                       sessionId,
                       turn2AssistantId,
-                      new TurnEndPayload(turn2StartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turn2StartId, TurnEndOutcome.COMPLETED, false, null),
                       T1));
 
           tx.threads().update(thread.advanceHeadAndInputThroughSequence(turn2EndId, 1L, T1));
@@ -2141,7 +2141,7 @@ class PostgresqlCompactionChildTest {
                       end,
                       baseline.sessionId(),
                       assistant,
-                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, true, null),
                       T1));
           tx.threads().update(thread.advanceHead(end, T1));
           return null;
@@ -2181,7 +2181,7 @@ class PostgresqlCompactionChildTest {
                   threadId,
                   seq,
                   new UserMessageCommandPayload(
-                      AgentMessage.user(text), inheritedIdentity, null, null, null),
+                      AgentMessage.user(text), inheritedIdentity, null, null),
                   idempotencyKey,
                   CREATION_REQUEST_HASH,
                   null,
@@ -2309,8 +2309,8 @@ class PostgresqlCompactionChildTest {
         ProviderType.OPENAI,
         new ModelDescriptor(
             "provider",
-            model.modelName(),
-            model.modelName(),
+            model.modelRef(),
+            model.modelRef(),
             Set.of(ModelInputModality.TEXT),
             true,
             true,

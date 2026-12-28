@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.MissingNode;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -19,7 +20,6 @@ import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -110,8 +110,8 @@ public final class HarnessResponseCatalog {
       return agentNames.get(agentId);
     }
 
-    public @Nullable String modelName(String frozenModelName) {
-      return modelNames.get(frozenModelName);
+    public @Nullable String modelName(String modelRef) {
+      return modelNames.get(modelRef);
     }
 
     public BranchView branch(BranchSettings settings) {
@@ -136,7 +136,8 @@ public final class HarnessResponseCatalog {
       Collection<UUID> childThreadIds) {
     Set<BranchSettings> allBranches = new HashSet<>(branches);
     Set<UUID> children = new HashSet<>(childThreadIds);
-    Set<FrozenModelIdentity> modelIdentities = new HashSet<>();
+    Set<String> modelRefs = new HashSet<>();
+    Set<UUID> modelIds = new HashSet<>();
     for (Entry entry : entries) {
       if (entry.payload() instanceof NotificationPayload notification
           && notification.job() != null
@@ -149,7 +150,8 @@ public final class HarnessResponseCatalog {
       }
       ModelSelection selection = modelSelection(entry.payload());
       if (selection != null) {
-        modelIdentities.add(FrozenModelIdentity.decode(selection.modelName()));
+        modelRefs.add(selection.modelRef());
+        modelIds.add(Uuids.parseCanonical(selection.modelRef(), "modelRef"));
       }
     }
     Map<UUID, UUID> childAgentIds = treeActors.currentAgentIds(children);
@@ -163,10 +165,6 @@ public final class HarnessResponseCatalog {
             .stream()
             .collect(Collectors.toMap(DisplayRow::id, Function.identity()));
 
-    Set<UUID> modelIds = new HashSet<>();
-    for (FrozenModelIdentity identity : modelIdentities) {
-      modelIds.add(identity.assetId());
-    }
     for (BranchSettings branch : allBranches) {
       BuiltinExecution.Selection selection = builtinSelection(branch, agents.get(branch.agentId()));
       if (selection != null) {
@@ -190,10 +188,10 @@ public final class HarnessResponseCatalog {
       }
     }
     Map<String, String> modelNames = new HashMap<>();
-    for (FrozenModelIdentity identity : modelIdentities) {
-      Model model = ownedModel(models, identity.assetId(), identity.ownerUserId());
+    for (String modelRef : modelRefs) {
+      Model model = models.get(Uuids.parseCanonical(modelRef, "modelRef"));
       if (model != null) {
-        modelNames.put(identity.encode(), model.name());
+        modelNames.put(modelRef, model.name());
       }
     }
     Map<BranchSettings, BranchView> branchViews = new HashMap<>();

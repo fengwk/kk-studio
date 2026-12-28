@@ -478,6 +478,7 @@ create table harness_entry (
             'ASSISTANT_ABORTED',
             'COMPACTION',
             'TURN_END',
+            'STOP',
             'NOTIFICATION',
             'SETTINGS'
         )
@@ -516,8 +517,8 @@ comment on table harness_entry is '不可变 Entry：append-only 树节点，ROO
 comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
-comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/NOTIFICATION/SETTINGS）';
-comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果';
+comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/STOP/NOTIFICATION/SETTINGS）';
+comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -801,7 +802,7 @@ comment on column harness_tool_invocation.attempt is '已确认的 start 尝试�
 comment on column harness_tool_invocation.approval is '审批记录（JSON object，可空）';
 comment on column harness_tool_invocation.result is 'terminal 成功结果（JSON object，与 error 互斥）';
 comment on column harness_tool_invocation.error is 'terminal 失败错误（JSON object，与 result 互斥）';
-comment on column harness_tool_invocation.input_receipt is '交互回执（JSON object，可空）：submissionId/actor/acceptedAt 的存在与终态关联由应用维护';
+comment on column harness_tool_invocation.input_receipt is '交互回执（JSON object，可空）：submissionId/actorId/acceptedAt 的存在与终态关联由应用维护';
 comment on column harness_tool_invocation.created_at is '创建时间（毫秒精度）';
 comment on column harness_tool_invocation.updated_at is '最后更新时间（毫秒精度）';
 comment on index idx_harness_tool_invocation_thread is '按 Thread 查找 ToolInvocation，并服务删除 Thread 时的外键检查';
@@ -850,6 +851,51 @@ comment on column durable_work.updated_at is '最后更新时间（毫秒精度�
 comment on index idx_durable_work_available is '无路由键任务按类型和 (available_at, target_id) 选取认领候选';
 comment on index idx_durable_work_route_available is '按路由键、类型和 (available_at, target_id) 选取认领候选，route_key 左前缀兼查路由键是否关联任务';
 comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
+
+create table workspace_checkpoint (
+    session_id          uuid            not null,
+    turn_end_entry_id   uuid            not null,
+    thread_id           uuid            not null,
+    environment_id      uuid,
+    daemon_instance_id  uuid,
+    commit_id           varchar(64),
+    unavailable_reason  varchar(64),
+    created_at          timestamptz(3)  not null default current_timestamp,
+    updated_at          timestamptz(3)  not null default current_timestamp,
+    constraint pk_workspace_checkpoint primary key (turn_end_entry_id),
+    constraint uk_workspace_checkpoint_session_turn unique (session_id, turn_end_entry_id),
+    constraint fk_workspace_checkpoint_entry foreign key (session_id, turn_end_entry_id)
+        references harness_entry (session_id, id) on delete cascade,
+    constraint fk_workspace_checkpoint_thread foreign key (session_id, thread_id)
+        references harness_thread (session_id, id) on delete cascade,
+    constraint ck_workspace_checkpoint_result check (
+        (commit_id is null or unavailable_reason is null)
+        and (commit_id is null or commit_id ~ '^([0-9a-f]{40}|[0-9a-f]{64})$')
+        and (unavailable_reason is null or btrim(unavailable_reason) <> '')
+        and (commit_id is not null or unavailable_reason is not null
+             or (environment_id is not null and daemon_instance_id is not null))
+    )
+);
+
+create index idx_workspace_checkpoint_thread
+    on workspace_checkpoint (thread_id);
+
+create unique index idx_workspace_checkpoint_pending_thread
+    on workspace_checkpoint (thread_id)
+    where commit_id is null and unavailable_reason is null;
+
+comment on table workspace_checkpoint is '公开根真实 Turn 结束位置对应的托管文件版本；关联 Git commit 或明确的不可用原因，不为内部子任务单独打点';
+comment on column workspace_checkpoint.session_id is '所属 Harness Session';
+comment on column workspace_checkpoint.turn_end_entry_id is '对应真实公开 Turn 的 TURN_END Entry';
+comment on column workspace_checkpoint.thread_id is '拥有该托管工作目录的公开根 Thread，用于捕获期间围栏同工作区新 Turn';
+comment on column workspace_checkpoint.environment_id is '无外键：捕获时托管工作区所在 Environment ID；无放置 SPI 时可能为空';
+comment on column workspace_checkpoint.daemon_instance_id is '无外键：回合闭合事务冻结的 READY Daemon 实例 ID；待捕获时非空，执行前复核未换路由';
+comment on column workspace_checkpoint.commit_id is '无外键：HostWorkspace.snapshot 以 turn_end_entry_id 幂等返回的 Git commit ID；未成功捕获时为 null';
+comment on column workspace_checkpoint.unavailable_reason is '无可靠检查点的稳定原因码；与 commit_id 互斥，二者皆空表示待捕获';
+comment on column workspace_checkpoint.created_at is '检查点登记时间（毫秒精度）';
+comment on column workspace_checkpoint.updated_at is '捕获结果或不可用原因落库时间（毫秒精度）';
+comment on index idx_workspace_checkpoint_thread is '按公开根 Thread 查询检查点及支撑外键级联清理';
+comment on index idx_workspace_checkpoint_pending_thread is '按公开根 Thread 快速判定仍有待捕获检查点，用于新受控 Turn 前围栏';
 
 create table harness_thread_join (
     invocation_id                uuid            primary key,
@@ -961,7 +1007,7 @@ comment on column harness_thread_stop_receipt.thread_id is '所属 Thread';
 comment on column harness_thread_stop_receipt.stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在该 Thread 上的请求 ID；目标 Thread 的回执与 root_stop_request_id 相等';
 comment on column harness_thread_stop_receipt.root_thread_id is '本次 Stop 的目标 Thread，即停止子树的根';
 comment on column harness_thread_stop_receipt.root_stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID';
-comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本次 Stop 关闭活跃 turn 时产生的 TURN_END Entry（若有）';
+comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空';
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
 comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
 comment on index idx_harness_thread_stop_receipt_turn_end is '删除历史 Entry 时检查 Stop 边界 Entry 的外键引用';
@@ -1841,8 +1887,8 @@ create table builtin_model_invocation (
     error                  jsonb           check (error is null or jsonb_typeof(error) = 'object'),
     result_entry_id        uuid,
     failed_attempts        jsonb           not null check (jsonb_typeof(failed_attempts) = 'array'),
-    group_execution        jsonb           check (
-        group_execution is null or jsonb_typeof(group_execution) = 'object'
+    group_progress         jsonb           check (
+        group_progress is null or jsonb_typeof(group_progress) = 'object'
     ),
     requested_at           timestamptz(3),
     created_at             timestamptz(3)  not null default current_timestamp,
@@ -1895,7 +1941,7 @@ comment on column builtin_model_invocation.result is 'terminal 成功结果（Pr
 comment on column builtin_model_invocation.error is 'terminal 失败错误（JSON object，与 result 互斥）';
 comment on column builtin_model_invocation.result_entry_id is '结果 Entry（Assistant/AssistantError/AssistantAborted/COMPACTION），全局唯一';
 comment on column builtin_model_invocation.failed_attempts is '由 retry policy 驱动的 append-only TRANSIENT 失败 attempt 历史（JSON array）';
-comment on column builtin_model_invocation.group_execution is 'Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null）';
+comment on column builtin_model_invocation.group_progress is 'Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null）';
 comment on column builtin_model_invocation.requested_at is '当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻';
 comment on column builtin_model_invocation.created_at is '创建时间（毫秒精度）';
 comment on column builtin_model_invocation.updated_at is '最后更新时间（毫秒精度）';
@@ -2365,3 +2411,36 @@ comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`
 comment on column chat_space_schedule_run.reason is '跳过或未提交的稳定原因码';
 comment on column chat_space_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
 comment on column chat_space_schedule_run.created_at is '创建时间';
+
+create table chat_space_thread_operation (
+    thread_id     uuid           not null,
+    operation_id  uuid           not null,
+    space_id      uuid           not null,
+    kind          varchar(32)    not null,
+    actor_user_id uuid           not null,
+    created_at    timestamptz(3) not null default current_timestamp,
+    constraint pk_chat_space_thread_operation primary key (thread_id),
+    constraint fk_chat_space_thread_operation_thread foreign key (thread_id)
+        references harness_thread (id) on delete cascade,
+    constraint fk_chat_space_thread_operation_space foreign key (space_id)
+        references chat_space (id) on delete cascade,
+    constraint fk_chat_space_thread_operation_actor foreign key (actor_user_id)
+        references studio_user (id) on delete restrict,
+    constraint ck_chat_space_thread_operation_kind check (
+        kind in ('WORKSPACE_REBUILD', 'WORKSPACE_MERGE')
+    )
+);
+
+create index idx_chat_space_thread_operation_operation
+    on chat_space_thread_operation (operation_id);
+
+create index idx_chat_space_thread_operation_space on chat_space_thread_operation (space_id);
+comment on index idx_chat_space_thread_operation_space is '删除空间时查找占用行';
+
+comment on table chat_space_thread_operation is '公开 Thread 的持久操作占用：行存在即排他，跨事务宿主操作期间不持有数据库锁；多行共用 operation_id 支持后续合并同时占用来源与目标';
+comment on column chat_space_thread_operation.thread_id is '被占用的公开根 Thread UUID；主键保证同一 Thread 同时只属于一个未释放操作';
+comment on column chat_space_thread_operation.operation_id is '无外键：一次操作实例的 UUID，无独立操作父表；同次多目标占用共享该值并按其删除释放，无操作行即未占用';
+comment on column chat_space_thread_operation.space_id is '操作所属 ChatSpace；空间删除时释放残留占用';
+comment on column chat_space_thread_operation.kind is '占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并';
+comment on column chat_space_thread_operation.actor_user_id is '发起并授权本次占用的账号 UUID';
+comment on column chat_space_thread_operation.created_at is '占用创建时间（毫秒精度）';

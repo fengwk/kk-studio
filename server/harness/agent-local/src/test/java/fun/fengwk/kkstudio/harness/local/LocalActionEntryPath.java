@@ -94,8 +94,7 @@ final class LocalActionEntryPath {
                 close.continues(),
                 outcome == TurnEndOutcome.FAILED
                     ? TurnEndReason.TURN_FAILED
-                    : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null,
-                outcome == TurnEndOutcome.STOPPED ? new UUID(3, 1) : null));
+                    : outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null));
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
         add(
             new NotificationPayload(

@@ -135,11 +135,11 @@ export async function runChatSpaceContractMatrix(ui) {
             && JSON.stringify(startWire.contents) === JSON.stringify([{ type: 'TEXT', text: marker }]),
             `Start wire did not carry selected Model→Variant: ${JSON.stringify(startWire)}`,
           )
-          assert(receipt.threadId === fixture.threadId && typeof receipt.turnId === 'string',
+          assert(receipt.threadId === fixture.threadId && typeof receipt.controlId === 'string',
             `Start receipt did not accept the UI turn: ${JSON.stringify(receipt)}`)
           const held = await fixture.mock.waitForRequest(marker)
           const snapshot = await getThreadSnapshot(apiCtx, fixture.threadId)
-          assert(snapshot.activeTurnId === receipt.turnId,
+          assert(snapshot.activeControlId === receipt.controlId,
             `accepted Start did not become the authoritative active turn: ${JSON.stringify(snapshot.thread)}`)
           const turnStart = snapshot.entries.find((entry) => entry.entryType === 'TURN_START')
           const execution = turnStart?.payload?.settings?.execution
@@ -165,7 +165,7 @@ export async function runChatSpaceContractMatrix(ui) {
 
   await run(
     'ui.chat-space.composer.active_append_yolo',
-    '活动 turn 的 Append 绑定权威 turnId，YOLO 直接控制面不改变排队顺序',
+    '活动 turn 的 Append 绑定权威 controlId，YOLO 直接控制面不改变排队顺序',
     async (caseArt) => {
       await ensureSignedIn?.()
       await withChatSpaceUiFixture(
@@ -224,8 +224,8 @@ export async function runChatSpaceContractMatrix(ui) {
           )
 
           const before = await getThreadSnapshot(apiCtx, fixture.threadId)
-          const activeTurnId = before.activeTurnId
-          assert(activeTurnId != null && before.thread.status === 'RUNNING',
+          const activeControlId = before.activeControlId
+          assert(activeControlId != null && before.thread.status === 'RUNNING',
             `fixture must hold an authoritative active turn: ${JSON.stringify(before.thread)}`)
           await permission.click()
           const permissionOptions = page.getByRole('listbox', { name: UI_LABELS.permissionOptions })
@@ -246,7 +246,7 @@ export async function runChatSpaceContractMatrix(ui) {
           const yoloResponse = await yoloResponsePromise
           assert(yoloResponse.status() === 200, `YOLO update was not accepted: ${yoloResponse.status()}`)
           const yoloWire = yoloResponse.request().postDataJSON()
-          assert(yoloWire.turnId === activeTurnId && yoloWire.yoloEnabled === true,
+          assert(yoloWire.controlId === activeControlId && yoloWire.yoloEnabled === true,
             `YOLO wire did not target the active turn: ${JSON.stringify(yoloWire)}`)
           assert((await permission.innerText()).includes('YOLO'), 'YOLO selection was not retained')
           assertRootYoloEnabled((await getThreadSnapshot(apiCtx, fixture.threadId)).thread, true)
@@ -264,14 +264,14 @@ export async function runChatSpaceContractMatrix(ui) {
           const appendWire = acceptedResponse.request().postDataJSON()
           const receipt = await acceptedResponse.json()
           assert(
-            appendWire.turnId === activeTurnId
+            appendWire.controlId === activeControlId
             && JSON.stringify(appendWire.contents) === JSON.stringify([{ type: 'TEXT', text: marker }])
             && !Object.hasOwn(appendWire, 'expectedHeadEntryId')
             && !Object.hasOwn(appendWire, 'agentId')
             && !Object.hasOwn(appendWire, 'modelOverride'),
             `Append wire did not preserve active-turn contract: ${JSON.stringify(appendWire)}`,
           )
-          assert(receipt.turnId === activeTurnId && receipt.threadId === fixture.threadId,
+          assert(receipt.controlId === activeControlId && receipt.threadId === fixture.threadId,
             `Append receipt did not accept the active turn: ${JSON.stringify(receipt)}`)
           const queuedSnapshot = await waitForChatSpaceQueuedMessages(apiCtx, fixture.threadId, 2)
           const ordered = [...queuedSnapshot.queuedCommands].sort(
@@ -286,7 +286,7 @@ export async function runChatSpaceContractMatrix(ui) {
             `Append must follow the existing queued message without inserting settings commands: ${JSON.stringify(ordered)}`,
           )
           const fresh = await getThreadSnapshot(apiCtx, fixture.threadId)
-          assert(fresh.activeTurnId === activeTurnId, 'Append changed the authoritative active turn')
+          assert(fresh.activeControlId === activeControlId, 'Append changed the authoritative active turn')
           assertRootYoloEnabled(fresh.thread, true)
 
           await shot(caseArt, 'composer-active-append-yolo')
@@ -329,11 +329,11 @@ export async function runChatSpaceContractMatrix(ui) {
             getThreadSnapshot(apiCtx, fixture.secondThreadId),
           ])
           assert(
-            thread1.activeTurnId === fixture.firstTurnId
-            && thread2.activeTurnId === fixture.secondTurnId,
+            thread1.activeControlId === fixture.firstControlId
+            && thread2.activeControlId === fixture.secondControlId,
             `both panes must display their deterministic held Builtin turns: ${JSON.stringify([
-              thread1.activeTurnId,
-              thread2.activeTurnId,
+              thread1.activeControlId,
+              thread2.activeControlId,
             ])}`,
           )
           const permission1 = pane1.getByRole('button', { name: UI_LABELS.permissionButton })
@@ -354,7 +354,7 @@ export async function runChatSpaceContractMatrix(ui) {
           assert(pane1YoloResponse.status() === 200, 'pane-1 YOLO update was not accepted')
           const pane1YoloWire = pane1YoloResponse.request().postDataJSON()
           assert(
-            pane1YoloWire.turnId === fixture.firstTurnId && pane1YoloWire.yoloEnabled === true,
+            pane1YoloWire.controlId === fixture.firstControlId && pane1YoloWire.yoloEnabled === true,
             `pane-1 YOLO wire targeted the wrong turn: ${JSON.stringify(pane1YoloWire)}`,
           )
           assert((await permission1.innerText()).includes('YOLO'), 'pane-1 did not retain YOLO')
@@ -1122,13 +1122,13 @@ async function createActiveTaskFixture(apiCtx, stamp) {
           timeoutMs: 60_000,
           intervalMs: 100,
         })
-        const { turnId } = await submitTurn(apiCtx, state.threadId, {
+        const { controlId } = await submitTurn(apiCtx, state.threadId, {
           idempotencyKey: cid(),
           expectedHeadEntryId: idle.headEntryId,
           agentId: state.parentAgent.id,
           contents: [{ type: 'TEXT', text: parentMarker }],
         })
-        await setThreadYolo(apiCtx, state.threadId, { turnId, yoloEnabled: true })
+        await setThreadYolo(apiCtx, state.threadId, { controlId, yoloEnabled: true })
         mock.allowTaskCall()
         await mock.waitForChildRequest()
       },

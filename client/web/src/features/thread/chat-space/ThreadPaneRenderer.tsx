@@ -236,13 +236,13 @@ function RootPane({
   const unsent = hasMessageContent(controller.draft) || controller.pendingMessage != null
   useLayoutEffect(() => { onUnsentChange(unsent) }, [onUnsentChange, unsent])
 
-  const { activeTurnId, currentActorId, localRuntimeCapabilities } = projection.snapshotQuery.data ?? {}
+  const { activeControlId, currentActorId, localRuntimeCapabilities } = projection.snapshotQuery.data ?? {}
   const thread = projection.thread
   const threadSettings = thread?.branchSettings
   const selectedAgent = settings.selectedAgent
   const threadEnvironmentName = threadSettings?.agentEnvironmentName ?? null
   const displayModel = resolveDisplayModel({
-    activeTurn: Boolean(activeTurnId),
+    activeTurn: Boolean(activeControlId),
     threadSettings,
     draft,
     selectedAgent,
@@ -254,14 +254,14 @@ function RootPane({
   const driver = displayModel.driver
   const threadDriver = threadSettings?.driver ?? null
   const stopInProgress = controller.stopBlocksInput
-  const canAppend = Boolean(activeTurnId) && isAcceptingExecutionInput(thread?.status)
+  const canAppend = Boolean(activeControlId) && isAcceptingExecutionInput(thread?.status)
     && thread?.executionControl !== 'STOPPED' && !stopInProgress
-  const canStart = isExecutionConverged(thread?.status) && !activeTurnId && !stopInProgress
+  const canStart = isExecutionConverged(thread?.status) && !activeControlId && !stopInProgress
   const canPickAgent = canStart && !mergeLocked && !composerDisabled && settings.agentOptions.length > 0
   const noAgentsAvailable = settings.agentOptionsLoaded && settings.agentOptions.length === 0
   const draftAgentName = selectedAgent?.name
     ?? (draft?.agentId === threadSettings?.agentId ? threadSettings?.agentName ?? null : null)
-  const agentLabel = activeTurnId
+  const agentLabel = activeControlId
     ? formatAgentLabel(threadSettings?.agentName ?? null, threadEnvironmentName)
     : draft
       ? formatAgentLabel(draftAgentName, selectedAgent?.environmentName ?? threadEnvironmentName)
@@ -273,7 +273,7 @@ function RootPane({
   const localAgent = canOverride && selectedAgent?.driver === 'local' ? selectedAgent : null
   const localModels = useThreadLocalModels(threadId, localAgent?.id ?? '', browsingLocalModels && localAgent != null)
   const localAgentSendBlocked = localAgentCapabilityUnavailable && (localAgent != null || driver === 'local')
-  const missingAgentWithChoices = !activeTurnId && draft != null && settings.agentOptionsLoaded
+  const missingAgentWithChoices = !activeControlId && draft != null && settings.agentOptionsLoaded
     && selectedAgent == null && settings.agentOptions.length > 0
   const modelLabel = displayModel.modelLabel
   const modelSelection = displayModel.modelSelection
@@ -311,7 +311,7 @@ function RootPane({
             disabled: true,
             disabledReasonKey: 'ai.runtime.stop.alreadyStopped',
           }
-        : { disabled: !activeTurnId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN') }
+        : { disabled: !activeControlId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN') }
   const commands = buildThreadCommands({
     includeCompact: !mergeLocked && projection.isRoot === true && (canDiscoverLocalCompact || (threadDriver === 'builtin' && !(
       compactionState?.status === 'ready' && compactionState.availability.disabledReason === 'EXECUTION_UNSUPPORTED'
@@ -426,7 +426,7 @@ function RootPane({
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
                 actionError: controller.actionError ?? controller.draftRestoreError,
                 onDismissActionError: controller.dismissActionError,
-                onStop: !archived && (activeTurnId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN'))
+                onStop: !archived && (activeControlId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN'))
                   ? () => void controller.stopThread() : undefined,
                 stopPending: controller.stopPending,
                 stopPhase: controller.stopPhase,
@@ -435,7 +435,7 @@ function RootPane({
                 hidden={debug || covered}
                 interactionsEnabled={!archived && !stopInProgress && thread?.executionControl !== 'STOPPED' && isAcceptingExecutionInput(thread?.status)}
                 localInteractionsOnly={threadDriver === 'local'}
-                nativeQuestionTurnId={canAppend && localRuntimeCapabilities?.answer === true ? activeTurnId ?? undefined : undefined}
+                nativeQuestionControlId={canAppend && localRuntimeCapabilities?.answer === true ? activeControlId ?? undefined : undefined}
                 notice={archived ? archivedControls : <>
                   {localAgentSendBlocked && <div className="thread-draft-notice" role="status">
                     {t(isEnvironmentOwner
@@ -489,7 +489,7 @@ function RootPane({
                     modelLabel,
                     agent: {
                       label: agentLabel,
-                      value: activeTurnId ? '' : draft?.agentId ?? '',
+                      value: activeControlId ? '' : draft?.agentId ?? '',
                       options: settings.agentOptions,
                       disabled: !canPickAgent,
                       onChange: settings.selectAgent,

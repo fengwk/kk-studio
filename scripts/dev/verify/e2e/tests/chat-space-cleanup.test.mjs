@@ -17,7 +17,7 @@ function stoppedFixture(nextStatus) {
         const status = nextStatus()
         events.push(status)
         return { status: 200, json: {
-          thread: { ...thread, status }, activeTurnId: null, activeAssistantOutput: null,
+          thread: { ...thread, status }, activeControlId: null, activeAssistantOutput: null,
           queuedCommands: [], toolInvocations: [],
         } }
       }

@@ -11,6 +11,6 @@ public record HarnessToolInputResultDTO(
     String threadId,
     String toolInvocationId,
     String submissionId,
-    String actor,
+    String actorId,
     Instant acceptedAt,
     boolean materialized) {}
