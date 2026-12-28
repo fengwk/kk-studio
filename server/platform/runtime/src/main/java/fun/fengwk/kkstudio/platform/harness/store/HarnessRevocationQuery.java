@@ -39,10 +39,10 @@ public class HarnessRevocationQuery {
           where p.kind not in ('TURN_START','TURN_END','ROOT','NATIVE_LAUNCH','NATIVE_TERMINAL')
       ), active as (
           select t.root_thread_id,
-                 cast(case when p.kind in ('TURN_START','NATIVE_LAUNCH','NATIVE_TERMINAL') then p.payload ->> 'identity'
+                 cast(case when p.kind in ('TURN_START','NATIVE_LAUNCH') then p.payload ->> 'identity'
                       when continuation.id is not null then continuation.payload ->> 'identity'
                       when q.turn_ref is not null then q.turn_ref
-                      else waiting.payload ->> 'identity' end as uuid) as turn_ref
+                      else coalesce(p.payload ->> 'identity', waiting.payload ->> 'identity') end as uuid) as turn_ref
           from head_path p join candidate_threads t on t.id = p.thread_id
           left join harness_entry continuation on p.kind = 'TURN_END'
               and not p.passed_non_control and p.payload ->> 'continueModel' = 'true'
@@ -61,7 +61,7 @@ public class HarnessRevocationQuery {
               where c.thread_id = t.id and c.applied_entry_id is null and c.cancelled_at is null
                   and c.kind = 'USER_MESSAGE' and c.payload ->> 'identity' is not null
               order by c.sequence limit 1
-          ) q on t.execution_control = 'RUNNABLE' and p.kind not in ('TURN_START','NATIVE_LAUNCH','NATIVE_TERMINAL')
+          ) q on t.execution_control = 'RUNNABLE' and p.kind not in ('TURN_START','NATIVE_LAUNCH')
               and continuation.id is null
           where p.kind in ('ROOT','TURN_START','TURN_END','NATIVE_LAUNCH','NATIVE_TERMINAL')
             and (t.execution_control = 'RUNNABLE'
