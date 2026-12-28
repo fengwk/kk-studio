@@ -46,7 +46,8 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         return response({ id: spaceId, title: options.body.title, version: '0', treeVersion: '0', archivedAt: null })
       }
       if (method === 'POST' && url === `/api/chat-spaces/${spaceId}/sessions`) {
-        assert.deepEqual(Object.keys(options.body), ['title', 'groupId', 'environmentId', 'cwd', 'agentId', 'contents'])
+        assert.deepEqual(Object.keys(options.body), ['title', 'groupId', 'environmentId', 'workspaceMode', 'cwd', 'agentId', 'contents'])
+        assert.equal(options.body.workspaceMode, 'EXISTING')
         assert.equal(options.body.environmentId, environmentId)
         assert.equal(options.body.agentId, agentId)
         assert.equal(options.body.cwd, '/')

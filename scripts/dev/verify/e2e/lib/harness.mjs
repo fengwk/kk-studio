@@ -222,7 +222,7 @@ export async function createChatSpaceSession(ctx, spaceId, {
   await shareChatSpaceAssets(ctx, spaceId, { agentId, environmentId })
   const created = await chatSpaceMutation(ctx, 'POST', `/api/chat-spaces/${spaceId}/sessions`, {
     headers: { 'Idempotency-Key': idempotencyKey },
-    body: { title, groupId, environmentId, cwd, agentId, contents },
+    body: { title, groupId, environmentId, workspaceMode: 'EXISTING', cwd, agentId, contents },
   })
   canonicalUuid(created.sessionId, 'created.sessionId')
   canonicalUuid(created.threadId, 'created.threadId')
@@ -262,8 +262,15 @@ export async function getChatSpaceTree(ctx, spaceId) {
 export async function assertChatSpaceSessionPlacement(ctx, spaceId, sessionId, { environmentId, cwd }) {
   const { sessions } = await getChatSpaceTree(ctx, spaceId)
   const session = sessions.find(({ id }) => id === sessionId)
-  assert(session?.environmentId === environmentId && session.cwd === cwd,
-    `Session ${sessionId} placement mismatch: ${JSON.stringify(session)}`)
+  assert(
+    session?.environmentId === environmentId
+      && session.workspaceMode === 'EXISTING'
+      && session.cwd === cwd
+      && Array.isArray(session.threads)
+      && session.threads.length > 0
+      && session.threads.every((thread) => thread?.cwd === cwd),
+    `Session ${sessionId} EXISTING placement mismatch: ${JSON.stringify(session)}`,
+  )
 }
 
 /** Archive a ChatSpace through its versioned member API. */

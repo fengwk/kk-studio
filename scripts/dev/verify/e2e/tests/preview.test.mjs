@@ -149,6 +149,7 @@ function requestSummaryFixture() {
           title: 'fixture',
           groupId: null,
           environmentId: env.id,
+          workspaceMode: 'EXISTING',
           cwd: env.homeDirectory,
           agentId: agent.id,
           contents: null,

@@ -28,6 +28,7 @@ test('run-agent-matrix Chat Space Session request freezes explicit placement, Ag
     title: 'reliability-fixture-case',
     groupId: null,
     environmentId,
+    workspaceMode: 'EXISTING',
     cwd: testCase.casePath,
     agentId,
     contents: [{ type: 'TEXT', text: prompt }],
@@ -58,7 +59,7 @@ test('run-agent-matrix creates a named Chat Space and submits an idempotent, exp
         return { status: 200, json: { sessionId, threadId, treeVersion: '1', initialCommandId } }
       }
       if (method === 'GET' && requestPath === `/api/chat-spaces/${spaceId}/tree`) {
-        return { status: 200, json: { groups: [], sessions: [{ id: sessionId, environmentId, cwd: storedCwd }] } }
+        return { status: 200, json: { groups: [], sessions: [{ id: sessionId, environmentId, workspaceMode: 'EXISTING', cwd: storedCwd, threads: [{ id: threadId, title: 'main', cwd: storedCwd }] }] } }
       }
       throw new Error(`unexpected request: ${method} ${requestPath}`)
     },
@@ -89,6 +90,7 @@ test('run-agent-matrix creates a named Chat Space and submits an idempotent, exp
     title: 'reliability-fixture-case',
     groupId: null,
     environmentId,
+    workspaceMode: 'EXISTING',
     cwd: testCase.casePath,
     agentId,
     contents: [{ type: 'TEXT', text: 'repair this case' }],
@@ -98,6 +100,33 @@ test('run-agent-matrix creates a named Chat Space and submits an idempotent, exp
   await assert.rejects(
     assertChatSpaceSessionPlacement(ctx, spaceId, receipt.sessionId, placement),
     /placement mismatch/,
+  )
+  storedCwd = testCase.casePath
+  const baseSession = { id: sessionId, environmentId, workspaceMode: 'EXISTING', cwd: testCase.casePath, threads: [{ id: threadId, title: 'main', cwd: testCase.casePath }] }
+  for (const invalidSession of [
+    { ...baseSession, workspaceMode: 'MANAGED' },
+    { ...baseSession, workspaceMode: undefined },
+    { ...baseSession, threads: [] },
+    { ...baseSession, threads: [{ id: threadId, title: 'main', cwd: '/other' }] },
+  ]) {
+    const badCtx = {
+      call: async () => ({ status: 200, json: { groups: [], sessions: [invalidSession] } }),
+    }
+    await assert.rejects(
+      assertChatSpaceSessionPlacement(badCtx, spaceId, sessionId, placement),
+      /EXISTING placement mismatch/,
+    )
+  }
+  // Legacy branches alias must never satisfy the threads[].cwd contract.
+  const { threads: _threads, ...withoutThreads } = baseSession
+  await assert.rejects(
+    assertChatSpaceSessionPlacement(
+      { call: async () => ({ status: 200, json: { groups: [], sessions: [{ ...withoutThreads, branches: [{ id: threadId, cwd: testCase.casePath }] }] } }) },
+      spaceId,
+      sessionId,
+      placement,
+    ),
+    /EXISTING placement mismatch/,
   )
 })
 
