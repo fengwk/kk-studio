@@ -1211,7 +1211,7 @@ public abstract class HarnessStoreEntryTreeContract {
                       turnEndId,
                       sessionId,
                       assistantId,
-                      new CompactionEndPayload(turnStartId, TurnEndOutcome.COMPLETED, true, null),
+                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, true, null),
                       createdAt));
           return turnEndId;
         });

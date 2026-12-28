@@ -905,8 +905,9 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     EntryPath settledPath = path(parentId);
-    TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, settledPath.head().payload());
-    assertEquals(turnStartEntryId, end.turnStartEntryId());
+    assertTrue(settledPath.openTurnStart().isEmpty());
+    CompactionEndPayload end = assertInstanceOf(CompactionEndPayload.class, settledPath.head().payload());
+    assertEquals(turnStartEntryId, end.compactionStartEntryId());
     assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
     assertFalse(end.continueModel(), "USER_REQUEST maintenance never continues the owner model");
     Entry summaryEntry = settledPath.entries().get(settledPath.entries().size() - 2);

@@ -51,6 +51,8 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -2482,9 +2484,9 @@ public abstract class HarnessStoreInvocationContract {
                                 null))));
   }
 
-  // ---- 压缩调用 ----
+  // ---- 压缩协调 ----
 
-  /** Closes the baseline INPUT turn and opens one COMPACTION turn at its complete boundary. */
+  /** Closes the baseline INPUT turn and opens a non-Turn COMPACTION_START span at its complete boundary. */
   private UUID openCompactionTurn() {
     return store.transaction(
         tx -> {
@@ -2531,7 +2533,7 @@ public abstract class HarnessStoreInvocationContract {
         });
   }
 
-  /** 在打开的 COMPACTION turn（head == turnStart）下插入 READY compaction invocation，返回 model id。 */
+  /** 在开放的 COMPACTION_START 上尝试插入 ModelInvocation（生产路径与 store 均拒绝）。 */
   private UUID insertCompactionInvocation(UUID turnStart, ModelRequestSpec requestSpec) {
     return store.transaction(
         tx -> {
@@ -2560,96 +2562,40 @@ public abstract class HarnessStoreInvocationContract {
         });
   }
 
-  /** 完整压缩 turn 种子：打开 COMPACTION turn、执行 invocation 并附加 SUCCEEDED result。 */
-  private UUID seedDurableCompletedCompactionTurn(CompactionPayload resultPayload) {
+  /** 向已开放的 COMPACTION_START 区间追加 COMPACTION 摘要结果与 COMPACTION_END 并推进 Thread head。 */
+  private UUID seedDurableCompletedCompactionTurn(CompactionPayload resultPayload, UUID startEntryId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
-          UUID userEntryId = tx.nextId();
-          tx.entries()
-              .insert(
-                  new Entry(
-                      userEntryId,
-                      baseline.sessionId(),
-                      baseline.turnStartEntryId(),
-                      userMessagePayload(),
-                      T1));
-          UUID assistantEntryId = tx.nextId();
-          tx.entries()
-              .insert(
-                  new Entry(
-                      assistantEntryId, baseline.sessionId(), userEntryId, assistantPayload(), T1));
-          UUID endEntryId = tx.nextId();
-          tx.entries()
-              .insert(
-                  new Entry(
-                      endEntryId,
-                      baseline.sessionId(),
-                      assistantEntryId,
-                      new TurnEndPayload(
-                          baseline.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null),
-                      T1));
-          UUID start = tx.nextId();
-          UUID cutEntryId = endEntryId;
-          UUID childThreadId = tx.nextId();
-          UUID joinInvocationId = tx.nextId();
-          CompactionStart compaction =
-              new CompactionStart(
-                  CompactionMode.SUMMARY,
-                  CompactionTrigger.THRESHOLD,
-                  cutEntryId,
-                  childThreadId,
-                  joinInvocationId);
-          tx.entries()
-              .insert(
-                  new Entry(
-                      start,
-                      baseline.sessionId(),
-                      endEntryId,
-                      new CompactionStartPayload(
-                          compaction, branchSettings(), baseline.threadId(), null),
-                      T1));
+          Entry startEntry = tx.entries().find(startEntryId).orElseThrow();
+          CompactionStartPayload startPayload = (CompactionStartPayload) startEntry.payload();
+          CompactionStart compaction = startPayload.compaction();
           UUID resultEntryId = tx.nextId();
           tx.entries()
-              .insert(new Entry(resultEntryId, baseline.sessionId(), start, resultPayload, T2));
-          UUID turnEndId = tx.nextId();
+              .insert(
+                  new Entry(
+                      resultEntryId,
+                      baseline.sessionId(),
+                      startEntryId,
+                      resultPayload,
+                      T2));
+          UUID endId = tx.nextId();
+          boolean continueModel =
+              compaction.trigger() != CompactionTrigger.USER_REQUEST;
           tx.entries()
               .insert(
                   new Entry(
-                      turnEndId,
+                      endId,
                       baseline.sessionId(),
                       resultEntryId,
-                      new TurnEndPayload(start, TurnEndOutcome.COMPLETED, true, null),
+                      new CompactionEndPayload(
+                          startEntryId, TurnEndOutcome.COMPLETED, continueModel, null),
                       T2));
           tx.threads()
               .update(
-                  tx.threads().find(baseline.threadId()).orElseThrow().advanceHead(turnEndId, T2));
-          return resultEntryId;
+                  tx.threads().find(baseline.threadId()).orElseThrow().advanceHead(endId, T2));
+          return endId;
         });
-  }
-
-  private static ProviderResponse successResponse() {
-    return new ProviderResponse(
-        "summary",
-        "",
-        List.of(),
-        GenerationStopReason.COMPLETE,
-        new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
-        "req-1",
-        null);
-  }
-
-  /** 带冻结 argumentsJson 的 SUCCEEDED response（工具调用参数必须逐字保留进 assistant）。 */
-  private static ProviderResponse succeededResponseWithArguments(
-      String toolCallId, String argumentsJson) {
-    return new ProviderResponse(
-        "assistant reply",
-        "",
-        List.of(new ProviderToolCall(toolCallId, "bash", argumentsJson)),
-        GenerationStopReason.COMPLETE,
-        new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
-        "req-1",
-        null);
   }
 
   private static ModelRequestSpec compactionRequest() {
@@ -2669,80 +2615,52 @@ public abstract class HarnessStoreInvocationContract {
                 new CompactionPayload("summary", null)));
   }
 
+  private static ProviderResponse successResponse() {
+    return new ProviderResponse(
+        "summary",
+        "",
+        List.of(),
+        GenerationStopReason.COMPLETE,
+        new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
+        "req-1",
+        null);
+  }
+
+  private static ProviderResponse succeededResponseWithArguments(
+      String toolCallId, String argumentsJson) {
+    return new ProviderResponse(
+        "assistant reply",
+        "",
+        List.of(new ProviderToolCall(toolCallId, "bash", argumentsJson)),
+        GenerationStopReason.COMPLETE,
+        new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L),
+        "req-1",
+        null);
+  }
+
   @Test
-  void modelInvocationOnCompactionTurnCanNeverMaterializeAResult() {
-    // 父 COMPACTION turn 不创建 ModelInvocation：任何挂载结果的尝试都被确定性拒绝，唯一合法形状是
-    // 「TURN_START(run group) -> CompactionPayload -> TURN_END」这条无 invocation 的父回合路径。
+  void compactionCoordinationRejectsModelInvocationsAndKeepsSummaryFact() {
+    // COMPACTION_START 是非 Turn 协调边界：存储拒绝为其插入 ModelInvocation；摘要事实直接位于区间内部。
+    UUID compactionStart = openCompactionTurn();
     ModelRequestSpec requestSpec = compactionRequest();
-    CompactionPayload result = new CompactionPayload("summary", null);
-
-    // FAILED invocation 携带 COMPACTION result -> 拒绝（result entry 形状不属于任何合法 model 结果）。
-    UUID turnStart = openCompactionTurn();
-    UUID modelId = insertCompactionInvocation(turnStart, requestSpec);
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            store.transaction(
-                tx -> {
-                  tx.threads().lock(baseline.threadId());
-                  UUID resultEntryId = tx.nextId();
-                  tx.entries()
-                      .insert(
-                          new Entry(resultEntryId, baseline.sessionId(), turnStart, result, T2));
-                  ModelInvocation locked =
-                      builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
-                  builtin(store, tx)
-                      .updateModelInvocation(
-                          locked.fail(
-                              new ModelInvocationError(ProviderErrorKind.INVALID_REQUEST, "boom"),
-                              T3));
-                  locked = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
-                  builtin(store, tx)
-                      .updateModelInvocation(locked.attachResultEntry(resultEntryId, T3));
-                  return null;
-                }));
-
-    // SUCCEEDED invocation + ASSISTANT result 同样不允许：压缩 turn 的模型调用形状被物化校验确定性拒绝。
-    UUID succeededTurnStart = openCompactionTurn();
-    UUID succeededModelId = insertCompactionInvocation(succeededTurnStart, requestSpec);
-    IllegalArgumentException ex =
+    IllegalArgumentException rejected =
         assertThrows(
             IllegalArgumentException.class,
-            () ->
-                store.transaction(
-                    tx -> {
-                      tx.threads().lock(baseline.threadId());
-                      UUID assistantEntryId = tx.nextId();
-                      tx.entries()
-                          .insert(
-                              new Entry(
-                                  assistantEntryId,
-                                  baseline.sessionId(),
-                                  succeededTurnStart,
-                                  assistantPayload(),
-                                  T2));
-                      ModelInvocation current =
-                          builtin(store, tx).lockModelInvocation(succeededModelId).orElseThrow();
-                      builtin(store, tx).updateModelInvocation(current.markRunning(T2));
-                      current =
-                          builtin(store, tx).lockModelInvocation(succeededModelId).orElseThrow();
-                      builtin(store, tx)
-                          .updateModelInvocation(
-                              current.succeed(successResponse(), current.streamCheckpoint(), T3));
-                      current =
-                          builtin(store, tx).lockModelInvocation(succeededModelId).orElseThrow();
-                      builtin(store, tx)
-                          .updateModelInvocation(current.attachResultEntry(assistantEntryId, T3));
-                      return null;
-                    }));
-    // 内存与 PG 共享同一结构性禁令（TurnPathValidator）：COMPACTION 父 turn 的结果只能是 COMPACTION payload，
-    // 任何 ASSISTANT 结果（无论是否来自 ModelInvocation）都被确定性拒绝。
-    assertTrue(ex.getMessage().contains("compaction turns require a COMPACTION result"));
+            () -> insertCompactionInvocation(compactionStart, requestSpec));
+    assertTrue(rejected.getMessage().contains("must reference a TURN_START"));
 
-    // 唯一合法路径：父回合自身直接写入 CompactionPayload（无 ModelInvocation）。
-    UUID resultEntryId = seedDurableCompletedCompactionTurn(result);
-    Entry stored = store.transaction(tx -> tx.entries().find(resultEntryId).orElseThrow());
-    assertEquals(result, stored.payload());
+    int turnsBefore = store.transaction(tx -> tx.entries().loadPathMetrics(compactionStart).turnCount());
+    UUID compactionEnd =
+        seedDurableCompletedCompactionTurn(new CompactionPayload("summary", null), compactionStart);
+    EntryPath path = store.transaction(tx -> tx.entries().loadPath(compactionEnd));
+    assertEquals(
+        new CompactionPayload("summary", null),
+        path.entries().get(path.entries().size() - 2).payload());
+    assertTrue(path.openTurnStart().isEmpty());
+    assertTrue(path.openCompactionStart().isEmpty());
+    assertEquals(
+        turnsBefore,
+        store.transaction(tx -> tx.entries().loadPathMetrics(compactionEnd).turnCount()).intValue());
   }
 
   // ---- 待处理 ToolInvocation 分页与结果反查 ----

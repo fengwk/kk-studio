@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.request;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
@@ -28,9 +27,8 @@ public final class ResolvedRequestValidator {
     Objects.requireNonNull(resolved, "resolved");
     ModelRequestSpec spec = resolved.spec();
     BranchSettings settings = candidatePath.baseSettings();
-    Entry head = candidatePath.head();
-    if (!(head.payload() instanceof TurnStartPayload)) {
-      throw new IllegalStateException("a normal turn candidate must end with a TURN_START");
+    if (candidatePath.openTurnStart().isEmpty()) {
+      throw new IllegalStateException("a normal turn candidate must contain an open TURN_START");
     }
     if (settings.execution() != null) {
       BuiltinExecution.Selection expected = BuiltinExecution.parse(settings.execution());

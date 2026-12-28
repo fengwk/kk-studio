@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T3;
@@ -16,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
@@ -45,7 +49,7 @@ class PostgresqlForkContractTest {
                     .withPublicSettingFields(Set.of("modelId", "variant"))),
             () -> null);
     Baseline baseline = seedThreadBaseline(store);
-    UUID cut = stopAtVisibleTurn(runtime, baseline);
+    UUID cut = appendClosedInputTurn(store, baseline);
     var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
     UUID sessionId = UUID.randomUUID();
     UUID threadId = UUID.randomUUID();
@@ -92,6 +96,17 @@ class PostgresqlForkContractTest {
             });
     assertEquals(fork, replay);
     assertTrue(store.transaction(tx -> loadCommandsByThread(tx, threadId)).isEmpty());
+
+    UUID stopCut = stopAtVisibleTurn(runtime, baseline);
+    var stopError = org.junit.jupiter.api.Assertions.assertThrows(
+        fun.fengwk.kkstudio.common.error.DomainException.class,
+        () -> runtime.createForkedSession(
+            UUID.randomUUID(), UUID.randomUUID(), "fork-stop", baseline.threadId(), stopCut,
+            id -> {}, (id, entries) -> {}));
+    assertEquals(
+        fun.fengwk.kkstudio.harness.api.HarnessConflictReason.INVALID_TURN_END.name(),
+        stopError.reason(),
+        "纯 STOP 控制边界不能作为 Fork 模型切点");
   }
 
   @Test

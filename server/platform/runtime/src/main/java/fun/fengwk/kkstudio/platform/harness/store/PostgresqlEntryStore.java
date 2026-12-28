@@ -181,7 +181,6 @@ final class PostgresqlEntryStore implements EntryStore {
           ) e on true
           where a.non_control_id is null
              or a.turn_id is null
-             or a.compaction_id is null
              or a.settings_id is null
              or (a.needed_ref is not null and a.reference_id is null)
       )
