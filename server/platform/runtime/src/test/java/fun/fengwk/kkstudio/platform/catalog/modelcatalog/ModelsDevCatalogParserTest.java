@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.model.ModelCost;
+import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelPricing;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCatalogCandidateDTO;
@@ -42,6 +43,31 @@ class ModelsDevCatalogParserTest {
       assertEquals(malformed.getMessage(), error.getMessage());
       assertEquals("catalog response is not valid JSON", error.getMessage());
     }
+  }
+
+  /** 具体媒体类型归入所属模态且不重复；无法归类的值只报告问题，不影响其余能力。 */
+  @Test
+  void mapsMediaTypesToTheirInputModality() {
+    ModelCatalogCandidateDTO candidate =
+        index(
+                parser.parse(
+                    """
+                    {"p": {"id": "p", "name": "P", "models": {"m": {"id": "m", "name": "M",
+                      "cost": {"text": {"input": {"price": 1}, "output": {"price": 2}}},
+                      "modalities": {"input": ["text", "image/jpeg", "IMAGE/PNG", "image", "audio/wav",
+                        "video/mp4", "application/pdf", "application/zip"]}}}}}
+                    """))
+            .get("p/m");
+    assertEquals(
+        List.of(
+            ModelInputModality.TEXT,
+            ModelInputModality.IMAGE,
+            ModelInputModality.AUDIO,
+            ModelInputModality.VIDEO,
+            ModelInputModality.DOCUMENT),
+        candidate.getAbilities().getInputModalities());
+    assertEquals(
+        List.of("unsupported input modality: application/zip"), candidate.getSupportIssues());
   }
 
   @Test

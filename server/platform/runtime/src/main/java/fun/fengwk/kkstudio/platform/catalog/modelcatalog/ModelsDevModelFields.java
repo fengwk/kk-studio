@@ -98,8 +98,19 @@ final class ModelsDevModelFields {
     return modalities;
   }
 
+  /** 目录既用类别名（{@code image}），也用具体媒体类型（{@code image/png}）声明模态。 */
   private static ModelInputModality modality(String value) {
-    return switch (value.toLowerCase(Locale.ROOT)) {
+    String name = value.toLowerCase(Locale.ROOT);
+    if (name.startsWith("image/")) {
+      return ModelInputModality.IMAGE;
+    }
+    if (name.startsWith("audio/")) {
+      return ModelInputModality.AUDIO;
+    }
+    if (name.startsWith("video/")) {
+      return ModelInputModality.VIDEO;
+    }
+    return switch (name) {
       case "text" -> ModelInputModality.TEXT;
       case "image" -> ModelInputModality.IMAGE;
       case "audio" -> ModelInputModality.AUDIO;

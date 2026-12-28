@@ -86,7 +86,7 @@ Server 只从公网 HTTPS 地址读取提交树，不检出工作区或执行仓
 
 - **上游实际列表**：`GET /providers/{name}/remote-models` 按出站安全策略请求该 Provider。参数错误按校验错误处理，远端请求失败按上游错误处理。
 - **草稿能力和价格**：`GET /models/capabilities` 根据 `providerName` 对应的协议、地址与 `modelId` 在本地推导提示缓存选项，不要求已保存模型，也不探测上游。`POST /models/pricing-preview` 预览计价。
-- **公共候选目录**：登录用户通过 `GET /model-catalog` 按 `query`、`cursor` 和 `limit`（默认 20，最多 50）分页查询 models.dev 的候选项，不会自动添加个人模型。节点按需加载，内存缓存 6 小时，并发加载共用一次下载。只有管理员可 `POST /model-catalog/refresh`，接口发起或复用下载后返回当前页。加载失败保留上次成功快照，在页面的 `error` 字段报告错误。
+- **公共候选目录**：登录用户通过 `GET /model-catalog` 按 `query`、`cursor` 和 `limit`（默认 20，最多 50）分页查询 models.dev 的候选项，不会自动添加个人模型。输入能力同时识别类别名（如 `image`）和具体媒体类型（如 `image/png`），无法识别的值在候选项中提示。节点按需加载，内存缓存 6 小时，并发加载共用一次下载。只有管理员可 `POST /model-catalog/refresh`，接口发起或复用下载后返回当前页。加载失败保留上次成功快照，在页面的 `error` 字段报告错误。
 
 其他配置冲突返回 `409`：`PROVIDER_TYPE_IMMUTABLE` 表示不能更换 Provider 协议，应新建 Provider；`MODEL_CHANGED` 表示更新期间模型组已变化，应重新读取；`SKILL_REPOSITORY_ADDRESS_IMMUTABLE` 表示不能更换技能仓库地址；`AGENT_REFERENCE_UNAVAILABLE` 表示 Agent 引用的模型或子代理已不可用，应修改 Agent。
 
