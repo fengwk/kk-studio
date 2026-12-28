@@ -176,6 +176,7 @@ public class ChatSpaceWorkspaces {
 
     boolean rebuildCalled = false;
     boolean rebuildSucceeded = false;
+    String commit;
     try {
       UUID ticket = hostWorkspace.armRebuild(hostTarget);
       transactions.executeWithoutResult(
@@ -202,7 +203,7 @@ public class ChatSpaceWorkspaces {
           });
 
       rebuildCalled = true;
-      String commit = hostWorkspace.rebuild(hostTarget, ticket);
+      commit = hostWorkspace.rebuild(hostTarget, ticket);
       if (commit == null || commit.isBlank()) {
         throw DomainException.unavailable(
             HostWorkspace.WORKSPACE_UNAVAILABLE, "Workspace rebuild produced no baseline commit");
@@ -210,9 +211,6 @@ public class ChatSpaceWorkspaces {
       rebuildSucceeded = true;
       hosts.requireCurrent(stamp);
       requireVisible(actor, spaceId, threadId);
-      rebuildRecovery.releaseOwned(threadId, operationId);
-      return new ChatSpaceThreadWorkspaceDTO(
-          WorkspaceMode.MANAGED, target.cwd(), commit, null, false);
     } catch (RuntimeException failure) {
       boolean release = rebuildSucceeded || !rebuildCalled;
       if (!release) {
@@ -232,6 +230,10 @@ public class ChatSpaceWorkspaces {
       throw DomainException.unavailable(
           HostWorkspace.WORKSPACE_UNAVAILABLE, "Workspace rebuild failed", failure);
     }
+    // Outside the rebuild try/catch: a release failure must not trigger a second release or fence.
+    rebuildRecovery.releaseOwned(threadId, operationId);
+    return new ChatSpaceThreadWorkspaceDTO(
+        WorkspaceMode.MANAGED, target.cwd(), commit, null, false);
   }
 
   ChatSpaceThreadWorkspaceDTO statusOf(Resolved target) {

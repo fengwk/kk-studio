@@ -6,6 +6,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -18,8 +19,9 @@ import fun.fengwk.kkstudio.work.DurableWork;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
 import java.time.Duration;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,6 +33,8 @@ import java.util.UUID;
  */
 @Service
 public class ChatSpaceRebuildRecovery {
+  private static final Logger LOGGER = System.getLogger(ChatSpaceRebuildRecovery.class.getName());
+
   /**
    * DurableWork target kinds are limited to 16 characters; occupancy kind remains
    * WORKSPACE_REBUILD.
@@ -41,9 +45,8 @@ public class ChatSpaceRebuildRecovery {
   static final Duration RETRY_DELAY = Duration.ofMinutes(1);
   static final Duration LEASE_DURATION = Duration.ofMinutes(5);
 
-  private record FencedGeneration(UUID newOperationId, UUID sessionId) {}
+  private record FencedGeneration(UUID newOperationId, UUID sessionId, UUID environmentId) {}
 
-  private final JdbcClient jdbc;
   private final ChatSpaceThreadOperations threadOperations;
   private final ThreadWorkspaces workspaces;
   private final EnvironmentHostQueries hosts;
@@ -59,12 +62,16 @@ public class ChatSpaceRebuildRecovery {
       ThreadWorkspaces workspaces,
       EnvironmentHostQueries hosts,
       HostWorkspace hostWorkspace) {
-    this.jdbc = jdbc;
     this.threadOperations = threadOperations;
     this.workspaces = workspaces;
     this.hosts = hosts;
     this.hostWorkspace = hostWorkspace;
-    this.work = new DurableWorkStore(WORK_TYPE, jdbc, transactionManager, notifications);
+    this.work =
+        new DurableWorkStore(
+            WORK_TYPE,
+            Objects.requireNonNull(jdbc, "jdbc"),
+            Objects.requireNonNull(transactionManager, "transactionManager"),
+            notifications);
     this.transactions = new TransactionTemplate(transactionManager);
   }
 
@@ -75,8 +82,6 @@ public class ChatSpaceRebuildRecovery {
       throw new IllegalStateException(
           "Rebuild recovery registration requires an active transaction");
     }
-    // Any prior row without live occupancy is orphaned; resetting it prevents an early stale due
-    // time.
     work.delete(threadId);
     work.request(threadId, INITIAL_DELAY, null);
   }
@@ -87,7 +92,6 @@ public class ChatSpaceRebuildRecovery {
     Objects.requireNonNull(operationId, "operationId");
     transactions.executeWithoutResult(
         status -> {
-          // Lock Work before occupancy everywhere to match the recovery worker's lock order.
           work.lock(threadId);
           if (threadOperations.release(operationId) > 0) {
             work.delete(threadId);
@@ -100,50 +104,40 @@ public class ChatSpaceRebuildRecovery {
   }
 
   public void returnUnstarted(WorkClaim claim) {
-    try {
-      work.releasePreservingDue(claim);
-    } catch (RuntimeException ignored) {
-      // Claim already finished, rescheduled or replaced.
-    }
+    work.releasePreservingDue(claim);
   }
 
   public void dispatch(WorkClaim claim) {
-    FencedGeneration generation;
-    try {
-      generation = transactions.execute(status -> beginFence(claim));
-    } catch (RuntimeException failure) {
-      reschedule(claim);
-      return;
-    }
+    FencedGeneration generation = transactions.execute(status -> beginFence(claim));
     if (generation == null) {
       return;
     }
 
+    HostStamp stamp = hosts.ready(EnvironmentId.of(generation.environmentId())).orElse(null);
+    if (stamp == null) {
+      LOGGER.log(Level.WARNING, "Rebuild recovery deferred: kind=host_offline");
+      reschedule(claim);
+      return;
+    }
     try {
-      Directory directory = workspaces.find(claim.targetId()).orElse(null);
-      if (directory == null || !directory.sessionId().equals(generation.sessionId())) {
-        // Deleting a Thread cascades its occupancy rows; settle only this exact claimed wake.
-        completeUnchanged(claim);
-        return;
-      }
-      HostStamp stamp = hosts.ready(EnvironmentId.of(directory.environmentId())).orElse(null);
-      if (stamp == null) {
-        reschedule(claim);
-        return;
-      }
       hostWorkspace.fenceRebuild(new Target(stamp, generation.sessionId(), claim.targetId()));
-    } catch (RuntimeException failure) {
-      // Offline or failed session barrier: keep both occupancy and Work for another fenced attempt.
+    } catch (DomainException failure) {
+      LOGGER.log(
+          Level.WARNING,
+          "Rebuild recovery deferred: kind=host_barrier code=" + failure.code().code());
       reschedule(claim);
       return;
     }
 
-    try {
-      transactions.executeWithoutResult(
-          status -> completeFence(claim, generation.newOperationId()));
-    } catch (RuntimeException ignored) {
-      // Lost claim or concurrent takeover: never release outside the ownership guard.
-    }
+    transactions.executeWithoutResult(
+        status -> {
+          Optional<DurableWork> locked = work.lockClaimed(claim);
+          if (locked.isEmpty() || locked.get().wakeVersion() != claim.claimedWakeVersion()) {
+            return;
+          }
+          threadOperations.release(generation.newOperationId());
+          work.finishUnchangedClaim(claim, null);
+        });
   }
 
   private FencedGeneration beginFence(WorkClaim claim) {
@@ -160,45 +154,29 @@ public class ChatSpaceRebuildRecovery {
       work.finishUnchangedClaim(claim, null);
       return null;
     }
-    UUID newOperationId = UUID.randomUUID();
-    if (threadOperations.reassign(oldOperationId, newOperationId) == 0) {
-      work.finishUnchangedClaim(claim, null);
+    Directory directory = workspaces.find(claim.targetId()).orElse(null);
+    if (directory == null) {
+      // Occupancy still exists: keep ownership and retry later rather than abandoning Work.
+      LOGGER.log(Level.WARNING, "Rebuild recovery deferred: kind=directory_missing");
+      work.reschedule(claim, RETRY_DELAY);
       return null;
     }
-    UUID sessionId =
-        jdbc.sql("select session_id from harness_thread where id = :thread")
-            .param("thread", claim.targetId())
-            .query(UUID.class)
-            .optional()
-            .orElseThrow(() -> new IllegalStateException("Occupied Thread disappeared"));
-    return new FencedGeneration(newOperationId, sessionId);
-  }
-
-  private void completeFence(WorkClaim claim, UUID newOperationId) {
-    Optional<DurableWork> locked = work.lockClaimed(claim);
-    if (locked.isEmpty() || locked.get().wakeVersion() != claim.claimedWakeVersion()) {
-      return;
+    UUID newOperationId = UUID.randomUUID();
+    if (threadOperations.reassign(oldOperationId, newOperationId) == 0) {
+      work.reschedule(claim, RETRY_DELAY);
+      return null;
     }
-    List<UUID> remaining = threadOperations.threadIdsOf(newOperationId);
-    if (!remaining.isEmpty()) {
-      threadOperations.release(newOperationId);
-    }
-    work.finishUnchangedClaim(claim, null);
-  }
-
-  private void completeUnchanged(WorkClaim claim) {
-    try {
-      transactions.executeWithoutResult(status -> work.finishUnchangedClaim(claim, null));
-    } catch (RuntimeException ignored) {
-      // Lost claim: a newer owner controls the Work row.
-    }
+    return new FencedGeneration(newOperationId, directory.sessionId(), directory.environmentId());
   }
 
   private void reschedule(WorkClaim claim) {
-    try {
-      work.reschedule(claim, RETRY_DELAY);
-    } catch (RuntimeException ignored) {
-      // Lost/expired claim stays for the next eligible claimer.
-    }
+    transactions.executeWithoutResult(
+        status -> {
+          Optional<DurableWork> locked = work.lockClaimed(claim);
+          if (locked.isEmpty() || locked.get().wakeVersion() != claim.claimedWakeVersion()) {
+            return;
+          }
+          work.reschedule(claim, RETRY_DELAY);
+        });
   }
 }

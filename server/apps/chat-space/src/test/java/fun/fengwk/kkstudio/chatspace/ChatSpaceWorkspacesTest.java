@@ -12,6 +12,7 @@ import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -390,6 +391,19 @@ class ChatSpaceWorkspacesTest {
     verify(rebuildRecovery).releaseOwned(ArgumentMatchers.eq(THREAD), any(UUID.class));
     verify(hostWorkspace, never()).fenceRebuild(any());
     verify(hostWorkspace, never()).rebuild(any(), any());
+  }
+
+  @Test
+  void successfulRebuildReleaseFailureIsNotRetriedOrFenced() {
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
+    when(hostWorkspace.rebuild(any(), any())).thenReturn("ok-sha");
+    doThrow(new IllegalStateException("db release failed"))
+        .when(rebuildRecovery)
+        .releaseOwned(ArgumentMatchers.eq(THREAD), any(UUID.class));
+
+    assertThrows(IllegalStateException.class, () -> service.rebuild(ACTOR, SPACE, THREAD));
+    verify(rebuildRecovery, times(1)).releaseOwned(ArgumentMatchers.eq(THREAD), any(UUID.class));
+    verify(hostWorkspace, never()).fenceRebuild(any());
   }
 
   @Test

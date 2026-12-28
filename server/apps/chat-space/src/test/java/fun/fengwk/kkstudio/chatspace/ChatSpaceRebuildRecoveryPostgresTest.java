@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -288,7 +289,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     assertEquals(
         ChatSpaceThreadOperations.CONFLICT_REASON,
         assertThrows(DomainException.class, () -> service.rebuild(ACTOR, SPACE, THREAD)).reason());
-    assertEquals(List.of(SIBLING), threadOperations.threadIdsOf(mergeOp));
+    assertEquals(1L, threadOperations.countOwned(mergeOp));
     assertEquals(0L, workCount());
     threadOperations.release(mergeOp);
   }
@@ -369,7 +370,9 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     makeWorkDue();
     WorkClaim claim = recovery.claim().orElseThrow();
 
-    doThrow(new IllegalStateException("session barrier failed"))
+    doThrow(
+            DomainException.unavailable(
+                HostWorkspace.WORKSPACE_UNAVAILABLE, "session barrier failed"))
         .when(hostWorkspace)
         .fenceRebuild(any());
     recovery.dispatch(claim);
@@ -395,6 +398,54 @@ class ChatSpaceRebuildRecoveryPostgresTest {
     assertEquals(0L, operationCount());
     assertEquals(0L, workCount());
     verify(hostWorkspace, never()).rebuild(any(), any());
+  }
+
+  @Test
+  void directoryMissingWithOccupancyKeepsRowsAndReschedulesWork() {
+    UUID oldOp = UUID.randomUUID();
+    seedCrashedRebuild(oldOp);
+    makeWorkDue();
+    WorkClaim claim = recovery.claim().orElseThrow();
+    when(workspaces.find(THREAD)).thenReturn(Optional.empty());
+
+    recovery.dispatch(claim);
+
+    assertEquals(2L, operationCount());
+    assertEquals(2L, threadOperations.countOwned(oldOp));
+    assertEquals(1L, workCount());
+    UUID lease =
+        jdbc.sql("select lease_token from durable_work where target_kind = :k")
+            .param("k", TICKET_TARGET)
+            .query(UUID.class)
+            .optional()
+            .orElse(null);
+    assertNull(lease, "Work must be rescheduled (lease cleared), not completed or kept leased");
+    verify(hostWorkspace, never()).fenceRebuild(any());
+  }
+
+  @Test
+  void databaseFailureDuringRecoveryPropagatesWithoutRescheduleOrRelease() {
+    UUID oldOp = UUID.randomUUID();
+    seedCrashedRebuild(oldOp);
+    makeWorkDue();
+    WorkClaim claim = recovery.claim().orElseThrow();
+    when(workspaces.find(THREAD))
+        .thenThrow(new DataRetrievalFailureException("simulated db read failure"));
+
+    assertThrows(DataRetrievalFailureException.class, () -> recovery.dispatch(claim));
+
+    assertEquals(2L, operationCount());
+    assertEquals(2L, threadOperations.countOwned(oldOp));
+    assertEquals(1L, workCount());
+    UUID lease =
+        jdbc.sql("select lease_token from durable_work where target_kind = :k")
+            .param("k", TICKET_TARGET)
+            .query(UUID.class)
+            .optional()
+            .orElse(null);
+    assertEquals(
+        claim.leaseToken(), lease, "DB error must not release or reschedule the Work lease");
+    verify(hostWorkspace, never()).fenceRebuild(any());
   }
 
   @Test

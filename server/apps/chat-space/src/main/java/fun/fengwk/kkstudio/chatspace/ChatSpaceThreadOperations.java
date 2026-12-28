@@ -104,16 +104,6 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
-  public List<UUID> threadIdsOf(UUID operationId) {
-    Objects.requireNonNull(operationId, "operationId");
-    return jdbc.sql(
-            "select thread_id from chat_space_thread_operation where operation_id = :operation")
-        .param("operation", operationId)
-        .query(UUID.class)
-        .list();
-  }
-
-  @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
   public UUID rebuildOperationAt(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return jdbc.sql(
