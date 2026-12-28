@@ -217,22 +217,20 @@ func TestHostSendLocalCancelDoesNotResetCapabilitiesStream(t *testing.T) {
 		}
 	}
 
-	// Next 4 KiB frame blocks mid-write on flow control; short caller context expires mid-write.
+	// Next 4 KiB frame blocks mid-write on flow control; the short caller context expires mid-write.
+	// A caller that expires before writing starts sends nothing, so retry until the writer is in flight.
+	host.WaitWriters()
 	blocked := makeEnvelope("blocked-id", "blocked")
-	shortCtx, stopShort := context.WithTimeout(ctx, 60*time.Millisecond)
-	defer stopShort()
-	firstDone := make(chan error, 1)
-	go func() {
-		firstDone <- host.Send(shortCtx, blocked)
-	}()
-
-	select {
-	case err := <-firstDone:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("first Send error = %v; want DeadlineExceeded", err)
+	for writing := false; !writing; writing = len(host.writeMu.ch) == 0 {
+		if err := ctx.Err(); err != nil {
+			t.Fatalf("blocked Send never started writing: %v", err)
 		}
-	case <-ctx.Done():
-		t.Fatal("first Send did not return promptly at caller deadline")
+		shortCtx, stopShort := context.WithTimeout(ctx, 60*time.Millisecond)
+		err := host.Send(shortCtx, blocked)
+		stopShort()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("blocked Send error = %v; want DeadlineExceeded", err)
+		}
 	}
 
 	if err := daemon.Context().Err(); err != nil {
