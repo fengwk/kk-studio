@@ -58,14 +58,12 @@ public class HarnessExecutionEligibility {
                     throw new IllegalStateException(
                         "eligibility turn authorization snapshot is missing");
                   }
-                  UUID rootId = rs.getObject("root_thread_id", UUID.class);
-                  UUID anchorRoot = rs.getObject("anchor_root_thread_id", UUID.class);
-                  if (!rootId.equals(anchorRoot)) {
+                  if (!rs.getBoolean("source_valid")) {
                     throw new IllegalStateException(
-                        "eligibility control authorization snapshot belongs to another root");
+                        "eligibility control authorization source is invalid or cross-root");
                   }
                   return new Dependency(
-                      rootId,
+                      rs.getObject("root_thread_id", UUID.class),
                       check(
                           TurnAuthorizationStore.mapRow(rs, "auth_"),
                           rs.getObject("destination_id", UUID.class),
@@ -102,10 +100,10 @@ public class HarnessExecutionEligibility {
           select id, session_id, root_thread_id, head_entry_id, execution_control
           from harness_thread where root_thread_id = any(:roots)
       ), %s, identities as (
-          select root_thread_id, turn_ref, null::uuid as destination_id, null::uuid as source_id, null::bigint as epoch
+          select root_thread_id, source_thread_id, turn_ref, null::uuid as destination_id, null::uuid as source_id, null::bigint as epoch
           from active
           union all
-          select t.root_thread_id, cast(e.payload ->> 'identity' as uuid),
+          select t.root_thread_id, t.id, cast(e.payload ->> 'identity' as uuid),
                  case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id, o.authorization_epoch
           from candidate_threads t join harness_execution_exit x on x.thread_id = t.id
           join harness_entry e on e.id = x.turn_start_entry_id and e.kind = 'TURN_START'
@@ -114,10 +112,15 @@ public class HarnessExecutionEligibility {
           where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
       )
       select i.root_thread_id, i.destination_id, i.source_id, i.epoch, %s,
-             anchor.root_thread_id as anchor_root_thread_id
+             case when anchor.id is not null and source_t.id is not null
+                    and anchor.root_thread_id = i.root_thread_id
+                    and (anchor.id = i.source_thread_id
+                         or (source_t.kind = 'COMPACTION' and anchor.id = source_t.parent_thread_id))
+                  then true else false end as source_valid
       from (select distinct * from identities where turn_ref is not null) i
       left join harness_control_authorization a on a.control_id = i.turn_ref
       left join harness_thread anchor on anchor.session_id = a.session_id and anchor.id = a.thread_id
+      left join harness_thread source_t on source_t.id = i.source_thread_id and source_t.root_thread_id = i.root_thread_id
       """;
 
   private static final String ACTIVE_ROOTS_SQL =
