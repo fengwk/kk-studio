@@ -261,7 +261,7 @@ func TestRebuildDoesNotQuarantineOnMissingGitPermissionOrTimeout(t *testing.T) {
 	t.Run("missing Git", func(t *testing.T) {
 		m, root := testManager(t)
 		prepareThread(t, m, sessionA, threadA)
-		missingGit, err := NewManager(root, WithGitPath(filepath.Join(t.TempDir(), "absent-git")))
+		missingGit, err := newManagerWithGit(root, filepath.Join(t.TempDir(), "absent-git"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -290,7 +290,7 @@ func TestRebuildDoesNotQuarantineOnMissingGitPermissionOrTimeout(t *testing.T) {
 		if err := os.Chmod(wrapper, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		slow, err := NewManager(root, WithGitPath(wrapper))
+		slow, err := newManagerWithGit(root, wrapper)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -452,7 +452,7 @@ func TestRebuildDoesNotQuarantineOnOperationalGitFailure(t *testing.T) {
 	if err := os.Chmod(wrapper, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	faulty, err := NewManager(root, WithGitPath(wrapper))
+	faulty, err := newManagerWithGit(root, wrapper)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +531,7 @@ func TestExcludedDirectoriesNestedReposSlashAndSymlinkRules(t *testing.T) {
 }
 
 func TestReadMaterialConfiguredCapCannotBeBypassed(t *testing.T) {
-	m, _ := testManager(t, WithLimits(1024, 4096, 64))
+	m, _ := testManager(t, withLimits(1024, 4096, 64))
 	wt := prepareThread(t, m, sessionA, threadA).Directory
 	writeFile(t, filepath.Join(wt, "large.txt"), strings.Repeat("x", 100))
 	writeFile(t, filepath.Join(wt, "small.txt"), "12345678901234567890")

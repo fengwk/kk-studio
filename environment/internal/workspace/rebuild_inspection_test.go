@@ -44,7 +44,7 @@ func TestInspectCorruptVsUnavailableAndRebuildGate(t *testing.T) {
 		m, root := testManager(t)
 		ctx := context.Background()
 		prepareThread(t, m, sessionA, threadA)
-		missingGit, err := NewManager(root, WithGitPath(filepath.Join(t.TempDir(), "no-git")))
+		missingGit, err := newManagerWithGit(root, filepath.Join(t.TempDir(), "no-git"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestInspectCorruptVsUnavailableAndRebuildGate(t *testing.T) {
 				if err := os.Chmod(wrapper, 0o700); err != nil {
 					t.Fatal(err)
 				}
-				faulty, err := NewManager(root, WithGitPath(wrapper))
+				faulty, err := newManagerWithGit(root, wrapper)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -137,7 +137,7 @@ func TestVerifyWorktreeBranchReadFailureVsMissingAndSafeSet(t *testing.T) {
 			t.Fatal(err)
 		}
 		beforeRef := gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "rev-parse", branchRef(threadA))
-		faulty, err := NewManager(root, WithGitPath(wrapper))
+		faulty, err := newManagerWithGit(root, wrapper)
 		if err != nil {
 			t.Fatal(err)
 		}

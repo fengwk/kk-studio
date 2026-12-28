@@ -19,12 +19,29 @@ const (
 	threadC  = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 )
 
-func testManager(t *testing.T, opts ...Option) (*Manager, string) {
+func newManagerWithGit(root, gitPath string) (*Manager, error) {
+	m, err := NewManager(root)
+	if err == nil {
+		m.gitPath = gitPath
+	}
+	return m, err
+}
+
+func withLimits(maxFileBytes, maxTotalBytes, maxMaterialBytes int64) func(*Manager) {
+	return func(m *Manager) {
+		m.maxFileBytes, m.maxTotalBytes, m.maxMaterialBytes = maxFileBytes, maxTotalBytes, maxMaterialBytes
+	}
+}
+
+func testManager(t *testing.T, opts ...func(*Manager)) (*Manager, string) {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "environment-work-data")
-	m, err := NewManager(root, opts...)
+	m, err := NewManager(root)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
+	}
+	for _, opt := range opts {
+		opt(m)
 	}
 	return m, root
 }
@@ -88,25 +105,12 @@ func changeMap(changes []FileChange) map[string]ChangeKind {
 	return result
 }
 
-func TestProbePrepareAndDirectoryVerification(t *testing.T) {
+func TestProbeAndPrepare(t *testing.T) {
 	m, root := testManager(t)
 	ctx := context.Background()
 	capability, err := m.Probe(ctx)
 	if err != nil || !capability.GitAvailable || !strings.Contains(capability.GitVersion, "git version") {
 		t.Fatalf("Probe = %+v, %v", capability, err)
-	}
-
-	existing := filepath.Join(t.TempDir(), "chosen")
-	writeFile(t, filepath.Join(existing, "user.txt"), "keep")
-	resolved, err := m.VerifyExistingDirectory(existing)
-	if err != nil || resolved != existing {
-		t.Fatalf("VerifyExistingDirectory = %q, %v", resolved, err)
-	}
-	if _, err := os.Stat(filepath.Join(existing, ".git")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("existing directory was Git-initialized: %v", err)
-	}
-	if _, err := m.VerifyExistingDirectory("relative/path"); !errors.Is(err, ErrInvalidArgument) {
-		t.Fatalf("relative existing path error = %v", err)
 	}
 
 	for _, bad := range [][2]string{
@@ -151,7 +155,7 @@ func TestProbePrepareAndDirectoryVerification(t *testing.T) {
 		t.Fatalf("Inspect = %+v, %v", inspected, err)
 	}
 
-	missingGit, err := NewManager(filepath.Join(t.TempDir(), "no-git-root"), WithGitPath(filepath.Join(t.TempDir(), "missing-git")))
+	missingGit, err := newManagerWithGit(filepath.Join(t.TempDir(), "no-git-root"), filepath.Join(t.TempDir(), "missing-git"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +416,7 @@ func TestSnapshotRejectsUnsafeSymlinkNestedRepoSensitiveAndLimits(t *testing.T) 
 	}
 
 	t.Run("size limits", func(t *testing.T) {
-		m, _ := testManager(t, WithLimits(4, 6, 4))
+		m, _ := testManager(t, withLimits(4, 6, 4))
 		wt := prepareThread(t, m, sessionA, threadA).Directory
 		writeFile(t, filepath.Join(wt, "big.txt"), "12345")
 		if _, err := m.Snapshot(context.Background(), sessionA, threadA, "too-big"); !errors.Is(err, ErrUnsafeContent) {
@@ -505,7 +509,7 @@ func TestUntrustedGitConfigHooksAndHostEnvironmentRejected(t *testing.T) {
 	}
 }
 
-func TestDiffMergeMaterialAndBoundedReads(t *testing.T) {
+func TestDiffAndBoundedReads(t *testing.T) {
 	m, _ := testManager(t)
 	ctx := context.Background()
 	wtA := prepareThread(t, m, sessionA, threadA).Directory
@@ -532,17 +536,11 @@ func TestDiffMergeMaterialAndBoundedReads(t *testing.T) {
 	writeFile(t, filepath.Join(forkC.Directory, "target-added.txt"), "target added")
 	target := mustSnapshot(t, m, sessionA, threadC, "target").Commit
 
-	material, err := m.MergeMaterial(ctx, sessionA, base, source, target)
-	if err != nil {
-		t.Fatalf("MergeMaterial: %v", err)
-	}
 	wantSource := map[string]ChangeKind{"shared.txt": ChangeModified, "source-added.txt": ChangeAdded, "gone.txt": ChangeDeleted}
-	if !equalChanges(changeMap(material.SourceChanges), wantSource) {
-		t.Fatalf("SourceChanges = %#v, want %#v", material.SourceChanges, wantSource)
-	}
 	wantTarget := map[string]ChangeKind{"shared.txt": ChangeModified, "target-added.txt": ChangeAdded}
-	if !equalChanges(changeMap(material.TargetChanges), wantTarget) {
-		t.Fatalf("TargetChanges = %#v, want %#v", material.TargetChanges, wantTarget)
+	targetDiff, err := m.Diff(ctx, sessionA, base, target)
+	if err != nil || !equalChanges(changeMap(targetDiff), wantTarget) {
+		t.Fatalf("target Diff = %#v, %v, want %#v", targetDiff, err, wantTarget)
 	}
 
 	directDiff, err := m.Diff(ctx, sessionA, base, source)

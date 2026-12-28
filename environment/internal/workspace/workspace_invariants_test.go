@@ -41,7 +41,7 @@ func TestMergeBaseNoCommonVersusOperationalFailure(t *testing.T) {
 	if err := os.Chmod(wrapper, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	faulty, err := NewManager(root, WithGitPath(wrapper))
+	faulty, err := newManagerWithGit(root, wrapper)
 	if err != nil {
 		t.Fatal(err)
 	}

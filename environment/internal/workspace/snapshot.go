@@ -565,44 +565,6 @@ func (m *Manager) MergeBase(ctx context.Context, sessionID, sourceCommit, target
 	return m.resolveCommit(ctx, sessionID, fields[0])
 }
 
-func (m *Manager) MergeMaterial(ctx context.Context, sessionID, baseCommit, sourceCommit, targetCommit string) (Material, error) {
-	if !uuid.Canonical(sessionID) {
-		return Material{}, fmt.Errorf("%w: session ID must be canonical UUID", ErrInvalidArgument)
-	}
-	unlock := m.lockSession(sessionID)
-	defer unlock()
-	if err := m.checkBare(ctx, sessionID); err != nil {
-		return Material{}, err
-	}
-	base, err := m.resolveCommit(ctx, sessionID, baseCommit)
-	if err != nil {
-		return Material{}, err
-	}
-	source, err := m.resolveCommit(ctx, sessionID, sourceCommit)
-	if err != nil {
-		return Material{}, err
-	}
-	target, err := m.resolveCommit(ctx, sessionID, targetCommit)
-	if err != nil {
-		return Material{}, err
-	}
-	sourceChanges, err := m.diffResolved(ctx, sessionID, base, source)
-	if err != nil {
-		return Material{}, err
-	}
-	targetChanges, err := m.diffResolved(ctx, sessionID, base, target)
-	if err != nil {
-		return Material{}, err
-	}
-	return Material{
-		BaseCommit:    base,
-		SourceCommit:  source,
-		TargetCommit:  target,
-		SourceChanges: sourceChanges,
-		TargetChanges: targetChanges,
-	}, nil
-}
-
 func cleanMaterialPath(path string) (string, error) {
 	if path == "" || strings.ContainsRune(path, 0) || strings.Contains(path, "\\") || strings.HasPrefix(path, "/") {
 		return "", fmt.Errorf("%w: invalid material path", ErrInvalidArgument)

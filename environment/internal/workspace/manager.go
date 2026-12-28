@@ -74,43 +74,10 @@ type FileChange struct {
 	Kind ChangeKind
 }
 
-type Material struct {
-	BaseCommit    string
-	SourceCommit  string
-	TargetCommit  string
-	SourceChanges []FileChange
-	TargetChanges []FileChange
-}
-
-type Option func(*Manager) error
-
-func WithGitPath(path string) Option {
-	return func(m *Manager) error {
-		if strings.TrimSpace(path) == "" {
-			return fmt.Errorf("%w: empty Git path", ErrInvalidArgument)
-		}
-		m.gitPath = path
-		m.gitPathExplicit = true
-		return nil
-	}
-}
-
-func WithLimits(maxFileBytes, maxTotalBytes, maxMaterialBytes int64) Option {
-	return func(m *Manager) error {
-		if maxFileBytes <= 0 || maxTotalBytes <= 0 || maxMaterialBytes <= 0 {
-			return fmt.Errorf("%w: limits must be positive", ErrInvalidArgument)
-		}
-		m.maxFileBytes = maxFileBytes
-		m.maxTotalBytes = maxTotalBytes
-		m.maxMaterialBytes = maxMaterialBytes
-		return nil
-	}
-}
-
 type Manager struct {
-	root             string
+	root string
+	// gitPath overrides PATH lookup when set.
 	gitPath          string
-	gitPathExplicit  bool
 	maxFileBytes     int64
 	maxTotalBytes    int64
 	maxMaterialBytes int64
@@ -120,7 +87,7 @@ type Manager struct {
 	rebuildTickets map[string]rebuildTicket
 }
 
-func NewManager(root string, opts ...Option) (*Manager, error) {
+func NewManager(root string) (*Manager, error) {
 	if root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root || filepath.Dir(root) == root {
 		return nil, fmt.Errorf("%w: root must be a clean non-volume-root absolute path", ErrInvalidArgument)
 	}
@@ -129,14 +96,6 @@ func NewManager(root string, opts ...Option) (*Manager, error) {
 		maxFileBytes:     DefaultMaxFileBytes,
 		maxTotalBytes:    DefaultMaxTotalBytes,
 		maxMaterialBytes: DefaultMaxMaterialBytes,
-	}
-	for _, opt := range opts {
-		if opt == nil {
-			return nil, fmt.Errorf("%w: nil option", ErrInvalidArgument)
-		}
-		if err := opt(m); err != nil {
-			return nil, err
-		}
 	}
 	if info, err := os.Lstat(root); err == nil {
 		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
@@ -157,7 +116,7 @@ func (m *Manager) lockSession(sessionID string) func() {
 }
 
 func (m *Manager) executable() (string, error) {
-	if m.gitPathExplicit {
+	if m.gitPath != "" {
 		return m.gitPath, nil
 	}
 	path, err := exec.LookPath("git")
@@ -184,26 +143,6 @@ func (m *Manager) Probe(ctx context.Context) (Capability, error) {
 		return Capability{Reason: "GIT_VERSION_FAILED"}, nil
 	}
 	return Capability{GitAvailable: true, GitVersion: strings.TrimSpace(output.String())}, nil
-}
-
-// VerifyExistingDirectory verifies an existing user-selected absolute directory without
-// creating files or running Git. It returns the resolved canonical directory path.
-func (m *Manager) VerifyExistingDirectory(path string) (string, error) {
-	if path == "" || !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return "", fmt.Errorf("%w: directory must be an absolute clean path", ErrInvalidArgument)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", fmt.Errorf("verify existing directory: %w", err)
-	}
-	if !info.IsDir() {
-		return "", fmt.Errorf("%w: path is not a directory", ErrInvalidArgument)
-	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return "", fmt.Errorf("resolve existing directory: %w", err)
-	}
-	return resolved, nil
 }
 
 func ensureRealDir(path string, perm os.FileMode) error {
