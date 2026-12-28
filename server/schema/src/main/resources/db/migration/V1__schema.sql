@@ -2365,3 +2365,104 @@ comment on column chat_space_schedule_run.outcome is '提交结局：`SUBMITTED`
 comment on column chat_space_schedule_run.reason is '跳过或未提交的稳定原因码';
 comment on column chat_space_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
 comment on column chat_space_schedule_run.created_at is '创建时间';
+
+create table chat_space_thread_operation (
+    thread_id     uuid           not null,
+    operation_id  uuid           not null,
+    space_id      uuid           not null,
+    kind          varchar(32)    not null,
+    actor_user_id uuid           not null,
+    created_at    timestamptz(3) not null default current_timestamp,
+    constraint pk_chat_space_thread_operation primary key (thread_id),
+    constraint fk_chat_space_thread_operation_thread foreign key (thread_id)
+        references harness_thread (id) on delete cascade,
+    constraint fk_chat_space_thread_operation_space foreign key (space_id)
+        references chat_space (id) on delete cascade,
+    constraint fk_chat_space_thread_operation_actor foreign key (actor_user_id)
+        references studio_user (id) on delete restrict,
+    constraint ck_chat_space_thread_operation_kind check (
+        kind in ('WORKSPACE_REBUILD', 'WORKSPACE_MERGE')
+    )
+);
+
+create index idx_chat_space_thread_operation_operation
+    on chat_space_thread_operation (operation_id);
+create index idx_chat_space_thread_operation_space
+    on chat_space_thread_operation (space_id);
+
+comment on table chat_space_thread_operation is '公开 Thread 的持久操作占用：行存在即排他，跨事务宿主操作期间不持有数据库锁；多行共用 operation_id 支持合并同时占用来源与目标';
+comment on column chat_space_thread_operation.thread_id is '被占用的公开根 Thread UUID；主键保证同一 Thread 同时只属于一个未释放操作';
+comment on column chat_space_thread_operation.operation_id is '无外键：一次操作实例的 UUID，同次多目标占用共享该值并按其删除释放，无操作行即未占用';
+comment on column chat_space_thread_operation.space_id is '操作所属 ChatSpace；空间删除时释放残留占用';
+comment on column chat_space_thread_operation.kind is '占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并';
+comment on column chat_space_thread_operation.actor_user_id is '发起并授权本次占用的账号 UUID';
+comment on column chat_space_thread_operation.created_at is '占用创建时间（毫秒精度）';
+
+create table chat_space_merge (
+    id                    uuid            not null,
+    space_id              uuid            not null,
+    session_id            uuid            not null,
+    actor_user_id         uuid            not null,
+    idempotency_key       uuid            not null,
+    request_hash          char(64)        not null,
+    source_thread_id      uuid            not null,
+    target_thread_id      uuid            not null,
+    source_head_entry_id  uuid            not null,
+    target_head_entry_id  uuid            not null,
+    source_commit         varchar(64)     not null,
+    target_before         varchar(64)     not null,
+    target_after          varchar(64),
+    agent_id              uuid            not null,
+    instructions          text            not null,
+    status                varchar(16)     not null,
+    turn_id               uuid,
+    command_sequence      bigint,
+    reason                varchar(128),
+    created_at            timestamptz(3)  not null default current_timestamp,
+    updated_at            timestamptz(3)  not null default current_timestamp,
+    constraint pk_chat_space_merge primary key (id),
+    constraint uk_chat_space_merge_request unique (space_id, idempotency_key),
+    constraint fk_chat_space_merge_space foreign key (space_id)
+        references chat_space (id) on delete cascade,
+    constraint fk_chat_space_merge_actor foreign key (actor_user_id)
+        references studio_user (id) on delete restrict,
+    constraint ck_chat_space_merge_status check (
+        status in ('PREPARING', 'EXECUTING', 'COMPLETED', 'STOPPED', 'FAILED')
+    ),
+    constraint ck_chat_space_merge_receipt check (
+        (turn_id is null) = (command_sequence is null)
+        and (command_sequence is null or command_sequence > 0)
+    ),
+    constraint ck_chat_space_merge_source_distinct check (source_thread_id <> target_thread_id),
+    constraint ck_chat_space_merge_reason_code check (
+        reason is null or reason ~ '^[A-Z0-9]+(_[A-Z0-9]+)*$'
+    )
+);
+
+create index idx_chat_space_merge_source
+    on chat_space_merge (source_thread_id, created_at desc, id desc);
+create index idx_chat_space_merge_target
+    on chat_space_merge (target_thread_id, created_at desc, id desc);
+
+comment on table chat_space_merge is '托管会话内由目标 Agent 执行的工作区合并：记录固定起点、版本、幂等请求、执行回执与终态结局，不表示来源已全部采纳';
+comment on column chat_space_merge.id is '合并操作 ID，同时作为 chat_space_thread_operation.operation_id';
+comment on column chat_space_merge.space_id is '所属 ChatSpace ID';
+comment on column chat_space_merge.session_id is '无外键：合并所属托管 Session UUID；Session 删除后合并审计记录按空间保留';
+comment on column chat_space_merge.actor_user_id is '发起合并的账号 UUID';
+comment on column chat_space_merge.idempotency_key is '创建请求 Idempotency-Key UUID，同一空间内唯一';
+comment on column chat_space_merge.request_hash is '规范化合并请求参数的 SHA-256 小写十六进制摘要';
+comment on column chat_space_merge.source_thread_id is '无外键：来源公开根 Thread UUID；Thread 删除后仍保留方向记录';
+comment on column chat_space_merge.target_thread_id is '无外键：目标公开根 Thread UUID；Thread 删除后仍保留方向记录';
+comment on column chat_space_merge.source_head_entry_id is '无外键：用户确认的来源历史 head Entry UUID，作为固定材料切点';
+comment on column chat_space_merge.target_head_entry_id is '无外键：用户确认的目标历史 head Entry UUID，首次派发必须匹配';
+comment on column chat_space_merge.source_commit is '来源固定切点对应的托管文件提交';
+comment on column chat_space_merge.target_before is '目标固定切点对应的合并前托管文件提交';
+comment on column chat_space_merge.target_after is '合并结束时目标末次检查点提交；无可靠提交时为空';
+comment on column chat_space_merge.agent_id is '无外键：准入时目标分支选定的执行 Agent UUID，不取来源 Agent';
+comment on column chat_space_merge.instructions is '用户合并要求原文，最多 8192 UTF-16 字符';
+comment on column chat_space_merge.status is '执行状态：PREPARING、EXECUTING、COMPLETED、STOPPED 或 FAILED';
+comment on column chat_space_merge.turn_id is '无外键：已接纳的目标合并回合 UUID；PREPARING 阶段为空';
+comment on column chat_space_merge.command_sequence is '已接纳的合并命令在目标 Thread 上的 sequence；未派发时为空';
+comment on column chat_space_merge.reason is '稳定大写错误码；不保存内部异常原文';
+comment on column chat_space_merge.created_at is '创建时间（毫秒精度）';
+comment on column chat_space_merge.updated_at is '最后更新时间（毫秒精度），原地更新时同步维护';

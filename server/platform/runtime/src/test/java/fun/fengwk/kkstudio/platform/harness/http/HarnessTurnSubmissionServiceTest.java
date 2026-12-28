@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -319,6 +320,65 @@ class HarnessTurnSubmissionServiceTest {
     verify(agents, times(2)).readCurrentAgent(AGENT_ID, ACTOR);
     verify(agents, never()).resolve(eq(AGENT_ID), any());
     verify(runtime).compactThread(any(CompactThreadCommand.Idle.class));
+  }
+
+  @Test
+  void mergeAcceptanceWrapsAdmissionInTransactionWithoutExposingMergeKeyToOrdinarySubmit() {
+    var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("merge")));
+    TurnReceipt expected = new TurnReceipt(SESSION_ID, THREAD, 4, UUID.randomUUID());
+    when(acceptance.submitTurn(any(), any(), any())).thenReturn(expected);
+    AtomicBoolean callbackCalled = new AtomicBoolean();
+
+    TurnReceipt receipt =
+        service.submitWorkspaceMerge(
+            ACTOR,
+            THREAD,
+            KEY,
+            HEAD,
+            AGENT_ID,
+            null,
+            message,
+            submission -> {
+              assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+              callbackCalled.set(true);
+              return submission.get();
+            });
+
+    assertEquals(expected, receipt);
+    assertTrue(callbackCalled.get());
+    verify(acceptance).submitTurn(any(TurnCommand.Start.class), any(), isNull());
+  }
+
+  @Test
+  void mergeAcceptanceRunsOnReplayAndCanRejectBeforeAnyTurnIsAccepted() {
+    var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("merge")));
+    when(probe.replayOrCheckHead(THREAD, KEY, HEAD)).thenReturn(true);
+    TurnReceipt recorded = new TurnReceipt(SESSION_ID, THREAD, 9, UUID.randomUUID());
+
+    TurnReceipt replay =
+        service.submitWorkspaceMerge(
+            ACTOR, THREAD, KEY, HEAD, AGENT_ID, null, message, submission -> recorded);
+
+    assertEquals(recorded, replay);
+    verify(acceptance, never()).submitTurn(any(), any(), any());
+
+    DomainException rejected =
+        assertThrows(
+            DomainException.class,
+            () ->
+                service.submitWorkspaceMerge(
+                    ACTOR,
+                    THREAD,
+                    KEY,
+                    HEAD,
+                    AGENT_ID,
+                    null,
+                    message,
+                    submission -> {
+                      throw DomainException.conflict("WORKSPACE_MERGE_NOT_ACTIVE", "stopped");
+                    }));
+    assertEquals("WORKSPACE_MERGE_NOT_ACTIVE", rejected.reason());
+    verify(acceptance, never()).submitTurn(any(), any(), any());
   }
 
   private static HarnessRuntimeRequestMapper.TurnSubmission appendSubmission(UUID turnId) {
