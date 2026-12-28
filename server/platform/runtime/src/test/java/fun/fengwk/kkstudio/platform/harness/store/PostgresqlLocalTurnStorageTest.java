@@ -814,6 +814,14 @@ class PostgresqlLocalTurnStorageTest {
                 DomainException.class,
                 () -> runtime.abandonExecution(threadId, runId, UUID.randomUUID(), target, stopped))
             .code());
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.abandonExecution(
+                        threadId, fixture.controlId(), fixture.actor(), target, stopped))
+            .code());
     runtime.abandonExecution(threadId, runId, fixture.actor(), target, stopped);
     var abandoned = store.readSnapshot(tx -> tx.exits().find(runId).orElseThrow());
     assertEquals(ExecutionExitState.ABANDONED, abandoned.state());
