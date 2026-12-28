@@ -100,6 +100,8 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
@@ -182,9 +184,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         LocalActiveRoots.class,
         LiveJobThreads.class,
         HarnessRevocationQuery.class,
-        HarnessTurnAuthorization.class);
+        HarnessTurnAuthorization.class,
+        ThreadOperationAdmission.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+    context.registerBean(ThreadOperationGuard.class, () -> mock(ThreadOperationGuard.class));
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     context.registerBean(JdbcTransactionManager.class, () -> transactions);
     // Control only schedule decisions; work claims and leases still use PostgreSQL time.

@@ -96,6 +96,8 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
@@ -189,11 +191,13 @@ class ChatSpacePostgresIntegrationTest {
         HarnessRevocationQuery.class,
         HarnessAccessRevocationListener.class,
         HarnessTurnAuthorization.class,
+        ThreadOperationAdmission.class,
         SessionDeletionOrchestrator.class,
         ExecutionSessionHistory.class,
         ExecutionThreadStatusOperation.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+    context.registerBean(ThreadOperationGuard.class, () -> mock(ThreadOperationGuard.class));
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     context.registerBean(JdbcTransactionManager.class, () -> transactionManager);
     context.registerBean(

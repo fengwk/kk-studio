@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
@@ -109,7 +110,8 @@ class HarnessTurnControllerTest {
             imageLimits,
             transactions,
             turnPreparation,
-            mock(TurnStartProbe.class));
+            mock(TurnStartProbe.class),
+            mock(ThreadOperationAdmission.class));
     mockMvc =
         MockMvcBuilders.standaloneSetup(new HarnessTurnController(service))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())

@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
@@ -65,6 +66,7 @@ public class ChatSpaceScheduleDispatcher {
   private final DurableWorkStore work;
   private final TransactionTemplate writes;
   private final TransactionTemplate runTransactions;
+  private final ThreadOperationAdmission threadOperations;
   private final NotificationBus notifications;
 
   public ChatSpaceScheduleDispatcher(
@@ -80,7 +82,8 @@ public class ChatSpaceScheduleDispatcher {
       ModelImageCountLimitResolver imageLimits,
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
-      NotificationBus notifications) {
+      NotificationBus notifications,
+      ThreadOperationAdmission threadOperations) {
     this.repository = repository;
     this.spaces = spaces;
     this.relations = relations;
@@ -92,6 +95,7 @@ public class ChatSpaceScheduleDispatcher {
     this.acceptance = acceptance;
     this.imageLimits = imageLimits;
     this.notifications = notifications;
+    this.threadOperations = threadOperations;
     this.work =
         new DurableWorkStore(ChatSpaceScheduleRules.WORK_TYPE, jdbc, transactions, notifications);
     this.writes = new TransactionTemplate(transactions);
@@ -243,6 +247,9 @@ public class ChatSpaceScheduleDispatcher {
                     currentGrant.placement(),
                     currentAgent);
             String preparation = turnPreparation.freeze(prepared, currentSelection);
+            if (schedule.target().type() != ScheduleTargetType.NEW_SESSION) {
+              threadOperations.requireFree(schedule.target().threadId());
+            }
             UUID output = submit(actor, current, initial, currentAgent, preparation, currentGrant);
             Instant after = repository.now();
             Instant next = claim == null ? null : following(current, after);

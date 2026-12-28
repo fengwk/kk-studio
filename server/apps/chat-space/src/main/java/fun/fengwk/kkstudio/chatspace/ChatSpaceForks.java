@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.session.Names;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 
@@ -26,6 +27,7 @@ public class ChatSpaceForks {
   private final ChatSpaceService spaces;
   private final SessionDirectoryProbe directories;
   private final HarnessCommandAcceptanceOrchestrator acceptance;
+  private final ThreadOperationAdmission threadOperations;
   private final JdbcClient jdbc;
   private final TransactionTemplate write;
 
@@ -35,11 +37,13 @@ public class ChatSpaceForks {
       SessionDirectoryProbe directories,
       HarnessCommandAcceptanceOrchestrator acceptance,
       JdbcClient jdbc,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      ThreadOperationAdmission threadOperations) {
     this.access = access;
     this.spaces = spaces;
     this.directories = directories;
     this.acceptance = acceptance;
+    this.threadOperations = threadOperations;
     this.jdbc = jdbc;
     this.write = new TransactionTemplate(transactions);
     this.write.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -128,6 +132,7 @@ public class ChatSpaceForks {
                 return new Created(
                     session, thread, Long.toString(replay.get().createdTreeVersion()));
               }
+              threadOperations.requireFree(request.sourceThreadId());
               if (cwdStamp == null) {
                 throw DomainException.notFound("session");
               }

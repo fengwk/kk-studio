@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
@@ -54,6 +55,7 @@ public class ChatSpaceSessionCreation {
   private final HarnessRuntime harness;
   private final ModelImageCountLimitResolver limits;
   private final JdbcClient jdbc;
+  private final ThreadOperationAdmission threadOperations;
   private final TransactionTemplate writes;
 
   public ChatSpaceSessionCreation(
@@ -67,7 +69,8 @@ public class ChatSpaceSessionCreation {
       HarnessRuntime harness,
       ModelImageCountLimitResolver limits,
       JdbcClient jdbc,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      ThreadOperationAdmission threadOperations) {
     this.spaces = spaces;
     this.probe = probe;
     this.access = access;
@@ -78,6 +81,7 @@ public class ChatSpaceSessionCreation {
     this.harness = harness;
     this.limits = limits;
     this.jdbc = jdbc;
+    this.threadOperations = threadOperations;
     writes = new TransactionTemplate(transactions);
     writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
@@ -262,6 +266,10 @@ public class ChatSpaceSessionCreation {
                       grant.placement(),
                       currentAgent);
               var preparation = turnPreparation.freeze(prepared, currentSelection);
+              boolean replay = harness.findThreadState(newThreadId).isPresent();
+              if (!replay) {
+                threadOperations.requireFree(source);
+              }
               var opening =
                   new OpeningTurn(
                       actor,
@@ -272,7 +280,6 @@ public class ChatSpaceSessionCreation {
                       grant.placement(),
                       grant.spaceId(),
                       preparation);
-              boolean replay = harness.findThreadState(newThreadId).isPresent();
               var receipt =
                   acceptance.createExecutionBranch(
                       source,

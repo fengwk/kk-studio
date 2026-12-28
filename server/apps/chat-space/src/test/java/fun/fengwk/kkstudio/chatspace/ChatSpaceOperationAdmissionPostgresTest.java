@@ -1,0 +1,942 @@
+package fun.fengwk.kkstudio.chatspace;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.FilterType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.Session;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
+import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
+import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
+import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
+import fun.fengwk.kkstudio.platform.harness.task.HarnessAccessRevocationListener;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.work.DurableWorkStore;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+/** Real PostgreSQL lock, authorization and replay coverage for non-merge Thread write admission. */
+@Testcontainers
+class ChatSpaceOperationAdmissionPostgresTest {
+  private static final String OCCUPANCY_REASON = "WORKSPACE_OPERATION_CONFLICT";
+  private static final String MODEL_CONFIG =
+      "{\"limit\":{\"context\":128000,\"output\":8192},\"abilities\":{\"tools\":true},\"defaultVariant\":\"default\",\"variants\":[{\"id\":\"default\"}]}";
+
+  @Container
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+  private static DriverManagerDataSource dataSource;
+  private AnnotationConfigApplicationContext context;
+  private JdbcClient jdbc;
+  private TransactionTemplate tx;
+  private HarnessStore harnessStore;
+  private HarnessRuntime harness;
+  private RecordingGuard guard;
+  private HarnessTurnController turns;
+  private ChatSpaceService spaces;
+  private AgentRuntimeReader agentRuntimes;
+
+  @BeforeAll
+  static void migrate() {
+    Flyway.configure()
+        .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+        .load()
+        .migrate();
+    dataSource =
+        new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+  }
+
+  @BeforeEach
+  void openContext() {
+    context = new AnnotationConfigApplicationContext();
+    context.register(
+        TestConfiguration.class,
+        PostCommitDispatcher.class,
+        StudioUserLock.class,
+        AgentAccessQuery.class,
+        EnvironmentAccessQuery.class,
+        SpaceDirectoryInputs.class,
+        SpaceAccess.class,
+        HarnessPlacementQuery.class,
+        BuiltinActiveRoots.class,
+        LocalActiveRoots.class,
+        LiveJobThreads.class,
+        HarnessExecutionEligibility.class,
+        HarnessRevocationQuery.class,
+        HarnessAccessRevocationListener.class,
+        HarnessTurnAuthorization.class,
+        TurnStartProbe.class,
+        ThreadOperationAdmission.class,
+        SessionDeletionOrchestrator.class);
+    JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
+    context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+    context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
+    context.registerBean(JdbcTransactionManager.class, () -> transactionManager);
+    context.registerBean(
+        TransactionTemplate.class, () -> new TransactionTemplate(transactionManager));
+    context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
+    context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
+    context.registerBean(StorageBlobManager.class, () -> mock(StorageBlobManager.class));
+    context.registerBean(EnvironmentHostQueries.class, () -> mock(EnvironmentHostQueries.class));
+    context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
+    context.registerBean(AgentService.class, () -> mock(AgentService.class));
+    context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
+    context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
+    context.registerBean(
+        ModelImageCountLimitResolver.class, () -> mock(ModelImageCountLimitResolver.class));
+    TurnPreparation turnPreparation = preparation();
+    context.registerBean(TurnPreparation.class, () -> turnPreparation);
+
+    HarnessCommandAcceptanceOrchestrator acceptance =
+        mock(HarnessCommandAcceptanceOrchestrator.class);
+    context.registerBean(HarnessCommandAcceptanceOrchestrator.class, () -> acceptance);
+
+    harnessStore =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource, transactionManager, UUID::randomUUID, mock(NotificationBus.class));
+    harness =
+        new HarnessRuntime(
+            harnessStore,
+            new DriverRegistry(
+                new BuiltinAgentDriver(
+                    (threadId, sessionId, path, preparation, preparationJson) -> null,
+                    mock(ModelProcessor.class))),
+            () -> new CompactionConfig(20_000));
+    context.registerBean(HarnessRuntime.class, () -> harness);
+    context.registerBean(HarnessStore.class, () -> harnessStore);
+
+    agentRuntimes = mock(AgentRuntimeReader.class);
+    when(agentRuntimes.resolve(any(), isNull()))
+        .thenAnswer(inv -> runtimeAgent(inv.getArgument(0)));
+    when(agentRuntimes.readCurrent(any(), any(), any()))
+        .thenAnswer(inv -> runtimeAgent(inv.getArgument(0)));
+    when(agentRuntimes.readCurrentAgent(any(), any()))
+        .thenAnswer(inv -> runtimeAgent(inv.getArgument(0)));
+    context.registerBean(AgentRuntimeReader.class, () -> agentRuntimes);
+
+    when(acceptance.submitTurn(any(), any(), any()))
+        .thenAnswer(inv -> harness.submitTurn(inv.getArgument(0), AcceptancePreflight.IDENTITY));
+    when(acceptance.createExecutionBranch(any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            inv ->
+                harness.createExecutionBranch(
+                    inv.getArgument(0),
+                    inv.getArgument(1),
+                    inv.getArgument(2),
+                    inv.getArgument(3),
+                    inv.getArgument(4),
+                    inv.getArgument(5),
+                    AcceptancePreflight.IDENTITY));
+
+    guard = new RecordingGuard();
+    context.registerBean(ThreadOperationGuard.class, () -> guard);
+
+    context.refresh();
+    jdbc = context.getBean(JdbcClient.class);
+    tx = context.getBean(TransactionTemplate.class);
+    turns = new HarnessTurnController(submissions());
+    spaces = context.getBean(ChatSpaceService.class);
+  }
+
+  private HarnessTurnSubmissionService submissions() {
+    return new HarnessTurnSubmissionService(
+        harness,
+        context.getBean(HarnessTurnAuthorization.class),
+        agentRuntimes,
+        context.getBean(HarnessCommandAcceptanceOrchestrator.class),
+        context.getBean(ModelImageCountLimitResolver.class),
+        context.getBean(PlatformTransactionManager.class),
+        context.getBean(TurnPreparation.class),
+        context.getBean(TurnStartProbe.class),
+        context.getBean(ThreadOperationAdmission.class));
+  }
+
+  @AfterEach
+  void closeContext() {
+    context.close();
+  }
+
+  @Test
+  void postgresRowLocksMutuallyExcludeMergeOccupancyAndGuardedAdmission() throws Exception {
+    UUID thread = UUID.randomUUID();
+    seedHarnessRoot(UUID.randomUUID(), UUID.randomUUID(), thread, UUID.randomUUID());
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      CountDownLatch mergeLocked = new CountDownLatch(1);
+      CountDownLatch allowMergeCommit = new CountDownLatch(1);
+      Future<?> merge =
+          pool.submit(
+              () ->
+                  tx.execute(
+                      status -> {
+                        lockThreadRows(List.of(thread));
+                        mergeLocked.countDown();
+                        await(allowMergeCommit);
+                        guard.occupied.add(thread);
+                        return null;
+                      }));
+      assertTrue(mergeLocked.await(5, TimeUnit.SECONDS));
+      Future<Throwable> write =
+          pool.submit(
+              () ->
+                  captureFailure(
+                      () -> tx.executeWithoutResult(s -> admission().requireFree(thread))));
+
+      assertThrows(TimeoutException.class, () -> write.get(300, TimeUnit.MILLISECONDS));
+      allowMergeCommit.countDown();
+      merge.get(10, TimeUnit.SECONDS);
+      DomainException rejected =
+          assertInstanceOf(DomainException.class, write.get(10, TimeUnit.SECONDS));
+      assertEquals(OCCUPANCY_REASON, rejected.reason());
+
+      UUID second = UUID.randomUUID();
+      seedHarnessRoot(UUID.randomUUID(), UUID.randomUUID(), second, UUID.randomUUID());
+      CountDownLatch checked = new CountDownLatch(1);
+      CountDownLatch releaseAdmission = new CountDownLatch(1);
+      guard.onCheck =
+          checkedThread -> {
+            if (checkedThread.equals(second)) {
+              assertHeldByAnotherConnection(checkedThread);
+            }
+          };
+      Future<String> guardedWrite =
+          pool.submit(
+              () ->
+                  tx.execute(
+                      status -> {
+                        admission().requireFree(second);
+                        checked.countDown();
+                        await(releaseAdmission);
+                        return "accepted";
+                      }));
+      assertTrue(checked.await(5, TimeUnit.SECONDS));
+
+      Future<String> competingMerge =
+          pool.submit(
+              () ->
+                  tx.execute(
+                      status -> {
+                        lockThreadRows(List.of(second));
+                        return "merged";
+                      }));
+      assertThrows(TimeoutException.class, () -> competingMerge.get(300, TimeUnit.MILLISECONDS));
+      releaseAdmission.countDown();
+      assertEquals("accepted", guardedWrite.get(10, TimeUnit.SECONDS));
+      assertEquals("merged", competingMerge.get(10, TimeUnit.SECONDS));
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  void unauthorizedActorIsRejectedBeforeOccupancyCheckOnOccupiedThread() {
+    Fixture f = fixture("authz");
+    UUID outsider = user("guard-outsider");
+    guard.occupied.add(f.threadId());
+
+    DomainException outsiderError =
+        assertThrows(
+            DomainException.class,
+            () ->
+                turns.submit(
+                    f.threadId().toString(),
+                    UUID.randomUUID().toString(),
+                    startDto(f, "intruder"),
+                    principal(outsider)));
+    assertEquals(DomainErrorCode.NOT_FOUND, outsiderError.code());
+    assertEquals(
+        0, guard.calls.get(), "occupancy must not be read before account/space authorization");
+
+    DomainException forkError =
+        assertThrows(
+            DomainException.class,
+            () -> forks().create(outsider, f.spaceId(), UUID.randomUUID(), forkRequest(f)));
+    assertEquals(DomainErrorCode.NOT_FOUND, forkError.code());
+    assertEquals(0, guard.calls.get());
+
+    UUID member = user("guard-member");
+    spaces.putMember(f.actor(), f.spaceId(), member, Role.MEMBER);
+    DomainException unsharedAgentError =
+        assertThrows(
+            DomainException.class,
+            () ->
+                turns.submit(
+                    f.threadId().toString(),
+                    UUID.randomUUID().toString(),
+                    startDto(f, "no asset"),
+                    principal(member)));
+    assertEquals(DomainErrorCode.NOT_FOUND, unsharedAgentError.code());
+    assertEquals(0, guard.calls.get(), "asset authorization must precede occupancy check");
+  }
+
+  @Test
+  void occupiedThreadRejectsNewStartAndAppendWhileAllowingExactReplay() {
+    Fixture f = fixture("send");
+    Fixture idleOccupied = fixture("idle-send");
+    UUID startKey = UUID.randomUUID();
+    HarnessTurnReceiptDTO startReceipt =
+        turns.submit(
+            f.threadId().toString(),
+            startKey.toString(),
+            startDto(f, "opening"),
+            principal(f.actor()));
+    assertNotNull(startReceipt);
+
+    UUID appendKey = UUID.randomUUID();
+    UUID turnId = UUID.fromString(startReceipt.turnId());
+    HarnessTurnReceiptDTO appendReceipt =
+        turns.submit(
+            f.threadId().toString(),
+            appendKey.toString(),
+            appendDto(turnId, "next"),
+            principal(f.actor()));
+    assertNotNull(appendReceipt);
+
+    guard.occupied.add(f.threadId());
+    guard.occupied.add(idleOccupied.threadId());
+    int callsBeforeReplays = guard.calls.get();
+
+    assertEquals(
+        startReceipt,
+        turns.submit(
+            f.threadId().toString(),
+            startKey.toString(),
+            startDto(f, "opening"),
+            principal(f.actor())));
+    assertEquals(
+        appendReceipt,
+        turns.submit(
+            f.threadId().toString(),
+            appendKey.toString(),
+            appendDto(turnId, "next"),
+            principal(f.actor())));
+    assertEquals(
+        callsBeforeReplays, guard.calls.get(), "accepted exact replays must skip occupancy");
+
+    long commandsBefore = commandCount(f.threadId());
+    DomainException appendConflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                turns.submit(
+                    f.threadId().toString(),
+                    UUID.randomUUID().toString(),
+                    appendDto(turnId, "fresh append"),
+                    principal(f.actor())));
+    assertEquals(OCCUPANCY_REASON, appendConflict.reason());
+
+    DomainException startConflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                turns.submit(
+                    idleOccupied.threadId().toString(),
+                    UUID.randomUUID().toString(),
+                    startDto(idleOccupied, "fresh start"),
+                    principal(idleOccupied.actor())));
+    assertEquals(OCCUPANCY_REASON, startConflict.reason());
+    assertEquals(commandsBefore, commandCount(f.threadId()));
+    assertEquals(0, commandCount(idleOccupied.threadId()));
+  }
+
+  @Test
+  void occupiedSourceBlocksBranchAndForkWhileAllowingAcceptedBranchReplay() {
+    Fixture f = fixture("branch");
+    UUID turnEndId = appendTurnEnd(f);
+    UUID branchKey = UUID.randomUUID();
+    var request =
+        new ChatSpaceBranchCreateDTO(
+            "branched",
+            null,
+            turnEndId,
+            f.agentId(),
+            List.of(new HarnessUserMessageContentDTO.TextDTO("branch input")));
+    var branchReceipt =
+        sessionCreation().branch(f.actor(), f.spaceId(), f.threadId(), branchKey, request);
+    assertNotNull(branchReceipt);
+
+    guard.occupied.add(f.threadId());
+    int callsBeforeReplay = guard.calls.get();
+    assertEquals(
+        branchReceipt,
+        sessionCreation().branch(f.actor(), f.spaceId(), f.threadId(), branchKey, request));
+    assertEquals(callsBeforeReplay, guard.calls.get());
+
+    long branchesBefore = publicThreadCount(f.sessionId());
+    DomainException branchConflict =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation()
+                    .branch(f.actor(), f.spaceId(), f.threadId(), UUID.randomUUID(), request));
+    assertEquals(OCCUPANCY_REASON, branchConflict.reason());
+    assertEquals(branchesBefore, publicThreadCount(f.sessionId()));
+
+    DomainException forkConflict =
+        assertThrows(
+            DomainException.class,
+            () -> forks().create(f.actor(), f.spaceId(), UUID.randomUUID(), forkRequest(f)));
+    assertEquals(OCCUPANCY_REASON, forkConflict.reason());
+  }
+
+  @Test
+  void occupiedTargetBlocksScheduledRunAndSessionDeletionUntilReleased() {
+    Fixture f = fixture("schedule-delete");
+    var draft =
+        new ChatSpaceScheduleDraftDTO(
+            "Continue later",
+            "scheduled input",
+            false,
+            new ScheduleTriggerDTO(
+                ScheduleTriggerType.REPEAT,
+                ScheduleTriggerFrequency.CRON,
+                null,
+                null,
+                null,
+                null,
+                "* * * * *",
+                null),
+            "UTC",
+            f.agentId(),
+            new ChatSpaceScheduleTargetDTO(
+                ScheduleTargetType.CONTINUE, f.threadId(), null, null, null));
+    var schedule = schedules().create(f.actor(), f.spaceId(), UUID.randomUUID(), draft);
+
+    var dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);
+    UUID runKey = UUID.randomUUID();
+    ChatSpaceScheduleRunDTO acceptedRun =
+        dispatcher.run(f.actor(), f.spaceId(), schedule.id(), runKey);
+    assertEquals(ScheduleRunOutcome.SUBMITTED, acceptedRun.result());
+
+    guard.occupied.add(f.threadId());
+    assertEquals(acceptedRun, dispatcher.run(f.actor(), f.spaceId(), schedule.id(), runKey));
+    long commandsBefore = commandCount(f.threadId());
+    ChatSpaceScheduleRunDTO rejectedRun =
+        dispatcher.run(f.actor(), f.spaceId(), schedule.id(), UUID.randomUUID());
+    assertEquals(ScheduleRunOutcome.NOT_SUBMITTED, rejectedRun.result());
+    assertEquals(OCCUPANCY_REASON, rejectedRun.reason());
+    assertEquals(commandsBefore, commandCount(f.threadId()));
+
+    Fixture other = fixture("delete");
+    guard.occupied.add(other.threadId());
+    long version = spaces.requireMember(other.actor(), other.spaceId()).treeVersion();
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    DomainException deleteConflict =
+        assertThrows(
+            DomainException.class,
+            () -> sessions.delete(other.actor(), other.spaceId(), other.sessionId(), version));
+    assertEquals(OCCUPANCY_REASON, deleteConflict.reason());
+    assertTrue(placementExists(other.sessionId()));
+
+    guard.occupied.remove(other.threadId());
+    assertEquals(1, sessions.delete(other.actor(), other.spaceId(), other.sessionId(), version));
+    assertTrue(!placementExists(other.sessionId()));
+  }
+
+  private ThreadOperationAdmission admission() {
+    return context.getBean(ThreadOperationAdmission.class);
+  }
+
+  private ChatSpaceForks forks() {
+    return context.getBean(ChatSpaceForks.class);
+  }
+
+  private ChatSpaceSessionCreation sessionCreation() {
+    return context.getBean(ChatSpaceSessionCreation.class);
+  }
+
+  private ChatSpaceSchedules schedules() {
+    return context.getBean(ChatSpaceSchedules.class);
+  }
+
+  private static StudioPrincipal principal(UUID actor) {
+    return new StudioPrincipal(actor, StudioRole.USER);
+  }
+
+  private static ChatSpaceForks.Request forkRequest(Fixture f) {
+    return new ChatSpaceForks.Request(
+        f.sessionId(),
+        f.threadId(),
+        UUID.randomUUID(),
+        "forked",
+        f.environmentId(),
+        "/pinned",
+        null);
+  }
+
+  private void lockThreadRows(List<UUID> ids) {
+    jdbc.sql("select id from harness_thread where id in (:ids) order by id for update")
+        .param("ids", ids)
+        .query(UUID.class)
+        .list();
+  }
+
+  private void assertHeldByAnotherConnection(UUID threadId) {
+    try (Connection connection =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        PreparedStatement statement =
+            connection.prepareStatement(
+                "select id from harness_thread where id = ? for update nowait")) {
+      statement.setObject(1, threadId);
+      statement.executeQuery();
+      throw new AssertionError("guard ran without holding the harness_thread row lock");
+    } catch (SQLException ex) {
+      assertEquals("55P03", sqlState(ex));
+    }
+    try (Connection connection =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        PreparedStatement statement =
+            connection.prepareStatement(
+                "select pg_try_advisory_xact_lock(hashtextextended('harness-tree:' || cast(? as text), 0))")) {
+      statement.setObject(1, threadId);
+      try (var rows = statement.executeQuery()) {
+        assertTrue(rows.next());
+        assertTrue(!rows.getBoolean(1), "occupancy check must run under the tree advisory lock");
+      }
+    } catch (SQLException ex) {
+      throw new IllegalStateException(ex);
+    }
+  }
+
+  private static String sqlState(Throwable error) {
+    Throwable current = error;
+    while (current != null) {
+      if (current instanceof SQLException sql) {
+        return sql.getSQLState();
+      }
+      current = current.getCause();
+    }
+    return null;
+  }
+
+  private record Fixture(
+      UUID actor,
+      UUID spaceId,
+      UUID environmentId,
+      UUID sessionId,
+      UUID threadId,
+      UUID headId,
+      UUID agentId) {}
+
+  private Fixture fixture(String name) {
+    UUID actor = user(name + "-owner");
+    UUID spaceId = spaces.create(actor, name + "-space").id();
+    UUID environmentId = environment(actor);
+    UUID agentId = agent(actor);
+    UUID sessionId = UUID.randomUUID();
+    UUID headId = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    var settings = new BranchSettings(agentId, BuiltinExecution.of(UUID.randomUUID(), null));
+    seedHarnessRoot(sessionId, headId, threadId, settings);
+    jdbc.sql(
+            """
+            insert into chat_space_session
+              (space_id, position, session_id, environment_id, cwd, created_by_user_id)
+            values (:space, 0, :session, :environment, '/pinned', :actor)
+            """)
+        .param("space", spaceId)
+        .param("session", sessionId)
+        .param("environment", environmentId)
+        .param("actor", actor)
+        .update();
+    return new Fixture(actor, spaceId, environmentId, sessionId, threadId, headId, agentId);
+  }
+
+  private static HarnessTurnSubmissionDTO startDto(Fixture f, String text) {
+    return new HarnessTurnSubmissionDTO(
+        f.headId().toString(),
+        f.agentId().toString(),
+        null,
+        null,
+        List.of(new HarnessUserMessageContentDTO.TextDTO(text)));
+  }
+
+  private static HarnessTurnSubmissionDTO appendDto(UUID turnId, String text) {
+    return new HarnessTurnSubmissionDTO(
+        null,
+        null,
+        null,
+        turnId.toString(),
+        List.of(new HarnessUserMessageContentDTO.TextDTO(text)));
+  }
+
+  private long commandCount(UUID threadId) {
+    return jdbc.sql("select count(*) from harness_thread_command where thread_id = :thread")
+        .param("thread", threadId)
+        .query(Long.class)
+        .single();
+  }
+
+  private long publicThreadCount(UUID sessionId) {
+    return jdbc.sql(
+            "select count(*) from harness_thread where session_id = :session and parent_thread_id is null")
+        .param("session", sessionId)
+        .query(Long.class)
+        .single();
+  }
+
+  private boolean placementExists(UUID sessionId) {
+    return jdbc.sql("select 1 from chat_space_session where session_id = :session")
+        .param("session", sessionId)
+        .query(Integer.class)
+        .optional()
+        .isPresent();
+  }
+
+  private TurnPreparation preparation() {
+    TurnPreparation preparation = mock(TurnPreparation.class);
+    when(preparation.select(any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            inv -> {
+              TurnPreparation.Selection selection = mock(TurnPreparation.Selection.class);
+              when(selection.purpose()).thenReturn(inv.getArgument(0));
+              when(selection.actorId()).thenReturn(inv.getArgument(1));
+              when(selection.target()).thenReturn(inv.getArgument(2));
+              when(selection.spaceId()).thenReturn(inv.getArgument(3));
+              when(selection.placement()).thenReturn(inv.getArgument(4));
+              when(selection.agent()).thenReturn(inv.getArgument(5));
+              return selection;
+            });
+    when(preparation.prepare(any(TurnPreparation.Selection.class)))
+        .thenAnswer(
+            inv -> {
+              TurnPreparation.Prepared prepared = mock(TurnPreparation.Prepared.class);
+              when(prepared.selection()).thenReturn(inv.getArgument(0));
+              return prepared;
+            });
+    when(preparation.freeze(any(), any())).thenReturn("{\"prepared\":true}");
+    return preparation;
+  }
+
+  private AgentRuntime runtimeAgent(UUID agentId) {
+    UUID owner =
+        jdbc.sql("select owner_user_id from agent where id = :id")
+            .param("id", agentId)
+            .query(UUID.class)
+            .single();
+    Agent agent =
+        Agent.builder()
+            .id(agentId)
+            .ownerUserId(owner)
+            .name("agent")
+            .config(new AgentConfig.Builtin(null, null, null, List.of()))
+            .version(1L)
+            .build();
+    return new AgentRuntime(agent, null, null, List.of(), null);
+  }
+
+  private UUID user(String prefix) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into studio_user(id,username,password_hash,role) values (:id,:username,'x','USER')")
+        .param("id", id)
+        .param("username", prefix + "-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  private UUID environment(UUID owner) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into environment(id,owner_user_id,name,config) values (:id,:owner,:name,'{}'::jsonb)")
+        .param("id", id)
+        .param("owner", owner)
+        .param("name", "env-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  private UUID agent(UUID owner) {
+    UUID providerId = UUID.randomUUID();
+    jdbc.sql(
+            "insert into provider (id, owner_user_id, name, kind) values (:id, :owner, 'provider', 'openai')")
+        .param("id", providerId)
+        .param("owner", owner)
+        .update();
+    UUID modelId = UUID.randomUUID();
+    jdbc.sql(
+            "insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config) values (:id, :owner, :name, 'MODEL', :provider, 'wire', :config::jsonb)")
+        .param("id", modelId)
+        .param("owner", owner)
+        .param("name", "model-" + modelId.toString().substring(0, 8))
+        .param("provider", providerId)
+        .param("config", MODEL_CONFIG)
+        .update();
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into agent(id,owner_user_id,name,driver,default_model_id) values (:id,:owner,:name,'builtin',:model)")
+        .param("id", id)
+        .param("owner", owner)
+        .param("model", modelId)
+        .param("name", "agent-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  private UUID appendTurnEnd(Fixture f) {
+    UUID startId = UUID.randomUUID();
+    UUID userId = UUID.randomUUID();
+    UUID assistantId = UUID.randomUUID();
+    UUID endId = UUID.randomUUID();
+    var settings = new BranchSettings(f.agentId(), BuiltinExecution.of(UUID.randomUUID(), null));
+    harnessStore.transaction(
+        storeTx -> {
+          var source = storeTx.threads().lock(f.threadId()).orElseThrow();
+          Instant now = storeTx.now();
+          storeTx
+              .entries()
+              .insert(
+                  new Entry(
+                      startId,
+                      f.sessionId(),
+                      f.headId(),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings, f.threadId()),
+                      now));
+          storeTx
+              .entries()
+              .insert(
+                  new Entry(
+                      userId,
+                      f.sessionId(),
+                      startId,
+                      new MessagePayload(AgentMessage.user("Question"), null, null),
+                      now));
+          storeTx
+              .entries()
+              .insert(
+                  new Entry(
+                      assistantId,
+                      f.sessionId(),
+                      userId,
+                      new MessagePayload(
+                          new AgentMessage(
+                              AgentMessageRole.ASSISTANT,
+                              List.of(new TextMessageContent("Answer"))),
+                          new AssistantMessageMetadata(
+                              GenerationStopReason.COMPLETE,
+                              new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L)),
+                          null),
+                      now));
+          storeTx
+              .entries()
+              .insert(
+                  new Entry(
+                      endId,
+                      f.sessionId(),
+                      assistantId,
+                      new TurnEndPayload(startId, TurnEndOutcome.COMPLETED, false, null),
+                      now));
+          storeTx.threads().update(source.advanceHead(endId, now));
+          return null;
+        });
+    return endId;
+  }
+
+  private void seedHarnessRoot(UUID sessionId, UUID headId, UUID threadId, UUID agentId) {
+    seedHarnessRoot(
+        sessionId,
+        headId,
+        threadId,
+        new BranchSettings(agentId, BuiltinExecution.of(UUID.randomUUID(), null)));
+  }
+
+  private void seedHarnessRoot(
+      UUID sessionId, UUID headId, UUID threadId, BranchSettings settings) {
+    harnessStore.transaction(
+        storeTx -> {
+          Instant now = storeTx.now();
+          storeTx.sessions().insert(new Session(sessionId, "guard", now));
+          storeTx
+              .entries()
+              .insert(new Entry(headId, sessionId, null, new RootPayload(settings), now));
+          storeTx
+              .threads()
+              .insert(
+                  new ThreadState(
+                      threadId,
+                      sessionId,
+                      null,
+                      headId,
+                      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                      "main",
+                      threadId,
+                      null,
+                      ThreadKind.USER,
+                      null,
+                      ThreadExecutionControl.RUNNABLE,
+                      0,
+                      1,
+                      0,
+                      now,
+                      now));
+          return null;
+        });
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      if (!latch.await(10, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("Timed out waiting for concurrency barrier");
+      }
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(ex);
+    }
+  }
+
+  private interface FailureCall {
+    void run();
+  }
+
+  private static Throwable captureFailure(FailureCall call) {
+    try {
+      call.run();
+      return null;
+    } catch (Throwable failure) {
+      return failure;
+    }
+  }
+
+  private static final class RecordingGuard implements ThreadOperationGuard {
+    private final Set<UUID> occupied = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger calls = new AtomicInteger();
+    private volatile Consumer<UUID> onCheck = ignored -> {};
+
+    @Override
+    public void requireFree(UUID threadId) {
+      calls.incrementAndGet();
+      onCheck.accept(threadId);
+      if (occupied.contains(threadId)) {
+        throw DomainException.conflict(OCCUPANCY_REASON, "Thread is occupied by another operation");
+      }
+    }
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableTransactionManagement(proxyTargetClass = true)
+  @ComponentScan(
+      basePackages = "fun.fengwk.kkstudio.chatspace",
+      useDefaultFilters = true,
+      excludeFilters =
+          @ComponentScan.Filter(
+              type = FilterType.ASSIGNABLE_TYPE,
+              classes = TestConfiguration.class))
+  static class TestConfiguration {}
+}
