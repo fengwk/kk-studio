@@ -30,6 +30,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/transport"
 	"github.com/fengwk/kk-studio/environment/internal/update"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
+	"github.com/fengwk/kk-studio/environment/internal/workspace"
 )
 
 type productionRuntime struct {
@@ -59,6 +60,10 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	skills, err := skillstore.Open(initial.DataDir)
 	if err != nil {
 		return productionFailure("skill storage is unavailable", err)
+	}
+	workspaces, err := openWorkspaceManager(initial)
+	if err != nil {
+		return productionFailure("workspace storage is unavailable", err)
 	}
 	cleanupCtx, stopTempCleanup := context.WithCancel(ctx)
 	tempDone := make(chan struct{})
@@ -130,6 +135,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		networks:             networks,
 		temporaryResources:   temporaryResources,
 		skills:               skills,
+		workspaces:           workspaces,
 		instanceID:           instanceID,
 		lspFacade:            lspFacade,
 		ideService:           ideService,
@@ -263,6 +269,7 @@ type productionAssembly struct {
 	networks             *networkRuntimeStore
 	temporaryResources   *temp.Manager
 	skills               *skillstore.Store
+	workspaces           *workspace.Manager
 	instanceID           string
 	lspFacade            *lsp.Facade
 	ideService           *ide.Service
@@ -285,7 +292,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	}
 	environmentConfig := assembly.environmentConfig
 	execTarget := transport.NewExecTarget(assembly.processes)
-	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources, assembly.skills))
+	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources, assembly.skills, assembly.workspaces))
 	if err != nil {
 		return nil, nil, productionFailure("daemon capability declarations are incomplete", err)
 	}
@@ -373,8 +380,16 @@ func confirmPendingInstall(dataDir string) {
 // productionCapabilities is the single registration point for daemon capabilities. The
 // runtime and the production assembly test consume this map so every registered capability
 // carries the same execution-exit obligations.
-func productionCapabilities(lspFacade *lsp.Facade, temporaryResources *temp.Manager, skills *skillstore.Store) map[string]daemonruntime.CapabilityExecutor {
-	return coding.Provider{Temp: temporaryResources, Skills: skills, LSPStatus: func(file string) (string, bool) {
+func openWorkspaceManager(initial config.DaemonConfig) (*workspace.Manager, error) {
+	if !uuid.Canonical(initial.EnvironmentID) || initial.DataDir == "" {
+		return nil, errors.New("workspace root requires absolute persistent data directory and canonical Environment ID")
+	}
+	// Card DataDir survives DistributionDir replacement during Daemon upgrades; namespace by Environment ID.
+	return workspace.NewManager(filepath.Join(initial.DataDir, "workspaces", initial.EnvironmentID))
+}
+
+func productionCapabilities(lspFacade *lsp.Facade, temporaryResources *temp.Manager, skills *skillstore.Store, workspaces *workspace.Manager) map[string]daemonruntime.CapabilityExecutor {
+	return coding.Provider{Temp: temporaryResources, Skills: skills, Workspaces: workspaces, LSPStatus: func(file string) (string, bool) {
 		support := lspFacade.Support(file)
 		if support.Language == nil {
 			return "", false

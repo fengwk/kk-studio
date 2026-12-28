@@ -47,13 +47,11 @@ public class ChatSpaceWorkspaces {
    */
   private static final Set<String> INVALIDATION_REASONS =
       Set.of(
-          HostWorkspace.WORKSPACE_UNHEALTHY,
           "NOT_PREPARED",
           "UNSAFE_GIT_CONFIG",
-          "REPOSITORY_UNAVAILABLE",
-          "WORKTREE_DIRECTORY_MISSING_OR_UNSAFE",
-          "WORKTREE_GIT_LINK_INVALID",
-          "WORKTREE_GIT_LINK_BROKEN",
+          "REPOSITORY_CORRUPT",
+          "WORKTREE_GIT_METADATA_UNSAFE",
+          "WORKTREE_GIT_FILE_MISSING",
           "WORKTREE_REPOSITORY_MISMATCH",
           "THREAD_BRANCH_MISMATCH",
           "THREAD_BRANCH_MISSING");

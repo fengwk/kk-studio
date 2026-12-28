@@ -77,6 +77,13 @@
       "server/platform/daemon-server/src/main/protocol/host.proto": "82ec6c5859564f2a5699d8646db3de179ab94ac82a50ea25b3255c89ec26733b"
     }
   },
+  "host.workspace": {
+    "version": 1,
+    "files": {
+      "server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/host.workspace.schema.json": "e6f756cca81c7b6285f850cf84a9a8b759a7731970eb98b3cbc3af522b484866",
+      "server/platform/daemon-server/src/main/protocol/host.proto": "82ec6c5859564f2a5699d8646db3de179ab94ac82a50ea25b3255c89ec26733b"
+    }
+  },
   "ide": {
     "version": 4,
     "files": {

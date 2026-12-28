@@ -134,8 +134,7 @@ class ChatSpaceWorkspacesPostgresTest {
     HostStamp stamp = new HostStamp(EnvironmentId.of(ENV), UUID.randomUUID());
     when(hosts.ready(EnvironmentId.of(ENV))).thenReturn(Optional.of(stamp));
     when(hostWorkspace.available(stamp)).thenReturn(true);
-    when(hostWorkspace.inspect(any()))
-        .thenReturn(new Status(CWD, null, HostWorkspace.WORKSPACE_UNHEALTHY));
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
     when(runtime.isTreeConverged(THREAD)).thenReturn(true);
     when(runtimes.getObject()).thenReturn(runtime);
   }

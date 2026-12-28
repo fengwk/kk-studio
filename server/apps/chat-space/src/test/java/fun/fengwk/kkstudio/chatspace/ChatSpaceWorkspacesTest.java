@@ -261,10 +261,12 @@ class ChatSpaceWorkspacesTest {
             new Status(CWD, null, null),
             new Status(CWD, "", null),
             new Status(CWD, null, HostWorkspace.WORKSPACE_GIT_UNAVAILABLE),
+            new Status(CWD, null, "REPOSITORY_UNAVAILABLE"),
+            new Status(CWD, null, "WORKTREE_OWNERSHIP_UNVERIFIED"),
             new Status(CWD, null, HostWorkspace.WORKSPACE_UNAVAILABLE),
             new Status(CWD, null, "HOST_PREPARATION_UNAVAILABLE"),
             new Status(CWD, "still-healthy-commit", null),
-            new Status(CWD, "still-healthy-commit", HostWorkspace.WORKSPACE_UNHEALTHY));
+            new Status(CWD, "still-healthy-commit", "THREAD_BRANCH_MISSING"));
     for (Status status : nonInvalidated) {
       when(hostWorkspace.inspect(any())).thenReturn(status);
       assertEquals(
@@ -290,8 +292,7 @@ class ChatSpaceWorkspacesTest {
 
     when(workspaces.find(THREAD))
         .thenReturn(Optional.of(new Directory(SESSION, ENV, WorkspaceMode.MANAGED, CWD)));
-    when(hostWorkspace.inspect(any()))
-        .thenReturn(new Status(CWD, null, HostWorkspace.WORKSPACE_UNHEALTHY));
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
     when(runtime.isTreeConverged(THREAD)).thenReturn(false);
     assertEquals(
         "WORKSPACE_THREAD_BUSY",
@@ -316,7 +317,7 @@ class ChatSpaceWorkspacesTest {
         .thenAnswer(
             call -> {
               assertFalse(inDatabaseTx.get());
-              return new Status(CWD, null, "WORKTREE_GIT_LINK_BROKEN");
+              return new Status(CWD, null, "WORKTREE_GIT_FILE_MISSING");
             });
     when(runtime.isTreeConverged(THREAD)).thenReturn(true);
     when(hostWorkspace.rebuild(any()))
@@ -344,8 +345,7 @@ class ChatSpaceWorkspacesTest {
 
   @Test
   void rebuildReleasesOccupancyAfterHostFailure() {
-    when(hostWorkspace.inspect(any()))
-        .thenReturn(new Status(CWD, null, HostWorkspace.WORKSPACE_UNHEALTHY));
+    when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "THREAD_BRANCH_MISSING"));
     when(runtime.isTreeConverged(THREAD)).thenReturn(true);
     when(hostWorkspace.rebuild(any()))
         .thenThrow(new IllegalStateException("host failed mid-operation"));

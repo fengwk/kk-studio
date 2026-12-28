@@ -1605,7 +1605,7 @@ registerCase({
   level: 'L4',
   title: 'Environment GET capability 投影与 canonical 路由名称',
   requires: ['tools'],
-  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name；卡片投影完整 daemonConfig，并投影 13 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 4 项是 fs.edit.preview、fs.write.preview、agent.context 与 host.directories）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
+  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省取 DAEMON_ENV_NAME 或共享默认卡片名）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name；卡片投影完整 daemonConfig，并投影全部 capability（find 映射到 fs.find-files；内部能力含 fs.edit.preview、fs.write.preview、agent.context、host.directories 与 host.workspace，均非模型工具）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
   async run(ctx) {
     // 控制连接可能在重连窗口短暂显示 CONNECTING；在有限预算内等待权威 READY，再断言能力投影。
     let match = (await listEnvironments(ctx)).find(
@@ -1630,7 +1630,7 @@ registerCase({
     // READY 环境公布全部细粒度能力和能力分组；ide 取决于宿主是否安装扩展，只核对存在。
     const expectedNames = [
       'agent.context', 'exec', 'file', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep',
-      'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'ide', 'local-agent', 'lsp',
+      'fs.read', 'fs.write', 'fs.write.preview', 'host.directories', 'host.workspace', 'ide', 'local-agent', 'lsp',
       'mcp', 'process.exec',
     ]
     const capabilities = match.capabilities || []
