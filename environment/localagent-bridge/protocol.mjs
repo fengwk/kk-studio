@@ -3,6 +3,7 @@ import { awaitTurnEnd, userQuestionOf } from '@botiverse/oar/observe';
 import { frameWriter } from './output.mjs';
 import { Steps } from './steps.mjs';
 import { Jobs } from './jobs.mjs';
+import { CodexChildren } from './codex-children.mjs';
 import { Convergence } from './convergence.mjs';
 import { control } from './controls.mjs';
 import { Metrics, outcomeOf } from './frames.mjs';
@@ -32,7 +33,7 @@ export function serve(open, options = {}) {
 
   const stopped = Promise.withResolvers();
   const commands = new Set(), controls = new Set();
-  let session, steps, jobs, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false, settled = false;
+  let session, steps, jobs, children, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false, settled = false;
   let unsubscribe, unsubscribeEvents;
   const handle = process.env.KK_EXECUTION_HANDLE;
 
@@ -108,6 +109,7 @@ export function serve(open, options = {}) {
     try {
       for (const job of jobs?.live ?? []) jobs.update(job.jobId, { status: outcome?.kind === 'aborted' ? 'CANCELLED' : 'UNKNOWN' }, false);
     } catch (error) { logError(errorMessage(error, 'job finalization failed')); setExitCode(1); }
+    try { children?.dispose(); } catch (error) { logError(errorMessage(error, 'child disposal failed')); setExitCode(1); }
     try { jobs?.dispose(); } catch (error) { logError(errorMessage(error, 'job disposal failed')); setExitCode(1); }
     try { steps?.close(false); } catch (error) { logError(errorMessage(error, 'step finalization failed')); setExitCode(1); }
     if (!outputBroken) emit('ended', { outcome: outcomeOf(outcome) });
@@ -172,6 +174,7 @@ export function serve(open, options = {}) {
       steps = new Steps(emit, plan.runtime, { ...options, setTimer: safeSetTimer, onStart: () => convergence.start() });
       jobs = new Jobs(emit, { ...options, setTimer: safeSetTimer, stoppable: typeof session.stopTask === 'function', onReceipt: () => { convergence.receiptPending = true; }, onChange: () => convergence.check() });
       convergence = new Convergence({ emit, steps, jobs, finish, stopJobs, ...options, setTimer: safeSetTimer });
+      children = plan.runtime === 'codex' ? new CodexChildren({ rootId: session.id, jobs, ...options, setTimer: safeSetTimer }) : undefined;
       const metrics = new Metrics(steps, session, plan.runtime, !fresh);
       const afterSeq = session.records().at(-1)?.seq ?? -1;
       unsubscribe = session.rawEvents(record => {
@@ -182,6 +185,7 @@ export function serve(open, options = {}) {
             const native = record.body.native;
             if (record.sessionId === session.id && !record.agentPath?.length) metrics.native(native);
             jobs.native(native);
+            children?.native(native);
             if (native?.type === 'turn_end' && record.sessionId === session.id && !record.agentPath?.length) steps.boundary();
           }
           if (record.kind === 'request' && record.direction === 'toApp' && record.body.kind === 'native') {
@@ -199,11 +203,12 @@ export function serve(open, options = {}) {
         try {
           metrics.event(event);
           jobs.event(event);
+          children?.event(event);
           if (event.sessionId !== session.id || event.agentPath?.length) return;
           steps.inputEvidence(event);
           if (event.kind === 'exited') { finish({ kind: 'failed', code: 'runtime_exited', message: event.reason }); return; }
           if (['turn_active', 'turn_started'].includes(event.kind)) convergence.start();
-          else if (event.kind === 'turn_ended' && command.type !== 'compact') convergence.end(outcomeOf(event.outcome));
+          else if (event.kind === 'turn_ended' && command.type !== 'compact') { children?.rootEnded(); convergence.end(outcomeOf(event.outcome)); }
           else steps.event(event);
         } catch (error) {
           failFatal('observer_failed', error);
@@ -225,7 +230,7 @@ export function serve(open, options = {}) {
         if (admission.kind !== 'accepted') finish({ kind: 'failed', code: admission.code, message: admission.reason });
         else {
           void awaitTurnEnd(session, afterSeq, inputId).then(outcome => {
-            if (!ending && convergence.running && ['handled', 'failed', 'aborted'].includes(outcome.kind)) convergence.end(outcomeOf(outcome));
+            if (!ending && convergence.running && ['handled', 'failed', 'aborted'].includes(outcome.kind)) { children?.rootEnded(); convergence.end(outcomeOf(outcome)); }
           }).catch(error => {
             if (!ending) failFatal('observer_failed', error);
           });
