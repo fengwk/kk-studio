@@ -43,6 +43,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessorConfig;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
@@ -131,6 +132,19 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
         actor);
+    for (var fixed :
+        List.of(
+            TurnControlCommands.ACCOUNT_ACTOR,
+            TurnControlCommands.ACCOUNT_AGENT_OWNER,
+            TurnControlCommands.ACCOUNT_ENV_OWNER)) {
+      jdbc.update(
+          "insert into studio_user (id, username, password_hash, role) values (?, ?, 'x', 'USER') on conflict (id) do nothing",
+          fixed,
+          fixed.toString().replace("-", ""));
+    }
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, 'env-owner-one', 'x', 'USER') on conflict (id) do nothing",
+        ENVIRONMENT.value());
     jdbc.update(
         "insert into environment (id, owner_user_id, name, config) values (?, ?, 'env', '{}'::jsonb)",
         ENVIRONMENT.value(),

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -93,13 +94,17 @@ class PostgresqlEntryPathCacheTest {
 
               tx.sessions().insert(session(sessionId));
               tx.entries().insert(rootEntry(rootId, sessionId));
+              UUID ownerThread = UUID.randomUUID();
+              tx.threads()
+                  .insert(
+                      StoreTestSupport.siblingRoot(ownerThread, sessionId, rootId, "cache-thread"));
               tx.entries()
                   .insert(
                       new Entry(
                           turnStartId,
                           sessionId,
                           rootId,
-                          resolvedTurnStartPayload(tx.nextId()),
+                          resolvedTurnStartPayload(ownerThread),
                           T1));
               tx.entries()
                   .insert(new Entry(userMsgId, sessionId, turnStartId, userMessagePayload(), T2));

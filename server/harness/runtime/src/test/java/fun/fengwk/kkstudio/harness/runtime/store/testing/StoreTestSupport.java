@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
@@ -20,6 +21,8 @@ import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
@@ -203,6 +206,41 @@ public final class StoreTestSupport {
                       T1));
           tx.threads().insert(thread(threadId, sessionId, turnStartEntryId));
           return new TurnBaseline(sessionId, rootEntryId, turnStartEntryId, threadId);
+        });
+  }
+
+  /** 在分支上追加一轮已闭合的输入回合，返回可作为 Fork 切点的 TURN_END。 */
+  public static UUID appendClosedInputTurn(HarnessStore store, Baseline baseline) {
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          UUID startId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      startId,
+                      baseline.sessionId(),
+                      baseline.rootEntryId(),
+                      resolvedTurnStartPayload(baseline.threadId()),
+                      T1));
+          UUID userId = tx.nextId();
+          tx.entries()
+              .insert(new Entry(userId, baseline.sessionId(), startId, userMessagePayload(), T2));
+          UUID assistantId = tx.nextId();
+          tx.entries()
+              .insert(new Entry(assistantId, baseline.sessionId(), userId, assistantPayload(), T3));
+          UUID endId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      endId,
+                      baseline.sessionId(),
+                      assistantId,
+                      new TurnEndPayload(
+                          startId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
+                      T4));
+          tx.threads().update(thread.advanceHead(endId, T4));
+          return endId;
         });
   }
 

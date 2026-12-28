@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.appendClosedInputTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
@@ -49,8 +50,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    runtime.stopRoot(source.threadId());
-    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
+    UUID cut = appendClosedInputTurn(store, source);
     assertThrows(
         DomainException.class,
         () ->
@@ -77,6 +77,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertEquals(source.sessionId(), branch.sessionId());
     assertNull(branch.parentThreadId());
     assertEquals(branch.id(), branch.rootThreadId());
+    int expectedCopied = store.readSnapshot(tx -> tx.entries().loadPath(cut).entries().size() - 1);
     var fork =
         runtime.createForkedSession(
             UUID.randomUUID(),
@@ -85,7 +86,7 @@ class PostgresqlIdleExecutionIntegrationTest {
             source.threadId(),
             cut,
             id -> {},
-            (session, entries) -> assertEquals(3, entries.size()));
+            (session, entries) -> assertEquals(expectedCopied, entries.size()));
     assertEquals("main", fork.name());
     assertNotEquals(cut, fork.headEntryId());
 
@@ -109,8 +110,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    runtime.stopRoot(source.threadId());
-    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
+    UUID cut = appendClosedInputTurn(store, source);
     UUID forkId = UUID.randomUUID();
     UUID forkSession = UUID.randomUUID();
     var fork =
@@ -171,8 +171,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    runtime.stopRoot(source.threadId());
-    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
+    UUID cut = appendClosedInputTurn(store, source);
     UUID branchId = UUID.randomUUID();
     var branchReceipt =
         runtime.createExecutionBranch(

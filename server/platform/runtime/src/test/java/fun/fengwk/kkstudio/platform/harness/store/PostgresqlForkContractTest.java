@@ -1,14 +1,8 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T3;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T4;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.appendClosedInputTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.resolvedTurnStartPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -16,12 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathTestMetrics;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
@@ -45,7 +35,7 @@ class PostgresqlForkContractTest {
                     .withPublicSettingFields(Set.of("modelId", "variant"))),
             () -> null);
     Baseline baseline = seedThreadBaseline(store);
-    UUID cut = stopAtVisibleTurn(runtime, baseline);
+    UUID cut = appendClosedInputTurn(store, baseline);
     var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
     UUID sessionId = UUID.randomUUID();
     UUID threadId = UUID.randomUUID();
@@ -127,44 +117,5 @@ class PostgresqlForkContractTest {
               forkMetrics);
           return null;
         });
-  }
-
-  private static UUID appendClosedInputTurn(HarnessStore store, Baseline baseline) {
-    return store.transaction(
-        tx -> {
-          var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID startId = tx.nextId();
-          tx.entries()
-              .insert(
-                  new Entry(
-                      startId,
-                      baseline.sessionId(),
-                      baseline.rootEntryId(),
-                      resolvedTurnStartPayload(baseline.threadId()),
-                      T1));
-          UUID userId = tx.nextId();
-          tx.entries()
-              .insert(new Entry(userId, baseline.sessionId(), startId, userMessagePayload(), T2));
-          UUID assistantId = tx.nextId();
-          tx.entries()
-              .insert(new Entry(assistantId, baseline.sessionId(), userId, assistantPayload(), T3));
-          UUID endId = tx.nextId();
-          tx.entries()
-              .insert(
-                  new Entry(
-                      endId,
-                      baseline.sessionId(),
-                      assistantId,
-                      new TurnEndPayload(
-                          startId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
-                      T4));
-          tx.threads().update(thread.advanceHead(endId, T4));
-          return endId;
-        });
-  }
-
-  private static UUID stopAtVisibleTurn(HarnessRuntime runtime, Baseline baseline) {
-    runtime.stopRoot(baseline.threadId());
-    return runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
   }
 }

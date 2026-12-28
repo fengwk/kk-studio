@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.succeededRequest;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.appendClosedInputTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantResponse;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
@@ -287,8 +288,7 @@ class PostgresqlSubagentContinuationTest {
     UUID childId = delegation.child().id();
     ThreadSnapshot running = snapshot(childId);
     var source = seedThreadBaseline(store);
-    runtime.stopRoot(source.threadId());
-    UUID idleCut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
+    UUID idleCut = appendClosedInputTurn(store, source);
     UUID forkSessionId = UUID.randomUUID();
     UUID forkThreadId = UUID.randomUUID();
     var fork =

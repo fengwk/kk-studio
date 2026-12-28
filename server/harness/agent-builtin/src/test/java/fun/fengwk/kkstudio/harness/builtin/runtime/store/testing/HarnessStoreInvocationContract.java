@@ -599,17 +599,43 @@ public abstract class HarnessStoreInvocationContract {
             toolResultPayload(new UUID(0L, 9501L), assistantEntryId, 0, "call-1"));
     // 链 B：root -> turnStartB -> userB -> errorB
     UUID thread5 = store.transaction(HarnessStore.Transaction::nextId);
+    inTransaction(
+        store,
+        tx ->
+            tx.threads()
+                .insert(
+                    siblingRoot(
+                        thread5, baseline.sessionId(), baseline.rootEntryId(), "sibling-5")));
     UUID turnStartB =
         insertChildEntry(
             store, baseline.sessionId(), baseline.rootEntryId(), resolvedTurnStartPayload(thread5));
+    inTransaction(
+        store,
+        tx -> {
+          var t = tx.threads().lock(thread5).orElseThrow();
+          tx.threads().update(t.advanceHead(turnStartB, T1));
+        });
     UUID userB = insertChildEntry(store, baseline.sessionId(), turnStartB, userMessagePayload());
     UUID errorEntryId =
         insertChildEntry(store, baseline.sessionId(), userB, assistantErrorPayload());
     // 链 C：root -> turnStartC -> userC -> abortedC
     UUID thread6 = store.transaction(HarnessStore.Transaction::nextId);
+    inTransaction(
+        store,
+        tx ->
+            tx.threads()
+                .insert(
+                    siblingRoot(
+                        thread6, baseline.sessionId(), baseline.rootEntryId(), "sibling-6")));
     UUID turnStartC =
         insertChildEntry(
             store, baseline.sessionId(), baseline.rootEntryId(), resolvedTurnStartPayload(thread6));
+    inTransaction(
+        store,
+        tx -> {
+          var t = tx.threads().lock(thread6).orElseThrow();
+          tx.threads().update(t.advanceHead(turnStartC, T1));
+        });
     UUID userC = insertChildEntry(store, baseline.sessionId(), turnStartC, userMessagePayload());
     UUID abortedEntryId =
         insertChildEntry(store, baseline.sessionId(), userC, assistantAbortedPayload());
@@ -659,11 +685,6 @@ public abstract class HarnessStoreInvocationContract {
         response,
         assistantEntryId,
         T1);
-    inTransaction(
-        store,
-        tx ->
-            tx.threads()
-                .insert(siblingRoot(thread5, baseline.sessionId(), turnStartB, "sibling-5")));
     insertTerminalModel(
         TestIds.id(5),
         thread5,
@@ -672,11 +693,6 @@ public abstract class HarnessStoreInvocationContract {
         ModelInvocationStatus.FAILED,
         errorEntryId,
         T2);
-    inTransaction(
-        store,
-        tx ->
-            tx.threads()
-                .insert(siblingRoot(thread6, baseline.sessionId(), turnStartC, "sibling-6")));
     insertTerminalModel(
         TestIds.id(6),
         thread6,

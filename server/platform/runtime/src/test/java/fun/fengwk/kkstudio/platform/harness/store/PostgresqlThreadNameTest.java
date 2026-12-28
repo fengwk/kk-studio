@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.appendClosedInputTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,8 +46,7 @@ class PostgresqlThreadNameTest {
             builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
     UUID createdId = UUID.randomUUID();
-    runtime.stopRoot(baseline.threadId());
-    UUID cut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
+    UUID cut = appendClosedInputTurn(store, baseline);
     runtime.createExecutionBranch(
         baseline.threadId(),
         cut,

@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
@@ -49,10 +51,13 @@ class PostgresqlEntryBulkTest {
     UUID root = UUID.randomUUID();
     List<Entry> chain = turns(sessionId, root, size);
     UUID head = chain.getLast().id();
+    UUID chainThread = chainOwner(chain);
     store.transaction(
         tx -> {
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(root, sessionId));
+          tx.threads()
+              .insert(StoreTestSupport.siblingRoot(chainThread, sessionId, root, "chain-thread"));
           inserts.set(0);
           tx.entries().insertForkEntries(root, chain);
           assertEquals((size + 255) / 256, inserts.get());
@@ -63,7 +68,7 @@ class PostgresqlEntryBulkTest {
           tx.entries()
               .insert(
                   new Entry(
-                      tx.nextId(), sessionId, root, resolvedTurnStartPayload(tx.nextId()), T1));
+                      tx.nextId(), sessionId, root, resolvedTurnStartPayload(chainThread), T1));
           return null;
         });
     store.transaction(
@@ -72,6 +77,8 @@ class PostgresqlEntryBulkTest {
               new EntryPathMetrics(65, 64), tx.entries().loadPathMetrics(chain.get(256).id()));
           assertEquals(
               new EntryPathMetrics(size / 4, size / 4), tx.entries().loadPathMetrics(head));
+          ((PostgresqlHarnessTransaction) tx)
+              .updateJdbc("delete from harness_thread where id = ?", chainThread);
           assertEquals(size + 2, tx.entries().delete(sessionId));
           assertEquals(1, deletes.get());
           return null;
@@ -127,6 +134,10 @@ class PostgresqlEntryBulkTest {
     var chain = turns(target.sessionId(), target.rootEntryId(), 4);
     store.transaction(
         tx -> {
+          tx.threads()
+              .insert(
+                  StoreTestSupport.siblingRoot(
+                      chainOwner(chain), target.sessionId(), target.rootEntryId(), "chain-thread"));
           tx.entries().insertForkEntries(target.rootEntryId(), chain);
           return null;
         });
@@ -142,6 +153,10 @@ class PostgresqlEntryBulkTest {
     assertTrue(store.transaction(tx -> tx.sessions().find(marker)).isEmpty());
     assertEquals(
         5, store.transaction(tx -> tx.entries().loadPath(chain.getLast().id())).entries().size());
+  }
+
+  private static UUID chainOwner(List<Entry> chain) {
+    return ((TurnStartPayload) chain.getFirst().payload()).ownerThreadId();
   }
 
   private static List<Entry> turns(UUID sessionId, UUID parent, int size) {

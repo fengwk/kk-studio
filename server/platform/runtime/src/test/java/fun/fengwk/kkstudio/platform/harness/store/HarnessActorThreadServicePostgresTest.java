@@ -642,6 +642,7 @@ class HarnessActorThreadServicePostgresTest {
   }
 
   private UUID start(HarnessStore.Transaction tx, ThreadState thread, UUID user, Instant at) {
+    PostgresqlHarnessStoreFixture.seedAccounts(user);
     UUID start = tx.nextId();
     var identity = identity(user, start, thread.headEntryId());
     tx.entries()
@@ -657,6 +658,7 @@ class HarnessActorThreadServicePostgresTest {
   }
 
   private void queue(UUID threadId, UUID user, int second) {
+    PostgresqlHarnessStoreFixture.seedAccounts(user);
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(threadId).orElseThrow();

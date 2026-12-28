@@ -136,6 +136,15 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           UUID rootEntryId = admitted.rootEntryId();
           UUID parentThreadId = admitted.threadId();
           ThreadState parent = tx.threads().find(parentThreadId).orElseThrow();
+          TurnIdentity childIdentity =
+              new TurnIdentity(
+                  tx.nextId(),
+                  identity.actorId(),
+                  identity.spaceId(),
+                  identity.agent(),
+                  identity.placement(),
+                  identity.delegationPath(),
+                  identity.authorizationEpoch());
 
           UUID childThreadId = tx.nextId();
           UUID turnStartId = tx.nextId();
@@ -148,7 +157,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                       sessionId,
                       rootEntryId,
                       PostgresqlThreadProcessorTestSupport.resolvedTurnStart(
-                          childThreadId, identity),
+                          childThreadId, childIdentity),
                       now));
           tx.entries()
               .insert(
@@ -177,7 +186,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           UUID childCommandKey = tx.nextId();
           UserMessageCommandPayload cmdPayload =
               new UserMessageCommandPayload(
-                  AgentMessage.user("calculate 1+1"), identity, null, null);
+                  AgentMessage.user("calculate 1+1"), childIdentity, null, null);
           ThreadCommand childCmd =
               new ThreadCommand(
                   childThreadId,
