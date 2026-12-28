@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.local.LocalCompactionTarget;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
@@ -39,6 +40,7 @@ public class HarnessTurnSubmissionService {
   private final TransactionTemplate writes;
   private final TurnPreparation turnPreparation;
   private final TurnStartProbe startProbe;
+  private final ThreadOperationAdmission threadOperations;
 
   private record QualifiedAgent(Grant grant, AgentRuntime agent) {}
 
@@ -52,7 +54,8 @@ public class HarnessTurnSubmissionService {
       ModelImageCountLimitResolver imageLimits,
       PlatformTransactionManager transactions,
       TurnPreparation turnPreparation,
-      TurnStartProbe startProbe) {
+      TurnStartProbe startProbe,
+      ThreadOperationAdmission threadOperations) {
     this.runtime = runtime;
     this.authorization = authorization;
     this.agents = agents;
@@ -60,6 +63,7 @@ public class HarnessTurnSubmissionService {
     this.imageLimits = imageLimits;
     this.turnPreparation = turnPreparation;
     this.startProbe = startProbe;
+    this.threadOperations = threadOperations;
     this.writes = new TransactionTemplate(transactions);
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
@@ -89,6 +93,7 @@ public class HarnessTurnSubmissionService {
           writes.execute(
               status -> {
                 authorization.lockActive(actorId, input.threadId(), target);
+                threadOperations.requireFree(input.threadId());
                 BranchSettings settings =
                     runtime
                         .findCurrentSettings(input.threadId())
@@ -129,6 +134,7 @@ public class HarnessTurnSubmissionService {
         writes.execute(
             status -> {
               var current = selectMessage(actorId, input);
+              threadOperations.requireFree(input.threadId());
               String preparation = turnPreparation.freeze(prepared, current);
               return accept(actorId, input, current, preparation);
             }));
@@ -163,6 +169,7 @@ public class HarnessTurnSubmissionService {
               var current =
                   selectCompaction(
                       actorId, threadId, expectedHead, localTarget, priorAgentId, selectionHead);
+              threadOperations.requireFree(threadId);
               String preparation = turnPreparation.freeze(prepared, current);
               return runtime.compactThread(
                   new CompactThreadCommand.Idle(

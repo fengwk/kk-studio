@@ -63,6 +63,8 @@ flowchart TD
 
 `rebuildable` 只表示检查时的文件状态，不是写入许可。重建不恢复已经丢失的历史版本，也不会让旧检查点指向新文件。
 
+工作区操作占用公开分支期间，普通发送、追加、手动压缩、定时输入、分叉、Fork 和删除所属会话不能与它并发写入。Server 先核验权限，再在同一事务中按执行树、会话、分支的顺序加锁并检查占用；冲突返回 `409 THREAD_OPERATION_CONFLICT`。已接纳请求的精确重放、读取和停止不受占用限制。宿主操作期间不持有数据库行锁。
+
 ## 远端目录浏览与执行期 `space inspect`
 
 - **宿主机目录浏览**：`POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories` 通过 Daemon 只读列举宿主机目录，供新建会话或 Fork 选择绝对工作目录。调用前和返回前都核验环境使用资格，失权返回 404；环境未就绪返回 `409 ENVIRONMENT_OFFLINE`。成功响应禁止缓存（`no-store`）。

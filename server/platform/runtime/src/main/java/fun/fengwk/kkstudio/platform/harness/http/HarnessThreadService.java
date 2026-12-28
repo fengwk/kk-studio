@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO;
@@ -71,6 +72,7 @@ public class HarnessThreadService {
   private final HarnessTurnSubmissionService turnSubmission;
   private final LocalRuntimeCapabilityProjection localCapabilities;
   private final EnvironmentHostQueries hostQueries;
+  private final ThreadOperationAdmission threadOperations;
   private final TransactionTemplate reads;
   private final TransactionTemplate lockingTransactions;
 
@@ -86,7 +88,8 @@ public class HarnessThreadService {
       HarnessTurnSubmissionService turnSubmission,
       LocalRuntimeCapabilityProjection localCapabilities,
       EnvironmentHostQueries hostQueries,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      ThreadOperationAdmission threadOperations) {
     this.runtime = runtime;
     this.usageCostProjectionService = usageCostProjectionService;
     this.environmentWaitProjectionService = environmentWaitProjectionService;
@@ -98,6 +101,7 @@ public class HarnessThreadService {
     this.turnSubmission = turnSubmission;
     this.localCapabilities = localCapabilities;
     this.hostQueries = hostQueries;
+    this.threadOperations = threadOperations;
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     reads.setReadOnly(true);
@@ -368,6 +372,7 @@ public class HarnessThreadService {
           lockingTransactions.execute(
               status -> {
                 turnAuthorization.lockActive(actor.userId(), target.threadId(), active);
+                threadOperations.requireFree(target.threadId());
                 return runtime.compactThread(
                     new CompactThreadCommand.Active(
                         target.threadId(), actor.userId(), active.turnId(), active));

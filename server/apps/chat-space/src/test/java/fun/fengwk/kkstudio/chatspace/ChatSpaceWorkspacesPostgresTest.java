@@ -43,6 +43,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -98,7 +99,7 @@ class ChatSpaceWorkspacesPostgresTest {
   }
 
   @Configuration(proxyBeanMethods = false)
-  @EnableTransactionManagement
+  @EnableTransactionManagement(proxyTargetClass = true)
   static class TxConfig {}
 
   @BeforeEach
@@ -279,6 +280,7 @@ class ChatSpaceWorkspacesPostgresTest {
         hostWorkspace,
         harness,
         threadOperations,
+        new ThreadOperationAdmission(jdbc, threadOperations),
         transactions,
         runtimes);
   }
