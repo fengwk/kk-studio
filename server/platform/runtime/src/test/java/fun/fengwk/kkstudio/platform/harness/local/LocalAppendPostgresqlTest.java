@@ -167,7 +167,7 @@ class LocalAppendPostgresqlTest {
         tx -> {
           var thread = tx.threads().lock(seed.threadId()).orElseThrow();
           TurnIdentity identity =
-              ((TurnStartPayload) tx.entries().find(seed.start()).orElseThrow().payload())
+              ((IdentityPayload) tx.entries().find(seed.start()).orElseThrow().payload())
                   .identity();
           tx.commands()
               .insert(

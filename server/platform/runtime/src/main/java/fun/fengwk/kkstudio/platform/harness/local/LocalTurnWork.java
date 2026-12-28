@@ -31,7 +31,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
-import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -246,10 +245,6 @@ final class LocalTurnWork {
                   runtime);
       thread = result.thread();
       turn = local.find(turn.id()).orElseThrow();
-      if (turn.terminalStatus() != null && turn.terminalEntryId() != null) {
-        ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-            tx, thread, turn.terminalEntryId(), null, tx.now(), false, drivers.get());
-      }
     }
     var liveIds =
         projection.checkpoint().liveJobs().stream()

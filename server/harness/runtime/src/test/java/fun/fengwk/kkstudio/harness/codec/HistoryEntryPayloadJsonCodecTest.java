@@ -33,6 +33,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -605,6 +607,49 @@ class HistoryEntryPayloadJsonCodecTest {
                 EntryType.TURN_START,
                 encoded.replace("\"compaction\":null", "\"compaction\":null,\"unexpected\":null"),
                 resolver));
+  }
+
+  @Test
+  void nativeLaunchAndTerminalRoundTripIdentityReferencesAndInputs() {
+    var identity =
+        new TurnIdentity(
+            id(3L),
+            id(4L),
+            new UUID(0L, 999L),
+            new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "local"),
+            new TurnIdentity.Placement(id(6L), new UUID(0L, 998L), "/work"),
+            List.of(),
+            11L);
+    Function<UUID, TurnIdentity> resolver = Map.of(identity.turnId(), identity)::get;
+    var user = AgentMessage.user("native input");
+    var launch = new NativeLaunchPayload(identity, settings(), OWNER_THREAD_ID, List.of(user));
+    String launchJson = CODEC.encode(launch);
+    assertTrue(launchJson.contains("\"identity\":\"" + identity.turnId() + "\""));
+    assertFalse(launchJson.contains("spaceId"));
+    assertEquals(launch, CODEC.decode(EntryType.NATIVE_LAUNCH, launchJson, resolver));
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.decode(EntryType.NATIVE_LAUNCH, launchJson));
+
+    var failed =
+        new NativeTerminalPayload(
+            identity,
+            OWNER_THREAD_ID,
+            "FAILED",
+            new AssistantError("SESSION_OPEN_FAILED", "not signed in"),
+            List.of(user));
+    assertEquals(failed, CODEC.decode(EntryType.NATIVE_TERMINAL, CODEC.encode(failed), resolver));
+    var cancelled =
+        new NativeTerminalPayload(identity, OWNER_THREAD_ID, "CANCELLED", null, List.of(user));
+    assertEquals(
+        cancelled, CODEC.decode(EntryType.NATIVE_TERMINAL, CODEC.encode(cancelled), resolver));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new NativeTerminalPayload(identity, OWNER_THREAD_ID, "FAILED", null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new NativeTerminalPayload(
+                identity, OWNER_THREAD_ID, "SUCCEEDED", new AssistantError("E", "m")));
   }
 
   /** identity 只接受 canonical UUID 字符串引用；旧整包对象、错误类型与非规范 UUID 一律拒绝。 */
