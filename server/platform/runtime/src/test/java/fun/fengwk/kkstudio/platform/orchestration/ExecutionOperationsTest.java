@@ -14,6 +14,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
@@ -57,6 +59,7 @@ class ExecutionOperationsTest {
   private final SpaceDirectoryInputs directory = mock(SpaceDirectoryInputs.class);
   private final SpaceRelations spaces = mock(SpaceRelations.class);
   private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
+  private final HarnessPlacementQuery placements = mock(HarnessPlacementQuery.class);
   private final EnvironmentService environmentService = mock(EnvironmentService.class);
   private final ObjectMapper json = new ObjectMapper();
   private HarnessExecutionLookup lookup;
@@ -65,8 +68,9 @@ class ExecutionOperationsTest {
   @BeforeEach
   void setUp() {
     when(runtimes.getObject()).thenReturn(runtime);
-    lookup =
-        new HarnessExecutionLookup(runtimes, access, mock(HarnessPlacementQuery.class), workspaces);
+    lookup = new HarnessExecutionLookup(runtimes, access, placements, workspaces);
+    when(placements.threadRoots(List.of(ROOT)))
+        .thenReturn(List.of(new ThreadRoot(ROOT, ROOT, SESSION, ThreadKind.USER)));
     when(workspaces.find(ROOT))
         .thenReturn(
             Optional.of(

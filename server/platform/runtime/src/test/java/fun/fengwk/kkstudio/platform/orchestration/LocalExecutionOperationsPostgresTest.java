@@ -115,6 +115,7 @@ class LocalExecutionOperationsPostgresTest {
                                         active.turn().controlId(),
                                         active.turn().actorId(),
                                         active.sessionId(),
+                                        active.sessionId(),
                                         active.rootThreadId(),
                                         UUID.randomUUID(),
                                         environment.value(),

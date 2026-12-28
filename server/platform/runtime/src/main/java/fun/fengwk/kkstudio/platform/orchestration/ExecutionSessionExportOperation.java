@@ -37,7 +37,7 @@ class ExecutionSessionExportOperation implements ExecutionOperations.Operation {
   public ExecutionResult execute(Execution execution, List<String> args) {
     UUID sessionId;
     if (args.isEmpty()) {
-      sessionId = execution.session();
+      sessionId = execution.rootSession();
     } else if (args.size() == 1) {
       sessionId = Uuids.parseCanonicalOrNull(args.getFirst());
       if (sessionId == null) {

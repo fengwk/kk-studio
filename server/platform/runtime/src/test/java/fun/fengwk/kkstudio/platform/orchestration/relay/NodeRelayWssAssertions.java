@@ -142,6 +142,7 @@ public final class NodeRelayWssAssertions {
             actor,
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             spaceId,
             sourceEnvironmentId,
             "/work");

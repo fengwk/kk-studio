@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.ExecutionRootSession;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -114,6 +115,7 @@ final class LocalTurnWork {
         identity.controlId(),
         identity.actorId(),
         turn.sessionId(),
+        ExecutionRootSession.resolve(tx, thread),
         thread.rootThreadId(),
         identity.spaceId(),
         placement.environmentId(),

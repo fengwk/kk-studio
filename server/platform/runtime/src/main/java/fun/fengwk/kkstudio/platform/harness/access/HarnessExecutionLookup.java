@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
 import java.util.List;
@@ -41,27 +42,31 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   public Optional<Execution> authorize(ActiveExecution active) {
     var turn = active.turn();
     var actor = turn.actorId();
-    boolean delegated = !turn.delegationPath().isEmpty();
-    UUID authorizationSession = active.sessionId();
-    if (delegated) {
-      var roots = placements.threadRoots(List.of(active.rootThreadId()));
-      if (roots.isEmpty()) {
-        return Optional.empty();
-      }
-      authorizationSession = roots.getFirst().sessionId();
-    }
-    var current = access.visiblePlacement(actor, authorizationSession).orElse(null);
     var directory = workspaces.find(active.rootThreadId()).orElse(null);
+    var root =
+        placements.threadRoots(List.of(active.rootThreadId())).stream()
+            .filter(
+                candidate ->
+                    candidate.threadId().equals(active.rootThreadId())
+                        && candidate.rootId().equals(active.rootThreadId())
+                        && candidate.kind() == ThreadKind.USER)
+            .findFirst()
+            .orElse(null);
+    if (directory == null || root == null) {
+      return Optional.empty();
+    }
+    UUID rootSession = directory.sessionId();
+    var current = access.visiblePlacement(actor, rootSession).orElse(null);
     var frozen = turn.placement();
     UUID environment = active.environmentId().value();
     if (current == null
-        || directory == null
         || frozen == null
+        || (turn.delegationPath().isEmpty() && !active.sessionId().equals(rootSession))
+        || !rootSession.equals(root.sessionId())
         || !turn.spaceId().equals(current.spaceId())
         || !environment.equals(current.environmentId())
         || !environment.equals(frozen.environmentId())
         || !environment.equals(directory.environmentId())
-        || !directory.sessionId().equals(authorizationSession)
         || !frozen.cwd().equals(directory.cwd())
         || access.revoked(turn)) {
       return Optional.empty();
@@ -71,6 +76,7 @@ public class HarnessExecutionLookup implements ExecutionLookup {
             turn.controlId(),
             actor,
             active.sessionId(),
+            rootSession,
             active.rootThreadId(),
             current.spaceId(),
             environment,

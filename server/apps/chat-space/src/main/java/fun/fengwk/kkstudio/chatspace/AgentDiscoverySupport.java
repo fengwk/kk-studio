@@ -13,7 +13,7 @@ final class AgentDiscoverySupport {
   static boolean hasPlacement(
       Execution execution, SpaceAccess access, ThreadWorkspaces workspaces) {
     return access
-        .visiblePlacement(execution.actor(), execution.session())
+        .visiblePlacement(execution.actor(), execution.rootSession())
         .filter(
             placement ->
                 execution.space().equals(placement.spaceId())
@@ -21,7 +21,7 @@ final class AgentDiscoverySupport {
         .flatMap(placement -> workspaces.find(execution.rootThread()))
         .filter(
             directory ->
-                execution.session().equals(directory.sessionId())
+                execution.rootSession().equals(directory.sessionId())
                     && execution.environment().equals(directory.environmentId())
                     && execution.cwd().equals(directory.cwd()))
         .isPresent();

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -18,11 +19,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -32,6 +35,9 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskRequest;
+import fun.fengwk.kkstudio.harness.api.join.SubagentTaskStart;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -78,7 +84,12 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecOutcome;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.gateway.HarnessToolGatewayConfiguration;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.BashSurfaceAnalyzer;
@@ -89,6 +100,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -382,6 +394,351 @@ class PostgresqlHarnessExecutionLookupTest {
 
     assertEquals(seed.identity(), active.turn());
     assertEquals(seed.rootThreadId(), active.rootThreadId());
+  }
+
+  @Test
+  void resolvesCrossSessionSubagentShellAndAuthorizesPublicRootPlacement() {
+    var baseline = StoreTestSupport.seedThreadBaseline(store);
+    UUID childAgent = UUID.randomUUID();
+    UUID parentAgent = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
+    var identity =
+        new TurnIdentity(
+            controlId,
+            UUID.randomUUID(),
+            new UUID(0L, 999L),
+            new TurnIdentity.AgentRef(childAgent, UUID.randomUUID(), "builtin"),
+            new TurnIdentity.Placement(ENVIRONMENT.value(), UUID.randomUUID(), "/workspace"),
+            List.of(parentAgent),
+            0);
+    var request =
+        new SubagentTaskRequest(
+            UUID.randomUUID(),
+            baseline.threadId(),
+            "child task",
+            "explorer",
+            null,
+            null,
+            "Child",
+            null);
+    PostgresqlHarnessStoreFixture.seedAccounts(identity);
+    AtomicReference<TurnIdentity> childIdentity = new AtomicReference<>();
+    runtime.startSubagentTask(
+        new SubagentTaskStart(
+            request,
+            baseline.rootEntryId(),
+            childAgent,
+            null,
+            10,
+            10,
+            10,
+            (thread, epoch) -> {
+              TurnIdentity actual = withEpoch(identity, epoch);
+              childIdentity.set(actual);
+              return new UserMessageCommandPayload(
+                  AgentMessage.user("child task"),
+                  actual,
+                  new BranchSettings(childAgent, null),
+                  null);
+            }));
+    ThreadState child =
+        store.readSnapshot(tx -> tx.threads().find(request.childThreadId()).orElseThrow());
+    assertFalse(child.sessionId().equals(baseline.sessionId()));
+
+    Seed seed =
+        store.transaction(tx -> registerShellTurn(tx, child, childIdentity.get(), "child-shell"));
+    var active = runtime.findActiveExecution(seed.remoteId()).orElseThrow();
+    assertEquals(child.sessionId(), active.sessionId());
+    assertEquals(baseline.threadId(), active.rootThreadId());
+    assertEquals(seed.identity(), active.turn());
+
+    SpaceAccess access = mock(SpaceAccess.class);
+    HarnessPlacementQuery placements = mock(HarnessPlacementQuery.class);
+    ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
+    when(workspaces.find(baseline.threadId()))
+        .thenReturn(
+            Optional.of(
+                new ThreadWorkspaces.Directory(
+                    baseline.sessionId(),
+                    ENVIRONMENT.value(),
+                    WorkspaceMode.EXISTING,
+                    "/workspace")));
+    when(placements.threadRoots(List.of(baseline.threadId())))
+        .thenReturn(
+            List.of(
+                new HarnessPlacementQuery.ThreadRoot(
+                    baseline.threadId(),
+                    baseline.threadId(),
+                    baseline.sessionId(),
+                    ThreadKind.USER)));
+    when(access.visiblePlacement(identity.actorId(), baseline.sessionId()))
+        .thenReturn(
+            Optional.of(new Placement(identity.spaceId(), ENVIRONMENT.value(), "/workspace")));
+    @SuppressWarnings("unchecked")
+    ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
+    var lookup = new HarnessExecutionLookup(runtimes, access, placements, workspaces);
+
+    var authorized = lookup.authorize(active).orElseThrow();
+    assertEquals(child.sessionId(), authorized.session());
+    assertEquals(baseline.sessionId(), authorized.rootSession());
+    assertEquals(
+        new TempExecutionTarget(
+            identity.actorId(),
+            identity.spaceId(),
+            baseline.sessionId(),
+            baseline.threadId(),
+            ENVIRONMENT.value(),
+            "/workspace"),
+        authorized.tempTarget());
+  }
+
+  @Test
+  void rejectsCrossSessionShellBorrowingWrongRootOrNonUserRoot() {
+    var ownerRoot = StoreTestSupport.seedThreadBaseline(store);
+    var otherRoot = StoreTestSupport.seedThreadBaseline(store);
+    UUID borrowedSession = UUID.randomUUID();
+    UUID borrowedThread = UUID.randomUUID();
+    UUID borrowedRootEntry = UUID.randomUUID();
+    UUID wrongParentThread = UUID.randomUUID();
+    UUID wrongParentSession = UUID.randomUUID();
+    UUID wrongParentEntry = UUID.randomUUID();
+
+    var borrowedIdentity = shellIdentity(List.of(UUID.randomUUID()));
+    PostgresqlHarnessStoreFixture.seedAccounts(borrowedIdentity);
+    var wrongRoot =
+        store.transaction(
+            tx -> {
+              tx.sessions().insert(StoreTestSupport.session(borrowedSession));
+              tx.entries().insert(StoreTestSupport.rootEntry(borrowedRootEntry, borrowedSession));
+              var thread =
+                  subagentState(
+                      borrowedThread,
+                      borrowedSession,
+                      ownerRoot.threadId(),
+                      otherRoot.threadId(),
+                      borrowedRootEntry);
+              tx.threads().insert(thread);
+              return registerShellTurn(tx, thread, borrowedIdentity, "borrowed-root");
+            });
+    assertTrue(runtime.findActiveExecution(wrongRoot.remoteId()).isEmpty());
+
+    var realChildReceipt =
+        runtime.startSubagentTask(
+            new SubagentTaskStart(
+                new SubagentTaskRequest(
+                    UUID.randomUUID(),
+                    ownerRoot.threadId(),
+                    "child",
+                    "explorer",
+                    null,
+                    null,
+                    "Child",
+                    null),
+                ownerRoot.rootEntryId(),
+                UUID.randomUUID(),
+                null,
+                10,
+                10,
+                10,
+                (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user("child"))));
+    ThreadState nonUserRoot =
+        store.readSnapshot(tx -> tx.threads().find(realChildReceipt.threadId()).orElseThrow());
+
+    var nonUserIdentity = shellIdentity(List.of(UUID.randomUUID()));
+    PostgresqlHarnessStoreFixture.seedAccounts(nonUserIdentity);
+    var nonUserRootSeed =
+        store.transaction(
+            tx -> {
+              tx.sessions().insert(StoreTestSupport.session(wrongParentSession));
+              tx.entries().insert(StoreTestSupport.rootEntry(wrongParentEntry, wrongParentSession));
+              var thread =
+                  subagentState(
+                      wrongParentThread,
+                      wrongParentSession,
+                      nonUserRoot.id(),
+                      nonUserRoot.id(),
+                      wrongParentEntry);
+              tx.threads().insert(thread);
+              return registerShellTurn(tx, thread, nonUserIdentity, "non-user-root");
+            });
+    assertTrue(runtime.findActiveExecution(nonUserRootSeed.remoteId()).isEmpty());
+
+    UUID sessionId = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    UUID rootEntryId = UUID.randomUUID();
+    var ownerMismatchIdentity = shellIdentity(List.of(UUID.randomUUID()));
+    PostgresqlHarnessStoreFixture.seedAccounts(ownerMismatchIdentity);
+    Seed ownerMismatch =
+        store.transaction(
+            tx -> {
+              tx.sessions().insert(StoreTestSupport.session(sessionId));
+              tx.entries().insert(StoreTestSupport.rootEntry(rootEntryId, sessionId));
+              var thread =
+                  subagentState(
+                      threadId, sessionId, ownerRoot.threadId(), ownerRoot.threadId(), rootEntryId);
+              tx.threads().insert(thread);
+              return registerShellTurn(tx, thread, ownerMismatchIdentity, "owner-mismatch");
+            });
+    assertTrue(runtime.findActiveExecution(ownerMismatch.remoteId()).isPresent());
+    JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource())
+        .sql(
+            "update harness_entry set payload = jsonb_set(payload, '{ownerThreadId}', to_jsonb(cast(? as text))) where id = ?")
+        .param(UUID.randomUUID().toString())
+        .param(ownerMismatch.turnStartId())
+        .update();
+    assertThrows(
+        IllegalStateException.class, () -> runtime.findActiveExecution(ownerMismatch.remoteId()));
+  }
+
+  private static TurnIdentity withEpoch(TurnIdentity identity, long epoch) {
+    return new TurnIdentity(
+        identity.controlId(),
+        identity.actorId(),
+        identity.spaceId(),
+        identity.agent(),
+        identity.placement(),
+        identity.delegationPath(),
+        epoch);
+  }
+
+  private static TurnIdentity shellIdentity(List<UUID> path) {
+    return new TurnIdentity(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        new UUID(0L, 999L),
+        new TurnIdentity.AgentRef(UUID.randomUUID(), UUID.randomUUID(), "builtin"),
+        new TurnIdentity.Placement(ENVIRONMENT.value(), UUID.randomUUID(), "/workspace"),
+        path,
+        0);
+  }
+
+  private static ThreadState subagentState(
+      UUID id, UUID sessionId, UUID parentId, UUID rootId, UUID headEntryId) {
+    var now = StoreTestSupport.T1;
+    return new ThreadState(
+        id,
+        sessionId,
+        parentId,
+        headEntryId,
+        null,
+        "subagent",
+        rootId,
+        null,
+        ThreadKind.SUBAGENT,
+        null,
+        ThreadExecutionControl.RUNNABLE,
+        0,
+        1,
+        0,
+        now,
+        now);
+  }
+
+  private static Seed registerShellTurn(
+      HarnessStore.Transaction tx, ThreadState thread, TurnIdentity identity, String toolCallId) {
+    UUID sessionId = thread.sessionId();
+    UUID threadId = thread.id();
+    UUID turnStartId = UUID.randomUUID();
+    UUID userEntryId = UUID.randomUUID();
+    UUID assistantId = UUID.randomUUID();
+    UUID invocationId = UUID.randomUUID();
+    UUID parentExecutionId = UUID.randomUUID();
+    UUID remoteId = UUID.randomUUID();
+    UUID ownerLease = UUID.randomUUID();
+    var now = StoreTestSupport.T1;
+    var turnStart =
+        new TurnStartPayload(
+            TurnStartReason.INPUT,
+            new BranchSettings(identity.agent().agentId(), StoreTestSupport.executionSelection()),
+            threadId,
+            null,
+            identity);
+    tx.entries().insert(new Entry(turnStartId, sessionId, thread.headEntryId(), turnStart, now));
+    tx.entries()
+        .insert(
+            new Entry(
+                userEntryId, sessionId, turnStartId, StoreTestSupport.userMessagePayload(), now));
+    tx.entries()
+        .insert(
+            new Entry(
+                assistantId,
+                sessionId,
+                userEntryId,
+                StoreTestSupport.assistantPayloadForTool("shell", toolCallId),
+                now));
+    ThreadState locked = tx.threads().lock(threadId).orElseThrow();
+    tx.threads().update(locked.advanceHead(assistantId, now));
+
+    var call = new ToolCall(toolCallId, "shell", "{}");
+    var binding =
+        new ToolBinding(
+            new AgentToolDefinition(
+                new ToolDescriptor(
+                    "shell",
+                    "shell",
+                    "shell",
+                    new InputSchema("arguments", Map.of(), Set.of(), false),
+                    ToolSideEffect.READ_ONLY,
+                    Duration.ofSeconds(30)),
+                ToolVisibility.SELECTABLE),
+            EnvironmentSupport.REQUIRED,
+            ENVIRONMENT,
+            "test-env",
+            "/workspace");
+    ToolInvocation ready =
+        new ToolInvocation(
+            invocationId,
+            threadId,
+            turnStartId,
+            assistantId,
+            0,
+            call,
+            binding,
+            ToolInvocationStatus.READY,
+            0,
+            null,
+            null,
+            null,
+            now,
+            now);
+    tx.tools().insert(List.of(ready));
+    ToolInvocation approved =
+        tx.tools().lock(invocationId).orElseThrow().markApprovalNotRequired(now);
+    tx.tools().update(List.of(approved));
+    tx.tools().update(List.of(approved.markRunning(now)));
+    ExecutionExitLedger.register(
+        tx,
+        parentExecutionId,
+        threadId,
+        invocationId,
+        1,
+        ownerLease,
+        ExecutionExitKind.TOOL,
+        null,
+        null,
+        turnStartId);
+    ExecutionExitLedger.register(
+        tx,
+        remoteId,
+        threadId,
+        invocationId,
+        1,
+        ownerLease,
+        ExecutionExitKind.REMOTE,
+        parentExecutionId,
+        ENVIRONMENT);
+    return new Seed(
+        identity.actorId(),
+        identity.controlId(),
+        sessionId,
+        threadId,
+        thread.rootThreadId(),
+        invocationId,
+        parentExecutionId,
+        remoteId,
+        identity,
+        turnStartId,
+        assistantId);
   }
 
   @Test
@@ -929,9 +1286,10 @@ class PostgresqlHarnessExecutionLookupTest {
       UUID node) {}
 
   private LocalSeed seedLocalTurn() {
-    UUID localActor = UUID.randomUUID();
-    UUID localAgentOwner = UUID.randomUUID();
-    PostgresqlHarnessStoreFixture.seedAccounts(localActor, localAgentOwner);
+    UUID actorId = UUID.randomUUID();
+    UUID agentOwnerId = UUID.randomUUID();
+    UUID environmentOwnerId = UUID.randomUUID();
+    PostgresqlHarnessStoreFixture.seedAccounts(actorId, agentOwnerId, environmentOwnerId);
     return store.transaction(
         tx -> {
           UUID session = tx.nextId();
@@ -945,10 +1303,10 @@ class PostgresqlHarnessExecutionLookupTest {
           var identity =
               new TurnIdentity(
                   tx.nextId(),
-                  localActor,
+                  actorId,
                   new UUID(0L, 999L),
-                  new TurnIdentity.AgentRef(agent, localAgentOwner, "local"),
-                  new TurnIdentity.Placement(ENVIRONMENT.value(), new UUID(0L, 998L), "/workspace"),
+                  new TurnIdentity.AgentRef(agent, agentOwnerId, "local"),
+                  new TurnIdentity.Placement(ENVIRONMENT.value(), environmentOwnerId, "/workspace"),
                   List.of(),
                   0);
           tx.sessions().insert(StoreTestSupport.session(session));

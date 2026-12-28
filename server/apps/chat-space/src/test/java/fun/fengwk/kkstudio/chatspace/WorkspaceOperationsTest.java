@@ -46,6 +46,7 @@ class WorkspaceOperationsTest {
           UUID.randomUUID(),
           UUID.randomUUID(),
           UUID.randomUUID(),
+          UUID.randomUUID(),
           "/cwd");
   private final ChatSpaceWorkspaces.Resolved resolved =
       new ChatSpaceWorkspaces.Resolved(

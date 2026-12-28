@@ -43,6 +43,7 @@ class AgentDiscoveryOperationsTest {
   private static final UUID OTHER = UUID.randomUUID();
   private static final UUID SPACE = UUID.randomUUID();
   private static final UUID SESSION = UUID.randomUUID();
+  private static final UUID CHILD_SESSION = UUID.randomUUID();
   private static final UUID ENV = UUID.randomUUID();
 
   private final SpaceAccess access = mock(SpaceAccess.class);
@@ -62,16 +63,25 @@ class AgentDiscoveryOperationsTest {
   private final AgentInspectOperation inspect =
       new AgentInspectOperation(access, workspaces, agentAccess, agents, JSON);
   private final Execution execution =
-      new Execution(UUID.randomUUID(), ACTOR, SESSION, ROOT, SPACE, ENV, "/work");
+      new Execution(UUID.randomUUID(), ACTOR, CHILD_SESSION, SESSION, ROOT, SPACE, ENV, "/work");
   private final Placement placement = new Placement(SPACE, ENV, "/session");
 
   @Test
   void sessionDirectoryCannotSubstituteForManagedBranchDirectory() {
     when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
-    var stale = new Execution(UUID.randomUUID(), ACTOR, SESSION, ROOT, SPACE, ENV, "/session");
+    var stale =
+        new Execution(
+            UUID.randomUUID(), ACTOR, CHILD_SESSION, SESSION, ROOT, SPACE, ENV, "/session");
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN, list.execute(stale, List.of()).getErrorCode());
     verifyNoInteractions(shares, directory, agents);
+  }
+
+  @Test
+  void internalChildUsesPublicRootPlacementWithoutReadingChildSessionPlacement() {
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    assertTrue(AgentDiscoverySupport.hasPlacement(execution, access, workspaces));
+    verify(access, never()).visiblePlacement(ACTOR, CHILD_SESSION);
   }
 
   @Test

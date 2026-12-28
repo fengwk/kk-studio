@@ -98,7 +98,7 @@ class ChatSpaceInspect implements Operation {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
     if (access
-            .visiblePlacement(execution.actor(), execution.session())
+            .visiblePlacement(execution.actor(), execution.rootSession())
             .filter(
                 placement ->
                     execution.space().equals(placement.spaceId())
@@ -108,7 +108,7 @@ class ChatSpaceInspect implements Operation {
             .find(execution.rootThread())
             .filter(
                 directory ->
-                    execution.session().equals(directory.sessionId())
+                    execution.rootSession().equals(directory.sessionId())
                         && execution.environment().equals(directory.environmentId())
                         && execution.cwd().equals(directory.cwd()))
             .isEmpty()) {
