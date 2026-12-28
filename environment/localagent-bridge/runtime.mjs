@@ -69,14 +69,19 @@ function runtimeQuestions(selected, version) {
   return selected.questions === true || supportsQuestions(version, selected.questionsSince);
 }
 
-export function permissionMode(id, launchArgs = []) {
+export function permissionMode(id, launchArgs = [], declaration = {}) {
   // OAR 0.159.1: claude/launch-args.js defaults to bypass; pi/rpc/session.js
   // cancels select/confirm/input/editor UI requests. Other policies stay native.
   if (launchArgs.some(arg => /^--(?:permission-mode|permission-prompts|dangerously-skip-permissions|allow-dangerously-skip-permissions|settings)(?:=|$)/u.test(arg))) return 'native';
+  // The runtime asks the host unless the plan turns approvals off.
+  if (hostApprovals(declaration)) return 'approval';
   if (id === 'claude') return 'bypass';
   if (id === 'pi') return 'prompts_denied';
   return 'native';
 }
+
+// Every runtime without a verified request path refuses the option by name.
+const hostApprovals = declaration => Boolean(declaration.refusedSessionOptions) && !declaration.refusedSessionOptions.approvals;
 
 function emptyCapabilities() {
   return { answer: false, steer: 'unsupported', compact: false, nativeAgent: false, permissionMode: 'native' };
@@ -110,7 +115,7 @@ export async function probe(id, registry = runtimes, { launchArgs = [] } = {}) {
         : id === 'opencode' && semver?.release[0] === '2' && atLeast(semver, '2.2.7') ? 'handshake' : 'unsupported',
       compact: supported && declaration.manualCompaction?.kind === 'supported',
       nativeAgent: supported && Boolean(nativeAgent),
-      permissionMode: supported ? permissionMode(id, launchArgs) : 'native',
+      permissionMode: supported ? permissionMode(id, launchArgs, declaration) : 'native',
     },
   };
 }
@@ -159,6 +164,10 @@ export async function open(plan, registry = runtimes) {
   if (launchArgs.length && declaration.refusedSessionOptions?.launchArgs) {
     throw new Error(`launchArgs are not supported by ${plan.runtime}: ${declaration.refusedSessionOptions.launchArgs}`);
   }
+  // Running without approvals after the host asked for them would execute tools nobody allowed.
+  if (plan.approvals && !hostApprovals(declaration)) {
+    throw new Error(`approvals are not supported by ${plan.runtime}: ${declaration.refusedSessionOptions?.approvals ?? 'undeclared'}`);
+  }
   const append = typeof plan.appendSystemPrompt === 'string' && plan.appendSystemPrompt !== '' ? plan.appendSystemPrompt : undefined;
   let appendOption;
   if (append !== undefined) {
@@ -178,6 +187,7 @@ export async function open(plan, registry = runtimes) {
     effort: plan.effort,
     launchArgs: plan.nativeAgent ? [...launchArgs, `--agent=${plan.nativeAgent}`] : launchArgs,
     userQuestions: runtimeQuestions(selected, version) ? 'host' : undefined,
+    ...(plan.approvals ? { approvals: 'host' } : {}),
     retainedBytes: 1 << 20,
     ...(appendOption === undefined ? {} : { appendSystemPrompt: appendOption }),
     // The Go supervisor supplies these on the bridge itself. Pass them explicitly

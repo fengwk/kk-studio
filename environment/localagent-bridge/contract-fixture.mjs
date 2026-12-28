@@ -73,6 +73,8 @@ function contractSession() {
       { kind: 'tool_call_input_delta', callId: 'call-delta', delta: 's' },
       { kind: 'tool_call_input', callId: 'call-delta', input: 'ls' },
     ]),
+    request('native-approval', 'item/commandExecution/requestApproval', { itemId: 'call-delta', command: 'ls', reason: 'Needs\u0000 access' }),
+    frame({ type: 'contract/approval-withdrawn' }, [{ kind: 'app_request_cancelled', requestId: 'native-approval' }]),
     frame({ type: 'contract/tool-ended' }, [
       { kind: 'tool_call_ended', callId: LONG_CALL, result: 'ok', exitCode: 0xC0000005, content: [
         { type: 'text', text: TOOL_OUTPUT },
@@ -114,6 +116,7 @@ function contractSession() {
       setImmediate(() => { for (const record of script) emit(record); });
       return { kind: 'accepted' };
     },
+    answerApproval: async () => ({ kind: 'answered', requestId: 'native-approval', seq: 0, response: {} }),
     answerQuestion: async () => ({ kind: 'answered', requestId: 'question-1', seq: 0, response: {} }),
     dispose: async () => {},
   };

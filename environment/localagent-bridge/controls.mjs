@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-export async function control(command, { session, ended, convergence, steps, jobs, finish, stopJobs }) {
+export async function control(command, { session, ended, convergence, steps, jobs, approvals, finish, stopJobs }) {
   if (ended || !session) return { kind: 'rejected', code: 'not_active' };
   const unsupported = { kind: 'rejected', code: 'unsupported' };
   let deliveryId;
@@ -22,6 +22,8 @@ export async function control(command, { session, ended, convergence, steps, job
       if (response.kind === 'accepted' && job) jobs.update(job.jobId, { status: 'CANCELLED' }, false);
     } else if (command.type === 'answer' && session.answerQuestion) {
       response = await session.answerQuestion(command.requestId, command.answer);
+    } else if (command.type === 'approve' && session.answerApproval) {
+      response = await approvals.decide(command);
     } else if (command.type === 'steer' && session.deliver) {
       if (typeof command.requestId !== 'string' || !command.requestId || typeof command.input !== 'string') return { kind: 'rejected', code: 'invalid_input' };
       const inputId = randomUUID();

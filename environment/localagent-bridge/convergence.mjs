@@ -1,13 +1,14 @@
 export class Convergence {
-  constructor({ emit, steps, jobs, finish, stopJobs, graceMillis = 5000, idleMillis = 2 * 60 * 60 * 1000, setTimer = setTimeout, clearTimer = clearTimeout }) {
-    Object.assign(this, { emit, steps, jobs, finish, stopJobs, graceMillis, idleMillis, setTimer, clearTimer });
+  constructor({ emit, steps, jobs, approvals, finish, stopJobs, graceMillis = 5000, idleMillis = 2 * 60 * 60 * 1000, setTimer = setTimeout, clearTimer = clearTimeout }) {
+    Object.assign(this, { emit, steps, jobs, approvals, finish, stopJobs, graceMillis, idleMillis, setTimer, clearTimer });
     this.running = true;
     this.receiptPending = false;
   }
   touch() {
     this.clearTimer(this.idle);
     this.idle = undefined;
-    if (!this.waiting || this.running || !this.jobs.active.size || this.disposed) return;
+    // A person deciding on a background task's request is not an idle runtime.
+    if (!this.waiting || this.running || !this.jobs.active.size || this.approvals?.size || this.disposed) return;
     this.idle = this.setTimer(async () => {
       this.stopping = true;
       try { await this.stopJobs('TIMED_OUT'); this.steps.close(false); this.finish({ kind: 'completed', code: 'idle_timeout' }); }

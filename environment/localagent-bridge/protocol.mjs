@@ -4,6 +4,7 @@ import { frameWriter } from './output.mjs';
 import { Steps } from './steps.mjs';
 import { Jobs } from './jobs.mjs';
 import { CodexChildren } from './codex-children.mjs';
+import { Approvals } from './approvals.mjs';
 import { Convergence } from './convergence.mjs';
 import { control } from './controls.mjs';
 import { Metrics, outcomeOf } from './frames.mjs';
@@ -33,7 +34,7 @@ export function serve(open, options = {}) {
 
   const stopped = Promise.withResolvers();
   const commands = new Set(), controls = new Set();
-  let session, steps, jobs, children, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false, settled = false;
+  let session, steps, jobs, children, approvals, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false, settled = false;
   let unsubscribe, unsubscribeEvents;
   const handle = process.env.KK_EXECUTION_HANDLE;
 
@@ -152,7 +153,7 @@ export function serve(open, options = {}) {
     }
   }
 
-  const context = () => ({ session, ended: ending, convergence, steps, jobs, finish, stopJobs });
+  const context = () => ({ session, ended: ending, convergence, steps, jobs, approvals, finish, stopJobs });
 
   async function run(command) {
     const { plan, id } = command;
@@ -169,11 +170,12 @@ export function serve(open, options = {}) {
         fresh = true;
       }
       if (ending) return;
-      emit('session', { nativeSessionId: session.id, capabilities: { answer: typeof session.answerQuestion === 'function', steer: typeof session.steer === 'function' && command.type === 'start', stopJob: typeof session.stopTask === 'function' } });
+      emit('session', { nativeSessionId: session.id, capabilities: { answer: typeof session.answerQuestion === 'function', approve: typeof session.answerApproval === 'function', steer: typeof session.steer === 'function' && command.type === 'start', stopJob: typeof session.stopTask === 'function' } });
       if (ending) return;
       steps = new Steps(emit, plan.runtime, { ...options, setTimer: safeSetTimer, onStart: () => convergence.start() });
       jobs = new Jobs(emit, { ...options, setTimer: safeSetTimer, stoppable: typeof session.stopTask === 'function', onReceipt: () => { convergence.receiptPending = true; }, onChange: () => convergence.check() });
-      convergence = new Convergence({ emit, steps, jobs, finish, stopJobs, ...options, setTimer: safeSetTimer });
+      approvals = new Approvals({ session, runtime: plan.runtime, emit: (type, fields) => { steps.flush(); emit(type, fields); }, onChange: () => convergence.touch() });
+      convergence = new Convergence({ emit, steps, jobs, approvals, finish, stopJobs, ...options, setTimer: safeSetTimer });
       children = plan.runtime === 'codex' ? new CodexChildren({ rootId: session.id, jobs, ...options, setTimer: safeSetTimer }) : undefined;
       const metrics = new Metrics(steps, session, plan.runtime, !fresh);
       const afterSeq = session.records().at(-1)?.seq ?? -1;
@@ -191,6 +193,7 @@ export function serve(open, options = {}) {
           if (record.kind === 'request' && record.direction === 'toApp' && record.body.kind === 'native') {
             jobs.snapshot(record.body.native);
             const question = userQuestionOf(record.body.type, record.body.native);
+            if (approvals.request(record)) return;
             if (question && session.answerQuestion) { steps.flush(); emit('question', { requestId: record.id, question }); }
           }
         } catch (error) {
@@ -204,6 +207,7 @@ export function serve(open, options = {}) {
           metrics.event(event);
           jobs.event(event);
           children?.event(event);
+          approvals.event(event);
           if (event.sessionId !== session.id || event.agentPath?.length) return;
           steps.inputEvidence(event);
           if (event.kind === 'exited') { finish({ kind: 'failed', code: 'runtime_exited', message: event.reason }); return; }
