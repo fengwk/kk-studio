@@ -16,6 +16,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -122,6 +123,21 @@ final class PostgresqlShellJobStore implements ShellJobStore {
       tx.lockResource(LockKey.shellJob(id));
     }
     return locked;
+  }
+
+  @Override
+  public List<ShellJob> loadUnfinishedByThreads(Collection<UUID> threadIds) {
+    tx.checkOpen();
+    List<UUID> ids = threadIds.stream().distinct().toList();
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return tx.queryList(
+        "select * from harness_shell_job where thread_id in ("
+            + PostgresqlHarnessTransaction.placeholders(ids.size())
+            + ") and status in ('READY','RUNNING') order by thread_id, id",
+        ROW,
+        ids.toArray());
   }
 
   @Override

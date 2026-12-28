@@ -2,13 +2,12 @@ package fun.fengwk.kkstudio.harness.runtime.thread;
 
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -330,7 +329,7 @@ public final class ThreadLifecycleCoordinator {
     }
   }
 
-  /** 从 join 源命令的已应用 Entry 起计模型工作轮，与 path_turn_count 一致只计 INPUT 与 CONTINUATION。 */
+  /** 从 join 源命令的已应用 Entry（含）起计 INPUT / CONTINUATION 模型工作轮，与路径轮次计数口径一致。 */
   public static int countActualTurns(HarnessStore.Transaction tx, EntryPath path, ThreadJoin join) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(path, "path");
@@ -355,11 +354,7 @@ public final class ThreadLifecycleCoordinator {
     }
     int count = 0;
     for (int i = startIndex; i < entries.size(); i++) {
-      if (entries.get(i).payload() instanceof TurnStartPayload turn
-          && (turn.reason() == TurnStartReason.INPUT
-              || turn.reason() == TurnStartReason.CONTINUATION)) {
-        count++;
-      }
+      count += EntryPathMetrics.increment(entries.get(i)).turnCount();
     }
     return count;
   }

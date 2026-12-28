@@ -933,8 +933,8 @@ export interface HarnessActiveToolDTO {
 export interface HarnessActorThreadDTO {
   threadId: string
   name: string
-  status: string
-  currentActorId: string
+  status: ThreadRuntimeStatus
+  currentActorId?: string | null
   chatSpaceId: string
   chatSpaceName: string
   updatedAt: number

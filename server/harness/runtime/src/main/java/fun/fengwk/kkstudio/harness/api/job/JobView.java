@@ -13,6 +13,9 @@ import java.util.UUID;
  * @param toolCallId 发起它的工具调用；无法关联时为 null
  * @param model 本机程序上报的模型；云端子任务为 null，展示时取子 Thread 当前 Agent 的模型
  * @param activity 当前动作的单行说明
+ * @param waitingJobs 子 Thread 活动判定为 WAITING 时的直接后台任务数（未完成通知子 Join 与未完成后台 Shell），其余为 null
+ * @param turns 自源命令 applied Entry（含）至子 Thread head 的 INPUT / CONTINUATION TURN_START 数；未提供时为 null
+ * @param toolCalls 同一范围内 ASSISTANT 消息发起的工具调用数；未提供时为 null
  * @param childThreadId 云端子任务的子 Thread；其他任务为 null
  * @param stoppable 能否单独停止
  */

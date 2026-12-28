@@ -101,7 +101,7 @@ it('notifies changed execution ends, suppresses recovery, and shares simultaneou
   render(<BrowserNotifications />)
   act(() => mocks.executions.onSubscribed())
   await act(async () => {})
-  rows = [{ ...rows[0], status: 'COMPLETED', lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end', outcome: 'COMPLETED', endedAt: 1 } }]
+  rows = [{ ...rows[0], status: 'IDLE', lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end', outcome: 'COMPLETED', endedAt: 1 } }]
   act(() => mocks.executions.onEvent('changed' as never))
   await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
   expect(mocks.show.mock.calls[0][1]).toBe('execution:end')
@@ -194,7 +194,7 @@ it('isolates interaction baseline failures from execution notifications', async 
 
     rows = [{
       ...rows[0],
-      status: 'COMPLETED',
+      status: 'IDLE',
       lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end-after-interaction-fail', outcome: 'COMPLETED', endedAt: 1 },
     }]
     mocks.request.mockResolvedValueOnce(rows)
@@ -244,7 +244,7 @@ it('skips HTTP work while preference is disabled and restores baselines when ena
 
   rows = [{
     ...rows[0],
-    status: 'COMPLETED',
+    status: 'IDLE',
     lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end-reenabled', outcome: 'COMPLETED', endedAt: 2 },
   }]
   act(() => mocks.executions.onEvent('changed' as never))

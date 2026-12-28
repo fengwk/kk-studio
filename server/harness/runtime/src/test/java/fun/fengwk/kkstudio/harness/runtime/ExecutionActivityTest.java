@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -284,6 +285,65 @@ class ExecutionActivityTest {
         .when(f.driver)
         .liveExecution(any(), any());
     assertEquals(ThreadRuntimeStatus.RUNNING, f.read().status());
+  }
+
+  @Test
+  void batchStatusesMatchSingleReadsIncludingNativeDriverWaiting() {
+    var f = new Fixture();
+    f.start(true);
+    f.close(false);
+    UUID idleChild =
+        f.store.transaction(
+            tx -> {
+              UUID id = tx.nextId();
+              var root = tx.threads().find(f.baseline.threadId()).orElseThrow();
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          id,
+                          root.sessionId(),
+                          root.id(),
+                          f.baseline.rootEntryId(),
+                          null,
+                          "idle-child",
+                          root.rootThreadId(),
+                          null,
+                          ThreadKind.SUBAGENT,
+                          null,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          T0,
+                          T0));
+              return id;
+            });
+    doAnswer(
+            invocation -> {
+              ThreadState thread = invocation.getArgument(1);
+              if (thread.id().equals(f.baseline.threadId())) {
+                return Optional.of(
+                    new DriverExecution(UUID.randomUUID(), thread.headEntryId(), true, List.of()));
+              }
+              return Optional.empty();
+            })
+        .when(f.driver)
+        .liveExecution(any(), any());
+
+    f.store.readSnapshot(
+        tx -> {
+          List<ThreadState> threads =
+              List.of(
+                  tx.threads().find(f.baseline.threadId()).orElseThrow(),
+                  tx.threads().find(idleChild).orElseThrow());
+          List<ThreadRuntimeStatus> single =
+              threads.stream().map(t -> ExecutionActivity.read(tx, t, f.drivers).status()).toList();
+          var batch = ExecutionActivity.readStatuses(tx, threads, f.drivers);
+          assertEquals(single, batch);
+          assertEquals(ThreadRuntimeStatus.WAITING, batch.get(0));
+          assertEquals(ThreadRuntimeStatus.IDLE, batch.get(1));
+          return null;
+        });
   }
 
   @Test
