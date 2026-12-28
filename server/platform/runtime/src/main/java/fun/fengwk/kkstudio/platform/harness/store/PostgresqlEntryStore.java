@@ -120,78 +120,6 @@ final class PostgresqlEntryStore implements EntryStore {
    * <p>head、非控制锚点、open 或已关闭 Turn 引用、以及最近真实 settings 齐备后立即停止。COMPACTION 是回合而不是控制 Entry，其 settings
    * 不参与真实模型。最终 join 只返回 head 与锚点行的完整列，按 depth 升序（head 在前），结果不回填完整路径缓存。
    */
-  private static final String LOAD_CURRENT =
-      """
-      with recursive current_anchor as (
-          select
-              cast(null as uuid) as id,
-              cast(? as uuid) as parent_entry_id,
-              -1 as depth,
-              cast(null as uuid) as non_control_id,
-              cast(null as uuid) as turn_id,
-              cast(null as uuid) as settings_id,
-              cast(null as uuid) as needed_ref,
-              cast(null as uuid) as reference_id
-          union all
-          select
-              e.id,
-              e.parent_entry_id,
-              a.depth + 1,
-              coalesce(
-                  a.non_control_id,
-                  case
-                      when e.kind not in ('NOTIFICATION', 'SETTINGS', 'NATIVE_COMPACTION') then e.id
-                  end
-              ),
-              coalesce(
-                  a.turn_id,
-                  case
-                      when e.kind in ('TURN_START', 'TURN_END') then e.id
-                  end
-              ),
-              coalesce(
-                  a.settings_id,
-                  case
-                      when e.kind in ('ROOT', 'SETTINGS')
-                        or (e.kind = 'TURN_START' and e.payload ->> 'reason' <> 'COMPACTION') then e.id
-                  end
-              ),
-              coalesce(
-                  a.needed_ref,
-                  case
-                      when a.non_control_id is null and e.kind = 'TURN_END'
-                          then cast(e.payload ->> 'turnStartEntryId' as uuid)
-                  end
-              ),
-              coalesce(
-                  a.reference_id,
-                  case
-                      when a.needed_ref is not null and e.id = a.needed_ref and e.kind = 'TURN_START'
-                          then e.id
-                  end
-              )
-          from current_anchor a
-          join lateral (
-              select id, parent_entry_id, kind, payload
-              from harness_entry
-              where id = a.parent_entry_id
-          ) e on true
-          where a.non_control_id is null
-             or a.turn_id is null
-             or a.settings_id is null
-             or (a.needed_ref is not null and a.reference_id is null)
-      )
-      select e.id, e.session_id, e.parent_entry_id, e.kind, e.payload, e.created_at
-      from current_anchor a
-      join harness_entry e on e.id = a.id
-      where a.depth = 0
-         or a.id = a.non_control_id
-         or a.id = a.turn_id
-         or a.id = a.settings_id
-         or a.id = a.reference_id
-      order by a.depth asc
-      """;
-
   private static final String LOAD_CURRENT_BATCH =
       """
       with recursive current_anchor as (
@@ -456,16 +384,7 @@ final class PostgresqlEntryStore implements EntryStore {
     if (cached != null) {
       return EntryCurrentState.from(cached);
     }
-    return loadUncachedCurrent(headEntryId);
-  }
-
-  /** 冷缓存分类：锚点行由递归定位，这里只按行首 head 与三个首命中锚点还原当前状态。 */
-  private EntryCurrentState loadUncachedCurrent(UUID headEntryId) {
-    List<Entry> rows = tx.queryList(LOAD_CURRENT, PostgresqlHarnessRows.ENTRY, headEntryId);
-    if (rows.isEmpty()) {
-      throw new IllegalArgumentException("entry " + headEntryId + " does not exist");
-    }
-    return toCurrentState(rows);
+    return loadCurrentBatch(List.of(headEntryId)).get(headEntryId);
   }
 
   @Override

@@ -12,7 +12,9 @@ import fun.fengwk.kkstudio.harness.spi.store.CommandStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockRank;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -103,20 +105,29 @@ final class PostgresqlCommandStore implements CommandStore {
   @Override
   public Set<UUID> threadsWithUnconsumedNotification(Map<UUID, Long> afterByThread) {
     tx.checkOpen();
-    List<UUID> ids = afterByThread.keySet().stream().toList();
-    if (ids.isEmpty()) {
+    if (afterByThread.isEmpty()) {
       return Set.of();
+    }
+    String values =
+        String.join(
+            ", ",
+            Collections.nCopies(afterByThread.size(), "(cast(? as uuid), cast(? as bigint))"));
+    List<Object> params = new ArrayList<>();
+    for (var entry : afterByThread.entrySet()) {
+      params.add(entry.getKey());
+      params.add(entry.getValue());
     }
     List<UUID> found =
         tx.queryList(
             "select distinct c.thread_id "
                 + UNCONSUMED_NOTIFICATION_FROM
-                + "where c.thread_id in ("
-                + PostgresqlHarnessTransaction.placeholders(ids.size())
-                + ") and c.sequence > (select t.input_through_sequence from harness_thread t where t.id = c.thread_id)"
+                + "join (values "
+                + values
+                + ") as w(tid, after_sequence) on c.thread_id = w.tid and c.sequence > w.after_sequence"
+                + " where true"
                 + UNCONSUMED_NOTIFICATION_PREDICATE,
             (rs, row) -> rs.getObject(1, UUID.class),
-            ids.toArray());
+            params.toArray());
     return Set.copyOf(found);
   }
 
