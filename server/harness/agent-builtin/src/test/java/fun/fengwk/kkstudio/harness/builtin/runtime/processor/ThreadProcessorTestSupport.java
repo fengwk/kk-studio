@@ -990,7 +990,7 @@ public final class ThreadProcessorTestSupport {
   }
 
   /** Resolver 成功后的 COMPACTION TurnStart：owner 为创建 Thread，contextWindow 已冻结。 */
-  static fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload resolvedCompactionTurnStart(
+  static CompactionStartPayload resolvedCompactionTurnStart(
       UUID ownerThreadId, CompactionStart compaction) {
     return new CompactionStartPayload(compaction, branchSettings(), ownerThreadId, null);
   }
@@ -1380,7 +1380,7 @@ public final class ThreadProcessorTestSupport {
     @Override
     public Result resolveCompaction(EntryPath path) {
       var compaction =
-          ((fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload)
+          ((CompactionStartPayload)
                   path.openCompactionStart().orElseThrow().payload())
               .compaction();
       lastPreparation = new CompactionPreparation(compaction.trigger(), compaction.cutEntryId());

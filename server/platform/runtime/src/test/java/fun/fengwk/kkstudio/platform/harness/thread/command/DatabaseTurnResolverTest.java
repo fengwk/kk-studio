@@ -112,6 +112,7 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 
 /** Current-Agent planning for Builtin requests, groups, compaction and budgets. */
 class DatabaseTurnResolverTest {
@@ -1594,7 +1595,7 @@ class DatabaseTurnResolverTest {
             id(startNum + 2),
             SESSION_ID,
             resultId,
-            new fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload(startId, TurnEndOutcome.COMPLETED, continueModel, null),
+            new CompactionEndPayload(startId, TurnEndOutcome.COMPLETED, continueModel, null),
             NOW));
   }
 

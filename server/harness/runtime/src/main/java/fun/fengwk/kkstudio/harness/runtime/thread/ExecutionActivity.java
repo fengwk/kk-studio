@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 
 /**
  * 同一事务内读取的执行活动。IDLE 或 STOPPED 不携带身份；没有执行身份的内部线程（如维护压缩分支）也允许身份为空。 jobs 当前仅包含 Driver 的任务，尚不投影子 Join。
@@ -140,7 +141,7 @@ public record ExecutionActivity(
       if (identity == null
           && continuation
           && state.headIgnoringTrailingControlEntries().payload()
-              instanceof fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload end) {
+              instanceof CompactionEndPayload end) {
         identity =
             ownIdentity(tx.entries().find(end.compactionStartEntryId()).orElseThrow(), thread.id());
       }

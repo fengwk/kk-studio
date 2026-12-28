@@ -21,12 +21,13 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 
 /**
  * Runtime 的窄 Agent Driver 契约。
  *
  * <p>Driver 是 Runtime 端口的实现者：只按锁定 Thread 视图准备 Turn、推进已完成响应、投影中立活动/诊断与停止私有执行。组合根向 {@link
- * fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry} 注册所有可用 Driver，Runtime 按当前 Turn 的
+ * DriverRegistry} 注册所有可用 Driver，Runtime 按当前 Turn 的
  * {@link TurnIdentity.AgentRef#driverId()} 路由。Runtime 不动态加载 Driver，不传递 ServiceLocator，也不读取 Driver
  * 私有状态类型。
  *

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator;
 
 /**
  * 请求上下文 token 的纯估算：只用 root-to-head {@link EntryPath} 与调用方已准备好的 system instruction，不读 Store、不读 时钟、不写
@@ -34,7 +35,7 @@ import java.util.UUID;
  * CompactionPrompts#compactedContext} 的 summary wrapper，因此「估算的上下文」与正式发送的 provider 请求同源。
  *
  * <p>本类是 {@code runtime.compaction} 的实现细节：内核外部只经 {@link
- * fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator} 端口消费请求估算，端口实现由组合根用本类的 {@link
+ * RequestTokenEstimator} 端口消费请求估算，端口实现由组合根用本类的 {@link
  * #estimateRequestTokens} 方法引用提供。
  */
 public final class TokenEstimator {
