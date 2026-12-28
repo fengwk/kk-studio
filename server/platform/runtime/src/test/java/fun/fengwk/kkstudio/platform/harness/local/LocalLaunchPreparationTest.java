@@ -28,7 +28,8 @@ class LocalLaunchPreparationTest {
     var root = UUID.randomUUID();
     var space = UUID.randomUUID();
     var environment = UUID.randomUUID();
-    var execution = new Execution(turn, actor, session, root, space, environment, "/workspace");
+    var execution =
+        new Execution(turn, actor, session, session, root, space, environment, "/workspace");
     var target = new TempExecutionTarget(actor, space, session, root, environment, "/workspace");
     var inputs = mock(LocalInputMaterializer.class);
     var history = mock(HistoryTempMaterializer.class);

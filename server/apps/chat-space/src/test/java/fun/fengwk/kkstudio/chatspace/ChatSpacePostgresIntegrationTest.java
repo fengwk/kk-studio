@@ -2628,7 +2628,14 @@ class ChatSpacePostgresIntegrationTest {
             .orElseThrow();
     var execution =
         new Execution(
-            UUID.randomUUID(), member, session, root, space, environment, "/workspace/project");
+            UUID.randomUUID(),
+            member,
+            session,
+            session,
+            root,
+            space,
+            environment,
+            "/workspace/project");
     var json = new ObjectMapper();
     var first = json.readTree(inspect.execute(execution, List.of()).getResultJson());
     assertEquals(space.toString(), first.path("space").path("id").asText());
@@ -2810,7 +2817,14 @@ class ChatSpacePostgresIntegrationTest {
     ObjectMapper json = context.getBean(ObjectMapper.class);
     Execution execution =
         new Execution(
-            UUID.randomUUID(), member, session, root, space, environment, "/workspace/project");
+            UUID.randomUUID(),
+            member,
+            session,
+            session,
+            root,
+            space,
+            environment,
+            "/workspace/project");
 
     Set<UUID> seen = new HashSet<>();
     List<String> cursors = new ArrayList<>();

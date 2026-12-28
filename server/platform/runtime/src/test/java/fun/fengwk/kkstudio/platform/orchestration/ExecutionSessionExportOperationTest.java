@@ -131,6 +131,7 @@ class ExecutionSessionExportOperationTest {
         new Execution(
             UUID.randomUUID(),
             UUID.randomUUID(),
+            UUID.randomUUID(),
             session,
             threadId,
             UUID.randomUUID(),
@@ -146,7 +147,7 @@ class ExecutionSessionExportOperationTest {
         new TempExecutionTarget(
             execution.actor(),
             execution.space(),
-            execution.session(),
+            execution.rootSession(),
             execution.rootThread(),
             execution.environment(),
             execution.cwd());

@@ -152,6 +152,7 @@ class ExecutionSessionHistoryOperationTest {
         UUID.randomUUID(),
         UUID.randomUUID(),
         sessionId,
+        sessionId,
         threadId,
         UUID.randomUUID(),
         UUID.randomUUID(),

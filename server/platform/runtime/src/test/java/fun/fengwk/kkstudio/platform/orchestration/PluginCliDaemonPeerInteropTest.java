@@ -161,6 +161,7 @@ class PluginCliDaemonPeerInteropTest {
             TURN_ID,
             ACTOR,
             sessionId,
+            sessionId,
             UUID.randomUUID(),
             UUID.randomUUID(),
             ENVIRONMENT.value(),

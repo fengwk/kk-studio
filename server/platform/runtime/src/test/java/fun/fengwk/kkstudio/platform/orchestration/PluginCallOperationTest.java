@@ -782,6 +782,13 @@ class PluginCallOperationTest {
 
   private ExecutionLookup.Execution execution(UUID owner, UUID turn) {
     return new ExecutionLookup.Execution(
-        turn, owner, session, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "/tmp");
+        turn,
+        owner,
+        session,
+        session,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        "/tmp");
   }
 }
