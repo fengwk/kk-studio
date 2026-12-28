@@ -12,6 +12,8 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
@@ -19,24 +21,20 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
-import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Registers public root turn-end workspace checkpoints in the turn-closing transaction. Multiple
- * closures without a controllable boundary between them supersede earlier pending rows so a later
- * filesystem snapshot is never attributed to an older turn end.
+ * Registers public root turn-end workspace checkpoints in the turn-closing transaction. A prior
+ * still-pending boundary is never overwritten: a colliding new capture boundary fails explicitly
+ * via the processor's transient retry path after the earlier capture settles.
  */
 @Component
 public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
 
   private static final String LOCAL_DRIVER_ID = "local";
-  private static final String PENDING_QUERY =
-      "select exists (select 1 from workspace_checkpoint "
-          + "where thread_id = ? and commit_id is null and unavailable_reason is null)";
 
   private final EnvironmentHostRoutes hostRoutes;
   private final ObjectProvider<ThreadWorkspaces> threadWorkspaces;
@@ -58,12 +56,24 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
     }
   }
 
+  @Override
+  public void beforeCommit(PostgresqlHarnessTransaction tx) {
+    // Deferring Work requests until callback completion lets business THREAD/TOOL work locks settle
+    // first; WORK_TYPE rank 1000 then always acquires ascending Work locks without bypassing
+    // WorkStore.
+    for (UUID turnEndEntryId : tx.workspaceWorkRequests()) {
+      if (WorkspaceCheckpoints.isPendingEntry(tx, turnEndEntryId)) {
+        tx.work().request(new WorkTarget(WorkspaceCheckpoints.WORK_TYPE, turnEndEntryId));
+      }
+    }
+  }
+
   private void fenceTurnStart(PostgresqlHarnessTransaction tx, TurnStartPayload start) {
     if (start.reason() != TurnStartReason.INPUT && start.reason() != TurnStartReason.CONTINUATION) {
       return;
     }
     ThreadState thread = tx.threads().find(start.ownerThreadId()).orElse(null);
-    if (thread != null && isPending(tx, thread.rootThreadId())) {
+    if (thread != null && WorkspaceCheckpoints.isPendingThread(tx, thread.rootThreadId())) {
       throw new WorkspaceCheckpointPendingException(thread.id(), thread.rootThreadId());
     }
   }
@@ -106,16 +116,6 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
     Directory directory = placement.get();
     UUID environmentId = directory.environmentId();
 
-    tx.updateJdbc(
-        """
-        update workspace_checkpoint
-        set unavailable_reason = ?, updated_at = ?
-        where thread_id = ? and commit_id is null and unavailable_reason is null
-        """,
-        WorkspaceVersions.REASON_BOUNDARY_SUPERSEDED,
-        PostgresqlHarnessRows.timestamp(tx.now()),
-        thread.id());
-
     if (directory.mode() != WorkspaceMode.MANAGED) {
       insertUnavailable(
           tx,
@@ -146,6 +146,15 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
       return;
     }
 
+    if (WorkspaceCheckpoints.isPendingThread(tx, thread.id())) {
+      // Never overwrite the older pending boundary or start a stale host snapshot for it. Throwing
+      // TurnResolveTransientException rolls back this closure and triggers ThreadProcessor's
+      // existing
+      // ownership-fenced retry after the older capture settles.
+      throw new TurnResolveTransientException(
+          "previous workspace checkpoint capture is still pending for this Thread", null);
+    }
+
     tx.updateJdbc(
         """
         insert into workspace_checkpoint (
@@ -160,9 +169,7 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
         ready.get().daemonInstanceId(),
         PostgresqlHarnessRows.timestamp(tx.now()),
         PostgresqlHarnessRows.timestamp(tx.now()));
-    DurableWorkStore work =
-        WorkspaceCheckpoints.workStore(tx, WorkspaceCheckpoints.WORK_TYPE.value());
-    work.request(entry.id(), environmentId);
+    tx.addWorkspaceWorkRequest(entry.id());
   }
 
   private String immediateUnavailableReason(
@@ -182,18 +189,48 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
     if (start.reason() != TurnStartReason.INPUT && start.reason() != TurnStartReason.CONTINUATION) {
       return WorkspaceVersions.REASON_NON_MODEL_CONTROL;
     }
-    boolean backgroundShellRunning =
-        Boolean.TRUE.equals(
-            tx.queryForObject(
-                """
-                select exists (
+    return hasConcurrentWriters(tx, thread.id()) ? WorkspaceVersions.REASON_CONCURRENT_WRITE : null;
+  }
+
+  /**
+   * Background shells, unfinished internal child tasks on the same execution tree, unconfirmed
+   * tool/runtime exits and parallel non-terminal tools can all write after this logical TURN_END.
+   */
+  private static boolean hasConcurrentWriters(PostgresqlHarnessTransaction tx, UUID rootThreadId) {
+    return Boolean.TRUE.equals(
+        tx.queryForObject(
+            """
+            select (
+                exists (
                     select 1 from harness_shell_job j
                     join harness_thread t on t.id = j.thread_id
                     where t.root_thread_id = ? and j.status in ('READY', 'RUNNING'))
-                """,
-                Boolean.class,
-                thread.id()));
-    return backgroundShellRunning ? WorkspaceVersions.REASON_CONCURRENT_WRITE : null;
+                or exists (
+                    select 1 from harness_thread_join j
+                    where j.parent_thread_id in (
+                        select id from harness_thread where root_thread_id = ?)
+                      and j.terminal_entry_id is null)
+                or exists (
+                    select 1 from durable_work w
+                    join harness_thread t on t.id = w.target_id
+                    where t.root_thread_id = ? and t.id <> ? and w.target_kind = 'THREAD')
+                or exists (
+                    select 1 from harness_execution_exit x
+                    join harness_thread t on t.id = x.thread_id
+                    where t.root_thread_id = ? and x.status = 'UNCONFIRMED' and x.kind <> 'DRIVER')
+                or exists (
+                    select 1 from harness_tool_invocation i
+                    join harness_thread t on t.id = i.thread_id
+                    where t.root_thread_id = ? and i.status in ('READY', 'RUNNING'))
+            )
+            """,
+            Boolean.class,
+            rootThreadId,
+            rootThreadId,
+            rootThreadId,
+            rootThreadId,
+            rootThreadId,
+            rootThreadId));
   }
 
   private static boolean isOwnPublicRootTurn(PostgresqlHarnessTransaction tx, ThreadState thread) {
@@ -202,10 +239,6 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
         && thread.rootThreadId().equals(thread.id())
         && thread.kind() == ThreadKind.USER
         && tx.isLocked(LockKey.thread(thread.id()));
-  }
-
-  private static boolean isPending(PostgresqlHarnessTransaction tx, UUID rootThreadId) {
-    return Boolean.TRUE.equals(tx.queryForObject(PENDING_QUERY, Boolean.class, rootThreadId));
   }
 
   private static void insertUnavailable(

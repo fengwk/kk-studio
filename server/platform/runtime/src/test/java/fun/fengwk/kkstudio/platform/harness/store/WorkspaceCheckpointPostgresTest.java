@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,6 +15,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -32,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -44,16 +47,27 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
+import fun.fengwk.kkstudio.work.WorkNotifications;
 
 import javax.sql.DataSource;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 class WorkspaceCheckpointPostgresTest {
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
@@ -65,6 +79,7 @@ class WorkspaceCheckpointPostgresTest {
   private DataSource dataSource;
   private JdbcTemplate jdbc;
   private HarnessStore store;
+  private WorkspaceCheckpointRecorder recorder;
   private EnvironmentHostRoutes hostRoutes;
   private HostWorkspace host;
   private ThreadWorkspaces workspaces;
@@ -106,6 +121,7 @@ class WorkspaceCheckpointPostgresTest {
     when(host.available(any())).thenReturn(true);
     when(host.snapshot(any(), any())).thenReturn(COMMIT);
 
+    recorder = new WorkspaceCheckpointRecorder(hostRoutes, workspacesProvider);
     store =
         new PostgresqlBuiltinHarnessStore(
             dataSource,
@@ -113,7 +129,7 @@ class WorkspaceCheckpointPostgresTest {
             PostgresqlHarnessStoreFixture.idGenerator(),
             PostgresqlHarnessStoreFixture.notificationBus(dataSource),
             List.of(WorkspaceCheckpoints.storageFactory()),
-            new WorkspaceCheckpointRecorder(hostRoutes, workspacesProvider));
+            recorder);
   }
 
   @Test
@@ -143,14 +159,30 @@ class WorkspaceCheckpointPostgresTest {
     WorkspaceVersions versions = new PostgresqlWorkspaceVersions(JdbcClient.create(dataSource));
     assertTrue(versions.findCommit(seed.sessionId, endId).isEmpty());
     assertTrue(versions.findMissingReason(seed.sessionId, endId).isEmpty());
+    assertTrue(versions.isPending(seed.threadId));
+    assertFalse(versions.isPending(UUID.randomUUID()));
+    assertEquals(
+        Optional.of(new WorkspaceVersions.Snapshot(null, null)),
+        versions.findSnapshot(seed.sessionId, endId));
+    assertTrue(versions.findSnapshot(seed.sessionId, endId).orElseThrow().pending());
     assertEquals(1, countWork(WorkspaceCheckpoints.WORK_TYPE.value(), endId));
 
+    store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId);
+          tx.work().request(new WorkTarget(WorkTargetType.THREAD, seed.threadId));
+          return null;
+        });
     new WorkspaceCheckpointProcessor(
             providerOf(store), JdbcClient.create(dataSource), hostRoutes, hostProvider)
         .process(claimCheckpoint(endId));
 
     assertTrue(!Boolean.TRUE.equals(transactionActive.get()));
     assertEquals(Optional.of(COMMIT), versions.findCommit(seed.sessionId, endId));
+    assertFalse(versions.isPending(seed.threadId));
+    assertEquals(
+        Optional.of(new WorkspaceVersions.Snapshot(COMMIT, null)),
+        versions.findSnapshot(seed.sessionId, endId));
     assertTrue(versions.findMissingReason(seed.sessionId, endId).isEmpty());
     assertTrue(versions.findCommit(UUID.randomUUID(), endId).isEmpty());
     assertEquals(0, countWork(WorkspaceCheckpoints.WORK_TYPE.value(), endId));
@@ -524,6 +556,292 @@ class WorkspaceCheckpointPostgresTest {
     assertEquals(0, countWork(WorkspaceCheckpoints.WORK_TYPE.value(), failedEnd));
   }
 
+  @Test
+  void priorPendingBoundaryIsNeverOverwrittenAndUsesExistingTransientRetry() {
+    ThreadSeed seed = seedPublicThread("builtin", TurnStartReason.INPUT);
+    when(workspaces.find(seed.threadId))
+        .thenReturn(
+            Optional.of(new Directory(seed.sessionId, ENV_ID, WorkspaceMode.MANAGED, "/m")));
+    UUID firstEnd = closeTurn(seed, TurnEndOutcome.COMPLETED);
+    WorkspaceVersions versions = new PostgresqlWorkspaceVersions(JdbcClient.create(dataSource));
+    assertTrue(versions.isPending(seed.threadId));
+
+    UUID collidingEnd = UUID.randomUUID();
+    assertThrows(
+        TurnResolveTransientException.class,
+        () ->
+            store.transaction(
+                tx -> {
+                  tx.threads().lock(seed.threadId);
+                  recorder.afterEntryInserted(
+                      (PostgresqlHarnessTransaction) tx,
+                      new Entry(
+                          collidingEnd,
+                          seed.sessionId,
+                          seed.lastEndId,
+                          new TurnEndPayload(
+                              seed.startId, TurnEndOutcome.COMPLETED, false, null, null),
+                          tx.now()));
+                  return null;
+                }));
+
+    assertTrue(versions.isPending(seed.threadId));
+    assertEquals(
+        Optional.of(new WorkspaceVersions.Snapshot(null, null)),
+        versions.findSnapshot(seed.sessionId, firstEnd));
+    assertEquals(0, countRows(collidingEnd));
+    assertEquals(1, countRowsByThread(seed.threadId));
+    assertEquals(1, countWork(WorkspaceCheckpoints.WORK_TYPE.value(), firstEnd));
+
+    // Once the earlier capture settles, the retried closure can proceed without stale host writes.
+    new WorkspaceCheckpointProcessor(
+            providerOf(store), JdbcClient.create(dataSource), hostRoutes, hostProvider)
+        .process(claimCheckpoint(firstEnd));
+    assertFalse(versions.isPending(seed.threadId));
+    assertEquals(Optional.of(COMMIT), versions.findCommit(seed.sessionId, firstEnd));
+    verify(host, times(1)).snapshot(any(), eq(firstEnd));
+  }
+
+  @Test
+  void unfinishedChildTasksUnconfirmedExitsAndParallelToolsAreImmediateUnavailable() {
+    ThreadSeed childRoot = seedPublicThread("builtin", TurnStartReason.INPUT);
+    when(workspaces.find(childRoot.threadId))
+        .thenReturn(
+            Optional.of(new Directory(childRoot.sessionId, ENV_ID, WorkspaceMode.MANAGED, "/m")));
+    UUID childId = UUID.randomUUID();
+    jdbc.update(
+        "insert into harness_thread (id, session_id, parent_thread_id, head_entry_id, name, root_thread_id, kind, execution_control, input_through_sequence, next_command_sequence, version) values (?, ?, ?, ?, 'child', ?, 'SUBAGENT', 'RUNNABLE', 0, 1, 0)",
+        childId,
+        childRoot.sessionId,
+        childRoot.threadId,
+        childRoot.turnParentId,
+        childRoot.threadId);
+    jdbc.update(
+        "insert into durable_work (target_kind, target_id, available_at, wake_version) values ('THREAD', ?, current_timestamp, 1)",
+        childId);
+    assertMissingOnly(
+        closeTurn(childRoot, TurnEndOutcome.COMPLETED), WorkspaceVersions.REASON_CONCURRENT_WRITE);
+
+    ThreadSeed exitSeed = seedPublicThread("builtin", TurnStartReason.INPUT);
+    when(workspaces.find(exitSeed.threadId))
+        .thenReturn(
+            Optional.of(new Directory(exitSeed.sessionId, ENV_ID, WorkspaceMode.MANAGED, "/m")));
+    jdbc.update(
+        "insert into harness_execution_exit (execution_id, thread_id, turn_start_entry_id, invocation_id, attempt, owner_lease_token, kind, status) values (?, ?, ?, ?, 1, ?, 'TOOL', 'UNCONFIRMED')",
+        UUID.randomUUID(),
+        exitSeed.threadId,
+        exitSeed.startId,
+        UUID.randomUUID(),
+        UUID.randomUUID());
+    assertMissingOnly(
+        closeTurn(exitSeed, TurnEndOutcome.COMPLETED), WorkspaceVersions.REASON_CONCURRENT_WRITE);
+
+    ThreadSeed parallelTool = seedPublicThread("builtin", TurnStartReason.INPUT);
+    when(workspaces.find(parallelTool.threadId))
+        .thenReturn(
+            Optional.of(
+                new Directory(parallelTool.sessionId, ENV_ID, WorkspaceMode.MANAGED, "/m")));
+    UUID closeAssist = parallelTool.turnParentId;
+    jdbc.update(
+        "insert into harness_tool_invocation (id, thread_id, turn_start_entry_id, assistant_entry_id, call_index, call, status, attempt) values (?, ?, ?, ?, 0, '{}'::jsonb, 'RUNNING', 1)",
+        UUID.randomUUID(),
+        parallelTool.threadId,
+        parallelTool.startId,
+        closeAssist);
+    assertMissingOnly(
+        closeTurn(parallelTool, TurnEndOutcome.COMPLETED),
+        WorkspaceVersions.REASON_CONCURRENT_WRITE);
+    verify(host, never()).snapshot(any(), any());
+  }
+
+  @Test
+  void schemaConstrainsCommitHexAndPendingHostAndSupportsSha256Commits() {
+    ThreadSeed seed = seedPublicThread("builtin", TurnStartReason.INPUT);
+    // Pending row with missing environment or daemon stamp violates ck_workspace_checkpoint_result.
+    assertThrows(
+        DataIntegrityViolationException.class,
+        () ->
+            jdbc.update(
+                "insert into workspace_checkpoint (session_id, turn_end_entry_id, thread_id, environment_id, daemon_instance_id, commit_id, unavailable_reason) values (?, ?, ?, null, ?, null, null)",
+                seed.sessionId,
+                seed.startId,
+                seed.threadId,
+                DAEMON_ID));
+    assertThrows(
+        DataIntegrityViolationException.class,
+        () ->
+            jdbc.update(
+                "insert into workspace_checkpoint (session_id, turn_end_entry_id, thread_id, environment_id, daemon_instance_id, commit_id, unavailable_reason) values (?, ?, ?, ?, null, null, null)",
+                seed.sessionId,
+                seed.startId,
+                seed.threadId,
+                ENV_ID));
+
+    when(workspaces.find(seed.threadId))
+        .thenReturn(
+            Optional.of(new Directory(seed.sessionId, ENV_ID, WorkspaceMode.MANAGED, "/m")));
+    UUID badEnd = closeTurn(seed, TurnEndOutcome.COMPLETED);
+    assertThrows(
+        DataIntegrityViolationException.class,
+        () ->
+            jdbc.update(
+                "update workspace_checkpoint set commit_id = 'ABC123' where turn_end_entry_id = ?",
+                badEnd));
+    assertThrows(
+        DataIntegrityViolationException.class,
+        () ->
+            jdbc.update(
+                "update workspace_checkpoint set commit_id = ? where turn_end_entry_id = ?",
+                "A".repeat(40),
+                badEnd));
+
+    String sha256 = "b".repeat(64);
+    when(host.snapshot(any(), any())).thenReturn(sha256);
+    new WorkspaceCheckpointProcessor(
+            providerOf(store), JdbcClient.create(dataSource), hostRoutes, hostProvider)
+        .process(claimCheckpoint(badEnd));
+    WorkspaceVersions versions = new PostgresqlWorkspaceVersions(JdbcClient.create(dataSource));
+    assertEquals(Optional.of(sha256), versions.findCommit(seed.sessionId, badEnd));
+    assertEquals(
+        new WorkspaceVersions.Snapshot(sha256, null),
+        versions.findSnapshot(seed.sessionId, badEnd).orElseThrow());
+
+    // Non-hex host output is recorded as an explicit failure instead of poisoning the DB
+    // constraint.
+    ThreadSeed invalidHost = seedPublicThread("builtin", TurnStartReason.INPUT);
+    when(workspaces.find(invalidHost.threadId))
+        .thenReturn(
+            Optional.of(new Directory(invalidHost.sessionId, ENV_ID, WorkspaceMode.MANAGED, "/m")));
+    UUID invalidEnd = closeTurn(invalidHost, TurnEndOutcome.COMPLETED);
+    when(host.snapshot(any(), any())).thenReturn("not-a-commit");
+    new WorkspaceCheckpointProcessor(
+            providerOf(store), JdbcClient.create(dataSource), hostRoutes, hostProvider)
+        .process(claimCheckpoint(invalidEnd));
+    assertEquals(
+        Optional.of(WorkspaceVersions.REASON_SNAPSHOT_FAILED),
+        versions.findMissingReason(invalidHost.sessionId, invalidEnd));
+  }
+
+  @Test
+  void realDispatcherSettlesDisconnectedCaptureWithoutShortPolling() throws Exception {
+    assertFalse(WorkspaceCheckpoints.WORK_TYPE.environmentAffinity());
+    ThreadSeed seed = seedPublicThread("builtin", TurnStartReason.INPUT);
+    when(workspaces.find(seed.threadId))
+        .thenReturn(
+            Optional.of(new Directory(seed.sessionId, ENV_ID, WorkspaceMode.MANAGED, "/m")));
+    UUID endId = closeTurn(seed, TurnEndOutcome.COMPLETED);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId);
+          tx.work().request(new WorkTarget(WorkTargetType.THREAD, seed.threadId));
+          return null;
+        });
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_kind = ? and target_id = ? and required_environment_id is null",
+            Integer.class,
+            WorkspaceCheckpoints.WORK_TYPE.value(),
+            endId));
+
+    // Environment disconnects after turn commit; even with no READY route row, non-affine work is
+    // claimed.
+    currentRoute.set(Optional.empty());
+    jdbc.update("delete from environment_connection where environment_id = ?", ENV_ID);
+
+    CountDownLatch threadSettled = new CountDownLatch(1);
+    AtomicInteger turnStartsCommitted = new AtomicInteger();
+    UUID nextStartId = UUID.randomUUID();
+    WorkspaceCheckpointProcessor processor =
+        new WorkspaceCheckpointProcessor(
+            providerOf(store), JdbcClient.create(dataSource), hostRoutes, hostProvider);
+    WorkspaceCheckpointThreadFence fence = new WorkspaceCheckpointThreadFence(providerOf(store));
+    Consumer<ClaimedWork> threadHandler =
+        fence.wrap(
+            claim ->
+                store.transaction(
+                    tx -> {
+                      tx.threads().lock(seed.threadId);
+                      tx.entries()
+                          .insert(
+                              new Entry(
+                                  nextStartId,
+                                  seed.sessionId,
+                                  seed.lastEndId,
+                                  new TurnStartPayload(
+                                      TurnStartReason.CONTINUATION,
+                                      new BranchSettings(seed.agentId, null),
+                                      seed.threadId,
+                                      null,
+                                      seed.identity),
+                                  tx.now()));
+                      if (tx.work().lockClaimed(claim).isPresent()) {
+                        tx.work().complete(claim);
+                      }
+                      turnStartsCommitted.incrementAndGet();
+                      threadSettled.countDown();
+                      return null;
+                    }));
+    Map<WorkTargetType, Consumer<ClaimedWork>> handlers =
+        Map.of(
+            WorkTargetType.THREAD,
+            threadHandler,
+            WorkspaceCheckpoints.WORK_TYPE,
+            processor::process);
+
+    ExecutorService drain = Executors.newSingleThreadExecutor();
+    ExecutorService workers = Executors.newFixedThreadPool(2);
+    ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor();
+    PostgresNotificationBus bus =
+        new PostgresNotificationBus(
+            jdbc, () -> Duration.ofMillis(100), () -> Duration.ofMillis(200));
+    // Poll interval 30s and fence fallback 5s: finishing within 3s can only come from completion
+    // wake.
+    HarnessWorkDispatcherConfig config =
+        new HarnessWorkDispatcherConfig(
+            Duration.ofSeconds(30), Duration.ofSeconds(30), Duration.ofMillis(250), 4);
+    HarnessWorkDispatcher dispatcher =
+        new HarnessWorkDispatcher(
+            UUID.randomUUID(), store, config, drain, workers, poller, handlers);
+    try {
+      WorkNotifications.subscribe(
+          bus,
+          List.of(WorkTargetType.THREAD.value(), WorkspaceCheckpoints.WORK_TYPE.value()),
+          dispatcher::wake);
+      bus.start();
+      dispatcher.start();
+      assertTrue(
+          threadSettled.await(3, TimeUnit.SECONDS),
+          "real dispatcher must claim non-affine WS work, settle offline reason and wake THREAD");
+      verify(host, never()).snapshot(any(), any());
+      WorkspaceVersions versions = new PostgresqlWorkspaceVersions(JdbcClient.create(dataSource));
+      assertEquals(
+          Optional.of(WorkspaceVersions.REASON_HOST_DISCONNECTED),
+          versions.findMissingReason(seed.sessionId, endId));
+      assertFalse(versions.isPending(seed.threadId));
+      assertEquals(1, turnStartsCommitted.get());
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from harness_entry where id = ?", Integer.class, nextStartId));
+      assertEquals(0, countWork(WorkspaceCheckpoints.WORK_TYPE.value(), endId));
+      assertEquals(
+          0,
+          jdbc.queryForObject(
+              "select count(*) from durable_work where target_kind = 'THREAD' and target_id = ?",
+              Integer.class,
+              seed.threadId));
+      Thread.sleep(300);
+      assertEquals(1, turnStartsCommitted.get(), "no periodic re-run after settlement");
+    } finally {
+      dispatcher.stop();
+      bus.stop();
+      drain.shutdownNow();
+      workers.shutdownNow();
+      poller.shutdownNow();
+    }
+  }
+
   private UUID closeTurn(ThreadSeed seed, TurnEndOutcome outcome) {
     UUID endId = UUID.randomUUID();
     TurnEndReason reason = outcome == TurnEndOutcome.STOPPED ? TurnEndReason.USER_STOP : null;
@@ -534,6 +852,7 @@ class WorkspaceCheckpointPostgresTest {
           UUID parent = seed.turnParentId;
           if (outcome == TurnEndOutcome.COMPLETED) {
             UUID assistantId = UUID.randomUUID();
+            seed.assistantEntryId = assistantId;
             tx.entries()
                 .insert(
                     new Entry(
@@ -638,7 +957,7 @@ class WorkspaceCheckpointPostgresTest {
                         WorkspaceCheckpoints.WORK_TYPE,
                         UUID.randomUUID(),
                         Duration.ofSeconds(30),
-                        NODE_ID))
+                        null))
         .orElseThrow();
   }
 
@@ -690,6 +1009,7 @@ class WorkspaceCheckpointPostgresTest {
     final TurnIdentity identity;
     UUID lastEndId;
     UUID turnParentId;
+    UUID assistantEntryId;
 
     ThreadSeed(UUID sessionId, UUID threadId, UUID startId, UUID agentId, TurnIdentity identity) {
       this.sessionId = sessionId;

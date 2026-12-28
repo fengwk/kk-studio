@@ -41,6 +41,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -143,6 +145,16 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
 
   WorkspaceCheckpointHook checkpointHook() {
     return checkpointHook;
+  }
+
+  private final Set<UUID> workspaceWorkRequests = new TreeSet<>();
+
+  void addWorkspaceWorkRequest(UUID turnEndEntryId) {
+    workspaceWorkRequests.add(turnEndEntryId);
+  }
+
+  Set<UUID> workspaceWorkRequests() {
+    return workspaceWorkRequests;
   }
 
   /** 关闭事务 handle 并清空事务内 EntryPath 局部缓存。 */

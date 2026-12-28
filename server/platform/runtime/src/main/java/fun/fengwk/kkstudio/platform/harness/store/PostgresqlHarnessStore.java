@@ -178,6 +178,9 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
                         checkpointHook);
                 try {
                   T value = callback.apply(transaction);
+                  if (checkpointHook != null) {
+                    checkpointHook.beforeCommit(transaction);
+                  }
                   transaction.rethrowDatabaseFailure();
                   if (outerTransaction && !pending.isEmpty()) {
                     registerOuterAfterCommit(List.copyOf(pending));

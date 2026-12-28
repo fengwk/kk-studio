@@ -7,7 +7,6 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Duration;
@@ -18,7 +17,12 @@ import java.util.function.Consumer;
 @Component
 public class WorkspaceCheckpointThreadFence {
   private static final Logger log = LoggerFactory.getLogger(WorkspaceCheckpointThreadFence.class);
-  private static final Duration RETRY_DELAY = Duration.ofMillis(200);
+
+  /**
+   * Crash-safety fallback only: the normal path clears the lease here and capture completion pulls
+   * due time to now and notifies durable_work in the result transaction, waking THREAD immediately.
+   */
+  private static final Duration FALLBACK_DELAY = Duration.ofSeconds(5);
 
   private final ObjectProvider<HarnessStore> stores;
 
@@ -47,15 +51,12 @@ public class WorkspaceCheckpointThreadFence {
           .transaction(
               tx -> {
                 if (tx.work().lockClaimed(claim).isPresent()) {
-                  tx.work().reschedule(claim, RETRY_DELAY);
+                  tx.work().reschedule(claim, FALLBACK_DELAY);
                 }
                 return null;
               });
     } catch (RuntimeException failure) {
-      log.warn(
-          "Failed to defer THREAD work {} behind workspace checkpoint; lease will expire",
-          new WorkTarget(WorkTargetType.THREAD, claim.target().id()),
-          failure);
+      log.warn("Failed to defer THREAD work {} behind workspace checkpoint", claim.target().id());
     }
   }
 }

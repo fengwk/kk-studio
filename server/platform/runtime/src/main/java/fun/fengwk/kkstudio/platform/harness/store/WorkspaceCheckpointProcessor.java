@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
@@ -20,6 +21,7 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * Executes claimed workspace snapshots outside database transactions and records fenced outcomes.
@@ -27,6 +29,7 @@ import java.util.UUID;
 @Component
 public class WorkspaceCheckpointProcessor {
   private static final Logger log = LoggerFactory.getLogger(WorkspaceCheckpointProcessor.class);
+  private static final Pattern COMMIT_PATTERN = Pattern.compile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$");
 
   private record Row(
       UUID sessionId,
@@ -99,7 +102,7 @@ public class WorkspaceCheckpointProcessor {
             host.snapshot(
                 new HostWorkspace.Target(stamp, row.sessionId(), row.threadId()),
                 row.turnEndEntryId());
-        if (commit == null || commit.isBlank()) {
+        if (commit == null || !COMMIT_PATTERN.matcher(commit).matches()) {
           commit = null;
           failureReason = WorkspaceVersions.REASON_SNAPSHOT_FAILED;
         }
@@ -108,10 +111,10 @@ public class WorkspaceCheckpointProcessor {
       commit = null;
       failureReason = failureReason(failure);
       log.warn(
-          "Workspace snapshot failed for session={} turnEndEntryId={}: {}",
+          "Workspace snapshot failed for session={} turnEndEntryId={} reason={}",
           row.sessionId(),
           row.turnEndEntryId(),
-          failure.toString());
+          failureReason);
     }
     settle(claim, row.threadId(), commit, failureReason);
   }
@@ -149,10 +152,20 @@ public class WorkspaceCheckpointProcessor {
   }
 
   private void settle(ClaimedWork claim, UUID threadId, String commit, String failureReason) {
+    // Strict lock order: owning Thread -> THREAD Work (rank 0) -> WS Work (rank 1000). THREAD wake
+    // uses the already-locked WorkStore row; no DurableWorkStore bypass is involved.
     store()
         .transaction(
             tx -> {
               PostgresqlHarnessTransaction pgTx = (PostgresqlHarnessTransaction) tx;
+              if (tx.threads().lock(threadId).isEmpty()) {
+                if (tx.work().lockClaimed(claim).isPresent()) {
+                  tx.work().complete(claim);
+                }
+                return null;
+              }
+              boolean hasThreadWork =
+                  tx.work().lock(new WorkTarget(WorkTargetType.THREAD, threadId)).isPresent();
               if (tx.work().lockClaimed(claim).isEmpty()) {
                 return null;
               }
@@ -168,9 +181,8 @@ public class WorkspaceCheckpointProcessor {
                       PostgresqlHarnessRows.timestamp(tx.now()),
                       claim.target().id());
               tx.work().complete(claim);
-              if (updated == 1) {
-                WorkspaceCheckpoints.workStore(pgTx, WorkTargetType.THREAD.value())
-                    .request(threadId);
+              if (updated == 1 && hasThreadWork) {
+                tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
               }
               return null;
             });

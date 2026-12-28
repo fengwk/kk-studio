@@ -858,8 +858,10 @@ create table workspace_checkpoint (
         references harness_thread (session_id, id) on delete cascade,
     constraint ck_workspace_checkpoint_result check (
         (commit_id is null or unavailable_reason is null)
-        and (commit_id is null or btrim(commit_id) <> '')
+        and (commit_id is null or commit_id ~ '^([0-9a-f]{40}|[0-9a-f]{64})$')
         and (unavailable_reason is null or btrim(unavailable_reason) <> '')
+        and (commit_id is not null or unavailable_reason is not null
+             or (environment_id is not null and daemon_instance_id is not null))
     )
 );
 

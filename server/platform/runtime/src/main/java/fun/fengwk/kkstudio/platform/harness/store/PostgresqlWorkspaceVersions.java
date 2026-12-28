@@ -19,30 +19,30 @@ public class PostgresqlWorkspaceVersions implements WorkspaceVersions {
   }
 
   @Override
-  public Optional<String> findCommit(UUID sessionId, UUID turnEndEntryId) {
+  public Optional<Snapshot> findSnapshot(UUID sessionId, UUID turnEndEntryId) {
     return jdbc.sql(
             """
-            select commit_id from workspace_checkpoint
+            select commit_id, unavailable_reason from workspace_checkpoint
             where session_id = :sessionId and turn_end_entry_id = :turnEndEntryId
-              and commit_id is not null
             """)
         .param("sessionId", Objects.requireNonNull(sessionId, "sessionId"))
         .param("turnEndEntryId", Objects.requireNonNull(turnEndEntryId, "turnEndEntryId"))
-        .query(String.class)
+        .query(
+            (rs, rowNum) ->
+                new Snapshot(rs.getString("commit_id"), rs.getString("unavailable_reason")))
         .optional();
   }
 
   @Override
-  public Optional<String> findMissingReason(UUID sessionId, UUID turnEndEntryId) {
-    return jdbc.sql(
-            """
-            select unavailable_reason from workspace_checkpoint
-            where session_id = :sessionId and turn_end_entry_id = :turnEndEntryId
-              and unavailable_reason is not null
-            """)
-        .param("sessionId", Objects.requireNonNull(sessionId, "sessionId"))
-        .param("turnEndEntryId", Objects.requireNonNull(turnEndEntryId, "turnEndEntryId"))
-        .query(String.class)
-        .optional();
+  public boolean isPending(UUID threadId) {
+    return Boolean.TRUE.equals(
+        jdbc.sql(
+                "select exists (select 1 from workspace_checkpoint where thread_id = :threadId and "
+                    + WorkspaceCheckpoints.PENDING_PREDICATE
+                    + ")")
+            .param("threadId", Objects.requireNonNull(threadId, "threadId"))
+            .query(Boolean.class)
+            .optional()
+            .orElse(false));
   }
 }

@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.util.Optional;
 import java.util.Set;
@@ -11,8 +10,15 @@ import java.util.UUID;
 public final class WorkspaceCheckpoints {
   public static final String STORAGE_DRIVER_ID = "workspace-checkpoint";
 
-  /** Environment-affine scheduling for turn-end snapshots; ranks after THREAD and TOOL work. */
-  public static final WorkTargetType WORK_TYPE = WorkTargetType.driver("WS_CHECKPOINT", true, 40);
+  static final String PENDING_PREDICATE = "commit_id is null and unavailable_reason is null";
+
+  /**
+   * Non-affine scheduling so any node can settle a capture (HostWorkspace routes cross-node and
+   * offline hosts settle explicitly). Rank is placed after all existing Work types so requests
+   * deferred to transaction end always follow business Work locks in lock-rank order.
+   */
+  public static final WorkTargetType WORK_TYPE =
+      WorkTargetType.driver("WS_CHECKPOINT", false, 1000);
 
   private WorkspaceCheckpoints() {}
 
@@ -41,7 +47,23 @@ public final class WorkspaceCheckpoints {
             });
   }
 
-  static DurableWorkStore workStore(PostgresqlHarnessTransaction tx, String targetType) {
-    return new DurableWorkStore(targetType, new PostgresqlDurableWorkJdbc(tx), tx::notifyChannel);
+  static boolean isPendingThread(PostgresqlHarnessTransaction tx, UUID threadId) {
+    return Boolean.TRUE.equals(
+        tx.queryForObject(
+            "select exists (select 1 from workspace_checkpoint where thread_id = ? and "
+                + PENDING_PREDICATE
+                + ")",
+            Boolean.class,
+            threadId));
+  }
+
+  static boolean isPendingEntry(PostgresqlHarnessTransaction tx, UUID turnEndEntryId) {
+    return Boolean.TRUE.equals(
+        tx.queryForObject(
+            "select exists (select 1 from workspace_checkpoint where turn_end_entry_id = ? and "
+                + PENDING_PREDICATE
+                + ")",
+            Boolean.class,
+            turnEndEntryId));
   }
 }
