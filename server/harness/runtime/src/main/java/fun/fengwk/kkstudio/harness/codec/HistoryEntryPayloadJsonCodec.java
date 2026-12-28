@@ -541,8 +541,7 @@ public final class HistoryEntryPayloadJsonCodec {
   private static NativeLaunchPayload decodeNativeLaunch(
       JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "NATIVE_LAUNCH");
-    JsonCodecSupport.requireFields(
-        node, NATIVE_LAUNCH_FIELDS, Set.of("identity"), "NATIVE_LAUNCH");
+    JsonCodecSupport.requireFields(node, NATIVE_LAUNCH_FIELDS, Set.of("identity"), "NATIVE_LAUNCH");
     JsonNode inputNode = node.get("input");
     if (inputNode == null || !inputNode.isArray()) {
       throw new IllegalArgumentException("NATIVE_LAUNCH.input must be an array");

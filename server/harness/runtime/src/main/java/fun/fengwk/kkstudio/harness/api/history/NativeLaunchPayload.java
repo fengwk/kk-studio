@@ -2,19 +2,19 @@ package fun.fengwk.kkstudio.harness.api.history;
 
 import org.jspecify.annotations.Nullable;
 
-import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
-
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
 /**
  * 一次原生普通输入启动的不可变事实：它不是模型回合，引用分支设置、归属 Thread 与本次输入，并可在执行路径锚定控制身份。
  *
- * <p>{@code identity} 仅在共享/Fork 复制后的历史快照中为空；执行路径写入必须使用 {@link #execution} 保证非空。
- * 持久化时 {@code identity} 只保存控制授权 UUID 引用字符串。
+ * <p>{@code identity} 仅在共享/Fork 复制后的历史快照中为空；执行路径写入必须使用 {@link #execution} 保证非空。 持久化时 {@code
+ * identity} 只保存控制授权 UUID 引用字符串。
  */
 public record NativeLaunchPayload(
     @Nullable TurnIdentity identity,
@@ -39,9 +39,7 @@ public record NativeLaunchPayload(
     input = List.copyOf(input);
     if (input.isEmpty()
         || input.stream()
-            .anyMatch(
-                message ->
-                    message == null || message.role() != AgentMessageRole.USER)) {
+            .anyMatch(message -> message == null || message.role() != AgentMessageRole.USER)) {
       throw new IllegalArgumentException("native launch requires USER input messages");
     }
   }

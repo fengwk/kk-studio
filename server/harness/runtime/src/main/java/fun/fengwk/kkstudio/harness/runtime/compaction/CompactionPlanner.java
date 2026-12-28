@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
-import fun.fengwk.kkstudio.harness.runtime.history.HistoryBodyMessages;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
@@ -18,6 +17,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.runtime.history.HistoryBodyMessages;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -155,8 +155,7 @@ public final class CompactionPlanner {
         if (visible[i]) {
           accumulated = Math.addExact(accumulated, TokenEstimator.estimateTokens(entries.get(i)));
           for (AgentMessage body : HistoryBodyMessages.bodyMessages(entries, i)) {
-            accumulated =
-                Math.addExact(accumulated, TokenEstimator.contentTokens(body.contents()));
+            accumulated = Math.addExact(accumulated, TokenEstimator.contentTokens(body.contents()));
           }
         }
       }

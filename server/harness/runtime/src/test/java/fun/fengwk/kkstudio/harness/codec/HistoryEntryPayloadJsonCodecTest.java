@@ -640,17 +640,23 @@ class HistoryEntryPayloadJsonCodecTest {
             List.of(user));
     assertEquals(failed, CODEC.decode(EntryType.NATIVE_TERMINAL, CODEC.encode(failed), resolver));
     var cancelled =
-        new NativeTerminalPayload(identity, OWNER_THREAD_ID, NativeTerminalStatus.CANCELLED, null, List.of(user));
+        new NativeTerminalPayload(
+            identity, OWNER_THREAD_ID, NativeTerminalStatus.CANCELLED, null, List.of(user));
     assertEquals(
         cancelled, CODEC.decode(EntryType.NATIVE_TERMINAL, CODEC.encode(cancelled), resolver));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new NativeTerminalPayload(identity, OWNER_THREAD_ID, NativeTerminalStatus.FAILED, null));
+        () ->
+            new NativeTerminalPayload(
+                identity, OWNER_THREAD_ID, NativeTerminalStatus.FAILED, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new NativeTerminalPayload(
-                identity, OWNER_THREAD_ID, NativeTerminalStatus.SUCCEEDED, new AssistantError("E", "m")));
+                identity,
+                OWNER_THREAD_ID,
+                NativeTerminalStatus.SUCCEEDED,
+                new AssistantError("E", "m")));
     var sharedLaunch =
         new NativeLaunchPayload(null, launch.settings(), OWNER_THREAD_ID, List.of(user));
     String sharedLaunchJson = CODEC.encode(sharedLaunch);
@@ -660,8 +666,7 @@ class HistoryEntryPayloadJsonCodecTest {
         new NativeTerminalPayload(
             null, OWNER_THREAD_ID, NativeTerminalStatus.CANCELLED, null, List.of(user));
     assertEquals(
-        sharedTerminal,
-        CODEC.decode(EntryType.NATIVE_TERMINAL, CODEC.encode(sharedTerminal)));
+        sharedTerminal, CODEC.decode(EntryType.NATIVE_TERMINAL, CODEC.encode(sharedTerminal)));
   }
 
   /** identity 只接受 canonical UUID 字符串引用；旧整包对象、错误类型与非规范 UUID 一律拒绝。 */

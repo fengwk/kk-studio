@@ -230,19 +230,17 @@ public final class VisibleHistory {
     return switch (source) {
       case SystemPayload ignored -> null;
       case NativeCompactionPayload ignored -> null;
-      case NativeLaunchPayload launch ->
-          new NativeLaunchPayload(
-              null,
-              sharedSettings(launch.settings(), publicFields),
-              launch.ownerThreadId(),
-              sharedMessages(launch.input()));
-      case NativeTerminalPayload terminal ->
-          new NativeTerminalPayload(
-              null,
-              terminal.ownerThreadId(),
-              terminal.status(),
-              terminal.error() == null ? null : publicError(terminal.error()),
-              sharedMessages(terminal.unansweredInput()));
+      case NativeLaunchPayload launch -> new NativeLaunchPayload(
+          null,
+          sharedSettings(launch.settings(), publicFields),
+          launch.ownerThreadId(),
+          sharedMessages(launch.input()));
+      case NativeTerminalPayload terminal -> new NativeTerminalPayload(
+          null,
+          terminal.ownerThreadId(),
+          terminal.status(),
+          terminal.error() == null ? null : publicError(terminal.error()),
+          sharedMessages(terminal.unansweredInput()));
       case RootPayload root -> new RootPayload(sharedSettings(root.settings(), publicFields));
       case SettingsPayload settings -> new SettingsPayload(
           sharedSettings(settings.settings(), publicFields), settings.ownerThreadId());

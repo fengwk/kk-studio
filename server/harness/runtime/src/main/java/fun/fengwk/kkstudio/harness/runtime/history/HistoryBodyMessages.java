@@ -13,9 +13,10 @@ import java.util.Objects;
 /**
  * 原生启动/终止事实进入模型上下文与公开正文的唯一纯取值规则（无 Store、无时钟、无副作用）。
  *
- * <p>{@code NATIVE_LAUNCH.input} 仅在该 launch 之后、下一个 NATIVE_LAUNCH/NATIVE_TERMINAL 之前没有 TURN_START 时才算未进入模型回合的输入；
- * 已有 TURN_START 时其 USER Message 已是正文，绝不重复。{@code NATIVE_TERMINAL.unansweredInput} 始终算正文，位置在 terminal Entry 处。
- * 其它 payload 返回空列表，调用方可与自身既有的 MESSAGE/CUSTOM_MESSAGE/NOTIFICATION 分支并列使用而不重复。
+ * <p>{@code NATIVE_LAUNCH.input} 仅在该 launch 之后、下一个 NATIVE_LAUNCH/NATIVE_TERMINAL 之前没有 TURN_START
+ * 时才算未进入模型回合的输入； 已有 TURN_START 时其 USER Message 已是正文，绝不重复。{@code NATIVE_TERMINAL.unansweredInput}
+ * 始终算正文，位置在 terminal Entry 处。 其它 payload 返回空列表，调用方可与自身既有的 MESSAGE/CUSTOM_MESSAGE/NOTIFICATION
+ * 分支并列使用而不重复。
  */
 public final class HistoryBodyMessages {
   private HistoryBodyMessages() {}
@@ -34,9 +35,7 @@ public final class HistoryBodyMessages {
 
   /** 公开/交接/导出正文使用的脱敏消息版本，规则与 {@link #bodyMessages(List, int)} 完全一致。 */
   public static List<AgentMessage> sharedBodyMessages(List<Entry> entries, int index) {
-    return bodyMessages(entries, index).stream()
-        .map(VisibleHistory::sharedMessage)
-        .toList();
+    return bodyMessages(entries, index).stream().map(VisibleHistory::sharedMessage).toList();
   }
 
   public static List<AgentMessage> bodyMessages(List<Entry> entries) {
