@@ -9,9 +9,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
-import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
@@ -20,19 +19,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
 /** 生产 HTTP 策略解析：Provider 覆盖优先于系统名单，省略继承、空数组禁用。 */
 class HarnessRuntimeConfigurationHttpPolicyTest {
 
-  private static final UUID OWNER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private final Map<FrozenModelIdentity, Provider> providers = new HashMap<>();
+  private final Map<String, ModelHttpErrorPolicy> policies = new HashMap<>();
 
   @Test
   void providerOverrideTakesPriorityOverSystemList() {
-    providers.put(
-        identity("p-override"), provider("p-override", new ModelHttpErrorPolicy(List.of(500))));
+    policies.put(ref("p-override"), new ModelHttpErrorPolicy(List.of(500)));
     ModelHttpErrorPolicy policy = policyFor("p-override");
 
     assertTrue(policy.allowsRetry(500));
@@ -41,7 +39,7 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
 
   @Test
   void missingOverrideInheritsSystemList() {
-    providers.put(identity("p-inherit"), provider("p-inherit", null));
+    policies.put(ref("p-inherit"), null);
     ModelHttpErrorPolicy policy = policyFor("p-inherit");
 
     assertTrue(policy.allowsRetry(429));
@@ -50,8 +48,7 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
 
   @Test
   void emptyOverrideDisablesHttpRetry() {
-    providers.put(
-        identity("p-disable"), provider("p-disable", new ModelHttpErrorPolicy(List.of())));
+    policies.put(ref("p-disable"), new ModelHttpErrorPolicy(List.of()));
     ModelHttpErrorPolicy policy = policyFor("p-disable");
 
     assertFalse(policy.allowsRetry(429));
@@ -63,32 +60,36 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
     assertTrue(policyFor("missing").allowsRetry(429));
   }
 
-  /** live 路径绝不允许 null/blank 冻结身份；未知名称才按“继承系统名单”处理。 */
+  /** live 路径绝不允许 null/blank 冻结身份；未知资产引用才按“继承系统名单”处理。 */
   @Test
-  void nullOrBlankProviderNameMustNotEnterLivePath() {
-    assertThrows(IllegalArgumentException.class, () -> policyFor(null));
-    assertThrows(IllegalArgumentException.class, () -> policyFor("  "));
+  void invalidProviderRefMustNotEnterLivePath() {
+    assertThrows(IllegalArgumentException.class, () -> policyFunction().apply(null));
+    assertThrows(IllegalArgumentException.class, () -> policyFunction().apply("  "));
+    assertThrows(IllegalArgumentException.class, () -> policyFunction().apply("owner:asset"));
   }
 
-  /** 只读 Provider 仓库替身：按冻结的 owner/id 身份读取。 */
+  /** 只读 Provider 仓库替身：只返回 HTTP 策略覆盖，不读取 Provider 凭据。 */
   private ProviderRepository repository() {
     ProviderRepository repository = mock(ProviderRepository.class);
-    when(repository.getByFrozenKey(nullable(String.class)))
+    when(repository.findHttpRetryPolicy(nullable(String.class)))
         .thenAnswer(
-            invocation -> providers.get(FrozenModelIdentity.decode(invocation.getArgument(0))));
+            invocation -> {
+              String ref = invocation.getArgument(0);
+              Uuids.parseCanonical(ref, "providerRef");
+              return Optional.ofNullable(policies.get(ref));
+            });
     return repository;
   }
 
   private ModelHttpErrorPolicy policyFor(String providerName) {
-    Function<String, ModelHttpErrorPolicy> provider =
-        new HarnessProcessorConfiguration()
-            .modelHttpErrorPolicyProvider(
-                SystemSettingsTestFixture.snapshot(settingsWithRetryList(List.of(429))),
-                repository());
-    return provider.apply(
-        providerName == null || providerName.isBlank()
-            ? providerName
-            : identity(providerName).encode());
+    return policyFunction()
+        .apply(providerName == null || providerName.isBlank() ? providerName : ref(providerName));
+  }
+
+  private Function<String, ModelHttpErrorPolicy> policyFunction() {
+    return new HarnessProcessorConfiguration()
+        .modelHttpErrorPolicyProvider(
+            SystemSettingsTestFixture.snapshot(settingsWithRetryList(List.of(429))), repository());
   }
 
   private static SystemSettings settingsWithRetryList(List<Integer> retryStatusCodes) {
@@ -113,18 +114,7 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
         SystemSettingsTestFixture.DEFAULT.advanced());
   }
 
-  private static FrozenModelIdentity identity(String name) {
-    return new FrozenModelIdentity(
-        OWNER_ID, UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)));
-  }
-
-  private static Provider provider(String name, ModelHttpErrorPolicy httpRetryPolicy) {
-    FrozenModelIdentity identity = identity(name);
-    return Provider.builder()
-        .id(identity.assetId())
-        .ownerUserId(identity.ownerUserId())
-        .name(name)
-        .httpRetryPolicy(httpRetryPolicy)
-        .build();
+  private static String ref(String name) {
+    return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
   }
 }

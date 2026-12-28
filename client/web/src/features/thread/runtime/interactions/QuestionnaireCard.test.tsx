@@ -574,7 +574,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
       threadId: 'thread-1',
       toolInvocationId: interactionId,
       submissionId: 'sub-invalid',
-      actor: 'local-user',
+      actorId: '00000000-0000-4000-8000-000000000001',
       acceptedAt: 1790467200000,
       materialized: false,
     })

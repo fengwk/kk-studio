@@ -478,7 +478,7 @@ class ToolProcessorPreflightTest {
             tool.decideApproval(
                 ToolApprovalDecision.ALLOWED,
                 decisionId,
-                "user",
+                UUID.randomUUID(),
                 "looks good",
                 ToolProcessorTestSupport.NOW.plusSeconds(1),
                 ToolProcessorTestSupport.NOW.plusSeconds(2)));

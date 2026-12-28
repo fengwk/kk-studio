@@ -61,22 +61,51 @@ type Operation =
   | { type: 'retry'; key: string }
   | { type: 'clear'; key: string; attempt?: number }
 
-async function transact(userId: string, threadId: string, operation: Operation) {
+interface PendingTransactionOutcome {
+  stored: StoredWrite | null
+  discardedInvalid: boolean
+}
+
+async function transact(userId: string, threadId: string, operation: Operation): Promise<PendingTransactionOutcome> {
   if (!nonBlank(threadId)) throw new Error('threadId is required')
   if (!globalThis.indexedDB) throw new Error('IndexedDB is not available')
   const db = await openThreadDatabase(globalThis.indexedDB, userId)
-  return new Promise<StoredWrite | null>((resolve, reject) => {
-    const tx = db.transaction(PENDING_STORE, operation.type === 'load' ? 'readonly' : 'readwrite')
+  return new Promise<PendingTransactionOutcome>((resolve, reject) => {
+    // load 也可能需要清理不兼容记录；读与删必须在同一个 readwrite 事务中与其他写事务串行。
+    const tx = db.transaction(PENDING_STORE, 'readwrite')
     const store = tx.objectStore(PENDING_STORE)
     let result: StoredWrite | null = null
-    tx.oncomplete = () => resolve(result)
-    tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('Pending transaction failed'))
-    const read = store.get(threadId)
-    read.onsuccess = () => {
-      const current: unknown = read.result
+    let discardedInvalid = false
+    let failed = false
+    const fail = (error: unknown) => {
+      if (failed) return
+      failed = true
       try {
+        tx.abort()
+      } catch {
+        // 事务已结束或已中止。
+      }
+      reject(error instanceof Error ? error : new Error('Pending transaction failed'))
+    }
+    tx.oncomplete = () => {
+      if (!failed) resolve({ stored: result, discardedInvalid })
+    }
+    tx.onerror = tx.onabort = () => {
+      if (!failed) reject(tx.error ?? new Error('Pending transaction failed'))
+    }
+    const read = store.get(threadId)
+    read.onerror = () => fail(read.error ?? new Error('Failed to read pending message'))
+    read.onsuccess = () => {
+      if (failed) return
+      try {
+        const current: unknown = read.result
         if (current !== undefined && (!isStoredWrite(current) || current.threadId !== threadId)) {
-          throw new Error('Invalid stored pending message')
+          // 只删本次事务读到的这条 key；本事务提交后才轮到其他标签页的写事务，绝不按旧快照误删新值。
+          discardedInvalid = true
+          result = null
+          const removal = store.delete(threadId)
+          removal.onerror = () => fail(removal.error ?? new Error('Failed to discard incompatible pending message'))
+          return
         }
         if (operation.type === 'load') {
           result = current ?? null
@@ -92,36 +121,93 @@ async function transact(userId: string, threadId: string, operation: Operation) 
             if (operation.attempt !== undefined && operation.attempt !== current.attempt) return
             result = current
             const removal = store.delete(threadId)
-            removal.onerror = () => reject(removal.error)
+            removal.onerror = () => fail(removal.error ?? new Error('Pending transaction failed'))
             return
           }
           result = { ...current, attempt: current.attempt + 1 }
         }
         if (!isStoredWrite(result) || result.threadId !== threadId) throw new Error('Invalid pending message')
         const write = store.put(result)
-        write.onerror = () => reject(write.error)
+        write.onerror = () => fail(write.error ?? new Error('Pending transaction failed'))
       } catch (error) {
-        reject(error)
+        fail(error)
       }
     }
   })
 }
 
-export async function loadBoundPendingMessage(userId: string, threadId: string): Promise<BoundPendingMessage | null> {
-  const stored = await transact(userId, threadId, { type: 'load' })
-  if (!stored) return null
+export interface LoadBoundPendingResult {
+  pending: BoundPendingMessage | null
+  discardedInvalid: boolean
+}
+
+export interface PendingAttemptResult {
+  attempt: number | undefined
+  discardedInvalid: boolean
+}
+
+export interface ClearBoundPendingResult {
+  removed: boolean
+  discardedInvalid: boolean
+}
+
+const inFlightLoads = new WeakMap<IDBFactory, Map<string, Promise<LoadBoundPendingResult>>>()
+
+async function loadBoundPendingMessageOnce(userId: string, threadId: string): Promise<LoadBoundPendingResult> {
+  const { stored, discardedInvalid } = await transact(userId, threadId, { type: 'load' })
+  if (!stored) return { pending: null, discardedInvalid }
   const { turnRequest, idempotencyKey, localDraft } = stored
-  return { threadId, turnRequest, idempotencyKey, localDraft, unknownOutcome: true }
+  return { pending: { threadId, turnRequest, idempotencyKey, localDraft, unknownOutcome: true }, discardedInvalid }
 }
 
-export async function saveBoundPendingMessage(userId: string, threadId: string, pending: PendingWrite) {
-  return (await transact(userId, threadId, { type: 'claim', pending }))?.attempt
+/**
+ * 并发读取同一 (userId, threadId) 时共享同一次加载与原子清理结果，保证后挂载的活跃 effect 也能拿到 discardedInvalid。
+ * Promise 落定即移出表，后续调用仍重新读取权威存储。
+ */
+export function loadBoundPendingMessage(userId: string, threadId: string): Promise<LoadBoundPendingResult> {
+  const factory = globalThis.indexedDB
+  if (!factory || !threadId) return loadBoundPendingMessageOnce(userId, threadId)
+  let byThread = inFlightLoads.get(factory)
+  if (!byThread) {
+    byThread = new Map()
+    inFlightLoads.set(factory, byThread)
+  }
+  const key = JSON.stringify([userId, threadId])
+  const existing = byThread.get(key)
+  if (existing) return existing
+  const load = loadBoundPendingMessageOnce(userId, threadId)
+  byThread.set(key, load)
+  const release = () => {
+    if (byThread.get(key) === load) byThread.delete(key)
+  }
+  void load.then(release, release)
+  return load
 }
 
-export async function retryBoundPendingMessage(userId: string, threadId: string, key: string) {
-  return (await transact(userId, threadId, { type: 'retry', key }))?.attempt
+export async function saveBoundPendingMessage(
+  userId: string,
+  threadId: string,
+  pending: PendingWrite,
+): Promise<PendingAttemptResult> {
+  const outcome = await transact(userId, threadId, { type: 'claim', pending })
+  return { attempt: outcome.stored?.attempt, discardedInvalid: outcome.discardedInvalid }
 }
 
-export async function clearBoundPendingMessage(userId: string, threadId: string, key: string, attempt?: number) {
-  return (await transact(userId, threadId, { type: 'clear', key, attempt })) != null
+export async function retryBoundPendingMessage(
+  userId: string,
+  threadId: string,
+  key: string,
+): Promise<PendingAttemptResult> {
+  const outcome = await transact(userId, threadId, { type: 'retry', key })
+  return { attempt: outcome.stored?.attempt, discardedInvalid: outcome.discardedInvalid }
+}
+
+export async function clearBoundPendingMessage(
+  userId: string,
+  threadId: string,
+  key: string,
+  attempt?: number,
+): Promise<ClearBoundPendingResult> {
+  const outcome = await transact(userId, threadId, { type: 'clear', key, attempt })
+  return { removed: outcome.stored != null, discardedInvalid: outcome.discardedInvalid }
 }

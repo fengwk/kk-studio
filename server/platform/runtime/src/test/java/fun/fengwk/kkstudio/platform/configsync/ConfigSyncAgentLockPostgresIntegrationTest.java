@@ -13,7 +13,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
@@ -31,6 +30,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
+import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.BuiltinModelSpec;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
@@ -161,7 +161,7 @@ class ConfigSyncAgentLockPostgresIntegrationTest extends PostgresSpringTestSuppo
         List.of(
             new ConfigSyncParser.AgentSpec(
                 "sync-lock-imported-root",
-                new ModelSelection(MODEL, "default"),
+                new BuiltinModelSpec(MODEL, "default"),
                 properties,
                 List.of(SUBAGENT),
                 List.of(),

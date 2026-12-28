@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.L
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockRank;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -123,6 +124,21 @@ final class PostgresqlThreadStore implements ThreadStore {
     tx.checkOpen();
     return tx.queryOne(
         "select * from harness_thread where id = ?", PostgresqlHarnessRows.THREAD, id);
+  }
+
+  @Override
+  public List<ThreadState> findAll(Collection<UUID> ids) {
+    tx.checkOpen();
+    List<UUID> list = ids.stream().distinct().toList();
+    if (list.isEmpty()) {
+      return List.of();
+    }
+    return tx.queryList(
+        "select * from harness_thread where id in ("
+            + PostgresqlHarnessTransaction.placeholders(list.size())
+            + ")",
+        PostgresqlHarnessRows.THREAD,
+        list.toArray());
   }
 
   @Override

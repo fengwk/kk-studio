@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -86,7 +85,6 @@ final class StopNodeConverger {
       ThreadStopContext original,
       List<Materialized> committedTerminals,
       Instant now,
-      TurnIdentity targetIdentity,
       TurnEndReason reason) {
     MaterializedNode materialized = materializedFacts(tx, original, committedTerminals);
     NodeFacts facts = materialized.facts();
@@ -127,16 +125,7 @@ final class StopNodeConverger {
     List<ThreadCommand> cancelledCommands =
         cancelQueuedCommands(tx, remaining, original.stopRequestId(), now);
     StopTurnWrites.NodeStop node =
-        stopNode(
-            tx,
-            facts,
-            queuedNotifications,
-            driverStop,
-            toolOutcomeHead,
-            original.stopRequestId(),
-            now,
-            targetIdentity,
-            reason);
+        stopNode(tx, facts, queuedNotifications, driverStop, toolOutcomeHead, now, reason);
     ThreadState stoppedThread =
         StopTurnWrites.isForeignOpenTurn(facts.path(), facts.thread().id())
             ? node.thread()
@@ -145,10 +134,7 @@ final class StopNodeConverger {
     return new Converged(
         stoppedThread,
         StopReceipts.nodeReceipt(
-            stoppedThread,
-            original.stopRequestId(),
-            node.stoppedTurnEndEntryId(),
-            cancelledCommands),
+            stoppedThread, original.stopRequestId(), node.stopBoundaryEntryId(), cancelledCommands),
         driverStop.executionIds(),
         toolExecutionIds);
   }
@@ -266,8 +252,8 @@ final class StopNodeConverger {
   }
 
   /**
-   * Driver 可能已在历史中写出本次停止的 STOPPED 边界（其后还可跟任务回执），此时直接采用它；只写了回执等内容而没有边界时（例如仅剩后台任务在等待）， 从 Driver
-   * 推进后的历史继续补写公共停止边界。
+   * Driver 可能已在历史中写出本次停止的 STOPPED TURN_END（其后还可跟任务回执），此时直接采用它作为停止边界；只写了回执等内容而没有边界时
+   * （例如仅剩后台任务在等待或纯空闲），从 Driver 推进后的历史继续按节点上下文收敛公共停止边界。
    */
   private static StopTurnWrites.NodeStop stopNode(
       HarnessStore.Transaction tx,
@@ -275,9 +261,7 @@ final class StopNodeConverger {
       List<ThreadCommand> queuedNotifications,
       DriverStopResult driverStop,
       UUID toolOutcomeHead,
-      UUID stopRequestId,
       Instant now,
-      TurnIdentity targetIdentity,
       TurnEndReason reason) {
     ThreadState afterDriver = tx.threads().find(facts.thread().id()).orElseThrow();
     NodeFacts current = facts;
@@ -288,8 +272,7 @@ final class StopNodeConverger {
           break;
         }
         if (entry.payload() instanceof TurnEndPayload end
-            && end.outcome() == TurnEndOutcome.STOPPED
-            && stopRequestId.equals(end.closeRequestId())) {
+            && end.outcome() == TurnEndOutcome.STOPPED) {
           ThreadState stopped =
               StopTurnWrites.advanceStopped(afterDriver, afterDriver.headEntryId(), now);
           tx.threads().update(stopped);
@@ -300,30 +283,7 @@ final class StopNodeConverger {
           new NodeFacts(afterDriver, path, facts.driverState(), facts.siblings(), facts.context());
     }
     return writeNodeStop(
-        tx,
-        current,
-        queuedNotifications,
-        driverStop,
-        toolOutcomeHead,
-        stopRequestId,
-        now,
-        targetIdentity,
-        reason);
-  }
-
-  /**
-   * Keeps driver routing on the thread's own previous executable turn when the stop has no target
-   * actor.
-   */
-  private static TurnIdentity previousOwnIdentity(EntryPath path, UUID threadId) {
-    for (Entry entry : path.entries().reversed()) {
-      if (entry.payload() instanceof TurnStartPayload start
-          && threadId.equals(start.ownerThreadId())
-          && start.identity() != null) {
-        return start.identity();
-      }
-    }
-    return null;
+        tx, current, queuedNotifications, driverStop, toolOutcomeHead, now, reason);
   }
 
   private static StopTurnWrites.NodeStop writeNodeStop(
@@ -332,23 +292,19 @@ final class StopNodeConverger {
       List<ThreadCommand> queuedNotifications,
       DriverStopResult driverStop,
       UUID toolOutcomeHead,
-      UUID stopRequestId,
       Instant now,
-      TurnIdentity targetIdentity,
       TurnEndReason reason) {
     ThreadState thread = facts.thread();
     EntryPath path = facts.path();
-    TurnIdentity identity =
-        targetIdentity != null ? targetIdentity : previousOwnIdentity(path, thread.id());
     return switch (facts.context()) {
       case ThreadContext.IdleOrHistorical ignored -> StopTurnWrites.stopIdle(
-          tx, thread, path, queuedNotifications, stopRequestId, now, identity, reason);
+          tx, thread, path, queuedNotifications, now, reason);
       case ThreadContext.ContinuationDue ignored -> StopTurnWrites.stopContinuation(
-          tx, thread, path, stopRequestId, now, identity, reason);
+          tx, thread, path, now, reason);
       case ThreadContext.GenerationActive ignored -> StopTurnWrites.stopGeneration(
-          tx, thread, path, driverStop, stopRequestId, now, reason);
+          tx, thread, path, driverStop, now, reason);
       case ThreadContext.ToolActive ignored -> StopTurnWrites.stopTools(
-          tx, thread, path, toolOutcomeHead, stopRequestId, now, reason);
+          tx, thread, path, toolOutcomeHead, now, reason);
       case ThreadContext.GenerationTerminalPending ignored -> throw new IllegalStateException(
           "terminal generation context escaped the Stop guard");
       case ThreadContext.ToolTerminalPending ignored -> throw new IllegalStateException(
@@ -356,10 +312,6 @@ final class StopNodeConverger {
     };
   }
 
-  /**
-   * 提交先于 Stop：让 Driver 把已提交的 terminal generation 物化进历史（ASSISTANT 结果 + TURN_END，或 tool batch 的
-   * siblings），关闭 turn 时由 Driver 删除私有状态；Stop 随后自行收敛该节点。
-   */
   private Materialized materializeTerminalGeneration(
       HarnessStore.Transaction tx,
       NodeFacts facts,

@@ -1476,6 +1476,10 @@ export const chatCatalog = {
     'en-US': 'Could not clear the pending message record. Please retry.',
     'zh-CN': '清除未确认的消息记录失败，请重试。',
   },
+  'ai.runtime.action.pendingDiscardedCheckHistory': {
+    'en-US': 'The previous operation outcome is unknown. It was not resent automatically; check the conversation history before sending a new message.',
+    'zh-CN': '上次操作结果未知，未自动重发。请先检查会话历史，确认后再发送新消息。',
+  },
   'ai.runtime.action.operationPending': {
     'en-US': 'This Thread has a pending operation; wait for it to finish or retry the original operation',
     'zh-CN': '当前 Thread 仍有未完成的操作，请等待完成或重试原操作',

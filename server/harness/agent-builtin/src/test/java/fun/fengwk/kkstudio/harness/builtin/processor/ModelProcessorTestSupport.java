@@ -431,7 +431,7 @@ abstract class ModelProcessorTestSupport {
             tx -> {
               gateway.setGroupVersion(
                   tx,
-                  requestSpec.groupExecution().groupName(),
+                  requestSpec.groupExecution().groupRef(),
                   requestSpec.groupExecution().groupVersion());
               return null;
             });

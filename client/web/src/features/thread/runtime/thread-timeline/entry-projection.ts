@@ -85,8 +85,8 @@ export function projectDurableEntry(
     })
     return
   }
-  if (entryType === 'NATIVE_COMPACTION') {
-    // 原生压缩只在 Event 审计视图展示，不改写当前对话 transcript。
+  if (entryType === 'NATIVE_COMPACTION' || entryType === 'STOP') {
+    // 原生压缩与纯停止控制边界只在 Event 审计视图展示，不改写当前对话 transcript，也不伪造回合页脚。
     return
   }
   if (entryType !== 'MESSAGE' && entryType !== 'CUSTOM_MESSAGE') {

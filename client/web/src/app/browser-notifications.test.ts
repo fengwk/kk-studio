@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessActorThreadDTO, InteractionDTO } from '@/shared/api/generated/contracts'
 import { newExecutionNotifications, newNotificationInteractions, notificationEnabled, notificationSupport, setNotificationEnabled, showBrowserNotification } from './browser-notifications'
 
-const thread = { threadId: 'root', currentActorId: 'me', updatedAt: 0, lastExecution: null } as HarnessActorThreadDTO
+const thread = { threadId: 'root', status: 'IDLE', currentActorId: 'me', updatedAt: 0, lastExecution: null } as HarnessActorThreadDTO
 const item = { type: 'APPROVAL', threadId: 'root', rootThreadId: 'root', toolInvocationId: 'tool', createdAt: 20 } as InteractionDTO
 function browser(permission = 'granted') {
   const close = vi.fn()
@@ -71,8 +71,8 @@ describe('notification eligibility', () => {
 })
 
 describe('execution observations', () => {
-  const running = (actor = 'me') => ({ ...thread, status: 'RUNNING', currentActorId: actor, lastExecution: null })
-  const ended = (id = 'end', outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED' = 'COMPLETED') => ({ ...thread, status: outcome === 'FAILED' ? 'FAILED' : 'COMPLETED', currentActorId: null, lastExecution: { turnStartEntryId: 'same-turn', endEntryId: id, outcome, endedAt: 10 }, updatedAt: 10 }) as unknown as HarnessActorThreadDTO
+  const running = (actor = 'me'): HarnessActorThreadDTO => ({ ...thread, status: 'RUNNING' as const, currentActorId: actor, lastExecution: null })
+  const ended = (id = 'end', outcome: 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED' = 'COMPLETED') => ({ ...thread, status: 'IDLE', currentActorId: null, lastExecution: { turnStartEntryId: 'turn-start', endEntryId: id, outcome, endedAt: 10 }, updatedAt: 10 }) as unknown as HarnessActorThreadDTO
   function observer() {
     let state: Parameters<typeof newExecutionNotifications>[0] = new Map()
     return (rows: HarnessActorThreadDTO[]) => {
@@ -143,12 +143,13 @@ it('bounds claims to 200 and tolerates damaged records', async () => {
   expect(create).toHaveBeenCalledTimes(204)
 })
 
-it('does not notify on a closed step while the execution is waiting', () => {
-  const observed = newExecutionNotifications(new Map(), [{ ...thread, status: 'RUNNING' }], 'me')
-  const lastExecution = { turnStartEntryId: 'turn-start', endEntryId: 'step', outcome: 'COMPLETED' as const, endedAt: 10 }
-  const waiting = newExecutionNotifications(observed.next, [{ ...thread, status: 'WAITING', lastExecution: null }], 'me')
+it('does not consume a closed step result until the Thread reaches IDLE', () => {
+  const lastExecution = { turnStartEntryId: 'turn', endEntryId: 'step', outcome: 'COMPLETED' as const, endedAt: 10 }
+  const observed = newExecutionNotifications(new Map(), [{ ...thread, status: 'RUNNING', lastExecution }], 'me')
+  const waiting = newExecutionNotifications(observed.next, [{ ...thread, status: 'WAITING', lastExecution }], 'me')
   expect(waiting.notify).toEqual([])
-  const ended = newExecutionNotifications(waiting.next, [{ ...thread, status: 'COMPLETED', lastExecution }], 'me')
+  expect(waiting.next.get('root')?.lastKnownEndEntryId).toBeNull()
+  const ended = newExecutionNotifications(waiting.next, [{ ...thread, status: 'IDLE', lastExecution }], 'me')
   expect(ended.notify).toHaveLength(1)
-  expect(newExecutionNotifications(ended.next, [{ ...thread, status: 'COMPLETED', lastExecution }], 'me').notify).toEqual([])
+  expect(newExecutionNotifications(ended.next, [{ ...thread, status: 'IDLE', lastExecution }], 'me').notify).toEqual([])
 })

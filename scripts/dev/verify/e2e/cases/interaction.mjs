@@ -71,7 +71,7 @@ const RECEIPT_FIELDS = [
   'threadId',
   'toolInvocationId',
   'submissionId',
-  'actor',
+  'actorId',
   'acceptedAt',
   'materialized',
 ]
@@ -336,6 +336,7 @@ registerCase({
       for (const body of [
         { submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
         { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actor: 'forged' },
+        { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]], actorId: cid() },
         { type: 'DECLINE', submissionId, controlId, answers: [[chosenAnswer]] },
         { type: 'ANSWER', submissionId, controlId, questionId: pending.toolInvocationId },
         { type: 'ANSWER', submissionId: 'not-a-uuid', controlId, questionId: pending.toolInvocationId, answers: [[chosenAnswer]] },
@@ -391,8 +392,8 @@ registerCase({
         receipt.threadId === threadId
           && receipt.toolInvocationId === pending.toolInvocationId
           && receipt.submissionId === submissionId
-          && typeof receipt.actor === 'string'
-          && receipt.actor.trim().length > 0
+          && typeof receipt.actorId === 'string'
+          && UUID_TEXT.test(receipt.actorId)
           && assertInstant(receipt.acceptedAt) >= 0
           && receipt.materialized === false,
         JSON.stringify(receipt),

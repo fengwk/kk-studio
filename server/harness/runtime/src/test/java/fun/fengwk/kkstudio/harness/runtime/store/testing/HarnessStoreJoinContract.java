@@ -38,6 +38,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
+import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -2576,8 +2577,117 @@ public abstract class HarnessStoreJoinContract {
     assertEquals(1, facts.getFirst().turns());
     assertEquals(0, facts.getFirst().toolCalls());
     assertNull(facts.getFirst().toolName());
-    assertNull(facts.getFirst().waitingJobs());
+    assertEquals(0, facts.getFirst().childJoins());
+    assertEquals(0, facts.getFirst().shellJobs());
     assertTrue(store.transaction(tx -> tx.joins().loadChildJobFacts(child)).isEmpty());
+  }
+
+  private UUID seedClosedAppliedChild(int idSeed) {
+    UUID child =
+        createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
+    insertCommand(child, 1L, TestIds.id(idSeed));
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(child).orElseThrow();
+          UUID turnStart = tx.nextId();
+          tx.entries()
+              .insert(
+                  turnStartEntry(turnStart, baseline.sessionId(), thread.headEntryId(), child, T1));
+          UUID user = tx.nextId();
+          tx.entries()
+              .insert(new Entry(user, baseline.sessionId(), turnStart, userMessagePayload(), T1));
+          UUID end = tx.nextId();
+          UUID assistant = tx.nextId();
+          tx.entries().insert(assistantEntry(assistant, baseline.sessionId(), user, T1));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      end,
+                      baseline.sessionId(),
+                      assistant,
+                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null),
+                      T1));
+          tx.commands().update(List.of(queuedCommand(tx, child, 1L).markApplied(turnStart)));
+          tx.threads().update(thread.advanceHead(end, T2));
+          return null;
+        });
+    insertJoin(child, TestIds.id(idSeed + 400), 1L);
+    return child;
+  }
+
+  private void addNotifyJoinOn(UUID parentId, UUID invocationId) {
+    UUID grandchild = createChildThread(parentId, baseline.sessionId(), baseline.rootEntryId());
+    insertCommand(grandchild, 1L, invocationId);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(grandchild);
+          tx.joins().insert(initialJoin(invocationId, parentId, grandchild, 1L));
+        });
+  }
+
+  @Test
+  void childJobFactsCountSourceRangeTurnsAndAssistantToolCalls() {
+    UUID child =
+        createChildThread(baseline.threadId(), baseline.sessionId(), baseline.rootEntryId());
+    ChildTurn old = insertCompletedChildTurn(child, baseline.sessionId(), baseline.rootEntryId());
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(child).orElseThrow();
+          tx.threads().update(thread.advanceHead(old.turnEndId(), T1));
+          return null;
+        });
+    insertCommand(child, 1L, TestIds.id(8801));
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(child).orElseThrow();
+          UUID turnStart = tx.nextId();
+          tx.entries()
+              .insert(turnStartEntry(turnStart, baseline.sessionId(), old.turnEndId(), child, T2));
+          UUID user = tx.nextId();
+          tx.entries()
+              .insert(new Entry(user, baseline.sessionId(), turnStart, userMessagePayload(), T2));
+          UUID assistant = tx.nextId();
+          tx.entries()
+              .insert(
+                  assistantEntry(
+                      assistant, baseline.sessionId(), user, T2, "tool-call-1", "tool-call-2"));
+          tx.commands().update(List.of(queuedCommand(tx, child, 1L).markApplied(turnStart)));
+          tx.threads().update(thread.advanceHead(assistant, T2));
+          return null;
+        });
+    insertJoin(child, TestIds.id(8802), 1L);
+
+    var fact =
+        store.transaction(tx -> tx.joins().loadChildJobFacts(baseline.threadId())).getFirst();
+    assertEquals(1, fact.turns(), "只计源命令应用后的 INPUT / CONTINUATION 轮，不含此前旧轮");
+    assertEquals(2, fact.toolCalls(), "统计 ASSISTANT 工具调用，不是工具槽位或 TOOL 消息数");
+    assertEquals(0, fact.childJoins());
+    assertEquals(0, fact.shellJobs());
+  }
+
+  @Test
+  void childJobFactsExposeRawBackgroundCountsWithoutStatusGating() {
+    UUID waiting = seedClosedAppliedChild(8811);
+    UUID pendingInput = seedClosedAppliedChild(8821);
+
+    addNotifyJoinOn(waiting, TestIds.id(8812));
+    addNotifyJoinOn(waiting, TestIds.id(8813));
+    addNotifyJoinOn(pendingInput, TestIds.id(8822));
+    insertCommand(pendingInput, 2L, TestIds.id(8823));
+
+    var facts = store.transaction(tx -> tx.joins().loadChildJobFacts(baseline.threadId()));
+    assertEquals(2, childFact(facts, waiting).childJoins());
+    assertEquals(0, childFact(facts, waiting).shellJobs());
+    assertEquals(1, childFact(facts, pendingInput).childJoins(), "Join 计数是原始事实，活动状态裁剪由上层负责");
+    assertEquals(0, childFact(facts, pendingInput).shellJobs());
+  }
+
+  private static ChildJobFacts childFact(List<ChildJobFacts> facts, UUID childId) {
+    return facts.stream()
+        .filter(fact -> fact.childThreadId().equals(childId))
+        .findFirst()
+        .orElseThrow();
   }
 
   private record ChildTurn(UUID turnStartId, UUID assistantId, UUID turnEndId) {}
@@ -2601,7 +2711,7 @@ public abstract class HarnessStoreJoinContract {
                       turnEndId,
                       sessionId,
                       assistantId,
-                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null),
                       T1));
           return new ChildTurn(turnStartId, assistantId, turnEndId);
         });

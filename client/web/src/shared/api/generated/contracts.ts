@@ -557,6 +557,7 @@ export type EntryType =
   | 'TURN_END'
   | 'NOTIFICATION'
   | 'SETTINGS'
+  | 'STOP'
 
 export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'ROOT',
@@ -572,6 +573,7 @@ export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'TURN_END',
   'NOTIFICATION',
   'SETTINGS',
+  'STOP',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO */
@@ -931,8 +933,8 @@ export interface HarnessActiveToolDTO {
 export interface HarnessActorThreadDTO {
   threadId: string
   name: string
-  status: string
-  currentActorId: string
+  status: ThreadRuntimeStatus
+  currentActorId?: string | null
   chatSpaceId: string
   chatSpaceName: string
   updatedAt: number
@@ -1336,7 +1338,7 @@ export interface HarnessToolInputResultDTO {
   threadId: string
   toolInvocationId: string
   submissionId: string
-  actor: string
+  actorId: string
   acceptedAt: number
   materialized: boolean
 }

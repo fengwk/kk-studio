@@ -159,6 +159,9 @@ describe('buildThreadEventTimeline', () => {
     if (entryType === 'NATIVE_COMPACTION') {
       expect(record).toMatchObject({ kind: 'NATIVE_COMPACTION', title: 'NATIVE_COMPACTION' })
     }
+    if (entryType === 'STOP') {
+      expect(record).toMatchObject({ kind: 'STOP', title: 'STOP', status: 'stopped' })
+    }
   })
   it('summarizes SYSTEM section and tool changes instead of exposing its payload as the summary', () => {
     const [event] = build([entry('system-delta', 'SYSTEM', {

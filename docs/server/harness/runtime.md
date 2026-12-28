@@ -127,9 +127,9 @@ flowchart TD
 
 本地运行处于 WAITING 时虽没有打开的历史步骤，停止仍先锁定其存活运行记录，再获取 Work 锁。驱动在停止事务内保存已生成内容、物化已送达未生效的追加并关闭步骤后，Runtime 仍将执行控制持久化为 STOPPED；迟到帧只推进运行游标和确认退出，不改写历史或步骤检查点。
 
-`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生，并带 `closeRequestId`。需要单独记录停止边界时，Runtime 写入 `STOP` 起止记录和取消错误，不调用模型。
+`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生。停止请求 ID 和边界 Entry 的对应关系只保存在停止回执中。没有活跃回合时，Runtime 写入一条 `STOP`，不调用模型，也不增加回合计数。
 
-本分支的未关闭回合已不可能继续被模型推进时：回合内已有助手结果（含 `NATIVE_COMPACTION`）且工具结果齐全，直接复用该结果补写 `STOPPED` 的 `TURN_END`；尚无结果时，`INPUT` 回合须已有输入（含回合间通知被该回合接纳或输入段内的通知），其它回合原因允许直接追加取消错误屏障，按 `STOPPED` 关闭。空 `INPUT` 回合或工具结果不全时，先在当前历史切点以 `CANCELLED` 收尾再写独立 `STOP` 边界。驱动在停止时已写出带本次 `closeRequestId` 的 `STOPPED` `TURN_END`（含 Local 原生压缩回合）时直接采用，不重复关闭或另起停止回合。
+本分支的未关闭回合已不可能继续被模型推进时：回合内已有助手结果（含 `NATIVE_COMPACTION`）且工具结果齐全，直接复用该结果补写 `STOPPED` 的 `TURN_END`；尚无结果时，`INPUT` 回合须已有输入（含回合间通知被该回合接纳或输入段内的通知），其它回合原因允许直接追加取消错误屏障，按 `STOPPED` 关闭。空 `INPUT` 回合或工具结果不全时，先在当前历史切点以 `CANCELLED` 收尾再写独立 `STOP` 边界。驱动已在停止事务中写出 `STOPPED` 的 `TURN_END` 时直接采用，不重复关闭。
 
 ### 物理退出账本
 

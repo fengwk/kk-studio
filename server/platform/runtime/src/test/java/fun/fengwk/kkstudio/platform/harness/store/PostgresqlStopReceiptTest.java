@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -685,6 +686,18 @@ class PostgresqlStopReceiptTest {
             new StoppedThreadReceipt(
                 tree.childThreadId(), UUID.randomUUID(), ownedStoppedEnd, 0, List.of())));
 
+    // 纯停止 STOP 控制 Entry 也是合法的停止边界。
+    UUID controlStopBoundary =
+        txStopBoundary(tree.sessionId(), tree.childThreadId(), tree.rootEntryId());
+    UUID controlStopRequestId = UUID.randomUUID();
+    insertReceipts(
+        tree.rootThreadId(),
+        controlStopRequestId,
+        List.of(
+            new StoppedThreadReceipt(tree.rootThreadId(), controlStopRequestId, null, 0, List.of()),
+            new StoppedThreadReceipt(
+                tree.childThreadId(), UUID.randomUUID(), controlStopBoundary, 0, List.of())));
+
     // 非 STOPPED TurnEnd 被拒绝。
     UUID completedRootRequestId = UUID.randomUUID();
     assertThrows(
@@ -740,6 +753,22 @@ class PostgresqlStopReceiptTest {
                         List.of()))));
   }
 
+  private UUID txStopBoundary(UUID sessionId, UUID ownerThreadId, UUID parentId) {
+    return store.transaction(
+        tx -> {
+          UUID stopId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      stopId,
+                      sessionId,
+                      parentId,
+                      new StopPayload(TurnEndReason.USER_STOP),
+                      StoreTestSupport.T1));
+          return stopId;
+        });
+  }
+
   /** 在 {@code parentEntryId} 下插入一个结构合法的自有 Turn 并返回其 TurnEnd id；{@code stopped} 决定 outcome。 */
   private UUID insertTurnEnd(
       UUID sessionId, UUID parentEntryId, UUID ownerThreadId, boolean stopped) {
@@ -753,7 +782,7 @@ class PostgresqlStopReceiptTest {
                       sessionId,
                       parentEntryId,
                       new TurnStartPayload(
-                          stopped ? TurnStartReason.STOP : TurnStartReason.INPUT,
+                          stopped ? TurnStartReason.CONTINUATION : TurnStartReason.INPUT,
                           StoreTestSupport.branchSettings(),
                           ownerThreadId),
                       StoreTestSupport.T1));
@@ -797,13 +826,8 @@ class PostgresqlStopReceiptTest {
                       parentId,
                       stopped
                           ? new TurnEndPayload(
-                              turnStartId,
-                              TurnEndOutcome.STOPPED,
-                              false,
-                              TurnEndReason.USER_STOP,
-                              UUID.randomUUID())
-                          : new TurnEndPayload(
-                              turnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                              turnStartId, TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP)
+                          : new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null),
                       StoreTestSupport.T1));
           return turnEndId;
         });

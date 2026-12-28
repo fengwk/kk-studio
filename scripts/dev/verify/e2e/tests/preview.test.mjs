@@ -184,7 +184,10 @@ function requestSummaryFixture() {
           queuedCommands: [],
           activeControlId: active ? id(55) : null,
           activeAssistantOutput: active
-            ? { generationId: id(50), turnId: id(55), assistantOutputId: id(51), status: 'RUNNING' }
+            ? {
+              generationId: id(50), turnStartEntryId: id(51), requestHeadEntryId: id(52), status: 'RUNNING',
+              attempt: 1, sequence: '1', contents: [], error: null, resultEntryId: null, createdAt: 1, updatedAt: 1,
+            }
             : null,
           toolInvocations: [],
           generationFailures: [],

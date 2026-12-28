@@ -120,7 +120,7 @@ public final class ModelRequestSpecJsonCodec {
 
   private static ObjectNode encodeGroup(ModelGroupExecution group) {
     ObjectNode node = InvocationJsonSupport.NODES.objectNode();
-    node.put("groupName", group.groupName());
+    node.put("groupRef", group.groupRef());
     node.put("groupVersion", group.groupVersion());
     ArrayNode codes = node.putArray("fallbackStatusCodes");
     group.fallbackStatusCodes().stream().sorted().forEach(codes::add);
@@ -140,7 +140,7 @@ public final class ModelRequestSpecJsonCodec {
     InvocationJsonSupport.requireFields(
         node,
         "groupExecution",
-        "groupName",
+        "groupRef",
         "groupVersion",
         "fallbackStatusCodes",
         "cooldownSeconds",
@@ -178,7 +178,7 @@ public final class ModelRequestSpecJsonCodec {
                       memberNode, "variant", "groupExecution.members[]"))));
     }
     return new ModelGroupExecution(
-        JsonCodecSupport.requiredText(node, "groupName", "groupExecution"),
+        JsonCodecSupport.requiredText(node, "groupRef", "groupExecution"),
         JsonCodecSupport.requiredNonNegativeLong(node, "groupVersion", "groupExecution"),
         members,
         codes,

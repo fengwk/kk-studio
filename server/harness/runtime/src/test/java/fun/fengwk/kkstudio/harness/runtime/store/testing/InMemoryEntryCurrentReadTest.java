@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -63,8 +64,7 @@ class InMemoryEntryCurrentReadTest {
             store,
             baseline.sessionId(),
             user,
-            new TurnEndPayload(
-                start, TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED, null),
+            new TurnEndPayload(start, TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED),
             3);
     UUID settingsEntry =
         insert(
@@ -113,8 +113,7 @@ class InMemoryEntryCurrentReadTest {
             store,
             baseline.sessionId(),
             user,
-            new TurnEndPayload(
-                start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+            new TurnEndPayload(start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             3);
     UUID compaction =
         insert(
@@ -136,7 +135,7 @@ class InMemoryEntryCurrentReadTest {
             baseline.sessionId(),
             summary,
             new TurnEndPayload(
-                compaction, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+                compaction, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             6);
 
     EntryCurrentState open = store.transaction(tx -> tx.entries().loadCurrent(compaction));
@@ -170,8 +169,7 @@ class InMemoryEntryCurrentReadTest {
             store,
             left.sessionId(),
             assistant,
-            new TurnEndPayload(
-                input, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+            new TurnEndPayload(input, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             4);
     UUID continuation =
         insert(
@@ -186,15 +184,11 @@ class InMemoryEntryCurrentReadTest {
             left.sessionId(),
             continuation,
             new TurnEndPayload(
-                continuation, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+                continuation, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             6);
     UUID stop =
         insert(
-            store,
-            left.sessionId(),
-            continuationEnd,
-            new TurnStartPayload(TurnStartReason.STOP, settings("live"), left.threadId()),
-            7);
+            store, left.sessionId(), continuationEnd, new StopPayload(TurnEndReason.USER_STOP), 7);
     StoreTestSupport.Baseline right = StoreTestSupport.seedThreadBaseline(store);
 
     store.transaction(

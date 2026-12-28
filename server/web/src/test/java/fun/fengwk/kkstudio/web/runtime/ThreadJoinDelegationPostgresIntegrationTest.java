@@ -47,6 +47,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -61,6 +62,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -674,12 +676,21 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(ThreadExecutionControl.STOPPED, threadState(parentThreadId).executionControl());
 
     // 重放同一 stop：返回持久回执集合，不产生第二次通知，也不遗留 Work。
+    var cancelledInput =
+        store.transaction(
+            tx -> {
+              var command =
+                  tx.commands().loadCancelledByRequest(parentThreadId, stopRequestId).getFirst();
+              return ((UserMessageCommandPayload) command.payload()).identity();
+            });
     StopResult replayedStop =
         runtime.stopTurn(
-            TurnControlCommands.stop(
-                runtime,
-                new StopCommand(
-                    parentThreadId, stopRequestId, threadState(parentThreadId).version())));
+            new TurnStopCommand(
+                parentThreadId,
+                cancelledInput.actorId(),
+                cancelledInput.turnId(),
+                stopRequestId,
+                threadState(parentThreadId).version()));
     assertTrue(replayedStop.replayed());
     assertEquals(
         Set.of(parentThreadId, childThreadId),
@@ -1941,17 +1952,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             "non-waking cancellation must be recorded at the closed-step boundary");
         assertEquals(ThreadJoinOutcome.CANCELLED, requireJoinReceipt(store, jobId).outcome());
         assertEquals(
-            before.stream()
-                .filter(
-                    entry ->
-                        entry.payload() instanceof TurnStartPayload turn
-                            && turn.reason() != TurnStartReason.STOP)
-                .count(),
+            before.stream().filter(entry -> entry.payload() instanceof TurnStartPayload).count(),
             runtime.getThreadHistory(parentId).path().entries().stream()
-                .filter(
-                    entry ->
-                        entry.payload() instanceof TurnStartPayload turn
-                            && turn.reason() != TurnStartReason.STOP)
+                .filter(entry -> entry.payload() instanceof TurnStartPayload)
                 .count());
         assertEquals(1, resultCommands(parentId).size());
         assertEquals(ThreadCommandState.APPLIED, resultCommands(parentId).getFirst().state());
@@ -2057,19 +2060,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
               parentId));
       if (!mode.equals("COMPACTION")) {
         long beforeSteps =
-            before.stream()
-                .filter(
-                    entry ->
-                        entry.payload() instanceof TurnStartPayload turn
-                            && turn.reason() != TurnStartReason.STOP)
-                .count();
+            before.stream().filter(entry -> entry.payload() instanceof TurnStartPayload).count();
         long afterSteps =
-            after.stream()
-                .filter(
-                    entry ->
-                        entry.payload() instanceof TurnStartPayload turn
-                            && turn.reason() != TurnStartReason.STOP)
-                .count();
+            after.stream().filter(entry -> entry.payload() instanceof TurnStartPayload).count();
         assertEquals(
             beforeSteps
                 + (mode.equals("TASK_APPEND_TWO")
@@ -2290,8 +2283,11 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             tx -> tx.stops().findReceipt(threadId, request).orElseThrow().stoppedTurnEndEntryId());
     assertStoppedHead(threadId, boundaryId);
     var boundary = store.readSnapshot(tx -> tx.entries().find(boundaryId).orElseThrow().payload());
-    assertEquals(
-        TurnEndReason.ACCESS_REVOKED, assertInstanceOf(TurnEndPayload.class, boundary).reason());
+    TurnEndReason reason =
+        boundary instanceof StopPayload stop
+            ? stop.reason()
+            : assertInstanceOf(TurnEndPayload.class, boundary).reason();
+    assertEquals(TurnEndReason.ACCESS_REVOKED, reason);
   }
 
   /** 接受一个根 Session（无执行父关系）。 */
@@ -2522,23 +2518,23 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   /**
-   * 断言停止边界是当前 head 路径上的 {@code STOPPED} 非 continuation TURN_END。停止后历史可继续 append（例如
-   * NOTIFICATION），因此边界只保证是 head 的祖先（含自身），不要求恰为当前 head。
+   * 断言停止边界是 Stop 回执给出的 STOP 控制 Entry 或 {@code STOPPED} 非 continuation TURN_END，且位于当前 head 路径上。
+   * 停止后历史可继续 append（例如 NOTIFICATION），因此边界只保证是 head 的祖先（含自身），不要求恰为当前 head。
    */
-  private void assertStoppedHead(UUID threadId, UUID expectedTurnEndEntryId) {
+  private void assertStoppedHead(UUID threadId, UUID expectedBoundaryEntryId) {
     store.transaction(
         tx -> {
           ThreadState thread = tx.threads().find(threadId).orElseThrow();
           assertTrue(
               tx.entries().loadPath(thread.headEntryId()).entries().stream()
-                  .anyMatch(entry -> entry.id().equals(expectedTurnEndEntryId)),
+                  .anyMatch(entry -> entry.id().equals(expectedBoundaryEntryId)),
               "stop boundary must be on the current head path");
-          TurnEndPayload boundary =
-              assertInstanceOf(
-                  TurnEndPayload.class,
-                  tx.entries().find(expectedTurnEndEntryId).orElseThrow().payload());
-          assertEquals(TurnEndOutcome.STOPPED, boundary.outcome());
-          assertFalse(boundary.continueModel());
+          var payload = tx.entries().find(expectedBoundaryEntryId).orElseThrow().payload();
+          if (!(payload instanceof StopPayload)) {
+            TurnEndPayload boundary = assertInstanceOf(TurnEndPayload.class, payload);
+            assertEquals(TurnEndOutcome.STOPPED, boundary.outcome());
+            assertFalse(boundary.continueModel());
+          }
           return null;
         });
   }

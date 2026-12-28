@@ -227,7 +227,7 @@ final class ModelHistoryProjection {
       return null;
     }
     ModelSelection model = message.assistantMetadata().model();
-    if (model == null || !spec.model().modelName().equals(model.modelName())) {
+    if (model == null || !spec.model().modelRef().equals(model.modelRef())) {
       return null;
     }
     return message.assistantMetadata().effort();

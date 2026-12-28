@@ -269,6 +269,15 @@ export function projectEntryRecord(
         summary: translate('ai.runtime.event.abortedText'),
         details: withTime(base.details, entry.createdAt),
       }
+    case 'STOP':
+      return {
+        ...base,
+        kind: 'STOP',
+        status: 'stopped',
+        title: 'STOP',
+        summary: getString(payload.reason) ?? '',
+        details: withTime(base.details, entry.createdAt),
+      }
     case 'CUSTOM_MESSAGE':
       return projectMessageRecord(base, payload, 'CUSTOM_MESSAGE')
     case 'NOTIFICATION': {

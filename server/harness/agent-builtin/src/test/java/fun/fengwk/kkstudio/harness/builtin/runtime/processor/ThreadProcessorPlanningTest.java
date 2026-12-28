@@ -309,7 +309,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(Map.of("system", "Test system instruction."), system.sections());
     TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(2).payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelName());
+    assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelRef());
     MessagePayload userPayload = (MessagePayload) path.entries().get(3).payload();
     assertEquals(AgentMessageRole.USER, userPayload.message().role());
     assertEquals("hi", ((TextMessageContent) userPayload.message().contents().get(0)).text());
@@ -800,8 +800,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                           endEntryId,
                           sessionId,
                           assistantEntryId,
-                          new TurnEndPayload(
-                              startEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+                          new TurnEndPayload(startEntryId, TurnEndOutcome.COMPLETED, false, null),
                           NOW));
               tx.threads().insert(threadState(threadId, sessionId, endEntryId, NOW));
               ownerIdentity.set(identity);

@@ -83,7 +83,7 @@ class CompactionTurnsTest {
                 id(4L),
                 id(100L),
                 id(3L),
-                new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, true, null, null),
+                new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, true, null),
                 NOW)));
   }
 }

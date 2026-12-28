@@ -277,7 +277,7 @@ class PostgresqlNewExecutionRootsTest {
                 end,
                 session,
                 answer,
-                new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null, null),
+                new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null),
                 now));
   }
 

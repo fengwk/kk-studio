@@ -27,14 +27,14 @@ class ToolApprovalJsonCodecTest {
   void roundTripsEveryApprovalStateWithExactJson() {
     ToolApproval notRequired = ToolApproval.notRequired();
     assertEquals(
-        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":null,\"decidedAt\":null}",
         codec.encode(notRequired));
     assertEquals(notRequired, codec.decode(codec.encode(notRequired)));
 
     ToolApproval undecided = ToolApproval.request(REQUESTED_AT, "Needs review", null);
     assertEquals(
-        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":\"Needs review\",\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":null}",
         codec.encode(undecided));
@@ -42,11 +42,11 @@ class ToolApprovalJsonCodecTest {
     assertNull(codec.decode(codec.encode(undecided)).decision());
 
     ToolApproval decided =
-        undecided.decide(ToolApprovalDecision.ALLOWED, id(1L), "alice", "Approved", DECIDED_AT);
+        undecided.decide(ToolApprovalDecision.ALLOWED, id(1L), id(3L), "Approved", DECIDED_AT);
     assertEquals(
         "{\"required\":true,\"decision\":\"ALLOWED\","
             + "\"decisionId\":\"00000000-0000-0000-0000-000000000001\","
-            + "\"actor\":\"alice\",\"reason\":\"Approved\","
+            + "\"actorId\":\"00000000-0000-0000-0000-000000000003\",\"reason\":\"Approved\","
             + "\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01.123456Z\"}",
         codec.encode(decided));
@@ -62,7 +62,7 @@ class ToolApprovalJsonCodecTest {
             null);
     ToolApproval undecidedWithReview = ToolApproval.request(REQUESTED_AT, "Review edit", review);
     assertEquals(
-        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":\"Review edit\",\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":null,\"editReview\":{\"path\":\"/srv/app.java\","
             + "\"diff\":\"-old\\n+new\","
@@ -73,11 +73,11 @@ class ToolApprovalJsonCodecTest {
 
     ToolApproval decidedWithReview =
         undecidedWithReview.decide(
-            ToolApprovalDecision.ALLOWED, id(1L), "alice", "Approved", DECIDED_AT);
+            ToolApprovalDecision.ALLOWED, id(1L), id(3L), "Approved", DECIDED_AT);
     assertEquals(
         "{\"required\":true,\"decision\":\"ALLOWED\","
             + "\"decisionId\":\"00000000-0000-0000-0000-000000000001\","
-            + "\"actor\":\"alice\",\"reason\":\"Approved\","
+            + "\"actorId\":\"00000000-0000-0000-0000-000000000003\",\"reason\":\"Approved\","
             + "\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01.123456Z\","
             + "\"editReview\":{\"path\":\"/srv/app.java\","
@@ -101,7 +101,7 @@ class ToolApprovalJsonCodecTest {
 
     String json = codec.encode(approval);
     assertEquals(
-        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":\"Review edit\",\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":null,\"editReview\":{\"path\":\"/srv/app.java\","
             + "\"diff\":\"-old\\n+new\","
@@ -130,62 +130,68 @@ class ToolApprovalJsonCodecTest {
   @Test
   void rejectsCorruptApprovalFacts() {
     assertInvalid(
-        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":null,\"decidedAt\":null,\"extra\":1}");
     assertInvalid(
-        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":null}");
     assertInvalid(
-        "{\"required\":\"false\",\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":\"false\",\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":null,\"decidedAt\":null}");
     assertInvalid(
-        "{\"required\":true,\"decision\":\"OTHER\",\"decisionId\":\"d\",\"actor\":\"a\","
+        "{\"required\":true,\"decision\":\"OTHER\",\"decisionId\":\"d\",\"actorId\":\"not-a-uuid\","
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01Z\"}");
     assertInvalid(
-        "{\"required\":true,\"decision\":1,\"decisionId\":\"d\",\"actor\":\"a\","
+        "{\"required\":true,\"decision\":1,\"decisionId\":\"d\",\"actorId\":\"not-a-uuid\","
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01Z\"}");
     assertInvalid(
-        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":\"not-an-instant\",\"decidedAt\":null}");
     // decisionId 只接受 canonical UUID 文本：大写变体虽可解析，仍必须拒绝。
     assertInvalid(
         "{\"required\":true,\"decision\":\"ALLOWED\","
-            + "\"decisionId\":\"00000000-0000-0000-0000-00000000000A\",\"actor\":\"a\","
+            + "\"decisionId\":\"00000000-0000-0000-0000-00000000000A\",\"actorId\":\"00000000-0000-0000-0000-000000000003\","
+            + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\","
+            + "\"decidedAt\":\"2026-08-04T00:00:01Z\"}");
+    // actorId 同样只接受 canonical UUID 文本。
+    assertInvalid(
+        "{\"required\":true,\"decision\":\"ALLOWED\","
+            + "\"decisionId\":\"00000000-0000-0000-0000-000000000001\",\"actorId\":\"00000000-0000-0000-0000-00000000000A\","
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01Z\"}");
     assertInvalid(
-        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":1,\"decidedAt\":null}");
     assertInvalid(
-        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\",\"decidedAt\":null}");
     assertInvalid(
-        "{\"required\":true,\"decision\":null,\"decisionId\":\"d\",\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":\"d\",\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\",\"decidedAt\":null}");
     assertInvalid(
-        "{\"required\":true,\"decision\":\"DENIED\",\"decisionId\":\"d\",\"actor\":null,"
+        "{\"required\":true,\"decision\":\"DENIED\",\"decisionId\":\"d\",\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\","
             + "\"decidedAt\":\"2026-08-04T00:00:01Z\"}");
     assertInvalid(
-        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":null,\"decidedAt\":null,\"editReview\":null}");
     assertInvalid(
-        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":false,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":null,\"decidedAt\":null,"
             + "\"editReview\":{\"path\":\"/a\",\"diff\":\"d\","
             + "\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"}}");
     assertInvalid(
-        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\",\"decidedAt\":null,"
             + "\"editReview\":{\"path\":\"/a\",\"diff\":\"d\",\"sha256\":\"invalid-sha\"}}");
     assertInvalid(
-        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\",\"decidedAt\":null,"
             + "\"editReview\":{\"path\":\"/a\",\"diff\":\"d\"}}");
     assertInvalid(
-        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actor\":null,"
+        "{\"required\":true,\"decision\":null,\"decisionId\":null,\"actorId\":null,"
             + "\"reason\":null,\"requestedAt\":\"2026-08-04T00:00:00Z\",\"decidedAt\":null,"
             + "\"editReview\":[]}");
   }

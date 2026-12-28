@@ -321,7 +321,7 @@ class ExecutionExitFinalAnswerTest {
                       root.sessionId(),
                       toolResultId,
                       new TurnEndPayload(
-                          turnStartId, TurnEndOutcome.COMPLETED, continueModel, null, null),
+                          turnStartId, TurnEndOutcome.COMPLETED, continueModel, null),
                       T1));
           tx.threads()
               .insert(

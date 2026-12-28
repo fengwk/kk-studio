@@ -33,10 +33,7 @@ public class ChatSpaceThreadOperations {
     this.jdbc = jdbc;
   }
 
-  /**
-   * Fails with 409 if any operation currently occupies this Thread. Non-merge callers must invoke
-   * this in their write transaction after locking the Thread/tree row and before accepting work.
-   */
+  /** Fails with 409 if any operation currently occupies this Thread. */
   @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
   public void requireFree(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
@@ -51,7 +48,10 @@ public class ChatSpaceThreadOperations {
     }
   }
 
-  /** Atomically occupies all Threads for one operation in ascending database UUID order. */
+  /**
+   * Atomically occupies all given Threads for one operation inside the current transaction. Rows
+   * are inserted in ascending database UUID order; any conflict rolls back the whole set.
+   */
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void acquire(UUID actor, UUID spaceId, UUID operationId, String kind, List<UUID> threads) {
     Objects.requireNonNull(actor, "actor");

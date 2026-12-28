@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -15,9 +16,13 @@ public final class LiveJobs {
   private LiveJobs() {}
 
   static List<JobView> read(
-      HarnessStore.Transaction tx, ThreadState thread, ExecutionActivity activity) {
+      HarnessStore.Transaction tx,
+      ThreadState thread,
+      ExecutionActivity activity,
+      DriverRegistry drivers) {
     return Stream.concat(
-            Stream.concat(activity.jobs().stream(), SubagentJobs.read(tx, thread).stream()),
+            Stream.concat(
+                activity.jobs().stream(), SubagentJobs.read(tx, thread, drivers).stream()),
             tx.shellJobs().loadUnfinished(thread.id()).stream().map(ShellJob::toJobView))
         .filter(job -> !job.status().isTerminal())
         .sorted(Comparator.comparing(JobView::startedAt).thenComparing(JobView::jobId))

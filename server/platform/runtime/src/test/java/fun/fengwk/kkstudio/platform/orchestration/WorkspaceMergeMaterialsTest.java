@@ -554,7 +554,7 @@ class WorkspaceMergeMaterialsTest {
         entry(
             15,
             assistant.id(),
-            new TurnEndPayload(start.id(), TurnEndOutcome.COMPLETED, false, null, null));
+            new TurnEndPayload(start.id(), TurnEndOutcome.COMPLETED, false, null));
     return List.of(root, system, start, user, assistant, end);
   }
 
@@ -579,7 +579,7 @@ class WorkspaceMergeMaterialsTest {
         entry(
             seed + 3,
             assistant.id(),
-            new TurnEndPayload(start.id(), TurnEndOutcome.COMPLETED, false, null, null));
+            new TurnEndPayload(start.id(), TurnEndOutcome.COMPLETED, false, null));
     List<Entry> result = new ArrayList<>(base);
     result.add(start);
     result.add(user);

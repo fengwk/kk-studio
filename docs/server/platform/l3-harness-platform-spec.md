@@ -194,9 +194,9 @@
 
 ### 当前用户最近执行事实
 
-`GET /api/harness/actor-threads` 按当前登录用户返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 采用「会话标题 · 分支名」，不按名称判断分支身份，供活动列表和浏览器通知识别是哪个会话。`status` 为 `RUNNING`、`COMPLETED` 或 `FAILED`。`lastExecution` 必出现但可为 null：只有线程 runtimeStatus 为 IDLE，且存在该用户自己在此线程拥有的已关闭步骤时才有值。WAITING、EXIT_PENDING、RUNNING 时均为 null。
+`GET /api/harness/actor-threads` 按当前登录用户返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 采用「会话标题 · 分支名」，不按名称判断分支身份，供活动列表和浏览器通知识别是哪个会话。`status` 为 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE`。`lastExecution` 与当前状态独立；没有该用户在本分支已关闭的回合时为 null。
 
-`lastExecution` 包含 `turnId`（TURN_START 的 identity.turnId）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭步骤；不采用其他成员或继承历史的结果。未关闭步骤不替换已关闭事实，同一 turnId 的后续步骤可以产生新的 endEntryId。失败原因不下发，避免把敏感错误内容带入系统通知。
+`lastExecution` 包含 `turnStartEntryId`（TURN_START ID）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭回合；不采用其他成员或继承历史的结果。后续回合未关闭时保留上次结果。浏览器仅在线程空闲时判断是否通知。失败原因不下发，避免把敏感错误内容带入系统通知。
 
 ## 测试入口
 

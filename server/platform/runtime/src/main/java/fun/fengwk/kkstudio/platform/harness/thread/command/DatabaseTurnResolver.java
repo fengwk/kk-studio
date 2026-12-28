@@ -4,6 +4,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -22,7 +23,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupMemberExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
@@ -223,7 +223,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
             threadId, rootSessionId, sectionPath, identity, runtime, preparationJson);
     for (MemberRuntime member : resolved.members()) {
       if (!context.toolBindings().isEmpty() && !member.parsed().tools()) {
-        throw TurnRejection.of("model does not support tools: " + member.modelName());
+        throw TurnRejection.of("model does not support tools: " + member.modelDisplayName());
       }
       requireReasoningSupport(member);
       TurnModelBudget.outputTokens(member.parsed());
@@ -245,7 +245,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
 
   private static void requireReasoningSupport(MemberRuntime member) {
     if (member.variant().reasoningEffort() != null && !member.parsed().reasoning()) {
-      throw TurnRejection.of("model does not support reasoning: " + member.modelName());
+      throw TurnRejection.of("model does not support reasoning: " + member.modelDisplayName());
     }
   }
 
@@ -293,20 +293,17 @@ public final class DatabaseTurnResolver implements TurnResolver {
     ModelSelection previous = lastAssistantModelSelection(path);
     if (previous != null) {
       try {
-        FrozenModelIdentity previousIdentity = FrozenModelIdentity.decode(previous.modelName());
-        if (previousIdentity.ownerUserId().equals(runtime.ownerId())) {
-          Model previousModel =
-              modelRepository.getById(runtime.ownerId(), previousIdentity.assetId());
-          if (previousModel != null) {
-            SelectionSnapshot previousResolved =
-                selectionResolver.resolve(runtime.ownerId(), previousModel, previous.variant());
-            CompactionBranchPlan fallback = compactionBranchPlan(path, previousResolved);
-            if (fallback != null) {
-              return new TurnResolver.Resolved(compactionSpec(previousResolved, fallback));
-            }
+        UUID previousModelId = Uuids.parseCanonical(previous.modelRef(), "modelRef");
+        Model previousModel = modelRepository.getById(runtime.ownerId(), previousModelId);
+        if (previousModel != null) {
+          SelectionSnapshot previousResolved =
+              selectionResolver.resolve(runtime.ownerId(), previousModel, previous.variant());
+          CompactionBranchPlan fallback = compactionBranchPlan(path, previousResolved);
+          if (fallback != null) {
+            return new TurnResolver.Resolved(compactionSpec(previousResolved, fallback));
           }
         }
-      } catch (TurnRejection unusable) {
+      } catch (IllegalArgumentException | TurnRejection unusable) {
         // The previous reply's model is not a usable compaction fallback.
       }
     }
@@ -361,7 +358,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
       if (group != null) {
         group =
             new ModelGroupExecution(
-                group.groupName(),
+                group.groupRef(),
                 group.groupVersion(),
                 group.members().stream()
                     .map(

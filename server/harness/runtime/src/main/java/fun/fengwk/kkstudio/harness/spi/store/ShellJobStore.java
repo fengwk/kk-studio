@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits.Admission;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,11 @@ public interface ShellJobStore {
   Optional<ShellJob> lockForUpdate(UUID id);
 
   List<ShellJob> loadUnfinished(UUID threadId);
+
+  /** 批量读取多个 Thread 的未完成 Shell；默认逐个回退，批量存储应覆盖。 */
+  default List<ShellJob> loadUnfinishedByThreads(Collection<UUID> threadIds) {
+    return threadIds.stream().distinct().flatMap(id -> loadUnfinished(id).stream()).toList();
+  }
 
   /** 环境无关的超期候选，排除有效 Work 租约；调用方须锁后复核。 */
   List<ShellJob> loadOverdue(Instant cutoff, int limit);

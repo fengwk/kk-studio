@@ -1,13 +1,13 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.query;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
@@ -70,7 +70,7 @@ public final class RequestSummaryService {
                         "Only the historical configuration owner may preview the request"));
     var dto = new HarnessProviderRequestPreviewDTO();
     dto.setRecordedAt(head.createdAt());
-    dto.setModelName(currentModelName(metadata));
+    dto.setModelName(currentModelName(actorId, metadata));
     dto.setSourceHeadEntryId(prefix.head().id().toString());
     dto.setMessages(toMessageDtos(summary));
     return dto;
@@ -88,12 +88,12 @@ public final class RequestSummaryService {
     return dto;
   }
 
-  private String currentModelName(AssistantMessageMetadata metadata) {
+  private String currentModelName(UUID ownerUserId, AssistantMessageMetadata metadata) {
     if (metadata == null || metadata.model() == null) {
       return null;
     }
-    FrozenModelIdentity identity = FrozenModelIdentity.decode(metadata.model().modelName());
-    Model model = modelRepository.getById(identity.ownerUserId(), identity.assetId());
+    UUID modelId = Uuids.parseCanonical(metadata.model().modelRef(), "modelRef");
+    Model model = modelRepository.getById(ownerUserId, modelId);
     return model == null ? null : model.name();
   }
 }

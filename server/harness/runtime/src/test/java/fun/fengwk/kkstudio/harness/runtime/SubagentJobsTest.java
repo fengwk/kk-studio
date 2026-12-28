@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.ChildJobFacts;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.JoinStore;
@@ -26,12 +27,12 @@ class SubagentJobsTest {
     when(tx.joins()).thenReturn(store);
     when(parent.id()).thenReturn(UUID.randomUUID());
     when(store.loadIncompleteChildren(parent.id())).thenReturn(List.of());
-    assertTrue(SubagentJobs.read(tx, parent).isEmpty());
+    assertTrue(SubagentJobs.read(tx, parent, new DriverRegistry()).isEmpty());
     verify(store, never()).loadChildJobFacts(any());
   }
 
   @Test
-  void projectsJoinedIdentityCountsWaitingAndStoppingWithoutPerChildReads() {
+  void projectsJoinedIdentityCountsAndStoppingWithoutActivityReads() {
     var tx = mock(HarnessStore.Transaction.class);
     var store = mock(JoinStore.class);
     var parent = mock(ThreadState.class);
@@ -44,9 +45,9 @@ class SubagentJobsTest {
         .thenReturn(
             List.of(
                 new ChildJobFacts(
-                    first.childThreadId(), false, 2, 3, "read", "{\"path\":\"src/  main\"}", null),
-                new ChildJobFacts(second.childThreadId(), true, 4, 5, null, null, 2)));
-    var jobs = SubagentJobs.read(tx, parent);
+                    first.childThreadId(), false, 2, 3, "read", "{\"path\":\"src/  main\"}", 0, 0),
+                new ChildJobFacts(second.childThreadId(), true, 4, 5, null, null, 0, 0)));
+    var jobs = SubagentJobs.read(tx, parent, new DriverRegistry());
     var job = jobs.getFirst();
     assertEquals(first.invocationId().toString(), job.jobId());
     assertEquals(first.childThreadId(), job.childThreadId());
@@ -61,7 +62,7 @@ class SubagentJobsTest {
     assertTrue(job.stoppable());
     assertEquals(JobStatus.STOPPING, jobs.get(1).status());
     assertFalse(jobs.get(1).stoppable());
-    assertEquals(2, jobs.get(1).waitingJobs());
+    assertNull(jobs.get(1).waitingJobs());
     verify(store).loadChildJobFacts(parent.id());
     verify(tx, never()).threads();
   }
@@ -85,9 +86,11 @@ class SubagentJobsTest {
                     0,
                     "read",
                     "{\"path\":\"" + "\uD83D\uDE00".repeat(201) + "\"}",
-                    null)));
+                    0,
+                    0)));
     assertEquals(
-        "read: " + "\uD83D\uDE00".repeat(194), SubagentJobs.read(tx, parent).getFirst().activity());
+        "read: " + "\uD83D\uDE00".repeat(194),
+        SubagentJobs.read(tx, parent, new DriverRegistry()).getFirst().activity());
   }
 
   private static ThreadJoin join(UUID parent, String title) {
