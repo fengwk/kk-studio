@@ -173,8 +173,7 @@ final class PostgresqlCommandStore implements CommandStore {
                           "thread " + command.threadId() + " does not exist"));
       TurnIdentity identity = TurnAuthorizationStore.identityOf(command.payload());
       if (identity != null) {
-        sources.add(
-            new TurnAuthorizationStore.Source(thread.sessionId(), thread.id(), identity));
+        sources.add(new TurnAuthorizationStore.Source(thread.sessionId(), thread.id(), identity));
       }
       // 锁序 Thread -> commands：enqueue 必须先锁定目标 Thread，且 COMMAND 的树锁例外只对同一执行树生效。
       tx.requireLocked(LockKey.thread(command.threadId()));

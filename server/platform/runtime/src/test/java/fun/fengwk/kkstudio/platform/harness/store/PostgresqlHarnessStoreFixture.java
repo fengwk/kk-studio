@@ -11,8 +11,8 @@ import org.testcontainers.utility.DockerImageName;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 
@@ -130,10 +130,7 @@ final class PostgresqlHarnessStoreFixture {
   private static void insertAccounts(Set<UUID> users) {
     List<Object[]> batch = new ArrayList<>();
     for (UUID user : users) {
-      batch.add(
-          new Object[] {
-            user, "u" + user.toString().replace("-", "").substring(0, 31)
-          });
+      batch.add(new Object[] {user, "u" + user.toString().replace("-", "").substring(0, 31)});
     }
     new JdbcTemplate(DATA_SOURCE)
         .batchUpdate(
@@ -163,7 +160,9 @@ final class PostgresqlHarnessStoreFixture {
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ACTOR, "turn-ctrl-actor"});
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_AGENT_OWNER, "turn-ctrl-agent-owner"});
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ENV_OWNER, "turn-ctrl-env-owner"});
-    new JdbcTemplate(new DriverManagerDataSource(databaseUrl(TEMPLATE_DATABASE), POSTGRES.getUsername(), POSTGRES.getPassword()))
+    new JdbcTemplate(
+            new DriverManagerDataSource(
+                databaseUrl(TEMPLATE_DATABASE), POSTGRES.getUsername(), POSTGRES.getPassword()))
         .batchUpdate(
             "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER')",
             accounts);

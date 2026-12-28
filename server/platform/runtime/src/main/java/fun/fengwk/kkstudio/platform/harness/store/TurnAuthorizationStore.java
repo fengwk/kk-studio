@@ -14,7 +14,6 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.sql.ResultSet;
@@ -34,8 +33,8 @@ import java.util.stream.Collectors;
 /**
  * {@code harness_control_authorization} 与 payload 内 {@code identity} 引用的同事务读写边界。
  *
- * <p>控制授权范围限定在同一 {@code session_id} 与同一执行根 {@code root_thread_id} 内：锚定原 Thread 由
- * {@code (session_id, thread_id)} 外键证明；同根压缩子 Thread 可复用父控制授权，跨 Session 或跨执行根借用一律拒绝。
+ * <p>控制授权范围限定在同一 {@code session_id} 与同一执行根 {@code root_thread_id} 内：锚定原 Thread 由 {@code
+ * (session_id, thread_id)} 外键证明；同根压缩子 Thread 可复用父控制授权，跨 Session 或跨执行根借用一律拒绝。
  * 写路径先落快照再写引用，读路径按批一次查快照与来源 Thread 并逐项核对来源。仅对携带 identity 的 payload 类型解析一次 JSON。
  */
 final class TurnAuthorizationStore {
@@ -109,10 +108,7 @@ final class TurnAuthorizationStore {
   private record ThreadScope(UUID threadId, UUID sessionId, UUID rootThreadId) {}
 
   private record ScopedSnapshot(
-      TurnIdentity identity,
-      UUID sessionId,
-      @Nullable UUID rootThreadId,
-      UUID anchorThreadId) {}
+      TurnIdentity identity, UUID sessionId, @Nullable UUID rootThreadId, UUID anchorThreadId) {}
 
   static String selectColumns(String alias, String prefix) {
     String qualifier = alias.isEmpty() ? "" : alias + ".";
@@ -183,9 +179,7 @@ final class TurnAuthorizationStore {
                     identity.agent().ownerId(),
                     identity.agent().driverId(),
                     identity.placement() == null ? null : identity.placement().environmentId(),
-                    identity.placement() == null
-                        ? null
-                        : identity.placement().environmentOwnerId(),
+                    identity.placement() == null ? null : identity.placement().environmentOwnerId(),
                     identity.placement() == null ? null : identity.placement().cwd(),
                     arrayLiteral(identity.delegationPath()),
                     identity.authorizationEpoch()
@@ -208,7 +202,9 @@ final class TurnAuthorizationStore {
     }
     List<Ref> refs =
         sources.stream()
-            .map(source -> new Ref(source.sessionId(), source.threadId(), source.identity().turnId()))
+            .map(
+                source ->
+                    new Ref(source.sessionId(), source.threadId(), source.identity().turnId()))
             .toList();
     requireInScope(tx, refs, stored, false);
   }

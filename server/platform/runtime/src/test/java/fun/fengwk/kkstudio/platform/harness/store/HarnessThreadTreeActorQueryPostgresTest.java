@@ -75,7 +75,8 @@ class HarnessThreadTreeActorQueryPostgresTest {
     jdbc.update("update environment set name='mi-ubuntu' where id=?", environment);
     assertEquals("mi-ubuntu", query.agentEnvironmentNames(List.of(THREAD_ID)).get(THREAD_ID));
     jdbc.update(
-        "update harness_control_authorization set driver_id='builtin' where control_id=?", TURN_AUTH_ID);
+        "update harness_control_authorization set driver_id='builtin' where control_id=?",
+        TURN_AUTH_ID);
     assertTrue(query.placementEnvironments(THREAD_ID).isEmpty());
     assertTrue(query.agentEnvironmentNames(List.of(THREAD_ID)).isEmpty());
     assertTrue(query.agentEnvironmentNames(List.of()).isEmpty());

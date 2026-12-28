@@ -23,18 +23,18 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -327,7 +327,8 @@ class TurnAuthorizationStorePostgresTest {
                 }));
 
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
-        .update("delete from harness_control_authorization where control_id = ?", original.turnId());
+        .update(
+            "delete from harness_control_authorization where control_id = ?", original.turnId());
     assertThrows(
         IllegalStateException.class, () -> store.readSnapshot(tx -> tx.entries().find(entryId)));
     assertThrows(
@@ -442,7 +443,9 @@ class TurnAuthorizationStorePostgresTest {
                                   null)));
                   return null;
                 }));
-    assertEquals(Integer.valueOf(0), store.transaction(tx -> tx.commands().listQueued(secondBaseline.threadId()).size()));
+    assertEquals(
+        Integer.valueOf(0),
+        store.transaction(tx -> tx.commands().listQueued(secondBaseline.threadId()).size()));
 
     // Same Session but an unrelated execution root cannot borrow it either.
     UUID unrelatedId = UUID.randomUUID();
@@ -483,7 +486,8 @@ class TurnAuthorizationStorePostgresTest {
                   return null;
                 }));
 
-    // Persist a legitimate snapshot in the second Session, then tamper the first command's ref to it.
+    // Persist a legitimate snapshot in the second Session, then tamper the first command's ref to
+    // it.
     TurnIdentity secondIdentity = identity(UUID.randomUUID(), 12);
     store.transaction(
         tx -> {
@@ -513,9 +517,7 @@ class TurnAuthorizationStorePostgresTest {
         firstBaseline.threadId());
     assertThrows(
         IllegalStateException.class,
-        () ->
-            store.readSnapshot(
-                tx -> tx.commands().find(firstBaseline.threadId(), 1)));
+        () -> store.readSnapshot(tx -> tx.commands().find(firstBaseline.threadId(), 1)));
 
     // Pointing at an unknown control target fails closed as well.
     jdbc.update(
@@ -524,9 +526,7 @@ class TurnAuthorizationStorePostgresTest {
         firstBaseline.threadId());
     assertThrows(
         IllegalStateException.class,
-        () ->
-            store.readSnapshot(
-                tx -> tx.commands().find(firstBaseline.threadId(), 1)));
+        () -> store.readSnapshot(tx -> tx.commands().find(firstBaseline.threadId(), 1)));
   }
 
   @Test
@@ -556,7 +556,14 @@ class TurnAuthorizationStorePostgresTest {
     UUID childHead = UUID.randomUUID();
     store.transaction(
         tx -> {
-          tx.entries().insert(new Entry(childHead, baseline.sessionId(), baseline.rootEntryId(), new SettingsPayload(settings(inherited), childThread), T2));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      childHead,
+                      baseline.sessionId(),
+                      baseline.rootEntryId(),
+                      new SettingsPayload(settings(inherited), childThread),
+                      T2));
           var childState =
               new ThreadState(
                   childThread,
@@ -576,8 +583,7 @@ class TurnAuthorizationStorePostgresTest {
                   T2,
                   T2);
           tx.threads().insert(childState);
-          var payload =
-              new CustomMessageCommandPayload(AgentMessage.user("compact"), inherited);
+          var payload = new CustomMessageCommandPayload(AgentMessage.user("compact"), inherited);
           tx.commands()
               .insert(
                   List.of(
@@ -615,18 +621,30 @@ class TurnAuthorizationStorePostgresTest {
     TurnIdentity seedIdentity = identity(UUID.randomUUID(), 31);
     store.transaction(
         tx -> {
-          var payload = new UserMessageCommandPayload(AgentMessage.user("seed"), seedIdentity, null, null, null);
+          var payload =
+              new UserMessageCommandPayload(
+                  AgentMessage.user("seed"), seedIdentity, null, null, null);
           tx.threads().lock(baseline.threadId());
           tx.commands()
               .insert(
                   List.of(
                       new ThreadCommand(
-                          baseline.threadId(), 1, payload, UUID.randomUUID(),
-                          ThreadCommandPayloadJsonCodec.requestHash(payload), null, null, null, T1, null)));
+                          baseline.threadId(),
+                          1,
+                          payload,
+                          UUID.randomUUID(),
+                          ThreadCommandPayloadJsonCodec.requestHash(payload),
+                          null,
+                          null,
+                          null,
+                          T1,
+                          null)));
           return null;
         });
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    UUID knownUser = jdbc.queryForObject("select actor_id from harness_control_authorization limit 1", UUID.class);
+    UUID knownUser =
+        jdbc.queryForObject(
+            "select actor_id from harness_control_authorization limit 1", UUID.class);
     String insertSql =
         "insert into harness_control_authorization (control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id, delegation_path, authorization_epoch) "
             + "values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::uuid[], 0)";
@@ -665,14 +683,15 @@ class TurnAuthorizationStorePostgresTest {
   }
 
   private static TurnIdentity identity(UUID turnId, long epoch) {
-    TurnIdentity identity = new TurnIdentity(
-        turnId,
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        new TurnIdentity.AgentRef(branchSettings().agentId(), UUID.randomUUID(), "builtin"),
-        new TurnIdentity.Placement(UUID.randomUUID(), UUID.randomUUID(), "/work/" + epoch),
-        List.of(UUID.randomUUID(), UUID.randomUUID()),
-        epoch);
+    TurnIdentity identity =
+        new TurnIdentity(
+            turnId,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new TurnIdentity.AgentRef(branchSettings().agentId(), UUID.randomUUID(), "builtin"),
+            new TurnIdentity.Placement(UUID.randomUUID(), UUID.randomUUID(), "/work/" + epoch),
+            List.of(UUID.randomUUID(), UUID.randomUUID()),
+            epoch);
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
     return identity;
   }
