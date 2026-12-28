@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.thread;
 
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -25,20 +26,15 @@ public final class ThreadInputDemand {
 
   static boolean hasInputDemand(
       HarnessStore.Transaction tx, ThreadState thread, List<ThreadCommand> queued) {
-    return hasInputDemand(queued, hasUnconsumedNotification(tx, thread));
+    return hasQueuedDemand(queued, thread.kind()) || hasUnconsumedNotification(tx, thread);
   }
 
-  /** 已批量取得 queued 与未消费通知事实时共用的唤醒判据；唤醒条件演进集中在 {@link ThreadInputDemand}。 */
-  public static boolean hasInputDemand(List<ThreadCommand> queued, boolean unconsumedNotification) {
-    return hasQueuedDemand(queued) || unconsumedNotification;
-  }
-
-  /** queued 快照中是否存在需要驱动 turn 的输入（USER_MESSAGE、USER CUSTOM_MESSAGE 或系统 NOTIFICATION）。 */
-  public static boolean hasQueuedDemand(List<ThreadCommand> queued) {
+  /** queued 快照中是否存在需要驱动 turn 的输入（USER_MESSAGE、USER CUSTOM_MESSAGE 或唤醒本 Thread 的系统 NOTIFICATION）。 */
+  public static boolean hasQueuedDemand(List<ThreadCommand> queued, ThreadKind recipientKind) {
     for (ThreadCommand command : queued) {
       if (command.type().isMessage()
           || (command.payload() instanceof NotificationCommandPayload notification
-              && notification.notification().wakesModel())) {
+              && notification.notification().wakesModel(recipientKind))) {
         return true;
       }
     }

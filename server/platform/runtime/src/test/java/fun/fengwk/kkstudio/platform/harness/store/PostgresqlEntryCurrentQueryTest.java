@@ -115,7 +115,15 @@ class PostgresqlEntryCurrentQueryTest {
                 NotificationKind.JOB_RESULT,
                 baseline.threadId(),
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null),
             5);
     fullPathCounter.set(0);
@@ -324,7 +332,12 @@ class PostgresqlEntryCurrentQueryTest {
             9);
     UUID summary = insert(baseline, compaction, new CompactionPayload("summary", null), 10);
     UUID compactionEnd = insert(baseline, summary, closed(compaction), 11);
-    UUID stop = insert(baseline, compactionEnd, new StopPayload(TurnEndReason.USER_STOP), 12);
+    UUID stop =
+        insert(
+            baseline,
+            compactionEnd,
+            new StopPayload(TurnEndReason.USER_STOP, baseline.threadId()),
+            12);
     fullPathCounter.set(0);
 
     store.transaction(
@@ -385,7 +398,12 @@ class PostgresqlEntryCurrentQueryTest {
     UUID continuationEnd = insert(baseline, continuationAssistant, closed(continuationStart), 11);
     assertMetricsMatchFullPath(continuationEnd, new EntryPathMetrics(2, 0));
 
-    UUID stop = insert(baseline, closedPrefix, new StopPayload(TurnEndReason.USER_STOP), 12);
+    UUID stop =
+        insert(
+            baseline,
+            closedPrefix,
+            new StopPayload(TurnEndReason.USER_STOP, baseline.threadId()),
+            12);
     assertMetricsMatchFullPath(stop, new EntryPathMetrics(1, 0));
 
     UUID compaction =

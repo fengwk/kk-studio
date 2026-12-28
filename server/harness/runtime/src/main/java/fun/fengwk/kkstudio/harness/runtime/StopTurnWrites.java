@@ -138,7 +138,11 @@ final class StopTurnWrites {
     tx.entries()
         .insert(
             new Entry(
-                stopEntryId, thread.sessionId(), path.head().id(), new StopPayload(reason), now));
+                stopEntryId,
+                thread.sessionId(),
+                path.head().id(),
+                new StopPayload(reason, thread.id()),
+                now));
     ThreadState stopped = advanceStopped(thread, stopEntryId, inputThroughSequence, now);
     tx.threads().update(stopped);
     return new NodeStop(stopped, stopEntryId);

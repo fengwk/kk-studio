@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.job.*;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -58,7 +59,7 @@ public abstract class HarnessStoreShellJobContract {
           ShellJob old = tx.shellJobs().loadUnfinished(b.threadId()).getFirst();
           tx.shellJobs().lockForUpdate(old.id()).orElseThrow();
           ShellJob cancelled =
-              old.requestCancellation(ShellJobCancelReason.USER, T2)
+              old.requestCancellation(JobCancelReason.USER, T2)
                   .finish(ShellJobStatus.CANCELLED, null, T2);
           tx.shellJobs().update(cancelled);
           assertEquals(15, tx.shellJobs().loadUnfinished(b.threadId()).size());

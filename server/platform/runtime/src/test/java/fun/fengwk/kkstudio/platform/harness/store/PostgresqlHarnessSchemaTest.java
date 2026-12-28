@@ -453,7 +453,7 @@ class PostgresqlHarnessSchemaTest {
 
   @Test
   void threadStopReceiptTableStoresRootedReceiptSetOnly() {
-    // 测试意图：验证回执只持久化非空归组键、逐 Thread 身份与停止边界。
+    // 测试意图：验证回执只持久化非空归组键、逐 Thread 身份、停止边界与取消来源/显式目标对。
     List<String> columns =
         jdbc.queryForList(
             """
@@ -469,7 +469,10 @@ class PostgresqlHarnessSchemaTest {
             "stop_request_id",
             "root_thread_id",
             "root_stop_request_id",
-            "stopped_turn_end_entry_id",
+            "stop_boundary_entry_id",
+            "cancel_reason",
+            "actor_id",
+            "control_id",
             "created_at"),
         columns);
     List<String> groupingColumns =
@@ -497,9 +500,9 @@ class PostgresqlHarnessSchemaTest {
             String.class);
     assertEquals(
         List.of(
+            "fk_harness_thread_stop_receipt_boundary",
             "fk_harness_thread_stop_receipt_root_thread",
-            "fk_harness_thread_stop_receipt_thread",
-            "fk_harness_thread_stop_receipt_turn_end"),
+            "fk_harness_thread_stop_receipt_thread"),
         foreignKeys);
   }
 
@@ -598,7 +601,6 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_thread_root",
             "idx_harness_thread_session",
             "idx_harness_thread_stop_receipt_root_request",
-            "idx_harness_thread_stop_receipt_turn_end",
             "idx_harness_tool_invocation_pending",
             "idx_harness_tool_invocation_thread",
             "idx_harness_tool_invocation_turn_start",
@@ -611,6 +613,7 @@ class PostgresqlHarnessSchemaTest {
             "uk_harness_thread_command_idempotency",
             "uk_harness_thread_root_name",
             "uk_harness_thread_session",
+            "uk_harness_thread_stop_receipt_boundary",
             "uk_harness_tool_invocation_call_index"),
         indexes);
 

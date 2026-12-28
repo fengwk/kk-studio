@@ -514,7 +514,7 @@ comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
 comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/STOP/NOTIFICATION/SETTINGS）';
-comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 的 identity 只保存 harness_control_authorization.control_id 引用字符串，另保存执行设置与压缩事实，不内嵌平台授权身份、提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
+comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 的 identity 只保存 harness_control_authorization.control_id 引用字符串，另保存执行设置与压缩事实，不内嵌平台授权身份、提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -1043,32 +1043,40 @@ create table harness_thread_stop_receipt (
     stop_request_id            uuid            not null,
     root_thread_id             uuid            not null,
     root_stop_request_id       uuid            not null,
-    stopped_turn_end_entry_id  uuid,
+    stop_boundary_entry_id     uuid,
+    cancel_reason              varchar(16)     not null,
+    actor_id                   uuid,
+    control_id                 uuid,
     created_at                 timestamptz(3)  not null default current_timestamp,
     constraint pk_harness_thread_stop_receipt primary key (thread_id, stop_request_id),
     constraint fk_harness_thread_stop_receipt_thread foreign key (thread_id)
         references harness_thread (id) on delete restrict,
-    constraint fk_harness_thread_stop_receipt_turn_end foreign key (stopped_turn_end_entry_id)
+    constraint fk_harness_thread_stop_receipt_boundary foreign key (stop_boundary_entry_id)
         references harness_entry (id) on delete restrict,
+    constraint ck_harness_thread_stop_receipt_cancel_reason check (cancel_reason in ('USER', 'MODEL', 'OWNER_STOPPED', 'ACCESS_REVOKED')),
+    constraint ck_harness_thread_stop_receipt_target_pair check ((actor_id is null) = (control_id is null)),
     constraint fk_harness_thread_stop_receipt_root_thread foreign key (root_thread_id)
         references harness_thread (id) on delete restrict
 );
 
 create index idx_harness_thread_stop_receipt_root_request
     on harness_thread_stop_receipt (root_thread_id, root_stop_request_id, thread_id);
-create index idx_harness_thread_stop_receipt_turn_end
-    on harness_thread_stop_receipt (stopped_turn_end_entry_id)
-    where stopped_turn_end_entry_id is not null;
+create unique index uk_harness_thread_stop_receipt_boundary
+    on harness_thread_stop_receipt (stop_boundary_entry_id)
+    where stop_boundary_entry_id is not null;
 
 comment on table harness_thread_stop_receipt is 'Stop 回执：一次 Stop 在单个 Thread 上留下的持久身份与停止边界；集合按 (root_thread_id, root_stop_request_id) 归组，被取消的输入从 command 表读取';
 comment on column harness_thread_stop_receipt.thread_id is '所属 Thread';
 comment on column harness_thread_stop_receipt.stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在该 Thread 上的请求 ID；目标 Thread 的回执与 root_stop_request_id 相等';
 comment on column harness_thread_stop_receipt.root_thread_id is '本次 Stop 的目标 Thread，即停止子树的根';
 comment on column harness_thread_stop_receipt.root_stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID';
-comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空';
+comment on column harness_thread_stop_receipt.stop_boundary_entry_id is '本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空';
+comment on column harness_thread_stop_receipt.cancel_reason is '该节点停止请求来源：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED；级联与撤权结果不唤醒';
+comment on column harness_thread_stop_receipt.actor_id is '首次显式目标停止的 actorId；仅 root 回执显式指定目标时非空，系统停止为 null';
+comment on column harness_thread_stop_receipt.control_id is '与 actor_id 成对的目标控制 ID（首次目标 turnId），成对可空';
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
 comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
-comment on index idx_harness_thread_stop_receipt_turn_end is '删除历史 Entry 时检查 Stop 边界 Entry 的外键引用';
+comment on index uk_harness_thread_stop_receipt_boundary is '同一停止边界至多绑定一条回执并支持按边界点查与删除 Entry 外键检查';
 
 create table harness_shell_job (
     id                        uuid             primary key,

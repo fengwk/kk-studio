@@ -267,6 +267,7 @@ public final class LocalStepProjector {
                   job.toolCallId(),
                   null,
                   null,
+                  null,
                   null)));
     }
     state.jobs.clear();
@@ -371,6 +372,7 @@ public final class LocalStepProjector {
                   job.toolCallId(),
                   null,
                   null,
+                  null,
                   null)));
     }
     state.jobs.clear();
@@ -453,7 +455,8 @@ public final class LocalStepProjector {
                 null,
                 data.report(),
                 // 本地运行时对成功任务可能上报空串 error，回执以缺失表示没有错误。
-                status == JobStatus.COMPLETED && "".equals(data.error()) ? null : data.error());
+                status == JobStatus.COMPLETED && "".equals(data.error()) ? null : data.error(),
+                null);
         if (open != null) {
           receipts.add(value);
         } else {

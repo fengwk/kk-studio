@@ -49,6 +49,7 @@ class HistoryTempMaterializerTest {
                 null,
                 null,
                 "artifact ready",
+                null,
                 null),
             null);
     var id = UUID.randomUUID();

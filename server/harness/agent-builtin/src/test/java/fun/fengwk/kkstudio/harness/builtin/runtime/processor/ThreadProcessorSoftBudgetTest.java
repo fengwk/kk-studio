@@ -500,7 +500,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                           stopTurnEndId,
                           sessionId,
                           rootEntryId,
-                          new StopPayload(TurnEndReason.USER_STOP),
+                          new StopPayload(TurnEndReason.USER_STOP, pid),
                           NOW));
               tx.threads()
                   .insert(
@@ -716,7 +716,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       stopBoundaryId,
                       sessionId,
                       turnEnd2,
-                      new StopPayload(TurnEndReason.USER_STOP),
+                      new StopPayload(TurnEndReason.USER_STOP, childId),
                       NOW));
           tx.threads()
               .update(tx.threads().find(childId).orElseThrow().advanceHead(stopBoundaryId, NOW));

@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
@@ -37,13 +38,16 @@ class ThreadInputDemandTest {
   /** 纯类型判据：USER / CUSTOM / NOTIFICATION 构成需求，空集不构成。 */
   @Test
   void hasQueuedDemandDependsOnlyOnTurnDrivingTypes() {
-    assertTrue(ThreadInputDemand.hasQueuedDemand(List.of(command(1L, userMessage(), null, null))));
-    assertTrue(
-        ThreadInputDemand.hasQueuedDemand(List.of(command(1L, customMessage(), null, null))));
     assertTrue(
         ThreadInputDemand.hasQueuedDemand(
-            List.of(command(1L, notification(UUID.randomUUID()), null, null))));
-    assertFalse(ThreadInputDemand.hasQueuedDemand(List.of()));
+            List.of(command(1L, userMessage(), null, null)), ThreadKind.USER));
+    assertTrue(
+        ThreadInputDemand.hasQueuedDemand(
+            List.of(command(1L, customMessage(), null, null)), ThreadKind.USER));
+    assertTrue(
+        ThreadInputDemand.hasQueuedDemand(
+            List.of(command(1L, notification(UUID.randomUUID()), null, null)), ThreadKind.USER));
+    assertFalse(ThreadInputDemand.hasQueuedDemand(List.of(), ThreadKind.USER));
   }
 
   /** queued 用户消息构成输入需求。 */
@@ -102,7 +106,15 @@ class ThreadInputDemandTest {
             NotificationKind.JOB_RESULT,
             TestIds.id(9),
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null),
             null));
   }
 

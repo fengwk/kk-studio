@@ -204,11 +204,13 @@ public final class HarnessRuntime implements JobOperations {
               return start.identity();
             }
           }
-          // 首轮前的纯控制 Stop 不产生 TURN_START：目标身份仍保存在被本次 Stop 取消的输入命令事实中。
+          // 首轮前的纯控制 Stop 不产生 TURN_START：由 root 回执精确目标对定位该次 Stop，再从对应取消输入还原冻结身份用于授权锁。
           var pathIds = pathEntries.stream().map(Entry::id).collect(Collectors.toSet());
           for (var receipt : tx.stops().loadByThread(threadId)) {
-            if (receipt.stoppedTurnEndEntryId() == null
-                || !pathIds.contains(receipt.stoppedTurnEndEntryId())) {
+            if (receipt.actorId() == null
+                || !turnId.equals(receipt.controlId())
+                || receipt.stopBoundaryEntryId() == null
+                || !pathIds.contains(receipt.stopBoundaryEntryId())) {
               continue;
             }
             for (var cancelled :

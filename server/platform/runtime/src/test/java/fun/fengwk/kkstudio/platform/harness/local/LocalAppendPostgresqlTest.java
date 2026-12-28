@@ -877,7 +877,7 @@ class LocalAppendPostgresqlTest {
                 before.thread().version()));
 
     var stopped = history();
-    UUID boundaryId = result.stoppedThreads().getFirst().stoppedTurnEndEntryId();
+    UUID boundaryId = result.stoppedThreads().getFirst().stopBoundaryEntryId();
     var boundaries =
         stopped.stream()
             .filter(
@@ -1187,7 +1187,7 @@ class LocalAppendPostgresqlTest {
             .filter(r -> r.threadId().equals(seed.threadId()))
             .findFirst()
             .orElseThrow()
-            .stoppedTurnEndEntryId());
+            .stopBoundaryEntryId());
   }
 
   @Test

@@ -400,7 +400,15 @@ class HarnessResponseCatalogTest {
             driverRegistry());
     var receipt =
         new JobReceipt(
-            "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "Review", "call", child, "done", null);
+            "job",
+            JobKind.SUBAGENT,
+            JobStatus.COMPLETED,
+            "Review",
+            "call",
+            child,
+            "done",
+            null,
+            null);
     var notification =
         new NotificationPayload(
             UUID.randomUUID(), NotificationKind.JOB_RESULT, child, receipt, null);

@@ -33,7 +33,8 @@ class NotificationTextTest {
         "call-1",
         CHILD_THREAD_ID,
         report,
-        error);
+        error,
+        null);
   }
 
   @Test
@@ -99,6 +100,7 @@ class NotificationTextTest {
                 "call-1",
                 null,
                 "output",
+                null,
                 null)));
     assertEquals(
         """
@@ -120,7 +122,8 @@ class NotificationTextTest {
                 "call-2",
                 null,
                 "partial output",
-                "exited with code 1")));
+                "exited with code 1",
+                null)));
   }
 
   @Test
@@ -160,7 +163,15 @@ class NotificationTextTest {
       String error = status == JobStatus.COMPLETED ? null : "  " + special.repeat(80);
       var job =
           new JobReceipt(
-              special, JobKind.SUBAGENT, status, special, null, CHILD_THREAD_ID, report, error);
+              special,
+              JobKind.SUBAGENT,
+              status,
+              special,
+              null,
+              CHILD_THREAD_ID,
+              report,
+              error,
+              null);
       String xml = NotificationText.render(job);
       var root = parser.parse(new InputSource(new StringReader(xml))).getDocumentElement();
       assertEquals(special, root.getAttribute("id"));

@@ -194,7 +194,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("partial"))));
     EntryPayload turnEnd =
         new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP);
-    EntryPayload stop = new StopPayload(TurnEndReason.USER_STOP);
+    EntryPayload stop = new StopPayload(TurnEndReason.USER_STOP, OWNER_THREAD_ID);
 
     for (EntryPayload payload :
         List.of(
@@ -532,11 +532,16 @@ class HistoryEntryPayloadJsonCodecTest {
             + "\"reason\":null}",
         CODEC.encode(new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, true, null)));
     assertEquals(
-        "{\"reason\":\"USER_STOP\"}", CODEC.encode(new StopPayload(TurnEndReason.USER_STOP)));
-    assertEquals(EntryType.STOP, new StopPayload(TurnEndReason.ACCESS_REVOKED).type());
+        "{\"reason\":\"USER_STOP\",\"ownerThreadId\":\"" + OWNER_THREAD_ID + "\"}",
+        CODEC.encode(new StopPayload(TurnEndReason.USER_STOP, OWNER_THREAD_ID)));
+    assertEquals(
+        EntryType.STOP, new StopPayload(TurnEndReason.ACCESS_REVOKED, OWNER_THREAD_ID).type());
     assertThrows(
         IllegalArgumentException.class,
         () -> CODEC.decode(EntryType.STOP, "{\"reason\":\"HISTORY_CUT\"}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(EntryType.STOP, "{\"reason\":\"USER_STOP\"}"));
     assertThrows(
         IllegalArgumentException.class,
         () -> CODEC.decode(EntryType.STOP, "{\"reason\":\"USER_STOP\",\"closeRequestId\":null}"));
@@ -1196,7 +1201,15 @@ class HistoryEntryPayloadJsonCodecTest {
             NotificationKind.JOB_RESULT,
             new UUID(0L, 7L),
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null),
             null);
     String json = CODEC.encode(payload);
     assertEquals(

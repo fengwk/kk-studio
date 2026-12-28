@@ -320,7 +320,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                 """
             select (e.payload ->> 'reason')
             from harness_thread_stop_receipt r
-            join harness_entry e on e.id = r.stopped_turn_end_entry_id
+            join harness_entry e on e.id = r.stop_boundary_entry_id
             where r.thread_id = ?
             """,
                 (rs, rowNum) -> TurnEndReason.valueOf(rs.getString(1)),

@@ -35,11 +35,11 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -205,7 +205,7 @@ class ExecutionActivityTest {
         tx -> {
           tx.threads().lock(f.baseline.threadId()).orElseThrow();
           var job = tx.shellJobs().lockForUpdate(id).orElseThrow();
-          tx.shellJobs().update(job.requestCancellation(ShellJobCancelReason.USER, T1));
+          tx.shellJobs().update(job.requestCancellation(JobCancelReason.USER, T1));
           return null;
         });
     assertEquals(

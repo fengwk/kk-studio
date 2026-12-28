@@ -1864,7 +1864,7 @@ class ChatSpacePostgresIntegrationTest {
                   assertEquals(
                       TurnEndReason.ACCESS_REVOKED,
                       ((StopPayload) history.head().payload()).reason());
-                  assertEquals(history.head().id(), receipt.stoppedTurnEndEntryId());
+                  assertEquals(history.head().id(), receipt.stopBoundaryEntryId());
                   assertEquals(
                       0, storeTx.entries().loadPathMetrics(history.head().id()).turnCount());
                   assertTrue(thread.executionControl().isStopped());

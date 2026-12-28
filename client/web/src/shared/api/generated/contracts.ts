@@ -1194,7 +1194,7 @@ export interface HarnessSessionEntryDTO {
 export interface HarnessStoppedThreadReceiptDTO {
   threadId: string
   stopRequestId: string
-  stoppedTurnEndEntryId: string | null
+  stopBoundaryEntryId: string | null
   cancelledCommandCount: number
   cancelledInputs: HarnessCancelledInputDTO[]
 }

@@ -174,7 +174,7 @@ final class OwnerTurnSettlement {
       Instant now) {
     boolean stopped = advanced.executionControl().isStopped();
     List<ThreadCommand> queued = tx.commands().loadQueued(advanced.id());
-    boolean hasQueuedDemand = ThreadInputDemand.hasQueuedDemand(queued);
+    boolean hasQueuedDemand = ThreadInputDemand.hasQueuedDemand(queued, advanced.kind());
     EntryPath endPath = tx.entries().loadPath(turnEndId);
     boolean compactionCancelled = outcome == TurnEndOutcome.STOPPED;
     boolean mechanicalWake = !stopped && outcome == TurnEndOutcome.COMPLETED && continueModel;

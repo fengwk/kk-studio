@@ -354,7 +354,7 @@ class WorkspaceCheckpointPostgresTest {
                       stop,
                       local.sessionId,
                       local.lastEndId,
-                      new StopPayload(TurnEndReason.USER_STOP),
+                      new StopPayload(TurnEndReason.USER_STOP, local.threadId),
                       tx.now()));
           return null;
         });

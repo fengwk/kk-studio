@@ -541,6 +541,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         null,
                         null,
                         null,
+                        null,
                         null)
                     : null,
                 kind == NotificationKind.TASK_BUDGET ? new TaskBudget(2, 5) : null)));
@@ -578,7 +579,15 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                 NotificationKind.JOB_RESULT,
                 UUID.randomUUID(),
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.CANCELLED, "task", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.CANCELLED,
+                    "task",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null)));
     seedCommand(
         fixture.store,
@@ -614,6 +623,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "agent",
+                        null,
                         null,
                         null,
                         null,
@@ -683,6 +693,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                                   JobKind.SUBAGENT,
                                   JobStatus.COMPLETED,
                                   "agent",
+                                  null,
                                   null,
                                   null,
                                   null,

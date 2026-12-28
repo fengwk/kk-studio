@@ -29,11 +29,16 @@ import java.util.UUID;
 final class PostgresqlCommandStore implements CommandStore {
 
   private static final String UNCONSUMED_NOTIFICATION_FROM =
-      "from harness_thread_command c join harness_entry e on e.id = c.applied_entry_id ";
+      "from harness_thread_command c join harness_entry e on e.id = c.applied_entry_id "
+          + "join harness_thread t on t.id = c.thread_id ";
 
   private static final String UNCONSUMED_NOTIFICATION_PREDICATE =
-      " and c.kind = 'NOTIFICATION' and c.applied_entry_id is not null"
-          + " and e.payload #>> '{job,status}' is distinct from 'CANCELLED'";
+      """
+       and c.kind = 'NOTIFICATION' and c.applied_entry_id is not null
+       and ((e.payload #>> '{job,status}' is distinct from 'CANCELLED'
+             and e.payload #>> '{job,cancelReason}' is null)
+            or (e.payload #>> '{job,cancelReason}' = 'USER' and t.kind = 'SUBAGENT'))
+      """;
 
   private static final String QUEUED_SQL =
       """

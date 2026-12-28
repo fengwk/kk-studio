@@ -153,6 +153,7 @@ class LocalHistoryHandoffTest {
                 null,
                 null,
                 "artifact ready",
+                null,
                 null),
             null);
     UUID sessionId = UUID.randomUUID();

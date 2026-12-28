@@ -212,6 +212,7 @@ class TurnPlanBuilderCompactionTest {
                             null,
                             null,
                             null,
+                            null,
                             null),
                         null))));
     TurnPlan notificationInput =
@@ -260,6 +261,7 @@ class TurnPlanBuilderCompactionTest {
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "agent",
+                        null,
                         null,
                         null,
                         null,

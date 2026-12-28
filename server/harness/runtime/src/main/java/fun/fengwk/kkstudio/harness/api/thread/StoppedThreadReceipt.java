@@ -1,5 +1,9 @@
 package fun.fengwk.kkstudio.harness.api.thread;
 
+import org.jspecify.annotations.Nullable;
+
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
+
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -7,16 +11,22 @@ import java.util.UUID;
 /**
  * 一次 Stop 在单个 Thread 上留下的持久回执。
  *
- * <p>回执记录该节点自己的停止边界 {@code stoppedTurnEndEntryId}（纯停止的 STOP 控制 Entry 或收尾在途 Turn 的 STOPPED TURN_END；
+ * <p>回执记录该节点自己的停止边界 {@code stopBoundaryEntryId}（纯停止的 STOP 控制 Entry 或收尾在途 Turn 的 STOPPED TURN_END；
  * 无自有边界时为空）与被取消的命令数量；{@code cancelledInputs} 只含人工 {@code USER_MESSAGE} 且按 sequence 升序，供前端恢复草稿。回执身份
  * {@code (threadId, stopRequestId)} 不可重用：重放旧 stopRequestId 返回同一回执， 不影响后来启动的新工作。
+ *
+ * <p>{@code actorId} 与 {@code controlId} 只在首次显式指定目标的 root 回执上成对非空（目标 actor 与目标控制 ID）； 系统/级联停止与 非
+ * root 回执均为 null。
  */
 public record StoppedThreadReceipt(
     UUID threadId,
     UUID stopRequestId,
-    UUID stoppedTurnEndEntryId,
+    UUID stopBoundaryEntryId,
     int cancelledCommandCount,
-    List<CancelledThreadInput> cancelledInputs) {
+    List<CancelledThreadInput> cancelledInputs,
+    JobCancelReason cancelReason,
+    @Nullable UUID actorId,
+    @Nullable UUID controlId) {
 
   public StoppedThreadReceipt {
     threadId = Objects.requireNonNull(threadId, "threadId");
@@ -25,6 +35,11 @@ public record StoppedThreadReceipt(
       throw new IllegalArgumentException("cancelledCommandCount must not be negative");
     }
     cancelledInputs = List.copyOf(Objects.requireNonNull(cancelledInputs, "cancelledInputs"));
+    Objects.requireNonNull(cancelReason, "cancelReason");
+    if ((actorId == null) != (controlId == null)) {
+      throw new IllegalArgumentException(
+          "stop target actorId and controlId must be both null or both non-null");
+    }
     long previous = 0L;
     for (CancelledThreadInput input : cancelledInputs) {
       if (input.sequence() <= previous) {

@@ -80,12 +80,12 @@ class ShellJobTest {
 
   @Test
   void cancellationIsFirstWriterAndProjectsStopping() {
-    ShellJob ready = ready().requestCancellation(ShellJobCancelReason.USER, NOW);
-    assertSame(ready, ready.requestCancellation(ShellJobCancelReason.MODEL, NOW));
+    ShellJob ready = ready().requestCancellation(JobCancelReason.USER, NOW);
+    assertSame(ready, ready.requestCancellation(JobCancelReason.MODEL, NOW));
     assertThrows(IllegalStateException.class, () -> ready.start(NOW));
     assertEquals(
         ShellJobStatus.CANCELLED, ready.finish(ShellJobStatus.CANCELLED, null, NOW).status());
-    ShellJob running = ready().start(NOW).requestCancellation(ShellJobCancelReason.MODEL, NOW);
+    ShellJob running = ready().start(NOW).requestCancellation(JobCancelReason.MODEL, NOW);
     assertEquals(JobStatus.STOPPING, running.toJobView().status());
     assertFalse(running.toJobView().stoppable());
     assertEquals(running.deadlineAt(), running.toJobView().deadlineAt());
@@ -93,18 +93,18 @@ class ShellJobTest {
     assertEquals(
         ShellJobStatus.CANCELLED, running.finish(ShellJobStatus.SUCCEEDED, "{}", NOW).status());
     ShellJob completed = ready().start(NOW).finish(ShellJobStatus.SUCCEEDED, "{}", NOW);
-    assertSame(completed, completed.requestCancellation(ShellJobCancelReason.USER, NOW));
+    assertSame(completed, completed.requestCancellation(JobCancelReason.USER, NOW));
   }
 
   @Test
   void definitelyUnsentResetPreservesDeadlineAndCancellation() {
-    ShellJob running = ready().start(NOW).requestCancellation(ShellJobCancelReason.USER, NOW);
+    ShellJob running = ready().start(NOW).requestCancellation(JobCancelReason.USER, NOW);
     ShellJob retry = running.notSent(NOW.plusSeconds(1));
     retry.validateUpdateFrom(running);
     assertEquals(ShellJobStatus.READY, retry.status());
     assertNull(retry.startedAt());
     assertEquals(running.deadlineAt(), retry.deadlineAt());
-    assertEquals(ShellJobCancelReason.USER, retry.cancelReason());
+    assertEquals(JobCancelReason.USER, retry.cancelReason());
     assertThrows(IllegalStateException.class, () -> retry.notSent(NOW));
     assertEquals(
         ShellJobStatus.UNKNOWN, running.finish(ShellJobStatus.UNKNOWN, null, NOW).status());

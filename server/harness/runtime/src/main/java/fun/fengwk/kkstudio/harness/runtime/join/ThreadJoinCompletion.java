@@ -4,11 +4,13 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
+import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -74,7 +76,8 @@ public final class ThreadJoinCompletion {
                     matched.toolCallId(),
                     receipt.childThreadId(),
                     status == JobStatus.COMPLETED ? receipt.report() : receipt.partialResult(),
-                    receipt.error()),
+                    receipt.error(),
+                    status == JobStatus.CANCELLED ? stopCancelReason(tx, matched) : null),
                 null));
     ThreadCommand command =
         new ThreadCommand(
@@ -88,6 +91,14 @@ public final class ThreadJoinCompletion {
             null,
             now);
     return new Delivery(command, matched.delivered(sequence, now));
+  }
+
+  /** 停止回执以冻结的停止边界 Entry 标识节点：只取与该 Join 终态边界完全对应的取消来源，不用其它轮次或后续 Stop。 */
+  private static JobCancelReason stopCancelReason(HarnessStore.Transaction tx, ThreadJoin matched) {
+    return tx.stops()
+        .findByBoundary(matched.childThreadId(), matched.terminalEntryId())
+        .map(StoppedThreadReceipt::cancelReason)
+        .orElse(null);
   }
 
   /** 由 Join invocationId 确定派生的通知 identity（同一 Join 重复交付幂等）。 */
