@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Folder } from 'lucide-react'
 import { useState } from 'react'
-import { chatSpaceKeys } from '@/features/chat-space/queries'
+import { chatSpaceKeys, threadWorkspaceQuery } from '@/features/chat-space/queries'
 import { apiErrorDetail, request } from '@/shared/api/client'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -21,19 +21,14 @@ export function WorkspacePanel({ spaceId, threadId, fallbackCwd, canRebuild }: {
   const client = useQueryClient()
   const [confirming, setConfirming] = useState(false)
   const key = chatSpaceKeys.threadWorkspace(spaceId, threadId)
-  const workspace = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace', {
-      path: { spaceId, threadId },
-    }, { signal }),
-    retry: false,
-  })
+  const workspace = useQuery(threadWorkspaceQuery(spaceId, threadId))
   const rebuild = useMutation({
     mutationFn: () => request('POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild', {
-      path: { spaceId, threadId },
+      path: { spaceId, threadId }, body: { confirm: true },
     }),
     onSuccess: next => {
       client.setQueryData(key, next)
+      void client.invalidateQueries({ queryKey: key, exact: true })
       setConfirming(false)
     },
   })

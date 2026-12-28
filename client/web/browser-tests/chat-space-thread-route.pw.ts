@@ -303,7 +303,11 @@ async function mockChatSpace(
       return json(otherTree)
     }
     if (path.endsWith('/workspace-capability') && method === 'GET') return json({ available: true })
-    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') return json({ mode: 'EXISTING', cwd: '/work/project', commit: null, unavailableReason: null })
+    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') {
+      const tid = path.split('/')[5]
+      const owner = [...tree.sessions, ...otherTree.sessions].find(session => session.threads.some(thread => thread.id === tid))
+      return json({ mode: 'EXISTING', cwd: owner?.cwd ?? '/work/project', commit: null, unavailableReason: null })
+    }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const placement = testChatSpaceEnvironment({
         id: ENVIRONMENT_ID,

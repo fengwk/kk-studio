@@ -123,7 +123,7 @@ export interface ChatSpaceBranchCreateDTO {
   turnEndEntryId?: string | null
   agentId: string
   contents: HarnessUserMessageContentDTO[]
-  useCurrentFiles?: boolean
+  useCurrentFiles: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO */
@@ -3005,6 +3005,7 @@ export interface ApiRoutes {
   }
   'POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild': {
     path: { spaceId: string; threadId: string }
+    body: { confirm: true }
     response: ChatSpaceThreadWorkspaceDTO
   }
   'POST /api/daemon/bind': {

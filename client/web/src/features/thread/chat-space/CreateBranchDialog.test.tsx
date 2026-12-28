@@ -5,47 +5,54 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
 import { CreateBranchDialog, type BranchCut } from './CreateBranchDialog'
 
-function setup({ cut, workspaceMode = 'MANAGED', checkpoint, post }: {
+type SetupOptions = {
   cut: BranchCut
   workspaceMode?: 'MANAGED' | 'EXISTING'
+  environmentId?: string
   checkpoint?: { commit: string | null; unavailableReason: string | null }
   post: (attempt: number, init?: RequestInit) => Promise<Response> | Response
-}) {
+}
+
+function setup(initial: SetupOptions) {
   const requests: { path: string; method: string; key: string | null; body?: unknown }[] = []
   let postCount = 0
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     const method = init?.method ?? 'GET'
-    if (method === 'GET' && url.pathname.endsWith('/checkpoints/end')) {
+    if (method === 'GET' && url.pathname.includes('/workspace/checkpoints/')) {
       requests.push({ path: url.pathname, method, key: null })
-      return Response.json(checkpoint ?? { commit: 'commit-1', unavailableReason: null })
+      return Response.json(initial.checkpoint ?? { commit: 'commit-1', unavailableReason: null })
     }
-    if (method === 'POST' && url.pathname === '/api/chat-spaces/space/threads/source/branches') {
+    if (method === 'POST' && url.pathname.endsWith('/branches')) {
       postCount += 1
       requests.push({
         path: url.pathname, method, key: new Headers(init?.headers).get('Idempotency-Key'),
         body: JSON.parse(String(init?.body)),
       })
-      return post(postCount, init)
+      return initial.post(postCount, init)
     }
     throw new Error(`Unexpected request: ${method} ${url.pathname}`)
   }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const onCreated = vi.fn()
   const onClose = vi.fn()
-  render(<QueryClientProvider client={client}>
-    <CreateBranchDialog spaceId="space" sourceThreadId="source" cut={cut} title="Branch title"
-      agentOptions={[{ value: 'agent', label: 'Agent' }]} agentId="agent" workspaceMode={workspaceMode}
-      onCreated={onCreated} onClose={onClose} />
-  </QueryClientProvider>)
-  return { requests, onCreated, onClose }
+  const element = (overrides: { cut?: BranchCut; workspaceMode?: 'MANAGED' | 'EXISTING'; environmentId?: string; sourceThreadId?: string } = {}) =>
+    <QueryClientProvider client={client}>
+      <CreateBranchDialog spaceId="space" sourceThreadId={overrides.sourceThreadId ?? 'source'} cut={overrides.cut ?? initial.cut}
+        title="Branch title" agentOptions={[{ value: 'agent', label: 'Agent' }]} agentId="agent"
+        workspaceMode={'workspaceMode' in overrides ? overrides.workspaceMode : initial.workspaceMode}
+        environmentId={overrides.environmentId ?? initial.environmentId}
+        onCreated={onCreated} onClose={onClose} />
+    </QueryClientProvider>
+  const view = render(element())
+  return { requests, onCreated, onClose, rerenderWith: (overrides: Parameters<typeof element>[0]) => view.rerender(element(overrides)) }
 }
 
 describe('CreateBranchDialog workspace versions', () => {
   beforeEach(() => setLocale('en-US'))
   afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-  it('branches in a non-managed session with a shared-files notice and no version lookup or useCurrentFiles flag', async () => {
+  it('branches in a non-managed session with a shared-files notice and explicit useCurrentFiles false', async () => {
     const { requests, onCreated } = setup({ cut: { turnEndEntryId: 'end' }, workspaceMode: 'EXISTING', post: () => Response.json({ threadId: 'created' }) })
     expect(screen.getByText('Independent conversation; files are still shared.')).toBeInTheDocument()
     const user = userEvent.setup()
@@ -55,19 +62,15 @@ describe('CreateBranchDialog workspace versions', () => {
     await user.click(create)
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('created'))
     expect(requests).toHaveLength(1)
-    expect(requests[0]).toMatchObject({
-      key: expect.any(String),
-      body: {
-        title: 'Branch title', turnEndEntryId: 'end', agentId: 'agent',
-        contents: [{ type: 'TEXT', text: 'Start from shared files' }],
-      },
+    expect(requests[0]!.body).toEqual({
+      title: 'Branch title', turnEndEntryId: 'end', agentId: 'agent',
+      contents: [{ type: 'TEXT', text: 'Start from shared files' }], useCurrentFiles: false,
     })
-    expect('useCurrentFiles' in (requests[0]!.body as object)).toBe(false)
   })
 
-  it('shows a missing historical version explicitly and sends useCurrentFiles only after confirmation', async () => {
-    const onCloseNeeded = setup({
-      cut: { turnEndEntryId: 'end' },
+  it('shows a missing historical version explicitly and sends useCurrentFiles true only after confirmation', async () => {
+    const first = setup({
+      cut: { turnEndEntryId: 'end' }, workspaceMode: 'MANAGED',
       checkpoint: { commit: null, unavailableReason: 'CAPTURE_UNAVAILABLE' },
       post: () => Response.json({ threadId: 'created' }),
     })
@@ -76,12 +79,12 @@ describe('CreateBranchDialog workspace versions', () => {
     expect(await screen.findByText(/This turn has no saved file version/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Choose another position' }))
-    expect(onCloseNeeded.onClose).toHaveBeenCalledTimes(1)
-    expect(onCloseNeeded.requests.filter(item => item.method === 'POST')).toHaveLength(0)
+    expect(first.onClose).toHaveBeenCalledTimes(1)
+    expect(first.requests.filter(item => item.method === 'POST')).toHaveLength(0)
 
     cleanup()
     const confirmed = setup({
-      cut: { turnEndEntryId: 'end' },
+      cut: { turnEndEntryId: 'end' }, workspaceMode: 'MANAGED',
       checkpoint: { commit: null, unavailableReason: 'CAPTURE_UNAVAILABLE' },
       post: () => Response.json({ threadId: 'created' }),
     })
@@ -92,14 +95,13 @@ describe('CreateBranchDialog workspace versions', () => {
     expect(create).toBeEnabled()
     await user.click(create)
     await waitFor(() => expect(confirmed.onCreated).toHaveBeenCalledWith('created'))
-    expect(confirmed.requests[1]).toMatchObject({
-      method: 'POST', key: expect.any(String),
-      body: { turnEndEntryId: 'end', useCurrentFiles: true },
-    })
+    const post = confirmed.requests.find(item => item.method === 'POST')!
+    expect(post).toMatchObject({ method: 'POST', key: expect.any(String) })
+    expect(post.body).toMatchObject({ turnEndEntryId: 'end', useCurrentFiles: true })
   })
 
-  it('omits useCurrentFiles when the selected turn already has a saved checkpoint', async () => {
-    const { requests, onCreated } = setup({ cut: { turnEndEntryId: 'end' }, post: () => Response.json({ threadId: 'created' }) })
+  it('sends explicit useCurrentFiles false when the selected turn already has a saved checkpoint', async () => {
+    const { requests, onCreated } = setup({ cut: { turnEndEntryId: 'end' }, workspaceMode: 'MANAGED', post: () => Response.json({ threadId: 'created' }) })
     const user = userEvent.setup()
     await user.type(screen.getByLabelText('First message'), 'Normal branch')
     const create = screen.getByRole('button', { name: 'Create' })
@@ -107,7 +109,10 @@ describe('CreateBranchDialog workspace versions', () => {
     await user.click(create)
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('created'))
     const post = requests.find(item => item.method === 'POST')!
-    expect('useCurrentFiles' in (post.body as object)).toBe(false)
+    expect(post.body).toEqual({
+      title: 'Branch title', turnEndEntryId: 'end', agentId: 'agent',
+      contents: [{ type: 'TEXT', text: 'Normal branch' }], useCurrentFiles: false,
+    })
   })
 
   it('handles a 409 WORKSPACE_COMMIT_UNAVAILABLE and keeps confirmed retries on the same idempotent request', async () => {
@@ -119,7 +124,7 @@ describe('CreateBranchDialog workspace versions', () => {
       () => Response.json({ threadId: 'created' }),
     ]
     const { requests, onCreated } = setup({
-      cut: { expectedHeadEntryId: 'head' },
+      cut: { expectedHeadEntryId: 'head' }, workspaceMode: 'MANAGED',
       post: attempt => outcomes[attempt - 1]!(),
     })
     const user = userEvent.setup()
@@ -128,7 +133,8 @@ describe('CreateBranchDialog workspace versions', () => {
     expect(await screen.findByText(/This turn has no saved file version/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
     expect(requests).toHaveLength(1)
-    expect('useCurrentFiles' in (requests[0]!.body as object)).toBe(false)
+    expect((requests[0]!.body as { useCurrentFiles: boolean }).useCurrentFiles).toBe(false)
+    expect(Object.hasOwn(requests[0]!.body as object, 'useCurrentFiles')).toBe(true)
 
     await user.click(screen.getByRole('checkbox', { name: 'Use current files for this branch' }))
     await user.click(screen.getByRole('button', { name: 'Create' }))
@@ -143,5 +149,40 @@ describe('CreateBranchDialog workspace versions', () => {
     expect(requests).toHaveLength(3)
     expect(requests[2]!.body).toEqual(requests[1]!.body)
     expect(requests[2]!.key).toBe(requests[1]!.key)
+  })
+
+  it.each(['environment', 'thread', 'cut'] as const)('clears current-files authorization when %s changes', async scope => {
+    const { rerenderWith } = setup({
+      cut: { turnEndEntryId: 'end' }, workspaceMode: 'MANAGED', environmentId: 'env-1',
+      checkpoint: { commit: null, unavailableReason: 'NO_COMMIT' },
+      post: () => Response.json({ threadId: 'created' }),
+    })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('First message'), 'Need explicit opt-in')
+    const checkbox = await screen.findByRole('checkbox', { name: 'Use current files for this branch' })
+    await user.click(checkbox)
+    expect(checkbox).toBeChecked()
+    expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled()
+
+    if (scope === 'environment') rerenderWith({ environmentId: 'env-2' })
+    if (scope === 'thread') rerenderWith({ sourceThreadId: 'other-thread' })
+    if (scope === 'cut') rerenderWith({ cut: { turnEndEntryId: 'end-2' } })
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Use current files for this branch' })).not.toBeChecked())
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
+  })
+
+  it('does not assume MANAGED or pre-check checkpoints when workspaceMode is undefined', async () => {
+    const { requests, onCreated } = setup({
+      cut: { turnEndEntryId: 'end' }, workspaceMode: undefined,
+      post: () => Response.json({ threadId: 'created' }),
+    })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('First message'), 'Unknown mode here')
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(requests.filter(item => item.method === 'GET')).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('created'))
+    expect((requests[0]!.body as { useCurrentFiles: boolean }).useCurrentFiles).toBe(false)
+    expect(Object.hasOwn(requests[0]!.body as object, 'useCurrentFiles')).toBe(true)
   })
 })

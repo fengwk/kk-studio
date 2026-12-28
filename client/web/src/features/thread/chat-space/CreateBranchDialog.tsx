@@ -33,6 +33,7 @@ export function CreateBranchDialog({
   agentOptions,
   agentId: initialAgentId,
   workspaceMode,
+  environmentId,
   onCreated,
   onClose,
 }: {
@@ -43,6 +44,7 @@ export function CreateBranchDialog({
   agentOptions: SelectOption[]
   agentId?: string
   workspaceMode?: WorkspaceMode
+  environmentId?: string
   onCreated(threadId: string): void
   onClose(): void
 }) {
@@ -52,15 +54,18 @@ export function CreateBranchDialog({
   const [name, setName] = useState(initialTitle)
   const [selectedAgentId, setSelectedAgentId] = useState(initialAgentId ?? '')
   const [firstMessage, setFirstMessage] = useState('')
-  const [useCurrentFiles, setUseCurrentFiles] = useState(false)
+  const [confirmedContext, setConfirmedContext] = useState<string>()
   const normalizedTitle = normalizeThreadName(name)
   const turnEndEntryId = 'turnEndEntryId' in cut ? cut.turnEndEntryId : undefined
-  const checksCheckpoint = Boolean(turnEndEntryId && workspaceMode !== 'EXISTING')
+  const cutKey = turnEndEntryId ?? ('expectedHeadEntryId' in cut ? cut.expectedHeadEntryId : '')
+  // Never treat an unknown mode as MANAGED; only explicit MANAGED sessions pre-check historical checkpoints.
+  const checksCheckpoint = Boolean(turnEndEntryId && workspaceMode === 'MANAGED')
+  const contextKey = JSON.stringify([spaceId, environmentId ?? '', sourceThreadId, workspaceMode ?? '', cutKey])
+  const currentFilesConfirmed = confirmedContext === contextKey
 
   useEffect(() => {
     nameRef.current?.select()
   }, [])
-  useEffect(() => { setUseCurrentFiles(false) }, [turnEndEntryId])
 
   const checkpoint = useQuery({
     queryKey: chatSpaceKeys.workspaceCheckpoint(spaceId, sourceThreadId, turnEndEntryId ?? ''),
@@ -86,7 +91,7 @@ export function CreateBranchDialog({
   const missingVersion = missingVersionError || checkpointMissing
   const waitingCheckpoint = checksCheckpoint && checkpoint.isPending
   const canCreate = normalizedTitle != null && selectedAgentId.length > 0 && firstMessage.trim().length > 0
-    && !waitingCheckpoint && (!missingVersion || useCurrentFiles)
+    && !waitingCheckpoint && (!missingVersion || currentFilesConfirmed)
 
   const frozen = create.isError && !isDefiniteWriteFailure(create.error, create.variables.retrying)
     ? create.variables : undefined
@@ -124,7 +129,7 @@ export function CreateBranchDialog({
         ...cut,
         agentId: selectedAgentId,
         contents: [{ type: 'TEXT', text: firstMessage.trim() }],
-        ...(missingVersion && useCurrentFiles ? { useCurrentFiles: true } : {}),
+        useCurrentFiles: Boolean(missingVersion && currentFilesConfirmed),
       },
       key: createUuid(),
     })
@@ -165,7 +170,7 @@ export function CreateBranchDialog({
       {workspaceMode === 'EXISTING' && <p className="chat-space-space-hint">{t('chatSpace.branchSharedFiles')}</p>}
       {missingVersion && <div className="turn-cut-field">
         <p className="chat-space-space-hint" role="status">{t('chatSpace.branchMissingVersion')}</p>
-        <Checkbox checked={useCurrentFiles} onChange={setUseCurrentFiles} disabled={disabled}
+        <Checkbox checked={currentFilesConfirmed} onChange={checked => setConfirmedContext(checked ? contextKey : undefined)} disabled={disabled}
           label={t('chatSpace.branchUseCurrentFiles')} />
       </div>}
       {checkpoint.isError && !missingVersion && <p className="chat-space-space-hint" role="status">{t('chatSpace.workspaceStatusUnavailable')}</p>}

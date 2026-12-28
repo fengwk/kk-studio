@@ -675,4 +675,47 @@ describe('SchedulesPanel', () => {
     await waitFor(() => expect(patches).toHaveLength(1))
     expect(patches[0]?.target).toEqual({ type, threadId: branchId })
   })
+
+  it('does not assume MANAGED or overwrite the old cwd when editing a NEW_SESSION target without workspaceMode', async () => {
+    const schedule = {
+      ...dailySchedule,
+      target: { type: 'NEW_SESSION', environmentId, cwd: '/existing-kept' },
+    }
+    const patches: Array<{ target?: unknown }> = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { target: unknown }
+        patches.push(body)
+        return json({ ...schedule, ...body })
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([schedule])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
+      return json({}, 404)
+    }))
+    renderPanel(emptyTree)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    const modeButton = screen.getByRole('button', { name: 'Directory type' })
+    expect(modeButton).toHaveAttribute('data-value', '')
+    expect(modeButton).toHaveTextContent('Choose directory type')
+    expect(screen.queryByRole('combobox', { name: 'Working directory' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(patches).toHaveLength(0)
+
+    fireEvent.click(modeButton)
+    fireEvent.click(await screen.findByRole('option', { name: 'Use existing directory' }))
+    expect(screen.getByRole('combobox', { name: 'Working directory' })).toHaveValue('/existing-kept')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]?.target).toEqual({
+      type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/existing-kept',
+    })
+  })
 })

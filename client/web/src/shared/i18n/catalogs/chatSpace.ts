@@ -115,6 +115,7 @@ export const chatSpaceCatalog = {
   'chatSpace.scheduleCwd': { 'en-US': 'Working directory', 'zh-CN': '工作目录' },
   'chatSpace.workspaceStatusLabel': { 'en-US': 'Workspace', 'zh-CN': '工作区' },
   'chatSpace.workspaceMode': { 'en-US': 'Directory type', 'zh-CN': '目录方式' },
+  'chatSpace.workspaceModePlaceholder': { 'en-US': 'Choose directory type', 'zh-CN': '选择目录方式' },
   'chatSpace.workspaceManaged': { 'en-US': 'Automatic (managed)', 'zh-CN': '自动创建（托管）' },
   'chatSpace.workspaceExisting': { 'en-US': 'Use existing directory', 'zh-CN': '使用已有目录' },
   'chatSpace.workspaceManagedUnavailable': { 'en-US': 'Managed directories are unavailable on this environment (Git is required). Choose an existing directory.', 'zh-CN': '此环境不支持托管目录（需要 Git），请使用已有目录。' },

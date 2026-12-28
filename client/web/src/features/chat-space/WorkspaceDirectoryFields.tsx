@@ -1,4 +1,4 @@
-import { useEffect, useId } from 'react'
+import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import type { WorkspaceMode } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -14,7 +14,7 @@ export function WorkspaceDirectoryFields({ spaceId, environmentId, directoryEnvi
   environmentId: string
   directoryEnvironmentId?: string
   resetKey?: string | number
-  workspaceMode: WorkspaceMode
+  workspaceMode?: WorkspaceMode
   cwd: string
   disabled?: boolean
   onChange: (next: { workspaceMode: WorkspaceMode; cwd: string }) => void
@@ -24,17 +24,11 @@ export function WorkspaceDirectoryFields({ spaceId, environmentId, directoryEnvi
   const capability = useQuery(workspaceCapabilityQuery(spaceId, environmentId))
   const unsupported = capability.isSuccess && !capability.data.available
 
-  useEffect(() => {
-    if (unsupported && workspaceMode === 'MANAGED') {
-      onChange({ workspaceMode: 'EXISTING', cwd })
-    }
-  }, [cwd, onChange, unsupported, workspaceMode])
-
   return <div className="workspace-directory-fields">
     <div className="session-create-field session-create-wide">
       <FieldLabel htmlFor={`${id}-mode`} required>{t('chatSpace.workspaceMode')}</FieldLabel>
-      <Select id={`${id}-mode`} aria-label={t('chatSpace.workspaceMode')} required value={workspaceMode}
-        disabled={disabled || !environmentId}
+      <Select id={`${id}-mode`} aria-label={t('chatSpace.workspaceMode')} required value={workspaceMode ?? ''}
+        disabled={disabled || !environmentId} placeholder={t('chatSpace.workspaceModePlaceholder')}
         options={[
           { value: 'MANAGED', label: t('chatSpace.workspaceManaged'), disabled: unsupported },
           { value: 'EXISTING', label: t('chatSpace.workspaceExisting') },

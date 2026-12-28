@@ -6,13 +6,18 @@ import { setLocale } from '@/shared/i18n'
 import { WorkspacePanel } from './WorkspacePanel'
 
 function setup(initial: Record<string, unknown>, rebuilt?: Record<string, unknown>) {
-  const calls: { path: string; method: string }[] = []
+  const calls: { path: string; method: string; body?: unknown }[] = []
+  let current = initial
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://localhost')
     const method = init?.method ?? 'GET'
-    calls.push({ path: url.pathname, method })
-    if (method === 'POST' && url.pathname.endsWith('/workspace/rebuild')) return Response.json(rebuilt ?? initial)
-    if (method === 'GET' && url.pathname.endsWith('/workspace')) return Response.json(initial)
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined
+    calls.push({ path: url.pathname, method, ...(body !== undefined ? { body } : {}) })
+    if (method === 'POST' && url.pathname.endsWith('/workspace/rebuild')) {
+      current = rebuilt ?? initial
+      return Response.json(current)
+    }
+    if (method === 'GET' && url.pathname.endsWith('/workspace')) return Response.json(current)
     throw new Error(`Unexpected request: ${method} ${url.pathname}`)
   }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -45,8 +50,9 @@ describe('WorkspacePanel', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Rebuild baseline' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(calls.filter(call => call.method === 'POST')).toEqual([
-      { path: '/api/chat-spaces/space/threads/thread/workspace/rebuild', method: 'POST' },
+      { path: '/api/chat-spaces/space/threads/thread/workspace/rebuild', method: 'POST', body: { confirm: true } },
     ])
+    await waitFor(() => expect(calls.filter(call => call.method === 'GET').length).toBeGreaterThanOrEqual(2))
   })
 
   it('shows explicit unavailable reasons for managed directories and never offers Git rebuild for existing directories', async () => {

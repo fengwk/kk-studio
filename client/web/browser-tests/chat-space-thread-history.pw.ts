@@ -292,6 +292,7 @@ test('branches from a historical turn using the source thread and turn-end cut',
       turnEndEntryId: TURN_END_ENTRY_ID,
       agentId: AGENT_ID,
       contents: [{ type: 'TEXT', text: 'Continue from this cut' }],
+      useCurrentFiles: false,
     },
   }])
   await expect(dialog).toHaveCount(0)

@@ -111,7 +111,7 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
     setEditing(undefined); setError('')
     setDraft({ title: '', message: '', enabled: true, trigger: repeatTrigger('DAILY'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', agentId: '', target: { type: 'NEW_SESSION', environmentId: '', workspaceMode: 'MANAGED' } })
   }
-  const beginEdit = (item: Schedule) => { setEditing(item); setError(''); setDraft({ title: item.title, message: item.message, enabled: item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: item.target.type === 'NEW_SESSION' ? { ...item.target, workspaceMode: item.target.workspaceMode ?? 'MANAGED' } : item.target }) }
+  const beginEdit = (item: Schedule) => { setEditing(item); setError(''); setDraft({ title: item.title, message: item.message, enabled: item.enabled, trigger: item.trigger, timeZone: item.timeZone, agentId: item.agentId, target: item.target }) }
   async function refresh() { await client.invalidateQueries({ queryKey: chatSpaceKeys.schedules(spaceId) }) }
   async function showRequestError(failure: unknown, isEditing = false) {
     if (isConflictError(failure)) {

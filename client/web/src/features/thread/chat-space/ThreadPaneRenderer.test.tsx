@@ -998,6 +998,7 @@ describe('ThreadPaneRenderer', () => {
           ...expectedCut,
           agentId: BRANCH_AGENT_ID,
           contents: [{ type: 'TEXT', text: 'start from cut' }],
+          useCurrentFiles: false,
         },
       },
       { idempotencyKey: expect.any(String) },

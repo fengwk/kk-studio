@@ -35,7 +35,7 @@ import { bindTempAttachmentUpload } from '@/platform/app-events/temp-attachments
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
-import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
+import { chatSpaceEnvironmentsQuery, chatSpaceKeys, threadWorkspaceQuery } from '@/features/chat-space/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
@@ -104,7 +104,9 @@ function LoadedPane(props: Props) {
     syncOn: name => name === 'changed',
   })
   const placedEnvironment = environments?.find(item => item.id === environmentId)
-  const branchCwd = placement?.threads.find(thread => thread.id === props.target.threadId)?.cwd ?? placement?.cwd ?? undefined
+  const placedThreadCwd = placement?.threads.find(thread => thread.id === props.target.threadId)?.cwd ?? placement?.cwd ?? undefined
+  const workspaceStatus = useQuery(threadWorkspaceQuery(chatSpaceId, props.target.threadId)).data
+  const branchCwd = workspaceStatus?.cwd ?? placedThreadCwd
   const { user } = useAccount()
   const isEnvironmentOwner = placedEnvironment != null && placedEnvironment.ownerId === user?.id
   const fileCapabilityUnavailable = threadEnvironmentCapabilityState(placedEnvironment, 'file') === 'unavailable'
@@ -491,7 +493,7 @@ function RootPane({
     {!archived && branchCut && <CreateBranchDialog cut={branchCut} spaceId={space.id} sourceThreadId={threadId}
       title={t('ai.runtime.branch.suggestedBranch', { title: thread?.name ?? '' })}
       agentOptions={settings.agentOptions} agentId={draft?.agentId ?? settings.selectedAgent?.id}
-      workspaceMode={placement?.workspaceMode}
+      workspaceMode={placement?.workspaceMode} environmentId={placement?.environmentId}
       onClose={() => setBranchCut(undefined)} onCreated={createdThreadId => {
         setBranchCut(undefined)
         openBeside({ kind: 'thread', threadId: createdThreadId })
