@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -181,7 +182,7 @@ class HarnessExecutionEligibilityPostgresTest {
         TurnEndReason.ACCESS_REVOKED,
         store.transaction(
             tx ->
-                ((TurnEndPayload) tx.entries().find(stopped.headEntryId()).orElseThrow().payload())
+                ((StopPayload) tx.entries().find(stopped.headEntryId()).orElseThrow().payload())
                     .reason()));
     assertTrue(store.<Boolean>transaction(tx -> tx.work().lockClaimed(claim).isEmpty()));
     assertFalse(runtime.findThreadState(restored).orElseThrow().executionControl().isStopped());
