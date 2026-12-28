@@ -416,20 +416,20 @@ insert into harness_session(id,title,created_at) values
     (pg_temp.uid(70),'Session A',now()),(pg_temp.uid(75),'Borrowed environment',now()),
     (pg_temp.uid(72),'Session B',now()),(pg_temp.uid(73),'Root session',now()),
     (pg_temp.uid(74),'Spare session',now()),(pg_temp.uid(76),'Session in second space',now());
-insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,
+insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,
     environment_id,cwd) values
-    (pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(70),pg_temp.uid(1),pg_temp.uid(40),'/work/a'),
-    (pg_temp.uid(50),pg_temp.uid(60),1,pg_temp.uid(72),pg_temp.uid(1),pg_temp.uid(40),'/work/b'),
-    (pg_temp.uid(50),null,0,pg_temp.uid(73),pg_temp.uid(1),pg_temp.uid(40),'/work'),
-    (pg_temp.uid(50),null,1,pg_temp.uid(75),pg_temp.uid(2),pg_temp.uid(40),'/borrowed'),
-    (pg_temp.uid(52),pg_temp.uid(70),0,pg_temp.uid(76),pg_temp.uid(2),pg_temp.uid(41),'/other');
+    ('EXISTING',pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(70),pg_temp.uid(1),pg_temp.uid(40),'/work/a'),
+    ('EXISTING',pg_temp.uid(50),pg_temp.uid(60),1,pg_temp.uid(72),pg_temp.uid(1),pg_temp.uid(40),'/work/b'),
+    ('EXISTING',pg_temp.uid(50),null,0,pg_temp.uid(73),pg_temp.uid(1),pg_temp.uid(40),'/work'),
+    ('EXISTING',pg_temp.uid(50),null,1,pg_temp.uid(75),pg_temp.uid(2),pg_temp.uid(40),'/borrowed'),
+    ('EXISTING',pg_temp.uid(52),pg_temp.uid(70),0,pg_temp.uid(76),pg_temp.uid(2),pg_temp.uid(41),'/other');
 select pg_temp.rejects('deferred session position rejects duplicate',
-    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23505', 'uk_chat_space_session_position');
 select pg_temp.rejects('placement requires a session',
-    $$insert into chat_space_session(space_id,group_id,position,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(50),null,2,pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(50),null,2,pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23502');
 select pg_temp.rejects('session requires environment',
     $$update chat_space_session set environment_id=null where session_id=pg_temp.uid(70)$$,
@@ -437,20 +437,24 @@ select pg_temp.rejects('session requires environment',
 select pg_temp.rejects('existing session requires nonblank cwd',
     $$update chat_space_session set cwd=null where session_id=pg_temp.uid(70)$$,
     '23514', 'ck_chat_space_session_cwd');
+select pg_temp.rejects('session requires workspace mode',
+    $$insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values(pg_temp.uid(52),9,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/other')$$,
+    '23502');
 select pg_temp.rejects('session rejects blank cwd',
     $$update chat_space_session set cwd=' ' where session_id=pg_temp.uid(70)$$,
     '23514', 'ck_chat_space_session_cwd');
 select pg_temp.rejects('session can only belong to one space',
-    $$insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(52),0,pg_temp.uid(70),pg_temp.uid(2),pg_temp.uid(41),'/other')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(52),0,pg_temp.uid(70),pg_temp.uid(2),pg_temp.uid(41),'/other')$$,
     '23505', 'pk_chat_space_session');
 select pg_temp.rejects('root session position rejects duplicate',
-    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(50),null,0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(50),null,0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23505', 'uk_chat_space_session_position');
 select pg_temp.rejects('session group must be in same space',
-    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(50),pg_temp.uid(70),2,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(50),pg_temp.uid(70),2,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23503', 'fk_chat_space_session_group');
 set constraints all deferred;
 update chat_space_session set position = 1 where session_id = pg_temp.uid(70);
@@ -518,14 +522,18 @@ insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_
     values(pg_temp.uid(903),pg_temp.uid(901),null,pg_temp.uid(902),repeat('c',64),'managed-root',
         pg_temp.uid(903),null,'USER',null,'RUNNABLE',1,0,now(),now());
 insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
-    values(pg_temp.uid(901),pg_temp.uid(903),'/managed/thread','commit-a');
+    values(pg_temp.uid(901),pg_temp.uid(903),'/managed/thread',repeat('a',40));
+select pg_temp.rejects('thread workspace requires real commit SHA',
+    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+      values(pg_temp.uid(901),pg_temp.uid(903),'/managed/bad','not-a-sha')$$,
+    '23514', 'ck_chat_space_thread_workspace_commit');
 select pg_temp.rejects('thread workspace only belongs to MANAGED session',
     $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
-      values(pg_temp.uid(70),pg_temp.uid(81),'/work/a','commit-b')$$,
+      values(pg_temp.uid(70),pg_temp.uid(81),'/work/a',repeat('b',40))$$,
     '23514', 'ck_chat_space_thread_workspace_managed');
 select pg_temp.rejects('thread workspace rejects cross-session thread',
     $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
-      values(pg_temp.uid(901),pg_temp.uid(81),'/managed/other','commit-c')$$,
+      values(pg_temp.uid(901),pg_temp.uid(81),'/managed/other',repeat('c',40))$$,
     '23503', 'fk_chat_space_thread_workspace_thread');
 delete from harness_thread where id=pg_temp.uid(903);
 select pg_temp.assert_true('thread workspace follows thread deletion',

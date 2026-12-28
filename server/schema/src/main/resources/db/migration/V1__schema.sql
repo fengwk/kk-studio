@@ -2138,7 +2138,7 @@ create table chat_space_session (
     position              integer         not null,
     environment_id        uuid            not null,
     cwd                   text,
-    workspace_mode        varchar(16)     not null default 'EXISTING',
+    workspace_mode        varchar(16)     not null,
     created_by_user_id    uuid            not null,
     request_hash          char(64),
     created_tree_version  bigint,
@@ -2204,7 +2204,9 @@ create table chat_space_thread_workspace (
     constraint fk_chat_space_thread_workspace_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete cascade,
     constraint ck_chat_space_thread_workspace_cwd check (btrim(cwd) <> ''),
-    constraint ck_chat_space_thread_workspace_commit check (btrim(initial_commit) <> '')
+    constraint ck_chat_space_thread_workspace_commit check (
+        initial_commit ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
+    )
 );
 
 create index idx_chat_space_thread_workspace_session

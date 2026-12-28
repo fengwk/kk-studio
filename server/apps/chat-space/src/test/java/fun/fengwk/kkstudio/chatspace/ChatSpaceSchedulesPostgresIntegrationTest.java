@@ -259,8 +259,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 UUID.nameUUIDFromBytes("test".getBytes(StandardCharsets.UTF_8)), null));
     seedRoot(thread, rootEntry, branch);
     jdbc.sql(
-            "insert into chat_space_session(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
-                + " values(:space,null,0,:session,:environment,'/schedule-work',:actor)")
+            "insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " values('EXISTING',:space,null,0,:session,:environment,'/schedule-work',:actor)")
         .param("space", space)
         .param("session", harness.findThreadState(thread).orElseThrow().sessionId())
         .param("environment", environment)
@@ -1984,6 +1984,18 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     call.getArgument(4),
                     call.getArgument(5),
                     AcceptancePreflight.IDENTITY));
+    when(acceptance.createExecutionBranch(any(), any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            call ->
+                harness.createExecutionBranch(
+                    call.getArgument(0),
+                    call.getArgument(1),
+                    call.getArgument(2),
+                    call.getArgument(3),
+                    call.getArgument(4),
+                    call.getArgument(5),
+                    AcceptancePreflight.IDENTITY,
+                    call.getArgument(7)));
     return acceptance;
   }
 

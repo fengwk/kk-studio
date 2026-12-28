@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
@@ -386,6 +387,27 @@ public final class HarnessRuntime implements JobOperations {
       String threadName,
       OpeningTurn firstTurn,
       AcceptancePreflight preflight) {
+    return createExecutionBranch(
+        sourceThreadId,
+        expectedHeadEntryId,
+        turnEndEntryId,
+        threadId,
+        threadName,
+        firstTurn,
+        preflight,
+        null);
+  }
+
+  /** Uses the product's complete branch intent digest as the durable creation identity. */
+  public TurnReceipt createExecutionBranch(
+      UUID sourceThreadId,
+      UUID expectedHeadEntryId,
+      UUID turnEndEntryId,
+      UUID threadId,
+      String threadName,
+      OpeningTurn firstTurn,
+      AcceptancePreflight preflight,
+      String creationRequestHash) {
     return store.transaction(
         tx ->
             NewExecutionRoots.createBranch(
@@ -397,7 +419,43 @@ public final class HarnessRuntime implements JobOperations {
                 threadName,
                 firstTurn,
                 preflight,
-                driverRegistry));
+                driverRegistry,
+                creationRequestHash));
+  }
+
+  /** Finds an already accepted command's immutable receipt without creating or advancing work. */
+  public Optional<TurnReceipt> findTurnReceipt(UUID threadId, UUID idempotencyKey) {
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(idempotencyKey, "idempotencyKey");
+    return store.transaction(
+        tx -> {
+          var command = tx.commands().findByIdempotencyKey(threadId, idempotencyKey).orElse(null);
+          var thread = tx.threads().find(threadId).orElse(null);
+          return command == null || thread == null
+              ? Optional.empty()
+              : Optional.of(TurnAdmission.receipt(tx, thread, command));
+        });
+  }
+
+  /** Checks the immutable Entry cut without requiring a history-wide read snapshot. */
+  public boolean isTurnEndOnPath(UUID threadId, UUID cutId) {
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(cutId, "cutId");
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().find(threadId).orElse(null);
+          if (thread == null) {
+            return false;
+          }
+          var cut =
+              tx.entries()
+                  .find(cutId)
+                  .filter(
+                      entry ->
+                          entry.sessionId().equals(thread.sessionId())
+                              && entry.payload() instanceof TurnEndPayload);
+          return cut.isPresent() && tx.entries().isAncestor(thread.headEntryId(), cut.get().id());
+        });
   }
 
   /** Thread 的不可变执行根；Thread 不存在时为空。 */

@@ -9,9 +9,11 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Resolves persisted ChatSpace placement to the actual public-root working directory. */
 @Repository
@@ -60,5 +62,16 @@ public class ChatSpaceThreadWorkspaces implements ThreadWorkspaces {
                   Objects.requireNonNull(cwd, "persisted workspace directory"));
             })
         .optional();
+  }
+
+  /** One bounded session-scoped read for tree projection; never collects an unbounded IN list. */
+  public Map<UUID, String> findManagedCwds(UUID sessionId) {
+    return jdbc
+        .sql("select thread_id, cwd from chat_space_thread_workspace where session_id = :session")
+        .param("session", sessionId)
+        .query((rs, row) -> Map.entry(rs.getObject("thread_id", UUID.class), rs.getString("cwd")))
+        .list()
+        .stream()
+        .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
   }
 }

@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -21,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Names;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
@@ -36,6 +38,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapper;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
@@ -47,11 +50,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** Coordinates host preparation, immutable placement and Harness root admission. */
 @Service
 public class ChatSpaceSessionCreation {
   static final String WORKSPACE_COMMIT_UNAVAILABLE = "WORKSPACE_COMMIT_UNAVAILABLE";
+  private static final Pattern COMMIT_SHA = Pattern.compile("(?:[0-9a-f]{40}|[0-9a-f]{64})");
 
   private final ChatSpaceService spaces;
   private final SessionCwdProbe probe;
@@ -108,7 +113,20 @@ public class ChatSpaceSessionCreation {
   private record BranchSource(
       HarnessTurnAuthorization.Grant grant,
       ThreadWorkspaces.Directory directory,
-      AgentRuntime agent) {}
+      @Nullable AgentRuntime agent,
+      @Nullable UUID sourceHead,
+      @Nullable TurnReceipt replay) {}
+
+  private record BranchFingerprint(
+      UUID actorId,
+      UUID sourceThreadId,
+      UUID branchThreadId,
+      String title,
+      @Nullable UUID expectedHeadEntryId,
+      @Nullable UUID turnEndEntryId,
+      UUID agentId,
+      List<HarnessUserMessageContentDTO> contents,
+      boolean useCurrentFiles) {}
 
   private record BranchFiles(
       String cwd, @Nullable String initialCommit, @Nullable HostStamp stamp) {}
@@ -286,9 +304,14 @@ public class ChatSpaceSessionCreation {
     if (request == null
         || key == null
         || request.agentId() == null
+        || request.contents() == null
         || (request.expectedHeadEntryId() == null) == (request.turnEndEntryId() == null)) {
       throw DomainException.validation(
-          "branch", "An Agent and exactly one source cut are required");
+          "branch", "An Agent, contents and exactly one source cut are required");
+    }
+    if (request.expectedHeadEntryId() != null && request.useCurrentFiles()) {
+      throw DomainException.validation(
+          "useCurrentFiles", "Only a historical turn-end cut accepts useCurrentFiles");
     }
     String title = normalizeTitle(request.title());
     var message =
@@ -296,6 +319,7 @@ public class ChatSpaceSessionCreation {
             AgentMessageRole.USER,
             HarnessRuntimeRequestMapper.toUserMessageContents(request.contents()));
     UUID branchThread = id("branch-thread", actor.toString() + source + key);
+    String branchHash = branchRequestHash(actor, source, branchThread, title, request);
     var initial =
         Objects.requireNonNull(
             writes.execute(
@@ -307,53 +331,104 @@ public class ChatSpaceSessionCreation {
                     throw DomainException.conflict(
                         "TURN_PLACEMENT_CHANGED", "Source environment changed");
                   }
+                  var existing = harness.findThreadState(branchThread).orElse(null);
+                  if (existing != null) {
+                    if (!directory.sessionId().equals(existing.sessionId())
+                        || !branchHash.equals(existing.creationRequestHash())) {
+                      throw DomainException.conflict(
+                          HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(),
+                          "Branch creation key was used with different parameters");
+                    }
+                    TurnReceipt receipt =
+                        harness
+                            .findTurnReceipt(branchThread, key)
+                            .orElseThrow(
+                                () ->
+                                    DomainException.conflict(
+                                        HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(),
+                                        "Branch thread has no accepted command for this key"));
+                    return new BranchSource(grant, directory, null, null, receipt);
+                  }
+
+                  var sourceState =
+                      harness
+                          .findThreadState(source)
+                          .orElseThrow(() -> DomainException.notFound("thread"));
+                  UUID selectedCut =
+                      request.expectedHeadEntryId() != null
+                          ? request.expectedHeadEntryId()
+                          : request.turnEndEntryId();
+                  if (!directory.sessionId().equals(sourceState.sessionId())) {
+                    throw DomainException.notFound(
+                        "thread", "Public source thread changed session");
+                  }
+                  if (request.expectedHeadEntryId() != null
+                      && !request.expectedHeadEntryId().equals(sourceState.headEntryId())) {
+                    throw conflict(
+                        HarnessConflictReason.TURN_HEAD_CHANGED, "Source Thread head changed");
+                  }
+                  boolean validCut = harness.isTurnEndOnPath(source, selectedCut);
+                  if (!validCut) {
+                    throw conflict(
+                        HarnessConflictReason.INVALID_TURN_END,
+                        "Branch cut is not a TURN_END on the source path");
+                  }
                   if (directory.mode() == WorkspaceMode.MANAGED
                       && request.expectedHeadEntryId() != null
                       && !harness.isTreeConverged(source)) {
-                    throw DomainException.conflict("TURN_BUSY", "Source has active execution");
+                    throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution");
                   }
                   var agent = resolveAgent(request.agentId(), grant.agentOwnerId());
-                  return new BranchSource(grant, directory, agent);
+                  return new BranchSource(grant, directory, agent, sourceState.headEntryId(), null);
                 }));
-
-    WorkspaceMode mode = initial.directory().mode();
+    if (initial.replay() != null) {
+      return initial.replay();
+    }
+    AgentRuntime sourceAgent = Objects.requireNonNull(initial.agent());
     UUID sessionId = initial.directory().sessionId();
+    UUID baselineHead = Objects.requireNonNull(initial.sourceHead());
+    WorkspaceMode mode = initial.directory().mode();
+    boolean stableHead = mode == WorkspaceMode.MANAGED && request.expectedHeadEntryId() != null;
     BranchFiles files;
     if (mode == WorkspaceMode.EXISTING) {
       files = new BranchFiles(initial.directory().cwd(), null, null);
     } else {
       HostStamp stamp = readyHost(initial.directory().environmentId());
-      var existing = findManagedThreadWorkspace(sessionId, branchThread);
-      if (existing != null) {
-        files = new BranchFiles(existing.cwd(), existing.initialCommit(), stamp);
-      } else {
-        HostWorkspace hostWorkspace = requireHostWorkspace(stamp);
-        var sourceTarget = new HostWorkspace.Target(stamp, sessionId, source);
-        String commit;
-        if (request.turnEndEntryId() != null) {
-          var versions = workspaceVersions.getIfAvailable();
-          String historical =
-              versions == null
-                  ? null
-                  : versions.findCommit(sessionId, request.turnEndEntryId()).orElse(null);
-          if (historical != null) {
-            commit = historical;
-          } else {
-            if (!request.useCurrentFiles()) {
-              throw DomainException.conflict(
-                  WORKSPACE_COMMIT_UNAVAILABLE, "Workspace commit is unavailable");
+      HostWorkspace hostWorkspace = requireHostWorkspace(stamp);
+      var target = new HostWorkspace.Target(stamp, sessionId, branchThread);
+      HostWorkspace.Checkout checkout = null;
+      if (request.turnEndEntryId() != null) {
+        var versions = workspaceVersions.getIfAvailable();
+        String historical =
+            versions == null
+                ? null
+                : versions.findCommit(sessionId, request.turnEndEntryId()).orElse(null);
+        if (historical != null) {
+          try {
+            checkout = hostWorkspace.fork(target, historical);
+          } catch (DomainException failure) {
+            if (!request.useCurrentFiles()
+                || !WORKSPACE_COMMIT_UNAVAILABLE.equals(failure.reason())) {
+              throw failure;
             }
-            commit = snapshotCurrent(hostWorkspace, sourceTarget, branchThread);
           }
-        } else {
-          commit = snapshotCurrent(hostWorkspace, sourceTarget, branchThread);
+        } else if (!request.useCurrentFiles()) {
+          throw DomainException.conflict(
+              WORKSPACE_COMMIT_UNAVAILABLE, "Workspace commit is unavailable");
         }
-        var target = new HostWorkspace.Target(stamp, sessionId, branchThread);
-        HostWorkspace.Checkout checkout = hostWorkspace.fork(target, commit);
-        files = new BranchFiles(checkoutDirectory(checkout), checkoutCommit(checkout), stamp);
       }
+      if (checkout == null) {
+        requireStableSource(actor, space, source, request.agentId(), baselineHead);
+        String currentCommit =
+            snapshotCurrent(
+                hostWorkspace, new HostWorkspace.Target(stamp, sessionId, source), branchThread);
+        checkout = hostWorkspace.fork(target, currentCommit);
+        stableHead = true;
+      }
+      files = new BranchFiles(checkoutDirectory(checkout), checkoutCommit(checkout), stamp);
     }
 
+    boolean checkStableHead = stableHead;
     TurnIdentity.Placement branchPlacement =
         new TurnIdentity.Placement(
             initial.grant().placement().environmentId(),
@@ -369,7 +444,7 @@ public class ChatSpaceSessionCreation {
                         new Target(sessionId, branchThread),
                         initial.grant().spaceId(),
                         branchPlacement,
-                        initial.agent())));
+                        sourceAgent)));
     var prepared = turnPreparation.prepare(selection, files.stamp());
 
     return Objects.requireNonNull(
@@ -388,9 +463,9 @@ public class ChatSpaceSessionCreation {
               }
               if (files.stamp() != null) {
                 hostQueries.requireCurrent(files.stamp());
-                if (request.expectedHeadEntryId() != null && !harness.isTreeConverged(source)) {
-                  throw DomainException.conflict("TURN_BUSY", "Source has active execution");
-                }
+              }
+              if (checkStableHead) {
+                requireSourceHeadAndIdle(source, baselineHead);
               }
               var currentAgent = resolveAgent(request.agentId(), grant.agentOwnerId());
               var currentSelection =
@@ -421,7 +496,8 @@ public class ChatSpaceSessionCreation {
                       branchThread,
                       title,
                       opening,
-                      limits.resolve(currentAgent.ownerId(), currentAgent.model()));
+                      limits.resolve(currentAgent.ownerId(), currentAgent.model()),
+                      branchHash);
               if (mode == WorkspaceMode.MANAGED && !replay) {
                 insertManagedThreadWorkspace(
                     jdbc, sessionId, branchThread, files.cwd(), files.initialCommit());
@@ -433,24 +509,51 @@ public class ChatSpaceSessionCreation {
             }));
   }
 
-  private record StoredFiles(String cwd, String initialCommit) {}
+  private void requireStableSource(
+      UUID actor, UUID space, UUID source, UUID agentId, UUID baselineHead) {
+    writes.executeWithoutResult(
+        status -> {
+          authorization.lockStart(actor, source, agentId, space);
+          requireSourceHeadAndIdle(source, baselineHead);
+        });
+  }
 
-  private @Nullable StoredFiles findManagedThreadWorkspace(UUID sessionId, UUID threadId) {
-    return jdbc.sql(
-            "select cwd, initial_commit from chat_space_thread_workspace "
-                + "where session_id = :session and thread_id = :thread")
-        .param("session", sessionId)
-        .param("thread", threadId)
-        .query(StoredFiles.class)
-        .optional()
-        .orElse(null);
+  private void requireSourceHeadAndIdle(UUID source, UUID baselineHead) {
+    ThreadState current =
+        harness.findThreadState(source).orElseThrow(() -> DomainException.notFound("thread"));
+    if (!baselineHead.equals(current.headEntryId())) {
+      throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "Source Thread head changed");
+    }
+    if (!harness.isTreeConverged(source)) {
+      throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution");
+    }
+  }
+
+  private static DomainException conflict(HarnessConflictReason reason, String detail) {
+    return DomainException.conflict(reason.name(), detail);
+  }
+
+  static String branchRequestHash(
+      UUID actor, UUID source, UUID branchThread, String title, ChatSpaceBranchCreateDTO request) {
+    var intent =
+        new BranchFingerprint(
+            actor,
+            source,
+            branchThread,
+            title,
+            request.expectedHeadEntryId(),
+            request.turnEndEntryId(),
+            request.agentId(),
+            request.contents(),
+            request.useCurrentFiles());
+    return sha256(StrictJson.standard().write(intent, "branch creation"));
   }
 
   private String snapshotCurrent(
       HostWorkspace workspace, HostWorkspace.Target sourceTarget, UUID operationId) {
     String commit = workspace.snapshot(sourceTarget, operationId);
-    if (commit == null || commit.isBlank()) {
-      throw EnvironmentHostQueries.unavailable("Workspace snapshot did not return a commit");
+    if (commit == null || !COMMIT_SHA.matcher(commit).matches()) {
+      throw EnvironmentHostQueries.unavailable("Workspace snapshot returned an invalid commit");
     }
     return commit;
   }
@@ -482,8 +585,10 @@ public class ChatSpaceSessionCreation {
   }
 
   private static String checkoutCommit(HostWorkspace.Checkout checkout) {
-    if (checkout == null || checkout.commit() == null || checkout.commit().isBlank()) {
-      throw EnvironmentHostQueries.unavailable("Workspace preparation returned no commit");
+    if (checkout == null
+        || checkout.commit() == null
+        || !COMMIT_SHA.matcher(checkout.commit()).matches()) {
+      throw EnvironmentHostQueries.unavailable("Workspace preparation returned an invalid commit");
     }
     return checkout.commit();
   }

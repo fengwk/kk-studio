@@ -130,8 +130,8 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     createEnvironment(environmentId, first.userId());
     jdbc.update(
         """
-        insert into chat_space_session (space_id, session_id, position, environment_id, cwd, created_by_user_id)
-        values (?, ?, 0, ?, '/work', ?)
+        insert into chat_space_session (workspace_mode, space_id, session_id, position, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',?, ?, 0, ?, '/work', ?)
         """,
         space.id(),
         sessionId,

@@ -202,8 +202,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         actor);
     jdbc.update(
         """
-        insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
-        values (?,0,?,?,?,?)
+        insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+        values ('EXISTING',?,0,?,?,?,?)
         """,
         scope.space(),
         root.sessionId(),
@@ -332,7 +332,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private void insertPlacement(Scope scope, UUID session) {
     jdbc.update(
-        "insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
+        "insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd) values ('EXISTING',?,0,?,?,?,?)",
         scope.space(),
         session,
         scope.actor(),

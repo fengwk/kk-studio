@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -534,7 +535,7 @@ class ChatSpacePostgresIntegrationTest {
             call -> {
               HostWorkspace.Target target = call.getArgument(0);
               return new HostWorkspace.Checkout(
-                  "/managed/" + target.sessionId() + "/" + target.threadId(), "initial-commit");
+                  "/managed/" + target.sessionId() + "/" + target.threadId(), "c".repeat(40));
             });
     stubSessionAcceptance();
     var request =
@@ -571,10 +572,306 @@ class ChatSpacePostgresIntegrationTest {
 
   @Test
   void managedBranchesSelectFrozenVersionsAndExplicitCurrentFallback() {
-    UUID actor = user("managed-branch-owner", false);
-    UUID space = spaces.create(actor, "Managed branches").id();
-    UUID environment = environment(actor, "managed-branch-env");
-    UUID agent = agent(actor, "managed-branch-agent");
+    var fixture = managedFixture("managed-branch");
+    String currentCommit = "a".repeat(40);
+    String historyCommit = "b".repeat(40);
+    when(hostWorkspace.snapshot(any(), any())).thenReturn(currentCommit);
+    stubBranchAcceptance();
+
+    UUID cut = appendClosedTurn(fixture.sessionId(), fixture.threadId());
+    when(workspaceVersions.findCommit(fixture.sessionId(), cut)).thenReturn(Optional.empty());
+    List<HarnessUserMessageContentDTO> contents = List.of(new TextDTO("branch files"));
+
+    assertDomainFailure(
+        DomainErrorCode.VALIDATION,
+        "useCurrentFiles",
+        () ->
+            sessionCreation.branch(
+                fixture.actor(),
+                fixture.space(),
+                fixture.threadId(),
+                UUID.randomUUID(),
+                new ChatSpaceBranchCreateDTO(
+                    "Current fallback", cut, null, fixture.agent(), contents, true)));
+    DomainException unavailable =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "Missing", null, cut, fixture.agent(), contents, false)));
+    assertEquals("WORKSPACE_COMMIT_UNAVAILABLE", unavailable.reason());
+    verify(hostWorkspace, never()).fork(any(), any());
+
+    UUID currentKey = UUID.randomUUID();
+    var currentRequest =
+        new ChatSpaceBranchCreateDTO("Current files", null, cut, fixture.agent(), contents, true);
+    var currentBranch =
+        sessionCreation.branch(
+            fixture.actor(), fixture.space(), fixture.threadId(), currentKey, currentRequest);
+    UUID advancedHead = appendClosedTurn(fixture.sessionId(), fixture.threadId());
+    var currentReplay =
+        sessionCreation.branch(
+            fixture.actor(), fixture.space(), fixture.threadId(), currentKey, currentRequest);
+    assertEquals(currentBranch, currentReplay);
+    DomainException changedFlag =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    currentKey,
+                    new ChatSpaceBranchCreateDTO(
+                        "Current files", null, cut, fixture.agent(), contents, false)));
+    assertEquals("IDEMPOTENCY_KEY_REUSED", changedFlag.reason());
+    assertEquals(
+        advancedHead, harness().findThreadState(fixture.threadId()).orElseThrow().headEntryId());
+
+    when(workspaceVersions.findCommit(fixture.sessionId(), cut))
+        .thenReturn(Optional.of(historyCommit));
+    var historicalBranch =
+        sessionCreation.branch(
+            fixture.actor(),
+            fixture.space(),
+            fixture.threadId(),
+            UUID.randomUUID(),
+            new ChatSpaceBranchCreateDTO(
+                "Historical", null, cut, fixture.agent(), contents, false));
+
+    assertEquals(
+        "/managed/" + fixture.sessionId() + "/" + currentBranch.threadId(),
+        context.getBean(ThreadWorkspaces.class).find(currentBranch.threadId()).orElseThrow().cwd());
+    assertEquals(
+        historyCommit,
+        jdbc.sql("select initial_commit from chat_space_thread_workspace where thread_id = :thread")
+            .param("thread", historicalBranch.threadId())
+            .query(String.class)
+            .single());
+    verify(hostWorkspace, times(1)).snapshot(any(), any());
+    verify(hostWorkspace, times(1)).fork(any(), eq(currentCommit));
+    verify(hostWorkspace, times(1)).fork(any(), eq(historyCommit));
+
+    var tree =
+        context.getBean(ChatSpaceTreeProjection.class).project(fixture.actor(), fixture.space());
+    var treeSession =
+        tree.sessions().stream()
+            .filter(item -> item.id().equals(fixture.sessionId()))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(WorkspaceMode.MANAGED, treeSession.workspaceMode());
+    assertNull(treeSession.cwd());
+    assertEquals(
+        "/managed/" + fixture.sessionId() + "/" + currentBranch.threadId(),
+        treeSession.branches().stream()
+            .filter(branch -> branch.id().equals(currentBranch.threadId()))
+            .findFirst()
+            .orElseThrow()
+            .cwd());
+  }
+
+  @Test
+  void hostMissingHistoricalCommitFallsBackOnlyForExplicitUseCurrentFiles() {
+    var fixture = managedFixture("host-missing");
+    String historicalCommit = "b".repeat(40);
+    String currentCommit = "d".repeat(40);
+    UUID cut = appendClosedTurn(fixture.sessionId(), fixture.threadId());
+    when(workspaceVersions.findCommit(fixture.sessionId(), cut))
+        .thenReturn(Optional.of(historicalCommit));
+    when(hostWorkspace.snapshot(any(), any())).thenReturn(currentCommit);
+    doAnswer(
+            call -> {
+              HostWorkspace.Target target = call.getArgument(0);
+              String commit = call.getArgument(1);
+              if (commit.equals(historicalCommit)) {
+                throw DomainException.conflict(
+                    ChatSpaceSessionCreation.WORKSPACE_COMMIT_UNAVAILABLE,
+                    "Host does not have commit");
+              }
+              return new HostWorkspace.Checkout(
+                  "/managed/" + target.sessionId() + "/" + target.threadId(), commit);
+            })
+        .when(hostWorkspace)
+        .fork(any(), any());
+    stubBranchAcceptance();
+    List<HarnessUserMessageContentDTO> contents = List.of(new TextDTO("files"));
+
+    DomainException strictFailure =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "Strict", null, cut, fixture.agent(), contents, false)));
+    assertEquals("WORKSPACE_COMMIT_UNAVAILABLE", strictFailure.reason());
+    verify(hostWorkspace, never()).snapshot(any(), any());
+
+    var fallback =
+        sessionCreation.branch(
+            fixture.actor(),
+            fixture.space(),
+            fixture.threadId(),
+            UUID.randomUUID(),
+            new ChatSpaceBranchCreateDTO("Fallback", null, cut, fixture.agent(), contents, true));
+    assertEquals(
+        currentCommit,
+        jdbc.sql("select initial_commit from chat_space_thread_workspace where thread_id = :thread")
+            .param("thread", fallback.threadId())
+            .query(String.class)
+            .single());
+    verify(hostWorkspace, times(1)).snapshot(any(), any());
+    verify(hostWorkspace, times(1)).fork(any(), eq(currentCommit));
+  }
+
+  @Test
+  void branchCutAndAuthorizationAreCheckedBeforeHostForkAndFallbackRechecksHead() {
+    var fixture = managedFixture("precond");
+    String currentCommit = "e".repeat(40);
+    when(hostWorkspace.snapshot(any(), any())).thenReturn(currentCommit);
+    UUID cut = appendClosedTurn(fixture.sessionId(), fixture.threadId());
+    when(workspaceVersions.findCommit(fixture.sessionId(), cut)).thenReturn(Optional.empty());
+    List<HarnessUserMessageContentDTO> contents = List.of(new TextDTO("files"));
+    UUID outsider = user("branch-outsider", false);
+
+    DomainException denied =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    outsider,
+                    fixture.space(),
+                    fixture.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "Denied", null, cut, fixture.agent(), contents, false)));
+    assertEquals(DomainErrorCode.NOT_FOUND, denied.code());
+    DomainException stale =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "Stale", UUID.randomUUID(), null, fixture.agent(), contents, false)));
+    assertEquals("TURN_HEAD_CHANGED", stale.reason());
+    DomainException invalidCut =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "Invalid", null, UUID.randomUUID(), fixture.agent(), contents, false)));
+    assertEquals("INVALID_TURN_END", invalidCut.reason());
+    verify(hostWorkspace, never()).fork(any(), any());
+
+    // Advance the source head while target fork preparation is running outside database locks.
+    doAnswer(
+            call -> {
+              HostWorkspace.Target target = call.getArgument(0);
+              appendClosedTurn(fixture.sessionId(), fixture.threadId());
+              return new HostWorkspace.Checkout(
+                  "/managed/" + target.sessionId() + "/" + target.threadId(), currentCommit);
+            })
+        .when(hostWorkspace)
+        .fork(any(), any());
+    UUID fallbackKey = UUID.randomUUID();
+    UUID expectedBranchThread =
+        ChatSpaceSessionCreation.id(
+            "branch-thread", fixture.actor().toString() + fixture.threadId() + fallbackKey);
+    DomainException raced =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    fallbackKey,
+                    new ChatSpaceBranchCreateDTO(
+                        "Raced", null, cut, fixture.agent(), contents, true)));
+    assertEquals("TURN_HEAD_CHANGED", raced.reason());
+    assertTrue(harness().findThreadState(expectedBranchThread).isEmpty());
+  }
+
+  @Test
+  void branchKeyWithMissingOriginalCommandDoesNotBindCurrentSourceHead() {
+    var fixture = managedFixture("incomplete");
+    UUID oldHead = appendClosedTurn(fixture.sessionId(), fixture.threadId());
+    UUID key = UUID.randomUUID();
+    var request =
+        new ChatSpaceBranchCreateDTO(
+            "Incomplete", null, oldHead, fixture.agent(), List.of(new TextDTO("body")), false);
+    UUID branchThread =
+        ChatSpaceSessionCreation.id(
+            "branch-thread", fixture.actor().toString() + fixture.threadId() + key);
+    String hash =
+        ChatSpaceSessionCreation.branchRequestHash(
+            fixture.actor(), fixture.threadId(), branchThread, "Incomplete", request);
+    harnessStore()
+        .transaction(
+            tx -> {
+              var now = tx.now();
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          branchThread,
+                          fixture.sessionId(),
+                          null,
+                          oldHead,
+                          hash,
+                          "incomplete-branch",
+                          branchThread,
+                          null,
+                          ThreadKind.USER,
+                          null,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          now,
+                          now));
+              return null;
+            });
+    UUID newHead = appendClosedTurn(fixture.sessionId(), fixture.threadId());
+    assertFalse(newHead.equals(oldHead));
+
+    DomainException failure =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(), fixture.space(), fixture.threadId(), key, request));
+    assertEquals("IDEMPOTENCY_KEY_REUSED", failure.reason());
+    var unchanged = harness().findThreadState(branchThread).orElseThrow();
+    assertEquals(oldHead, unchanged.headEntryId());
+    assertEquals(1L, unchanged.nextCommandSequence());
+    assertTrue(harness().findTurnReceipt(branchThread, key).isEmpty());
+  }
+
+  private record ManagedFixture(
+      UUID actor, UUID space, UUID environment, UUID agent, UUID sessionId, UUID threadId) {}
+
+  private ManagedFixture managedFixture(String prefix) {
+    UUID actor = user(prefix + "-owner", false);
+    UUID space = spaces.create(actor, prefix + " space").id();
+    UUID environment = environment(actor, prefix + "-env");
+    UUID agent = agent(actor, prefix + "-agent");
     HostStamp stamp = new HostStamp(EnvironmentId.of(environment), UUID.randomUUID());
     when(cwdQueries.ready(EnvironmentId.of(environment))).thenReturn(Optional.of(stamp));
     when(hostWorkspace.available(stamp)).thenReturn(true);
@@ -583,8 +880,10 @@ class ChatSpacePostgresIntegrationTest {
             call -> {
               HostWorkspace.Target target = call.getArgument(0);
               return new HostWorkspace.Checkout(
-                  "/managed/" + target.sessionId() + "/" + target.threadId(), "base-commit");
+                  "/managed/" + target.sessionId() + "/" + target.threadId(), "c".repeat(40));
             });
+    stubSessionAcceptance();
+    stubBranchPreparation();
     when(hostWorkspace.fork(any(), any()))
         .thenAnswer(
             call -> {
@@ -593,10 +892,19 @@ class ChatSpacePostgresIntegrationTest {
               return new HostWorkspace.Checkout(
                   "/managed/" + target.sessionId() + "/" + target.threadId(), commit);
             });
-    when(hostWorkspace.snapshot(any(), any())).thenReturn("commit-current");
-    stubSessionAcceptance();
-    stubBranchPreparation();
-    when(acceptance.createExecutionBranch(any(), any(), any(), any(), any(), any(), any()))
+    var created =
+        sessionCreation.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceSessionCreateDTO(
+                prefix + " source", null, environment, null, WorkspaceMode.MANAGED, agent, null));
+    return new ManagedFixture(
+        actor, space, environment, agent, created.sessionId(), created.threadId());
+  }
+
+  private void stubBranchAcceptance() {
+    when(acceptance.createExecutionBranch(any(), any(), any(), any(), any(), any(), any(), any()))
         .thenAnswer(
             call ->
                 harness()
@@ -607,107 +915,22 @@ class ChatSpacePostgresIntegrationTest {
                         call.getArgument(3),
                         call.getArgument(4),
                         call.getArgument(5),
-                        AcceptancePreflight.IDENTITY));
-
-    var created =
-        sessionCreation.create(
-            actor,
-            space,
-            UUID.randomUUID(),
-            new ChatSpaceSessionCreateDTO(
-                "Managed source", null, environment, null, WorkspaceMode.MANAGED, agent, null));
-    UUID cut = appendClosedTurn(created.sessionId(), created.threadId());
-    when(workspaceVersions.findCommit(created.sessionId(), cut)).thenReturn(Optional.empty());
-    List<HarnessUserMessageContentDTO> contents = List.of(new TextDTO("branch files"));
-
-    DomainException unavailable =
-        assertThrows(
-            DomainException.class,
-            () ->
-                sessionCreation.branch(
-                    actor,
-                    space,
-                    created.threadId(),
-                    UUID.randomUUID(),
-                    new ChatSpaceBranchCreateDTO("Missing", null, cut, agent, contents, false)));
-    assertEquals("WORKSPACE_COMMIT_UNAVAILABLE", unavailable.reason());
-    verify(hostWorkspace, never()).fork(any(), any());
-
-    UUID currentKey = UUID.randomUUID();
-    var currentBranch =
-        sessionCreation.branch(
-            actor,
-            space,
-            created.threadId(),
-            currentKey,
-            new ChatSpaceBranchCreateDTO("Current files", null, cut, agent, contents, true));
-    var currentReplay =
-        sessionCreation.branch(
-            actor,
-            space,
-            created.threadId(),
-            currentKey,
-            new ChatSpaceBranchCreateDTO("Current files", null, cut, agent, contents, false));
-    assertEquals(currentBranch, currentReplay);
-    when(workspaceVersions.findCommit(created.sessionId(), cut))
-        .thenReturn(Optional.of("commit-history"));
-    var historicalBranch =
-        sessionCreation.branch(
-            actor,
-            space,
-            created.threadId(),
-            UUID.randomUUID(),
-            new ChatSpaceBranchCreateDTO("Historical", null, cut, agent, contents, false));
-
-    assertEquals(
-        "/managed/" + created.sessionId() + "/" + currentBranch.threadId(),
-        context.getBean(ThreadWorkspaces.class).find(currentBranch.threadId()).orElseThrow().cwd());
-    assertEquals(
-        "commit-history",
-        jdbc.sql("select initial_commit from chat_space_thread_workspace where thread_id = :thread")
-            .param("thread", historicalBranch.threadId())
-            .query(String.class)
-            .single());
-    verify(hostWorkspace, times(1)).snapshot(any(), any());
-    verify(hostWorkspace, times(1)).fork(any(), eq("commit-current"));
-    verify(hostWorkspace, times(1)).fork(any(), eq("commit-history"));
-
-    var tree = context.getBean(ChatSpaceTreeProjection.class).project(actor, space);
-    var treeSession =
-        tree.sessions().stream()
-            .filter(item -> item.id().equals(created.sessionId()))
-            .findFirst()
-            .orElseThrow();
-    assertEquals(WorkspaceMode.MANAGED, treeSession.workspaceMode());
-    assertNull(treeSession.cwd());
-    assertEquals(
-        "/managed/" + created.sessionId() + "/" + currentBranch.threadId(),
-        treeSession.branches().stream()
-            .filter(branch -> branch.id().equals(currentBranch.threadId()))
-            .findFirst()
-            .orElseThrow()
-            .cwd());
+                        AcceptancePreflight.IDENTITY,
+                        call.getArgument(7)));
   }
 
   @Test
   void crossSpaceManagedForkCreatesIndependentWorkspaceWithoutCopyingSourceFiles() {
-    UUID actor = user("managed-fork-owner", false);
-    UUID sourceSpace = spaces.create(actor, "Fork source space").id();
-    UUID targetSpace = spaces.create(actor, "Fork target space").id();
-    UUID environment = environment(actor, "managed-fork-env");
-    UUID agent = agent(actor, "managed-fork-agent");
-    HostStamp stamp = new HostStamp(EnvironmentId.of(environment), UUID.randomUUID());
-    when(cwdQueries.ready(EnvironmentId.of(environment))).thenReturn(Optional.of(stamp));
-    when(hostWorkspace.available(stamp)).thenReturn(true);
-    when(hostWorkspace.prepare(any()))
-        .thenAnswer(
+    var fixture = managedFixture("managed-fork");
+    UUID targetSpace = spaces.create(fixture.actor(), "Fork target space").id();
+    doAnswer(
             call -> {
               HostWorkspace.Target target = call.getArgument(0);
               return new HostWorkspace.Checkout(
-                  "/managed/" + target.sessionId() + "/" + target.threadId(),
-                  "fork-initial-commit");
-            });
-    stubSessionAcceptance();
+                  "/managed/" + target.sessionId() + "/" + target.threadId(), "d".repeat(40));
+            })
+        .when(hostWorkspace)
+        .prepare(any());
     when(acceptance.createForkedSession(any(), any(), any(), any(), any(), any(), any()))
         .thenAnswer(
             call ->
@@ -721,42 +944,37 @@ class ChatSpacePostgresIntegrationTest {
                         call.getArgument(6),
                         (target, entries) -> {}));
 
-    var source =
-        sessionCreation.create(
-            actor,
-            sourceSpace,
-            UUID.randomUUID(),
-            new ChatSpaceSessionCreateDTO(
-                "Source", null, environment, null, WorkspaceMode.MANAGED, agent, null));
-    UUID cut = appendClosedTurn(source.sessionId(), source.threadId());
+    UUID cut = appendClosedTurn(fixture.sessionId(), fixture.threadId());
     var request =
         new ChatSpaceForks.Request(
-            source.sessionId(),
-            source.threadId(),
+            fixture.sessionId(),
+            fixture.threadId(),
             cut,
             "Forked managed",
-            environment,
+            fixture.environment(),
             null,
             WorkspaceMode.MANAGED,
             null);
     UUID key = UUID.randomUUID();
-    var forked = context.getBean(ChatSpaceForks.class).create(actor, targetSpace, key, request);
+    var forked =
+        context.getBean(ChatSpaceForks.class).create(fixture.actor(), targetSpace, key, request);
 
     assertEquals(
-        source.sessionId(), harness().findThreadSessionId(source.threadId()).orElseThrow());
+        fixture.sessionId(), harness().findThreadSessionId(fixture.threadId()).orElseThrow());
     assertEquals(
         forked.sessionId(), harness().findThreadSessionId(forked.threadId()).orElseThrow());
     var directoryInfo =
         context.getBean(ThreadWorkspaces.class).find(forked.threadId()).orElseThrow();
     assertEquals("/managed/" + forked.sessionId() + "/" + forked.threadId(), directoryInfo.cwd());
     assertEquals(
-        "fork-initial-commit",
+        "d".repeat(40),
         jdbc.sql("select initial_commit from chat_space_thread_workspace where thread_id = :thread")
             .param("thread", forked.threadId())
             .query(String.class)
             .single());
     assertEquals(
-        forked, context.getBean(ChatSpaceForks.class).create(actor, targetSpace, key, request));
+        forked,
+        context.getBean(ChatSpaceForks.class).create(fixture.actor(), targetSpace, key, request));
     verify(hostWorkspace, times(2)).prepare(any());
     verify(hostWorkspace, never()).fork(any(), any());
   }
@@ -1455,8 +1673,8 @@ class ChatSpacePostgresIntegrationTest {
     seedHarnessRoot(session, head, thread, settings);
     jdbc.sql(
             """
-        insert into chat_space_session (space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values (:space, 0, :session, :environment, '/pinned', :actor)
+        insert into chat_space_session (workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',:space, 0, :session, :environment, '/pinned', :actor)
         """)
         .param("space", space)
         .param("session", session)
@@ -1563,8 +1781,8 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
             insert into chat_space_session
-              (space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id)
-            values (:space, null, 0, :session, :environment, '/immutable-placement', :creator)
+              (workspace_mode, space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id)
+            values ('EXISTING',:space, null, 0, :session, :environment, '/immutable-placement', :creator)
             """)
         .param("space", space)
         .param("session", sessionId)
@@ -1732,8 +1950,8 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     jdbc.sql(
             """
-        insert into chat_space_session(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
-        values (:space,:group,0,:session,:env,'/preserved',:owner)
+        insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
+        values ('EXISTING',:space,:group,0,:session,:env,'/preserved',:owner)
         """)
         .param("space", space)
         .param("group", first.group().id())
@@ -1978,8 +2196,8 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into chat_space_session
-          (space_id, position, session_id, environment_id, cwd, created_by_user_id, group_id)
-        values (:space, :position, :session, :environment, '/pinned', :actor, :group)
+          (workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id, group_id)
+        values ('EXISTING',:space, :position, :session, :environment, '/pinned', :actor, :group)
         """)
         .param("space", space)
         .param("group", group)
@@ -2067,8 +2285,8 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     jdbc.sql(
             """
-        insert into chat_space_session(space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
-        values (:space,:group,0,:session,:environment,'/workspace/project',:owner)
+        insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)
+        values ('EXISTING',:space,:group,0,:session,:environment,'/workspace/project',:owner)
         """)
         .param("space", space)
         .param("group", group)

@@ -8,9 +8,10 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.PublicThread;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
-import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -20,10 +21,12 @@ import java.util.stream.Collectors;
 public class ChatSpaceTreeProjection {
   private final ChatSpaceDirectory directory;
   private final HarnessPlacementQuery harness;
-  private final ThreadWorkspaces workspaces;
+  private final ChatSpaceThreadWorkspaces workspaces;
 
   public ChatSpaceTreeProjection(
-      ChatSpaceDirectory directory, HarnessPlacementQuery harness, ThreadWorkspaces workspaces) {
+      ChatSpaceDirectory directory,
+      HarnessPlacementQuery harness,
+      ChatSpaceThreadWorkspaces workspaces) {
     this.directory = directory;
     this.harness = harness;
     this.workspaces = workspaces;
@@ -36,25 +39,10 @@ public class ChatSpaceTreeProjection {
     var sessionTitles =
         harness.sessions(sessionIds).stream()
             .collect(Collectors.toMap(SessionTitle::id, SessionTitle::title));
-    var branches =
+    var publicThreads =
         harness.threads(sessionIds).stream()
             .filter(thread -> thread.id().equals(thread.rootId()))
-            .collect(
-                Collectors.groupingBy(
-                    PublicThread::sessionId,
-                    Collectors.mapping(
-                        thread ->
-                            new ChatSpaceTreeDTO.Branch(
-                                thread.id(),
-                                thread.title(),
-                                workspaces
-                                    .find(thread.id())
-                                    .map(ThreadWorkspaces.Directory::cwd)
-                                    .orElseThrow(
-                                        () ->
-                                            new IllegalStateException(
-                                                "Public Thread workspace is missing"))),
-                        Collectors.toList())));
+            .collect(Collectors.groupingBy(PublicThread::sessionId));
     return new ChatSpaceTreeDTO(
         Long.toString(raw.treeVersion()),
         raw.groups().stream()
@@ -65,17 +53,37 @@ public class ChatSpaceTreeProjection {
             .toList(),
         raw.sessions().stream()
             .map(
-                session ->
-                    new ChatSpaceTreeDTO.Session(
-                        session.id(),
-                        session.groupId(),
-                        session.position(),
-                        Objects.requireNonNull(sessionTitles.get(session.id())),
-                        branches.getOrDefault(session.id(), List.of()),
-                        session.environmentId(),
-                        session.workspaceMode(),
-                        session.cwd(),
-                        session.createdByUserId()))
+                session -> {
+                  List<PublicThread> roots = publicThreads.getOrDefault(session.id(), List.of());
+                  Map<UUID, String> managedCwds =
+                      session.workspaceMode() == WorkspaceMode.MANAGED
+                          ? workspaces.findManagedCwds(session.id())
+                          : Map.of();
+                  List<ChatSpaceTreeDTO.Branch> branches =
+                      roots.stream()
+                          .map(
+                              thread ->
+                                  new ChatSpaceTreeDTO.Branch(
+                                      thread.id(),
+                                      thread.title(),
+                                      session.workspaceMode() == WorkspaceMode.MANAGED
+                                          ? Objects.requireNonNull(
+                                              managedCwds.get(thread.id()),
+                                              "Managed Thread workspace is missing")
+                                          : Objects.requireNonNull(
+                                              session.cwd(), "EXISTING session cwd")))
+                          .toList();
+                  return new ChatSpaceTreeDTO.Session(
+                      session.id(),
+                      session.groupId(),
+                      session.position(),
+                      Objects.requireNonNull(sessionTitles.get(session.id())),
+                      branches,
+                      session.environmentId(),
+                      session.workspaceMode(),
+                      session.cwd(),
+                      session.createdByUserId());
+                })
             .toList());
   }
 }

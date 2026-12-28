@@ -423,9 +423,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       candidates.add(seed);
       jdbc.update(
           """
-          insert into chat_space_session (
+          insert into chat_space_session (workspace_mode,
               space_id, session_id, position, environment_id, cwd, created_by_user_id
-          ) select space_id, ?, ?, environment_id, cwd, created_by_user_id
+          ) select 'EXISTING', space_id, ?, ?, environment_id, cwd, created_by_user_id
             from chat_space_session where session_id = ?
           """,
           seed.sessionId(),
@@ -1452,9 +1452,9 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     UUID environmentId = bindEnvironment("space-env-" + UUID.randomUUID());
     jdbc.update(
         """
-        insert into chat_space_session (
+        insert into chat_space_session (workspace_mode,
             space_id, session_id, position, environment_id, cwd, created_by_user_id
-        ) values (?, ?, 0, ?, '/work', ?)
+        ) values ('EXISTING',?, ?, 0, ?, '/work', ?)
         """,
         spaceId,
         sessionId,
