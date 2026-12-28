@@ -14,10 +14,8 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.L
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockRank;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -145,7 +143,7 @@ final class PostgresqlCommandStore implements CommandStore {
             .toList();
     Set<CommandSequenceKey> sequences = new HashSet<>();
     Set<CommandIdempotencyKey> keys = new HashSet<>();
-    Map<UUID, List<TurnIdentity>> identitiesBySession = new HashMap<>();
+    List<TurnAuthorizationStore.Source> sources = new ArrayList<>();
     for (ThreadCommand command : copied) {
       MillisecondTime.requireMillisecondPrecision(command.cancelledAt());
       MillisecondTime.requireMillisecondPrecision(command.createdAt());
@@ -175,17 +173,15 @@ final class PostgresqlCommandStore implements CommandStore {
                           "thread " + command.threadId() + " does not exist"));
       TurnIdentity identity = TurnAuthorizationStore.identityOf(command.payload());
       if (identity != null) {
-        identitiesBySession
-            .computeIfAbsent(thread.sessionId(), ignored -> new ArrayList<>())
-            .add(identity);
+        sources.add(
+            new TurnAuthorizationStore.Source(thread.sessionId(), thread.id(), identity));
       }
       // 锁序 Thread -> commands：enqueue 必须先锁定目标 Thread，且 COMMAND 的树锁例外只对同一执行树生效。
       tx.requireLocked(LockKey.thread(command.threadId()));
       tx.requireCanLockRank(LockRank.COMMAND, command.threadId());
       requireUniqueCommandKey(command);
     }
-    identitiesBySession.forEach(
-        (sessionId, identities) -> TurnAuthorizationStore.persist(tx, sessionId, identities));
+    TurnAuthorizationStore.persist(tx, sources);
     for (ThreadCommand command : copied) {
       tx.updateJdbc(
           """

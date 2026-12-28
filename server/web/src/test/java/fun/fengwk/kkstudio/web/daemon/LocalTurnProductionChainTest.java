@@ -1725,7 +1725,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         select count(*) from harness_thread_join j
         join harness_execution_exit x on x.thread_id = j.child_thread_id and x.kind = 'LOCAL_TURN'
         join harness_entry e on e.id = x.turn_start_entry_id
-        join harness_turn_authorization a on a.turn_id::text = e.payload ->> 'identity'
+        join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
         where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'NOTIFY_PARENT'
           and j.final_answer_entry_id is not null and x.environment_id = ?
           and a.actor_id = ?

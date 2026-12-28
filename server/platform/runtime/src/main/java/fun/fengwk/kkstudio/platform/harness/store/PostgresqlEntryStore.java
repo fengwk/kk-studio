@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
 
@@ -260,9 +259,12 @@ final class PostgresqlEntryStore implements EntryStore {
     List<Entry> nextPath = new ArrayList<>(parentPath.entries());
     nextPath.add(entry);
     EntryPath candidatePath = new EntryPath(nextPath);
-    var identity = TurnAuthorizationStore.identityOf(entry.payload());
-    if (identity != null) {
-      TurnAuthorizationStore.persist(tx, entry.sessionId(), List.of(identity));
+    if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+      TurnAuthorizationStore.persist(
+          tx,
+          List.of(
+              new TurnAuthorizationStore.Source(
+                  entry.sessionId(), start.ownerThreadId(), start.identity())));
     }
     EntryPathMetrics increment = EntryPathMetrics.increment(entry);
     int inserted =
@@ -298,14 +300,15 @@ final class PostgresqlEntryStore implements EntryStore {
     candidate.add(loadPath(rootEntryId).head());
     candidate.addAll(entries);
     EntryPath path = new EntryPath(candidate);
-    List<TurnIdentity> forkIdentities =
-        entries.stream()
-            .map(entry -> TurnAuthorizationStore.identityOf(entry.payload()))
-            .filter(Objects::nonNull)
-            .toList();
-    if (!forkIdentities.isEmpty()) {
-      TurnAuthorizationStore.persist(tx, entries.getFirst().sessionId(), forkIdentities);
+    List<TurnAuthorizationStore.Source> forkSources = new ArrayList<>();
+    for (Entry entry : entries) {
+      if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
+        forkSources.add(
+            new TurnAuthorizationStore.Source(
+                entry.sessionId(), start.ownerThreadId(), start.identity()));
+      }
     }
+    TurnAuthorizationStore.persist(tx, forkSources);
     int turns = 0;
     int tools = 0;
     List<Object[]> batch = new ArrayList<>(FORK_BATCH_SIZE);
@@ -664,9 +667,7 @@ final class PostgresqlEntryStore implements EntryStore {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     tx.entryPathCache().values().removeIf(path -> path.root().sessionId().equals(sessionId));
-    int deleted = tx.updateJdbc("delete from harness_entry where session_id = ?", sessionId);
-    tx.updateJdbc("delete from harness_turn_authorization where session_id = ?", sessionId);
-    return deleted;
+    return tx.updateJdbc("delete from harness_entry where session_id = ?", sessionId);
   }
 
   private static BranchSettings settingsOf(Entry entry) {

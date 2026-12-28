@@ -20,8 +20,8 @@ public class HarnessSystemSectionQuery {
     return jdbc.sql(
             "select "
                 + TurnAuthorizationStore.selectColumns("a", "")
-                + " from harness_entry e join harness_turn_authorization a"
-                + " on a.turn_id = cast(e.payload ->> 'identity' as uuid)"
+                + " from harness_entry e join harness_control_authorization a"
+                + " on a.control_id = cast(e.payload ->> 'identity' as uuid) and a.session_id = e.session_id"
                 + " where e.session_id = :session and e.parent_entry_id = :entry and e.kind = 'TURN_START'"
                 + " order by e.sequence limit 1")
         .param("session", session)

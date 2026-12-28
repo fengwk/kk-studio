@@ -112,11 +112,20 @@ public final class ThreadCommandPayloadJsonCodec {
     if (root == null || root.isMissingNode()) {
       throw new IllegalArgumentException("malformed " + type.name() + " command payload JSON");
     }
+    return decodeNode(type, root, identityResolver);
+  }
+
+  /** 从已解析的 {@link JsonNode} 解码并用给定解析器按引用恢复 {@code identity}，供适配器单次解析后复用语法树。 */
+  public ThreadCommandPayload decodeNode(
+      ThreadCommandType type, JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
+    Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(value, "value");
+    Objects.requireNonNull(identityResolver, "identityResolver");
     return switch (type) {
-      case USER_MESSAGE -> decodeUserMessage(root, identityResolver);
-      case CUSTOM_MESSAGE -> decodeCustomMessage(root, identityResolver);
+      case USER_MESSAGE -> decodeUserMessage(value, identityResolver);
+      case CUSTOM_MESSAGE -> decodeCustomMessage(value, identityResolver);
       case NOTIFICATION -> new NotificationCommandPayload(
-          HistoryEntryPayloadJsonCodec.decodeNotification(root));
+          HistoryEntryPayloadJsonCodec.decodeNotification(value));
     };
   }
 

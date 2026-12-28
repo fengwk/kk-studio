@@ -199,7 +199,7 @@ public final class PostgresqlEnvOperationLedger {
         from harness_env_operation_exit o
         join harness_execution_exit f on f.execution_id=o.execution_id
         join harness_entry e on e.id=f.turn_start_entry_id and e.kind='TURN_START'
-        left join harness_turn_authorization a on a.turn_id = cast(e.payload ->> 'identity' as uuid)
+        left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
          where o.execution_id=:id and f.access_revoked_at is null and f.abandoned_at is null
            and (not :active or f.status in ('UNCONFIRMED', 'REMOTE_ACKNOWLEDGED'))
         """)
@@ -208,7 +208,7 @@ public final class PostgresqlEnvOperationLedger {
         .query(
             (rs, row) -> {
               var op = operation(rs);
-              if (rs.getObject("auth_turn_id", UUID.class) == null) {
+              if (rs.getObject("auth_control_id", UUID.class) == null) {
                 throw new IllegalStateException("operation turn authorization snapshot is missing");
               }
               TurnIdentity turn = TurnAuthorizationStore.mapRow(rs, "auth_");

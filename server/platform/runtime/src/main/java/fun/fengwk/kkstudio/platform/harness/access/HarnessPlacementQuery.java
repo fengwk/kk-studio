@@ -35,8 +35,9 @@ public class HarnessPlacementQuery {
           select cast(e.payload #>> '{ownerThreadId}' as uuid) as thread_id,
             e.session_id, max(e.created_at) as last_activity
           from harness_entry e
-          join harness_turn_authorization a
-            on a.turn_id::text = e.payload ->> 'identity'
+          join harness_control_authorization a
+            on a.control_id = cast(e.payload ->> 'identity' as uuid)
+           and a.session_id = e.session_id
           where e.kind = 'TURN_START'
             and e.payload ->> 'identity' is not null
             and a.actor_id = :actor
@@ -44,8 +45,10 @@ public class HarnessPlacementQuery {
           union all
           select c.thread_id, cast(null as uuid), max(c.created_at)
           from harness_thread_command c
-          join harness_turn_authorization a
-            on a.turn_id::text = c.payload ->> 'identity'
+          join harness_thread ct on ct.id = c.thread_id
+          join harness_control_authorization a
+            on a.control_id = cast(c.payload ->> 'identity' as uuid)
+           and a.session_id = ct.session_id
           where c.applied_entry_id is null
             and c.cancelled_at is null
             and c.payload ->> 'identity' is not null
@@ -86,11 +89,12 @@ public class HarnessPlacementQuery {
         select t.id, latest.*
         from harness_thread t
         cross join lateral (
-          select cast(a.turn_id as text) as turn_id, e.id as end_entry_id,
+          select a.control_id as turn_id, e.id as end_entry_id,
             e.payload ->> 'outcome' as outcome, e.created_at as ended_at
           from harness_entry s
-          join harness_turn_authorization a
-            on a.turn_id::text = s.payload ->> 'identity'
+          join harness_control_authorization a
+            on a.control_id = cast(s.payload ->> 'identity' as uuid)
+           and a.session_id = s.session_id
           join lateral (
             select id, payload, created_at from harness_entry
             where kind = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
@@ -115,7 +119,7 @@ public class HarnessPlacementQuery {
                 outcomes.put(
                     rs.getObject("id", UUID.class),
                     new OwnedExecution(
-                        UUID.fromString(rs.getString("turn_id")),
+                        rs.getObject("turn_id", UUID.class),
                         rs.getObject("end_entry_id", UUID.class),
                         TurnEndOutcome.valueOf(rs.getString("outcome")),
                         rs.getTimestamp("ended_at").toInstant()));

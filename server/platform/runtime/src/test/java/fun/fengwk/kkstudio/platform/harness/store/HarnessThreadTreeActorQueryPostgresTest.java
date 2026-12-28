@@ -49,14 +49,15 @@ class HarnessThreadTreeActorQueryPostgresTest {
         TURN_ACTOR_ID);
     jdbc.update(
         """
-        insert into harness_turn_authorization (
-          turn_id, session_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
+        insert into harness_control_authorization (
+          control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
           environment_id, environment_owner_id, cwd, delegation_path,
           authorization_epoch)
-        values (?, ?, ?, ?, ?, ?, 'local', ?, ?, '/work', '{}'::uuid[], 1)
+        values (?, ?, ?, ?, ?, ?, ?, 'local', ?, ?, '/work', '{}'::uuid[], 1)
         """,
         TURN_AUTH_ID,
         SESSION_ID,
+        THREAD_ID,
         TURN_ACTOR_ID,
         id(82),
         agentId,
@@ -74,7 +75,7 @@ class HarnessThreadTreeActorQueryPostgresTest {
     jdbc.update("update environment set name='mi-ubuntu' where id=?", environment);
     assertEquals("mi-ubuntu", query.agentEnvironmentNames(List.of(THREAD_ID)).get(THREAD_ID));
     jdbc.update(
-        "update harness_turn_authorization set driver_id='builtin' where turn_id=?", TURN_AUTH_ID);
+        "update harness_control_authorization set driver_id='builtin' where control_id=?", TURN_AUTH_ID);
     assertTrue(query.placementEnvironments(THREAD_ID).isEmpty());
     assertTrue(query.agentEnvironmentNames(List.of(THREAD_ID)).isEmpty());
     assertTrue(query.agentEnvironmentNames(List.of()).isEmpty());

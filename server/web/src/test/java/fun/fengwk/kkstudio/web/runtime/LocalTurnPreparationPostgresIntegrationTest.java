@@ -66,7 +66,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
         actor,
         jdbc.queryForObject(
             "select a.agent_owner_id from harness_thread_command c"
-                + " join harness_turn_authorization a on a.turn_id::text = c.payload ->> 'identity'"
+                + " join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as uuid)"
                 + " where c.thread_id = ? and c.kind = 'USER_MESSAGE'",
             UUID.class,
             threadId));

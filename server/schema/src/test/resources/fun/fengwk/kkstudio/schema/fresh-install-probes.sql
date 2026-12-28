@@ -45,10 +45,10 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'chat_space_member', 'chat_space_schedule', 'chat_space_schedule_creation',
         'chat_space_schedule_run', 'chat_space_session',
         'cluster_node', 'durable_work', 'environment',
-        'environment_connection', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
+        'environment_connection', 'harness_control_authorization', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
         'harness_thread_join', 'harness_thread_stop_receipt', 'harness_tool_invocation',
-        'harness_turn_authorization', 'local_thread_binding', 'local_turn_execution', 'login_session', 'model',
+        'local_thread_binding', 'local_turn_execution', 'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
         'session_blob_ref', 'skill', 'skill_repository', 'storage_blob', 'storage_image_model_view',
@@ -77,15 +77,15 @@ select pg_temp.assert_true('turn authorization reference and turn outcome partia
          from generate_series(1, i.indnkeyatts) key_no) = expected.keys and
         (i.indnkeyatts <> 3 or (i.indoption[2] & 1) = 1))
      from (values
-        ('idx_harness_entry_turn_authorization'::regclass, 'harness_entry'::regclass,
+        ('idx_harness_entry_control_authorization'::regclass, 'harness_entry'::regclass,
             '(((kind)::text = ''TURN_START''::text) AND ((payload ->> ''identity''::text) IS NOT NULL))',
-            array['(payload ->> ''identity''::text)']),
+            array['((payload ->> ''identity''::text)::uuid)']),
         ('idx_harness_entry_turn_end_start'::regclass, 'harness_entry'::regclass,
             '((kind)::text = ''TURN_END''::text)',
             array['(payload #>> ''{turnStartEntryId}''::text[])', 'session_id']),
-        ('idx_harness_thread_command_turn_authorization'::regclass, 'harness_thread_command'::regclass,
+        ('idx_harness_thread_command_control_authorization'::regclass, 'harness_thread_command'::regclass,
             '((applied_entry_id IS NULL) AND (cancelled_at IS NULL) AND ((payload ->> ''identity''::text) IS NOT NULL))',
-            array['(payload ->> ''identity''::text)'])
+            array['((payload ->> ''identity''::text)::uuid)'])
      ) expected(index_id, table_id, predicate, keys)
      join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
 

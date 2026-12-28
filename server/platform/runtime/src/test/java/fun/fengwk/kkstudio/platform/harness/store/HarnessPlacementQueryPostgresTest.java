@@ -160,18 +160,26 @@ class HarnessPlacementQueryPostgresTest {
 
   private void authorization(UUID turnId, UUID session, UUID actor) {
     jdbc.update(
+        "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
+        actor,
+        "u" + actor.toString().replace("-", "").substring(0, 31));
+    UUID threadId =
+        jdbc.queryForObject(
+            "select id from harness_thread where session_id = ? limit 1", UUID.class, session);
+    jdbc.update(
         """
-        insert into harness_turn_authorization (
-          turn_id, session_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
+        insert into harness_control_authorization (
+          control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
           delegation_path, authorization_epoch)
-        values (?, ?, ?, ?, ?, ?, 'builtin', '{}'::uuid[], 0)
+        values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::uuid[], 0)
         """,
         turnId,
         session,
+        threadId,
         actor,
         UUID.randomUUID(),
         UUID.randomUUID(),
-        UUID.randomUUID());
+        actor);
   }
 
   /**

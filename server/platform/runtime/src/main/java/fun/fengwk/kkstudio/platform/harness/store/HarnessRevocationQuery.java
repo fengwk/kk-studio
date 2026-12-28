@@ -39,10 +39,10 @@ public class HarnessRevocationQuery {
           where p.kind not in ('TURN_START','TURN_END','ROOT')
       ), active as (
           select t.root_thread_id,
-                 case when p.kind = 'TURN_START' then p.payload ->> 'identity'
+                 cast(case when p.kind = 'TURN_START' then p.payload ->> 'identity'
                       when continuation.id is not null then continuation.payload ->> 'identity'
                       when q.turn_ref is not null then q.turn_ref
-                      else waiting.payload ->> 'identity' end as turn_ref
+                      else waiting.payload ->> 'identity' end as uuid) as turn_ref
           from head_path p join candidate_threads t on t.id = p.thread_id
           left join harness_entry continuation on p.kind = 'TURN_END'
               and not p.passed_non_control and p.payload ->> 'continueModel' = 'true'
@@ -77,12 +77,12 @@ public class HarnessRevocationQuery {
   private static final String SELECT_SQL =
       """
       with recursive matched_refs as materialized (
-          select turn_id::text as ref from harness_turn_authorization where (%1$s)
+          select control_id from harness_control_authorization where (%1$s)
       ), matched_entries as materialized (
           select e.id, e.session_id, (e.payload ->> 'ownerThreadId')::uuid as thread_id,
-                 e.payload ->> 'identity' as turn_ref
+                 mr.control_id as turn_ref
           from harness_entry e
-          join matched_refs mr on mr.ref = e.payload ->> 'identity'
+          join matched_refs mr on mr.control_id = cast(e.payload ->> 'identity' as uuid)
           where e.kind = 'TURN_START' and e.payload ->> 'identity' is not null
       ), candidates as (
           select thread_id from matched_entries m
@@ -94,7 +94,7 @@ public class HarnessRevocationQuery {
           ) or exists (select 1 from (%3$s) live_jobs where live_jobs.thread_id = m.thread_id)
           union
           select c.thread_id from harness_thread_command c
-          join matched_refs mr on mr.ref = c.payload ->> 'identity'
+          join matched_refs mr on mr.control_id = cast(c.payload ->> 'identity' as uuid)
           where c.applied_entry_id is null and c.cancelled_at is null
             and c.payload ->> 'identity' is not null
       ), candidate_threads as materialized (
@@ -116,7 +116,7 @@ public class HarnessRevocationQuery {
               on x.thread_id = m.thread_id and x.turn_start_entry_id = m.id
           where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
           union all
-          select x.thread_id, e.payload ->> 'identity', d.environment_id, d.execution_id
+          select x.thread_id, cast(e.payload ->> 'identity' as uuid), d.environment_id, d.execution_id
           from remote_dependencies d join harness_execution_exit x on x.execution_id = d.execution_id
           join harness_thread t on t.id = x.thread_id
           join harness_entry e on e.id = x.turn_start_entry_id
@@ -132,7 +132,7 @@ public class HarnessRevocationQuery {
       )
       select s.root_thread_id, s.dependency_environment, s.remote_execution, %4$s
       from selected s
-      left join harness_turn_authorization a on a.turn_id = cast(s.turn_ref as uuid)
+      left join harness_control_authorization a on a.control_id = s.turn_ref
       """;
 
   final String activeTurns;
@@ -218,7 +218,7 @@ public class HarnessRevocationQuery {
             .params(parameters)
             .query(
                 (rs, row) -> {
-                  if (rs.getObject("auth_turn_id", UUID.class) == null) {
+                  if (rs.getObject("auth_control_id", UUID.class) == null) {
                     throw new IllegalStateException(
                         "revocation turn authorization snapshot is missing");
                   }

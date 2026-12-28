@@ -54,7 +54,7 @@ public class HarnessExecutionEligibility {
             .param("roots", new SqlArrayValue("uuid", roots.toArray(UUID[]::new)))
             .query(
                 (rs, row) -> {
-                  if (rs.getObject("auth_turn_id", UUID.class) == null) {
+                  if (rs.getObject("auth_control_id", UUID.class) == null) {
                     throw new IllegalStateException(
                         "eligibility turn authorization snapshot is missing");
                   }
@@ -99,7 +99,7 @@ public class HarnessExecutionEligibility {
           select root_thread_id, turn_ref, null::uuid as destination_id, null::uuid as source_id, null::bigint as epoch
           from active
           union all
-          select t.root_thread_id, e.payload ->> 'identity',
+          select t.root_thread_id, cast(e.payload ->> 'identity' as uuid),
                  case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id, o.authorization_epoch
           from candidate_threads t join harness_execution_exit x on x.thread_id = t.id
           join harness_entry e on e.id = x.turn_start_entry_id and e.kind = 'TURN_START'
@@ -109,7 +109,7 @@ public class HarnessExecutionEligibility {
       )
       select i.root_thread_id, i.destination_id, i.source_id, i.epoch, %s
       from (select distinct * from identities where turn_ref is not null) i
-      left join harness_turn_authorization a on a.turn_id = cast(i.turn_ref as uuid)
+      left join harness_control_authorization a on a.control_id = i.turn_ref
       """;
 
   private static final String ACTIVE_ROOTS_SQL =
