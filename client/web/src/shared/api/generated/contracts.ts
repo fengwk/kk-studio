@@ -1338,7 +1338,7 @@ export interface HarnessToolInputResultDTO {
   threadId: string
   toolInvocationId: string
   submissionId: string
-  actor: string
+  actorId: string
   acceptedAt: number
   materialized: boolean
 }

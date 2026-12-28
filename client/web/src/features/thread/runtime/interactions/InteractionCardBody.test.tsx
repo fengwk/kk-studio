@@ -37,7 +37,7 @@ it('renders environment waits read-only without approval or questionnaire action
 it('renders and submits a long questionnaire without truncating questions, options or answers', async () => {
   const submit = vi.spyOn(interactionService, 'submitToolInput').mockResolvedValue({
     threadId: 'th-1', toolInvocationId: 'int-long', submissionId: 'sub-long',
-    actor: 'local-user', acceptedAt: 1790467200000, materialized: false,
+    actorId: '00000000-0000-4000-8000-000000000001', acceptedAt: 1790467200000, materialized: false,
   })
   vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue({
     activeControlId: 'turn-th-1',
