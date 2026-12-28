@@ -110,8 +110,9 @@ class ChatSpaceTreeEventPublisherTest {
             null,
             0,
             "Session",
-            List.of(new ChatSpaceTreeDTO.Thread(threadId, "main")),
+            List.of(new ChatSpaceTreeDTO.Thread(threadId, "main", "/work")),
             environment,
+            WorkspaceMode.EXISTING,
             "/work",
             ACTOR);
     Session renamed =
@@ -120,8 +121,9 @@ class ChatSpaceTreeEventPublisherTest {
             null,
             0,
             "Session",
-            List.of(new ChatSpaceTreeDTO.Thread(threadId, "Review")),
+            List.of(new ChatSpaceTreeDTO.Thread(threadId, "Review", "/work")),
             environment,
+            WorkspaceMode.EXISTING,
             "/work",
             ACTOR);
     ChatSpaceTreeProjection projection = mock(ChatSpaceTreeProjection.class);

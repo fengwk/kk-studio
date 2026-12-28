@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -16,7 +17,10 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 
@@ -30,6 +34,7 @@ class ChatSpaceScheduleTargets {
   private final ChatSpaceSessionCreation sessions;
   private final HarnessPlacementQuery placements;
   private final SpaceRelations relations;
+  private final SpaceAccess access;
   private final AgentRuntimeReader agentRuntimes;
   private final HarnessRuntime harness;
 
@@ -38,19 +43,25 @@ class ChatSpaceScheduleTargets {
       ChatSpaceSessionCreation sessions,
       HarnessPlacementQuery placements,
       SpaceRelations relations,
+      SpaceAccess access,
       AgentRuntimeReader agentRuntimes,
       HarnessRuntime harness) {
     this.authorization = authorization;
     this.sessions = sessions;
     this.placements = placements;
     this.relations = relations;
+    this.access = access;
     this.agentRuntimes = agentRuntimes;
     this.harness = harness;
   }
 
   AgentRuntime resolveAgent(UUID agentId, Grant grant) {
+    return resolveAgent(agentId, grant.agentOwnerId());
+  }
+
+  AgentRuntime resolveAgent(UUID agentId, UUID agentOwnerId) {
     AgentRuntime agent = agentRuntimes.resolve(agentId, null);
-    if (!agent.ownerId().equals(grant.agentOwnerId())) {
+    if (!agent.ownerId().equals(agentOwnerId)) {
       throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
     }
     return agent;
@@ -63,10 +74,22 @@ class ChatSpaceScheduleTargets {
       UUID agentId,
       ScheduleTarget target,
       boolean exclusiveBranchSpace) {
+    return lockTarget(
+        actor, spaceId, sessionId, agentId, target, exclusiveBranchSpace, target.cwd());
+  }
+
+  Grant lockTarget(
+      UUID actor,
+      UUID spaceId,
+      @Nullable UUID sessionId,
+      UUID agentId,
+      ScheduleTarget target,
+      boolean exclusiveBranchSpace,
+      @Nullable String resolvedCwd) {
     if (target.type() == ScheduleTargetType.NEW_SESSION) {
       var grant =
           authorization.lockNewSession(
-              actor, spaceId, target.environmentId(), target.cwd(), agentId);
+              actor, spaceId, target.environmentId(), resolvedCwd, agentId);
       sessions.requireGroup(spaceId, target.groupId());
       return grant;
     }
@@ -93,6 +116,29 @@ class ChatSpaceScheduleTargets {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Schedule placement changed");
     }
     return grant;
+  }
+
+  /** Locks a MANAGED NEW_SESSION template's assets before host preparation produces its cwd. */
+  List<SpaceAccess.Qualification> lockManagedTemplate(
+      UUID actor, UUID spaceId, UUID environmentId, @Nullable UUID groupId, UUID agentId) {
+    var grants =
+        access.lockUse(
+            actor,
+            spaceId,
+            List.of(
+                new Asset(AssetKind.ENVIRONMENT, environmentId),
+                new Asset(AssetKind.AGENT, agentId)),
+            true);
+    sessions.requireGroup(spaceId, groupId);
+    return grants;
+  }
+
+  static UUID ownerOf(List<SpaceAccess.Qualification> grants, AssetKind kind, UUID id) {
+    return grants.stream()
+        .filter(grant -> grant.asset().kind() == kind && grant.asset().id().equals(id))
+        .map(SpaceAccess.Qualification::ownerId)
+        .findFirst()
+        .orElseThrow(ChatSpaceScheduleRules::notFound);
   }
 
   @Nullable UUID requireTarget(UUID actor, UUID spaceId, UUID agentId, ScheduleTarget target) {
@@ -122,6 +168,21 @@ class ChatSpaceScheduleTargets {
       throw ChatSpaceScheduleRules.invalid();
     }
     var source = source(target);
+    if (target.type() == ScheduleTargetType.NEW_SESSION
+        && target.workspaceMode() == WorkspaceMode.MANAGED) {
+      var grants =
+          lockManagedTemplate(actor, spaceId, target.environmentId(), target.groupId(), agentId);
+      AgentRuntime agent = agentRuntimes.resolve(agentId, null);
+      if (!agent.ownerId().equals(ownerOf(grants, AssetKind.AGENT, agentId))) {
+        throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
+      }
+      if (agent.agent().config() instanceof AgentConfig.Local local
+          && !target.environmentId().equals(local.environmentId())) {
+        throw DomainException.conflict(
+            "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent is bound to another Environment");
+      }
+      return null;
+    }
     UUID session = source == null ? null : source.sessionId();
     var grant = lockTarget(actor, spaceId, session, agentId, target, false);
     var agent = resolveAgent(agentId, grant);

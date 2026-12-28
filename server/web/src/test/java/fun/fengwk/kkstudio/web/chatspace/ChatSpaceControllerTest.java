@@ -162,8 +162,9 @@ class ChatSpaceControllerTest {
                         null,
                         0,
                         "Session",
-                        List.of(new ChatSpaceTreeDTO.Thread(TARGET_ID, "main")),
+                        List.of(new ChatSpaceTreeDTO.Thread(TARGET_ID, "main", "/work")),
                         ENVIRONMENT_ID,
+                        WorkspaceMode.EXISTING,
                         "/work",
                         ACTOR_ID))));
     when(directory.createGroup(any(), any(), any()))

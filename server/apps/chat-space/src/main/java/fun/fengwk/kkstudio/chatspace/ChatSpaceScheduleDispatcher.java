@@ -31,7 +31,9 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Qualification;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -48,6 +50,7 @@ import fun.fengwk.kkstudio.work.WorkClaim;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -61,7 +64,8 @@ public class ChatSpaceScheduleDispatcher {
   private record Preparation(
       @Nullable UUID sessionId,
       @Nullable UUID headEntryId,
-      Grant grant,
+      @Nullable Grant grant,
+      UUID environmentOwnerId,
       AgentRuntime agent,
       UUID commandKey,
       Target target,
@@ -230,7 +234,10 @@ public class ChatSpaceScheduleDispatcher {
                     initial.sessionId(),
                     schedule.agentId(),
                     schedule.target(),
-                    schedule.target().type() == ScheduleTargetType.BRANCH);
+                    schedule.target().type() == ScheduleTargetType.BRANCH,
+                    workspace.placement() != null
+                        ? workspace.placement().cwd()
+                        : schedule.target().cwd());
             ScheduleDefinition current =
                 repository
                     .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -254,9 +261,16 @@ public class ChatSpaceScheduleDispatcher {
             if (claim != null && !current.enabled()) {
               throw new StaleClaim();
             }
+            boolean sameGrant =
+                initial.grant() != null
+                    ? currentGrant.equals(initial.grant())
+                    : currentGrant
+                        .placement()
+                        .environmentOwnerId()
+                        .equals(initial.environmentOwnerId());
             if (current.version() != schedule.version()
                 || !current.ownerUserId().equals(actor)
-                || !currentGrant.equals(initial.grant())) {
+                || !sameGrant) {
               throw DomainException.conflict(
                   "SCHEDULE_CHANGED", "Schedule changed before submission");
             }
@@ -350,14 +364,34 @@ public class ChatSpaceScheduleDispatcher {
     UUID head = beforePreparation == null ? null : beforePreparation.headEntryId();
     return writes.execute(
         status -> {
-          Grant grant =
-              targets.lockTarget(
-                  actor,
-                  schedule.chatSpaceId(),
-                  sessionId,
-                  schedule.agentId(),
-                  schedule.target(),
-                  false);
+          boolean managedNew =
+              schedule.target().type() == ScheduleTargetType.NEW_SESSION
+                  && schedule.target().workspaceMode() == WorkspaceMode.MANAGED;
+          List<Qualification> templateGrants = null;
+          Grant grant = null;
+          UUID environmentOwnerId;
+          if (managedNew) {
+            templateGrants =
+                targets.lockManagedTemplate(
+                    actor,
+                    schedule.chatSpaceId(),
+                    schedule.target().environmentId(),
+                    schedule.target().groupId(),
+                    schedule.agentId());
+            environmentOwnerId =
+                ChatSpaceScheduleTargets.ownerOf(
+                    templateGrants, AssetKind.ENVIRONMENT, schedule.target().environmentId());
+          } else {
+            grant =
+                targets.lockTarget(
+                    actor,
+                    schedule.chatSpaceId(),
+                    sessionId,
+                    schedule.agentId(),
+                    schedule.target(),
+                    false);
+            environmentOwnerId = grant.placement().environmentOwnerId();
+          }
           ScheduleDefinition current =
               repository
                   .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -370,20 +404,32 @@ public class ChatSpaceScheduleDispatcher {
             throw DomainException.conflict(
                 "SCHEDULE_CHANGED", "Schedule changed before preparation");
           }
-          if (claim != null
-              && !applyTickAction(
-                  lockedTargetAction(schedule, scheduledAt, grant, expired),
-                  current,
-                  occurrence,
-                  scheduledAt,
-                  claim)) {
-            return null;
+          if (claim != null) {
+            UUID tickEnvironment =
+                grant != null
+                    ? grant.placement().environmentId()
+                    : schedule.target().environmentId();
+            if (!applyTickAction(
+                tickAction(
+                    acceptsTick(schedule, scheduledAt, tickEnvironment, false), false, expired),
+                current,
+                occurrence,
+                scheduledAt,
+                claim)) {
+              return null;
+            }
           }
           if (schedule.target().type() == ScheduleTargetType.BRANCH
               && !harness.isTreeConverged(schedule.target().threadId())) {
             throw DomainException.conflict("TURN_BUSY", "Source has an active turn");
           }
-          AgentRuntime agent = targets.resolveAgent(schedule.agentId(), grant);
+          AgentRuntime agent =
+              grant != null
+                  ? targets.resolveAgent(schedule.agentId(), grant)
+                  : targets.resolveAgent(
+                      schedule.agentId(),
+                      ChatSpaceScheduleTargets.ownerOf(
+                          templateGrants, AssetKind.AGENT, schedule.agentId()));
           UUID key =
               UUID.nameUUIDFromBytes(
                   (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
@@ -420,7 +466,16 @@ public class ChatSpaceScheduleDispatcher {
                   : turnPreparation.select(
                       Purpose.MESSAGE, actor, target, grant.spaceId(), grant.placement(), agent);
           return new Preparation(
-              sessionId, head, grant, agent, key, target, selection, mode, sourceDirectory);
+              sessionId,
+              head,
+              grant,
+              environmentOwnerId,
+              agent,
+              key,
+              target,
+              selection,
+              mode,
+              sourceDirectory);
         });
   }
 
@@ -442,10 +497,7 @@ public class ChatSpaceScheduleDispatcher {
                   stamp, initial.target().sessionId(), initial.target().threadId()));
       requireCheckout(checkout);
       var placement =
-          new Placement(
-              target.environmentId(),
-              initial.grant().placement().environmentOwnerId(),
-              checkout.directory());
+          new Placement(target.environmentId(), initial.environmentOwnerId(), checkout.directory());
       var selection =
           select(actor, schedule.chatSpaceId(), initial.target(), placement, initial.agent());
       return new PreparedWorkspace(

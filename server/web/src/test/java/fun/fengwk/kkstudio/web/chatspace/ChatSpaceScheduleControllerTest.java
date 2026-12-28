@@ -116,7 +116,8 @@ class ChatSpaceScheduleControllerTest {
     mvc.perform(get(path("")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].id").value(SCHEDULE_ID.toString()))
-        .andExpect(jsonPath("$[0].version").value(7));
+        .andExpect(jsonPath("$[0].version").value(7))
+        .andExpect(jsonPath("$[0].target.workspaceMode").value("EXISTING"));
 
     verify(schedules).list(ACTOR_ID, SPACE_ID);
   }
@@ -184,6 +185,14 @@ class ChatSpaceScheduleControllerTest {
     assertValidationProblem(delete(path("/" + SCHEDULE_ID)), null);
     assertValidationProblem(
         delete(path("/" + SCHEDULE_ID)).param("expectedVersion", "01"), "INVALID_ARGUMENT");
+    assertValidationProblem(
+        post(path(""))
+            .header("Idempotency-Key", KEY)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                createBody()
+                    .replace("\"workspaceMode\": \"EXISTING\"", "\"workspaceMode\": \"REMOTE\"")),
+        null);
     assertValidationProblem(
         post(path("/" + SCHEDULE_ID + "/runs")).header("Idempotency-Key", "not-a-uuid"),
         "INVALID_ARGUMENT");
