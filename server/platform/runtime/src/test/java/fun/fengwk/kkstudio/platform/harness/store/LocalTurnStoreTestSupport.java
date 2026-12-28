@@ -277,7 +277,7 @@ public final class LocalTurnStoreTestSupport {
                       start,
                       sessionId,
                       root,
-                      new NativeLaunchPayload(
+                      NativeLaunchPayload.execution(
                           identity,
                           settings,
                           threadId,

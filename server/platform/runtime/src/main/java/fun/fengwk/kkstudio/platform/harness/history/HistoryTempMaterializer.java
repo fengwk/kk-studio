@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.history.HistoryBodyMessages;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
@@ -58,7 +59,12 @@ public class HistoryTempMaterializer {
     var output = new StringBuilder("# Session history\n");
     for (Section section : sections) {
       output.append("\n## ").append(section.title()).append('\n');
-      for (Entry entry : section.entries()) {
+      List<Entry> entries = section.entries();
+      for (int i = 0; i < entries.size(); i++) {
+        Entry entry = entries.get(i);
+        for (AgentMessage body : HistoryBodyMessages.sharedBodyMessages(entries, i)) {
+          appendMessage(output, body);
+        }
         var payload = VisibleHistory.sharedPayload(entry.payload());
         if (payload instanceof MessagePayload message) {
           appendMessage(output, message.message());

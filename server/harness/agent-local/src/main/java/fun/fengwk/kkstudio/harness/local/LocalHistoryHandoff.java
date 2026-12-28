@@ -7,9 +7,11 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.runtime.history.HistoryBodyMessages;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 
 import java.util.ArrayList;
+import java.util.List;
 
 /** Deterministic excerpts from the accepted, shareable history prefix. */
 public final class LocalHistoryHandoff {
@@ -20,30 +22,36 @@ public final class LocalHistoryHandoff {
 
   public static String summarize(EntryPath prefix) {
     var excerpts = new ArrayList<String>();
-    for (Entry entry : prefix.entries().reversed()) {
-      AgentMessage message = shared(entry);
+    var messages = new ArrayList<AgentMessage>();
+    List<Entry> entries = prefix.entries();
+    for (int i = 0; i < entries.size(); i++) {
+      AgentMessage message = shared(entries.get(i));
       if (message != null) {
-        var text = new StringBuilder();
-        for (var content : message.contents()) {
-          if (content instanceof TextMessageContent part && !part.text().isBlank()) {
-            if (!text.isEmpty()) {
-              text.append(' ');
-            }
-            int end = Math.min(part.text().length(), MAX_EXCERPT_CHARS - text.length());
-            if (end > 0 && Character.isHighSurrogate(part.text().charAt(end - 1))) {
-              end--;
-            }
-            text.append(part.text(), 0, end);
-            if (end < part.text().length() || text.length() == MAX_EXCERPT_CHARS) {
-              break;
-            }
+        messages.add(message);
+      }
+      messages.addAll(HistoryBodyMessages.sharedBodyMessages(entries, i));
+    }
+    for (AgentMessage message : messages.reversed()) {
+      var text = new StringBuilder();
+      for (var content : message.contents()) {
+        if (content instanceof TextMessageContent part && !part.text().isBlank()) {
+          if (!text.isEmpty()) {
+            text.append(' ');
           }
-        }
-        if (!text.isEmpty()) {
-          excerpts.add(message.role() + ": " + text);
-          if (excerpts.size() == MAX_EXCERPTS) {
+          int end = Math.min(part.text().length(), MAX_EXCERPT_CHARS - text.length());
+          if (end > 0 && Character.isHighSurrogate(part.text().charAt(end - 1))) {
+            end--;
+          }
+          text.append(part.text(), 0, end);
+          if (end < part.text().length() || text.length() == MAX_EXCERPT_CHARS) {
             break;
           }
+        }
+      }
+      if (!text.isEmpty()) {
+        excerpts.add(message.role() + ": " + text);
+        if (excerpts.size() == MAX_EXCERPTS) {
+          break;
         }
       }
     }

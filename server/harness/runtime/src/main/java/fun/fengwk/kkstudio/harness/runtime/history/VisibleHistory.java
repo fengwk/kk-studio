@@ -69,11 +69,15 @@ public final class VisibleHistory {
       return Optional.empty();
     }
     List<RequestSummaryMessage> messages = new ArrayList<>();
-    for (Entry entry : requestPath.entries()) {
-      if (entry.payload() instanceof MessagePayload source) {
+    List<Entry> entries = requestPath.entries();
+    for (int i = 0; i < entries.size(); i++) {
+      if (entries.get(i).payload() instanceof MessagePayload source) {
         MessagePayload shared = sharedMessage(source);
         messages.add(
             new RequestSummaryMessage(shared.message().role(), shared.message().contents().size()));
+      }
+      for (AgentMessage body : HistoryBodyMessages.sharedBodyMessages(entries, i)) {
+        messages.add(new RequestSummaryMessage(body.role(), body.contents().size()));
       }
     }
     return Optional.of(List.copyOf(messages));
@@ -226,8 +230,19 @@ public final class VisibleHistory {
     return switch (source) {
       case SystemPayload ignored -> null;
       case NativeCompactionPayload ignored -> null;
-      case NativeLaunchPayload ignored -> null;
-      case NativeTerminalPayload ignored -> null;
+      case NativeLaunchPayload launch ->
+          new NativeLaunchPayload(
+              null,
+              sharedSettings(launch.settings(), publicFields),
+              launch.ownerThreadId(),
+              sharedMessages(launch.input()));
+      case NativeTerminalPayload terminal ->
+          new NativeTerminalPayload(
+              null,
+              terminal.ownerThreadId(),
+              terminal.status(),
+              terminal.error() == null ? null : publicError(terminal.error()),
+              sharedMessages(terminal.unansweredInput()));
       case RootPayload root -> new RootPayload(sharedSettings(root.settings(), publicFields));
       case SettingsPayload settings -> new SettingsPayload(
           sharedSettings(settings.settings(), publicFields), settings.ownerThreadId());
@@ -304,6 +319,10 @@ public final class VisibleHistory {
         : new ModelAttemptSnapshot(attempt.attempt(), attempt.sequence(), attempt.text(), "");
   }
 
+  private static List<AgentMessage> sharedMessages(List<AgentMessage> messages) {
+    return messages.stream().map(VisibleHistory::sharedMessage).toList();
+  }
+
   private static MessagePayload sharedMessage(MessagePayload message) {
     ToolResultMetadata tool = message.toolResultMetadata();
     if (tool != null && tool.inputReceipt() != null) {
@@ -319,7 +338,7 @@ public final class VisibleHistory {
     return new MessagePayload(sharedMessage(message.message()), message.assistantMetadata(), tool);
   }
 
-  private static AgentMessage sharedMessage(AgentMessage message) {
+  static AgentMessage sharedMessage(AgentMessage message) {
     return new AgentMessage(message.role(), sharedContents(message.contents()));
   }
 

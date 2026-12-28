@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -151,7 +152,7 @@ final class TurnCommitter {
             launchId,
             plan.sessionId(),
             original.get(startIndex).parentEntryId(),
-            new NativeLaunchPayload(identity, start.settings(), start.ownerThreadId(), input),
+            NativeLaunchPayload.execution(identity, start.settings(), start.ownerThreadId(), input),
             now));
     for (Entry entry : trailing) {
       candidates.add(
@@ -239,11 +240,12 @@ final class TurnCommitter {
                   terminalId,
                   plan.sessionId(),
                   plan.candidateHeadEntryId(),
-                  new NativeTerminalPayload(
+                  NativeTerminalPayload.execution(
                       Objects.requireNonNull(identity, "identity"),
                       thread.id(),
-                      "FAILED",
-                      rejected.error()),
+                      NativeTerminalStatus.FAILED,
+                      rejected.error(),
+                      List.of()),
                   now));
     } else {
       UUID errorEntryId = tx.nextId();

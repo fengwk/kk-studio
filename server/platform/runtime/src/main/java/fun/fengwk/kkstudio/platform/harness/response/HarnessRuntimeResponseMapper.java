@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.execution.UnconfirmedExecution;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -213,6 +214,9 @@ public final class HarnessRuntimeResponseMapper {
     }
     if (entry.payload() instanceof TurnStartPayload start && start.identity() != null) {
       payload.put("turnId", start.identity().turnId().toString());
+    }
+    if (entry.payload() instanceof NativeLaunchPayload launch && launch.identity() != null) {
+      payload.put("turnId", launch.identity().turnId().toString());
     }
     if (entry.payload() instanceof NotificationPayload notification
         && notification.job() != null

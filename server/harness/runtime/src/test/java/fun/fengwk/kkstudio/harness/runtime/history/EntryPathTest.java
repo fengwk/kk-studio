@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -616,7 +617,7 @@ class EntryPathTest {
         new NativeTerminalPayload(
             identity,
             OWNER_THREAD_ID,
-            "FAILED",
+            NativeTerminalStatus.FAILED,
             new AssistantError("LOCAL_EXECUTION_FAILED", "failed"));
     Entry terminalEntry = new Entry(id(3L), SESSION_ID, id(2L), terminal, time(id(3L)));
 

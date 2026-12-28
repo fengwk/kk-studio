@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -90,9 +91,9 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> NATIVE_COMPACTION_FIELDS =
       orderedSet("trigger", "preTokens", "postTokens", "cumulativeDroppedTokens", "durationMs");
   private static final Set<String> NATIVE_LAUNCH_FIELDS =
-      orderedSet("identity", "settings", "ownerThreadId", "input");
+      orderedSet("settings", "ownerThreadId", "input");
   private static final Set<String> NATIVE_TERMINAL_FIELDS =
-      orderedSet("identity", "ownerThreadId", "status", "error", "unansweredInput");
+      orderedSet("ownerThreadId", "status", "error", "unansweredInput");
   private static final Set<String> CUSTOM_MESSAGE_FIELDS = orderedSet("message");
   private static final Set<String> ASSISTANT_ERROR_FIELDS = orderedSet("error", "attempt");
   private static final Set<String> ATTEMPT_SNAPSHOT_FIELDS =
@@ -230,7 +231,9 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static ObjectNode encodeNativeLaunch(NativeLaunchPayload value) {
     ObjectNode node = NODES.objectNode();
-    node.put("identity", value.identity().turnId().toString());
+    if (value.identity() != null) {
+      node.put("identity", value.identity().turnId().toString());
+    }
     node.set("settings", HistoryValueCodecs.encodeBranchSettings(value.settings()));
     node.put("ownerThreadId", value.ownerThreadId().toString());
     ArrayNode input = node.putArray("input");
@@ -242,9 +245,11 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static ObjectNode encodeNativeTerminal(NativeTerminalPayload value) {
     ObjectNode node = NODES.objectNode();
-    node.put("identity", value.identity().turnId().toString());
+    if (value.identity() != null) {
+      node.put("identity", value.identity().turnId().toString());
+    }
     node.put("ownerThreadId", value.ownerThreadId().toString());
-    node.put("status", value.status());
+    node.put("status", value.status().name());
     if (value.error() == null) {
       node.putNull("error");
     } else {
@@ -536,7 +541,8 @@ public final class HistoryEntryPayloadJsonCodec {
   private static NativeLaunchPayload decodeNativeLaunch(
       JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "NATIVE_LAUNCH");
-    JsonCodecSupport.requireFields(node, NATIVE_LAUNCH_FIELDS, "NATIVE_LAUNCH");
+    JsonCodecSupport.requireFields(
+        node, NATIVE_LAUNCH_FIELDS, Set.of("identity"), "NATIVE_LAUNCH");
     JsonNode inputNode = node.get("input");
     if (inputNode == null || !inputNode.isArray()) {
       throw new IllegalArgumentException("NATIVE_LAUNCH.input must be an array");
@@ -546,7 +552,9 @@ public final class HistoryEntryPayloadJsonCodec {
       input.add(MESSAGE_CODEC.decodeNode(message));
     }
     return new NativeLaunchPayload(
-        resolveIdentity(node.get("identity"), "NATIVE_LAUNCH.identity", identityResolver),
+        node.has("identity")
+            ? resolveIdentity(node.get("identity"), "NATIVE_LAUNCH.identity", identityResolver)
+            : null,
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "NATIVE_LAUNCH.settings"),
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "NATIVE_LAUNCH"),
         input);
@@ -555,7 +563,8 @@ public final class HistoryEntryPayloadJsonCodec {
   private static NativeTerminalPayload decodeNativeTerminal(
       JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "NATIVE_TERMINAL");
-    JsonCodecSupport.requireFields(node, NATIVE_TERMINAL_FIELDS, "NATIVE_TERMINAL");
+    JsonCodecSupport.requireFields(
+        node, NATIVE_TERMINAL_FIELDS, Set.of("identity"), "NATIVE_TERMINAL");
     JsonNode error = node.get("error");
     JsonNode unansweredNode = node.get("unansweredInput");
     if (unansweredNode == null || !unansweredNode.isArray()) {
@@ -566,9 +575,14 @@ public final class HistoryEntryPayloadJsonCodec {
       unanswered.add(MESSAGE_CODEC.decodeNode(message));
     }
     return new NativeTerminalPayload(
-        resolveIdentity(node.get("identity"), "NATIVE_TERMINAL.identity", identityResolver),
+        node.has("identity")
+            ? resolveIdentity(node.get("identity"), "NATIVE_TERMINAL.identity", identityResolver)
+            : null,
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "NATIVE_TERMINAL"),
-        JsonCodecSupport.text(node, "status"),
+        readEnum(
+            NativeTerminalStatus.class,
+            JsonCodecSupport.text(node, "status"),
+            "NATIVE_TERMINAL.status"),
         error == null || error.isNull() ? null : decodeError(error),
         unanswered);
   }

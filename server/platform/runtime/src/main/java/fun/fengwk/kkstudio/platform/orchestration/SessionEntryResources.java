@@ -7,6 +7,9 @@ import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
@@ -54,11 +57,17 @@ final class SessionEntryResources {
             case MessagePayload message -> message.message().contents();
             case CustomMessagePayload message -> message.message().contents();
             case AssistantAbortedPayload message -> message.message().contents();
+            case NativeLaunchPayload launch -> contentsOf(launch.input());
+            case NativeTerminalPayload terminal -> contentsOf(terminal.unansweredInput());
             default -> List.of();
           };
       collect(contents, resources, false);
     }
     return List.copyOf(resources);
+  }
+
+  private static List<AgentMessageContent> contentsOf(List<AgentMessage> messages) {
+    return messages.stream().flatMap(message -> message.contents().stream()).toList();
   }
 
   private static void collect(

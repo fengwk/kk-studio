@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.runtime.history.HistoryBodyMessages;
 import fun.fengwk.kkstudio.harness.runtime.history.ToolResultModelContents;
 
 import java.util.Arrays;
@@ -73,7 +75,11 @@ public final class TokenEstimator {
       walkStart = cutIndex(entries, complete);
     }
     for (int i = walkStart; i < entries.size(); i++) {
-      tokens = Math.addExact(tokens, visible[i] ? estimateTokens(entries.get(i)) : 0L);
+      long entryTokens = visible[i] ? estimateTokens(entries.get(i)) : 0L;
+      for (AgentMessage body : HistoryBodyMessages.bodyMessages(entries, i)) {
+        entryTokens = Math.addExact(entryTokens, contentTokens(body.contents()));
+      }
+      tokens = Math.addExact(tokens, entryTokens);
     }
     return tokens;
   }
@@ -146,7 +152,7 @@ public final class TokenEstimator {
     return cut;
   }
 
-  private static long contentTokens(List<AgentMessageContent> contents) {
+  static long contentTokens(List<AgentMessageContent> contents) {
     long chars = 0L;
     for (AgentMessageContent content : contents) {
       if (content instanceof TextMessageContent text) {
