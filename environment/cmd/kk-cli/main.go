@@ -47,7 +47,7 @@ var groups = map[string][]string{
 	"session": {
 		"history [--thread <id>] [--cursor <cursor>]",
 		"export [<session-id>]",
-		"create --key <uuid> --agent <uuid> --environment <uuid> --title <text> --message <text> [--cwd <absolute-dir>]",
+		"create --key <uuid> --agent <uuid> --environment <uuid> --title <text> --message <text> (--workspace-mode MANAGED | --workspace-mode EXISTING --cwd <absolute-dir>)",
 	},
 	"thread": {
 		"status [--thread <id>]",

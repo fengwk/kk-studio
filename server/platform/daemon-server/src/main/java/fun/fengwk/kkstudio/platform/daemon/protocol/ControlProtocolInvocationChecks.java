@@ -237,16 +237,28 @@ final class ControlProtocolInvocationChecks {
             && uuidFlag(f, "--to");
       }
       case "session.create" -> {
-        boolean shape = f.size() == 5 || (f.size() == 6 && f.containsKey("--cwd"));
+        String mode = f.get("--workspace-mode");
+        boolean managed = "MANAGED".equals(mode);
+        boolean existing = "EXISTING".equals(mode);
+        boolean shape =
+            (managed && f.size() == 6 && !f.containsKey("--cwd"))
+                || (existing && f.size() == 7 && f.containsKey("--cwd"));
         return shape
             && f.keySet()
-                .containsAll(List.of("--key", "--agent", "--environment", "--title", "--message"))
+                .containsAll(
+                    List.of(
+                        "--key",
+                        "--agent",
+                        "--environment",
+                        "--title",
+                        "--message",
+                        "--workspace-mode"))
             && uuidFlag(f, "--key")
             && uuidFlag(f, "--agent")
             && uuidFlag(f, "--environment")
             && nonBlank(f.get("--title"))
             && nonBlank(f.get("--message"))
-            && (!f.containsKey("--cwd") || absoluteCwd(f.get("--cwd")));
+            && (!existing || absoluteCwd(f.get("--cwd")));
       }
       case "thread.branch" -> {
         boolean head = f.containsKey("--head");

@@ -43,11 +43,14 @@ func validateDelegateExecutionArguments(operation string, args []string) error {
 			return invalid("workspace.diff requires only --thread, --from and --to UUIDs")
 		}
 	case "session.create":
-		if (len(flags) != 5 && !(len(flags) == 6 && has("--cwd"))) ||
-			!require("--key", "--agent", "--environment", "--title", "--message") ||
+		mode := flags["--workspace-mode"]
+		shape := (mode == "MANAGED" && len(flags) == 6 && !has("--cwd")) ||
+			(mode == "EXISTING" && len(flags) == 7 && has("--cwd") &&
+				flags["--cwd"] == strings.TrimSpace(flags["--cwd"]) && absolutePath(flags["--cwd"]))
+		if !shape ||
+			!require("--key", "--agent", "--environment", "--title", "--message", "--workspace-mode") ||
 			!uuidFlag("--key") || !uuidFlag("--agent") || !uuidFlag("--environment") ||
-			!nonBlank(flags["--title"]) || !nonBlank(flags["--message"]) ||
-			(has("--cwd") && (flags["--cwd"] != strings.TrimSpace(flags["--cwd"]) || !absolutePath(flags["--cwd"]))) {
+			!nonBlank(flags["--title"]) || !nonBlank(flags["--message"]) {
 			return invalid("session.create arguments are invalid")
 		}
 	case "thread.branch":
