@@ -199,8 +199,14 @@ describe('buildThreadEventTimeline', () => {
       entry('aborted-1', 'ASSISTANT_ABORTED', {
         message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'partial' }] },
       }),
-      entry('compact-1', 'COMPACTION', { reason: 'COMPACTION' }),
-      entry('end-1', 'TURN_END', { outcome: 'COMPLETED', reason: 'no-continuation' }),
+      entry('end-1', 'TURN_END', { outcome: 'COMPLETED', reason: null }),
+      entry('compact-start', 'COMPACTION_START', {
+        compaction: { mode: 'SUMMARY', trigger: 'THRESHOLD', cutEntryId: 'root-1' },
+      }),
+      entry('compact-1', 'COMPACTION', { summaryText: 'summary' }),
+      entry('compact-end', 'COMPACTION_END', {
+        compactionStartEntryId: 'compact-start', outcome: 'COMPLETED', continueModel: true, reason: null,
+      }),
       entry('settings-1', 'SETTINGS', {
         settings: {
           agentName: 'JIJI',
@@ -226,8 +232,10 @@ describe('buildThreadEventTimeline', () => {
       'entry:fail-1',
       'entry:error-1',
       'entry:aborted-1',
-      'entry:compact-1',
       'entry:end-1',
+      'entry:compact-start',
+      'entry:compact-1',
+      'entry:compact-end',
       'entry:settings-1',
       'entry:system-1',
       'entry:native-compact-1',
@@ -243,19 +251,21 @@ describe('buildThreadEventTimeline', () => {
       'MODEL_ATTEMPT_FAILURE',
       'ASSISTANT_ERROR',
       'ASSISTANT_ABORTED',
-      'COMPACTION',
       'TURN_END',
+      'COMPACTION_START',
+      'COMPACTION',
+      'COMPACTION_END',
       'SETTINGS',
       'SYSTEM',
       'NATIVE_COMPACTION',
       'UNKNOWN_ENTRY',
     ])
-    expect(events[10]?.summary).toContain(translate('ai.runtime.event.system.baseline', { sections: 'base' }))
-    expect(events[11]?.summary).toContain(translate('ai.runtime.event.nativeCompaction.tokens', {
+    expect(events[12]?.summary).toContain(translate('ai.runtime.event.system.baseline', { sections: 'base' }))
+    expect(events[13]?.summary).toContain(translate('ai.runtime.event.nativeCompaction.tokens', {
       before: '100',
       after: '40',
     }))
-    expect(events[11]?.summary).toContain(translate('ai.runtime.event.nativeCompaction.dropped', { count: '60' }))
+    expect(events[13]?.summary).toContain(translate('ai.runtime.event.nativeCompaction.dropped', { count: '60' }))
     expect(events.map((event) => event.status)).toEqual([
       'completed',
       'completed',
@@ -270,12 +280,17 @@ describe('buildThreadEventTimeline', () => {
       'completed',
       'completed',
       'completed',
+      'completed',
+      'completed',
     ])
-    // 线性扫描：ROOT 在第一个 TURN_START 之前 → turn 0；回合后的 SYSTEM 等下一轮，其余都在 turn 1。
+    // 线性扫描：ROOT 在第一个 TURN_START 之前 → turn 0；压缩协调区间不是模型回合 → turn 0；
+    // 回合后的 SYSTEM 等下一轮（此处无下一轮 → 0），其余模型回合内记录都在 turn 1。
     expect(events[0]!.turnNumber).toBe(0)
     expect(events[0]!.turnStartEntryId).toBeNull()
-    expect(events[10]).toMatchObject({ turnNumber: 0, turnStartEntryId: null })
-    for (const event of events.slice(1).filter(({ id }) => id !== 'entry:system-1')) {
+    for (const index of [8, 9, 10, 12]) {
+      expect(events[index]).toMatchObject({ turnNumber: 0, turnStartEntryId: null })
+    }
+    for (const event of events.filter((_, index) => ![0, 8, 9, 10, 12].includes(index))) {
       expect(event.turnNumber).toBe(1)
       expect(event.turnStartEntryId).toBe('turn-1')
     }
@@ -287,8 +302,10 @@ describe('buildThreadEventTimeline', () => {
       'MODEL_ATTEMPT_FAILURE',
       'ASSISTANT_ERROR',
       'ASSISTANT_ABORTED',
-      'COMPACTION',
       'TURN_END',
+      'COMPACTION_START',
+      'COMPACTION',
+      'COMPACTION_END',
       'SETTINGS',
       'SYSTEM',
       'NATIVE_COMPACTION',
@@ -299,6 +316,49 @@ describe('buildThreadEventTimeline', () => {
     for (const event of events) {
       expect(() => JSON.parse(event.rawJson!)).not.toThrow()
     }
+  })
+
+  it('keeps compaction span usage out of model turn usage and turn numbering', () => {
+    const meta = (inputTokens: number, outputTokens: number) => ({
+      assistantMetadata: {
+        usage: {
+          inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0,
+          reasoningTokens: 0, providerTotalTokens: inputTokens + outputTokens,
+        },
+      },
+    })
+    const events = build([
+      entry('t1', 'TURN_START', { reason: 'INPUT' }),
+      entry('a1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'one' }], meta(10, 5).assistantMetadata)),
+      entry('e1', 'TURN_END', { turnStartEntryId: 't1', outcome: 'COMPLETED' }),
+      entry('cs', 'COMPACTION_START', {
+        compaction: { mode: 'SUMMARY', trigger: 'USER_REQUEST', cutEntryId: 'e1' },
+        controlId: '00000000-0000-4000-8000-0000000000c1',
+      }),
+      entry('sum', 'COMPACTION', {
+        summaryText: 'done summary', ...meta(100, 50),
+      }),
+      entry('ce', 'COMPACTION_END', {
+        compactionStartEntryId: 'cs', outcome: 'COMPLETED', continueModel: true, reason: null,
+      }),
+      entry('t2', 'TURN_START', { reason: 'INPUT' }),
+      entry('a2', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'two' }], meta(7, 3).assistantMetadata)),
+      entry('e2', 'TURN_END', { turnStartEntryId: 't2', outcome: 'COMPLETED' }),
+    ])
+
+    const byId = (id: string) => events.find((record) => record.id === `entry:${id}`)!
+    for (const id of ['cs', 'sum', 'ce']) {
+      expect(byId(id)).toMatchObject({ turnNumber: 0, turnStartEntryId: null })
+    }
+    expect(byId('t2').turnNumber).toBe(2)
+    const inputOf = (record: (typeof events)[number]) =>
+      record.details.find((row) => row.label === translate('ai.runtime.event.detail.input'))?.value
+    expect(inputOf(byId('ce'))).toBe('100')
+    expect(inputOf(byId('e1'))).toBe('10')
+    expect(inputOf(byId('e2'))).toBe('7')
+    const rawStart = JSON.parse(byId('cs').rawJson!) as Record<string, unknown>
+    expect(rawStart.controlId).toBe('00000000-0000-4000-8000-0000000000c1')
+    expect(rawStart).not.toHaveProperty('identity')
   })
 
   it('classifies MESSAGE roles into USER_MESSAGE / ASSISTANT_MESSAGE / TOOL_CALL / TOOL_RESULT / CUSTOM_MESSAGE', () => {
@@ -473,9 +533,9 @@ describe('buildThreadEventTimeline', () => {
     expect(turnEnd.details.find((row) => row.label === '费用')?.value).toBe('$0.008')
   })
 
-  it('attributes a compaction result usage to its turn and flags its historical preview eligibility', () => {
+  it('attributes a compaction result usage to its coordination span end and flags preview eligibility', () => {
     const entries = [
-      entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
+      entry('cs-1', 'COMPACTION_START', { compaction: { mode: 'SUMMARY', cutEntryId: 'cut-1' } }),
       entry('compact-1', 'COMPACTION', {
         summaryText: 'summarized',
         assistantMetadata: {
@@ -483,10 +543,10 @@ describe('buildThreadEventTimeline', () => {
           usage: { inputTokens: 1000, outputTokens: 100, cacheReadTokens: 0, cacheWriteTokens: 0, providerTotalTokens: 1100 },
         },
       }),
-      entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
-      entry('turn-2', 'TURN_START', { reason: 'USER_MESSAGE' }),
+      entry('ce-1', 'COMPACTION_END', { compactionStartEntryId: 'cs-1', outcome: 'COMPLETED' }),
+      entry('cs-2', 'COMPACTION_START', { compaction: { mode: 'SUMMARY', cutEntryId: 'cut-1' } }),
       entry('compact-2', 'COMPACTION', { summaryText: 'pure summary', assistantMetadata: null }),
-      entry('end-2', 'TURN_END', { outcome: 'COMPLETED' }),
+      entry('ce-2', 'COMPACTION_END', { compactionStartEntryId: 'cs-2', outcome: 'COMPLETED' }),
     ]
     const events = build(entries)
 
@@ -495,16 +555,17 @@ describe('buildThreadEventTimeline', () => {
     expect(compaction.kind).toBe('COMPACTION')
     expect(compaction.historicalPreviewEligible).toBe(true)
 
-    // 压缩回合真实发生的用量必须归入该 turn 的 TURN_END，绝不因内容被隐藏而漏计。
-    const firstEnd = events.find((event) => event.id === 'entry:end-1')!
+    // 压缩协调区间真实发生的用量展示在匹配的 COMPACTION_END，不伪造模型 TURN_END。
+    const firstEnd = events.find((event) => event.id === 'entry:ce-1')!
+    expect(firstEnd.kind).toBe('COMPACTION_END')
     expect(firstEnd.details.find((row) => row.label === '输入 tokens')?.value).toBe('1000')
     expect(firstEnd.details.find((row) => row.label === '输出 tokens')?.value).toBe('100')
 
     // 纯摘要（无 metadata）没有可重建的请求：不提供预览入口，也不贡献任何用量。
     const pureCompaction = events.find((event) => event.id === 'entry:compact-2')!
     expect(pureCompaction.historicalPreviewEligible).toBe(false)
-    const secondEnd = events.find((event) => event.id === 'entry:end-2')!
-    expect(secondEnd.summary).toBe(JSON.stringify({ outcome: 'COMPLETED' }))
+    const secondEnd = events.find((event) => event.id === 'entry:ce-2')!
+    expect(secondEnd.details.some((row) => row.label === '输入 tokens')).toBe(false)
   })
 
   it('omits zero cache segments from the TURN_END summary but keeps input/output', () => {

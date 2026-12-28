@@ -4,6 +4,7 @@ import { translate } from '@/shared/i18n'
 import { contentText } from '@/features/thread/runtime/thread-timeline/content-utils'
 import { formatUsageCost, formatTurnUsageText } from '@/features/thread/runtime/thread-timeline/turn-usage-format'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
+import type { TurnUsage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type {
   EntryTurnContext,
   RecordBase,
@@ -33,6 +34,23 @@ function toolResultText(contents: Array<Record<string, unknown>>): string {
     }
   }
   return ''
+}
+
+function usageDetailRows(usage: TurnUsage | null): ThreadEventDetailRow[] {
+  if (usage == null) {
+    return []
+  }
+  const noData = translate('ai.runtime.status.noData')
+  const value = (input: number | null) => (input != null ? String(input) : noData)
+  return [
+    { label: translate('ai.runtime.event.detail.input'), value: value(usage.input) },
+    { label: translate('ai.runtime.event.detail.output'), value: value(usage.output) },
+    { label: translate('ai.runtime.event.detail.cacheRead'), value: value(usage.cacheRead) },
+    { label: translate('ai.runtime.event.detail.cacheWrite'), value: value(usage.cacheWrite) },
+    { label: translate('ai.runtime.event.detail.reasoning'), value: value(usage.reasoning) },
+    { label: translate('ai.runtime.event.detail.providerTotal'), value: value(usage.providerTotal) },
+    { label: translate('ai.runtime.event.detail.cost'), value: formatUsageCost(usage.cost) ?? noData },
+  ]
 }
 
 export function projectEntryRecord(
@@ -147,60 +165,41 @@ export function projectEntryRecord(
         historicalPreviewEligible: hasAssistantMetadata(payload),
         details: withTime(base.details, entry.createdAt),
       }
+    case 'COMPACTION_START': {
+      const compaction = asRecord(payload.compaction)
+      const mode = getString(compaction.mode)
+      const trigger = getString(compaction.trigger)
+      return {
+        ...base,
+        kind: 'COMPACTION_START',
+        status: 'completed',
+        title: 'COMPACTION_START',
+        summary: [mode, trigger].filter(Boolean).join(' · ') || translate('ai.runtime.event.emptyText'),
+        details: withTime(base.details, entry.createdAt),
+      }
+    }
+    case 'COMPACTION_END': {
+      const outcome = getString(payload.outcome)
+      const usage = turn.pendingUsage
+      return {
+        ...base,
+        kind: 'COMPACTION_END',
+        status: outcome === 'COMPLETED' ? 'completed' : outcome === 'STOPPED' ? 'stopped' : 'failed',
+        title: 'COMPACTION_END',
+        summary: [
+          outcome,
+          ...(usage != null ? [formatTurnUsageText(usage)] : []),
+        ].filter(Boolean).join(' · '),
+        details: withTime([
+          ...base.details,
+          ...usageDetailRows(usage),
+          { label: translate('ai.runtime.event.detail.outcome'), value: outcome },
+        ], entry.createdAt),
+      }
+    }
     case 'TURN_END': {
       const outcome = getString(payload.outcome)
       const usage = turn.pendingUsage
-      const details = [...base.details]
-      if (usage != null) {
-        details.push(
-          {
-            label: translate('ai.runtime.event.detail.input'),
-            value:
-              usage.input != null
-                ? String(usage.input)
-                : translate('ai.runtime.status.noData'),
-          },
-          {
-            label: translate('ai.runtime.event.detail.output'),
-            value:
-              usage.output != null
-                ? String(usage.output)
-                : translate('ai.runtime.status.noData'),
-          },
-          {
-            label: translate('ai.runtime.event.detail.cacheRead'),
-            value:
-              usage.cacheRead != null
-                ? String(usage.cacheRead)
-                : translate('ai.runtime.status.noData'),
-          },
-          {
-            label: translate('ai.runtime.event.detail.cacheWrite'),
-            value:
-              usage.cacheWrite != null
-                ? String(usage.cacheWrite)
-                : translate('ai.runtime.status.noData'),
-          },
-          {
-            label: translate('ai.runtime.event.detail.reasoning'),
-            value:
-              usage.reasoning != null
-                ? String(usage.reasoning)
-                : translate('ai.runtime.status.noData'),
-          },
-          {
-            label: translate('ai.runtime.event.detail.providerTotal'),
-            value:
-              usage.providerTotal != null
-                ? String(usage.providerTotal)
-                : translate('ai.runtime.status.noData'),
-          },
-          {
-            label: translate('ai.runtime.event.detail.cost'),
-            value: formatUsageCost(usage.cost) ?? translate('ai.runtime.status.noData'),
-          },
-        )
-      }
       return {
         ...base,
         kind: 'TURN_END',
@@ -211,7 +210,8 @@ export function projectEntryRecord(
           ...(usage != null ? [formatTurnUsageText(usage)] : []),
         ].filter(Boolean).join(' · '),
         details: withTime([
-          ...details,
+          ...base.details,
+          ...usageDetailRows(usage),
           { label: translate('ai.runtime.event.detail.outcome'), value: outcome },
         ], entry.createdAt),
       }

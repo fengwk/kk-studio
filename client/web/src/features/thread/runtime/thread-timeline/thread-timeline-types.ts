@@ -233,9 +233,9 @@ export interface EntryNotification {
 export type CompactionCardState = 'running' | 'compacted' | 'failed' | 'stopped'
 
 /**
- * 主 Thread 压缩回合的持久事实投影。
+ * 主 Thread 压缩协调区间的持久事实投影。
  *
- * childThreadId 与 cutEntryId 来自 TURN_START.compaction；errorCode 来自回合内
+ * childThreadId 与 cutEntryId 来自 COMPACTION_START.compaction；errorCode 来自区间内
  * ASSISTANT_ERROR 的稳定错误码；成功摘要正文仍是 COMPACTION Entry 的逐字文本。
  */
 export interface CompactionCardFact {

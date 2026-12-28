@@ -160,7 +160,7 @@ describe('ThreadEventDetail', () => {
     expect(onRequestHistoricalPreview).toHaveBeenCalledWith('assistant-entry-1')
   })
 
-  // 意图：携带真实模型输出 metadata 的 COMPACTION 结果同样提供该入口（其请求前缀按其 durable TURN_START 重建）。
+  // 意图：携带真实模型输出 metadata 的 COMPACTION 结果同样提供该入口（按该 Entry 之前的请求前缀重建）。
   it('offers the historical request preview for a compaction result with real model metadata', () => {
     const onRequestHistoricalPreview = vi.fn()
     const record = createRecord({

@@ -1142,3 +1142,63 @@ describe('backend wire samples', () => {
     ).toEqual({ type: 'error', code: 'INTERNAL', message: 'boom' })
   })
 })
+
+describe('compaction coordination boundary protocol', () => {
+  const COMPACTION_START_ID = '22222222-2222-4222-8222-222222222221'
+  const COMPACTION_END_ID = '22222222-2222-4222-8222-222222222222'
+  const CONTROL_ID = '22222222-2222-4222-8222-222222222223'
+  const frame = (entries: unknown[]) => ({
+    type: 'event', resource: threadResource, name: 'snapshot',
+    data: {
+      ...threadSnapshot(),
+      entries: entries.map((entry, index) => ({
+        sessionId: SESSION_ID, parentEntryId: index === 0 ? null : COMPACTION_START_ID,
+        createdAt: 1, usageCost: null, ...(entry as Record<string, unknown>),
+      })),
+    },
+  })
+  const compactionStart = (payload: Record<string, unknown>) => ({
+    entryId: COMPACTION_START_ID, entryType: 'COMPACTION_START',
+    payload: {
+      compaction: {
+        mode: 'SUMMARY', trigger: 'USER_REQUEST', cutEntryId: HEAD_ID,
+        childThreadId: null, joinInvocationId: null,
+      },
+      controlId: CONTROL_ID,
+      ...payload,
+    },
+  })
+  const compactionEnd = (payload: Record<string, unknown>) => ({
+    entryId: COMPACTION_END_ID, entryType: 'COMPACTION_END',
+    payload: { compactionStartEntryId: COMPACTION_START_ID, outcome: 'COMPLETED', continueModel: true, reason: null, ...payload },
+  })
+
+  it('accepts COMPACTION_START / COMPACTION_END with top-level controlId and no identity', () => {
+    const message = frame([compactionStart({}), compactionEnd({})])
+    expect(decodeServerMessage(JSON.stringify(message))).toEqual(message)
+  })
+
+  it('rejects private identity, legacy TURN_START compaction fields and legacy close references', () => {
+    const rejected = [
+      frame([compactionStart({ identity: { turnId: CONTROL_ID } }), compactionEnd({})]),
+      frame([compactionEnd({ compactionStartEntryId: undefined, turnStartEntryId: COMPACTION_START_ID })]),
+      frame([{
+        entryId: HEAD_ID, entryType: 'TURN_START', reason: undefined,
+        payload: { reason: 'COMPACTION', compaction: { cutEntryId: HEAD_ID } },
+      }]),
+      frame([{
+        entryId: HEAD_ID, entryType: 'TURN_START',
+        payload: { reason: 'INPUT', compaction: { cutEntryId: HEAD_ID } },
+      }]),
+      frame([{
+        entryId: HEAD_ID, entryType: 'TURN_START',
+        payload: { reason: 'INPUT', identity: { turnId: CONTROL_ID } },
+      }]),
+    ]
+    for (const message of rejected) {
+      expect(decodeServerMessage(JSON.stringify(message))).toEqual(
+        invalidPayload(threadResource, 'thread', 'snapshot'),
+      )
+    }
+  })
+})

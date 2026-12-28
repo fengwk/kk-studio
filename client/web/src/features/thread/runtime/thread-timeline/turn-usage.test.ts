@@ -112,16 +112,16 @@ describe('aggregateEntryUsage', () => {
     expect(aggregated?.cost).toEqual({ currency: 'USD', amount: '0.5' })
   })
 
-  // compaction 回合的真实 usage 由结果 Entry 的 canonical assistantMetadata 承载：同样不能因隐藏内容漏计
-  it('includes model usage recorded on a compaction result entry', () => {
+  // 压缩协调区间的真实 usage 由结果 Entry 的 canonical assistantMetadata 承载：同样不能因隐藏内容漏计，也不计为模型步骤
+  it('includes model usage recorded on a compaction result entry without counting a model step', () => {
     const aggregated = aggregateEntryUsage([
-      otherEntry('compact-turn', 'TURN_START'),
+      otherEntry('compact-start', 'COMPACTION_START'),
       compactionEntry(
         'compaction-1',
         { inputTokens: 1000, outputTokens: 100, providerTotalTokens: 1100 },
         { currency: 'USD', amount: '1.5', estimated: false },
       ),
-      otherEntry('compact-end', 'TURN_END'),
+      otherEntry('compact-end', 'COMPACTION_END'),
       assistantEntry('assistant-real', {
         inputTokens: 10, outputTokens: 1, providerTotalTokens: 11,
       }, { currency: 'USD', amount: '0.25', estimated: false }),
@@ -130,13 +130,13 @@ describe('aggregateEntryUsage', () => {
     expect(aggregated?.cost).toEqual({ currency: 'USD', amount: '1.75' })
   })
 
-  // 纯摘要（无 metadata）没有真实模型用量：既不计价也不伪造 0
+  // 纯摘要（无 metadata）没有真实模型用量：既不计价也不伪造 0，也不产生模型步骤缺失计数
   it('ignores a compaction result without canonical metadata', () => {
     expect(aggregateEntryUsage([
-      otherEntry('compact-turn', 'TURN_START'),
+      otherEntry('compact-start', 'COMPACTION_START'),
       compactionEntry('compaction-1', null),
-      otherEntry('compact-end', 'TURN_END'),
-    ])).toMatchObject({ input: null, missingSteps: 1 })
+      otherEntry('compact-end', 'COMPACTION_END'),
+    ])).toBeNull()
   })
 
   // 亚微级费用必须精确保留：先 sum 后 round，绝不在中间截断

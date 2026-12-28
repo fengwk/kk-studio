@@ -52,14 +52,11 @@ function userEntry(text: string): HarnessSessionEntryDTO {
   return entry('MESSAGE', { message: { role: 'USER', contents: [{ type: 'text', text }] } })
 }
 
-/** 一个已完成并继续 owner model 的压缩回合，正文为给定摘要。 */
+/** 一个已完成并继续 owner model 的压缩协调区间，正文为给定摘要。 */
 function compactionTurn(summaryText: string): HarnessSessionEntryDTO[] {
-  const startEntryId = `turn-start-${entrySequence += 1}`
+  const startEntryId = `compaction-start-${entrySequence += 1}`
   return [
-    entry('TURN_START', {
-      reason: 'COMPACTION',
-      settings: BRANCH_SETTINGS,
-      ownerThreadId: 'thread-1',
+    entry('COMPACTION_START', {
       compaction: {
         mode: 'SUMMARY',
         trigger: 'THRESHOLD',
@@ -67,9 +64,13 @@ function compactionTurn(summaryText: string): HarnessSessionEntryDTO[] {
         childThreadId: null,
         joinInvocationId: null,
       },
+      settings: BRANCH_SETTINGS,
+      ownerThreadId: 'thread-1',
     }, startEntryId),
-    entry('COMPACTION', { summaryText }, `compaction-${entrySequence}`),
-    entry('TURN_END', { turnStartEntryId: startEntryId, outcome: 'COMPLETED', continueModel: true }),
+    entry('COMPACTION', { summaryText, assistantMetadata: null }, `compaction-${entrySequence}`),
+    entry('COMPACTION_END', {
+      compactionStartEntryId: startEntryId, outcome: 'COMPLETED', continueModel: true, reason: null,
+    }),
   ]
 }
 
