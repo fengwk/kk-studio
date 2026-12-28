@@ -89,6 +89,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
@@ -109,6 +110,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrches
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
@@ -185,6 +187,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         HarnessTurnAuthorization.class,
         TurnStartProbe.class,
         ThreadOperationAdmission.class,
+        WorkspaceMergeRuntimeQuery.class,
         SessionDeletionOrchestrator.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
@@ -249,6 +252,9 @@ class ChatSpaceOperationAdmissionPostgresTest {
 
     context.registerBean(HostWorkspace.class, () -> mock(HostWorkspace.class));
     context.registerBean(WorkspaceVersions.class, () -> mock(WorkspaceVersions.class));
+    context.registerBean(WorkspaceMergeMaterials.class, () -> mock(WorkspaceMergeMaterials.class));
+    context.registerBean(
+        HarnessTurnSubmissionService.class, () -> mock(HarnessTurnSubmissionService.class));
     guard = new RecordingGuard();
     context.registerBean(
         ThreadOperationGuard.class, () -> guard, definition -> definition.setPrimary(true));

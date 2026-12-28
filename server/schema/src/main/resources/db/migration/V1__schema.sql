@@ -2611,7 +2611,6 @@ create table chat_space_thread_operation (
 
 create index idx_chat_space_thread_operation_operation
     on chat_space_thread_operation (operation_id);
-
 create index idx_chat_space_thread_operation_space on chat_space_thread_operation (space_id);
 comment on index idx_chat_space_thread_operation_space is '删除空间时查找占用行';
 
@@ -2622,3 +2621,89 @@ comment on column chat_space_thread_operation.space_id is '操作所属 ChatSpac
 comment on column chat_space_thread_operation.kind is '占用操作类型：WORKSPACE_REBUILD 基线重建、WORKSPACE_MERGE 工作区合并';
 comment on column chat_space_thread_operation.actor_user_id is '发起并授权本次占用的账号 UUID';
 comment on column chat_space_thread_operation.created_at is '占用创建时间（毫秒精度）';
+
+create table chat_space_merge (
+    id                    uuid            not null,
+    space_id              uuid            not null,
+    session_id            uuid            not null,
+    actor_user_id         uuid            not null,
+    idempotency_key       uuid            not null,
+    request_hash          char(64)        not null,
+    source_thread_id      uuid            not null,
+    target_thread_id      uuid            not null,
+    source_head_entry_id  uuid            not null,
+    target_head_entry_id  uuid            not null,
+    source_commit         varchar(64),
+    target_before         varchar(64),
+    target_after          varchar(64),
+    agent_id              uuid            not null,
+    instructions          text            not null,
+    status                varchar(16)     not null,
+    control_id            uuid,
+    prepare_attempt       integer         not null default 0,
+    reason                varchar(128),
+    created_at            timestamptz(3)  not null default current_timestamp,
+    updated_at            timestamptz(3)  not null default current_timestamp,
+    constraint pk_chat_space_merge primary key (id),
+    constraint uk_chat_space_merge_request unique (space_id, idempotency_key),
+    constraint fk_chat_space_merge_space foreign key (space_id)
+        references chat_space (id) on delete cascade,
+    constraint fk_chat_space_merge_actor foreign key (actor_user_id)
+        references studio_user (id) on delete restrict,
+    constraint fk_chat_space_merge_source_thread foreign key (session_id, source_thread_id)
+        references harness_thread (session_id, id) on delete cascade,
+    constraint fk_chat_space_merge_target_thread foreign key (session_id, target_thread_id)
+        references harness_thread (session_id, id) on delete cascade,
+    constraint ck_chat_space_merge_source_distinct check (source_thread_id <> target_thread_id),
+    constraint ck_chat_space_merge_request_hash check (request_hash ~ '^[0-9a-f]{64}$'),
+    constraint ck_chat_space_merge_source_sha check (
+        source_commit is null or source_commit ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
+    ),
+    constraint ck_chat_space_merge_before_sha check (
+        target_before is null or target_before ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
+    ),
+    constraint ck_chat_space_merge_after_sha check (
+        target_after is null or target_after ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'
+    ),
+    constraint ck_chat_space_merge_instructions check (btrim(instructions) <> ''),
+    constraint ck_chat_space_merge_attempt check (prepare_attempt >= 0),
+    constraint ck_chat_space_merge_reason_code check (
+        reason is null or reason ~ '^[A-Z0-9]+(_[A-Z0-9]+)*$'
+    ),
+    constraint ck_chat_space_merge_status check (
+        (status = 'PREPARING' and control_id is null and target_after is null and reason is null)
+        or (status = 'EXECUTING' and control_id is not null and source_commit is not null
+            and target_before is not null and target_after is null and reason is null)
+        or (status = 'COMPLETED' and control_id is not null and source_commit is not null
+            and target_before is not null and reason is null)
+        or (status in ('STOPPED', 'FAILED') and reason is not null)
+    )
+);
+
+create index idx_chat_space_merge_session_source
+    on chat_space_merge (session_id, source_thread_id);
+create index idx_chat_space_merge_session_target
+    on chat_space_merge (session_id, target_thread_id);
+
+comment on table chat_space_merge is '托管会话内由目标 Agent 执行的工作区合并：固定用户起点、真实宿主快照版本、控制引用与执行结局；不表示来源已全部采纳';
+comment on column chat_space_merge.id is '合并操作 ID，同时作为 chat_space_thread_operation.operation_id';
+comment on column chat_space_merge.space_id is '所属 ChatSpace ID';
+comment on column chat_space_merge.session_id is '合并所属托管 Session UUID；复合外键同时绑定来源与目标 Thread 所属 Session';
+comment on column chat_space_merge.actor_user_id is '发起合并的账号 UUID';
+comment on column chat_space_merge.idempotency_key is '创建请求 Idempotency-Key UUID，同一空间内唯一';
+comment on column chat_space_merge.request_hash is '规范化合并请求参数的 64 位小写十六进制 SHA-256 摘要';
+comment on column chat_space_merge.source_thread_id is '来源公开根 Thread UUID；与 session_id 组成外键，Thread 深删时级联清理本记录';
+comment on column chat_space_merge.target_thread_id is '目标公开根 Thread UUID；与 session_id 组成外键，Thread 深删时级联清理本记录';
+comment on column chat_space_merge.source_head_entry_id is '无外键：用户确认的来源 head Entry UUID，可为 TURN_END、STOP、SETTINGS、通知或 ROOT；固定材料历史切点';
+comment on column chat_space_merge.target_head_entry_id is '无外键：用户确认的目标 head Entry UUID，可为非 TURN_END；首次派发必须匹配';
+comment on column chat_space_merge.source_commit is '准入后在事务外通过 HostWorkspace.snapshot 固定的来源真实文件提交';
+comment on column chat_space_merge.target_before is '准入后在事务外通过 HostWorkspace.snapshot 固定的目标合并前真实文件提交';
+comment on column chat_space_merge.target_after is '合并结束时目标自身路径末次可用检查点提交；无可靠提交时为空';
+comment on column chat_space_merge.agent_id is '无外键：准入锁内确认的目标分支选定 Agent UUID；Agent 删除不抹除执行参数快照';
+comment on column chat_space_merge.instructions is '用户合并要求原文，非空白且最多 8192 UTF-16 字符';
+comment on column chat_space_merge.status is '执行状态：PREPARING、EXECUTING、COMPLETED、STOPPED 或 FAILED';
+comment on column chat_space_merge.control_id is '无外键：已接纳合并的控制引用 UUID（跨续作回合保持不变），未派发时为空';
+comment on column chat_space_merge.prepare_attempt is 'PREPARING 阶段临时失败的已有次数；用于有界重试并在超限后落 FAILED';
+comment on column chat_space_merge.reason is '稳定大写结局原因码；STOPPED/FAILED 必填，不保存内部异常原文';
+comment on column chat_space_merge.created_at is '创建时间（毫秒精度）';
+comment on column chat_space_merge.updated_at is '最后更新时间（毫秒精度），原地更新时同步维护';

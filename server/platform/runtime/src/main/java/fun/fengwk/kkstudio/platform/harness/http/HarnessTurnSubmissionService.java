@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
@@ -69,6 +70,20 @@ public class HarnessTurnSubmissionService {
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
+  /**
+   * Trusted acceptance boundary for a persisted workspace merge. The callback runs inside the
+   * acceptance transaction and must lock/check the lease, merge row and occupancy, then invoke
+   * {@code submission} (or skip it for an already-recorded receipt) before returning.
+   */
+  @FunctionalInterface
+  public interface MergeAcceptance {
+    void acceptInTransaction(Supplier<TurnReceipt> submission);
+  }
+
+  /**
+   * Ordinary user submission path guarded by ThreadOperationAdmission; never accepts a
+   * MergeAcceptance or merge operation identity.
+   */
   public TurnReceipt submit(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
     return submit(actorId, input, null, null);
   }
@@ -128,6 +143,57 @@ public class HarnessTurnSubmissionService {
     }
     return start(actorId, input, beforeAccept, afterAccept);
   }
+
+  /**
+   * Dedicated merge-only start path, independent of ordinary {@code submit}. Its only admission is
+   * wrapped by {@link MergeAcceptance} inside the acceptance transaction, which locks and verifies
+   * the lease and merge operation before atomically recording the dispatch control reference.
+   */
+  public void submitWorkspaceMerge(
+      UUID actorId,
+      UUID threadId,
+      UUID key,
+      UUID expectedHeadEntryId,
+      UUID agentId,
+      @Nullable ExecutionSelection modelOverride,
+      AgentMessage message,
+      MergeAcceptance mergeAcceptance) {
+    Objects.requireNonNull(mergeAcceptance, "mergeAcceptance");
+    Objects.requireNonNull(message, "message");
+    if (expectedHeadEntryId == null) {
+      throw DomainException.validation("expectedHeadEntryId", "Merge start requires a head");
+    }
+    var input =
+        new HarnessRuntimeRequestMapper.TurnSubmission(
+            threadId, key, expectedHeadEntryId, agentId, modelOverride, null, message);
+    MergeProbe probe =
+        Objects.requireNonNull(
+            writes.execute(
+                status -> {
+                  var selection = selectMessage(actorId, input);
+                  boolean replay =
+                      startProbe.replayOrCheckHead(
+                          input.threadId(), input.key(), input.expectedHeadEntryId());
+                  return new MergeProbe(selection, replay);
+                }));
+    if (probe.replay()) {
+      writes.executeWithoutResult(
+          status -> {
+            var current = selectMessage(actorId, input);
+            mergeAcceptance.acceptInTransaction(() -> accept(actorId, input, current, null));
+          });
+      return;
+    }
+    var prepared = turnPreparation.prepare(probe.selection());
+    writes.executeWithoutResult(
+        status -> {
+          var current = selectMessage(actorId, input);
+          String preparation = turnPreparation.freeze(prepared, current);
+          mergeAcceptance.acceptInTransaction(() -> accept(actorId, input, current, preparation));
+        });
+  }
+
+  private record MergeProbe(TurnPreparation.Selection selection, boolean replay) {}
 
   private TurnReceipt start(
       UUID actorId,

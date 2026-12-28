@@ -42,7 +42,7 @@ select pg_temp.assert_true('exact V1 public table inventory',
     (select array_agg(tablename::text order by tablename::text collate "C") = array[
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
         'chat_space', 'chat_space_agent', 'chat_space_delegation', 'chat_space_environment', 'chat_space_group',
-        'chat_space_member', 'chat_space_schedule', 'chat_space_schedule_creation',
+        'chat_space_member', 'chat_space_merge', 'chat_space_schedule', 'chat_space_schedule_creation',
         'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation', 'chat_space_thread_workspace',
         'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_control_authorization', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',

@@ -7,7 +7,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.UuidOrder;
 
+import java.util.Collection;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /**
@@ -66,6 +69,41 @@ public class ThreadOperationAdmission {
         .query(UUID.class)
         .single();
     roots.forEach(this::lockAndCheck);
+  }
+
+  /**
+   * Locks the given Thread roots in canonical tree → session → thread order without consulting the
+   * occupancy guard. Used by the operation that already owns its occupancy (or is about to acquire
+   * it before commit); advisory tree keys are locked in ascending UUID order before session and
+   * thread row locks, and callers acquire any Work row lock only afterwards.
+   */
+  public void lockOwnedThreads(Collection<UUID> threadIds) {
+    if (threadIds == null || threadIds.isEmpty()) {
+      throw new IllegalArgumentException("Owned threads must be non-empty");
+    }
+    var ordered = new TreeSet<UUID>(UuidOrder.COMPARATOR);
+    ordered.addAll(threadIds);
+    ordered.forEach(this::lockTree);
+    var sessions = new TreeSet<UUID>(UuidOrder.COMPARATOR);
+    sessions.addAll(
+        jdbc.sql("select distinct session_id from harness_thread where id in (:threads)")
+            .param("threads", ordered)
+            .query(UUID.class)
+            .list());
+    for (UUID session : sessions) {
+      jdbc.sql("select id from harness_session where id = :session for key share")
+          .param("session", session)
+          .query(UUID.class)
+          .optional()
+          .orElseThrow(() -> DomainException.notFound("session"));
+    }
+    for (UUID thread : ordered) {
+      jdbc.sql("select id from harness_thread where id = :thread for update")
+          .param("thread", thread)
+          .query(UUID.class)
+          .optional()
+          .orElseThrow(() -> DomainException.notFound("thread"));
+    }
   }
 
   private void lockAndCheck(UUID threadId) {

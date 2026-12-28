@@ -65,6 +65,16 @@ flowchart TD
 
 工作区操作占用公开分支期间，普通发送、追加、手动压缩、定时输入、分叉、Fork 和删除所属会话不能与它并发写入。Server 先核验权限，再在同一事务中按执行树、会话、分支的顺序加锁并检查占用；冲突返回 `409 THREAD_OPERATION_CONFLICT`。已接纳请求的精确重放、读取和停止不受占用限制。宿主操作期间不持有数据库行锁。
 
+### 由目标分支的 Agent 合并
+
+`POST /threads/{threadId}/workspace/merge` 的路径指定目标分支。请求头必填 `Idempotency-Key`，正文为 `sourceThreadId`、`sourceHeadEntryId`、`targetHeadEntryId` 和非空 `instructions`（最多 8192 个 UTF-16 代码单元）。两个分支须为同一托管会话内不同的公开根，均空闲且无待保存的检查点。两边历史头必须匹配，不限于回合结束节点。
+
+- `PREPARING`：占用双方，分别固定当前文件版本，按用户要求准备差异材料。准备失败不提交模型请求。
+- `EXECUTING`：以目标分支的 Agent 提交一次受控输入。后续工具调用和续写仍属于本次合并。等执行树空闲、退出确认和检查点处理结束后，按目标分支自身的历史路径判定结果。
+- `COMPLETED`、`STOPPED`、`FAILED`：释放双方占用。完成表示目标执行结束，不表示全部改动都已采纳；停止或失败不自动回滚已写入的文件。
+
+`GET /threads/{threadId}/workspace/merge` 返回该分支参与的活动合并 `active` 和最近终态 `last`。网络中断后，只有在原目标以原键和原正文重放 POST，才能确认本次请求的归属。GET 不能替代幂等重放。
+
 ## 远端目录浏览与执行期 `space inspect`
 
 - **宿主机目录浏览**：`POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories` 通过 Daemon 只读列举宿主机目录，供新建会话或 Fork 选择绝对工作目录。调用前和返回前都核验环境使用资格，失权返回 404；环境未就绪返回 `409 ENVIRONMENT_OFFLINE`。成功响应禁止缓存（`no-store`）。

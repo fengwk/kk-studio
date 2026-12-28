@@ -121,7 +121,7 @@ export function ScheduleEditor({ spaceId, draft, edit, loading, unavailable, age
             }</ScheduleField>
             <div className="chat-space-schedule-field" data-wide>
               <WorkspaceDirectoryFields spaceId={spaceId} environmentId={targetEnvironmentId}
-                workspaceMode={target.workspaceMode} cwd={target.cwd ?? ''}
+                workspaceMode={target.workspaceMode ?? undefined} cwd={target.cwd ?? ''}
                 disabled={busy || retryOnly || unavailable || loading}
                 onChange={next => onChange({
                   target: next.workspaceMode === 'MANAGED'

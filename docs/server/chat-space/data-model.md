@@ -1,8 +1,8 @@
 # ChatSpace 数据模型
 
-[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 12 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
+[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 13 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
 
-## 12 张表结构关系
+## 13 张表结构关系
 
 ```mermaid
 ---
@@ -20,13 +20,14 @@ block-beta
     SA["chat_space_agent"]
   end
 
-  block:tree["目录与分支操作（5 表）"]
+  block:tree["目录与分支操作（6 表）"]
     columns 2
     G["chat_space_group"]:::info
     I["chat_space_session"]:::info
     OP["chat_space_thread_operation"]
     WS["chat_space_thread_workspace"]
     D["chat_space_delegation"]
+    M["chat_space_merge"]
   end
 
   block:sched["定时排期（3 表）"]
@@ -52,6 +53,7 @@ block-beta
 | `chat_space_group` | `id`；`(space_id, id)` 唯一；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；数据库禁止以自身为父，应用持空间锁沿父链排除间接环 |
 | `chat_space_thread_workspace` | `thread_id` 主键；与 `session_id` 组成复合外键 | 记录托管分支的实际工作目录和初始提交 |
 | `chat_space_delegation` | `(source_control_id, command_key)` 主键，目标命令唯一 | 只记录公开分支间已接纳的委派；来源删除不解除目标的递归限制 |
+| `chat_space_merge` | `id` 主键，`(space_id, idempotency_key)` 唯一 | 同一托管会话的两个不同公开根，目标指令通过控制标识跟踪 |
 | `chat_space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用一个分支，合并同时占用两个分支 |
 | `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `workspace_mode`，仅已有目录填写 `cwd`；可选保存创建幂等摘要 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 为创建时分配的随机 UUID，不保存创建请求摘要 |
@@ -64,7 +66,7 @@ block-beta
 
 ## 逐表字段结构
 
-以下列出 ChatSpace 12 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
+以下列出 ChatSpace 13 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
 
 ### `chat_space`
 
@@ -166,6 +168,32 @@ block-beta
 | `target_control_id` | `uuid` | `NOT NULL`，FK `harness_control_authorization` | 目标命令所属控制标识 |
 | `starts_control` | `boolean` | `NOT NULL` | 本次指令是否新建目标执行控制；仅新建控制的派发授权停止该控制，append 不授权 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+
+### `chat_space_merge`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `uuid` | PK | 合并操作 ID，同时作为 chat_space_thread_operation.operation_id |
+| `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 所属 ChatSpace ID |
+| `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 合并所属托管 Session UUID；复合外键同时绑定来源与目标 Thread 所属 Session |
+| `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 发起合并的账号 UUID |
+| `idempotency_key` | `uuid` | `NOT NULL` | 创建请求 Idempotency-Key UUID，同一空间内唯一 |
+| `request_hash` | `char(64)` | `NOT NULL` | 规范化合并请求参数的 64 位小写十六进制 SHA-256 摘要 |
+| `source_thread_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 来源公开根 Thread UUID；与 session_id 组成外键，Thread 深删时级联清理本记录 |
+| `target_thread_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 目标公开根 Thread UUID；与 session_id 组成外键，Thread 深删时级联清理本记录 |
+| `source_head_entry_id` | `uuid` | `NOT NULL` | 无外键：用户确认的来源 head Entry UUID，可为 TURN_END、STOP、SETTINGS、通知或 ROOT；固定材料历史切点 |
+| `target_head_entry_id` | `uuid` | `NOT NULL` | 无外键：用户确认的目标 head Entry UUID，可为非 TURN_END；首次派发必须匹配 |
+| `source_commit` | `varchar(64)` | 可空 | 准入后在事务外通过 HostWorkspace.snapshot 固定的来源真实文件提交 |
+| `target_before` | `varchar(64)` | 可空 | 准入后在事务外通过 HostWorkspace.snapshot 固定的目标合并前真实文件提交 |
+| `target_after` | `varchar(64)` | 可空 | 合并结束时目标自身路径末次可用检查点提交；无可靠提交时为空 |
+| `agent_id` | `uuid` | `NOT NULL` | 无外键：准入锁内确认的目标分支选定 Agent UUID；Agent 删除不抹除执行参数快照 |
+| `instructions` | `text` | `NOT NULL` | 用户合并要求原文，非空白且最多 8192 UTF-16 字符 |
+| `status` | `varchar(16)` | `NOT NULL` | 执行状态：PREPARING、EXECUTING、COMPLETED、STOPPED 或 FAILED |
+| `control_id` | `uuid` | 可空 | 无外键：已接纳合并的控制引用 UUID（跨续作回合保持不变），未派发时为空 |
+| `prepare_attempt` | `integer` | `NOT NULL`，默认 0 | PREPARING 阶段临时失败的已有次数；用于有界重试并在超限后落 FAILED |
+| `reason` | `varchar(128)` | 可空 | 稳定大写结局原因码；STOPPED/FAILED 必填，不保存内部异常原文 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），原地更新时同步维护 |
 
 ### `chat_space_thread_operation`
 

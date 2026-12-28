@@ -11,7 +11,7 @@ title: 写入归属
 block-beta
   columns 1
 
-  CS["Server L4 · ChatSpace（12 表）：chat_space*"]:::info
+  CS["Server L4 · ChatSpace（13 表）：chat_space*"]:::info
 
   block:plat["Server L3 · Platform Runtime（42 表）"]
     columns 1
@@ -40,7 +40,7 @@ block-beta
 
 | 分区 | 表清单 |
 | --- | --- |
-| **ChatSpace（12）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_creation`、`chat_space_schedule_run`、`chat_space_thread_operation`、`chat_space_thread_workspace`、`chat_space_delegation` |
+| **ChatSpace（13）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_creation`、`chat_space_schedule_run`、`chat_space_thread_operation`、`chat_space_thread_workspace`、`chat_space_delegation`、`chat_space_merge` |
 | **Platform 的 Harness 适配（13）** | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
 | **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_execution` |
 | **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
