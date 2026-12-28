@@ -10,6 +10,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
@@ -20,6 +22,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -104,6 +110,34 @@ final class PostgresqlHarnessStoreFixture {
     return DATA_SOURCE;
   }
 
+  /** 显式为合成控制身份补齐真实 studio_user 行；须在 Store 事务或 SQL 计数前调用。 */
+  static void seedAccounts(TurnIdentity... identities) {
+    Set<UUID> users = new LinkedHashSet<>();
+    for (TurnIdentity identity : identities) {
+      users.add(identity.actorId());
+      users.add(identity.agent().ownerId());
+      if (identity.placement() != null) {
+        users.add(identity.placement().environmentOwnerId());
+      }
+    }
+    insertAccounts(users);
+  }
+
+  static void seedAccounts(UUID... userIds) {
+    insertAccounts(new LinkedHashSet<>(List.of(userIds)));
+  }
+
+  private static void insertAccounts(Set<UUID> users) {
+    List<Object[]> batch = new ArrayList<>();
+    for (UUID user : users) {
+      batch.add(new Object[] {user, user.toString().replace("-", "")});
+    }
+    new JdbcTemplate(DATA_SOURCE)
+        .batchUpdate(
+            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER') on conflict (id) do nothing",
+            batch);
+  }
+
   static String templateDatabaseName() {
     return TEMPLATE_DATABASE;
   }
@@ -122,6 +156,16 @@ final class PostgresqlHarnessStoreFixture {
         .validateMigrationNaming(true)
         .load()
         .migrate();
+    List<Object[]> accounts = new ArrayList<>();
+    accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ACTOR, "turn-ctrl-actor"});
+    accounts.add(new Object[] {TurnControlCommands.ACCOUNT_AGENT_OWNER, "turn-ctrl-agent-owner"});
+    accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ENV_OWNER, "turn-ctrl-env-owner"});
+    new JdbcTemplate(
+            new DriverManagerDataSource(
+                databaseUrl(TEMPLATE_DATABASE), POSTGRES.getUsername(), POSTGRES.getPassword()))
+        .batchUpdate(
+            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test-hash', 'USER')",
+            accounts);
     // CREATE DATABASE ... TEMPLATE 只复制文件，不需要连接模板库；禁止连接可防止测试误写模板。
     executeAdmin("ALTER DATABASE " + template + " ALLOW_CONNECTIONS false");
   }

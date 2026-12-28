@@ -834,7 +834,12 @@ class HarnessExecutionEligibilityPostgresTest {
         """,
         copy.executionId(),
         copy.parentExecutionId(),
-        copy.invocationId(),
+        store.<UUID>readSnapshot(
+            tx ->
+                ((TurnStartPayload)
+                        tx.entries().find(copy.turnStartEntryId()).orElseThrow().payload())
+                    .identity()
+                    .turnId()),
         copySource,
         destination,
         UUID.randomUUID());

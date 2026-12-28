@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
@@ -55,8 +54,8 @@ class TurnAuthorizationStorePostgresTest {
     AtomicInteger snapshotReads = new AtomicInteger();
     Predicate<String> snapshotLookup =
         sql ->
-            sql.toLowerCase(Locale.ROOT)
-                .contains("from harness_control_authorization where control_id = any");
+            sql.contains("from harness_control_authorization a")
+                && sql.contains("where a.control_id = any");
     HarnessStore store =
         PostgresqlHarnessStoreFixture.create(
             PostgresqlEntryPathCteCounter.countingDataSource(
@@ -293,8 +292,8 @@ class TurnAuthorizationStorePostgresTest {
     TurnIdentity conflicting =
         new TurnIdentity(
             original.turnId(),
+            original.actorId(),
             UUID.randomUUID(),
-            original.spaceId(),
             original.agent(),
             original.placement(),
             original.delegationPath(),
@@ -341,6 +340,19 @@ class TurnAuthorizationStorePostgresTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var baseline = seedTurnBaseline(store);
+    store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          UUID input = tx.nextId();
+          UUID answer = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      input, thread.sessionId(), thread.headEntryId(), userMessagePayload(), T1));
+          tx.entries().insert(new Entry(answer, thread.sessionId(), input, assistantPayload(), T2));
+          tx.threads().update(thread.advanceHead(answer, T2));
+          return null;
+        });
     runtime.stopRoot(baseline.threadId());
     UUID cut = runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
     TurnIdentity original =
@@ -354,6 +366,13 @@ class TurnAuthorizationStorePostgresTest {
                     .findFirst()
                     .orElseThrow());
 
+    assertEquals(
+        1,
+        new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
+            .queryForObject(
+                "select count(*) from harness_control_authorization where control_id = ?",
+                Integer.class,
+                original.turnId()));
     var fork =
         runtime.createForkedSession(
             UUID.randomUUID(),
@@ -617,11 +636,11 @@ class TurnAuthorizationStorePostgresTest {
   void forgedControlRowsViolateAccountOrOriginThreadForeignKeys() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     var baseline = seedThreadBaseline(store);
+    TurnIdentity seedIdentity = identity(UUID.randomUUID(), 31);
     store.transaction(
         tx -> {
           var payload =
-              new UserMessageCommandPayload(
-                  AgentMessage.user("seed"), identity(UUID.randomUUID(), 31), null, null);
+              new UserMessageCommandPayload(AgentMessage.user("seed"), seedIdentity, null, null);
           tx.threads().lock(baseline.threadId());
           tx.commands()
               .insert(
@@ -681,13 +700,16 @@ class TurnAuthorizationStorePostgresTest {
   }
 
   private static TurnIdentity identity(UUID turnId, long epoch) {
-    return new TurnIdentity(
-        turnId,
-        UUID.randomUUID(),
-        UUID.randomUUID(),
-        new TurnIdentity.AgentRef(branchSettings().agentId(), UUID.randomUUID(), "builtin"),
-        new TurnIdentity.Placement(UUID.randomUUID(), UUID.randomUUID(), "/work/" + epoch),
-        List.of(UUID.randomUUID(), UUID.randomUUID()),
-        epoch);
+    TurnIdentity identity =
+        new TurnIdentity(
+            turnId,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new TurnIdentity.AgentRef(branchSettings().agentId(), UUID.randomUUID(), "builtin"),
+            new TurnIdentity.Placement(UUID.randomUUID(), UUID.randomUUID(), "/work/" + epoch),
+            List.of(UUID.randomUUID(), UUID.randomUUID()),
+            epoch);
+    PostgresqlHarnessStoreFixture.seedAccounts(identity);
+    return identity;
   }
 }

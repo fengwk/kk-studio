@@ -130,9 +130,11 @@ public class HarnessRevocationQuery {
           select t.root_thread_id, s.turn_ref, s.dependency_environment, s.remote_execution
           from surviving s join harness_thread t on t.id = s.thread_id
       )
-      select s.root_thread_id, s.dependency_environment, s.remote_execution, %4$s
+      select s.root_thread_id, s.dependency_environment, s.remote_execution, %4$s,
+             anchor.root_thread_id as anchor_root_thread_id
       from selected s
       left join harness_control_authorization a on a.control_id = s.turn_ref
+      left join harness_thread anchor on anchor.session_id = a.session_id and anchor.id = a.thread_id
       """;
 
   final String activeTurns;
@@ -222,13 +224,18 @@ public class HarnessRevocationQuery {
                     throw new IllegalStateException(
                         "revocation turn authorization snapshot is missing");
                   }
+                  UUID root = rs.getObject("root_thread_id", UUID.class);
+                  UUID anchorRoot = rs.getObject("anchor_root_thread_id", UUID.class);
+                  if (!root.equals(anchorRoot)) {
+                    throw new IllegalStateException(
+                        "revocation control authorization snapshot belongs to another root");
+                  }
                   TurnIdentity identity = TurnAuthorizationStore.mapRow(rs, "auth_");
                   UUID environment = rs.getObject("dependency_environment", UUID.class);
                   boolean remoteMatch =
                       environment != null
                           && dependencies.matchesRemoteEnvironment(identity, environment);
                   boolean matched = remoteMatch || dependencies.matches(identity);
-                  UUID root = rs.getObject("root_thread_id", UUID.class);
                   UUID remote = remoteMatch ? rs.getObject("remote_execution", UUID.class) : null;
                   return new MatchRow(root, remote, matched);
                 })

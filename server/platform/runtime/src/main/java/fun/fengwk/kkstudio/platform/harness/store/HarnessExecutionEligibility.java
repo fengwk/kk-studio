@@ -58,8 +58,14 @@ public class HarnessExecutionEligibility {
                     throw new IllegalStateException(
                         "eligibility turn authorization snapshot is missing");
                   }
+                  UUID rootId = rs.getObject("root_thread_id", UUID.class);
+                  UUID anchorRoot = rs.getObject("anchor_root_thread_id", UUID.class);
+                  if (!rootId.equals(anchorRoot)) {
+                    throw new IllegalStateException(
+                        "eligibility control authorization snapshot belongs to another root");
+                  }
                   return new Dependency(
-                      rs.getObject("root_thread_id", UUID.class),
+                      rootId,
                       check(
                           TurnAuthorizationStore.mapRow(rs, "auth_"),
                           rs.getObject("destination_id", UUID.class),
@@ -107,9 +113,11 @@ public class HarnessExecutionEligibility {
           left join harness_env_operation_exit o on x.kind = 'REMOTE' and o.execution_id = x.execution_id
           where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
       )
-      select i.root_thread_id, i.destination_id, i.source_id, i.epoch, %s
+      select i.root_thread_id, i.destination_id, i.source_id, i.epoch, %s,
+             anchor.root_thread_id as anchor_root_thread_id
       from (select distinct * from identities where turn_ref is not null) i
       left join harness_control_authorization a on a.control_id = i.turn_ref
+      left join harness_thread anchor on anchor.session_id = a.session_id and anchor.id = a.thread_id
       """;
 
   private static final String ACTIVE_ROOTS_SQL =
