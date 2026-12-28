@@ -552,7 +552,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
             "UTC",
             f.agentId(),
             new ChatSpaceScheduleTargetDTO(
-                ScheduleTargetType.CONTINUE, f.threadId(), null, null, null));
+                ScheduleTargetType.CONTINUE, f.threadId(), null, null, null, null));
     var schedule = schedules().create(f.actor(), f.spaceId(), UUID.randomUUID(), draft);
 
     var dispatcher = context.getBean(ChatSpaceScheduleDispatcher.class);

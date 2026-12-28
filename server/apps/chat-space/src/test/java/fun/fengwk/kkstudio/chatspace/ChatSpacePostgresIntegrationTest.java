@@ -1594,8 +1594,8 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-          target_kind,agent_id,environment_id,cwd)
-        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'/work')
+          target_kind,agent_id,environment_id,workspace_mode,cwd)
+        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'EXISTING','/work')
         """)
         .param("id", schedule)
         .param("space", space)
@@ -1675,8 +1675,8 @@ class ChatSpacePostgresIntegrationTest {
       jdbc.sql(
               """
           insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-            target_kind,agent_id,environment_id,cwd)
-          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,'NEW_SESSION',:agent,:env,'/work')
+            target_kind,agent_id,environment_id,workspace_mode,cwd)
+          values (:id,:space,'schedule','message',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:actor,'NEW_SESSION',:agent,:env,'EXISTING','/work')
           """)
           .param("id", schedule)
           .param("space", space)
@@ -1856,8 +1856,8 @@ class ChatSpacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
-          target_kind,agent_id,environment_id,cwd)
-        values (:id,:space,'daily','ping',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'/work')
+          target_kind,agent_id,environment_id,workspace_mode,cwd)
+        values (:id,:space,'daily','ping',true,'{"type":"REPEAT","frequency":"DAILY","localDate":null,"time":"09:00","weekday":null,"minute":null,"cron":null,"catchUpMinutes":10}'::jsonb,'UTC',:owner,'NEW_SESSION',:agent,:env,'EXISTING','/work')
         """)
         .param("id", scheduleId)
         .param("space", space)

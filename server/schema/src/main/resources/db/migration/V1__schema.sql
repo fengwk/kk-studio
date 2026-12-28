@@ -2441,6 +2441,7 @@ create table chat_space_schedule (
     group_id        uuid,
     agent_id        uuid            not null,
     environment_id  uuid,
+    workspace_mode  varchar(16),
     cwd             text,
     session_id      uuid,
     thread_id       uuid,
@@ -2466,9 +2467,12 @@ create table chat_space_schedule (
     constraint ck_chat_space_schedule_time_zone_nonblank check (btrim(time_zone) <> ''),
     constraint ck_chat_space_schedule_version check (version > 0),
     constraint ck_chat_space_schedule_target check (
-        (target_kind = 'NEW_SESSION' and environment_id is not null and cwd is not null
-            and btrim(cwd) <> '' and session_id is null and thread_id is null) or
-        (target_kind in ('CONTINUE', 'BRANCH') and environment_id is null and cwd is null
+        (target_kind = 'NEW_SESSION' and workspace_mode is not null
+            and environment_id is not null and session_id is null and thread_id is null
+            and ((workspace_mode = 'MANAGED' and cwd is null)
+                or (workspace_mode = 'EXISTING' and cwd is not null and btrim(cwd) <> ''))) or
+        (target_kind in ('CONTINUE', 'BRANCH') and workspace_mode is null
+            and environment_id is null and cwd is null
             and group_id is null and session_id is not null and thread_id is not null)
     )
 );
@@ -2495,7 +2499,8 @@ comment on column chat_space_schedule.target_kind is '目标类型：NEW_SESSION
 comment on column chat_space_schedule.group_id is '`NEW_SESSION` 目标分组（其余模式必空）';
 comment on column chat_space_schedule.agent_id is '执行所用的 Agent ID（三种模式均必填）';
 comment on column chat_space_schedule.environment_id is '`NEW_SESSION` 绑定环境（其余模式必空）';
-comment on column chat_space_schedule.cwd is '`NEW_SESSION` 工作目录（其余模式必空）';
+comment on column chat_space_schedule.workspace_mode is '`NEW_SESSION` 工作区模式：MANAGED 或 EXISTING（其余模式必空）';
+comment on column chat_space_schedule.cwd is '`NEW_SESSION` 且 `workspace_mode = EXISTING` 时的用户绝对目录（其余模式及 MANAGED 必空）';
 comment on column chat_space_schedule.session_id is '`CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空）';
 comment on column chat_space_schedule.thread_id is '`CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空）';
 comment on column chat_space_schedule.created_at is '创建时间';

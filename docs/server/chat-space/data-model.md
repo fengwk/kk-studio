@@ -177,7 +177,8 @@ block-beta
 | `group_id` | `uuid` | 可空，复合 FK 同空间分组 | `NEW_SESSION` 目标分组（其余模式必空） |
 | `agent_id` | `uuid` | `NOT NULL`，FK `agent` | 执行所用的 Agent ID（三种模式均必填） |
 | `environment_id` | `uuid` | 可空，FK `environment` | `NEW_SESSION` 绑定环境（其余模式必空） |
-| `cwd` | `text` | 可空 | `NEW_SESSION` 工作目录（其余模式必空） |
+| `workspace_mode` | `varchar(16)` | 可空 | `NEW_SESSION` 工作区模式：MANAGED 或 EXISTING（其余模式必空） |
+| `cwd` | `text` | 可空 | `NEW_SESSION` 且 `workspace_mode = EXISTING` 时的用户绝对目录（其余模式及 MANAGED 必空） |
 | `session_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标会话 ID（`NEW_SESSION` 必空） |
 | `thread_id` | `uuid` | 可空 | `CONTINUE` / `BRANCH` 目标线程 ID（`NEW_SESSION` 必空） |
 | `created_at` | `timestamptz(3)` | `NOT NULL DEFAULT current_timestamp` | 创建时间 |

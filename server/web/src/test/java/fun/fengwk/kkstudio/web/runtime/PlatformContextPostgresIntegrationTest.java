@@ -405,7 +405,12 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
               "UTC",
               agent,
               new ChatSpaceScheduleTargetDTO(
-                  ScheduleTargetType.NEW_SESSION, null, null, environment, "/work"));
+                  ScheduleTargetType.NEW_SESSION,
+                  null,
+                  null,
+                  environment,
+                  "/work",
+                  WorkspaceMode.EXISTING));
       var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
       Instant dueAt = Instant.now().truncatedTo(ChronoUnit.MINUTES).minus(Duration.ofMinutes(1));
       LocalDateTime scheduledLocal = LocalDateTime.ofInstant(dueAt, ZoneOffset.UTC);

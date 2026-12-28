@@ -15,21 +15,33 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
+import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Qualification;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Prepared;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Purpose;
+import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Selection;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation.Target;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
@@ -38,6 +50,7 @@ import fun.fengwk.kkstudio.work.WorkClaim;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -45,14 +58,24 @@ import java.util.UUID;
 /** Claims due schedules, rechecks authorization and submits their occurrences. */
 @Service
 public class ChatSpaceScheduleDispatcher {
+
   private record Preparation(
       @Nullable UUID sessionId,
       @Nullable UUID headEntryId,
-      Grant grant,
+      @Nullable Grant grant,
+      UUID environmentOwnerId,
       AgentRuntime agent,
       UUID commandKey,
       Target target,
-      TurnPreparation.Selection selection) {}
+      @Nullable Selection selection,
+      @Nullable WorkspaceMode mode,
+      @Nullable Directory sourceDirectory) {}
+
+  private record PreparedWorkspace(
+      Prepared turn,
+      @Nullable Placement placement,
+      @Nullable String initialCommit,
+      @Nullable HostStamp stamp) {}
 
   private final ChatSpaceScheduleRepository repository;
   private final ChatSpaceService spaces;
@@ -60,10 +83,14 @@ public class ChatSpaceScheduleDispatcher {
   private final SpaceAccess access;
   private final ChatSpaceScheduleTargets targets;
   private final ChatSpaceSessionCreation sessions;
+  private final ThreadWorkspaces threadWorkspaces;
+  private final WorkspaceVersions workspaceVersions;
+  private final EnvironmentHostQueries hostQueries;
   private final TurnPreparation turnPreparation;
   private final HarnessRuntime harness;
   private final HarnessCommandAcceptanceOrchestrator acceptance;
   private final ModelImageCountLimitResolver imageLimits;
+  private final JdbcClient jdbc;
   private final DurableWorkStore work;
   private final TransactionTemplate writes;
   private final TransactionTemplate runTransactions;
@@ -77,6 +104,9 @@ public class ChatSpaceScheduleDispatcher {
       SpaceAccess access,
       ChatSpaceScheduleTargets targets,
       ChatSpaceSessionCreation sessions,
+      ThreadWorkspaces threadWorkspaces,
+      WorkspaceVersions workspaceVersions,
+      EnvironmentHostQueries hostQueries,
       TurnPreparation turnPreparation,
       HarnessRuntime harness,
       HarnessCommandAcceptanceOrchestrator acceptance,
@@ -91,10 +121,14 @@ public class ChatSpaceScheduleDispatcher {
     this.access = access;
     this.targets = targets;
     this.sessions = sessions;
+    this.threadWorkspaces = threadWorkspaces;
+    this.workspaceVersions = workspaceVersions;
+    this.hostQueries = hostQueries;
     this.turnPreparation = turnPreparation;
     this.harness = harness;
     this.acceptance = acceptance;
     this.imageLimits = imageLimits;
+    this.jdbc = jdbc;
     this.notifications = notifications;
     this.threadOperations = threadOperations;
     this.work =
@@ -182,15 +216,9 @@ public class ChatSpaceScheduleDispatcher {
     if (initial == null) {
       return null;
     }
-    TurnPreparation.Prepared prepared;
+    PreparedWorkspace workspace;
     try {
-      if (schedule.target().type() == ScheduleTargetType.NEW_SESSION) {
-        var cwdStamp =
-            sessions.requireCwd(schedule.target().environmentId(), schedule.target().cwd());
-        prepared = turnPreparation.prepare(initial.selection(), cwdStamp);
-      } else {
-        prepared = turnPreparation.prepare(initial.selection());
-      }
+      workspace = prepareWorkspace(schedule, actor, initial);
     } catch (DomainException rejected) {
       return recordFailure(schedule, actor, occurrence, scheduledAt, rejected, claim);
     }
@@ -204,7 +232,10 @@ public class ChatSpaceScheduleDispatcher {
                     initial.sessionId(),
                     schedule.agentId(),
                     schedule.target(),
-                    schedule.target().type() == ScheduleTargetType.BRANCH);
+                    schedule.target().type() == ScheduleTargetType.BRANCH,
+                    workspace.placement() != null
+                        ? workspace.placement().cwd()
+                        : schedule.target().cwd());
             ScheduleDefinition current =
                 repository
                     .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -228,9 +259,16 @@ public class ChatSpaceScheduleDispatcher {
             if (claim != null && !current.enabled()) {
               throw new StaleClaim();
             }
+            boolean sameGrant =
+                initial.grant() != null
+                    ? currentGrant.equals(initial.grant())
+                    : currentGrant
+                        .placement()
+                        .environmentOwnerId()
+                        .equals(initial.environmentOwnerId());
             if (current.version() != schedule.version()
                 || !current.ownerUserId().equals(actor)
-                || !currentGrant.equals(initial.grant())) {
+                || !sameGrant) {
               throw DomainException.conflict(
                   "SCHEDULE_CHANGED", "Schedule changed before submission");
             }
@@ -239,21 +277,60 @@ public class ChatSpaceScheduleDispatcher {
               throw DomainException.conflict(
                   "TURN_SELECTION_CHANGED", "Agent configuration changed");
             }
+            if (initial.sourceDirectory() != null) {
+              var currentDirectory =
+                  threadWorkspaces
+                      .find(schedule.target().threadId())
+                      .orElseThrow(ChatSpaceScheduleRules::notFound);
+              if (!initial.sourceDirectory().equals(currentDirectory)) {
+                throw DomainException.conflict(
+                    "TURN_PLACEMENT_CHANGED", "Source workspace changed");
+              }
+            }
+            if (schedule.target().type() == ScheduleTargetType.BRANCH) {
+              threadOperations.requireFreeForBranch(schedule.target().threadId());
+            } else if (schedule.target().type() == ScheduleTargetType.CONTINUE) {
+              threadOperations.requireFree(schedule.target().threadId());
+            }
+            boolean managedBranch =
+                schedule.target().type() == ScheduleTargetType.BRANCH
+                    && initial.mode() == WorkspaceMode.MANAGED;
+            if (managedBranch) {
+              if (workspaceVersions.isPending(schedule.target().threadId())) {
+                throw DomainException.conflict(
+                    "WORKSPACE_CHECKPOINT_PENDING", "Workspace checkpoint is still pending");
+              }
+              requireSourceHeadAndIdle(schedule.target().threadId(), initial.headEntryId());
+            }
+            Placement placement =
+                workspace.placement() == null
+                    ? currentGrant.placement()
+                    : new Placement(
+                        currentGrant.placement().environmentId(),
+                        currentGrant.placement().environmentOwnerId(),
+                        workspace.placement().cwd());
+            if (workspace.stamp() != null) {
+              hostQueries.requireCurrent(workspace.stamp());
+            }
             var currentSelection =
                 turnPreparation.select(
                     Purpose.MESSAGE,
                     actor,
                     initial.target(),
                     currentGrant.spaceId(),
-                    currentGrant.placement(),
+                    placement,
                     currentAgent);
-            String preparation = turnPreparation.freeze(prepared, currentSelection);
-            if (schedule.target().type() == ScheduleTargetType.BRANCH) {
-              threadOperations.requireFreeForBranch(schedule.target().threadId());
-            } else if (schedule.target().type() == ScheduleTargetType.CONTINUE) {
-              threadOperations.requireFree(schedule.target().threadId());
-            }
-            UUID output = submit(actor, current, initial, currentAgent, preparation, currentGrant);
+            String preparation = turnPreparation.freeze(workspace.turn(), currentSelection);
+            UUID output =
+                submit(
+                    actor,
+                    current,
+                    initial,
+                    currentAgent,
+                    preparation,
+                    currentGrant,
+                    placement,
+                    workspace.initialCommit());
             Instant after = repository.now();
             Instant next = claim == null ? null : following(current, after);
             var record =
@@ -282,14 +359,34 @@ public class ChatSpaceScheduleDispatcher {
     UUID head = beforePreparation == null ? null : beforePreparation.headEntryId();
     return writes.execute(
         status -> {
-          Grant grant =
-              targets.lockTarget(
-                  actor,
-                  schedule.chatSpaceId(),
-                  sessionId,
-                  schedule.agentId(),
-                  schedule.target(),
-                  false);
+          boolean managedNew =
+              schedule.target().type() == ScheduleTargetType.NEW_SESSION
+                  && schedule.target().workspaceMode() == WorkspaceMode.MANAGED;
+          List<Qualification> templateGrants = null;
+          Grant grant = null;
+          UUID environmentOwnerId;
+          if (managedNew) {
+            templateGrants =
+                targets.lockManagedTemplate(
+                    actor,
+                    schedule.chatSpaceId(),
+                    schedule.target().environmentId(),
+                    schedule.target().groupId(),
+                    schedule.agentId());
+            environmentOwnerId =
+                ChatSpaceScheduleTargets.ownerOf(
+                    templateGrants, AssetKind.ENVIRONMENT, schedule.target().environmentId());
+          } else {
+            grant =
+                targets.lockTarget(
+                    actor,
+                    schedule.chatSpaceId(),
+                    sessionId,
+                    schedule.agentId(),
+                    schedule.target(),
+                    false);
+            environmentOwnerId = grant.placement().environmentOwnerId();
+          }
           ScheduleDefinition current =
               repository
                   .find(schedule.chatSpaceId(), schedule.id(), true)
@@ -302,20 +399,32 @@ public class ChatSpaceScheduleDispatcher {
             throw DomainException.conflict(
                 "SCHEDULE_CHANGED", "Schedule changed before preparation");
           }
-          if (claim != null
-              && !applyTickAction(
-                  lockedTargetAction(schedule, scheduledAt, grant, expired),
-                  current,
-                  occurrence,
-                  scheduledAt,
-                  claim)) {
-            return null;
+          if (claim != null) {
+            UUID tickEnvironment =
+                grant != null
+                    ? grant.placement().environmentId()
+                    : schedule.target().environmentId();
+            if (!applyTickAction(
+                tickAction(
+                    acceptsTick(schedule, scheduledAt, tickEnvironment, false), false, expired),
+                current,
+                occurrence,
+                scheduledAt,
+                claim)) {
+              return null;
+            }
           }
           if (schedule.target().type() == ScheduleTargetType.BRANCH
               && !harness.isTreeConverged(schedule.target().threadId())) {
             throw DomainException.conflict("TURN_BUSY", "Source has an active turn");
           }
-          AgentRuntime agent = targets.resolveAgent(schedule.agentId(), grant);
+          AgentRuntime agent =
+              grant != null
+                  ? targets.resolveAgent(schedule.agentId(), grant)
+                  : targets.resolveAgent(
+                      schedule.agentId(),
+                      ChatSpaceScheduleTargets.ownerOf(
+                          templateGrants, AssetKind.AGENT, schedule.agentId()));
           UUID key =
               UUID.nameUUIDFromBytes(
                   (schedule.id() + ":" + occurrence).getBytes(StandardCharsets.UTF_8));
@@ -329,11 +438,136 @@ public class ChatSpaceScheduleDispatcher {
                   ? ChatSpaceSessionCreation.id("schedule-thread", key.toString())
                   : schedule.target().threadId();
           var target = new Target(sessionTarget, threadTarget);
+          WorkspaceMode mode =
+              schedule.target().type() == ScheduleTargetType.NEW_SESSION
+                  ? schedule.target().workspaceMode()
+                  : null;
+          Directory sourceDirectory = null;
+          if (schedule.target().type() == ScheduleTargetType.BRANCH) {
+            sourceDirectory =
+                threadWorkspaces
+                    .find(schedule.target().threadId())
+                    .orElseThrow(ChatSpaceScheduleRules::notFound);
+            mode = sourceDirectory.mode();
+            if (mode == WorkspaceMode.MANAGED
+                && workspaceVersions.isPending(schedule.target().threadId())) {
+              throw DomainException.conflict(
+                  "WORKSPACE_CHECKPOINT_PENDING", "Workspace checkpoint is still pending");
+            }
+          }
           var selection =
-              turnPreparation.select(
-                  Purpose.MESSAGE, actor, target, grant.spaceId(), grant.placement(), agent);
-          return new Preparation(sessionId, head, grant, agent, key, target, selection);
+              mode == WorkspaceMode.MANAGED
+                  ? null
+                  : turnPreparation.select(
+                      Purpose.MESSAGE, actor, target, grant.spaceId(), grant.placement(), agent);
+          return new Preparation(
+              sessionId,
+              head,
+              grant,
+              environmentOwnerId,
+              agent,
+              key,
+              target,
+              selection,
+              mode,
+              sourceDirectory);
         });
+  }
+
+  /** Resolves or materializes the actual target directory outside database locks. */
+  private PreparedWorkspace prepareWorkspace(
+      ScheduleDefinition schedule, UUID actor, Preparation initial) {
+    var target = schedule.target();
+    if (target.type() == ScheduleTargetType.NEW_SESSION) {
+      if (target.workspaceMode() == WorkspaceMode.EXISTING) {
+        HostStamp cwdStamp = sessions.requireCwd(target.environmentId(), target.cwd());
+        return new PreparedWorkspace(
+            turnPreparation.prepare(initial.selection(), cwdStamp), null, null, cwdStamp);
+      }
+      HostStamp stamp = sessions.readyHost(target.environmentId());
+      HostWorkspace hostWorkspace = sessions.requireHostWorkspace(stamp);
+      var checkout =
+          hostWorkspace.prepare(
+              new HostWorkspace.Target(
+                  stamp, initial.target().sessionId(), initial.target().threadId()));
+      String commit = ChatSpaceSessionCreation.checkoutCommit(checkout);
+      var placement =
+          new Placement(
+              target.environmentId(),
+              initial.environmentOwnerId(),
+              ChatSpaceSessionCreation.checkoutDirectory(checkout));
+      var selection =
+          select(actor, schedule.chatSpaceId(), initial.target(), placement, initial.agent());
+      return new PreparedWorkspace(
+          turnPreparation.prepare(selection, stamp), placement, commit, stamp);
+    }
+    if (target.type() == ScheduleTargetType.BRANCH
+        && initial.mode() == WorkspaceMode.MANAGED
+        && initial.sourceDirectory() != null) {
+      var source = initial.sourceDirectory();
+      UUID sourceThread = target.threadId();
+      UUID branchThread = initial.target().threadId();
+      UUID baselineHead = Objects.requireNonNull(initial.headEntryId());
+      HostStamp stamp = sessions.readyHost(source.environmentId());
+      HostWorkspace hostWorkspace = sessions.requireHostWorkspace(stamp);
+      // Recheck grant, stable head and idle state in a short transaction before host I/O.
+      writes.executeWithoutResult(
+          status -> {
+            targets.lockTarget(
+                actor,
+                schedule.chatSpaceId(),
+                source.sessionId(),
+                schedule.agentId(),
+                target,
+                false);
+            threadOperations.requireFree(sourceThread);
+            requireSourceHeadAndIdle(sourceThread, baselineHead);
+            if (workspaceVersions.isPending(sourceThread)) {
+              throw DomainException.conflict(
+                  "WORKSPACE_CHECKPOINT_PENDING", "Workspace checkpoint is still pending");
+            }
+          });
+      String snapshot =
+          ChatSpaceSessionCreation.snapshotCurrent(
+              hostWorkspace,
+              new HostWorkspace.Target(stamp, source.sessionId(), sourceThread),
+              initial.commandKey());
+      var checkout =
+          hostWorkspace.fork(
+              new HostWorkspace.Target(stamp, source.sessionId(), branchThread), snapshot);
+      String commit = ChatSpaceSessionCreation.checkoutCommit(checkout);
+      var branchPlacement =
+          new Placement(
+              source.environmentId(),
+              initial.grant().placement().environmentOwnerId(),
+              ChatSpaceSessionCreation.checkoutDirectory(checkout));
+      var selection =
+          select(actor, schedule.chatSpaceId(), initial.target(), branchPlacement, initial.agent());
+      return new PreparedWorkspace(
+          turnPreparation.prepare(selection, stamp), branchPlacement, commit, stamp);
+    }
+    return new PreparedWorkspace(
+        turnPreparation.prepare(Objects.requireNonNull(initial.selection())), null, null, null);
+  }
+
+  private Selection select(
+      UUID actor, UUID spaceId, Target target, Placement placement, AgentRuntime agent) {
+    return Objects.requireNonNull(
+        writes.execute(
+            status ->
+                turnPreparation.select(Purpose.MESSAGE, actor, target, spaceId, placement, agent)));
+  }
+
+  private void requireSourceHeadAndIdle(UUID source, UUID baselineHead) {
+    ThreadState current =
+        harness.findThreadState(source).orElseThrow(() -> DomainException.notFound("thread"));
+    if (!baselineHead.equals(current.headEntryId())) {
+      throw DomainException.conflict(
+          HarnessConflictReason.TURN_HEAD_CHANGED.name(), "Source Thread head changed");
+    }
+    if (!harness.isTreeConverged(source)) {
+      throw DomainException.conflict("TURN_BUSY", "Source has active execution");
+    }
   }
 
   private @Nullable ScheduleRun recordFailure(
@@ -533,7 +767,9 @@ public class ChatSpaceScheduleDispatcher {
       Preparation initial,
       AgentRuntime agent,
       String preparation,
-      Grant grant) {
+      Grant grant,
+      Placement placement,
+      @Nullable String initialCommit) {
     UUID key = initial.commandKey();
     var opening =
         new OpeningTurn(
@@ -542,7 +778,7 @@ public class ChatSpaceScheduleDispatcher {
             agent.executionOverride(),
             AgentMessage.user(schedule.message()),
             AgentRuntimeAdapter.ref(agent),
-            grant.placement(),
+            placement,
             grant.spaceId(),
             preparation);
     var target = schedule.target();
@@ -563,6 +799,14 @@ public class ChatSpaceScheduleDispatcher {
                 "Scheduled " + key,
                 opening,
                 limit);
+        if (initial.mode() == WorkspaceMode.MANAGED && !replay) {
+          ChatSpaceSessionCreation.insertManagedThreadWorkspace(
+              jdbc,
+              Objects.requireNonNull(initial.sessionId()),
+              newThread,
+              placement.cwd(),
+              Objects.requireNonNull(initialCommit, "initialCommit"));
+        }
         if (!replay) {
           spaces.advanceTree(schedule.chatSpaceId());
         }
@@ -581,9 +825,9 @@ public class ChatSpaceScheduleDispatcher {
               newThread,
               schedule.title(),
               ChatSpaceSessionCreation.sha256(key.toString()),
-              WorkspaceMode.EXISTING,
-              null,
-              grant.placement(),
+              target.workspaceMode(),
+              initialCommit,
+              placement,
               new BranchSettings(agent.agentId(), agent.executionOverride()),
               opening,
               limit)

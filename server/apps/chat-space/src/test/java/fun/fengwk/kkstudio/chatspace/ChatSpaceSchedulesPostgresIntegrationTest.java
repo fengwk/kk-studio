@@ -9,8 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.flywaydb.core.Flyway;
@@ -20,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
@@ -52,6 +57,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
@@ -110,6 +117,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
@@ -127,6 +135,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -147,6 +156,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   private JdbcClient jdbc;
   private Instant scheduleNow;
   private AgentRuntimeReader agentRuntimes;
+  private EnvironmentHostQueries hostQueries;
+  private HostWorkspace hostWorkspace;
+  private HarnessCommandAcceptanceOrchestrator acceptanceMock;
   private HarnessStore harnessStore;
   private HarnessRuntime harness;
   private ChatSpaceService spaces;
@@ -194,6 +206,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     context.registerBean(JdbcTransactionManager.class, () -> transactions);
     context.registerBean(TransactionTemplate.class, () -> new TransactionTemplate(transactions));
+    context.registerBean(
+        WorkspaceVersions.class,
+        () -> new PostgresqlWorkspaceVersions(JdbcClient.create(dataSource)));
     // Control only schedule decisions; work claims and leases still use PostgreSQL time.
     context.registerBean(
         "timedRepository",
@@ -242,9 +257,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         });
     context.registerBean(SessionDirectoryProbe.class, () -> mock(SessionDirectoryProbe.class));
     // The package scan includes the host directory browser; schedules never browse host folders.
-    context.registerBean(EnvironmentHostQueries.class, () -> mock(EnvironmentHostQueries.class));
-    context.registerBean(WorkspaceVersions.class, () -> mock(WorkspaceVersions.class));
-    context.registerBean(HostWorkspace.class, () -> mock(HostWorkspace.class));
+    hostQueries = mock(EnvironmentHostQueries.class);
+    context.registerBean(EnvironmentHostQueries.class, () -> hostQueries);
+    hostWorkspace = mock(HostWorkspace.class);
+    context.registerBean(HostWorkspace.class, () -> hostWorkspace);
     agentRuntimes = mock(AgentRuntimeReader.class);
     context.registerBean(AgentRuntimeReader.class, () -> agentRuntimes);
     context.registerBean(TurnPreparation.class, this::mockTurnPreparation);
@@ -382,7 +398,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 null),
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(
+                ScheduleTargetType.CONTINUE, thread, null, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
     var result = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
     assertEquals(ScheduleRunOutcome.SKIPPED, result.result());
@@ -409,7 +426,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             trigger,
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(
+                ScheduleTargetType.CONTINUE, thread, null, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
     jdbc.sql(
@@ -476,7 +494,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             trigger,
             "UTC",
             agent,
-            new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null));
+            new ChatSpaceScheduleTargetDTO(
+                ScheduleTargetType.CONTINUE, thread, null, null, null, null));
     var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
 
     var paused =
@@ -551,7 +570,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   void newSessionScheduleUsesCreatorAndReplayDoesNotCreateAnotherRoot() {
     var target =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, "/schedule-work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
     var schedule =
         schedules.create(
             actor,
@@ -661,7 +685,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 "UTC",
                 agent,
                 new ChatSpaceScheduleTargetDTO(
-                    ScheduleTargetType.BRANCH, thread, null, null, null)));
+                    ScheduleTargetType.BRANCH, thread, null, null, null, null)));
     long treeVersion = spaces.requireMember(actor, space).treeVersion();
     UUID requestKey = UUID.randomUUID();
     var run = dispatcher.run(actor, space, schedule.id(), requestKey);
@@ -948,15 +972,30 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     UUID editorAgent = agent(editor);
     var available =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment(editor), "/schedule-work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment(editor),
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
     var missing =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            UUID.randomUUID(),
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
     var privateTarget =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, "/schedule-work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
     var malformed =
-        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null);
+        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null, null);
 
     assertAll(
         () -> assertEditRequiresCreator(created.id(), editor, editorAgent, available),
@@ -1022,31 +1061,42 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertTargetRejected(
         "INVALID_SCHEDULE",
         trigger,
-        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null));
+        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, null, null, null, null, null));
     assertTargetRejected(
         "RESOURCE_NOT_FOUND",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.CONTINUE, UUID.randomUUID(), null, null, null));
-    assertTargetRejected(
-        "INVALID_SCHEDULE",
-        trigger,
-        new ChatSpaceScheduleTargetDTO(ScheduleTargetType.BRANCH, thread, null, environment, null));
-    assertTargetRejected(
-        "RESOURCE_NOT_FOUND",
-        trigger,
-        new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.BRANCH, UUID.randomUUID(), null, null, null));
+            ScheduleTargetType.CONTINUE, UUID.randomUUID(), null, null, null, null));
     assertTargetRejected(
         "INVALID_SCHEDULE",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, "relative"));
+            ScheduleTargetType.BRANCH, thread, null, environment, null, null));
     assertTargetRejected(
         "RESOURCE_NOT_FOUND",
         trigger,
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, UUID.randomUUID(), "/schedule-work"));
+            ScheduleTargetType.BRANCH, UUID.randomUUID(), null, null, null, null));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "relative",
+            WorkspaceMode.EXISTING));
+    assertTargetRejected(
+        "RESOURCE_NOT_FOUND",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            UUID.randomUUID(),
+            "/schedule-work",
+            WorkspaceMode.EXISTING));
     assertTrue(schedules.list(actor, space).isEmpty());
   }
 
@@ -1753,7 +1803,12 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
             10);
     var target =
         new ChatSpaceScheduleTargetDTO(
-            ScheduleTargetType.NEW_SESSION, null, null, environment, "/work");
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "/work",
+            WorkspaceMode.EXISTING);
     var created =
         schedules.create(
             actor, space, UUID.randomUUID(), draft("once", once("2099-01-01"), target));
@@ -1772,6 +1827,513 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertTrue(schedules.list(actor, space).getFirst().enabled());
     assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
     assertNoTurn();
+  }
+
+  @Test
+  void scheduleTargetsRequireExplicitModeAndStrictDirectoryShape() {
+    var trigger = once("2099-01-01");
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, "/work", null));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION,
+            null,
+            null,
+            environment,
+            "/work",
+            WorkspaceMode.MANAGED));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, null, WorkspaceMode.EXISTING));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, " ", WorkspaceMode.EXISTING));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.CONTINUE, thread, null, null, null, WorkspaceMode.EXISTING));
+    assertTargetRejected(
+        "INVALID_SCHEDULE",
+        trigger,
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.BRANCH, thread, null, null, null, WorkspaceMode.MANAGED));
+
+    var managedTarget =
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, null, WorkspaceMode.MANAGED);
+    UUID key = UUID.randomUUID();
+    var draft = draft("input", trigger, managedTarget);
+    var created = schedules.create(actor, space, key, draft);
+    assertEquals(created, schedules.create(actor, space, key, draft));
+    assertEquals(
+        "IDEMPOTENCY_KEY_REUSED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    schedules.create(
+                        actor,
+                        space,
+                        key,
+                        draft(
+                            "input",
+                            trigger,
+                            new ChatSpaceScheduleTargetDTO(
+                                ScheduleTargetType.NEW_SESSION,
+                                null,
+                                null,
+                                environment,
+                                "/work",
+                                WorkspaceMode.EXISTING))))
+            .reason());
+    assertEquals(WorkspaceMode.MANAGED, created.target().workspaceMode());
+    assertNull(created.target().cwd());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from chat_space_schedule where id=:id"
+                    + " and workspace_mode='MANAGED' and cwd is null")
+            .param("id", created.id())
+            .query(Long.class)
+            .single());
+
+    var patched =
+        schedules.patch(
+            actor,
+            space,
+            created.id(),
+            new ChatSpaceSchedulePatchDTO(
+                Long.toString(created.version()),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new ChatSpaceScheduleTargetDTO(
+                    ScheduleTargetType.NEW_SESSION,
+                    null,
+                    null,
+                    environment,
+                    "/work",
+                    WorkspaceMode.EXISTING)));
+    assertEquals(WorkspaceMode.EXISTING, patched.target().workspaceMode());
+    assertEquals("/work", patched.target().cwd());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from chat_space_schedule where id=:id"
+                    + " and workspace_mode='EXISTING' and cwd='/work'")
+            .param("id", created.id())
+            .query(Long.class)
+            .single());
+    assertTrue(schedules.list(actor, space).stream().noneMatch(s -> s.id().equals(key)));
+  }
+
+  @Test
+  void managedNewSessionSchedulePreparesWorkspaceAndPersistsThreadCwd() {
+    stubManagedHost();
+    String commit = "b".repeat(40);
+    when(hostWorkspace.prepare(any()))
+        .thenAnswer(
+            invocation -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              HostWorkspace.Target target = invocation.getArgument(0);
+              return new HostWorkspace.Checkout("/managed/" + target.threadId(), commit);
+            });
+    var target =
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION, null, null, environment, null, WorkspaceMode.MANAGED);
+    var schedule =
+        schedules.create(
+            actor, space, UUID.randomUUID(), draft("managed", once("2099-01-01"), target));
+
+    UUID requestKey = UUID.randomUUID();
+    var run = dispatcher.run(actor, space, schedule.id(), requestKey);
+    assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
+    UUID branchRoot = run.outputThreadId();
+    assertEquals(run, dispatcher.run(actor, space, schedule.id(), requestKey));
+    verify(hostWorkspace, times(1)).prepare(any());
+
+    String expectedCwd = "/managed/" + branchRoot;
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from chat_space_session s join harness_thread t on t.session_id=s.session_id"
+                    + " where t.id=:thread and s.workspace_mode='MANAGED' and s.cwd is null")
+            .param("thread", branchRoot)
+            .query(Long.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from chat_space_thread_workspace where thread_id=:thread"
+                    + " and cwd=:cwd and initial_commit=:commit")
+            .param("thread", branchRoot)
+            .param("cwd", expectedCwd)
+            .param("commit", commit)
+            .query(Long.class)
+            .single());
+    var directory = context.getBean(ChatSpaceThreadWorkspaces.class).find(branchRoot).orElseThrow();
+    assertEquals(WorkspaceMode.MANAGED, directory.mode());
+    assertEquals(expectedCwd, directory.cwd());
+    assertEquals(
+        expectedCwd,
+        context.getBean(ChatSpaceTreeProjection.class).project(actor, space).sessions().stream()
+            .filter(s -> s.id().equals(directory.sessionId()))
+            .findFirst()
+            .orElseThrow()
+            .threads()
+            .stream()
+            .filter(t -> t.id().equals(branchRoot))
+            .findFirst()
+            .orElseThrow()
+            .cwd());
+  }
+
+  @Test
+  void managedBranchScheduleForksCurrentFilesIntoIndependentWorkspace() {
+    var source = seedManagedSource("/managed/source-root");
+    stubManagedHost();
+    String snapshotCommit = "c".repeat(40);
+    when(hostWorkspace.snapshot(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              return snapshotCommit;
+            });
+    when(hostWorkspace.fork(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              HostWorkspace.Target target = invocation.getArgument(0);
+              assertEquals(source.sessionId(), target.sessionId());
+              assertEquals(snapshotCommit, invocation.getArgument(1));
+              return new HostWorkspace.Checkout(
+                  "/managed/branch-" + target.threadId(), "d".repeat(40));
+            });
+    var schedule =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            draft(
+                "managed branch",
+                once("2099-01-01"),
+                new ChatSpaceScheduleTargetDTO(
+                    ScheduleTargetType.BRANCH, source.threadId(), null, null, null, null)));
+
+    UUID requestKey = UUID.randomUUID();
+    var run = dispatcher.run(actor, space, schedule.id(), requestKey);
+    assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
+    UUID branchThread = run.outputThreadId();
+    assertEquals(run, dispatcher.run(actor, space, schedule.id(), requestKey));
+    verify(hostWorkspace, times(1)).snapshot(any(), any());
+    verify(hostWorkspace, times(1)).fork(any(), any());
+
+    String branchCwd = "/managed/branch-" + branchThread;
+    assertEquals(
+        source.cwd(),
+        context
+            .getBean(ChatSpaceThreadWorkspaces.class)
+            .find(source.threadId())
+            .orElseThrow()
+            .cwd());
+    assertEquals(
+        branchCwd,
+        context.getBean(ChatSpaceThreadWorkspaces.class).find(branchThread).orElseThrow().cwd());
+    assertEquals(2L, workspaceRowCount(source.sessionId()));
+    assertEquals(
+        source.sessionId(),
+        jdbc.sql("select session_id from harness_thread where id=:id")
+            .param("id", branchThread)
+            .query(UUID.class)
+            .single());
+    var acceptance = acceptanceMock;
+    ArgumentCaptor<OpeningTurn> openings = ArgumentCaptor.forClass(OpeningTurn.class);
+    verify(acceptance)
+        .createExecutionBranch(
+            eq(source.threadId()),
+            eq(source.head()),
+            isNull(),
+            eq(branchThread),
+            any(),
+            openings.capture(),
+            any());
+    assertEquals(branchCwd, openings.getValue().placement().cwd());
+  }
+
+  @Test
+  void continueOnManagedThreadUsesActualThreadWorkspaceDirectory() {
+    var source = seedManagedSource("/managed/continue-cwd");
+    var schedule =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            draft(
+                "continue managed",
+                once("2099-01-01"),
+                new ChatSpaceScheduleTargetDTO(
+                    ScheduleTargetType.CONTINUE, source.threadId(), null, null, null, null)));
+    var run = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
+    assertEquals(ScheduleRunOutcome.SUBMITTED, run.result(), run::reason);
+
+    var acceptance = acceptanceMock;
+    ArgumentCaptor<TurnCommand> commands = ArgumentCaptor.forClass(TurnCommand.class);
+    verify(acceptance).submitTurn(commands.capture(), any(), isNull());
+    TurnCommand.Start start = (TurnCommand.Start) commands.getValue();
+    assertEquals(source.threadId(), start.threadId());
+    assertEquals(source.cwd(), start.placement().cwd());
+  }
+
+  @Test
+  void managedBranchWaitsForPendingCheckpointBeforeTouchingHost() {
+    var source = seedManagedSource("/managed/pending-source");
+    stubManagedHost();
+    jdbc.sql(
+            "insert into workspace_checkpoint(session_id,turn_end_entry_id,thread_id,environment_id,daemon_instance_id)"
+                + " values(:session,:end,:thread,:env,:daemon)")
+        .param("session", source.sessionId())
+        .param("end", source.head())
+        .param("thread", source.threadId())
+        .param("env", environment)
+        .param("daemon", UUID.randomUUID())
+        .update();
+    var schedule =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            draft(
+                "branch pending",
+                once("2099-01-01"),
+                new ChatSpaceScheduleTargetDTO(
+                    ScheduleTargetType.BRANCH, source.threadId(), null, null, null, null)));
+
+    var blocked = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
+    assertEquals(ScheduleRunOutcome.NOT_SUBMITTED, blocked.result());
+    assertEquals("WORKSPACE_CHECKPOINT_PENDING", blocked.reason());
+    verify(hostWorkspace, never()).snapshot(any(), any());
+    verify(hostWorkspace, never()).fork(any(), any());
+
+    jdbc.sql("delete from workspace_checkpoint where turn_end_entry_id=:end")
+        .param("end", source.head())
+        .update();
+    when(hostWorkspace.snapshot(any(), any())).thenReturn("e".repeat(40));
+    when(hostWorkspace.fork(any(), any()))
+        .thenAnswer(inv -> new HostWorkspace.Checkout("/managed/after-pending", "f".repeat(40)));
+    var submitted = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
+    assertEquals(ScheduleRunOutcome.SUBMITTED, submitted.result(), submitted::reason);
+    verify(hostWorkspace, times(1)).snapshot(any(), any());
+    verify(hostWorkspace, times(1)).fork(any(), any());
+  }
+
+  @Test
+  void managedBranchHeadChangeDuringSnapshotDoesNotCommitWorkspaceRow() {
+    var source = seedManagedSource("/managed/head-source");
+    stubManagedHost();
+    when(hostWorkspace.snapshot(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              harnessStore.transaction(
+                  tx -> {
+                    var locked = tx.threads().lock(source.threadId()).orElseThrow();
+                    UUID moved = tx.nextId();
+                    tx.entries()
+                        .insert(
+                            new Entry(
+                                moved,
+                                source.sessionId(),
+                                source.head(),
+                                new TurnStartPayload(
+                                    TurnStartReason.INPUT,
+                                    new BranchSettings(agent, null),
+                                    source.threadId()),
+                                tx.now()));
+                    tx.threads().update(locked.advanceHead(moved, tx.now()));
+                    return null;
+                  });
+              return "c".repeat(40);
+            });
+    when(hostWorkspace.fork(any(), any()))
+        .thenReturn(new HostWorkspace.Checkout("/managed/discarded-branch", "d".repeat(40)));
+    var schedule =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            draft(
+                "branch head race",
+                once("2099-01-01"),
+                new ChatSpaceScheduleTargetDTO(
+                    ScheduleTargetType.BRANCH, source.threadId(), null, null, null, null)));
+
+    var failed = dispatcher.run(actor, space, schedule.id(), UUID.randomUUID());
+    assertEquals(ScheduleRunOutcome.NOT_SUBMITTED, failed.result());
+    assertEquals("TURN_HEAD_CHANGED", failed.reason());
+    assertEquals(1L, workspaceRowCount(source.sessionId()));
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from harness_thread where session_id=:session")
+            .param("session", source.sessionId())
+            .query(Long.class)
+            .single());
+  }
+
+  @Test
+  void managedBranchAuthorizationLossDuringSnapshotDisablesWithoutWorkspaceRow() {
+    Instant tick = previousMinute();
+    var source = seedManagedSource("/managed/revoke-source");
+    stubManagedHost();
+    when(hostWorkspace.snapshot(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              deleteAgent();
+              return "c".repeat(40);
+            });
+    when(hostWorkspace.fork(any(), any()))
+        .thenReturn(new HostWorkspace.Checkout("/managed/revoked-branch", "d".repeat(40)));
+    var created =
+        schedules.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceScheduleDraftDTO(
+                "Scheduled branch",
+                "branch input",
+                true,
+                dailyAt(tick),
+                "UTC",
+                agent,
+                new ChatSpaceScheduleTargetDTO(
+                    ScheduleTargetType.BRANCH, source.threadId(), null, null, null, null)));
+    setWorkDue(created.id(), tick);
+
+    dispatcher.dispatch(dispatcher.claim().orElseThrow());
+
+    assertFalse(schedules.list(actor, space).getFirst().enabled());
+    assertTrue(schedules.runs(actor, space, created.id(), null).items().isEmpty());
+    assertEquals(1L, workspaceRowCount(source.sessionId()));
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from harness_thread where session_id=:session")
+            .param("session", source.sessionId())
+            .query(Long.class)
+            .single());
+  }
+
+  private record ManagedSource(UUID sessionId, UUID threadId, UUID head, String cwd) {}
+
+  private ManagedSource seedManagedSource(String cwd) {
+    UUID managedThread = UUID.randomUUID();
+    UUID rootHead = UUID.randomUUID();
+    BranchSettings settings =
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("scheduled-agent".getBytes(StandardCharsets.UTF_8)),
+            BuiltinExecution.of(
+                UUID.nameUUIDFromBytes("test".getBytes(StandardCharsets.UTF_8)), null));
+    seedRoot(managedThread, rootHead, settings);
+    UUID sessionId = harness.findThreadState(managedThread).orElseThrow().sessionId();
+    jdbc.sql(
+            "insert into chat_space_session(workspace_mode,space_id,group_id,position,session_id,environment_id,cwd,created_by_user_id)"
+                + " select 'MANAGED',:space,null,coalesce(max(position)+1,0),:session,:environment,null,:actor"
+                + " from chat_space_session where space_id=:space")
+        .param("space", space)
+        .param("session", sessionId)
+        .param("environment", environment)
+        .param("actor", actor)
+        .update();
+    jdbc.sql(
+            "insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)"
+                + " values(:session,:thread,:cwd,:commit)")
+        .param("session", sessionId)
+        .param("thread", managedThread)
+        .param("cwd", cwd)
+        .param("commit", "a".repeat(40))
+        .update();
+    UUID end =
+        harnessStore.transaction(
+            tx -> {
+              var state = tx.threads().lock(managedThread).orElseThrow();
+              var turnSettings =
+                  ((RootPayload) tx.entries().find(rootHead).orElseThrow().payload()).settings();
+              UUID start = tx.nextId();
+              UUID user = tx.nextId();
+              UUID assistant = tx.nextId();
+              UUID endId = tx.nextId();
+              var now = tx.now();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          start,
+                          sessionId,
+                          rootHead,
+                          new TurnStartPayload(TurnStartReason.INPUT, turnSettings, managedThread),
+                          now));
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          user,
+                          sessionId,
+                          start,
+                          new MessagePayload(AgentMessage.user("Question"), null, null),
+                          now));
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          assistant,
+                          sessionId,
+                          user,
+                          new MessagePayload(
+                              new AgentMessage(
+                                  AgentMessageRole.ASSISTANT,
+                                  List.of(new TextMessageContent("Answer"))),
+                              new AssistantMessageMetadata(
+                                  GenerationStopReason.COMPLETE,
+                                  new ModelUsage(1L, 1L, 0L, 0L, Map.of(), 0L, 2L)),
+                              null),
+                          now));
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          endId,
+                          sessionId,
+                          assistant,
+                          new TurnEndPayload(start, TurnEndOutcome.COMPLETED, false, null),
+                          now));
+              tx.threads().update(state.advanceHead(endId, now));
+              return endId;
+            });
+    return new ManagedSource(sessionId, managedThread, end, cwd);
+  }
+
+  private void stubManagedHost() {
+    UUID instanceId = UUID.randomUUID();
+    when(hostQueries.ready(any()))
+        .thenAnswer(
+            invocation ->
+                Optional.of(
+                    new HostStamp(invocation.getArgument(0, EnvironmentId.class), instanceId)));
+    when(hostWorkspace.available(any())).thenReturn(true);
+  }
+
+  private long workspaceRowCount(UUID sessionId) {
+    return jdbc.sql("select count(*) from chat_space_thread_workspace where session_id=:session")
+        .param("session", sessionId)
+        .query(Long.class)
+        .single();
   }
 
   private Instant previousMinute() {
@@ -1815,7 +2377,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   }
 
   private ChatSpaceScheduleTargetDTO continueTarget() {
-    return new ChatSpaceScheduleTargetDTO(ScheduleTargetType.CONTINUE, thread, null, null, null);
+    return new ChatSpaceScheduleTargetDTO(
+        ScheduleTargetType.CONTINUE, thread, null, null, null, null);
   }
 
   private static ScheduleTriggerDTO once(String date) {
@@ -2050,7 +2613,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
 
   private HarnessCommandAcceptanceOrchestrator mockAcceptance() {
     HarnessCommandAcceptanceOrchestrator acceptance =
-        mock(HarnessCommandAcceptanceOrchestrator.class);
+        this.acceptanceMock = mock(HarnessCommandAcceptanceOrchestrator.class);
     when(acceptance.submitTurn(any(), any(), any()))
         .thenAnswer(
             invocation ->

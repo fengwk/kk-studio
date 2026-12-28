@@ -36,7 +36,12 @@ final class ScheduleMappings {
     return input == null
         ? null
         : new ScheduleTarget(
-            input.type(), input.threadId(), input.groupId(), input.environmentId(), input.cwd());
+            input.type(),
+            input.threadId(),
+            input.groupId(),
+            input.environmentId(),
+            input.cwd(),
+            input.workspaceMode());
   }
 
   static ScheduleTriggerDTO triggerDto(ScheduleTrigger trigger) {
@@ -59,7 +64,8 @@ final class ScheduleMappings {
             target.threadId(),
             target.groupId(),
             target.environmentId(),
-            target.cwd());
+            target.cwd(),
+            target.workspaceMode());
   }
 
   static ChatSpaceScheduleDTO toDto(ScheduleDefinition schedule) {

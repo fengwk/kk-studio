@@ -26,11 +26,13 @@
 
 | `target.type` | `target` 的其他字段 | 触发时的行为 |
 | --- | --- | --- |
-| `NEW_SESSION` | `environmentId`、`cwd`（Linux 或 Windows 绝对路径），可选 `groupId`，默认根目录 | 每次新建独立会话并原子提交首轮输入，不传 `threadId` |
-| `CONTINUE` | 仅 `threadId` | 在原公开分支追加一轮输入 |
-| `BRANCH` | 仅 `threadId` | 从源公开分支新建独立执行的公开分支并提交首轮输入，沿用原会话环境与工作目录 |
+| `NEW_SESSION` | 必填 `environmentId` 和 `workspaceMode`，可选 `groupId`。`EXISTING` 必填绝对路径 `cwd`，`MANAGED` 不传目录 | 每次新建独立会话并原子提交首轮输入，不传 `threadId` |
+| `CONTINUE` | 仅 `threadId` | 在原公开分支的实际目录继续工作 |
+| `BRANCH` | 仅 `threadId` | 沿用原会话环境，创建公开分支并提交首轮输入。已有目录模式共享文件，托管模式以源分支当前文件建立独立工作树 |
 
 后两种模式要求本空间的用户执行根分支，不能指向子代理线程（`409 SCHEDULE_TARGET_CHANGED`）。排期暂停后仍引用目标；要删除目标分组或会话，先改选目标或删除排期。
+
+托管分支在快照前和最终接纳时都要确认源分支空闲、历史头未变且没有待保存的检查点。检查点未完成时返回 `WORKSPACE_CHECKPOINT_PENDING`，不使用旧版本代替。宿主机准备目录和文件快照时不持数据库锁。提交前重新核对权限、排期版本与宿主实例，工作区记录、首轮输入与排期结果在同一事务提交。
 
 ## 与 `durable_work` 协同及可逆暂停机制
 

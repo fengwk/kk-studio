@@ -563,7 +563,7 @@ public class ChatSpaceSessionCreation {
     return sha256(StrictJson.standard().write(intent, "branch creation"));
   }
 
-  private String snapshotCurrent(
+  static String snapshotCurrent(
       HostWorkspace workspace, HostWorkspace.Target sourceTarget, UUID operationId) {
     String commit = workspace.snapshot(sourceTarget, operationId);
     if (commit == null || !COMMIT_SHA.matcher(commit).matches()) {
@@ -583,7 +583,7 @@ public class ChatSpaceSessionCreation {
             () -> DomainException.conflict("ENVIRONMENT_OFFLINE", "Environment is offline"));
   }
 
-  private HostWorkspace requireHostWorkspace(HostStamp stamp) {
+  HostWorkspace requireHostWorkspace(HostStamp stamp) {
     HostWorkspace workspace = hostWorkspaces.getIfAvailable();
     if (workspace == null || !workspace.available(stamp)) {
       throw EnvironmentHostQueries.unavailable("Managed workspace is not supported by this host");
@@ -591,14 +591,14 @@ public class ChatSpaceSessionCreation {
     return workspace;
   }
 
-  private static String checkoutDirectory(HostWorkspace.Checkout checkout) {
+  static String checkoutDirectory(HostWorkspace.Checkout checkout) {
     if (checkout == null || checkout.directory() == null || checkout.directory().isBlank()) {
       throw EnvironmentHostQueries.unavailable("Workspace preparation returned no directory");
     }
     return checkout.directory();
   }
 
-  private static String checkoutCommit(HostWorkspace.Checkout checkout) {
+  static String checkoutCommit(HostWorkspace.Checkout checkout) {
     if (checkout == null
         || checkout.commit() == null
         || !COMMIT_SHA.matcher(checkout.commit()).matches()) {
