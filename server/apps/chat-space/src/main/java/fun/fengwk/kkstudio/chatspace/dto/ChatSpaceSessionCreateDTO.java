@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
 import java.util.List;
@@ -11,6 +12,7 @@ public record ChatSpaceSessionCreateDTO(
     String title,
     @Nullable UUID groupId,
     UUID environmentId,
-    String cwd,
+    @Nullable String cwd,
+    WorkspaceMode workspaceMode,
     UUID agentId,
     @Nullable List<HarnessUserMessageContentDTO> contents) {}

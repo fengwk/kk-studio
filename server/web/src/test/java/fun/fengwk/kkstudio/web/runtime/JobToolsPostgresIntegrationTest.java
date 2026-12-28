@@ -53,6 +53,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
@@ -141,6 +142,7 @@ class JobToolsPostgresIntegrationTest extends WebPostgresTestSupport {
                     null,
                     environment,
                     "/workspace",
+                    WorkspaceMode.EXISTING,
                     parent.getId(),
                     List.of(new HarnessUserMessageContentDTO.TextDTO("OWN_JOBS"))))
             .threadId();

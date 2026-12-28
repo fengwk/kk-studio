@@ -505,6 +505,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                 "title", "Thread session",
                 "environmentId", ENVIRONMENT_ID,
                 "cwd", CWD,
+                "workspaceMode", "EXISTING",
                 "agentId", agentId));
     JsonNode session =
         json(

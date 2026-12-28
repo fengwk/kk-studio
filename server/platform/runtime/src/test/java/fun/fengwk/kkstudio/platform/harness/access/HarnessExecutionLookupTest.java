@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
@@ -39,8 +40,18 @@ class HarnessExecutionLookupTest {
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
   private final HarnessPlacementQuery placements = mock(HarnessPlacementQuery.class);
+  private final ThreadWorkspaces workspaces = mock(ThreadWorkspaces.class);
   private final HarnessExecutionLookup lookup =
-      new HarnessExecutionLookup(runtimes, access, placements);
+      new HarnessExecutionLookup(runtimes, access, placements, workspaces);
+
+  @BeforeEach
+  void setUp() {
+    when(workspaces.find(ROOT_THREAD))
+        .thenReturn(
+            Optional.of(
+                new ThreadWorkspaces.Directory(
+                    ROOT_SESSION, ENVIRONMENT, WorkspaceMode.EXISTING, "/work")));
+  }
 
   @Test
   void delegatedExecutionUsesRootAgentAndFrozenChainEdges() {

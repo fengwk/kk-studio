@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.http.ChatSpaceController;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -46,6 +47,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
@@ -160,8 +162,9 @@ class ChatSpaceControllerTest {
                         null,
                         0,
                         "Session",
-                        List.of(new ChatSpaceTreeDTO.Thread(TARGET_ID, "main")),
+                        List.of(new ChatSpaceTreeDTO.Thread(TARGET_ID, "main", "/work")),
                         ENVIRONMENT_ID,
+                        WorkspaceMode.EXISTING,
                         "/work",
                         ACTOR_ID))));
     when(directory.createGroup(any(), any(), any()))
@@ -325,6 +328,7 @@ class ChatSpaceControllerTest {
             null,
             ENVIRONMENT_ID,
             "/workspace",
+            WorkspaceMode.EXISTING,
             AGENT_ID,
             List.of(new TextDTO("Please inspect this project.")));
     mvc.perform(
@@ -334,7 +338,7 @@ class ChatSpaceControllerTest {
                 .content(
                     "{\"title\":\"First session\",\"groupId\":null,\"environmentId\":\""
                         + ENVIRONMENT_ID
-                        + "\",\"cwd\":\"/workspace\",\"agentId\":\""
+                        + "\",\"workspaceMode\":\"EXISTING\",\"cwd\":\"/workspace\",\"agentId\":\""
                         + AGENT_ID
                         + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Please inspect this project.\"}]}"))
         .andExpect(status().isOk())
@@ -346,7 +350,8 @@ class ChatSpaceControllerTest {
             ENTRY_ID,
             null,
             AGENT_ID,
-            List.of(new TextDTO("Try another approach.")));
+            List.of(new TextDTO("Try another approach.")),
+            false);
     mvc.perform(
             post(BASE + "/" + SPACE_ID + "/threads/" + TARGET_ID + "/branches")
                 .header("Idempotency-Key", KEY.toString())
@@ -356,7 +361,7 @@ class ChatSpaceControllerTest {
                         + ENTRY_ID
                         + "\",\"agentId\":\""
                         + AGENT_ID
-                        + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Try another approach.\"}]}"))
+                        + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Try another approach.\"}],\"useCurrentFiles\":false}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.commandSequence").value(2));
 
@@ -389,7 +394,7 @@ class ChatSpaceControllerTest {
                 .content(
                     "{\"title\":\"First session\",\"groupId\":null,\"environmentId\":\""
                         + ENVIRONMENT_ID
-                        + "\",\"cwd\":\"/workspace\",\"agentId\":\""
+                        + "\",\"workspaceMode\":\"EXISTING\",\"cwd\":\"/workspace\",\"agentId\":\""
                         + AGENT_ID
                         + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Please inspect this project.\"}]}"))
         .andExpect(status().isBadRequest())
@@ -400,6 +405,27 @@ class ChatSpaceControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.status").value(400));
+  }
+
+  @Test
+  void unavailableWorkspaceCommitMapsToHttp409Reason() throws Exception {
+    when(sessionCreation.branch(eq(ACTOR_ID), eq(SPACE_ID), eq(TARGET_ID), eq(KEY), any()))
+        .thenThrow(
+            DomainException.conflict(
+                "WORKSPACE_COMMIT_UNAVAILABLE", "Workspace commit is unavailable"));
+
+    mvc.perform(
+            post(BASE + "/" + SPACE_ID + "/threads/" + TARGET_ID + "/branches")
+                .header("Idempotency-Key", KEY.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"title\":\"Historical\",\"turnEndEntryId\":\""
+                        + ENTRY_ID
+                        + "\",\"agentId\":\""
+                        + AGENT_ID
+                        + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Try\"}],\"useCurrentFiles\":false}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.reason").value("WORKSPACE_COMMIT_UNAVAILABLE"));
   }
 
   private static ChatSpaceService.Space space(String title) {

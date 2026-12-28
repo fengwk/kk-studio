@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 
 import java.net.URI;
@@ -53,6 +54,7 @@ class LocalTurnPreparationPostgresIntegrationTest extends LocalTurnPostgresTestS
                             null,
                             environment,
                             "/work",
+                            WorkspaceMode.EXISTING,
                             agent,
                             List.of(new TextDTO("queued Local turn"))))))
             .build();

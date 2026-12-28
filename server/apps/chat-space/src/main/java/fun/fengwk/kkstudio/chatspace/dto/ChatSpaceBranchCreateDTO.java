@@ -12,4 +12,5 @@ public record ChatSpaceBranchCreateDTO(
     @Nullable UUID expectedHeadEntryId,
     @Nullable UUID turnEndEntryId,
     UUID agentId,
-    List<HarnessUserMessageContentDTO> contents) {}
+    List<HarnessUserMessageContentDTO> contents,
+    boolean useCurrentFiles) {}

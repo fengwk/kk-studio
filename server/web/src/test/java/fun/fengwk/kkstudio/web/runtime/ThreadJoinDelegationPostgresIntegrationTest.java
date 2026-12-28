@@ -116,6 +116,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
@@ -1413,6 +1414,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                     null,
                     environmentId,
                     "/workspace",
+                    WorkspaceMode.EXISTING,
                     coordinator.getId(),
                     List.of(new HarnessUserMessageContentDTO.TextDTO(rootPrompt))))
             .threadId();
@@ -2261,9 +2263,9 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
             ignored ->
                 jdbc.update(
                     """
-                    insert into chat_space_session (
+                    insert into chat_space_session (workspace_mode,
                         space_id, session_id, position, environment_id, cwd, created_by_user_id)
-                    values (?, ?, ?, ?, '/workspace', ?)
+                    values ('EXISTING',?, ?, ?, ?, '/workspace', ?)
                     """,
                     spaceId,
                     sessionId,

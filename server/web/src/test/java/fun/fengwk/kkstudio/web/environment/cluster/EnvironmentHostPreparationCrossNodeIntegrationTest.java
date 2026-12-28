@@ -266,6 +266,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("title", "B-created")
             .put("environmentId", envId)
             .put("cwd", cwd.toAbsolutePath().toString())
+            .put("workspaceMode", "EXISTING")
             .put("agentId", agentId.toString())
             .toString();
     JsonNode created =
@@ -352,6 +353,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("title", "B-fork")
             .put("environmentId", envId)
             .put("cwd", cwd.toAbsolutePath().toString())
+            .put("workspaceMode", "EXISTING")
             .toString();
     JsonNode fork =
         send(
@@ -557,6 +559,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("title", "skills")
             .put("environmentId", host.environmentId())
             .put("cwd", cwd.toString())
+            .put("workspaceMode", "EXISTING")
             .put("agentId", agentId.toString())
             .toString();
     JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
@@ -841,6 +844,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             .put("title", "shared-agent-skills")
             .put("environmentId", host.environmentId())
             .put("cwd", cwd.toString())
+            .put("workspaceMode", "EXISTING")
             .put("agentId", sharedAgentId.toString())
             .toString();
     JsonNode session = post(second, "/api/chat-spaces/" + spaceId + "/sessions", sessionBody, 200);
