@@ -307,11 +307,22 @@ export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
   if (turnEndEntryId !== null) canonicalUuid(turnEndEntryId, 'turnEndEntryId')
   assert(typeof title === 'string' && title.trim(), 'title must be non-blank')
   assert(Array.isArray(contents) && contents.length > 0, 'branch contents must be non-empty')
-  const response = await ctx.request(
+  const cut = expectedHeadEntryId !== null ? { expectedHeadEntryId } : { turnEndEntryId }
+  const receipt = await chatSpaceMutation(
+    ctx,
+    'POST',
     `/api/chat-spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(sourceThreadId)}/branches`,
-    { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: { title, expectedHeadEntryId, turnEndEntryId, contents, agentId } },
+    {
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: { title, ...cut, agentId, contents, useCurrentFiles: false },
+    },
   )
-  return response.json ?? response
+  assertExactFields(receipt, ['sessionId', 'threadId', 'commandSequence', 'controlId'], 'Branch receipt')
+  canonicalUuid(receipt.sessionId, 'receipt.sessionId')
+  canonicalUuid(receipt.threadId, 'receipt.threadId')
+  canonicalUuid(receipt.controlId, 'receipt.controlId')
+  positiveDecimal(receipt.commandSequence, 'receipt.commandSequence')
+  return receipt
 }
 
 /**
@@ -368,6 +379,10 @@ export async function getThreadSnapshot(ctx, threadId) {
   const snapshot = json
   assert(snapshot?.thread, `expected Thread snapshot: ${JSON.stringify(json)}`)
   threadIdOf(snapshot.thread)
+  assert(!Object.hasOwn(snapshot, 'activeTurnId'), `legacy activeTurnId is not accepted: ${JSON.stringify(snapshot)}`)
+  if (snapshot.activeControlId != null) {
+    canonicalUuid(snapshot.activeControlId, 'snapshot.activeControlId')
+  }
   return snapshot
 }
 
@@ -427,6 +442,7 @@ export async function listEnvironments(ctx) {
  * 更新活动控制目标的 YOLO 开关，不携带 Thread version。返回权威 Thread DTO。
  */
 export async function setThreadYolo(ctx, threadId, { controlId, yoloEnabled }) {
+  canonicalUuid(threadId, 'threadId')
   canonicalUuid(controlId, 'controlId')
   assert(typeof yoloEnabled === 'boolean', 'yoloEnabled must be boolean')
   const { status, json } = await ctx.call(
@@ -442,7 +458,12 @@ export async function setThreadYolo(ctx, threadId, { controlId, yoloEnabled }) {
 
 /** 校验一条 StoppedThreadReceiptDTO：身份、边界、计数与仅含 USER_MESSAGE 的 cancelledInputs。 */
 function assertStoppedThreadReceipt(receipt) {
-  canonicalUuid(receipt?.threadId, 'receipt.threadId')
+  assertExactFields(
+    receipt,
+    ['threadId', 'stopRequestId', 'stopBoundaryEntryId', 'cancelledCommandCount', 'cancelledInputs'],
+    'StoppedThreadReceipt',
+  )
+  canonicalUuid(receipt.threadId, 'receipt.threadId')
   canonicalUuid(receipt.stopRequestId, 'receipt.stopRequestId')
   if (receipt.stopBoundaryEntryId != null) {
     canonicalUuid(receipt.stopBoundaryEntryId, 'receipt.stopBoundaryEntryId')
