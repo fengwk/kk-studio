@@ -89,6 +89,7 @@ export function useAgentThreadController(
   // reload/remount 后恢复，支持逐字节 retry 与明确放弃。
   const [pendingMessage, renderPendingMessage] = useState<BoundPendingMessage | null>(null)
   const pendingMessageRef = useRef<BoundPendingMessage | null>(null)
+  const discardedNoticeRef = useRef<Set<string>>(new Set())
   const revision = useRef(0)
   const setPendingMessage = useCallback((next: BoundPendingMessage | null) => {
     revision.current++
@@ -133,8 +134,16 @@ export function useAgentThreadController(
     let active = true
     const token = revision.current
     if (threadId && userId) {
-      void loadBoundPendingMessage(userId, threadId).then((pending) => {
-        if (active && revision.current === token) setPendingMessage(pending)
+      const noticeKey = JSON.stringify([userId, threadId])
+      void loadBoundPendingMessage(userId, threadId).then(({ pending, discardedInvalid }) => {
+        // 旧 effect 清理了不兼容记录但已失效时，把唯一提示留给当前/后续同绑定活跃 effect 消费一次。
+        if (discardedInvalid) discardedNoticeRef.current.add(noticeKey)
+        if (active && revision.current === token) {
+          setPendingMessage(pending)
+          if (discardedNoticeRef.current.delete(noticeKey)) {
+            setActionError(translate('ai.runtime.action.pendingDiscardedCheckHistory'))
+          }
+        }
       }, () => {
         if (active && revision.current === token) setActionError(translate('ai.runtime.action.pendingStorageFailed'))
       })
@@ -253,14 +262,24 @@ export function useAgentThreadController(
     try {
       let attempt: number | undefined
       try {
-        attempt = retry
+        const claimed = retry
           ? await retryBoundPendingMessage(userId, threadId, key)
           : await saveBoundPendingMessage(userId, threadId, initial)
+        if (claimed.discardedInvalid) {
+          if (current()) {
+            setPendingMessage(null)
+            setActionError(t('ai.runtime.action.pendingDiscardedCheckHistory'))
+          }
+          return
+        }
+        attempt = claimed.attempt
         if (attempt === undefined) {
-          const stored = await loadBoundPendingMessage(userId, threadId)
+          const { pending: stored, discardedInvalid } = await loadBoundPendingMessage(userId, threadId)
           if (current()) {
             setPendingMessage(stored)
-            setActionError(t(stored ? 'ai.runtime.action.operationPending' : 'ai.runtime.action.pendingChanged'))
+            setActionError(t(discardedInvalid
+              ? 'ai.runtime.action.pendingDiscardedCheckHistory'
+              : stored ? 'ai.runtime.action.operationPending' : 'ai.runtime.action.pendingChanged'))
           }
           return
         }
@@ -285,13 +304,32 @@ export function useAgentThreadController(
         if (!current()) void requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId)
         let removed = false
         let retained = false
+        let discardedInvalid = false
         try {
-          if (definite) removed = await clearBoundPendingMessage(userId, threadId, key, attempt)
-          if (!removed) retained = (await loadBoundPendingMessage(userId, threadId))?.idempotencyKey === key
+          if (definite) {
+            const cleared = await clearBoundPendingMessage(userId, threadId, key, attempt)
+            removed = cleared.removed
+            discardedInvalid = cleared.discardedInvalid
+          }
+          if (!removed && !discardedInvalid) {
+            const loaded = await loadBoundPendingMessage(userId, threadId)
+            discardedInvalid = loaded.discardedInvalid
+            retained = loaded.pending?.idempotencyKey === key
+          }
         } catch {
           if (current() && pendingMessageRef.current?.idempotencyKey === key) {
             setPendingMessage({ ...pending, unknownOutcome: true })
             setActionError(t(definite ? 'ai.runtime.action.storageClearFailed' : 'ai.runtime.action.pendingStorageFailed'))
+          }
+          await restorePendingDraft(userId, threadId, epoch, pending, false)
+          return
+        }
+        if (discardedInvalid) {
+          // 清到的是不兼容记录而非已核实的原请求：结果仍未知，恢复草稿并保留检查历史的明确提示。
+          notifySettlement(key, false)
+          if (current()) {
+            setPendingMessage(null)
+            setActionError(t('ai.runtime.action.pendingDiscardedCheckHistory'))
           }
           await restorePendingDraft(userId, threadId, epoch, pending, false)
           return
@@ -320,7 +358,16 @@ export function useAgentThreadController(
   async function discard(pending: BoundPendingMessage, epoch: number, success: boolean, attempt?: number) {
     const key = pending.idempotencyKey
     try {
-      const removed = await clearBoundPendingMessage(userId, threadId, key, attempt)
+      const outcome = await clearBoundPendingMessage(userId, threadId, key, attempt)
+      if (outcome.discardedInvalid) {
+        notifySettlement(key, false)
+        if (isStillBound(threadId, epoch)) {
+          setPendingMessage(null)
+          setActionError(t('ai.runtime.action.pendingDiscardedCheckHistory'))
+        }
+        return false
+      }
+      const { removed } = outcome
       if (removed || attempt === undefined) notifySettlement(key, success)
       return removed
     } catch {
