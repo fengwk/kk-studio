@@ -28,6 +28,8 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolApprovalDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentContentDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
@@ -78,6 +80,27 @@ public class HarnessThreadController {
       @RequestParam(name = "afterEntryId", required = false) UUID afterEntryId,
       StudioPrincipal principal) {
     return threadService.getSnapshot(principal, threadId, afterEntryId);
+  }
+
+  /**
+   * Lists the native Local subagents of the Thread's session; an entry exists once it has content.
+   */
+  @GetMapping("/{threadId}/local-subagents")
+  public List<LocalSubagentDTO> getLocalSubagents(
+      @PathVariable UUID threadId, StudioPrincipal principal) {
+    return threadService.getLocalSubagents(principal, threadId);
+  }
+
+  /** Reads one subagent's work; {@code afterRevision} limits it to later changes. */
+  @GetMapping("/{threadId}/local-subagents/content")
+  public LocalSubagentContentDTO getLocalSubagentContent(
+      @PathVariable UUID threadId,
+      @RequestParam(name = "runId") UUID runId,
+      @RequestParam(name = "subagentId") String subagentId,
+      @RequestParam(name = "afterRevision", defaultValue = "0") long afterRevision,
+      StudioPrincipal principal) {
+    return threadService.getLocalSubagentContent(
+        principal, threadId, runId, subagentId, afterRevision);
   }
 
   @GetMapping("/{threadId}/local-models")

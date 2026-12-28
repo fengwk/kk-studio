@@ -15,6 +15,7 @@ import {
   type ResourceBlobUrls,
 } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
 import { ResourceSessionContext } from '@/shared/ui/markdown/ResourceUriContext'
+import { LocalSubagentHost } from '@/features/thread/runtime/local-subagents/LocalSubagentHost'
 import { UnconfirmedExecutionsPanel } from '@/features/thread/runtime/panes/UnconfirmedExecutionsPanel'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import { resolveSessionBlobUrls } from '@/shared/api/resource-service'
@@ -193,6 +194,8 @@ export function ThreadPane({
       <ResourceBlobUrlContext.Provider value={resolveBlobUrls}>
         <ToolWorkdirContext.Provider value={environment?.cwd}>
         <ToolCapabilityUpgradeContext.Provider value={environment?.capabilityEnvironments ?? []}>
+        <LocalSubagentHost threadId={projection.threadId} version={projection.thread?.version}
+          messages={projection.timeline.messages} jobs={projection.jobs}>
         <ThreadPanel
           heading={heading}
           transcript={transcript}
@@ -214,6 +217,7 @@ export function ThreadPane({
               ),
           }}
         />
+        </LocalSubagentHost>
         </ToolCapabilityUpgradeContext.Provider>
         </ToolWorkdirContext.Provider>
       </ResourceBlobUrlContext.Provider>

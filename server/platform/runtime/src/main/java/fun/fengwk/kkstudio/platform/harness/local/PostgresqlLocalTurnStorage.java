@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
+import fun.fengwk.kkstudio.harness.local.LocalStepFrame;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRouteOwnerSql;
@@ -20,6 +21,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -264,6 +267,14 @@ public final class PostgresqlLocalTurnStorage
             terminalStatus,
             id);
     PostgresqlHarnessTransaction.requireSingleUpdate(updated, "local turn", id);
+    // A process that disappeared could not report how its subagents ended.
+    tx.updateJdbc(
+        """
+        update local_subagent set status = 'UNKNOWN', ended_at = current_timestamp,
+            updated_at = current_timestamp
+        where run_id = ? and status = 'RUNNING'
+        """,
+        id);
     if (hasInteraction(turn)) {
       notifyInteraction(turn.threadId());
     }
@@ -301,6 +312,67 @@ public final class PostgresqlLocalTurnStorage
     Objects.requireNonNull(id, "id");
     tx.requireLocked(LockKey.driver(id));
     tx.updateJdbc("delete from local_execution where id = ?", id);
+  }
+
+  @Override
+  public void saveSubagent(Execution execution, LocalStepFrame.Subagent subagent) {
+    tx.checkOpen();
+    tx.requireLocked(LockKey.driver(execution.id()));
+    tx.updateJdbc(
+        """
+        insert into local_subagent (run_id, subagent_id, session_id, thread_id, parent_id,
+            tool_call_id, title, status, incomplete, ended_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?, case when ? = 'RUNNING' then null else current_timestamp end)
+        on conflict (run_id, subagent_id) do update set parent_id = excluded.parent_id,
+            tool_call_id = excluded.tool_call_id, title = excluded.title, status = excluded.status,
+            incomplete = local_subagent.incomplete or excluded.incomplete,
+            ended_at = excluded.ended_at, updated_at = current_timestamp
+        """,
+        execution.id(),
+        subagent.subagentId(),
+        execution.sessionId(),
+        execution.threadId(),
+        subagent.parentId(),
+        subagent.callId(),
+        subagent.title(),
+        subagent.status(),
+        Boolean.TRUE.equals(subagent.truncated()),
+        subagent.status());
+  }
+
+  @Override
+  public void saveSubagentItem(UUID runId, LocalStepFrame.SubagentItem item) {
+    tx.checkOpen();
+    tx.requireLocked(LockKey.driver(runId));
+    tx.updateJdbc(
+        """
+        insert into local_subagent_item (run_id, subagent_id, item_index, revision, kind, content)
+        select run_id, subagent_id, ?, ?, ?, cast(? as jsonb) from local_subagent
+        where run_id = ? and subagent_id = ?
+        on conflict (run_id, subagent_id, item_index) do update set revision = excluded.revision,
+            kind = excluded.kind, content = excluded.content, updated_at = current_timestamp
+        """,
+        item.index(),
+        item.seq(),
+        item.kind().toUpperCase(Locale.ROOT),
+        HarnessJson.STRICT_DECIMAL
+            .valueToTree(item.tool() == null ? Map.of("text", item.text()) : item.tool())
+            .toString(),
+        runId,
+        item.subagentId());
+  }
+
+  @Override
+  public void markSubagentIncomplete(UUID runId, String subagentId) {
+    tx.checkOpen();
+    tx.requireLocked(LockKey.driver(runId));
+    tx.updateJdbc(
+        """
+        update local_subagent set incomplete = true, updated_at = current_timestamp
+        where run_id = ? and subagent_id = ?
+        """,
+        runId,
+        subagentId);
   }
 
   private static JsonNode journalOf(Execution turn) {
@@ -402,6 +474,13 @@ public final class PostgresqlLocalTurnStorage
       notifyInteraction(threadId);
     }
     unbind(threadId);
+    tx.updateJdbc(
+        """
+        delete from local_subagent_item i using local_subagent s
+        where s.run_id = i.run_id and s.subagent_id = i.subagent_id and s.thread_id = ?
+        """,
+        threadId);
+    tx.updateJdbc("delete from local_subagent where thread_id = ?", threadId);
     tx.updateJdbc("delete from local_execution where thread_id = ?", threadId);
   }
 

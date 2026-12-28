@@ -38,6 +38,13 @@ class LocalStepDecoderTest {
             Map.entry(
                 "approval",
                 "\"requestId\":\"a\",\"callId\":\"c\",\"tool\":\"Bash\",\"action\":{\"kind\":\"run_command\",\"command\":\"ls\"},\"input\":\"ls\",\"inputTruncated\":true,\"reason\":\"r\",\"subagent\":true"),
+            Map.entry(
+                "subagent",
+                "\"subagentId\":\"s\",\"parentId\":\"p\",\"callId\":\"c\",\"title\":\"t\",\"status\":\"RUNNING\",\"truncated\":true"),
+            Map.entry(
+                "subagent_item",
+                "\"subagentId\":\"s\",\"index\":0,\"kind\":\"tool\",\"tool\":{\"callId\":\"c\",\"tool\":\"Bash\",\"state\":\"ended\",\"action\":{\"kind\":\"run_command\"},\"input\":\"ls\",\"inputTruncated\":true,\"result\":\"ok\",\"output\":{\"text\":\"a\",\"truncated\":false,\"bytes\":1,\"images\":0},\"exitCode\":0,\"fileChanges\":[{\"path\":\"a\",\"status\":\"modified\"}]}"),
+            Map.entry("subagent_dropped", "\"subagentId\":\"s\""),
             Map.entry("approval_closed", "\"requestId\":\"a\",\"outcome\":\"withdrawn\""),
             Map.entry(
                 "ended",
@@ -100,6 +107,27 @@ class LocalStepDecoderTest {
           }
         }
       }
+    }
+  }
+
+  @Test
+  void subagentItemCarriesOnlyTheContentOfItsKind() {
+    String tool =
+        "\"tool\":{\"callId\":\"c\",\"tool\":\"Bash\",\"state\":\"started\",\"action\":{\"kind\":\"other\"}}";
+    String item = "\"subagentId\":\"s\",\"index\":0,\"kind\":";
+    assertDoesNotThrow(
+        () -> LocalStepProjectorTest.frame("subagent_item", 2, item + "\"text\",\"text\":\"x\""));
+    for (String fields :
+        List.of(
+            "\"text\"",
+            "\"tool\"",
+            "\"text\"," + tool,
+            "\"tool\",\"text\":\"x\"",
+            "\"tool\",\"text\":\"x\"," + tool)) {
+      assertThrows(
+          LocalStepProtocol.ProtocolException.class,
+          () -> LocalStepProjectorTest.frame("subagent_item", 2, item + fields),
+          fields);
     }
   }
 

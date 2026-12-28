@@ -2162,6 +2162,67 @@ comment on index idx_local_execution_launch_entry is '删除历史 Entry 时检�
 comment on index idx_local_execution_terminal_entry is '删除历史 Entry 时检查 Local 最终事实位置的外键引用';
 comment on index idx_local_execution_last_turn_end_entry is '删除历史 Entry 时检查 Local 最近闭合位置的外键引用';
 
+create table local_subagent (
+    run_id        uuid            not null,
+    subagent_id   varchar(256)    not null check (btrim(subagent_id) <> ''),
+    session_id    uuid            not null,
+    thread_id     uuid            not null,
+    parent_id     varchar(256),
+    tool_call_id  varchar(256),
+    title         varchar(200),
+    status        varchar(16)     not null,
+    incomplete    boolean         not null default false,
+    ended_at      timestamptz(3),
+    created_at    timestamptz(3)  not null default current_timestamp,
+    updated_at    timestamptz(3)  not null default current_timestamp,
+    constraint pk_local_subagent primary key (run_id, subagent_id),
+    constraint fk_local_subagent_thread foreign key (session_id, thread_id)
+        references harness_thread (session_id, id) on delete restrict,
+    constraint ck_local_subagent_status
+        check (status in ('RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED', 'UNKNOWN')),
+    constraint ck_local_subagent_ended check ((status = 'RUNNING') = (ended_at is null))
+);
+create index idx_local_subagent_thread on local_subagent (session_id, thread_id);
+
+comment on table local_subagent is '原生子 Agent 的执行过程，仅供查看：不是 Thread，不参与调度、模型上下文与历史交接；原生执行记录清理后仍随会话保留';
+comment on column local_subagent.run_id is '无外键：所属 Local 原生执行 ID，执行记录确认退出后会删除';
+comment on column local_subagent.subagent_id is '无外键：原生运行时或路由身份不存储于数据库；同一次执行内唯一的原生子 Agent 标识';
+comment on column local_subagent.session_id is '所属会话 ID';
+comment on column local_subagent.thread_id is '启动它的线程 ID';
+comment on column local_subagent.parent_id is '无外键：上级子 Agent 标识；由主 Agent 启动时为空，上级没有可展示内容时可能没有对应行';
+comment on column local_subagent.tool_call_id is '无外键：启动它的原生工具调用 ID；运行时未提供时为空';
+comment on column local_subagent.title is '任务标题';
+comment on column local_subagent.status is '原生报告的状态；执行结束时仍未报告结束的记为 UNKNOWN';
+comment on column local_subagent.incomplete is '是否有内容因大小限制或积压而未保存';
+comment on column local_subagent.ended_at is '收到结束状态的时间';
+comment on column local_subagent.created_at is '首次收到内容的时间';
+comment on column local_subagent.updated_at is '最近更新时间';
+comment on index idx_local_subagent_thread is '按会话列出子 Agent，并在删除 Thread 时检查外键引用';
+
+create table local_subagent_item (
+    run_id       uuid            not null,
+    subagent_id  varchar(256)    not null,
+    item_index   integer         not null check (item_index >= 0),
+    revision     bigint          not null check (revision > 0),
+    kind         varchar(16)     not null check (kind in ('TEXT', 'THINKING', 'TOOL')),
+    content      jsonb           not null check (jsonb_typeof(content) = 'object'),
+    created_at   timestamptz(3)  not null default current_timestamp,
+    updated_at   timestamptz(3)  not null default current_timestamp,
+    constraint pk_local_subagent_item primary key (run_id, subagent_id, item_index),
+    constraint fk_local_subagent_item_subagent foreign key (run_id, subagent_id)
+        references local_subagent (run_id, subagent_id) on delete restrict
+);
+
+comment on table local_subagent_item is '原生子 Agent 按出现顺序排列的文字、思考与工具调用';
+comment on column local_subagent_item.run_id is '所属 Local 原生执行 ID';
+comment on column local_subagent_item.subagent_id is '所属子 Agent 标识';
+comment on column local_subagent_item.item_index is '出现顺序；工具状态变化时更新同一行';
+comment on column local_subagent_item.revision is '最近写入该行的事件游标，用于增量读取';
+comment on column local_subagent_item.kind is '内容类型：文字、思考、工具';
+comment on column local_subagent_item.content is '文字与思考为 text；工具为调用参数、结果与截断信息';
+comment on column local_subagent_item.created_at is '首次保存的时间';
+comment on column local_subagent_item.updated_at is '最近更新时间';
+
 -- 5. Product tables: ChatSpace
 
 create table chat_space (

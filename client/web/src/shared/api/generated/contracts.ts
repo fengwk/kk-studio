@@ -1729,6 +1729,99 @@ export const LOCAL_RUNTIME_INVENTORY_STATUS_VALUES: readonly LocalRuntimeInvento
   'unavailable',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentContentDTO */
+export interface LocalSubagentContentDTO {
+  subagent: LocalSubagentDTO
+  revision: string
+  items: LocalSubagentItemDTO[]
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentDTO */
+export interface LocalSubagentDTO {
+  runId: string
+  subagentId: string
+  parentId?: string | null
+  toolCallId?: string | null
+  title?: string | null
+  status: LocalSubagentStatus
+  incomplete: boolean
+  createdAt: number
+  endedAt?: number | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentItemDTO */
+export interface LocalSubagentItemDTO {
+  index: number
+  kind: LocalSubagentItemKind
+  text?: string | null
+  tool?: LocalSubagentToolDTO | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentItemDTO.Kind */
+export type LocalSubagentItemKind =
+  | 'TEXT'
+  | 'THINKING'
+  | 'TOOL'
+
+export const LOCAL_SUBAGENT_ITEM_KIND_VALUES: readonly LocalSubagentItemKind[] = [
+  'TEXT',
+  'THINKING',
+  'TOOL',
+]
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentDTO.Status */
+export type LocalSubagentStatus =
+  | 'RUNNING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'UNKNOWN'
+
+export const LOCAL_SUBAGENT_STATUS_VALUES: readonly LocalSubagentStatus[] = [
+  'RUNNING',
+  'COMPLETED',
+  'FAILED',
+  'CANCELLED',
+  'UNKNOWN',
+]
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentToolDTO.Action */
+export interface LocalSubagentToolAction {
+  kind: string
+  target?: string | null
+  paths?: string[] | null
+  command?: string | null
+  description?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentToolDTO */
+export interface LocalSubagentToolDTO {
+  callId: string
+  tool: string
+  state: string
+  action: LocalSubagentToolAction
+  input?: string | null
+  inputTruncated?: boolean | null
+  result?: string | null
+  output?: LocalSubagentToolOutput | null
+  exitCode?: number | null
+  fileChanges?: LocalSubagentToolFileChange[] | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentToolDTO.FileChange */
+export interface LocalSubagentToolFileChange {
+  path: string
+  status: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentToolDTO.Output */
+export interface LocalSubagentToolOutput {
+  text: string
+  images: number
+  truncated: boolean
+  bytes: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO */
 export interface McpSecretUpdateDTO {
   env?: Record<string, SecretUpdate> | null
@@ -2938,6 +3031,15 @@ export interface ApiRoutes {
     path: { threadId: string }
     query: { agentId: string }
     response: HarnessLocalModelsDTO
+  }
+  'GET /api/harness/threads/{threadId}/local-subagents': {
+    path: { threadId: string }
+    response: LocalSubagentDTO[]
+  }
+  'GET /api/harness/threads/{threadId}/local-subagents/content': {
+    path: { threadId: string }
+    query: { afterRevision?: string; runId: string; subagentId: string }
+    response: LocalSubagentContentDTO
   }
   'GET /api/harness/threads/{threadId}/tree': {
     path: { threadId: string }

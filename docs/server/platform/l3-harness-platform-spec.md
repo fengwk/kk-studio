@@ -14,7 +14,7 @@
 | **退出账本与停止** | `harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit` | 停止回执、5 类物理执行退出账本（`DRIVER` / `TOOL` / `LOCAL_EXECUTION` / `JOB` / `REMOTE`）、跨环境操作证据（`execution_id` 关联通用退出事实，源环境经 `source_execution_id` 读取；退出生命周期列为 `status`） |
 | **资源与归档**（引用边由 L2 `storage` 写入；临时上传和归档由 `platform.temp` 写入） | `session_blob_ref`、`temp_upload`、`temp_upload_archive` | 会话级 Blob 持有引用边、受管 Temp 附件归档映射 |
 | **调度邮箱**（Server 基础层 [`server/work`](../../../server/work/pom.xml) 写权） | `durable_work` | 共享后台工作队列，Harness 使用 `THREAD` / `MODEL` / `TOOL` / `JOB` / `LOCAL_EXECUTION` |
-| **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_execution` | Builtin 每次调用的请求规格与检查点；Local 准入准备、原生会话绑定与回合对账账本 |
+| **Driver 私有表** | `builtin_model_invocation`、`local_thread_binding`、`local_execution`、`local_subagent`、`local_subagent_item` | Builtin 每次调用的请求规格与检查点；Local 准入准备、原生会话绑定、回合对账账本与子 Agent 执行过程 |
 
 **强制锁阶梯**（逆序加锁即刻拒绝）：
 
@@ -111,7 +111,8 @@
 | --- | --- | --- |
 | **回合与视图** | `POST /threads/{threadId}/turns`、`GET /threads/{threadId}`、`GET /threads/{threadId}/tree`、`GET /threads/{threadId}/local-models`、`GET /actor-threads` | 提交回合（必带 `Idempotency-Key`）、读线程快照（`afterEntryId`）与执行树、查 Local 模型、列当前用户最近执行根 |
 | **控制与恢复** | `PUT /threads/{threadId}/yolo`、`POST /threads/{threadId}/stop`、`POST /threads/{threadId}/jobs/{jobId}/cancel`、`GET /threads/{threadId}/compaction-availability`、`POST /threads/{threadId}/compact`、`POST /threads/{threadId}/executions/{executionId}/abandon` | 切换免审批、停止回合（精确 CAS）、停止单个后台任务、检查并触发手动压缩、显式放弃未确认退出账本 |
-| **人工交互** | `PUT /threads/{threadId}/tool-invocations/{toolInvocationId}/approval`、`POST /threads/{threadId}/tool-invocations/{toolInvocationId}/input`、`GET /interactions`、`POST /threads/{threadId}/local-turns/{runId}/question` | 审批写/执行工具、提交问卷（`ANSWER`/`DECLINE`）、聚合待办交互、提交 Local 原生问题 |
+| **人工交互** | `PUT /threads/{threadId}/tool-invocations/{toolInvocationId}/approval`、`POST /threads/{threadId}/tool-invocations/{toolInvocationId}/input`、`GET /interactions`、`POST /threads/{threadId}/local-turns/{runId}/question`、`PUT /threads/{threadId}/local-turns/{runId}/approvals/{approvalId}` | 审批写/执行工具、提交问卷（`ANSWER`/`DECLINE`）、聚合待办交互、提交 Local 原生问题与审批决定 |
+| **原生子 Agent** | `GET /threads/{threadId}/local-subagents`、`GET /threads/{threadId}/local-subagents/content` | 列出原生子 Agent、增量读取执行过程 |
 | **资源访问** | `GET /sessions/{sessionId}/resources/{resourceId}`、`POST /sessions/{sessionId}/blobs/{blobId}/download-url`、`POST /sessions/{sessionId}/blobs/{blobId}/preview-url` | 校验会话持有并读取受管资源或签发短期下载/预览地址 |
 | **Builtin 调试** | `GET /builtin/threads/{threadId}/request-summary`、`GET /builtin/sessions/{sessionId}/entries/{entryId}/provider-request`、`POST /builtin/threads/{threadId}/stream-catchup` | 读取请求摘要与历史输出前的请求摘要（不含提示词、工具定义或冻结请求正文），主动触发检查点追帧 |
 

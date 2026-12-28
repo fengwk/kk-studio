@@ -550,7 +550,7 @@
   "fun.fengwk.kkstudio.platform.harness.http.HarnessThreadStreamCatchupControllerTest": 0.025,
   "fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionServiceTest": 0.585,
   "fun.fengwk.kkstudio.platform.harness.http.InteractionControllerTest": 0.193,
-  "fun.fengwk.kkstudio.platform.harness.local.LocalQuestionServiceTest": 0.011,
+  "fun.fengwk.kkstudio.platform.harness.local.LocalInteractionServiceTest": 0.011,
   "fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparationTest": 0.005,
   "fun.fengwk.kkstudio.platform.harness.model.DatabaseProviderResolutionServiceIntegrationTest": 6.127,
   "fun.fengwk.kkstudio.platform.harness.model.DatabaseProviderResolutionServiceTest": 0.208,

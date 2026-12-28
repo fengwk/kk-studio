@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -82,6 +83,9 @@ public final class LocalStepProtocol {
           case "question" -> LocalStepFrame.Question.class;
           case "approval" -> LocalStepFrame.Approval.class;
           case "approval_closed" -> LocalStepFrame.ApprovalClosed.class;
+          case "subagent" -> LocalStepFrame.Subagent.class;
+          case "subagent_item" -> LocalStepFrame.SubagentItem.class;
+          case "subagent_dropped" -> LocalStepFrame.SubagentDropped.class;
           case "ended" -> LocalStepFrame.Ended.class;
           default -> throw new ProtocolException("Unknown frame type");
         };
@@ -129,7 +133,16 @@ public final class LocalStepProtocol {
           "amount",
           "currency",
           "path",
-          "questionJson");
+          "questionJson",
+          "subagentId");
+
+  /** Fields that other frames require. */
+  private static final Map<Class<?>, Set<String>> OPTIONAL =
+      Map.of(
+          LocalStepFrame.JobData.class, Set.of("callId"),
+          LocalStepFrame.Approval.class, Set.of("callId"),
+          LocalStepFrame.Subagent.class, Set.of("callId", "title"),
+          LocalStepFrame.SubagentItem.class, Set.of("text", "tool"));
 
   /** Every finite JavaScript number fits; larger exponents would expand into huge decimal text. */
   private static final Pattern AMOUNT =
@@ -144,12 +157,9 @@ public final class LocalStepProtocol {
       String key = field.getName();
       allowed.add(key);
       JsonNode value = node.get(key);
-      // callId is optional on a job snapshot or an approval, required on a tool frame.
-      boolean required = field.getType().isPrimitive() || REQUIRED.contains(key);
-      if ((type == LocalStepFrame.JobData.class || type == LocalStepFrame.Approval.class)
-          && key.equals("callId")) {
-        required = false;
-      }
+      boolean required =
+          field.getType().isPrimitive()
+              || (REQUIRED.contains(key) && !OPTIONAL.getOrDefault(type, Set.of()).contains(key));
       if (value == null) {
         if (required) {
           throw new ProtocolException("Missing field: " + key);
@@ -162,6 +172,11 @@ public final class LocalStepProtocol {
       if (!allowed.contains(key)) {
         throw new ProtocolException("Unknown field: " + key);
       }
+    }
+    if (type == LocalStepFrame.SubagentItem.class
+        && (node.has("tool") == node.has("text")
+            || node.has("tool") != node.path("kind").asString().equals("tool"))) {
+      throw new ProtocolException("Subagent item content does not match its kind");
     }
     if (type == LocalStepFrame.Usage.class
         && node.path("reasoning").asLong(0) > node.get("output").asLong()) {
@@ -209,7 +224,7 @@ public final class LocalStepProtocol {
           case "text", "report", "error" -> 16 << 10;
           case "input" -> 32 << 10;
           case "callId" -> MAX_CALL_ID_BYTES;
-          case "jobId" -> 256;
+          case "jobId", "subagentId", "parentId" -> 256;
           case "reason" -> 4 << 10;
           default -> Integer.MAX_VALUE;
         };
@@ -221,6 +236,8 @@ public final class LocalStepProtocol {
         || (Set.of(
                     "callId",
                     "jobId",
+                    "subagentId",
+                    "parentId",
                     "title",
                     "nativeSessionId",
                     "requestId",
@@ -241,7 +258,13 @@ public final class LocalStepProtocol {
       values =
           Set.of("RUNNING", "STOPPING", "COMPLETED", "FAILED", "TIMED_OUT", "CANCELLED", "UNKNOWN");
     }
+    if (key.equals("status") && owner == LocalStepFrame.Subagent.class) {
+      values = Set.of("RUNNING", "COMPLETED", "FAILED", "CANCELLED", "UNKNOWN");
+    }
     if (key.equals("kind")) {
+      if (owner == LocalStepFrame.SubagentItem.class) {
+        values = Set.of("text", "thinking", "tool");
+      }
       if (owner == LocalStepFrame.Action.class) {
         values =
             Set.of(
@@ -292,6 +315,17 @@ public final class LocalStepProtocol {
       case "session" -> rejectIdentifier(frame, "nativeSessionId");
       case "tool" -> rejectIdentifier(frame, "callId");
       case "input", "question", "approval_closed" -> rejectIdentifier(frame, "requestId");
+      case "subagent", "subagent_dropped" -> {
+        rejectIdentifier(frame, "subagentId");
+        rejectIdentifier(frame, "parentId");
+        rejectIdentifier(frame, "callId");
+      }
+      case "subagent_item" -> {
+        rejectIdentifier(frame, "subagentId");
+        if (frame.path("tool").isObject()) {
+          rejectIdentifier(frame.path("tool"), "callId");
+        }
+      }
       case "approval" -> {
         rejectIdentifier(frame, "requestId");
         rejectIdentifier(frame, "callId");

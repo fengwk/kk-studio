@@ -11,8 +11,8 @@ const reportBytes = 16 << 10;
  * `multi_agent_v2` children have task events with the thread as task id and belong to Jobs alone.
  */
 export class CodexChildren {
-  constructor({ rootId, jobs, graceMillis = 5000, setTimer = setTimeout, clearTimer = clearTimeout }) {
-    Object.assign(this, { rootId, jobs, graceMillis, setTimer, clearTimer });
+  constructor({ rootId, jobs, onTitle = () => {}, graceMillis = 5000, setTimer = setTimeout, clearTimer = clearTimeout }) {
+    Object.assign(this, { rootId, jobs, onTitle, graceMillis, setTimer, clearTimer });
     this.children = new Map();
     this.tasks = new Set();
     this.rootActive = true;
@@ -50,15 +50,18 @@ export class CodexChildren {
   }
 
   /** Collaboration items name the child, its prompt, and the final state seen by `wait` or `closeAgent`. */
-  native(n) {
-    const item = n?.method === 'item/completed' || n?.method === 'item/started' ? n.params?.item : undefined;
+  native(method, params) {
+    const item = method === 'item/completed' || method === 'item/started' ? params?.item : undefined;
     if (item?.type !== 'collabAgentToolCall') return;
     if (item.tool === 'spawnAgent') {
       for (const id of Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : []) {
         if (typeof id !== 'string' || id === this.rootId || this.tasks.has(id)) continue;
         const child = this.child(id);
         child.callId ??= callId(item.id);
-        if (typeof item.prompt === 'string') child.title ??= boundedTitle(item.prompt);
+        if (typeof item.prompt === 'string' && !child.title) {
+          child.title = boundedTitle(item.prompt);
+          this.onTitle(id, child.title);
+        }
       }
     }
     for (const [id, state] of Object.entries(item.agentsStates ?? {})) {

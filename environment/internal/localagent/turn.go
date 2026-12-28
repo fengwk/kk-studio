@@ -416,7 +416,7 @@ func (t *Turn) read(stdout io.Reader, observe func(Event)) error {
 			t.mu.Unlock()
 		case "ended":
 			t.end(frame.Event)
-		case "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "approval", "approval_closed":
+		case "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "approval", "approval_closed", "subagent", "subagent_item", "subagent_dropped":
 		default:
 			return fmt.Errorf("%w: unknown bridge event type", errBridgeProtocol)
 		}

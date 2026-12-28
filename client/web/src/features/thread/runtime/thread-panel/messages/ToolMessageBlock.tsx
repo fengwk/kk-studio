@@ -29,6 +29,7 @@ import {
 import { buildToolMessageView } from '@/features/thread/runtime/thread-panel/messages/tool-message-view'
 import { useApprovalReviewVisibleElsewhere } from '@/features/thread/runtime/interactions/approval-review-context'
 import { parseJobStarted } from '../../thread-timeline/job-facts'
+import { LocalSubagentButton } from '@/features/thread/runtime/local-subagents/LocalSubagentButton'
 import { ThreadInspectionButton } from '@/features/thread/runtime/panes/ThreadInspectionButton'
 import { ToolCapabilityUpgradeContext } from '@/features/thread/runtime/thread-panel/messages/ToolCapabilityUpgradeContext'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
@@ -259,7 +260,7 @@ function ToolMessageBlockBody({
         <span>{t('ai.runtime.notification.entry.viewSubagentExecution')}</span>
       </ThreadInspectionButton>
     )
-    : undefined
+    : message.rendererKey === 'native' ? <LocalSubagentButton toolCallId={message.toolCallId} /> : undefined
 
   const showState = shell?.timedOut || ['environment', 'approval', 'input', 'failed', 'cancelled', 'unknown']
     .includes(view.executionState)

@@ -4,6 +4,7 @@ import { frameWriter } from './output.mjs';
 import { Steps } from './steps.mjs';
 import { Jobs } from './jobs.mjs';
 import { CodexChildren } from './codex-children.mjs';
+import { Subagents } from './subagents.mjs';
 import { Approvals } from './approvals.mjs';
 import { Convergence } from './convergence.mjs';
 import { control } from './controls.mjs';
@@ -34,7 +35,7 @@ export function serve(open, options = {}) {
 
   const stopped = Promise.withResolvers();
   const commands = new Set(), controls = new Set();
-  let session, steps, jobs, children, approvals, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false, settled = false;
+  let session, steps, jobs, children, subagents, approvals, convergence, epoch, started = false, ending = false, seq = 0, outputBroken = false, settled = false;
   let unsubscribe, unsubscribeEvents;
   const handle = process.env.KK_EXECUTION_HANDLE;
 
@@ -106,6 +107,7 @@ export function serve(open, options = {}) {
     ending = true;
     detachObservers();
     try { convergence?.dispose(); } catch (error) { logError(errorMessage(error, 'convergence disposal failed')); setExitCode(1); }
+    try { subagents?.finish(outcome?.kind === 'aborted'); } catch (error) { logError(errorMessage(error, 'subagent finalization failed')); setExitCode(1); }
     try { jobs?.flushPending(); } catch (error) { logError(errorMessage(error, 'job flush failed')); setExitCode(1); }
     try {
       for (const job of jobs?.live ?? []) jobs.update(job.jobId, { status: outcome?.kind === 'aborted' ? 'CANCELLED' : 'UNKNOWN' }, false);
@@ -145,6 +147,16 @@ export function serve(open, options = {}) {
     }
   }, ms);
 
+  /** Viewing is optional: a failure here ends the recording, not the run. */
+  function observeSubagents(event) {
+    try {
+      subagents?.event(event);
+    } catch (error) {
+      logError(errorMessage(error, 'subagent recording failed'));
+      subagents = undefined;
+    }
+  }
+
   async function stopJobs(status) {
     jobs?.flushPending();
     for (const job of jobs?.live ?? []) {
@@ -176,7 +188,8 @@ export function serve(open, options = {}) {
       jobs = new Jobs(emit, { ...options, setTimer: safeSetTimer, stoppable: typeof session.stopTask === 'function', onReceipt: () => { convergence.receiptPending = true; }, onChange: () => convergence.check() });
       approvals = new Approvals({ session, runtime: plan.runtime, emit: (type, fields) => { steps.flush(); emit(type, fields); }, onChange: () => convergence.touch() });
       convergence = new Convergence({ emit, steps, jobs, approvals, finish, stopJobs, ...options, setTimer: safeSetTimer });
-      children = plan.runtime === 'codex' ? new CodexChildren({ rootId: session.id, jobs, ...options, setTimer: safeSetTimer }) : undefined;
+      children = plan.runtime === 'codex' ? new CodexChildren({ rootId: session.id, jobs, onTitle: (id, title) => subagents?.describe(id, title), ...options, setTimer: safeSetTimer }) : undefined;
+      subagents = new Subagents({ rootId: session.id, runtime: plan.runtime, emit, setTimer: safeSetTimer, ...(options.clearTimer ? { clearTimer: options.clearTimer } : {}) });
       const metrics = new Metrics(steps, session, plan.runtime, !fresh);
       const afterSeq = session.records().at(-1)?.seq ?? -1;
       unsubscribe = session.rawEvents(record => {
@@ -187,7 +200,7 @@ export function serve(open, options = {}) {
             const native = record.body.native;
             if (record.sessionId === session.id && !record.agentPath?.length) metrics.native(native);
             jobs.native(native);
-            children?.native(native);
+            children?.native(record.body.type, native);
             if (native?.type === 'turn_end' && record.sessionId === session.id && !record.agentPath?.length) steps.boundary();
           }
           if (record.kind === 'request' && record.direction === 'toApp' && record.body.kind === 'native') {
@@ -208,6 +221,7 @@ export function serve(open, options = {}) {
           jobs.event(event);
           children?.event(event);
           approvals.event(event);
+          observeSubagents(event);
           if (event.sessionId !== session.id || event.agentPath?.length) return;
           steps.inputEvidence(event);
           if (event.kind === 'exited') { finish({ kind: 'failed', code: 'runtime_exited', message: event.reason }); return; }

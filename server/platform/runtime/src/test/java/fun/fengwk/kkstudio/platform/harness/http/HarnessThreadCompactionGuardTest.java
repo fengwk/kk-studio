@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.local.LocalRuntimeCapabilityProjection;
+import fun.fengwk.kkstudio.platform.harness.local.LocalSubagentQuery;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
@@ -66,6 +67,7 @@ class HarnessThreadCompactionGuardTest {
             mock(HarnessTurnSubmissionService.class),
             mock(LocalRuntimeCapabilityProjection.class),
             mock(EnvironmentHostQueries.class),
+            mock(LocalSubagentQuery.class),
             transactions,
             admission);
 

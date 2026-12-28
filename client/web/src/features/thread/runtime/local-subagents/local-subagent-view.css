@@ -1,0 +1,22 @@
+.local-subagent-status {
+  flex: 0 0 auto;
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.local-subagent-notes {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.local-subagent-host {
+  display: contents;
+}
+
+.local-subagent-host[hidden] {
+  display: none;
+}

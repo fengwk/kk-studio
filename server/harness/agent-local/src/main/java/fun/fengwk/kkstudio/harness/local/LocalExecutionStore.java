@@ -43,6 +43,17 @@ public interface LocalExecutionStore {
   /** 删除已结束并确认退出的执行记录；调用方必须先删除对应的 durable_work。 */
   void delete(UUID id);
 
+  /** Records what a native subagent did, for viewing only. */
+  void saveSubagent(Execution execution, LocalStepFrame.Subagent subagent);
+
+  /**
+   * Inserts one item, or replaces the item with the same index. An item whose subagent was never
+   * announced, because the Daemon lost that event, is left out.
+   */
+  void saveSubagentItem(UUID runId, LocalStepFrame.SubagentItem item);
+
+  void markSubagentIncomplete(UUID runId, String subagentId);
+
   Optional<Binding> binding(UUID threadId);
 
   void bind(Binding binding);

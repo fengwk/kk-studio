@@ -2,6 +2,7 @@ package localagent
 
 import (
 	"encoding/json"
+	"fmt"
 	"google.golang.org/protobuf/proto"
 	"strings"
 	"sync"
@@ -155,4 +156,41 @@ func TestConcurrentJournalSubscriptionAndControl(t *testing.T) {
 		}
 	}
 	wg.Wait()
+}
+
+func TestSubagentContentYieldsToConversationEvents(t *testing.T) {
+	s, err := NewService(t.Context(), nil, t.TempDir(), "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.StopAdmission(); s.Wait() }()
+	id := uuid.New()
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: uuid.New(), ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+	s.records[id] = r
+	observe := func(kind, fields string) {
+		raw := json.RawMessage(fmt.Sprintf(`{"type":%q,"streamEpoch":"epoch","seq":%d,%s}`, kind, r.Last+1, fields))
+		s.observe(id, r, Event{Type: kind, StreamEpoch: "epoch", Raw: raw})
+	}
+	last := func() string {
+		var event p.AgentTurnEvent
+		if err := proto.Unmarshal(r.Events[len(r.Events)-1], &event); err != nil {
+			t.Fatal(err)
+		}
+		return event.GetRuntimeEventJson()
+	}
+	observe("text", `"step":1,"text":"first"`)
+	item := `"subagentId":"s","index":0,"kind":"text","text":"` + strings.Repeat("x", 8<<10) + `"`
+	for range 4 * bodyBudget / (8 << 10) {
+		observe("subagent_item", item)
+	}
+	if want := fmt.Sprintf(`{"type":"subagent_dropped","streamEpoch":"epoch","seq":%d,"subagentId":"s"}`, r.Last); last() != want {
+		t.Fatalf("subagent content was kept beyond its share: %.200s", last())
+	}
+	if r.Floor != 0 || r.bodyBytes > bodyBudget*3/4 {
+		t.Fatalf("subagent content displaced conversation events: floor %d, %d bytes", r.Floor, r.bodyBytes)
+	}
+	observe("text", `"step":1,"text":"second"`)
+	if !strings.Contains(last(), "second") {
+		t.Fatalf("conversation event was dropped: %s", last())
+	}
 }

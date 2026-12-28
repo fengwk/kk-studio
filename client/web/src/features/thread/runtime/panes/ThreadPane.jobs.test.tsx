@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { ThreadPanelTranscriptInput } from '../thread-panel'
@@ -22,7 +23,7 @@ function mount() {
     entries: [], toolInvocations: [], unconfirmedExecutions: [], queuedCustomMessages: [], queuedCommands: [],
     timeline: { messages: [], compactionInProgress: false }, snapshotQuery: { data: { currentActorId: 'actor', activeControlId: 'turn' }, refetch },
   } as unknown as ThreadProjection
-  render(<ThreadPane projection={projection} environment={null} activity={{}} views={{ initialConversationScrollTop: null }} />)
+  render(<QueryClientProvider client={new QueryClient()}><ThreadPane projection={projection} environment={null} activity={{}} views={{ initialConversationScrollTop: null }} /></QueryClientProvider>)
   const transcript = state.panel.mock.lastCall![0].transcript as ThreadPanelTranscriptInput
   return { runtime: transcript.jobRuntime!, refetch }
 }

@@ -11,7 +11,7 @@ title: LOCAL_EXECUTION 对账流程
 flowchart TD
   Prep["认领 LOCAL_EXECUTION<br>读取本地账本"] --> Attach["向 Daemon 发 ATTACH 对账"]
   Attach -- "首次且明确未启动" --> Start["落盘标记<br>发单次 START"]
-  Attach -- "运行中或已结束" --> Live["下发 StopJob / Steer / Abort / Answer<br>消费 ≤ 128 事件并 ACK"]
+  Attach -- "运行中或已结束" --> Live["下发 StopJob / Steer / Abort / Answer / Approve<br>消费 ≤ 128 事件并 ACK"]
   Start & Live --> Yield["挂起复查<br>500ms 或指数退避"]
 ```
 
@@ -30,11 +30,11 @@ flowchart TD
 
 ## 至多一次 `START` 与断线对账机制
 
-Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`Answer`、`Steer`、`StopJob`）与 6 种运行态（`UNKNOWN`、`NOT_STARTED`、`ACCEPTED`、`RUNNING`、`LOGICAL_END`、`EXITED`），围绕三条硬约束保证幂等：
+Local 协议封闭定义了 7 条控制指令（`Attach`、`Start`、`Abort`、`Answer`、`Approve`、`Steer`、`StopJob`）与 6 种运行态（`UNKNOWN`、`NOT_STARTED`、`ACCEPTED`、`RUNNING`、`LOGICAL_END`、`EXITED`），围绕三条硬约束保证幂等：
 
 1. **先 `ATTACH` 对账、至多一次 `START`**：Worker 连上目标 Environment 后先向 Daemon 发 `ATTACH` 查现场。只有在从未发过启动请求、授权/实例/路由代次完全匹配且现场无任何历史或退出事实时，才先落盘启动意图再发送至多一次 `START`。若曾发过但未收到确认，则在原路由上发 `ATTACH(seal=true)`，要求阻止迟到的启动请求并核对未启动证据（`DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE`），绝不盲目重发。
 2. **逻辑结束 ≠ 进程已退出**：模型回复完毕进入 `LOGICAL_END` 后，只有收到 Daemon 的正向进程退出回执才确认 `LOCAL_EXECUTION` 物理退出；用户点停止时驱动在可证明尚未物理启动时同事务清理记录，否则**保留并同事务唤醒 `LOCAL_EXECUTION` 任务**（清除退避等待）持续对账，直到拿到真实退出证明。
-3. **固定轮询与退避窗口**：同代次健康运行且无未决控制指令时每 **500 ms** 复查一次；无新权威证据时按 `1 / 2 / 4 / 8 / 16 / 30 秒` 指数退避。Daemon 侧启动窗口 **5 分钟**（要求数据库与宿主机时钟差 ≤ **10 秒**），日志保留 **24 小时**，每台宿主最多 **128** 次运行；每次运行的未 ACK 事件 ≤ **1 MiB**，记录 ≤ **4 MiB**，累计受理的控制请求 ≤ **32** 个（停止另留一个名额）。
+3. **固定轮询与退避窗口**：同代次健康运行且无未决控制指令时每 **500 ms** 复查一次；无新权威证据时按 `1 / 2 / 4 / 8 / 16 / 30 秒` 指数退避。Daemon 侧启动窗口 **5 分钟**（要求数据库与宿主机时钟差 ≤ **10 秒**），日志保留 **24 小时**，每台宿主最多 **128** 次运行；每次运行的未 ACK 事件 ≤ **1 MiB**，记录 ≤ **4 MiB**，累计受理的控制请求 ≤ **32** 个（停止另留一个名额，审批决定不计入）。
 
 仅剩原生后台任务时，Bridge 进入等待。连续 **2 小时**没有原生事件，Bridge 尝试以 `TIMED_OUT` 停止这些任务。停止成功时运行以 `completed / idle_timeout` 结束，停止失败则以 `failed / stop_failed` 结束。恢复生成会取消等待计时。
 
@@ -62,6 +62,28 @@ Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`
 | **原生会话复用与历史交接** | 仅在上次成功且确认退出、且以下信息（分支、会话、用户、Agent、环境、工作目录、准备结果与配置指纹、历史指针）完全一致时才复用 `nativeSessionId`（停止回合时清空绑定）。配置变化后不续接旧会话；历史头节点或配置变化后不能压缩旧会话。新建原生会话时自动摘取最近 ≤ **6** 条文本（每条 ≤ **600** 字符；任务结果与步数预算通知按内置 Agent 的模型输入文本计入，`history.md` 同样包含）包裹 `<handoff_context>`，并生成受管 Temp `history.md`（缺失直接拒绝启动） |
 | **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**。Daemon 在投递前明确拒绝时（如附加附件路径后超过 **16 KiB**），插话保留在队列中，作为下一轮输入。投递结果未知时不自动重发 |
 | **原生问答与手动 `/compact`** | 待处理问卷同时携带执行 ID `controlId` 与运行 ID `runId`；前者用于匹配活动执行，后者用于通过 `/api/harness/threads/{threadId}/local-turns/{runId}/question` 提交或拒绝问卷，并定位请求回执。服务端通过运行的启动节点解析执行身份并校验权限；答案 ≤ **16 KiB**，每次运行最多 **32** 个作答请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
+
+## 工具审批
+
+运行环境支持由 KK Studio 审批时，原生程序执行需要批准的工具前会先请求用户决定。哪些工具需要批准由原生程序按自身规则判断。
+
+- **何时启用**：运行时声明支持，且 `launchArgs` 没有自带 Claude 权限参数（`--permission-mode`、`--permission-prompts`、`--settings` 及跳过权限的参数）。启动时若已开启免审批（YOLO），本次运行不启用审批；压缩不执行工具，也不启用。
+- **运行中切换 YOLO**：启用审批的运行中打开 YOLO，之后到达的请求自动允许，已经展示的请求仍等用户决定。启动时已开启 YOLO 的运行不会因关闭开关而恢复审批，从下一次运行起生效。
+- **提交决定**：`PUT /api/harness/threads/{threadId}/local-turns/{runId}/approvals/{approvalId}`，只有本次执行的发起人可以提交。`decisionId` 必填，重复提交同一决定结果不变；改变已提交的决定返回 `409 LOCAL_APPROVAL_ALREADY_DECIDED`，请求已关闭返回 `409 LOCAL_APPROVAL_NOT_ACTIVE`。原因最多 **1024** 字符。
+- **送达**：待处理请求与决定保存在 `local_execution.journal.approvals`，原生程序报告关闭后删除。结果未知时重发同一决定；审批 ID 在一次运行中不复用，重发不会批准另一个请求。原生程序明确拒绝该决定时，卡片重新开放并显示错误。
+
+子 Agent 发起的请求使用同一流程，卡片标明来源。等待审批期间不计算后台任务的空闲超时。
+
+## 查看子 Agent 的执行过程
+
+原生子 Agent 由 Claude Code、Codex 等程序自行调度。KK Studio 只保存它们的文字、思考和工具调用供查看，不为其创建 Thread。这些内容不进入模型上下文、压缩或历史交接，也不参与判断对话是否结束。
+
+- **入口**：启动子 Agent 的工具卡片（同步）或后台任务卡片（异步）。原生程序没有发出过程内容时不显示入口。
+- **读取**：`GET /api/harness/threads/{threadId}/local-subagents` 列出子 Agent；`GET …/local-subagents/content` 按 `runId`、`subagentId` 和 `afterRevision` 增量读取。可见范围与所属对话一致。
+- **保存**：`local_subagent` 与 `local_subagent_item` 在执行记录清理后仍保留，随 Thread 删除。运行结束时仍未报告状态的子 Agent 记为 `UNKNOWN`。
+- **限制**：每个子 Agent 最多 **1 MiB**，每次运行最多 **4 MiB**、**64** 个子 Agent。超过限制，或 Daemon 积压时为主对话让出空间，页面会标明内容不完整。
+
+Codex 的主 Agent 可能先于子 Agent 结束。Bridge 根据子会话自己的开始与结束事件继续等待，并把仍在运行的子 Agent 显示为后台任务。Codex 不支持单独停止这类任务，只能停止整个对话；子 Agent 完成后，Codex 不会自动让主 Agent 继续。
 
 ## 平台说明与消息结构
 

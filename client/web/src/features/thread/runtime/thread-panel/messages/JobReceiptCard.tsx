@@ -3,6 +3,7 @@ import { ArrowUpRight, CircleCheck, CircleSlash, CircleX } from 'lucide-react'
 import { useContext, useState } from 'react'
 import type { JobReceipt } from '../../thread-timeline/job-facts'
 import { ThreadInspectionButton } from '../../panes/ThreadInspectionButton'
+import { LocalSubagentButton } from '../../local-subagents/LocalSubagentButton'
 import { ThreadDisclosure } from './ThreadDisclosure'
 import { JobReport } from './JobReport'
 import { discloseText, ERROR_COLLAPSED_LINES } from './disclosure-policy'
@@ -43,6 +44,6 @@ export function JobReceiptCard({ job, messageId }: { job: JobReceipt; messageId?
     </> : undefined}
     actions={job.childThreadId ? <ThreadInspectionButton className="thread-job-receipt-source" threadId={job.childThreadId}>
       <ArrowUpRight aria-hidden="true" /><span>{t('ai.runtime.notification.entry.viewSubagentExecution')}</span>
-    </ThreadInspectionButton> : undefined}
+    </ThreadInspectionButton> : job.kind === 'SHELL' ? undefined : <LocalSubagentButton toolCallId={job.toolCallId} jobId={job.jobId} />}
   />
 }

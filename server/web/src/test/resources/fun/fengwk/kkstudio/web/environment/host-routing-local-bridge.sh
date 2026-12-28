@@ -30,7 +30,7 @@ if [[ "$command_type" == "start" ]]; then
 elif [[ "$command_type" != "compact" || "$native_session_id" != "host-routing-native-session" ]]; then
   exit 33
 fi
-printf '{"type":"session","streamEpoch":"%s","seq":1,"nativeSessionId":"%s","capabilities":{"answer":false,"steer":false,"stopJob":false}}\n' "$stream_epoch" "$native_session_id"
+printf '{"type":"session","streamEpoch":"%s","seq":1,"nativeSessionId":"%s","capabilities":{"answer":false,"approve":false,"steer":false,"stopJob":false}}\n' "$stream_epoch" "$native_session_id"
 if [[ "$command_type" == "start" ]]; then
   printf '{"type":"ended","streamEpoch":"%s","seq":2,"outcome":{"kind":"completed"}}\n' "$stream_epoch"
 else

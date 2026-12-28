@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.local;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.List;
 
 /** Immutable facts emitted by the Local Agent bridge. Optional facts remain null. */
@@ -17,7 +19,11 @@ public sealed interface LocalStepFrame {
   record Cost(String amount, String currency) {}
 
   record Action(
-      String kind, String target, List<String> paths, String command, String description) {
+      String kind,
+      @Nullable String target,
+      @Nullable List<String> paths,
+      @Nullable String command,
+      @Nullable String description) {
     public Action {
       paths = paths == null ? null : List.copyOf(paths);
     }
@@ -129,6 +135,52 @@ public sealed interface LocalStepFrame {
   /** The request was decided or withdrawn by the native program. */
   record ApprovalClosed(String streamEpoch, long seq, String requestId, String outcome)
       implements LocalStepFrame {}
+
+  /** A native subagent, announced with its first content; repeated when these facts change. */
+  record Subagent(
+      String streamEpoch,
+      long seq,
+      String subagentId,
+      String parentId,
+      String callId,
+      String title,
+      String status,
+      Boolean truncated)
+      implements LocalStepFrame {}
+
+  /**
+   * One piece of a subagent's work, for viewing only. {@code text} belongs to text and thinking,
+   * {@code tool} to tools; a tool repeats its index when its state changes.
+   */
+  record SubagentItem(
+      String streamEpoch,
+      long seq,
+      String subagentId,
+      int index,
+      String kind,
+      String text,
+      SubagentTool tool)
+      implements LocalStepFrame {}
+
+  /** The Daemon left out one item while the Server was behind. */
+  record SubagentDropped(String streamEpoch, long seq, String subagentId)
+      implements LocalStepFrame {}
+
+  record SubagentTool(
+      String callId,
+      String tool,
+      String state,
+      Action action,
+      @Nullable String input,
+      @Nullable Boolean inputTruncated,
+      @Nullable String result,
+      @Nullable Output output,
+      @Nullable Integer exitCode,
+      @Nullable List<FileChange> fileChanges) {
+    public SubagentTool {
+      fileChanges = fileChanges == null ? null : List.copyOf(fileChanges);
+    }
+  }
 
   record Outcome(String kind, String code, String message) {}
 

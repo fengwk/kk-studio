@@ -22,8 +22,8 @@ function contractSession() {
   const rawListeners = new Set();
   const eventListeners = new Set();
   let seq = 0;
-  const frame = (native, events) => ({
-    kind: 'frame', sessionId: SESSION_ID, agentPath: [], seq: seq++, receivedAt: 0,
+  const frame = (native, events, { agentPath = [] } = {}) => ({
+    kind: 'frame', sessionId: SESSION_ID, agentPath, seq: seq++, receivedAt: 0,
     body: { type: 'contract', native, events },
   });
   const request = (id, type, native) => ({
@@ -31,7 +31,7 @@ function contractSession() {
     id, direction: 'toApp', body: { kind: 'native', type, native },
   });
   const eventsOf = record => record.kind === 'frame'
-    ? record.body.events.map(event => ({ ...event, sessionId: SESSION_ID, agentPath: [], seq: record.seq, receivedAt: 0 }))
+    ? record.body.events.map(event => ({ ...event, sessionId: SESSION_ID, agentPath: record.agentPath, seq: record.seq, receivedAt: 0 }))
     : [{ kind: 'app_request', requestId: record.id, type: record.body.type, sessionId: SESSION_ID, agentPath: [], seq: record.seq, receivedAt: 0 }];
   const emit = record => {
     records.push(record);
@@ -94,6 +94,14 @@ function contractSession() {
     frame({ type: 'tool_execution_end', toolCallId: LONG_CALL, result: { details: { job: { id: 'native-job', kind: 'subagent', summary: TITLE, agentType: 'researcher' } } } }, []),
     request('status-1', 'extension_ui_request', { method: 'setStatus', statusKey: 'pi-base:jobs', statusText: JSON.stringify({ v: 1, jobs: [{ id: 'native-job', kind: 'subagent', status: 'running', turns: 4, toolCalls: 6, activity: ACTIVITY, model: 'child-model' }] }) }),
     frame({ type: 'message_end', message: { role: 'custom', customType: 'pi-base-job-result', details: { jobs: [{ id: 'native-job', outcome: 'completed', report: REPORT }] } } }, []),
+    frame({ type: 'contract/subagent-tool' }, [
+      { kind: 'tool_call_started', callId: LONG_CALL, tool: 'fileChange', input: TOOL_INPUT },
+      { kind: 'tool_call_ended', callId: LONG_CALL, result: 'ok', exitCode: 0, content: [{ type: 'text', text: TOOL_OUTPUT }], fileChanges: CHANGES },
+    ], { agentPath: [LONG_CALL] }),
+    frame({ type: 'contract/subagent-text' }, [
+      { kind: 'reasoning', content: { kind: 'text', text: 'child\u0000thinks' } },
+      { kind: 'text_delta', text: TEXT },
+    ], { agentPath: [LONG_CALL, 'nested'] }),
     frame({ type: 'contract/compaction' }, [
       { kind: 'compaction_ended', outcome: 'completed', trigger: 'auto' },
       { kind: 'effort', effort: null },

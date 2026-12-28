@@ -37,8 +37,11 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentContentDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.LocalSubagentDTO;
 import fun.fengwk.kkstudio.platform.harness.local.LocalCompactionTarget;
 import fun.fengwk.kkstudio.platform.harness.local.LocalRuntimeCapabilityProjection;
+import fun.fengwk.kkstudio.platform.harness.local.LocalSubagentQuery;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
@@ -72,6 +75,7 @@ public class HarnessThreadService {
   private final HarnessTurnSubmissionService turnSubmission;
   private final LocalRuntimeCapabilityProjection localCapabilities;
   private final EnvironmentHostQueries hostQueries;
+  private final LocalSubagentQuery localSubagents;
   private final ThreadOperationAdmission threadOperations;
   private final TransactionTemplate reads;
   private final TransactionTemplate lockingTransactions;
@@ -88,6 +92,7 @@ public class HarnessThreadService {
       HarnessTurnSubmissionService turnSubmission,
       LocalRuntimeCapabilityProjection localCapabilities,
       EnvironmentHostQueries hostQueries,
+      LocalSubagentQuery localSubagents,
       PlatformTransactionManager transactionManager,
       ThreadOperationAdmission threadOperations) {
     this.runtime = runtime;
@@ -101,6 +106,7 @@ public class HarnessThreadService {
     this.turnSubmission = turnSubmission;
     this.localCapabilities = localCapabilities;
     this.hostQueries = hostQueries;
+    this.localSubagents = localSubagents;
     this.threadOperations = threadOperations;
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -208,6 +214,21 @@ public class HarnessThreadService {
               dto -> dto.setAgentEnvironmentName(names.get(UUID.fromString(dto.getThreadId()))));
           return result;
         });
+  }
+
+  public List<LocalSubagentDTO> getLocalSubagents(StudioPrincipal actor, UUID threadId) {
+    return withVisibleThread(actor, threadId, () -> localSubagents.list(threadId));
+  }
+
+  public LocalSubagentContentDTO getLocalSubagentContent(
+      StudioPrincipal actor, UUID threadId, UUID runId, String subagentId, long afterRevision) {
+    return withVisibleThread(
+        actor,
+        threadId,
+        () ->
+            localSubagents
+                .content(threadId, runId, subagentId, afterRevision)
+                .orElseThrow(() -> DomainException.notFound("subagent")));
   }
 
   public HarnessManualCompactionDTO getCompactionAvailability(

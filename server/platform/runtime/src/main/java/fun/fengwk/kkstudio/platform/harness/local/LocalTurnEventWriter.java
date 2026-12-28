@@ -102,6 +102,12 @@ final class LocalTurnEventWriter {
               work.approvals().open(approval, work.tx.nextId(), work.tx.now(), work.yolo());
             } else if (frame instanceof LocalStepFrame.ApprovalClosed closed) {
               work.approvals().close(closed.requestId());
+            } else if (frame instanceof LocalStepFrame.Subagent subagent) {
+              work.local.saveSubagent(work.turn, subagent);
+            } else if (frame instanceof LocalStepFrame.SubagentItem item) {
+              work.local.saveSubagentItem(work.turn.id(), item);
+            } else if (frame instanceof LocalStepFrame.SubagentDropped dropped) {
+              work.local.markSubagentIncomplete(work.turn.id(), dropped.subagentId());
             }
             if (frame instanceof LocalStepFrame.Text text) {
               appendDelta(deltas, new ProviderStreamEvent.TextDelta(text.text()), adjacentDelta);
@@ -113,7 +119,9 @@ final class LocalTurnEventWriter {
                 frame instanceof LocalStepFrame.Text || frame instanceof LocalStepFrame.Thinking;
             changed |=
                 !(frame instanceof LocalStepFrame.Text)
-                    && !(frame instanceof LocalStepFrame.Thinking);
+                    && !(frame instanceof LocalStepFrame.Thinking)
+                    && !(frame instanceof LocalStepFrame.SubagentItem)
+                    && !(frame instanceof LocalStepFrame.SubagentDropped);
           }
         }
         if (projection != null) {

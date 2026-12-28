@@ -140,7 +140,7 @@ public final class LocalStepProjector {
       if (frame instanceof LocalStepFrame.Job job) {
         state.job(job.job(), actions);
       } else if (sideband(frame)) {
-        // Pending approvals are interaction records in the journal, not step content.
+        // Pending approvals live in the journal, and subagent content in its own tables.
       } else if (frame instanceof LocalStepFrame.Text
           || frame instanceof LocalStepFrame.Thinking
           || frame instanceof LocalStepFrame.Tool
@@ -220,7 +220,10 @@ public final class LocalStepProjector {
   private static boolean sideband(LocalStepFrame frame) {
     return frame instanceof LocalStepFrame.Job
         || frame instanceof LocalStepFrame.Approval
-        || frame instanceof LocalStepFrame.ApprovalClosed;
+        || frame instanceof LocalStepFrame.ApprovalClosed
+        || frame instanceof LocalStepFrame.Subagent
+        || frame instanceof LocalStepFrame.SubagentItem
+        || frame instanceof LocalStepFrame.SubagentDropped;
   }
 
   public static Map<String, String> pendingInputs(JsonNode journal, List<ThreadCommand> commands) {

@@ -40,6 +40,13 @@ func (s *Service) observe(id string, r *journalRecord, e Event) {
 			r.Epoch = e.StreamEpoch
 		}
 		event := &p.AgentTurnEvent{}
+		if e.Type == "subagent_item" && r.bodyBytes+len(body) > bodyBudget/2 {
+			// Subagent content is for viewing only. While the Server is behind it
+			// must not push unread conversation events out of the buffer.
+			if dropped, dropErr := droppedSubagentItem(body); dropErr == nil {
+				body = dropped
+			}
+		}
 		if isTerminal {
 			if e.Raw == nil {
 				// The Daemon reports this end itself; make it the next frame of the stream.
@@ -128,6 +135,20 @@ func (s *Service) observe(id string, r *journalRecord, e Event) {
 		s.mu.Unlock()
 		return
 	}
+}
+
+func droppedSubagentItem(body []byte) ([]byte, error) {
+	var item struct {
+		Type        string `json:"type"`
+		StreamEpoch string `json:"streamEpoch"`
+		Seq         uint64 `json:"seq"`
+		SubagentID  string `json:"subagentId"`
+	}
+	if err := json.Unmarshal(body, &item); err != nil {
+		return nil, err
+	}
+	item.Type = "subagent_dropped"
+	return json.Marshal(item)
 }
 
 func (s *Service) finish(id string, r *journalRecord, scope *ScopeExit) {

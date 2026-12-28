@@ -42,7 +42,7 @@ block-beta
 | --- | --- |
 | **ChatSpace（13）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_creation`、`chat_space_schedule_run`、`chat_space_thread_operation`、`chat_space_thread_workspace`、`chat_space_delegation`、`chat_space_merge` |
 | **Platform 的 Harness 适配（13）** | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
-| **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_execution` |
+| **Driver 私有（5）** | `builtin_model_invocation`、`local_thread_binding`、`local_execution`、`local_subagent`、`local_subagent_item` |
 | **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
 | **账号认证（2）** | `studio_user`、`login_session` |
 | **系统设置与传输身份（2）** | `system_setting`、`system_identity` |

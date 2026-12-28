@@ -96,11 +96,13 @@ block-beta
     H13["harness_control_authorization"]
   end
 
-  block:hdrv["L3 · Driver 私有（3 表）"]
+  block:hdrv["L3 · Driver 私有（5 表）"]
     columns 2
     D1["builtin_model_invocation"]
     D2["local_thread_binding"]
     D3["local_execution"]
+    D4["local_subagent"]
+    D5["local_subagent_item"]
   end
 
 ```
@@ -117,10 +119,10 @@ block-beta
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
 | **L3 执行适配**（13） | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_control_authorization` 保存冻结授权，按控制目标 UUID 关联命令和历史；两张退出表记录不可伪造的退出证据 |
-| **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
+| **L3 Driver 私有**（5） | `builtin_model_invocation`、`local_thread_binding`、`local_execution`、`local_subagent`、`local_subagent_item` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；回执随目标分支或消费会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（42 表）
+## 逐表字段结构（44 表）
 
 ### L2 账号认证（2 表）
 
@@ -802,6 +804,38 @@ block-beta
 | `start_status` | `varchar(16)` | `NOT NULL`，默认 `'READY'` | 启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录） |
 | `terminal_status` | `varchar(16)` | 可空 | 原生执行终态结论 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
+
+#### `local_subagent`
+
+保存原生子 Agent 的执行过程，仅供查看。它不是 Thread，执行记录清理后仍保留，随 Thread 删除。`status = RUNNING` 时 `ended_at` 必须为空，其他状态必须有值。
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `run_id` | `uuid` | 联合 PK，`NOT NULL` | 无外键：所属 Local 原生执行 ID，执行记录确认退出后会删除 |
+| `subagent_id` | `varchar(256)` | 联合 PK，`NOT NULL` | 无外键：原生运行时或路由身份不存储于数据库；同一次执行内唯一的原生子 Agent 标识 |
+| `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 所属会话 ID |
+| `thread_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 启动它的线程 ID |
+| `parent_id` | `varchar(256)` | 可空 | 无外键：上级子 Agent 标识；由主 Agent 启动时为空，上级没有可展示内容时可能没有对应行 |
+| `tool_call_id` | `varchar(256)` | 可空 | 无外键：启动它的原生工具调用 ID；运行时未提供时为空 |
+| `title` | `varchar(200)` | 可空 | 任务标题 |
+| `status` | `varchar(16)` | `NOT NULL` | 原生报告的状态；执行结束时仍未报告结束的记为 UNKNOWN |
+| `incomplete` | `boolean` | `NOT NULL`，默认 false | 是否有内容因大小限制或积压而未保存 |
+| `ended_at` | `timestamptz(3)` | 可空 | 收到结束状态的时间 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 首次收到内容的时间 |
+| `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
+
+#### `local_subagent_item`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `run_id` | `uuid` | 联合 PK，复合 FK `local_subagent` | 所属 Local 原生执行 ID |
+| `subagent_id` | `varchar(256)` | 联合 PK，复合 FK `local_subagent` | 所属子 Agent 标识 |
+| `item_index` | `integer` | 联合 PK，非负 | 出现顺序；工具状态变化时更新同一行 |
+| `revision` | `bigint` | `NOT NULL`，大于 0 | 最近写入该行的事件游标，用于增量读取 |
+| `kind` | `varchar(16)` | `NOT NULL` | 内容类型：文字、思考、工具 |
+| `content` | `jsonb` | `NOT NULL`，JSON object | 文字与思考为 text；工具为调用参数、结果与截断信息 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 首次保存的时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
 ### 临时上传（2 表）

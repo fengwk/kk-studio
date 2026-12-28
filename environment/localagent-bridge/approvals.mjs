@@ -17,6 +17,8 @@ export class Approvals {
     this.sequence = 0;
   }
 
+  fromSubagent({ sessionId, agentPath }) { return sessionId !== this.session.id || Boolean(agentPath?.length); }
+
   get size() { return this.pending.size; }
 
   /** Codex approves an item by ID, so its command or file changes come from the tool call itself. */
@@ -24,7 +26,7 @@ export class Approvals {
     if (e.kind === 'app_request_cancelled') {
       for (const [id, nativeId] of this.pending) if (nativeId === e.requestId) this.close(id, 'withdrawn');
     } else if (e.kind === 'tool_call_started' || e.kind === 'tool_call_input') {
-      this.tools.set(e.callId, { ...this.tools.get(e.callId), ...(e.tool === undefined ? {} : { tool: e.tool }), ...(e.input === undefined ? {} : { input: e.input }) });
+      this.tools.set(e.callId, { ...this.tools.get(e.callId), subagent: this.fromSubagent(e), ...(e.tool === undefined ? {} : { tool: e.tool }), ...(e.input === undefined ? {} : { input: e.input }) });
     } else if (e.kind === 'tool_call_ended') this.tools.delete(e.callId);
   }
 
@@ -44,7 +46,8 @@ export class Approvals {
     this.pending.set(requestId, record.id);
     this.emit('approval', { requestId, callId: frame.callId, tool: frame.tool, action: frame.action, input: frame.input, inputTruncated: frame.inputTruncated,
       ...(reason === undefined ? {} : { reason: clip(reason, reasonBytes).text }),
-      subagent: record.sessionId !== this.session.id || Boolean(record.agentPath?.length) });
+      // Claude reports a subagent's request on the root lane; its tool call has the real one.
+      subagent: this.fromSubagent(record) || this.tools.get(toolCallId)?.subagent === true });
     this.onChange();
     return true;
   }

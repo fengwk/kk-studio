@@ -6,18 +6,18 @@ bridge 使用 Node 24 和 OAR 0.159.1，在独立原生进程范围内打开会�
 
 stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命令的 `id` 必须是本次运行内唯一的 JavaScript 安全正整数。控制回执 `result{id,outcome}` 不占用流序号。JSON、ID 或首命令格式错误以 `invalid_command` 结束；重复 ID 不再派发，以 `duplicate_command_id` 结束。stdin 提前关闭时按 `aborted` 结束。
 
-第一条命令是 `start` 或 `compact`，携带 `streamEpoch` 和 `plan`。plan 包含 `runtime`、绝对路径 `cwd`，以及 start 的 `input`。可选项为 `nativeSessionId`、`model`、`effort`、`launchArgs`、`nativeAgent`、`appendSystemPrompt`、`freshSessionPrefix`。
+第一条命令是 `start` 或 `compact`，携带 `streamEpoch` 和 `plan`。plan 包含 `runtime`、绝对路径 `cwd`，以及 start 的 `input`。可选项为 `nativeSessionId`、`model`、`effort`、`launchArgs`、`nativeAgent`、`appendSystemPrompt`、`freshSessionPrefix`、`approvals`。`approvals` 为真时由宿主审批工具，运行时不支持则打开失败。
 
 - 恢复必须返回请求的会话 ID。仅 `start` 指定了 `nativeSessionId` 且 `freshSessionPrefix` 为字符串时，恢复失败才尝试新建一次。新会话把非空前缀与输入用两个换行拼接。输入派发后不重发。会话未打开时首帧就是失败的 `ended`（`session_open_failed`）。
 - 仅 Claude 接受 `nativeAgent`，指定后 `launchArgs` 不能再含 `--agent` 或 `--agent=…`。运行时明确拒绝的非空启动参数或追加系统提示会导致打开失败。Factory 和 Grok 恢复会话时沿用会话保存的提示，不重复传入追加提示。
 
-控制命令为 `abort`、`steer{requestId,input}`、`stop_job{jobId}`、`answer{requestId,answer}`。等待期间通过 OAR `deliver` 投递追加输入；停止全部任务后才关闭会话。不支持的控制显式返回 `unsupported`；无法确认命令是否到达时返回 `unknown`，不自动重试。
+控制命令为 `abort`、`steer{requestId,input}`、`stop_job{jobId}`、`answer{requestId,answer}`、`approve{requestId,decision,reason}`（`decision` 为 `allow` 或 `deny`）。等待期间通过 OAR `deliver` 投递追加输入；停止全部任务后才关闭会话。不支持的控制显式返回 `unsupported`；无法确认命令是否到达时返回 `unknown`，不自动重试。
 
 除 `result` 外，所有帧含 `type`、`streamEpoch`、从 1 连续递增的 `seq`。
 
 | 帧 | 字段 |
 | --- | --- |
-| `session` | 首帧；`nativeSessionId`、`capabilities{answer,steer,stopJob}` |
+| `session` | 首帧；`nativeSessionId`、`capabilities{answer,approve,steer,stopJob}` |
 | `text` / `thinking` | `step`、`text`；每帧最多 16 KiB，100 ms 合并，边界前刷新 |
 | `tool` | `step`、`callId`、`state`、`tool`、`action`、可选输入和结果；同调用后到字段覆盖先到字段 |
 | `step` | `step`、`continues`，可选模型、思考强度、主 Agent 用量、原生费用、上下文和生成时间 |
@@ -26,6 +26,10 @@ stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命
 | `waiting` / `resumed` | 等待中的存活任务数 `jobs` / 恢复执行 |
 | `compaction` | `trigger`：原生程序给出的压缩原因，未给出时为 `native`；手动压缩而原生程序没有报告时为 `manual` |
 | `question` | `requestId`、OAR 归一问卷 |
+| `approval` | `requestId`、`tool`、`action`、`input`、`subagent`，可选 `callId`、`inputTruncated`、`reason`；`requestId` 在一次运行中不复用 |
+| `approval_closed` | `requestId`、`outcome`（`allowed` / `denied` / `withdrawn`） |
+| `subagent` | `subagentId`、`status`，可选 `parentId`、`callId`、`title`、`truncated`；首次有内容时发出，字段变化时重发 |
+| `subagent_item` | `subagentId`、`index`、`kind`（`text` / `thinking` / `tool`）及对应的 `text` 或 `tool`；同一工具沿用同一 `index` |
 | `ended` | 唯一终止帧，`outcome{kind,code?,message?}` |
 
 步骤证据按原生步骤结束、消息 ID 变化、上一批工具结束后出现新内容判断。只有确定是否续写时才发 `step`。一个步骤的文本、思考与工具帧必须先于该步骤的关闭帧；输入、等待、恢复、压缩与结束只在步骤间出现。单步骤内容上限 1 MiB，截断时在关闭帧标记 `truncated`，没有整次执行的累计内容预算或调用次数上限。
@@ -40,11 +44,13 @@ OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`�
 
 主步骤结束后，有存活任务则输出 `waiting` 并保持会话；没有任务但有未消费回执或尚未生效的追加输入时，共用一个最多 5 秒的宽限；否则结束。`deliver` 尚未返回时暂停宽限计时。宽限内恢复原生回合或出现新步骤则继续执行；到期先关闭当前步骤，对已经接收的追加输入输出 `input` 帧，再结束；结果未知的输入不补发 `input`（控制回执保持 `unknown`）。新模型步骤消费回执，取消任务不产生待消费回执。仅等待后台任务时启用两小时无原生事件上限：进入等待时启动，每个原生事件重置，恢复执行时取消，再次等待重新计时；超时先逐项输出剩余任务的终态，再结束会话。运行中的工具和未答问卷没有此上限，由用户停止。时限可通过 `serve` 的测试选项注入。
 
+Codex 子会话没有任务事件时，以子会话自己的开始与结束事件判断是否仍在运行。主步骤结束后仍在运行的子会话显示为不可单独停止的 `SUBAGENT` 任务。子 Agent 过程帧仅供查看，不参与收敛判断；每个子 Agent 最多 1 MiB，每次运行最多 4 MiB、64 个子 Agent，达到上限后只更新状态并标记 `truncated`。
+
 用量只计算主 Agent，未缓存输入不包含缓存读写。上下文来自 OAR `contextUsage`。pi 费用取消息的 `usage.cost`；Claude 费用只在能从累计费用分离主 Agent 时填写，不能区分的省略。生成耗时不包含工具执行时间。原生程序没有提供的指标省略，不补零。
 
 ## 权限与发现
 
-`--probe <runtime>` 查询安装、版本和能力，不打开模型会话。`permissionMode` 根据 OAR 0.159.1 源码确定：Claude 默认 `bypass`；pi RPC 为 `prompts_denied`；其他运行时或显式权限参数为 `native`。
+`--probe <runtime>` 查询安装、版本和能力，不打开模型会话。`permissionMode` 根据 OAR 0.159.1 源码确定：Claude 默认 `bypass`；运行时支持宿主审批时为 `approval`；pi RPC 为 `prompts_denied`；其他运行时或显式权限参数为 `native`。
 
 安装检查移除 `KK_IPC_ADDR` 和 `KK_EXECUTION_HANDLE`，只有打开原生会话才显式传入。未安装时报告 `installed:false`；可执行文件存在也要检查 `supported`。除 OAR 的版本要求外，pi、Antigravity 和 Qoder 排除预发布版；OpenCode 仅接受 1.x ≥ 1.18.30 或 2.x ≥ 2.0.27。探测时仅 Muse、Claude ≥ 2.1.274、Codex ≥ 0.107.0 在版本受支持时报告问卷能力。若 OAR 未声明支持追加输入，OpenCode 2.x ≥ 2.2.7 报告 `steer:handshake`，要以实际 `session` 帧为准。
 

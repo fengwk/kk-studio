@@ -16,14 +16,21 @@ const command = (itemId, fields = {}) => ['item/commandExecution/requestApproval
 test('a file change approval shows the changes of the tool call it names', () => {
   const { frames, approvals, ask } = setup();
   const changes = JSON.stringify([{ path: 'a.txt', kind: 'add', diff: 'hi' }]);
-  approvals.event({ kind: 'tool_call_started', callId: 'item', tool: 'fileChange', input: changes });
+  approvals.event({ kind: 'tool_call_started', sessionId: 'root', agentPath: [], callId: 'item', tool: 'fileChange', input: changes });
   assert.equal(ask('7', 'item/fileChange/requestApproval', { itemId: 'item', reason: 'Outside workspace' }), true);
   assert.partialDeepStrictEqual(frames[0], { type: 'approval', requestId: 'approval-1', callId: 'item', tool: 'fileChange', input: changes, reason: 'Outside workspace', subagent: false });
 });
 
+test('a request reported on the root lane belongs to the subagent whose tool call it names', () => {
+  const { frames, approvals, ask } = setup();
+  approvals.event({ kind: 'tool_call_started', callId: 'item', tool: 'commandExecution', input: 'rm x', sessionId: 'root', agentPath: ['agent-call'] });
+  ask('7', ...command('item'));
+  assert.equal(frames[0].subagent, true);
+});
+
 test('extra permissions are shown as requested instead of as the tool call', () => {
   const { frames, approvals, ask } = setup();
-  approvals.event({ kind: 'tool_call_started', callId: 'item', tool: 'commandExecution', input: 'curl x' });
+  approvals.event({ kind: 'tool_call_started', sessionId: 'root', agentPath: [], callId: 'item', tool: 'commandExecution', input: 'curl x' });
   ask('7', 'item/permissions/requestApproval', { itemId: 'item', permissions: { network: { enabled: true } } });
   assert.equal(frames[0].tool, 'permissions');
   assert.deepEqual(JSON.parse(frames[0].input), { network: { enabled: true } });

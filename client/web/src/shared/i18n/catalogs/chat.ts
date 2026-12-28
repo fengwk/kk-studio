@@ -401,6 +401,18 @@ export const chatCatalog = {
     'en-US': 'Back to parent agent',
     'zh-CN': '回到父 Agent',
   },
+  'ai.runtime.localSubagent.incomplete': {
+    'en-US': 'Some content was too large to keep.',
+    'zh-CN': '部分内容因过大没有保存。',
+  },
+  'ai.runtime.localSubagent.noText': {
+    'en-US': 'This Agent did not provide its text.',
+    'zh-CN': '此 Agent 未提供过程文字。',
+  },
+  'ai.runtime.localSubagent.loadFailed': {
+    'en-US': 'Could not load the subagent execution',
+    'zh-CN': '无法读取子 Agent 的执行过程',
+  },
   'ai.runtime.childThread.environment': {
     'en-US': 'Environment: {{environment}} · Follows the main conversation',
     'zh-CN': '环境：{{environment}} · 跟随主对话',

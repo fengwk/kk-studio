@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.local.LocalRuntimeCapabilityProjection;
+import fun.fengwk.kkstudio.platform.harness.local.LocalSubagentQuery;
 import fun.fengwk.kkstudio.platform.harness.response.HarnessResponseCatalog;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
@@ -110,6 +111,7 @@ abstract class HarnessThreadControllerTestSupport {
             mock(HarnessTurnSubmissionService.class),
             mock(LocalRuntimeCapabilityProjection.class),
             hostQueries,
+            mock(LocalSubagentQuery.class),
             transactionManager,
             mock(ThreadOperationAdmission.class));
     HarnessThreadController controller =

@@ -4,22 +4,23 @@ import { Jobs } from './jobs.mjs';
 import { CodexChildren } from './codex-children.mjs';
 
 function setup() {
-  const frames = [], timers = new Map();
+  const frames = [], titles = [], timers = new Map();
   let next = 0;
   const clock = { graceMillis: 50, setTimer: fn => { timers.set(++next, fn); return next; }, clearTimer: id => timers.delete(id) };
   const jobs = new Jobs((_, frame) => frames.push(frame.job), { stoppable: true, ...clock });
-  const children = new CodexChildren({ rootId: 'root', jobs, ...clock });
+  const children = new CodexChildren({ rootId: 'root', jobs, onTitle: (id, title) => titles.push([id, title]), ...clock });
   const spawn = id => {
-    children.native({ method: 'item/completed', params: { item: { type: 'collabAgentToolCall', id: `call-${id}`, tool: 'spawnAgent', prompt: `Do ${id}`, receiverThreadIds: [id], agentsStates: { [id]: { status: 'pendingInit' } } } } });
+    children.native('item/completed', { item: { type: 'collabAgentToolCall', id: `call-${id}`, tool: 'spawnAgent', prompt: `Do ${id}`, receiverThreadIds: [id], agentsStates: { [id]: { status: 'pendingInit' } } } });
     children.event({ kind: 'session_linked', sessionId: 'root', parent: 'root', child: id });
   };
   const child = (id, kind, fields = {}) => children.event({ kind, sessionId: id, ...fields });
-  return { frames, timers, jobs, children, spawn, child };
+  return { frames, titles, timers, jobs, children, spawn, child };
 }
 
 test('a child still running when the root turn ends becomes a job until its own turn ends', () => {
-  const { frames, jobs, children, spawn, child } = setup();
+  const { frames, titles, jobs, children, spawn, child } = setup();
   spawn('a');
+  assert.deepEqual(titles, [['a', 'Do a']]);
   child('a', 'turn_active');
   assert.deepEqual(frames, []);
   children.rootEnded();
@@ -39,7 +40,7 @@ test('a child the root waited for or closed adds no job', () => {
   child('waited', 'turn_ended', { outcome: { kind: 'completed' } });
   spawn('closed');
   child('closed', 'turn_active');
-  children.native({ method: 'item/completed', params: { item: { type: 'collabAgentToolCall', id: 'c', tool: 'closeAgent', receiverThreadIds: ['closed'], agentsStates: { closed: { status: 'shutdown' } } } } });
+  children.native('item/completed', { item: { type: 'collabAgentToolCall', id: 'c', tool: 'closeAgent', receiverThreadIds: ['closed'], agentsStates: { closed: { status: 'shutdown' } } } });
   children.rootEnded();
   assert.deepEqual(frames, []);
 });

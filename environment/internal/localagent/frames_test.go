@@ -18,7 +18,7 @@ import (
 )
 
 func TestFramesPreserveFields(t *testing.T) {
-	for _, kind := range []string{"text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "ended"} {
+	for _, kind := range []string{"text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "approval", "approval_closed", "subagent", "subagent_item", "subagent_dropped", "ended"} {
 		t.Run(kind, func(t *testing.T) {
 			turn := newTurn([32]byte{})
 			epoch := turn.StreamEpoch()
@@ -148,7 +148,7 @@ func TestJournalAndSubscriptionPreserveFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, kind := range []string{"session", "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "ended"} {
+	for i, kind := range []string{"session", "text", "thinking", "tool", "step", "job", "input", "waiting", "resumed", "compaction", "question", "approval", "approval_closed", "subagent", "subagent_item", "subagent_dropped", "ended"} {
 		raw := fmt.Sprintf(`{"type":%q,"streamEpoch":"epoch","seq":%d,"step":4,"callId":"call","extra":{"all":[1,true]},"outcome":{"kind":"completed"}}`, kind, i+1)
 		s.observe(id, r, Event{Type: kind, StreamEpoch: "epoch", Raw: json.RawMessage(raw)})
 		data, err := sub.Next(t.Context(), uint64(i))

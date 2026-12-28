@@ -37,6 +37,9 @@ export const queryKeys = {
       ['threads', 'compaction-availability', threadId] as const,
     compactionBranch: (threadId: string, afterEntryId: string) =>
       ['threads', 'compaction-branch', threadId, afterEntryId] as const,
+    localSubagents: (threadId: string, version: string) => ['threads', 'local-subagents', threadId, version] as const,
+    localSubagentContent: (threadId: string, runId: string, subagentId: string) =>
+      ['threads', 'local-subagent-content', threadId, runId, subagentId] as const,
     tree: (threadId: string) => ['threads', 'tree', threadId] as const,
     entries: (threadId: string) => ['threads', 'entries', threadId] as const,
     requestSummary: (threadId: string) => ['threads', 'request-summary', threadId] as const,

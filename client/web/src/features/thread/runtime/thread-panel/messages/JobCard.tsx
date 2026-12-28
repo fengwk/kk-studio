@@ -7,6 +7,7 @@ import { JobViewsContext, jobAnchorId } from './JobViewsContext'
 import { useJobClock } from './job-clock-context'
 import { ThreadDisclosure } from './ThreadDisclosure'
 import { ThreadInspectionButton } from '../../panes/ThreadInspectionButton'
+import { LocalSubagentButton } from '../../local-subagents/LocalSubagentButton'
 import { JobReport } from './JobReport'
 import { ToolOutputViewport } from './ToolOutputViewport'
 import { TaskToolRenderer } from './TaskToolRenderer'
@@ -69,7 +70,8 @@ export function JobCard({ job, call, identity }: { job: JobCardView; call?: Tool
       hasDetails={Boolean(job.report || job.error || (job.kind === 'SHELL' ? typeof command === 'string' && command.includes('\n') : call?.arguments))} label={`${agent} · ${job.title} · ${status}`}
       header={<span className="thread-job-header"><Icon size={14} aria-label={status} /><strong>{agent}</strong>{command === undefined && job.kind === 'SHELL' ? null : <span className="thread-job-title" title={job.title}>{job.title}</span>}<JobElapsed startedAt={job.startedAt} endedAt={job.endedAt} deadlineAt={job.deadlineAt} active={active} /></span>}
       actions={<>
-        {job.childThreadId ? <ThreadInspectionButton threadId={job.childThreadId}>{t('ai.runtime.notification.entry.viewSubagentExecution')}</ThreadInspectionButton> : null}
+        {job.childThreadId ? <ThreadInspectionButton threadId={job.childThreadId}>{t('ai.runtime.notification.entry.viewSubagentExecution')}</ThreadInspectionButton>
+          : job.kind === 'SHELL' ? null : <LocalSubagentButton toolCallId={call?.toolCallId} jobId={job.jobId} />}
         {job.stoppable && active ? <Button variant="secondary" size="compact" className="thread-job-stop" disabled={pending || job.status === 'STOPPING' || !runtime.controlId || !runtime.threadId || !runtime.onCancelJob} onClick={() => void stop()}>{pending || job.status === 'STOPPING' ? t('ai.runtime.job.status.STOPPING') : t('ai.runtime.job.stop')}</Button> : null}
       </>}
       preview={activity ? <div>{activity}</div> : undefined}
