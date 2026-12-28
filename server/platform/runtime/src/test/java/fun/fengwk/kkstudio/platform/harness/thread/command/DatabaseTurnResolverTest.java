@@ -33,10 +33,11 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -112,7 +113,6 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
-import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 
 /** Current-Agent planning for Builtin requests, groups, compaction and budgets. */
 class DatabaseTurnResolverTest {
@@ -299,8 +299,7 @@ class DatabaseTurnResolverTest {
             contextResolver,
             (path, messages) -> TokenEstimator.estimateRequestTokens(path, messages),
             SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
-    TurnResolver.Result result =
-        resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null);
+    TurnResolver.Result result = resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null);
     TurnResolver.Rejected rejected = assertInstanceOf(TurnResolver.Rejected.class, result);
     assertEquals("tool not found: task", rejected.error().message());
   }
@@ -447,7 +446,8 @@ class DatabaseTurnResolverTest {
                     id(8),
                     SESSION_ID,
                     id(7),
-                    new TurnStartPayload(TurnStartReason.CONTINUATION, settings, THREAD_ID, identity),
+                    new TurnStartPayload(
+                        TurnStartReason.CONTINUATION, settings, THREAD_ID, identity),
                     NOW)));
     ModelRequestSpec spec = fixture.resolved(path);
     List<String> estimated = fixture.estimatedSystemMessages();
@@ -758,7 +758,8 @@ class DatabaseTurnResolverTest {
     TurnResolver.CompactionResolved resolved =
         assertInstanceOf(
             TurnResolver.CompactionResolved.class,
-            fixture.resolver.resolveCompaction(fixture.compactionCandidate(fixture.path(), preparation)));
+            fixture.resolver.resolveCompaction(
+                fixture.compactionCandidate(fixture.path(), preparation)));
     assertEquals(819L, resolved.outputBudget());
 
     fixture.setParsed(
@@ -1005,7 +1006,11 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec spec =
         assertInstanceOf(
                 TurnResolver.Resolved.class,
-                fixture.resolver.resolve(THREAD_ID, SESSION_ID, pathWithExistingHostSections(TurnStartReason.CONTINUATION), null))
+                fixture.resolver.resolve(
+                    THREAD_ID,
+                    SESSION_ID,
+                    pathWithExistingHostSections(TurnStartReason.CONTINUATION),
+                    null))
             .spec();
 
     assertEquals(
@@ -1201,11 +1206,9 @@ class DatabaseTurnResolverTest {
     Fixture fixture = new Fixture(List.of());
     EntryPath path = fixture.path();
     assertThrows(
-        NullPointerException.class,
-        () -> fixture.resolver.resolve(null, SESSION_ID, path, null));
+        NullPointerException.class, () -> fixture.resolver.resolve(null, SESSION_ID, path, null));
     assertThrows(
-        NullPointerException.class,
-        () -> fixture.resolver.resolve(THREAD_ID, null, path, null));
+        NullPointerException.class, () -> fixture.resolver.resolve(THREAD_ID, null, path, null));
     assertThrows(
         NullPointerException.class,
         () -> fixture.resolver.resolve(THREAD_ID, SESSION_ID, null, null));
@@ -1368,8 +1371,7 @@ class DatabaseTurnResolverTest {
 
     fixture.setLimits(estimated + reserve, 1024);
     assertInstanceOf(
-        TurnResolver.Resolved.class,
-        fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null));
+        TurnResolver.Resolved.class, fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null));
 
     fixture.setLimits(estimated + reserve - 1, 1024);
     TurnResolver.CompactionRequired required =
@@ -1585,7 +1587,11 @@ class DatabaseTurnResolverTest {
             startId,
             SESSION_ID,
             parent,
-            new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, cut), settings, THREAD_ID, identity),
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, cut),
+                settings,
+                THREAD_ID,
+                identity),
             NOW));
     UUID resultId = id(startNum + 1);
     entries.add(
@@ -2365,8 +2371,7 @@ class DatabaseTurnResolverTest {
     }
 
     private ModelRequestSpec resolved(EntryPath path, String preparation) {
-      TurnResolver.Result result =
-          resolver.resolve(THREAD_ID, SESSION_ID, path, preparation);
+      TurnResolver.Result result = resolver.resolve(THREAD_ID, SESSION_ID, path, preparation);
       return assertInstanceOf(TurnResolver.Resolved.class, result, result::toString).spec();
     }
 

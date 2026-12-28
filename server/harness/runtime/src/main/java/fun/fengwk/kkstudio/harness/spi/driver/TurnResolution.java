@@ -33,9 +33,7 @@ public sealed interface TurnResolution
     }
   }
 
-  /**
-   * 请求预算不足：Runtime 必须先执行压缩，再以同一输入重试；不产生 ModelInvocation。压缩协调区间本身不得返回本结果——摘要只在子执行内运行。
-   */
+  /** 请求预算不足：Runtime 必须先执行压缩，再以同一输入重试；不产生 ModelInvocation。压缩协调区间本身不得返回本结果——摘要只在子执行内运行。 */
   record CompactionRequired(int conversationContextWindow) implements TurnResolution {
     public CompactionRequired {
       if (conversationContextWindow <= 0) {

@@ -10,8 +10,8 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -185,8 +185,7 @@ final class ManualCompactionControl {
             tx.nextId(),
             thread.sessionId(),
             thread.headEntryId(),
-            new CompactionStartPayload(
-                plan.compaction(), plan.settings(), thread.id(), identity),
+            new CompactionStartPayload(plan.compaction(), plan.settings(), thread.id(), identity),
             tx.now());
     var entries = new ArrayList<>(plan.path().entries());
     entries.add(candidate);
@@ -222,8 +221,7 @@ final class ManualCompactionControl {
                   candidate.id(),
                   candidate.sessionId(),
                   candidate.parentEntryId(),
-                  new CompactionStartPayload(
-                      compaction, plan.settings(), thread.id(), identity),
+                  new CompactionStartPayload(compaction, plan.settings(), thread.id(), identity),
                   candidate.createdAt()));
       ThreadState updated = thread.advanceHead(candidate.id(), candidate.createdAt());
       tx.threads().update(updated);
@@ -234,8 +232,7 @@ final class ManualCompactionControl {
       throw new IllegalStateException("Driver returned an invalid resolution for IDLE_NATIVE");
     }
     if (accepted.systemChange() != null) {
-      throw new IllegalStateException(
-          "Native compaction cannot replace the conversation context");
+      throw new IllegalStateException("Native compaction cannot replace the conversation context");
     }
     tx.entries().insert(candidate);
     ThreadState updated = thread.advanceHead(candidate.id(), candidate.createdAt());

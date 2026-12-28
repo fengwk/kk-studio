@@ -122,8 +122,7 @@ class DatabaseTurnResolverImageTierTest {
             settings);
 
     EntryPath acceptedPath = acceptedPath();
-    TurnResolver.Result firstResult =
-        resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null);
+    TurnResolver.Result firstResult = resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null);
     ModelRequestSpec first =
         assertInstanceOf(TurnResolver.Resolved.class, firstResult, firstResult.toString()).spec();
     assertEquals(ImageInputTier.P720, first.imageInputTier());

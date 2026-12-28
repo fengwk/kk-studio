@@ -12,8 +12,8 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.runtime.compaction.Compactions;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
+import fun.fengwk.kkstudio.harness.runtime.compaction.Compactions;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -91,11 +91,11 @@ final class SessionForkCopy {
       EntryPayload payload = entry.payload();
       if (payload instanceof CompactionEndPayload) {
         int startIndex = compactionStartIndex(entries, i);
-        CompactionStartPayload start =
-            (CompactionStartPayload) entries.get(startIndex).payload();
+        CompactionStartPayload start = (CompactionStartPayload) entries.get(startIndex).payload();
         if (start.compaction().mode() != CompactionMode.NATIVE
             && (requiredCuts.remove(entry.id()) || suffix)) {
-          Arrays.fill(included, extendBackOverBetweenTurnControls(entries, startIndex), i + 1, true);
+          Arrays.fill(
+              included, extendBackOverBetweenTurnControls(entries, startIndex), i + 1, true);
           requiredCuts.add(start.compaction().cutEntryId());
         }
         if (entry.id().equals(latestCut)) {
@@ -107,7 +107,8 @@ final class SessionForkCopy {
       if (payload instanceof TurnEndPayload) {
         int startIndex = CompactionHistory.closedTurnStartIndex(entries, i);
         if (requiredCuts.remove(entry.id()) || suffix) {
-          Arrays.fill(included, extendBackOverBetweenTurnControls(entries, startIndex), i + 1, true);
+          Arrays.fill(
+              included, extendBackOverBetweenTurnControls(entries, startIndex), i + 1, true);
         }
         if (entry.id().equals(latestCut)) {
           suffix = false;

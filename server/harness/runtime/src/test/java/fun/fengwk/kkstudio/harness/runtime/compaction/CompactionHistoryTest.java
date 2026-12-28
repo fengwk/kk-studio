@@ -16,11 +16,11 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -137,7 +137,8 @@ class CompactionHistoryTest {
       assertTrue(
           CompactionHistory.isPostCompactionRetry(path, path.entries().indexOf(modelTurn.start())),
           trigger.name());
-      assertFalse(CompactionHistory.isPostCompactionRetry(path, path.entries().size()), trigger.name());
+      assertFalse(
+          CompactionHistory.isPostCompactionRetry(path, path.entries().size()), trigger.name());
     }
     assertFalse(CompactionHistory.isPostCompactionRetry(new EntryPath(List.of(root())), 0));
   }
@@ -252,7 +253,8 @@ class CompactionHistoryTest {
     return entry(
         entryId,
         parentId,
-        new CompactionStartPayload(CompactionStart.pending(trigger, ROOT_ID), SETTINGS, ownerThreadId, null));
+        new CompactionStartPayload(
+            CompactionStart.pending(trigger, ROOT_ID), SETTINGS, ownerThreadId, null));
   }
 
   private static Entry compactionEnd(
@@ -260,8 +262,7 @@ class CompactionHistoryTest {
     return entry(
         entryId,
         parentId,
-        new CompactionEndPayload(
-            compactionStartId, TurnEndOutcome.COMPLETED, continueModel, null));
+        new CompactionEndPayload(compactionStartId, TurnEndOutcome.COMPLETED, continueModel, null));
   }
 
   private static Entry turnEnd(

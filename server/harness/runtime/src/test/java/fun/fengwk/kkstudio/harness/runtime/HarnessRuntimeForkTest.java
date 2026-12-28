@@ -25,8 +25,8 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -374,7 +374,11 @@ class HarnessRuntimeForkTest {
             TestIds.id(999),
             sourceSession,
             end.id(),
-            new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, end.id()), settings, sourceThread, null),
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, end.id()),
+                settings,
+                sourceThread,
+                null),
             T0);
     var summary =
         new Entry(
@@ -469,7 +473,8 @@ class HarnessRuntimeForkTest {
             TestIds.id(1109),
             sourceSession,
             inputEnd.id(),
-            new CompactionStartPayload(CompactionStart.nativeRequest(), settings, sourceThread, null),
+            new CompactionStartPayload(
+                CompactionStart.nativeRequest(), settings, sourceThread, null),
             T0);
     var nativeAudit =
         new Entry(
@@ -504,7 +509,8 @@ class HarnessRuntimeForkTest {
     assertEquals(4, copied.size());
     assertTrue(
         copied.stream().noneMatch(entry -> entry.payload() instanceof NativeCompactionPayload));
-    assertTrue(copied.stream().noneMatch(entry -> entry.payload() instanceof CompactionStartPayload));
+    assertTrue(
+        copied.stream().noneMatch(entry -> entry.payload() instanceof CompactionStartPayload));
     assertFalse(
         copied.stream()
             .anyMatch(
@@ -617,7 +623,8 @@ class HarnessRuntimeForkTest {
                   sourceSession);
           append(tx, path, sourceSession, new CompactionPayload("summary one", null));
           UUID c1End =
-              appendCompactionEnd(tx, path, sourceSession, c1Start, TurnEndOutcome.COMPLETED, true, null);
+              appendCompactionEnd(
+                  tx, path, sourceSession, c1Start, TurnEndOutcome.COMPLETED, true, null);
           forkCuts.add(c1End);
 
           // 原生压缩回合夹在两次摘要压缩之间，必须整段不进入 Fork。
@@ -626,7 +633,8 @@ class HarnessRuntimeForkTest {
                   tx, path, settings, owner, CompactionStart.nativeRequest(), sourceSession);
           append(
               tx, path, sourceSession, new NativeCompactionPayload("manual", 100L, 50L, 50L, 10L));
-          appendCompactionEnd(tx, path, sourceSession, nativeStart, TurnEndOutcome.COMPLETED, false, null);
+          appendCompactionEnd(
+              tx, path, sourceSession, nativeStart, TurnEndOutcome.COMPLETED, false, null);
 
           UUID startC = appendTurnStart(tx, path, settings, owner, null, sourceSession);
           append(tx, path, sourceSession, userMessagePayload());
@@ -670,7 +678,8 @@ class HarnessRuntimeForkTest {
                   CompactionStart.pending(CompactionTrigger.USER_REQUEST, endC),
                   sourceSession);
           append(tx, path, sourceSession, new CompactionPayload("summary two", null));
-          appendCompactionEnd(tx, path, sourceSession, c2Start, TurnEndOutcome.COMPLETED, false, null);
+          appendCompactionEnd(
+              tx, path, sourceSession, c2Start, TurnEndOutcome.COMPLETED, false, null);
 
           UUID startD = appendTurnStart(tx, path, settings, owner, null, sourceSession);
           append(tx, path, sourceSession, userMessagePayload());

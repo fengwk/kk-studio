@@ -1,10 +1,10 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -87,8 +87,8 @@ final class PostgresqlEntryStore implements EntryStore {
    * 窄查询递归 CTE：仅提取路径上的 ROOT、head、SETTINGS 及 TURN_START Entry。
    *
    * <p>用于解析 branch 生效 settings（等价于 {@link EntryPath#baseSettings()}）：递归仍遍历祖先链，但只返回决定 settings
-   * 的必要节点， 减少结果传输与 Java 侧完整 EntryPath 物化，其结果绝不回填完整路径缓存。COMPACTION_START 的 settings 只描述压缩执行模型且不参与 branch
-   * settings 解析；安全边界上 append 的 SETTINGS 快照则与 TURN_START 一样参与解析。
+   * 的必要节点， 减少结果传输与 Java 侧完整 EntryPath 物化，其结果绝不回填完整路径缓存。COMPACTION_START 的 settings 只描述压缩执行模型且不参与
+   * branch settings 解析；安全边界上 append 的 SETTINGS 快照则与 TURN_START 一样参与解析。
    */
   private static final String LOAD_BRANCH_SETTINGS =
       """
@@ -114,8 +114,8 @@ final class PostgresqlEntryStore implements EntryStore {
   /**
    * 冷 current 的定位递归：只携带 id、parent、类型和停止所需的 payload 字段，不读取 payload 正文。
    *
-   * <p>head、非控制锚点、open 或已关闭 Turn 引用、开放压缩锚点、以及最近真实 settings 齐备后立即停止。COMPACTION_START/END
-   * 是非 Turn 边界，其开放区间不参与真实模型 Turn 分类。最终 join 只返回 head 与锚点行的完整列，按 depth 升序（head 在前），结果不回填完整路径缓存。
+   * <p>head、非控制锚点、open 或已关闭 Turn 引用、开放压缩锚点、以及最近真实 settings 齐备后立即停止。COMPACTION_START/END 是非 Turn
+   * 边界，其开放区间不参与真实模型 Turn 分类。最终 join 只返回 head 与锚点行的完整列，按 depth 升序（head 在前），结果不回填完整路径缓存。
    */
   private static final String LOAD_CURRENT =
       """

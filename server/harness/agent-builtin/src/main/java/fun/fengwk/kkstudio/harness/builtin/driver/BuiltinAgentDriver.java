@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.builtin.driver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -134,10 +133,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public TurnResolution resolveTurn(
-      UUID rootSessionId,
-      ThreadState thread,
-      EntryPath candidatePath,
-      String preparationJson) {
+      UUID rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
     TurnResolver.Result result;
     try {
       result =
@@ -173,7 +169,8 @@ public final class BuiltinAgentDriver implements AgentDriver {
           new CompactionResolution(resolved.outputBudget()));
       case TurnResolver.Rejected rejected -> new TurnResolution.Rejected(rejected.error());
       default -> throw new IllegalStateException(
-          "summary compaction resolver returned an invalid result: " + result.getClass().getSimpleName());
+          "summary compaction resolver returned an invalid result: "
+              + result.getClass().getSimpleName());
     };
   }
 

@@ -20,7 +20,8 @@ import java.util.UUID;
 /**
  * 从 root-to-head EntryPath 派生父 Thread COMPACTION_START…COMPACTION_END 协调区间的完整事实；{@link
  * CompactionPayload} 保存摘要正文与可选的模型元数据，mode、trigger 和 cut 从 {@link CompactionStartPayload} 的 {@link
- * CompactionStart} 读取。成功完成（complete）需要 SUMMARY mode、COMPACTION summary payload 和 COMPLETED COMPACTION_END。
+ * CompactionStart} 读取。成功完成（complete）需要 SUMMARY mode、COMPACTION summary payload 和 COMPLETED
+ * COMPACTION_END。
  */
 public final class Compactions {
 
@@ -29,7 +30,8 @@ public final class Compactions {
   /**
    * 一次已关闭（start+end 均已看到）或仍在 open 的压缩协调区间事实；不是模型 Turn。
    *
-   * <p>{@code end} 为 null 表示该区间尚未关闭；{@code result} 为 null 表示区间内没有 COMPACTION summary（例如 NATIVE 模式或错误关闭）。
+   * <p>{@code end} 为 null 表示该区间尚未关闭；{@code result} 为 null 表示区间内没有 COMPACTION summary（例如 NATIVE
+   * 模式或错误关闭）。
    */
   public record CompactionSpan(
       CompactionStartPayload start,
@@ -45,7 +47,8 @@ public final class Compactions {
         throw new IllegalArgumentException("a compaction result requires a closed COMPACTION_END");
       }
       if ((end == null) != (endIndex < 0)) {
-        throw new IllegalArgumentException("endIndex must be non-negative iff COMPACTION_END is present");
+        throw new IllegalArgumentException(
+            "endIndex must be non-negative iff COMPACTION_END is present");
       }
     }
 

@@ -51,8 +51,8 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -472,7 +472,8 @@ public abstract class HarnessStoreInvocationContract {
                           id,
                           root.sessionId(),
                           root.rootEntryId(),
-                          new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), foreignOwner, null),
+                          new TurnStartPayload(
+                              TurnStartReason.INPUT, branchSettings(), foreignOwner, null),
                           T1));
               ThreadState locked = tx.threads().lock(root.threadId()).orElseThrow();
               tx.threads().update(locked.advanceHead(id, T1));
@@ -2521,7 +2522,8 @@ public abstract class HarnessStoreInvocationContract {
                       start,
                       baseline.sessionId(),
                       endEntryId,
-                      new CompactionStartPayload(compaction, branchSettings(), baseline.threadId(), null),
+                      new CompactionStartPayload(
+                          compaction, branchSettings(), baseline.threadId(), null),
                       T1));
           tx.threads()
               .update(tx.threads().find(baseline.threadId()).orElseThrow().advanceHead(start, T2));
@@ -2604,7 +2606,8 @@ public abstract class HarnessStoreInvocationContract {
                       start,
                       baseline.sessionId(),
                       endEntryId,
-                      new CompactionStartPayload(compaction, branchSettings(), baseline.threadId(), null),
+                      new CompactionStartPayload(
+                          compaction, branchSettings(), baseline.threadId(), null),
                       T1));
           UUID resultEntryId = tx.nextId();
           tx.entries()

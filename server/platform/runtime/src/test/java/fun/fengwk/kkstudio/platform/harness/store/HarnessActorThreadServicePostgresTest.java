@@ -547,7 +547,8 @@ class HarnessActorThreadServicePostgresTest {
                 start,
                 thread.sessionId(),
                 thread.headEntryId(),
-                new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), thread.id(), identity),
+                new TurnStartPayload(
+                    TurnStartReason.INPUT, branchSettings(), thread.id(), identity),
                 at));
     return start;
   }

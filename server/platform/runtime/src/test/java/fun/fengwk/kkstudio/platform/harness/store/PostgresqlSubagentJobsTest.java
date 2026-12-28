@@ -193,7 +193,11 @@ class PostgresqlSubagentJobsTest {
                       start,
                       root.sessionId(),
                       root.rootEntryId(),
-                      TurnStartPayload.execution(TurnStartReason.INPUT, settings, child, new TurnIdentity(
+                      TurnStartPayload.execution(
+                          TurnStartReason.INPUT,
+                          settings,
+                          child,
+                          new TurnIdentity(
                               start,
                               child,
                               new UUID(0L, 999L),

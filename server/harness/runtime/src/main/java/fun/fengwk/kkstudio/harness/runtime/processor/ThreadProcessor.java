@@ -7,12 +7,11 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
@@ -107,8 +106,9 @@ import java.util.UUID;
  * deferred messages 时先请求 THREAD 再 complete，绝不立即重排同一压缩。
  *
  * <p>压缩触发正交：soft threshold 在 continuation 边界或真实 user demand 到达时门控；hard overflow 立即压缩并只恢复一次。 压缩在隔离的同
- * Session COMPACTION branch Thread 中执行，父 Thread durable wait 且无父 generation。父 Thread 以 COMPACTION_START/COMPACTION_END 非 Turn 区间协调，摘要完成后写入 COMPACTION
- * 结果并以 COMPACTION_END 关闭；成功自动压缩由后续真实 CONTINUATION Turn 续作 owner model。压缩协调消费零 queued Command，另一 Thread 拥有的共享历史 turn 不压缩， COMPACTION
+ * Session COMPACTION branch Thread 中执行，父 Thread durable wait 且无父 generation。父 Thread 以
+ * COMPACTION_START/COMPACTION_END 非 Turn 区间协调，摘要完成后写入 COMPACTION 结果并以 COMPACTION_END 关闭；成功自动压缩由后续真实
+ * CONTINUATION Turn 续作 owner model。压缩协调消费零 queued Command，另一 Thread 拥有的共享历史 turn 不压缩， COMPACTION
  * 子执行树内绝不再次规划压缩。
  */
 @Slf4j
@@ -489,7 +489,8 @@ public final class ThreadProcessor {
     boolean continuationAnchor =
         path.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end
             ? end.continueModel()
-            : path.headIgnoringTrailingControlEntries().payload() instanceof CompactionEndPayload compactEnd
+            : path.headIgnoringTrailingControlEntries().payload()
+                    instanceof CompactionEndPayload compactEnd
                 && compactEnd.continueModel();
     if (reason == TurnStartReason.CONTINUATION
         && (path.openTurnStart().isPresent() || !continuationAnchor)) {
@@ -606,8 +607,7 @@ public final class ThreadProcessor {
     if (preparation == null) {
       return false;
     }
-    startSummaryCompaction(
-        tx, claim, thread, path, preparation, executionIdentity(path), now);
+    startSummaryCompaction(tx, claim, thread, path, preparation, executionIdentity(path), now);
     return true;
   }
 
@@ -624,7 +624,8 @@ public final class ThreadProcessor {
     CompactionStartPayload pendingPayload =
         new CompactionStartPayload(preparation.pendingStart(), settings, thread.id(), identity);
     UUID startEntryId = tx.nextId();
-    Entry candidate = new Entry(startEntryId, thread.sessionId(), path.head().id(), pendingPayload, now);
+    Entry candidate =
+        new Entry(startEntryId, thread.sessionId(), path.head().id(), pendingPayload, now);
     List<Entry> candidateList = new ArrayList<>(path.entries());
     candidateList.add(candidate);
     TurnResolution resolution;
@@ -643,19 +644,16 @@ public final class ThreadProcessor {
     } catch (TurnResolveTransientException transientFailure) {
       throw transientFailure;
     } catch (RuntimeException deterministicFailure) {
-      log.warn("compaction resolver failed deterministically for thread {}", thread.id(), deterministicFailure);
+      log.warn(
+          "compaction resolver failed deterministically for thread {}",
+          thread.id(),
+          deterministicFailure);
       resolution = new TurnResolution.Rejected(DETERMINISTIC_FAILURE);
     }
     if (resolution instanceof TurnResolution.Compaction summary) {
       CompactionStart resolved =
           CompactionChildSpawn.start(
-              tx,
-              thread,
-              summary.resolution(),
-              preparation,
-              driverRegistry,
-              identity,
-              settings);
+              tx, thread, summary.resolution(), preparation, driverRegistry, identity, settings);
       tx.entries()
           .insert(
               new Entry(
@@ -688,7 +686,8 @@ public final class ThreadProcessor {
                 endId,
                 thread.sessionId(),
                 errorId,
-                new CompactionEndPayload(startEntryId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
+                new CompactionEndPayload(
+                    startEntryId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
                 now));
     ThreadState advanced = thread.advanceHead(endId, now);
     tx.threads().update(advanced);

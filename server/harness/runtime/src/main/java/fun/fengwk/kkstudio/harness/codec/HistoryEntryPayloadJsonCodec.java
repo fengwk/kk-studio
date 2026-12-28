@@ -435,8 +435,7 @@ public final class HistoryEntryPayloadJsonCodec {
         node, COMPACTION_START_FIELDS, Set.of("identity"), "COMPACTION_START");
     return new CompactionStartPayload(
         HistoryCompactionJsonCodec.decodeCompaction(node.get("compaction")),
-        HistoryValueCodecs.decodeBranchSettings(
-            node.get("settings"), "COMPACTION_START.settings"),
+        HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "COMPACTION_START.settings"),
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "COMPACTION_START"),
         node.has("identity")
             ? StrictJson.standard()
@@ -451,9 +450,7 @@ public final class HistoryEntryPayloadJsonCodec {
     return new CompactionEndPayload(
         HistoryValueCodecs.requiredPositiveId(node, "compactionStartEntryId", "COMPACTION_END"),
         readEnum(
-            TurnEndOutcome.class,
-            JsonCodecSupport.text(node, "outcome"),
-            "COMPACTION_END.outcome"),
+            TurnEndOutcome.class, JsonCodecSupport.text(node, "outcome"), "COMPACTION_END.outcome"),
         JsonCodecSupport.requiredBoolean(node, "continueModel", "COMPACTION_END"),
         reason.isNull()
             ? null

@@ -51,7 +51,8 @@ class PostgresqlCommandTest extends HarnessStoreCommandContract {
                           id,
                           baseline.sessionId(),
                           baseline.rootEntryId(),
-                          new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), baseline.threadId()),
+                          new TurnStartPayload(
+                              TurnStartReason.INPUT, branchSettings(), baseline.threadId()),
                           Instant.ofEpochMilli(2000)));
               return id;
             });

@@ -22,10 +22,9 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -191,7 +190,11 @@ class HarnessRuntimeStopContinuationTest {
                           historyStartId,
                           sessionId,
                           inputEndId,
-                          new CompactionStartPayload(compaction, settings(), threadId, TurnControlCommands.identity(
+                          new CompactionStartPayload(
+                              compaction,
+                              settings(),
+                              threadId,
+                              TurnControlCommands.identity(
                                   inputStartId, threadId, rootId, settings())),
                           T5));
               tx.entries()
@@ -208,7 +211,8 @@ class HarnessRuntimeStopContinuationTest {
                           historyEndId,
                           sessionId,
                           historyResultId,
-                          new CompactionEndPayload(historyStartId, TurnEndOutcome.COMPLETED, true, null),
+                          new CompactionEndPayload(
+                              historyStartId, TurnEndOutcome.COMPLETED, true, null),
                           T5));
               tx.threads()
                   .insert(HarnessRuntimeTestSupport.thread(threadId, sessionId, historyEndId));

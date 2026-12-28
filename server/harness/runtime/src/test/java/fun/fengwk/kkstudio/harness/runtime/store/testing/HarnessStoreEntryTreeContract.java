@@ -31,9 +31,9 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
@@ -1069,7 +1069,11 @@ public abstract class HarnessStoreEntryTreeContract {
                           id,
                           baseline.sessionId(),
                           inputTurnEnd,
-                          new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, inputTurnEnd), compactionSettings, StoreTestSupport.OWNER_THREAD_ID, null),
+                          new CompactionStartPayload(
+                              CompactionStart.pending(CompactionTrigger.THRESHOLD, inputTurnEnd),
+                              compactionSettings,
+                              StoreTestSupport.OWNER_THREAD_ID,
+                              null),
                           T2));
               return id;
             });
@@ -1114,7 +1118,10 @@ public abstract class HarnessStoreEntryTreeContract {
                           id,
                           baseline.sessionId(),
                           baseline.rootEntryId(),
-                          new TurnStartPayload(TurnStartReason.INPUT, agentSettings("open-turn"), StoreTestSupport.OWNER_THREAD_ID),
+                          new TurnStartPayload(
+                              TurnStartReason.INPUT,
+                              agentSettings("open-turn"),
+                              StoreTestSupport.OWNER_THREAD_ID),
                           T1));
               return id;
             });
@@ -1150,7 +1157,11 @@ public abstract class HarnessStoreEntryTreeContract {
                       turnStartId,
                       sessionId,
                       parentId,
-                      new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, parentId), branchSettings(), StoreTestSupport.OWNER_THREAD_ID, null),
+                      new CompactionStartPayload(
+                          CompactionStart.pending(CompactionTrigger.THRESHOLD, parentId),
+                          branchSettings(),
+                          StoreTestSupport.OWNER_THREAD_ID,
+                          null),
                       createdAt));
           tx.entries()
               .insert(
@@ -1187,7 +1198,8 @@ public abstract class HarnessStoreEntryTreeContract {
                       turnStartId,
                       sessionId,
                       parentId,
-                      new TurnStartPayload(TurnStartReason.INPUT, settings, StoreTestSupport.OWNER_THREAD_ID),
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT, settings, StoreTestSupport.OWNER_THREAD_ID),
                       createdAt));
           tx.entries()
               .insert(new Entry(userId, sessionId, turnStartId, userMessagePayload(), createdAt));

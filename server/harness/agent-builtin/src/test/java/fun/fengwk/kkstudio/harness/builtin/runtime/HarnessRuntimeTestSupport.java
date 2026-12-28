@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -116,7 +115,8 @@ public final class HarnessRuntimeTestSupport {
         }
 
         @Override
-        public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+        public Result resolve(
+            UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
           return null;
         }
       };
@@ -355,7 +355,11 @@ public final class HarnessRuntimeTestSupport {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(TurnStartReason.CONTINUATION, settings(), threadId, TurnControlCommands.identity(
+                      new TurnStartPayload(
+                          TurnStartReason.CONTINUATION,
+                          settings(),
+                          threadId,
+                          TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, settings())),
                       T1));
           ThreadState thread = thread(threadId, sessionId, turnStartEntryId);
@@ -1079,7 +1083,11 @@ public final class HarnessRuntimeTestSupport {
         id,
         sessionId,
         parentId,
-        TurnStartPayload.execution(TurnStartReason.INPUT, settings, ownerThreadId, TurnControlCommands.identity(id, ownerThreadId, parentId, settings)),
+        TurnStartPayload.execution(
+            TurnStartReason.INPUT,
+            settings,
+            ownerThreadId,
+            TurnControlCommands.identity(id, ownerThreadId, parentId, settings)),
         createdAt);
   }
 
@@ -1099,7 +1107,11 @@ public final class HarnessRuntimeTestSupport {
   static TurnStartPayload resolvedCompactionFixtureInput(
       UUID threadId, UUID parentEntryId, UUID turnId, int contextWindow, int maxOutputTokens) {
     var input = manualCompactionCommand(threadId, parentEntryId);
-    return new TurnStartPayload(TurnStartReason.INPUT, new BranchSettings(input.agent().agentId(), null), threadId, new TurnIdentity(
+    return new TurnStartPayload(
+        TurnStartReason.INPUT,
+        new BranchSettings(input.agent().agentId(), null),
+        threadId,
+        new TurnIdentity(
             turnId,
             input.actorId(),
             input.spaceId(),

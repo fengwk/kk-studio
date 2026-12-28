@@ -73,7 +73,17 @@ class TurnCommitterTest {
             0);
     TurnPlan plan =
         new TurnPlanBuilder()
-            .build(baseline.threadId(), sourcePath, TurnStartReason.CONTINUATION, List.of(), 0L, () -> id(ids.incrementAndGet()), NOW, false, List.of(), identity);
+            .build(
+                baseline.threadId(),
+                sourcePath,
+                TurnStartReason.CONTINUATION,
+                List.of(),
+                0L,
+                () -> id(ids.incrementAndGet()),
+                NOW,
+                false,
+                List.of(),
+                identity);
     AgentDriver driver = mock(AgentDriver.class);
     when(driver.id()).thenReturn("fake");
     when(driver.workTypes()).thenReturn(List.of(declaredType));

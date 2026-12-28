@@ -775,7 +775,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                           startEntryId,
                           sessionId,
                           rootEntryId,
-                          new TurnStartPayload(TurnStartReason.INPUT, fakeSettings, threadId, identity),
+                          new TurnStartPayload(
+                              TurnStartReason.INPUT, fakeSettings, threadId, identity),
                           NOW));
               tx.entries()
                   .insert(

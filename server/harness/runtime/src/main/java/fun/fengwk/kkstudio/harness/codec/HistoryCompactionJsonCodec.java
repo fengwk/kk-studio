@@ -52,14 +52,9 @@ final class HistoryCompactionJsonCodec {
     ObjectNode node = object(value, LABEL);
     JsonCodecSupport.requireFields(node, COMPACTION_METADATA_FIELDS, LABEL);
     return new CompactionStart(
+        readEnum(CompactionMode.class, JsonCodecSupport.text(node, "mode"), LABEL + ".mode"),
         readEnum(
-            CompactionMode.class,
-            JsonCodecSupport.text(node, "mode"),
-            LABEL + ".mode"),
-        readEnum(
-            CompactionTrigger.class,
-            JsonCodecSupport.text(node, "trigger"),
-            LABEL + ".trigger"),
+            CompactionTrigger.class, JsonCodecSupport.text(node, "trigger"), LABEL + ".trigger"),
         HistoryValueCodecs.nullablePositiveId(node, "cutEntryId", LABEL),
         HistoryValueCodecs.nullablePositiveId(node, "childThreadId", LABEL),
         HistoryValueCodecs.nullablePositiveId(node, "joinInvocationId", LABEL));

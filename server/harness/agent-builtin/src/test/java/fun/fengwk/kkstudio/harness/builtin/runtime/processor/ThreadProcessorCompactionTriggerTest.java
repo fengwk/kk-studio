@@ -23,7 +23,6 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -61,7 +60,8 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
     EntryPath path = path(fixture.store, baseline.threadId());
-    CompactionStartPayload start = assertInstanceOf(CompactionStartPayload.class, path.head().payload());
+    CompactionStartPayload start =
+        assertInstanceOf(CompactionStartPayload.class, path.head().payload());
     assertTrue(path.openTurnStart().isEmpty());
     assertEquals(CompactionTrigger.THRESHOLD, start.compaction().trigger());
     assertNotNull(fixture.resolver.lastPreparation);
@@ -137,8 +137,12 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       compactionStart,
                       baseline.sessionId(),
                       baseline.turnEndEntryId(),
-                      new CompactionStartPayload(CompactionStart.pending(
-                              CompactionTrigger.THRESHOLD, baseline.turnEndEntryId()), branchSettings(), thread.id(), identity),
+                      new CompactionStartPayload(
+                          CompactionStart.pending(
+                              CompactionTrigger.THRESHOLD, baseline.turnEndEntryId()),
+                          branchSettings(),
+                          thread.id(),
+                          identity),
                       NOW));
           UUID result = tx.nextId();
           tx.entries()
@@ -156,7 +160,8 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       compactionEnd,
                       baseline.sessionId(),
                       result,
-                      new CompactionEndPayload(compactionStart, TurnEndOutcome.COMPLETED, true, null),
+                      new CompactionEndPayload(
+                          compactionStart, TurnEndOutcome.COMPLETED, true, null),
                       NOW));
           UUID continuationStart = tx.nextId();
           tx.entries()
@@ -165,7 +170,8 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
                       continuationStart,
                       baseline.sessionId(),
                       compactionEnd,
-                      new TurnStartPayload(TurnStartReason.CONTINUATION, branchSettings(), thread.id(), identity),
+                      new TurnStartPayload(
+                          TurnStartReason.CONTINUATION, branchSettings(), thread.id(), identity),
                       NOW));
           UUID assistant = tx.nextId();
           tx.entries()

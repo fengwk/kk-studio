@@ -28,9 +28,8 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
-import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -597,7 +596,10 @@ class ModelRequestMaterializerTest {
                 entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(10, 9, resolvedCompaction(compact)),
                 entry(11, 10, new CompactionPayload("summary", null)),
-                entry(12, 11, new CompactionEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null))));
+                entry(
+                    12,
+                    11,
+                    new CompactionEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null))));
     List<ProviderMessage> messages = MATERIALIZER.materialize(path, spec).messages();
     assertTrue(messages.stream().noneMatch(m -> "high".equals(m.reasoningEffort())));
     assertEquals("max", messages.getLast().reasoningEffort());
@@ -663,7 +665,8 @@ class ModelRequestMaterializerTest {
     CompactionStart completed = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L));
     entries.add(entry(6, 5, resolvedCompaction(completed)));
     entries.add(entry(7, 6, new CompactionPayload("kept summary", null)));
-    entries.add(entry(8, 7, new CompactionEndPayload(id(6L), TurnEndOutcome.COMPLETED, true, null)));
+    entries.add(
+        entry(8, 7, new CompactionEndPayload(id(6L), TurnEndOutcome.COMPLETED, true, null)));
     entries.add(entry(9, 8, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(10, 9, user("kept-user")));
     entries.add(
@@ -761,7 +764,8 @@ class ModelRequestMaterializerTest {
     CompactionStart completed = CompactionStart.pending(CompactionTrigger.THRESHOLD, summarizedEnd);
     entries.add(entry(10, 9, resolvedCompaction(completed)));
     entries.add(entry(11, 10, new CompactionPayload("summary", null)));
-    entries.add(entry(12, 11, new CompactionEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null)));
+    entries.add(
+        entry(12, 11, new CompactionEndPayload(id(10L), TurnEndOutcome.COMPLETED, true, null)));
     entries.add(entry(13, 12, resolvedStart(TurnStartReason.INPUT, null)));
     entries.add(entry(14, 13, user("new user")));
     if (postCompactionAssistant == null) {
@@ -1007,7 +1011,8 @@ class ModelRequestMaterializerTest {
     CompactionStart completed = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L));
     entries.add(entry(6, 5, resolvedCompaction(completed)));
     entries.add(entry(7, 6, new CompactionPayload("summary", null)));
-    entries.add(entry(8, 7, new CompactionEndPayload(id(6L), TurnEndOutcome.COMPLETED, true, null)));
+    entries.add(
+        entry(8, 7, new CompactionEndPayload(id(6L), TurnEndOutcome.COMPLETED, true, null)));
 
     // compaction 之后的新 turn
     entries.add(entry(9, 8, resolvedStart(TurnStartReason.INPUT, null)));
@@ -1319,7 +1324,8 @@ class ModelRequestMaterializerTest {
     CompactionStart firstCompaction = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(5L));
     entries.add(entry(14, 13, resolvedCompaction(firstCompaction)));
     entries.add(entry(15, 14, new CompactionPayload("summary-of-A", null)));
-    entries.add(entry(16, 15, new CompactionEndPayload(id(14L), TurnEndOutcome.COMPLETED, true, null)));
+    entries.add(
+        entry(16, 15, new CompactionEndPayload(id(14L), TurnEndOutcome.COMPLETED, true, null)));
     // Second compaction child branch cut at first compaction turn end (id(16))
     entries.add(entry(18, 16, new SettingsPayload(SETTINGS, OWNER)));
     entries.add(entry(19, 18, resolvedStart(TurnStartReason.COMPACTION_BRANCH_INPUT, null)));

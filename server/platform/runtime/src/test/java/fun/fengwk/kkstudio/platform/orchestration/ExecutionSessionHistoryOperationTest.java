@@ -66,7 +66,11 @@ class ExecutionSessionHistoryOperationTest {
             UUID.randomUUID(),
             sessionId,
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, UUID.randomUUID(), new TurnIdentity(
+            new TurnStartPayload(
+                TurnStartReason.INPUT,
+                settings,
+                UUID.randomUUID(),
+                new TurnIdentity(
                     UUID.randomUUID(),
                     UUID.randomUUID(),
                     new UUID(0L, 999L),

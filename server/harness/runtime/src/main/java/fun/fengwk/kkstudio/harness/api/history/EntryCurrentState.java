@@ -8,8 +8,9 @@ import java.util.Optional;
 /**
  * 当前分类所需的 Entry 事实，不携带历史消息、计数或持久化快照。
  *
- * <p>{@code openTurnStartEntry} 与 {@code openCompactionStartEntry} 互斥可空；压缩协调起点不是 Turn 起点。{@code referencedTurnStartEntry}
- * 仅在去掉尾部控制 Entry 后的 head 是 {@code TURN_END} 时存在，并且必须是该 {@code TURN_END} 引用、位于当前祖先链上的 {@code TURN_START}。
+ * <p>{@code openTurnStartEntry} 与 {@code openCompactionStartEntry} 互斥可空；压缩协调起点不是 Turn 起点。{@code
+ * referencedTurnStartEntry} 仅在去掉尾部控制 Entry 后的 head 是 {@code TURN_END} 时存在，并且必须是该 {@code TURN_END}
+ * 引用、位于当前祖先链上的 {@code TURN_START}。
  */
 public record EntryCurrentState(
     Entry head,
@@ -26,7 +27,8 @@ public record EntryCurrentState(
             headIgnoringTrailingControlEntries, "headIgnoringTrailingControlEntries");
     baseSettings = Objects.requireNonNull(baseSettings, "baseSettings");
     if (openTurnStartEntry != null && openCompactionStartEntry != null) {
-      throw new IllegalArgumentException("a path cannot have both an open turn and open compaction");
+      throw new IllegalArgumentException(
+          "a path cannot have both an open turn and open compaction");
     }
   }
 

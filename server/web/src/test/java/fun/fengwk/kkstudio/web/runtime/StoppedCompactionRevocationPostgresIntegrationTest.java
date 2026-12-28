@@ -42,8 +42,8 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -821,8 +821,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
   private CompactionStartPayload openCompactionStart(UUID threadId) {
     return store.readSnapshot(
         tx ->
-            tx
-                .entries()
+            tx.entries()
                 .loadCurrent(tx.threads().find(threadId).orElseThrow().headEntryId())
                 .openCompactionStart()
                 .map(entry -> (CompactionStartPayload) entry.payload())

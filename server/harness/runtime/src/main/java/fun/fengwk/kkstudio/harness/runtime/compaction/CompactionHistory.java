@@ -129,9 +129,7 @@ public final class CompactionHistory {
     return null;
   }
 
-  /**
-   * 从 {@code beforeExclusive} 之前回溯：最近一次完整摘要压缩之后尚无成功完成的 INPUT / CONTINUATION， 即仍处于压缩后的重试窗口。
-   */
+  /** 从 {@code beforeExclusive} 之前回溯：最近一次完整摘要压缩之后尚无成功完成的 INPUT / CONTINUATION， 即仍处于压缩后的重试窗口。 */
   public static boolean isPostCompactionRetry(EntryPath path, int beforeExclusive) {
     List<Compactions.CompactionSpan> spans = Compactions.scan(path);
     for (int i = Math.min(beforeExclusive, path.entries().size()) - 1; i >= 0; i--) {

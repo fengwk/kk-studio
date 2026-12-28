@@ -18,13 +18,13 @@ import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.history.ToolResultModelContents;
+import fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator;
 
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator;
 
 /**
  * 请求上下文 token 的纯估算：只用 root-to-head {@link EntryPath} 与调用方已准备好的 system instruction，不读 Store、不读 时钟、不写
@@ -34,9 +34,8 @@ import fun.fengwk.kkstudio.harness.spi.compaction.RequestTokenEstimator;
  * Pi——文本按 {@code ceil(chars / 4)}，非文本媒体用固定占位字符；压缩投影复用 {@link Compactions} 的 complete 事实与 {@link
  * CompactionPrompts#compactedContext} 的 summary wrapper，因此「估算的上下文」与正式发送的 provider 请求同源。
  *
- * <p>本类是 {@code runtime.compaction} 的实现细节：内核外部只经 {@link
- * RequestTokenEstimator} 端口消费请求估算，端口实现由组合根用本类的 {@link
- * #estimateRequestTokens} 方法引用提供。
+ * <p>本类是 {@code runtime.compaction} 的实现细节：内核外部只经 {@link RequestTokenEstimator}
+ * 端口消费请求估算，端口实现由组合根用本类的 {@link #estimateRequestTokens} 方法引用提供。
  */
 public final class TokenEstimator {
 
@@ -100,9 +99,7 @@ public final class TokenEstimator {
     return (text.length() + 3L) / 4L;
   }
 
-  /**
-   * 可见性掩码：COMPACTION_START…COMPACTION_END 协调区间内部的对话条目不可见（正常也不允许出现）；摘要结果与边界本身保持可见。
-   */
+  /** 可见性掩码：COMPACTION_START…COMPACTION_END 协调区间内部的对话条目不可见（正常也不允许出现）；摘要结果与边界本身保持可见。 */
   public static boolean[] visibilityMask(List<Entry> entries) {
     boolean[] visible = new boolean[entries.size()];
     Arrays.fill(visible, true);

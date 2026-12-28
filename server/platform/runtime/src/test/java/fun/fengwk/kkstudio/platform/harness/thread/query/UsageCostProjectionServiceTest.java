@@ -26,8 +26,8 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
@@ -541,7 +541,11 @@ class UsageCostProjectionServiceTest {
             TURN_A_ID,
             SESSION_ID,
             ROOT_ID,
-            new TurnStartPayload(TurnStartReason.INPUT, LOCAL_SETTINGS, THREAD_ID, new TurnIdentity(
+            new TurnStartPayload(
+                TurnStartReason.INPUT,
+                LOCAL_SETTINGS,
+                THREAD_ID,
+                new TurnIdentity(
                     TURN_A_ID,
                     OWNER_ID,
                     new UUID(0L, 999L),
@@ -702,7 +706,8 @@ class UsageCostProjectionServiceTest {
         new EntrySlice(null, List.of(root(settings), start, user(USER_A_ID, TURN_A_ID), assistant));
     EntrySlice delta = new EntrySlice(USER_A_ID, List.of(assistant));
 
-    EntryCurrentState state = new EntryCurrentState(assistant, assistant, start, null, null, settings);
+    EntryCurrentState state =
+        new EntryCurrentState(assistant, assistant, start, null, null, settings);
     Map<UUID, HarnessUsageCostDTO> fullCosts = service.project(full, state);
     assertEquals("1", fullCosts.get(ASSISTANT_A_ID).getAmount());
     assertEquals(fullCosts, service.project(delta, state));
@@ -737,7 +742,8 @@ class UsageCostProjectionServiceTest {
     EntrySlice delta =
         new EntrySlice(
             USER_A_ID, List.of(assistantA, endA, startB, user(USER_B_ID, TURN_B_ID), assistantB));
-    EntryCurrentState state = new EntryCurrentState(assistantB, assistantB, startB, null, null, settings);
+    EntryCurrentState state =
+        new EntryCurrentState(assistantB, assistantB, startB, null, null, settings);
 
     Map<UUID, HarnessUsageCostDTO> costs = service.project(delta, state);
     assertEquals(2, costs.size());
@@ -848,12 +854,16 @@ class UsageCostProjectionServiceTest {
         id,
         SESSION_ID,
         parentEntryId,
-        new CompactionStartPayload(new CompactionStart(
+        new CompactionStartPayload(
+            new CompactionStart(
                 CompactionMode.SUMMARY,
                 CompactionTrigger.THRESHOLD,
                 ROOT_ID,
                 new UUID(0L, 50L),
-                new UUID(0L, 51L)), settings("model-a"), THREAD_ID, turnIdentity(settings("model-b"))),
+                new UUID(0L, 51L)),
+            settings("model-a"),
+            THREAD_ID,
+            turnIdentity(settings("model-b"))),
         NOW);
   }
 

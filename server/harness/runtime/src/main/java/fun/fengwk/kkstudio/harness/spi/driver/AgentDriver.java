@@ -2,9 +2,9 @@ package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -21,15 +22,13 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
-import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 
 /**
  * Runtime 的窄 Agent Driver 契约。
  *
  * <p>Driver 是 Runtime 端口的实现者：只按锁定 Thread 视图准备 Turn、推进已完成响应、投影中立活动/诊断与停止私有执行。组合根向 {@link
- * DriverRegistry} 注册所有可用 Driver，Runtime 按当前 Turn 的
- * {@link TurnIdentity.AgentRef#driverId()} 路由。Runtime 不动态加载 Driver，不传递 ServiceLocator，也不读取 Driver
- * 私有状态类型。
+ * DriverRegistry} 注册所有可用 Driver，Runtime 按当前 Turn 的 {@link TurnIdentity.AgentRef#driverId()}
+ * 路由。Runtime 不动态加载 Driver，不传递 ServiceLocator，也不读取 Driver 私有状态类型。
  *
  * <p>除 {@link #cancelWork} 与 {@link #handoverWork} 外，所有方法都在调用方已有事务内执行：不得开启新事务、不得执行外部
  * I/O、不得执行工具或绕过历史校验。
@@ -115,10 +114,7 @@ public interface AgentDriver {
    * @param preparationJson 被消费用户输入携带的 Driver 解释准备结果；没有时为 null
    */
   TurnResolution resolveTurn(
-      UUID rootSessionId,
-      ThreadState thread,
-      EntryPath candidatePath,
-      String preparationJson);
+      UUID rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson);
 
   /** Resolves a candidate using this Driver's private read view in the planning transaction. */
   default TurnResolution resolveTurn(
@@ -132,7 +128,8 @@ public interface AgentDriver {
 
   /**
    * 解析父 Thread 的非 Turn 压缩协调：candidatePath 含未持久化的开放 COMPACTION_START。SUMMARY 模式返回 {@link
-   * TurnResolution.Compaction} 或 Rejected；NATIVE 模式返回 {@link TurnResolution.Accepted}（其 install 以 COMPACTION_START 为锚点）或 Rejected。
+   * TurnResolution.Compaction} 或 Rejected；NATIVE 模式返回 {@link TurnResolution.Accepted}（其 install 以
+   * COMPACTION_START 为锚点）或 Rejected。
    */
   default TurnResolution resolveCompaction(
       UUID rootSessionId,
@@ -141,7 +138,8 @@ public interface AgentDriver {
       String preparationJson,
       DriverStorage storage) {
     return new TurnResolution.Rejected(
-        new AssistantError("COMPACTION_UNSUPPORTED", "Driver does not support this compaction mode."));
+        new AssistantError(
+            "COMPACTION_UNSUPPORTED", "Driver does not support this compaction mode."));
   }
 
   /**

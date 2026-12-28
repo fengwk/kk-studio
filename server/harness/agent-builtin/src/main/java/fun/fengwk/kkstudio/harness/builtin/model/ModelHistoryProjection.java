@@ -1,9 +1,9 @@
 package fun.fengwk.kkstudio.harness.builtin.model;
 
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
-import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -44,7 +44,8 @@ import java.util.UUID;
  * 压缩感知的历史投影：把不可变 {@link EntryPath} 投影为 Provider messages，不改写 durable 历史。
  *
  * <p>路径上存在 complete 摘要压缩时，以最新 complete 压缩的 summary 作为单个 wrapper USER 消息，并从其 cutEntryId
- * 继续投影。COMPACTION_START…COMPACTION_END 协调区间内部、TURN 边界、MODEL_ATTEMPT_FAILURE 与 ASSISTANT_ERROR 不进入 Provider messages。
+ * 继续投影。COMPACTION_START…COMPACTION_END 协调区间内部、TURN 边界、MODEL_ATTEMPT_FAILURE 与 ASSISTANT_ERROR 不进入
+ * Provider messages。
  *
  * <p>增量 system 变更紧跟下一条用户侧消息之后插入（{@code USER -> SYSTEM -> ASSISTANT}），避免前置到 USER 之前或把工具/系统变更切进
  * assistant 与 tool 结果之间。
@@ -140,7 +141,9 @@ final class ModelHistoryProjection {
       inCompactionSpan = false;
       return;
     }
-    if (inCompactionSpan || payload instanceof TurnStartPayload || payload instanceof TurnEndPayload) {
+    if (inCompactionSpan
+        || payload instanceof TurnStartPayload
+        || payload instanceof TurnEndPayload) {
       return;
     }
     if (isIncrementalSystemChange(payload, index)) {

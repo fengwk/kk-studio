@@ -612,7 +612,11 @@ final class DispatcherTestSupport {
   private static TurnStartPayload turnStartPayload(UUID acceptedHeadEntryId, UUID ownerThreadId) {
     BranchSettings settings = branchSettings();
     UUID actor = UUID.randomUUID();
-    return TurnStartPayload.execution(TurnStartReason.INPUT, settings, ownerThreadId, new TurnIdentity(
+    return TurnStartPayload.execution(
+        TurnStartReason.INPUT,
+        settings,
+        ownerThreadId,
+        new TurnIdentity(
             UUID.randomUUID(),
             actor,
             new UUID(0L, 999L),

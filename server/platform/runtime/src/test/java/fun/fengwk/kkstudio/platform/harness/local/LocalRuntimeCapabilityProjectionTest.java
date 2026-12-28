@@ -101,7 +101,11 @@ class LocalRuntimeCapabilityProjectionTest {
             HarnessRuntimeTestFixtures.id(2),
             root.sessionId(),
             root.id(),
-            new TurnStartPayload(TurnStartReason.INPUT, HarnessRuntimeTestFixtures.settings(), threadId, identity(driver)),
+            new TurnStartPayload(
+                TurnStartReason.INPUT,
+                HarnessRuntimeTestFixtures.settings(),
+                threadId,
+                identity(driver)),
             HarnessRuntimeTestFixtures.NOW);
     return HarnessRuntimeTestFixtures.snapshot(
         HarnessRuntimeTestFixtures.activeThread(threadId, start.id()),

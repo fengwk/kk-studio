@@ -9,14 +9,11 @@ import java.util.UUID;
 /**
  * 父 Thread 一次压缩协调的起点（非 Turn 边界）：冻结摘要切分或原生压缩请求与执行身份。
  *
- * <p>SUMMARY 模式的真实摘要模型 Turn 只发生在子 COMPACTION Thread 中；本起点与对应的 {@link
- * CompactionEndPayload} 之间只保存协调结果事实（COMPACTION 摘要、NATIVE_COMPACTION 或 ASSISTANT_ERROR）。
+ * <p>SUMMARY 模式的真实摘要模型 Turn 只发生在子 COMPACTION Thread 中；本起点与对应的 {@link CompactionEndPayload}
+ * 之间只保存协调结果事实（COMPACTION 摘要、NATIVE_COMPACTION 或 ASSISTANT_ERROR）。
  */
 public record CompactionStartPayload(
-    CompactionStart compaction,
-    BranchSettings settings,
-    UUID ownerThreadId,
-    TurnIdentity identity)
+    CompactionStart compaction, BranchSettings settings, UUID ownerThreadId, TurnIdentity identity)
     implements EntryPayload, HistoryStartPayload {
 
   /** Constructs an executable coordination boundary; identity is mandatory. */

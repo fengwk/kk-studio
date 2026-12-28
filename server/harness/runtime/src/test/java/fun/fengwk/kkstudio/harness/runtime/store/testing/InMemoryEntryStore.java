@@ -178,7 +178,11 @@ final class InMemoryEntryStore implements EntryStore {
         referenced = entry;
         referencedResolved = true;
       }
-      if (nonControl != null && turnResolved && compactionResolved && settings != null && referencedResolved) {
+      if (nonControl != null
+          && turnResolved
+          && compactionResolved
+          && settings != null
+          && referencedResolved) {
         break;
       }
       cursor = entry.payload().type().isRoot() ? null : entry.parentEntryId();

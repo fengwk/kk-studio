@@ -79,9 +79,7 @@ class PostgresqlGenerationAttemptTest {
     jdbc = new JdbcTemplate(dataSource);
     builtinRuntime =
         new HarnessRuntime(
-            store,
-            builtinRegistry(store, (threadId, sessionId, path, prep) -> null),
-            () -> null);
+            store, builtinRegistry(store, (threadId, sessionId, path, prep) -> null), () -> null);
   }
 
   @Test
@@ -370,9 +368,12 @@ class PostgresqlGenerationAttemptTest {
                       id,
                       threadState.sessionId(),
                       rootId,
-                      new TurnStartPayload(TurnStartReason.INPUT, ((TurnStartPayload)
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT,
+                          ((TurnStartPayload)
                                   tx.entries().find(seed.start()).orElseThrow().payload())
-                              .settings(), threadState.id()),
+                              .settings(),
+                          threadState.id()),
                       T1));
           return null;
         });

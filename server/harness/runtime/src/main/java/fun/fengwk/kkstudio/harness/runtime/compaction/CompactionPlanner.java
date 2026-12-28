@@ -1,14 +1,13 @@
 package fun.fengwk.kkstudio.harness.runtime.compaction;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -59,7 +58,8 @@ public final class CompactionPlanner {
     }
 
     Compactions.CompactionSpan prior = priorCompaction(path, entries);
-    int priorSummaryCutIndex = prior == null ? 0 : indexOfId(entries, prior.freezing().cutEntryId());
+    int priorSummaryCutIndex =
+        prior == null ? 0 : indexOfId(entries, prior.freezing().cutEntryId());
     int minNewCutIndex = prior == null ? -1 : prior.endIndex();
     List<Turn> turns = closedBoundaries(path, entries, priorSummaryCutIndex);
     boolean[] visible = TokenEstimator.visibilityMask(entries);
@@ -105,8 +105,7 @@ public final class CompactionPlanner {
   }
 
   /** 可切分的闭合边界：真实模型闭合回合，或闭合的 SUMMARY 压缩区间（其 COMPACTION_END 可作后续压缩 cut）。 */
-  private static List<Turn> closedBoundaries(
-      EntryPath path, List<Entry> entries, int afterIndex) {
+  private static List<Turn> closedBoundaries(EntryPath path, List<Entry> entries, int afterIndex) {
     List<Turn> boundaries = new ArrayList<>();
     List<Compactions.CompactionSpan> spans = Compactions.scan(path);
     for (int end = afterIndex + 1; end < entries.size(); end++) {

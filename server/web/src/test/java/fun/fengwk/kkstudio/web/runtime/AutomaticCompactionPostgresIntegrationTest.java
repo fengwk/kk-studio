@@ -327,9 +327,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                 .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
                 .entries()
                 .stream()
-                .anyMatch(
-                    entry ->
-                        entry.payload() instanceof CompactionStartPayload));
+                .anyMatch(entry -> entry.payload() instanceof CompactionStartPayload));
   }
 
   private boolean hasSummaryChild(UUID threadId) {

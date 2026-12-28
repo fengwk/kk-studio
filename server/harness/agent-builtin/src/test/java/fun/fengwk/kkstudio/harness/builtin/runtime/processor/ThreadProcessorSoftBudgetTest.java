@@ -26,8 +26,8 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -657,7 +657,11 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       compactionTurnStart,
                       sessionId,
                       turnEnd1,
-                      new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, userEntry), branchSettings(), childId, null),
+                      new CompactionStartPayload(
+                          CompactionStart.pending(CompactionTrigger.THRESHOLD, userEntry),
+                          branchSettings(),
+                          childId,
+                          null),
                       NOW));
           tx.entries()
               .insert(
@@ -681,7 +685,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       turnStart2,
                       sessionId,
                       compactionTurnEnd,
-                      new TurnStartPayload(TurnStartReason.CONTINUATION, branchSettings(), childId, null),
+                      new TurnStartPayload(
+                          TurnStartReason.CONTINUATION, branchSettings(), childId, null),
                       NOW));
           tx.entries()
               .insert(

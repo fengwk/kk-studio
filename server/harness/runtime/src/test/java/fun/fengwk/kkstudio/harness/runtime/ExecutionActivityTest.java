@@ -454,7 +454,11 @@ class ExecutionActivityTest {
                     tx.nextId(),
                     thread.sessionId(),
                     thread.headEntryId(),
-                    new TurnStartPayload(TurnStartReason.INPUT, settings(), thread.id(), withIdentity ? identity : null),
+                    new TurnStartPayload(
+                        TurnStartReason.INPUT,
+                        settings(),
+                        thread.id(),
+                        withIdentity ? identity : null),
                     T1);
             tx.entries().insert(start);
             tx.threads().update(thread.advanceHead(start.id(), T1));

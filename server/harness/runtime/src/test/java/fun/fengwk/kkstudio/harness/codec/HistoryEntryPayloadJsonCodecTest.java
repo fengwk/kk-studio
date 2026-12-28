@@ -20,12 +20,12 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
@@ -593,8 +593,7 @@ class HistoryEntryPayloadJsonCodecTest {
     var extraNode = CODEC.encodeNode(payload);
     extraNode.putNull("unexpected");
     assertThrows(
-        IllegalArgumentException.class,
-        () -> CODEC.decodeNode(EntryType.TURN_START, extraNode));
+        IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, extraNode));
   }
 
   /** identity 及其嵌套对象沿用严格边界：未知字段与错误类型都是 IllegalArgumentException。 */
@@ -683,7 +682,8 @@ class HistoryEntryPayloadJsonCodecTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            TurnStartPayload.execution(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity));
+            TurnStartPayload.execution(
+                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity));
   }
 
   @Test
@@ -711,7 +711,8 @@ class HistoryEntryPayloadJsonCodecTest {
 
   @Test
   void roundTripsCompactionStartMetadataOnCompactionStart() {
-    // A completed compaction freezes its trigger and branch identities on non-Turn COMPACTION_START.
+    // A completed compaction freezes its trigger and branch identities on non-Turn
+    // COMPACTION_START.
     CompactionStart start =
         new CompactionStart(
             CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, id(50L), id(3L), id(2L));
@@ -726,16 +727,20 @@ class HistoryEntryPayloadJsonCodecTest {
     CompactionStartPayload pendingPayload =
         new CompactionStartPayload(pending, settings(), OWNER_THREAD_ID, null);
 
-    assertEquals(pendingPayload, CODEC.decode(EntryType.COMPACTION_START, CODEC.encode(pendingPayload)));
     assertEquals(
-        pendingPayload, CODEC.decodeNode(EntryType.COMPACTION_START, CODEC.encodeNode(pendingPayload)));
+        pendingPayload, CODEC.decode(EntryType.COMPACTION_START, CODEC.encode(pendingPayload)));
+    assertEquals(
+        pendingPayload,
+        CODEC.decodeNode(EntryType.COMPACTION_START, CODEC.encodeNode(pendingPayload)));
 
     CompactionStart nativeRequest = CompactionStart.nativeRequest();
     CompactionStartPayload nativePayload =
         new CompactionStartPayload(nativeRequest, settings(), OWNER_THREAD_ID, null);
-    assertEquals(nativePayload, CODEC.decode(EntryType.COMPACTION_START, CODEC.encode(nativePayload)));
     assertEquals(
-        nativePayload, CODEC.decodeNode(EntryType.COMPACTION_START, CODEC.encodeNode(nativePayload)));
+        nativePayload, CODEC.decode(EntryType.COMPACTION_START, CODEC.encode(nativePayload)));
+    assertEquals(
+        nativePayload,
+        CODEC.decodeNode(EntryType.COMPACTION_START, CODEC.encodeNode(nativePayload)));
     assertTrue(CODEC.encode(nativePayload).contains("\"mode\":\"NATIVE\""));
   }
 
@@ -743,19 +748,19 @@ class HistoryEntryPayloadJsonCodecTest {
   void compactionEndRoundTripsAndTurnStartRejectsLegacyCompactionFields() {
     CompactionEndPayload completed =
         new CompactionEndPayload(id(9L), TurnEndOutcome.COMPLETED, true, null);
-    assertEquals(
-        completed,
-        CODEC.decode(EntryType.COMPACTION_END, CODEC.encode(completed)));
+    assertEquals(completed, CODEC.decode(EntryType.COMPACTION_END, CODEC.encode(completed)));
     CompactionEndPayload failed =
-        new CompactionEndPayload(
-            id(9L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
+        new CompactionEndPayload(id(9L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
     assertEquals(failed, CODEC.decode(EntryType.COMPACTION_END, CODEC.encode(failed)));
-    var legacyNode = CODEC.encodeNode(new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID));
+    var legacyNode =
+        CODEC.encodeNode(new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID));
     legacyNode.put("reason", "COMPACTION");
-    assertThrows(IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, legacyNode));
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, legacyNode));
     legacyNode.put("reason", "INPUT");
     legacyNode.putNull("compaction");
-    assertThrows(IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, legacyNode));
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, legacyNode));
   }
 
   @Test

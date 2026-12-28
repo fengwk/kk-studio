@@ -34,8 +34,8 @@ import java.util.function.Supplier;
  *
  * <p>INPUT 收获快照内<b>全部</b> queued Command，消费到冻结 cutoff 为止：USER_MESSAGE / CUSTOM_MESSAGE
  * 追加对应消息，NOTIFICATION 追加为系统通知 Entry。cutoff 之后到达的输入留到下一轮。 只要快照含至少一条消息或通知就允许规划。CONTINUATION
- * 不消费任何命令，消息与通知留待下一轮 INPUT；不消费外部输入。本轮分支设置取 Start 输入携带的设置，未携带时为当前分支设置。candidate
- * Entry 使用调用方提供的 ID 分配器，createdAt 使用调用方时钟。
+ * 不消费任何命令，消息与通知留待下一轮 INPUT；不消费外部输入。本轮分支设置取 Start 输入携带的设置，未携带时为当前分支设置。candidate Entry 使用调用方提供的 ID
+ * 分配器，createdAt 使用调用方时钟。
  */
 final class TurnPlanBuilder {
 
@@ -221,8 +221,7 @@ final class TurnPlanBuilder {
       candidates.appendNormalization(sourcePath);
     }
     if (identity != null) {
-      return candidates.append(
-          TurnStartPayload.execution(reason, settings, threadId, identity));
+      return candidates.append(TurnStartPayload.execution(reason, settings, threadId, identity));
     }
     return candidates.append(new TurnStartPayload(reason, settings, threadId, null));
   }
@@ -305,10 +304,7 @@ final class TurnPlanBuilder {
     }
   }
 
-  /**
-   * INPUT 消费全部 queued 快照；COMPACTION_BRANCH_INPUT 只消费 CUSTOM_MESSAGE；CONTINUATION 消费零
-   * Command。
-   */
+  /** INPUT 消费全部 queued 快照；COMPACTION_BRANCH_INPUT 只消费 CUSTOM_MESSAGE；CONTINUATION 消费零 Command。 */
   static boolean isConsumed(TurnStartReason reason, ThreadCommand command) {
     if (reason == TurnStartReason.INPUT) {
       return true;

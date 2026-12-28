@@ -12,6 +12,7 @@ public record CompactThreadResult(
   public CompactThreadResult {
     thread = Objects.requireNonNull(thread, "thread");
     turnId = Objects.requireNonNull(turnId, "turnId");
-    compactionStartEntryId = Objects.requireNonNull(compactionStartEntryId, "compactionStartEntryId");
+    compactionStartEntryId =
+        Objects.requireNonNull(compactionStartEntryId, "compactionStartEntryId");
   }
 }

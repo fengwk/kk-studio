@@ -585,7 +585,11 @@ abstract class ModelProcessorTestSupport {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), threadId, TurnControlCommands.identity(
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT,
+                          branchSettings(),
+                          threadId,
+                          TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       NOW.plusMillis(1)));
           tx.entries()
@@ -739,7 +743,11 @@ abstract class ModelProcessorTestSupport {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), threadId, TurnControlCommands.identity(
+                      new TurnStartPayload(
+                          TurnStartReason.INPUT,
+                          branchSettings(),
+                          threadId,
+                          TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
           tx.threads()

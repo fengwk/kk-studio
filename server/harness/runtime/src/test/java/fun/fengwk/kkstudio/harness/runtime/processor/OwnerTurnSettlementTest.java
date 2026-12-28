@@ -17,11 +17,11 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -170,7 +170,8 @@ class OwnerTurnSettlementTest {
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new CompactionStartPayload(CompactionStart.nativeRequest(), SETTINGS, fixture.ownerThreadId(), null)));
+            new CompactionStartPayload(
+                CompactionStart.nativeRequest(), SETTINGS, fixture.ownerThreadId(), null)));
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
@@ -178,7 +179,8 @@ class OwnerTurnSettlementTest {
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new CompactionStartPayload(CompactionStart.nativeRequest(), SETTINGS, fixture.ownerThreadId(), null)));
+            new CompactionStartPayload(
+                CompactionStart.nativeRequest(), SETTINGS, fixture.ownerThreadId(), null)));
     assertEquals(
         compaction,
         OwnerTurnSettlement.awaitedSummary(
@@ -196,13 +198,16 @@ class OwnerTurnSettlementTest {
           CompactionStartPayload start = (CompactionStartPayload) openCompaction.payload();
           new OwnerTurnSettlement(
                   new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")))
-              .settle(tx, fixture.claim(), owner, path, start.compaction(), openCompaction, tx.now());
+              .settle(
+                  tx, fixture.claim(), owner, path, start.compaction(), openCompaction, tx.now());
           return null;
         });
   }
 
   private static UUID compactionAnchorId(Fixture fixture) {
-    return fixture.store().transaction(tx -> tx.threads().find(fixture.ownerThreadId()).orElseThrow().headEntryId());
+    return fixture
+        .store()
+        .transaction(tx -> tx.threads().find(fixture.ownerThreadId()).orElseThrow().headEntryId());
   }
 
   private static ThreadState ownerThread(Fixture fixture) {

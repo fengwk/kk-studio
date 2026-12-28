@@ -309,8 +309,7 @@ class ModelProcessorAdmissionTest extends ModelProcessorTestSupport {
                 List.of(
                     HarnessRuntimeTestSupport.driver(
                         fixture.store,
-                        (threadId, rootSessionId, candidatePath, preparationJson) ->
-                            null))),
+                        (threadId, rootSessionId, candidatePath, preparationJson) -> null))),
             () -> new CompactionConfig(20_000),
             processor::cancel,
             mock(ToolProcessor.class)::cancel,

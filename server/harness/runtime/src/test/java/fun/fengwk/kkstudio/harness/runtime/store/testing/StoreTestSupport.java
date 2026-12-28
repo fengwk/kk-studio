@@ -273,7 +273,11 @@ public final class StoreTestSupport {
 
   public static EntryPayload resolvedTurnStartPayload(
       UUID ownerThreadId, List<ToolBinding> toolBindings) {
-    return TurnStartPayload.execution(TurnStartReason.INPUT, branchSettings(), ownerThreadId, TurnControlCommands.identity(
+    return TurnStartPayload.execution(
+        TurnStartReason.INPUT,
+        branchSettings(),
+        ownerThreadId,
+        TurnControlCommands.identity(
             ownerThreadId, ownerThreadId, ownerThreadId, branchSettings()));
   }
 

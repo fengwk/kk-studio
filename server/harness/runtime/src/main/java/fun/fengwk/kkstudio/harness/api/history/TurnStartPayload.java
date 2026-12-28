@@ -14,10 +14,7 @@ import java.util.UUID;
  * <p>{@code identity} 只保存执行身份引用；Agent 配置、提示词、工具与模型在每次模型调用时按引用读取。
  */
 public record TurnStartPayload(
-    TurnStartReason reason,
-    BranchSettings settings,
-    UUID ownerThreadId,
-    TurnIdentity identity)
+    TurnStartReason reason, BranchSettings settings, UUID ownerThreadId, TurnIdentity identity)
     implements EntryPayload, HistoryStartPayload {
 
   public TurnStartPayload(TurnStartReason reason, BranchSettings settings, UUID ownerThreadId) {
@@ -26,10 +23,7 @@ public record TurnStartPayload(
 
   /** Constructs a newly executable turn; unlike history constructors, identity is mandatory. */
   public static TurnStartPayload execution(
-      TurnStartReason reason,
-      BranchSettings settings,
-      UUID ownerThreadId,
-      TurnIdentity identity) {
+      TurnStartReason reason, BranchSettings settings, UUID ownerThreadId, TurnIdentity identity) {
     return new TurnStartPayload(
         reason, settings, ownerThreadId, Objects.requireNonNull(identity, "identity"));
   }

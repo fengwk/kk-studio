@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -365,7 +364,8 @@ class HarnessRuntimeTreeLockTest {
             .transaction(
                 tx ->
                     builtin(store, tx)
-                        .findModelInvocationByTurn(baseline.threadId(), result.compactionStartEntryId()))
+                        .findModelInvocationByTurn(
+                            baseline.threadId(), result.compactionStartEntryId()))
             .isEmpty());
     assertNotNull(
         fixture.store.transaction(
@@ -582,7 +582,8 @@ class HarnessRuntimeTreeLockTest {
           }
 
           @Override
-          public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+          public Result resolve(
+              UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
             return new TurnResolver.Resolved(HarnessRuntimeTestSupport.modelRequest());
           }
 

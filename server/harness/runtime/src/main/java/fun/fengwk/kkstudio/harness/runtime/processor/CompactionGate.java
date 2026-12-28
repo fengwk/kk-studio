@@ -53,8 +53,7 @@ final class CompactionGate {
     }
     Entry result = CompactionHistory.turnResultEntry(path, latest.start());
     if (!CompactionHistory.isContextWall(result, contextWindow.getAsInt())
-        || CompactionHistory.isPostCompactionRetry(
-            path, path.entries().indexOf(latest.start()))) {
+        || CompactionHistory.isPostCompactionRetry(path, path.entries().indexOf(latest.start()))) {
       return null;
     }
     return preparation(path, CompactionTrigger.OVERFLOW, contextWindow.getAsInt());

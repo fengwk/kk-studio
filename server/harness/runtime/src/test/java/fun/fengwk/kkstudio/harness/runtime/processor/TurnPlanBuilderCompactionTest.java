@@ -8,7 +8,6 @@ import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.
 import static fun.fengwk.kkstudio.harness.runtime.processor.TurnPlanTestSupport.userMessage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
@@ -24,7 +23,6 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -85,7 +83,8 @@ class TurnPlanBuilderCompactionTest {
             TestIds.id(7773),
             sessionId,
             TestIds.id(7771),
-            new TurnEndPayload(branchStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
+            new TurnEndPayload(
+                branchStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             NOW));
     EntryPath sourcePath = new EntryPath(entries);
     ThreadCommand queuedUser =
@@ -135,7 +134,10 @@ class TurnPlanBuilderCompactionTest {
 
     TurnPlan plan =
         build(
-            baseline.threadId(), sourcePath, TurnStartReason.COMPACTION_BRANCH_INPUT, List.of(custom, queuedUser));
+            baseline.threadId(),
+            sourcePath,
+            TurnStartReason.COMPACTION_BRANCH_INPUT,
+            List.of(custom, queuedUser));
 
     assertEquals(List.of(custom), plan.consumedCommands());
     assertEquals(List.of(custom, queuedUser), plan.plannedCommands());
@@ -278,7 +280,17 @@ class TurnPlanBuilderCompactionTest {
             NOW));
     var resumed =
         new TurnPlanBuilder()
-            .build(baseline.threadId(), new EntryPath(history), TurnStartReason.INPUT, List.of(commands.get(2)), commands.get(2).sequence(), ids(9600), NOW, false, List.of(), null);
+            .build(
+                baseline.threadId(),
+                new EntryPath(history),
+                TurnStartReason.INPUT,
+                List.of(commands.get(2)),
+                commands.get(2).sequence(),
+                ids(9600),
+                NOW,
+                false,
+                List.of(),
+                null);
     assertEquals(
         identity, ((TurnStartPayload) resumed.candidateEntries().getFirst().payload()).identity());
   }
@@ -289,7 +301,17 @@ class TurnPlanBuilderCompactionTest {
       TurnStartReason reason,
       List<ThreadCommand> plannedCommands) {
     return new TurnPlanBuilder()
-        .build(threadId, sourcePath, reason, plannedCommands, 2L, ids(8_000L), NOW, false, List.of(), null);
+        .build(
+            threadId,
+            sourcePath,
+            reason,
+            plannedCommands,
+            2L,
+            ids(8_000L),
+            NOW,
+            false,
+            List.of(),
+            null);
   }
 
   /** 确定性 id 分配器：planner 为 TURN_START 与每个冻结 Entry 各取一个新 id。 */

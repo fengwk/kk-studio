@@ -113,8 +113,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         store.transaction(
             tx ->
                 assertInstanceOf(
-                        TurnResolver.Resolved.class,
-                        resolver.resolve(thread, session, path, null))
+                        TurnResolver.Resolved.class, resolver.resolve(thread, session, path, null))
                     .spec());
     assertEquals(PromptCacheRetention.SHORT, frozen.variant().promptCacheRetention());
 
@@ -169,8 +168,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
 
     // A frozen model configuration does not confer permission to plan another call.
     when(relations.grantEpochs(Set.of(member))).thenReturn(Map.of());
-    var denied =
-        store.transaction(tx -> resolver.resolve(nextThread, nextSession, nextPath, null));
+    var denied = store.transaction(tx -> resolver.resolve(nextThread, nextSession, nextPath, null));
     assertEquals(
         "Turn authorization revoked",
         assertInstanceOf(TurnResolver.Rejected.class, denied).error().message());
@@ -211,7 +209,11 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
                   tx.nextId(),
                   sessionId,
                   root.id(),
-                  TurnStartPayload.execution(TurnStartReason.INPUT, new BranchSettings(identity.agent().agentId(), null), threadId, identity),
+                  TurnStartPayload.execution(
+                      TurnStartReason.INPUT,
+                      new BranchSettings(identity.agent().agentId(), null),
+                      threadId,
+                      identity),
                   tx.now());
           return new EntryPath(List.of(root, candidate));
         });

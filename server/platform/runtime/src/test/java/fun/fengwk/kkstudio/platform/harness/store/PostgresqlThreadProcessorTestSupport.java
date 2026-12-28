@@ -184,7 +184,11 @@ final class PostgresqlThreadProcessorTestSupport {
   static TurnStartPayload resolvedTurnStart(UUID ownerThreadId, TurnIdentity identity) {
     TurnStartPayload start =
         (TurnStartPayload) StoreTestSupport.resolvedTurnStartPayload(ownerThreadId);
-    return new TurnStartPayload(start.reason(), new BranchSettings(identity.agent().agentId(), start.settings().execution()), start.ownerThreadId(), identity);
+    return new TurnStartPayload(
+        start.reason(),
+        new BranchSettings(identity.agent().agentId(), start.settings().execution()),
+        start.ownerThreadId(),
+        identity);
   }
 
   /** Accepts a new turn on an idle execution root and returns its production-frozen identity. */

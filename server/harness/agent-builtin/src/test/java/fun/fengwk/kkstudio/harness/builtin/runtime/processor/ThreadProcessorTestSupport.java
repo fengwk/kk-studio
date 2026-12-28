@@ -264,7 +264,11 @@ public final class ThreadProcessorTestSupport {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
           TurnStartPayload template = turnStartFactory.apply(thread.id());
           TurnStartPayload start =
-              new TurnStartPayload(template.reason(), template.settings(), template.ownerThreadId(), accepted.identity());
+              new TurnStartPayload(
+                  template.reason(),
+                  template.settings(),
+                  template.ownerThreadId(),
+                  accepted.identity());
           UUID turnStartEntryId = tx.nextId();
           UUID userEntryId = tx.nextId();
           tx.entries()
@@ -1357,7 +1361,8 @@ public final class ThreadProcessorTestSupport {
     }
 
     @Override
-    public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+    public Result resolve(
+        UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
       lastPreparation = null;
       calls++;
       lastThreadId = threadId;
@@ -1380,8 +1385,7 @@ public final class ThreadProcessorTestSupport {
     @Override
     public Result resolveCompaction(EntryPath path) {
       var compaction =
-          ((CompactionStartPayload)
-                  path.openCompactionStart().orElseThrow().payload())
+          ((CompactionStartPayload) path.openCompactionStart().orElseThrow().payload())
               .compaction();
       lastPreparation = new CompactionPreparation(compaction.trigger(), compaction.cutEntryId());
       calls++;

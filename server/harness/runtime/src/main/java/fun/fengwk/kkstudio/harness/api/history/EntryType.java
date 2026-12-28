@@ -40,7 +40,10 @@ public enum EntryType {
     return this == ROOT;
   }
 
-  /** 是否为可透明越过的回合间控制节点：解析回合锚点（headIgnoringTrailingControlEntries）时跳过。 STOP 与 COMPACTION_START/COMPACTION_END 不在此列。 */
+  /**
+   * 是否为可透明越过的回合间控制节点：解析回合锚点（headIgnoringTrailingControlEntries）时跳过。 STOP 与
+   * COMPACTION_START/COMPACTION_END 不在此列。
+   */
   public boolean isControl() {
     return this == NOTIFICATION || this == SETTINGS || this == NATIVE_COMPACTION;
   }

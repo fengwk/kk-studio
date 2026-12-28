@@ -52,8 +52,7 @@ class CompactionsTest {
   void constructorRejectsInvalidFacts() {
     CompactionStartPayload compaction =
         (CompactionStartPayload) completedPath().entries().get(1).payload();
-    CompactionEndPayload end =
-        (CompactionEndPayload) completedPath().entries().get(3).payload();
+    CompactionEndPayload end = (CompactionEndPayload) completedPath().entries().get(3).payload();
     assertThrows(
         IllegalArgumentException.class,
         () ->

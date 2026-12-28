@@ -24,9 +24,9 @@ import java.util.UUID;
  * FAILED TURN_END 并结算 Join，绝不无限重排。
  *
  * <p>{@code preparationJson} 是被消费用户输入携带的 Driver 解释准备结果。父 Thread 的 SUMMARY 压缩协调走 {@link
- * #resolveCompaction(EntryPath)}（candidate path 开放 COMPACTION_START，非 TURN_START）：按当前 Agent 的模型解析摘要预算，且不把摘要输入写入
- * spec。{@code threadKind=COMPACTION} 表示压缩分支自身的请求：它继承切点处的 SYSTEM 基线与工具定义，不重新解析 Agent。普通请求在冻结前估算输入；预计加保留量超过冻结执行模型的上下文窗口时返回 {@link
- * CompactionRequired}，由调用方先压缩再重试同一请求。YOLO 不进入本端口。
+ * #resolveCompaction(EntryPath)}（candidate path 开放 COMPACTION_START，非 TURN_START）：按当前 Agent
+ * 的模型解析摘要预算，且不把摘要输入写入 spec。{@code threadKind=COMPACTION} 表示压缩分支自身的请求：它继承切点处的 SYSTEM 基线与工具定义，不重新解析
+ * Agent。普通请求在冻结前估算输入；预计加保留量超过冻结执行模型的上下文窗口时返回 {@link CompactionRequired}，由调用方先压缩再重试同一请求。YOLO 不进入本端口。
  */
 public interface TurnResolver {
 
@@ -40,7 +40,8 @@ public interface TurnResolver {
 
   /** 解析父 Thread 的 SUMMARY 压缩协调预算：path 携带开放的 candidate COMPACTION_START；默认拒绝。 */
   default Result resolveCompaction(EntryPath path) {
-    return new Rejected(new AssistantError("COMPACTION_UNSUPPORTED", "Summary compaction is not supported"));
+    return new Rejected(
+        new AssistantError("COMPACTION_UNSUPPORTED", "Summary compaction is not supported"));
   }
 
   /** 当前 Agent（含可选模型覆盖）的上下文窗口；无法解析时为空。 */

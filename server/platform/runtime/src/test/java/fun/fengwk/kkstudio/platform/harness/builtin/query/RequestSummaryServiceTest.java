@@ -16,8 +16,8 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -201,7 +201,11 @@ class RequestSummaryServiceTest {
             id(151),
             root.sessionId(),
             retainedEnd.id(),
-            new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, normalEnd.id()), settings, id(1), compactionIdentity),
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, normalEnd.id()),
+                settings,
+                id(1),
+                compactionIdentity),
             root.createdAt());
     var modelId = id(901);
     when(modelRepository.getById(compactionOwner, modelId))

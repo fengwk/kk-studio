@@ -44,7 +44,10 @@ final class LocalActionEntryPath {
         boolean continuation = open.opening() instanceof LocalStepAction.Opening.Continuation;
         start =
             add(
-                new TurnStartPayload(continuation ? TurnStartReason.CONTINUATION : TurnStartReason.INPUT, settings, new UUID(2, 1)));
+                new TurnStartPayload(
+                    continuation ? TurnStartReason.CONTINUATION : TurnStartReason.INPUT,
+                    settings,
+                    new UUID(2, 1)));
         if (!continuation) {
           add(new MessagePayload(user(open.opening().toString()), null, null));
         }

@@ -45,8 +45,8 @@ final class TurnCommitter {
   /**
    * 在调用方事务内提交一次已解析的 turn plan。
    *
-   * <p>accepted 推进 head 与输入水位并完成 claim；rejected 追加失败边界、结算 Join，仅在仍保留合法 deferred
-   * messages 时先请求 THREAD wake 再 complete。
+   * <p>accepted 推进 head 与输入水位并完成 claim；rejected 追加失败边界、结算 Join，仅在仍保留合法 deferred messages 时先请求
+   * THREAD wake 再 complete。
    */
   void commit(
       HarnessStore.Transaction tx,
@@ -203,5 +203,4 @@ final class TurnCommitter {
     return new Entry(
         entry.id(), entry.sessionId(), entry.parentEntryId(), entry.payload(), createdAt);
   }
-
 }

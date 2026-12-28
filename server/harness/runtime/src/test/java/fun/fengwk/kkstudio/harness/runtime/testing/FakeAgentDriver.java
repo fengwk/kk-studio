@@ -150,10 +150,7 @@ public final class FakeAgentDriver implements AgentDriver {
 
   @Override
   public TurnResolution resolveTurn(
-      UUID rootSessionId,
-      ThreadState thread,
-      EntryPath candidatePath,
-      String preparationJson) {
+      UUID rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
     return turnResolution.get();
   }
 

@@ -16,8 +16,8 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
@@ -122,7 +122,11 @@ class InMemoryEntryCurrentReadTest {
             store,
             baseline.sessionId(),
             end,
-            new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()), settings("poison"), baseline.threadId(), null),
+            new CompactionStartPayload(
+                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
+                settings("poison"),
+                baseline.threadId(),
+                null),
             4);
     UUID summary =
         insert(store, baseline.sessionId(), compaction, new CompactionPayload("summary", null), 5);
@@ -147,7 +151,8 @@ class InMemoryEntryCurrentReadTest {
     assertTrue(state.openTurnStart().isEmpty());
     assertTrue(state.openCompactionStart().isEmpty());
     assertNull(state.referencedTurnStartEntry());
-    EntryCurrentState fromPath = store.transaction(tx -> EntryCurrentState.from(tx.entries().loadPath(compactionEnd)));
+    EntryCurrentState fromPath =
+        store.transaction(tx -> EntryCurrentState.from(tx.entries().loadPath(compactionEnd)));
     assertEquals(fromPath, state);
     assertEquals(live, state.baseSettings());
   }

@@ -2,13 +2,13 @@ package fun.fengwk.kkstudio.harness.runtime.thread;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 
 /**
  * 同一事务内读取的执行活动。IDLE 或 STOPPED 不携带身份；没有执行身份的内部线程（如维护压缩分支）也允许身份为空。 jobs 当前仅包含 Driver 的任务，尚不投影子 Join。
@@ -120,9 +119,12 @@ public record ExecutionActivity(
         evaluate(
             new Facts(
                 thread.executionControl().isStopped(),
-                active || compaction || (open != null
-                    && open.payload() instanceof TurnStartPayload start
-                    && thread.id().equals(start.ownerThreadId())) || (live != null && !live.waiting()),
+                active
+                    || compaction
+                    || (open != null
+                        && open.payload() instanceof TurnStartPayload start
+                        && thread.id().equals(start.ownerThreadId()))
+                    || (live != null && !live.waiting()),
                 continuation,
                 compaction || tx.joins().hasIncompleteOwnerChild(thread.id()),
                 ThreadInputDemand.hasInputDemand(tx, thread, queued),

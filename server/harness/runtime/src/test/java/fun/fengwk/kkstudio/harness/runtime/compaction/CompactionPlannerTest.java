@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
@@ -186,8 +185,7 @@ class CompactionPlannerTest {
 
     path.turn("turn D");
     EntryPath fullPath = path.path();
-    Compactions.CompactionSpan firstComplete =
-        Compactions.latestComplete(fullPath).orElseThrow();
+    Compactions.CompactionSpan firstComplete = Compactions.latestComplete(fullPath).orElseThrow();
 
     for (CompactionTrigger trigger :
         List.of(CompactionTrigger.THRESHOLD, CompactionTrigger.USER_REQUEST)) {
@@ -402,7 +400,11 @@ class CompactionPlannerTest {
               id(start),
               id(100L),
               parentId(),
-              new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, cutEntryId), SETTINGS, id(200L), null),
+              new CompactionStartPayload(
+                  CompactionStart.pending(CompactionTrigger.THRESHOLD, cutEntryId),
+                  SETTINGS,
+                  id(200L),
+                  null),
               NOW));
       entries.add(
           new Entry(

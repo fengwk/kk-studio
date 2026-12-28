@@ -9,13 +9,12 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -27,7 +26,6 @@ import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
@@ -142,7 +140,8 @@ class HistoryNormalizationTest {
     Entry turn =
         path.append(
             root.id(),
-            new CompactionStartPayload(CompactionStart.nativeRequest(), settings(), OWNER_THREAD_ID, null));
+            new CompactionStartPayload(
+                CompactionStart.nativeRequest(), settings(), OWNER_THREAD_ID, null));
     path.append(turn.id(), new NativeCompactionPayload("manual", 100L, 50L, null, 5L));
     EntryPath entryPath = path.build();
 
@@ -233,7 +232,11 @@ class HistoryNormalizationTest {
     Entry compactionStart(UUID parentId) {
       return append(
           parentId,
-          new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, new UUID(0L, 3L)), settings(), OWNER_THREAD_ID, null));
+          new CompactionStartPayload(
+              CompactionStart.pending(CompactionTrigger.THRESHOLD, new UUID(0L, 3L)),
+              settings(),
+              OWNER_THREAD_ID,
+              null));
     }
 
     Entry append(UUID parentId, EntryPayload payload) {

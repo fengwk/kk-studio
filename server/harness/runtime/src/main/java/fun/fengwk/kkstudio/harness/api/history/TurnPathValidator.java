@@ -18,12 +18,12 @@ import java.util.List;
 /**
  * package-private EntryPath turn-sequence validation state（KISS：非通用 workflow/state-machine）。
  *
- * <p>校验 open Turn 内的 entry 顺序与 TURN_END outcome 前置条件：ROOT 后模型消息必须位于 open TURN_START 内（NATIVE_COMPACTION
- * 审计事实透明除外）；INPUT turn 必须包含 USER/CUSTOM 输入，CONTINUATION 不消费外部输入。COMPACTION branch 首轮只允许固定内部
- * 摘要指令，后续只允许继续轮次及固定失败工具结果，不执行平台工具。普通 Assistant 结果只能出现一次；Tool 结果必须严格匹配 Assistant
- * ToolCall 的连续前缀。STOP、SYSTEM、SETTINGS 与 COMPACTION_START 只允许位于回合之间。父 Thread 的 COMPACTION_START…COMPACTION_END
- * 是非 Turn 压缩协调区间：与任何 open Turn 或其它压缩区间互斥，区间内只允许至多一个摘要/原生结果或错误事实，COMPLETED 关闭必须有与 mode
- * 匹配的结果。路径可以在任意 prefix 截断。
+ * <p>校验 open Turn 内的 entry 顺序与 TURN_END outcome 前置条件：ROOT 后模型消息必须位于 open TURN_START
+ * 内（NATIVE_COMPACTION 审计事实透明除外）；INPUT turn 必须包含 USER/CUSTOM 输入，CONTINUATION 不消费外部输入。COMPACTION
+ * branch 首轮只允许固定内部 摘要指令，后续只允许继续轮次及固定失败工具结果，不执行平台工具。普通 Assistant 结果只能出现一次；Tool 结果必须严格匹配 Assistant
+ * ToolCall 的连续前缀。STOP、SYSTEM、SETTINGS 与 COMPACTION_START 只允许位于回合之间。父 Thread 的
+ * COMPACTION_START…COMPACTION_END 是非 Turn 压缩协调区间：与任何 open Turn
+ * 或其它压缩区间互斥，区间内只允许至多一个摘要/原生结果或错误事实，COMPLETED 关闭必须有与 mode 匹配的结果。路径可以在任意 prefix 截断。
  */
 final class TurnPathValidator {
 

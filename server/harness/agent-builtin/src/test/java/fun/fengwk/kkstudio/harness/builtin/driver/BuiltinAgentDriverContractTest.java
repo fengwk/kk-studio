@@ -143,7 +143,8 @@ class BuiltinAgentDriverContractTest {
             new UUID(0L, 8L),
             sessionId,
             pausedEnd.id(),
-            new TurnStartPayload(TurnStartReason.CONTINUATION, settings(), threadId, identity(threadId)),
+            new TurnStartPayload(
+                TurnStartReason.CONTINUATION, settings(), threadId, identity(threadId)),
             T0);
     EntryPath pausedPath =
         new EntryPath(
@@ -187,7 +188,8 @@ class BuiltinAgentDriverContractTest {
             new UUID(0L, 11L),
             sessionId,
             continuationEnd.id(),
-            new TurnStartPayload(TurnStartReason.CONTINUATION, settings(), threadId, identity(threadId)),
+            new TurnStartPayload(
+                TurnStartReason.CONTINUATION, settings(), threadId, identity(threadId)),
             T0);
     Entry committedContinuationStart =
         new Entry(
@@ -473,7 +475,11 @@ class BuiltinAgentDriverContractTest {
         id,
         sessionId,
         parentEntryId,
-        TurnStartPayload.execution(reason, settings(), ownerThreadId, TurnControlCommands.identity(id, ownerThreadId, parentEntryId, settings())),
+        TurnStartPayload.execution(
+            reason,
+            settings(),
+            ownerThreadId,
+            TurnControlCommands.identity(id, ownerThreadId, parentEntryId, settings())),
         T0);
   }
 

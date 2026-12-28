@@ -16,8 +16,8 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -105,8 +105,13 @@ class EntryCurrentStateTest {
             end.id(),
             new BranchSettings(settings("poison").agentId(), new ExecutionSelection("s", "{}")));
     Entry summary = compactionResult(id(7L), compaction.id());
-    Entry compactionEnd = new Entry(id(8L), compaction.sessionId(), summary.id(),
-        new CompactionEndPayload(compaction.id(), TurnEndOutcome.COMPLETED, true, null), compaction.createdAt());
+    Entry compactionEnd =
+        new Entry(
+            id(8L),
+            compaction.sessionId(),
+            summary.id(),
+            new CompactionEndPayload(compaction.id(), TurnEndOutcome.COMPLETED, true, null),
+            compaction.createdAt());
     Entry control = notification(id(9L), compactionEnd.id());
 
     EntryCurrentState openCompaction =
@@ -224,7 +229,8 @@ class EntryCurrentStateTest {
         entryId,
         SESSION,
         parentId,
-        new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, id(1L)), settings, OWNER, null),
+        new CompactionStartPayload(
+            CompactionStart.pending(CompactionTrigger.THRESHOLD, id(1L)), settings, OWNER, null),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }
 
