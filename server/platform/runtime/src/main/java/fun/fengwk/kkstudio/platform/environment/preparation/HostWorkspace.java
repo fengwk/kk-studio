@@ -52,7 +52,13 @@ public interface HostWorkspace {
   /** Reusing the same key returns the original commit, even after later writes. */
   String snapshot(Target target, UUID operationId);
 
-  String rebuild(Target target);
+  /** Arms one single-use rebuild ticket for the target session on the host. */
+  UUID armRebuild(Target target);
+
+  /** Serializes on the host session, fences in-flight rebuild and revokes unused tickets. */
+  void fenceRebuild(Target target);
+
+  String rebuild(Target target, UUID ticket);
 
   @Nullable String mergeBase(HostStamp host, UUID sessionId, String source, String target);
 

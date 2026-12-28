@@ -84,12 +84,52 @@ public class ChatSpaceThreadOperations implements ThreadOperationGuard {
     }
   }
 
-  /** Releases only the rows owned by this operation instance; safe to call repeatedly. */
+  /** Releases only the rows owned by this operation instance; returns released row count. */
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void release(UUID operationId) {
+  public int release(UUID operationId) {
     Objects.requireNonNull(operationId, "operationId");
-    jdbc.sql("delete from chat_space_thread_operation where operation_id = :operation")
+    return jdbc.sql("delete from chat_space_thread_operation where operation_id = :operation")
         .param("operation", operationId)
+        .update();
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+  public long countOwned(UUID operationId) {
+    Objects.requireNonNull(operationId, "operationId");
+    return jdbc.sql("select count(*) from chat_space_thread_operation where operation_id = :operation")
+        .param("operation", operationId)
+        .query(Long.class)
+        .single();
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+  public List<UUID> threadIdsOf(UUID operationId) {
+    Objects.requireNonNull(operationId, "operationId");
+    return jdbc.sql("select thread_id from chat_space_thread_operation where operation_id = :operation")
+        .param("operation", operationId)
+        .query(UUID.class)
+        .list();
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.READ_COMMITTED)
+  public UUID rebuildOperationAt(UUID threadId) {
+    Objects.requireNonNull(threadId, "threadId");
+    return jdbc.sql(
+            "select operation_id from chat_space_thread_operation where thread_id = :thread and kind = 'WORKSPACE_REBUILD'")
+        .param("thread", threadId)
+        .query(UUID.class)
+        .optional()
+        .orElse(null);
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public int reassign(UUID fromOperationId, UUID toOperationId) {
+    Objects.requireNonNull(fromOperationId, "fromOperationId");
+    Objects.requireNonNull(toOperationId, "toOperationId");
+    return jdbc.sql(
+            "update chat_space_thread_operation set operation_id = :to where operation_id = :from")
+        .param("to", toOperationId)
+        .param("from", fromOperationId)
         .update();
   }
 

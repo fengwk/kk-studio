@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -49,9 +50,9 @@ public class ThreadOperationAdmission {
     lockAndCheck(threadId);
   }
 
-  /** The caller holds the product session placement lock, excluding new public roots. */
-  public void requireFreeSession(UUID sessionId) {
-    var roots =
+  /** The caller holds the product session placement lock, excluding new public roots. Returns locked roots. */
+  public List<UUID> requireFreeSession(UUID sessionId) {
+    List<UUID> roots =
         jdbc.sql(
                 """
         select id from harness_thread where session_id = :session and kind = 'USER'
@@ -66,6 +67,7 @@ public class ThreadOperationAdmission {
         .query(UUID.class)
         .single();
     roots.forEach(this::lockAndCheck);
+    return List.copyOf(roots);
   }
 
   private void lockAndCheck(UUID threadId) {
