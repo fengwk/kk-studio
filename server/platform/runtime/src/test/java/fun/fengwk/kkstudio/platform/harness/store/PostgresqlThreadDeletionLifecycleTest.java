@@ -302,7 +302,6 @@ class PostgresqlThreadDeletionLifecycleTest {
         UUID rootSessionId,
         ThreadState thread,
         EntryPath candidatePath,
-        CompactionPreparation preparation,
         String preparationJson) {
       throw new UnsupportedOperationException();
     }

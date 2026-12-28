@@ -91,7 +91,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
     jdbcTemplate = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
   }

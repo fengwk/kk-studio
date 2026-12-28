@@ -71,7 +71,7 @@ class PostgresqlCommandSubmitterTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, sessionId, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (threadId, sessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -629,7 +629,7 @@ class PostgresqlCommandSubmitterTest {
     var registry =
         builtinRegistry(
             store,
-            (threadId, sessionId, path, prep, preparationJson) ->
+            (threadId, sessionId, path, preparationJson) ->
                 new TurnResolver.Rejected(
                     new AssistantError("TEST_REJECTION", "test terminal outcome")));
     var processor =

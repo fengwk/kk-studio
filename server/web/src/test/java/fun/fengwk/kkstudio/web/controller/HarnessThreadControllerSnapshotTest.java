@@ -216,11 +216,10 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             headId,
             id(1),
             root.id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT, HarnessRuntimeTestFixtures.settings(), threadId),
+            new TurnStartPayload(TurnStartReason.INPUT, HarnessRuntimeTestFixtures.settings(), threadId),
             HarnessRuntimeTestFixtures.NOW);
     EntryCurrentState current =
-        new EntryCurrentState(head, head, null, null, HarnessRuntimeTestFixtures.settings());
+        new EntryCurrentState(head, head, null, null, null, HarnessRuntimeTestFixtures.settings());
     EntrySlice emptySlice = new EntrySlice(headId, List.of());
     ThreadSnapshot snapshot =
         HarnessRuntimeTestFixtures.snapshot(
@@ -284,8 +283,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             cursorId,
             id(1),
             root.id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT, HarnessRuntimeTestFixtures.settings(), threadId),
+            new TurnStartPayload(TurnStartReason.INPUT, HarnessRuntimeTestFixtures.settings(), threadId),
             HarnessRuntimeTestFixtures.NOW);
     Entry entry2 =
         new Entry(
@@ -295,7 +293,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             HarnessRuntimeTestFixtures.assistantEntry().payload(),
             HarnessRuntimeTestFixtures.NOW);
     EntryCurrentState current =
-        new EntryCurrentState(entry2, entry2, null, null, HarnessRuntimeTestFixtures.settings());
+        new EntryCurrentState(entry2, entry2, null, null, null, HarnessRuntimeTestFixtures.settings());
     EntrySlice deltaSlice = new EntrySlice(cursorId, List.of(entry2));
     ThreadSnapshot snapshot =
         HarnessRuntimeTestFixtures.snapshot(
@@ -346,8 +344,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
             id(6),
             id(1),
             entries.getLast().id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT, HarnessRuntimeTestFixtures.settings(), threadId),
+            new TurnStartPayload(TurnStartReason.INPUT, HarnessRuntimeTestFixtures.settings(), threadId),
             HarnessRuntimeTestFixtures.NOW);
     Entry user =
         new Entry(
@@ -366,8 +363,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
     entries.addAll(List.of(start, user, assistant));
     EntryPath fullPath = new EntryPath(entries);
     EntryCurrentState deltaState =
-        new EntryCurrentState(
-            assistant, assistant, start, null, HarnessRuntimeTestFixtures.settings());
+        new EntryCurrentState(assistant, assistant, start, null, null, HarnessRuntimeTestFixtures.settings());
     EntrySlice deltaSlice = new EntrySlice(cursorId, entries.subList(3, entries.size()));
     EntryCurrentState fullState = EntryCurrentState.from(fullPath);
     EntrySlice fullSlice = new EntrySlice(null, fullPath.entries());

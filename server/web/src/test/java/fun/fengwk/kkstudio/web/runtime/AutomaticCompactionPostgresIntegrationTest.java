@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -328,8 +329,7 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                 .stream()
                 .anyMatch(
                     entry ->
-                        entry.payload() instanceof TurnStartPayload start
-                            && start.reason() == TurnStartReason.COMPACTION));
+                        entry.payload() instanceof CompactionStartPayload));
   }
 
   private boolean hasSummaryChild(UUID threadId) {
@@ -374,12 +374,11 @@ class AutomaticCompactionPostgresIntegrationTest extends WebPostgresTestSupport 
                 tx.entries()
                     .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
                     .entries());
-    TurnStartPayload start =
+    CompactionStartPayload start =
         entries.stream()
             .map(Entry::payload)
-            .filter(TurnStartPayload.class::isInstance)
-            .map(TurnStartPayload.class::cast)
-            .filter(value -> value.reason() == TurnStartReason.COMPACTION)
+            .filter(CompactionStartPayload.class::isInstance)
+            .map(CompactionStartPayload.class::cast)
             .findFirst()
             .orElseThrow();
     assertEquals(trigger, start.compaction().trigger());

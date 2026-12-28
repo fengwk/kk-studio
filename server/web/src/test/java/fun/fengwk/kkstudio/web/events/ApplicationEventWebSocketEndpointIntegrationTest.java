@@ -800,7 +800,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TestHistoryEntry(
                 turnId,
                 systemId,
-                new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, historical)),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, historical)),
             new TestHistoryEntry(
                 userId,
                 turnId,
@@ -827,7 +827,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TestHistoryEntry(
                 followupStart,
                 endId,
-                new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, current)),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, current)),
             new TestHistoryEntry(
                 followupMessage,
                 followupStart,

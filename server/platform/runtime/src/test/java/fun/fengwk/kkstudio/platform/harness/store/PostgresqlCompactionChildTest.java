@@ -44,7 +44,9 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -486,9 +488,6 @@ class PostgresqlCompactionChildTest {
               UUID rootSessionId,
               EntryPath path,
               String preparationJson) {
-            if (preparation != null) {
-              return new TurnResolver.CompactionResolved(4096);
-            }
             if (compactionRequired.compareAndSet(true, false)) {
               return new TurnResolver.CompactionRequired(CONTEXT_WINDOW);
             }
@@ -497,6 +496,11 @@ class PostgresqlCompactionChildTest {
                     path, resolvedSpec(path.baseSettings()));
             observedResolvedSpecs.add(spec);
             return new TurnResolver.Resolved(spec);
+          }
+
+          @Override
+          public Result resolveCompaction(EntryPath path) {
+            return new TurnResolver.CompactionResolved(4096);
           }
 
           @Override
@@ -558,9 +562,9 @@ class PostgresqlCompactionChildTest {
     EntryPath parentPath1 = path(parentId);
     assertEquals(10, parentPath1.entries().size());
     Entry compactionStartEntry = parentPath1.head();
-    assertInstanceOf(TurnStartPayload.class, compactionStartEntry.payload());
-    TurnStartPayload startPayload = (TurnStartPayload) compactionStartEntry.payload();
-    assertEquals(TurnStartReason.COMPACTION, startPayload.reason());
+    assertInstanceOf(CompactionStartPayload.class, compactionStartEntry.payload());
+    CompactionStartPayload startPayload = (CompactionStartPayload) compactionStartEntry.payload();
+    assertTrue(parentPath1.openTurnStart().isEmpty());
     assertEquals(parentId, startPayload.ownerThreadId());
 
     // 父 TURN_START.compaction 的 run group 完整
@@ -716,9 +720,10 @@ class PostgresqlCompactionChildTest {
 
     Entry turnEndEntry = parentPathFinal.entries().get(11);
     assertEquals(parentPathFinal.head().id(), turnEndEntry.id());
-    assertInstanceOf(TurnEndPayload.class, turnEndEntry.payload());
-    TurnEndPayload endPayload = (TurnEndPayload) turnEndEntry.payload();
-    assertEquals(compactionStartEntry.id(), endPayload.turnStartEntryId());
+    assertInstanceOf(CompactionEndPayload.class, turnEndEntry.payload());
+    CompactionEndPayload endPayload = (CompactionEndPayload) turnEndEntry.payload();
+    assertEquals(compactionStartEntry.id(), endPayload.compactionStartEntryId());
+    assertTrue(parentPathFinal.openTurnStart().isEmpty());
     assertEquals(TurnEndOutcome.COMPLETED, endPayload.outcome());
     assertTrue(endPayload.continueModel());
 
@@ -805,7 +810,7 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     EntryPath parentPath = path(parentId);
-    TurnStartPayload start = assertInstanceOf(TurnStartPayload.class, parentPath.head().payload());
+    CompactionStartPayload start = assertInstanceOf(CompactionStartPayload.class, parentPath.head().payload());
     UUID childThreadId = start.compaction().childThreadId();
 
     // Session deletion requires every execution root and compaction child to be quiescent.
@@ -837,8 +842,8 @@ class PostgresqlCompactionChildTest {
     CompactThreadResult result = runtime.compactThread(manualCommand(parentId));
 
     EntryPath path = path(parentId);
-    TurnStartPayload start = assertInstanceOf(TurnStartPayload.class, path.head().payload());
-    assertEquals(TurnStartReason.COMPACTION, start.reason());
+    CompactionStartPayload start = assertInstanceOf(CompactionStartPayload.class, path.head().payload());
+    assertTrue(path.openTurnStart().isEmpty());
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
     assertEquals(result.childThreadId(), start.compaction().childThreadId());
     assertEquals(
@@ -869,13 +874,12 @@ class PostgresqlCompactionChildTest {
     CompactThreadResult result = runtime.compactThread(manualCommand(parentId));
 
     Entry plannedHead = path(parentId).head();
-    TurnStartPayload start = assertInstanceOf(TurnStartPayload.class, plannedHead.payload());
+    CompactionStartPayload start = assertInstanceOf(CompactionStartPayload.class, plannedHead.payload());
     UUID turnStartEntryId = plannedHead.id();
     UUID childThreadId = result.childThreadId();
     UUID joinInvocationId = start.compaction().joinInvocationId();
-    assertEquals(TurnStartReason.COMPACTION, start.reason());
     assertEquals(CompactionTrigger.USER_REQUEST, start.compaction().trigger());
-    assertEquals(turnStartEntryId, result.turnStartEntryId());
+    assertEquals(turnStartEntryId, result.compactionStartEntryId());
     assertNotNull(childThreadId);
     assertEquals(JoinDelivery.SETTLE_OWNER_TURN, requireJoin(store, joinInvocationId).delivery());
     assertFalse(requireJoin(store, joinInvocationId).matched());
@@ -941,7 +945,7 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     CompactionChild child = compactionChildOf(parentId);
-    TurnStartPayload start = (TurnStartPayload) path(parentId).head().payload();
+    CompactionStartPayload start = (CompactionStartPayload) path(parentId).head().payload();
     assertEquals(CompactionTrigger.THRESHOLD, start.compaction().trigger());
 
     processNext(child.childThreadId());
@@ -952,8 +956,8 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     EntryPath settledPath = path(parentId);
-    TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, settledPath.head().payload());
-    assertEquals(child.turnStartEntryId(), end.turnStartEntryId());
+    CompactionEndPayload end = assertInstanceOf(CompactionEndPayload.class, settledPath.head().payload());
+    assertEquals(child.turnStartEntryId(), end.compactionStartEntryId());
     assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
     assertTrue(end.continueModel(), "automatic THRESHOLD compaction continues the owner");
 
@@ -988,9 +992,8 @@ class PostgresqlCompactionChildTest {
 
     // 失败事实保留；同一事务内启动 OVERFLOW 压缩并 durable wait。
     EntryPath afterFailure = path(parentId);
-    TurnStartPayload overflowStart =
-        assertInstanceOf(TurnStartPayload.class, afterFailure.head().payload());
-    assertEquals(TurnStartReason.COMPACTION, overflowStart.reason());
+    CompactionStartPayload overflowStart =
+        assertInstanceOf(CompactionStartPayload.class, afterFailure.head().payload());
     assertEquals(CompactionTrigger.OVERFLOW, overflowStart.compaction().trigger());
 
     UUID childThreadId = overflowStart.compaction().childThreadId();
@@ -1079,10 +1082,10 @@ class PostgresqlCompactionChildTest {
     assertEquals(
         "COMPACTION_FAILED", ((AssistantErrorPayload) failureEntry.payload()).error().code());
     Entry endEntry = parentPath.head();
-    assertInstanceOf(TurnEndPayload.class, endEntry.payload());
-    TurnEndPayload endPayload = (TurnEndPayload) endEntry.payload();
+    assertInstanceOf(CompactionEndPayload.class, endEntry.payload());
+    CompactionEndPayload endPayload = (CompactionEndPayload) endEntry.payload();
     assertEquals(TurnEndOutcome.FAILED, endPayload.outcome());
-    assertEquals(child.turnStartEntryId(), endPayload.turnStartEntryId());
+    assertEquals(child.turnStartEntryId(), endPayload.compactionStartEntryId());
     assertTrue(
         parentPath.entries().stream()
             .noneMatch(entry -> entry.payload() instanceof CompactionPayload));
@@ -1143,9 +1146,9 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     EntryPath parentPath = path(parentId);
-    assertInstanceOf(TurnEndPayload.class, parentPath.head().payload());
+    assertInstanceOf(CompactionEndPayload.class, parentPath.head().payload());
     assertEquals(
-        TurnEndOutcome.COMPLETED, ((TurnEndPayload) parentPath.head().payload()).outcome());
+        TurnEndOutcome.COMPLETED, ((CompactionEndPayload) parentPath.head().payload()).outcome());
     Entry summaryEntry = parentPath.entries().get(parentPath.entries().size() - 2);
     assertInstanceOf(CompactionPayload.class, summaryEntry.payload());
     assertEquals(summary, ((CompactionPayload) summaryEntry.payload()).summaryText());
@@ -1196,8 +1199,8 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     EntryPath parentPath = path(parentId);
-    assertInstanceOf(TurnEndPayload.class, parentPath.head().payload());
-    assertEquals(TurnEndOutcome.FAILED, ((TurnEndPayload) parentPath.head().payload()).outcome());
+    assertInstanceOf(CompactionEndPayload.class, parentPath.head().payload());
+    assertEquals(TurnEndOutcome.FAILED, ((CompactionEndPayload) parentPath.head().payload()).outcome());
     assertTrue(
         parentPath.entries().stream()
             .noneMatch(entry -> entry.payload() instanceof CompactionPayload));
@@ -1309,9 +1312,9 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     EntryPath parentPath = path(parentId);
-    assertInstanceOf(TurnEndPayload.class, parentPath.head().payload());
+    assertInstanceOf(CompactionEndPayload.class, parentPath.head().payload());
     assertEquals(
-        TurnEndOutcome.COMPLETED, ((TurnEndPayload) parentPath.head().payload()).outcome());
+        TurnEndOutcome.COMPLETED, ((CompactionEndPayload) parentPath.head().payload()).outcome());
     Entry summaryEntry = parentPath.entries().get(parentPath.entries().size() - 2);
     assertInstanceOf(CompactionPayload.class, summaryEntry.payload());
     assertEquals(summary, ((CompactionPayload) summaryEntry.payload()).summaryText());
@@ -1358,8 +1361,8 @@ class PostgresqlCompactionChildTest {
     processNext(parentId);
 
     EntryPath parentPath = path(parentId);
-    assertInstanceOf(TurnEndPayload.class, parentPath.head().payload());
-    assertEquals(TurnEndOutcome.FAILED, ((TurnEndPayload) parentPath.head().payload()).outcome());
+    assertInstanceOf(CompactionEndPayload.class, parentPath.head().payload());
+    assertEquals(TurnEndOutcome.FAILED, ((CompactionEndPayload) parentPath.head().payload()).outcome());
     assertTrue(
         parentPath.entries().stream()
             .noneMatch(entry -> entry.payload() instanceof CompactionPayload));
@@ -1624,8 +1627,8 @@ class PostgresqlCompactionChildTest {
           ThreadState parent = tx.threads().find(parentId).orElseThrow();
           EntryPath parentPath = tx.entries().loadPath(parent.headEntryId());
           Entry startEntry = parentPath.head();
-          assertInstanceOf(TurnStartPayload.class, startEntry.payload());
-          TurnStartPayload startPayload = (TurnStartPayload) startEntry.payload();
+          assertInstanceOf(CompactionStartPayload.class, startEntry.payload());
+          CompactionStartPayload startPayload = (CompactionStartPayload) startEntry.payload();
           assertNotNull(startPayload.compaction(), "compaction turn must own a compaction child");
           UUID childThreadId = startPayload.compaction().childThreadId();
           ThreadJoin join =
@@ -1815,8 +1818,7 @@ class PostgresqlCompactionChildTest {
         path(childThreadId).entries().stream()
             .noneMatch(
                 entry ->
-                    entry.payload() instanceof TurnStartPayload start
-                        && start.reason() == TurnStartReason.COMPACTION));
+                    entry.payload() instanceof CompactionStartPayload));
   }
 
   private long countJoinsByParent(UUID parentThreadId) {

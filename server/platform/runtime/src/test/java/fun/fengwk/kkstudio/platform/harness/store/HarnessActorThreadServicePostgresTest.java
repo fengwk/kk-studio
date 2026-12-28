@@ -100,7 +100,7 @@ class HarnessActorThreadServicePostgresTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (thread, session, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (thread, session, path, preparationJson) -> null),
             () -> null);
     insertUserAndSpace();
     var spaces = databaseRelations();

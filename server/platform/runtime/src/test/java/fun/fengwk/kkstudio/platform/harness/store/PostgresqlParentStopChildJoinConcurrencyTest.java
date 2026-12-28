@@ -105,7 +105,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
   }
 
@@ -338,7 +338,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
     HarnessRuntime latchingRuntime =
         new HarnessRuntime(
             latchingStore,
-            builtinRegistry(latchingStore, (t, rootSessionId, p, c, preparationJson) -> null),
+            builtinRegistry(latchingStore, (t, rootSessionId, p, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
 
     try (ExecutorService executor = Executors.newFixedThreadPool(2)) {

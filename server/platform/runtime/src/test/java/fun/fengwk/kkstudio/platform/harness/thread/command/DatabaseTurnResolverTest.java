@@ -757,7 +757,7 @@ class DatabaseTurnResolverTest {
     TurnResolver.CompactionResolved resolved =
         assertInstanceOf(
             TurnResolver.CompactionResolved.class,
-            fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null));
+            fixture.resolver.resolveCompaction(fixture.compactionCandidate(fixture.path(), preparation)));
     assertEquals(819L, resolved.outputBudget());
 
     fixture.setParsed(
@@ -1157,7 +1157,7 @@ class DatabaseTurnResolverTest {
     Fixture fixture = new Fixture(List.of());
     assertEquals(
         "turn preparation is invalid",
-        fixture.rejected(fixture.path(), null, "not-json").error().message());
+        fixture.rejected(fixture.path(), "not-json").error().message());
 
     Fixture mismatched = new Fixture(List.of());
     mismatched.stubOwnerMismatch();
@@ -1594,7 +1594,7 @@ class DatabaseTurnResolverTest {
             id(startNum + 2),
             SESSION_ID,
             resultId,
-            new TurnEndPayload(startId, TurnEndOutcome.COMPLETED, continueModel, null),
+            new fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload(startId, TurnEndOutcome.COMPLETED, continueModel, null),
             NOW));
   }
 
@@ -2360,13 +2360,12 @@ class DatabaseTurnResolverTest {
     }
 
     private ModelRequestSpec resolved(EntryPath path) {
-      return resolved(path, null, preparationJson());
+      return resolved(path, preparationJson());
     }
 
-    private ModelRequestSpec resolved(
-        EntryPath path, CompactionPreparation compaction, String preparation) {
+    private ModelRequestSpec resolved(EntryPath path, String preparation) {
       TurnResolver.Result result =
-          resolver.resolve(THREAD_ID, SESSION_ID, path, compaction, preparation);
+          resolver.resolve(THREAD_ID, SESSION_ID, path, preparation);
       return assertInstanceOf(TurnResolver.Resolved.class, result, result::toString).spec();
     }
 
@@ -2375,18 +2374,35 @@ class DatabaseTurnResolverTest {
     }
 
     private TurnResolver.Rejected rejected(EntryPath path, CompactionPreparation compaction) {
-      return rejected(path, compaction, preparationJson());
+      TurnResolver.Result result =
+          resolver.resolveCompaction(compactionCandidate(path, compaction));
+      return assertInstanceOf(TurnResolver.Rejected.class, result, result::toString);
     }
 
     private TurnResolver.Rejected rejected(EntryPath path, String preparation) {
-      return rejected(path, null, preparation);
+      TurnResolver.Result result = resolver.resolve(THREAD_ID, SESSION_ID, path, preparation);
+      return assertInstanceOf(TurnResolver.Rejected.class, result, result::toString);
     }
 
-    private TurnResolver.Rejected rejected(
-        EntryPath path, CompactionPreparation compaction, String preparation) {
-      TurnResolver.Result result =
-          resolver.resolve(THREAD_ID, SESSION_ID, path, compaction, preparation);
-      return assertInstanceOf(TurnResolver.Rejected.class, result, result::toString);
+    private EntryPath compactionCandidate(EntryPath source, CompactionPreparation preparation) {
+      TurnStartPayload base =
+          (TurnStartPayload)
+              source.entries().stream()
+                  .filter(e -> e.payload() instanceof TurnStartPayload)
+                  .reduce((a, b) -> b)
+                  .orElseThrow()
+                  .payload();
+      UUID startId = UUID.randomUUID();
+      return new EntryPath(
+          List.of(
+              source.root(),
+              new Entry(
+                  startId,
+                  source.root().sessionId(),
+                  source.root().id(),
+                  new CompactionStartPayload(
+                      preparation.pendingStart(), base.settings(), THREAD_ID, base.identity()),
+                  source.root().createdAt())));
     }
 
     private List<String> estimatedSystemMessages() {

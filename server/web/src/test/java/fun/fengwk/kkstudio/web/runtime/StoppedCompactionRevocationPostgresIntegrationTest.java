@@ -41,6 +41,8 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -286,15 +288,14 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
               .andReturn();
 
       assertTrue(compactionClaimed.await(AWAIT_SECONDS, TimeUnit.SECONDS));
-      TurnStartPayload compactionStart = openCompactionStart(threadId);
+      CompactionStartPayload compactionStart = openCompactionStart(threadId);
       assertTrue(
           compactionStart.identity() != null, "HTTP-admitted maintenance turn freezes identity");
-      assertEquals(TurnStartReason.COMPACTION, compactionStart.reason());
       assertEquals(expectedHeadEntryId, compactionStart.identity().acceptedHeadEntryId());
       assertEquals(member.id(), compactionStart.identity().actorId());
       var body = mapper.readTree(receipt.getResponse().getContentAsString());
       assertEquals(compactionStart.identity().turnId().toString(), body.path("turnId").asText());
-      assertEquals(threadHead(threadId).toString(), body.path("turnStartEntryId").asText());
+      assertEquals(threadHead(threadId).toString(), body.path("compactionStartEntryId").asText());
       assertEquals(
           compactionStart.compaction().childThreadId().toString(),
           body.path("childThreadId").asText());
@@ -309,7 +310,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                   && threadStateControl(threadId) == ThreadExecutionControl.STOPPED,
           "membership revocation to stop the compaction");
 
-      TurnEndPayload revokedEnd = compactionEnd(threadId).orElseThrow();
+      CompactionEndPayload revokedEnd = compactionEnd(threadId).orElseThrow();
       assertEquals(TurnEndOutcome.STOPPED, revokedEnd.outcome());
       assertEquals(TurnEndReason.ACCESS_REVOKED, revokedEnd.reason());
       assertEquals(ThreadExecutionControl.STOPPED, threadStateControl(threadId));
@@ -353,8 +354,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         mvc.perform(compact(threadId, expectedHead, memberCookie))
             .andExpect(status().isAccepted())
             .andReturn();
-    TurnStartPayload parentStart = openCompactionStart(threadId);
-    assertEquals(TurnStartReason.COMPACTION, parentStart.reason());
+    CompactionStartPayload parentStart = openCompactionStart(threadId);
     assertEquals(member.id(), parentStart.identity().actorId());
     assertEquals(agentId, parentStart.identity().agent().agentId());
     assertEquals(actorId, parentStart.identity().agent().ownerId());
@@ -380,7 +380,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
 
     startDispatcher(null);
     await(() -> compactionEnd(threadId).isPresent(), "manual summary child settlement");
-    TurnEndPayload parentEnd = compactionEnd(threadId).orElseThrow();
+    CompactionEndPayload parentEnd = compactionEnd(threadId).orElseThrow();
     assertEquals(TurnEndOutcome.COMPLETED, parentEnd.outcome());
     assertEquals(0, HOST_CAPABILITY_CALLS.get(), "Builtin compaction must not perform host I/O");
     assertTrue(
@@ -451,8 +451,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.available").value(true));
     mvc.perform(compact(threadId, expectedHead, actorCookie)).andExpect(status().isAccepted());
-    TurnStartPayload parentStart = openCompactionStart(threadId);
-    assertEquals(TurnStartReason.COMPACTION, parentStart.reason());
+    CompactionStartPayload parentStart = openCompactionStart(threadId);
     assertEquals(
         overrideModelId, BuiltinExecution.parse(parentStart.settings().execution()).modelId());
 
@@ -675,9 +674,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
                 .entries()
                 .stream()
-                .filter(entry -> entry.payload() instanceof TurnStartPayload)
-                .map(entry -> (TurnStartPayload) entry.payload())
-                .filter(start -> start.reason() == TurnStartReason.COMPACTION)
+                .filter(entry -> entry.payload() instanceof CompactionStartPayload)
                 .count());
   }
 
@@ -821,21 +818,18 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .count());
   }
 
-  private TurnStartPayload openCompactionStart(UUID threadId) {
+  private CompactionStartPayload openCompactionStart(UUID threadId) {
     return store.readSnapshot(
         tx ->
             tx
                 .entries()
                 .loadCurrent(tx.threads().find(threadId).orElseThrow().headEntryId())
-                .openTurnStart()
-                .stream()
-                .map(entry -> (TurnStartPayload) entry.payload())
-                .filter(start -> start.reason() == TurnStartReason.COMPACTION)
-                .findFirst()
+                .openCompactionStart()
+                .map(entry -> (CompactionStartPayload) entry.payload())
                 .orElseThrow());
   }
 
-  private Optional<TurnEndPayload> compactionEnd(UUID threadId) {
+  private Optional<CompactionEndPayload> compactionEnd(UUID threadId) {
     return store.readSnapshot(
         tx ->
             tx
@@ -843,15 +837,10 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .loadPath(tx.threads().find(threadId).orElseThrow().headEntryId())
                 .entries()
                 .stream()
-                .filter(entry -> entry.payload() instanceof TurnEndPayload)
-                .map(entry -> (TurnEndPayload) entry.payload())
-                .filter(
-                    end -> {
-                      var start = tx.entries().find(end.turnStartEntryId()).orElseThrow();
-                      return start.payload() instanceof TurnStartPayload payload
-                          && payload.reason() == TurnStartReason.COMPACTION;
-                    })
-                .findFirst());
+                .map(Entry::payload)
+                .filter(CompactionEndPayload.class::isInstance)
+                .map(CompactionEndPayload.class::cast)
+                .reduce((first, second) -> second));
   }
 
   private UUID threadHead(UUID threadId) {

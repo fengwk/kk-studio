@@ -125,7 +125,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
     runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, sessionId, path, prep, preparationJson) -> null),
+            builtinRegistry(store, (threadId, sessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
     scheduler = Executors.newSingleThreadScheduledExecutor();
     jdbc.update(
