@@ -24,8 +24,8 @@ import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
 import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -371,7 +371,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           branchPath.entries().stream()
               .filter(
                   e ->
-                      e.payload() instanceof TurnStartPayload start
+                      e.payload() instanceof HistoryStartPayload start
                           && start.ownerThreadId().equals(branch.threadId()))
               .findFirst()
               .orElseThrow();

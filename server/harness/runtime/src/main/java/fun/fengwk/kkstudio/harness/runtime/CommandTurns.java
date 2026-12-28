@@ -6,14 +6,14 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 /**
  * Command 关联回合身份的唯一读取入口。
  *
- * <p>未应用的命令读取 payload；已应用的命令 payload 已清空，权威来源是 {@code appliedEntryId} 指向的 TURN_START 的 identity。
+ * <p>未应用的命令读取 payload；已应用的命令 payload 已清空，权威来源是 {@code appliedEntryId} 指向的执行锚点 Entry 的 identity。
  */
 final class CommandTurns {
 
@@ -28,6 +28,6 @@ final class CommandTurns {
       return ((UserMessageCommandPayload) command.payload()).identity();
     }
     Entry applied = tx.entries().find(command.appliedEntryId()).orElseThrow();
-    return ((TurnStartPayload) applied.payload()).identity();
+    return ((IdentityPayload) applied.payload()).identity();
   }
 }

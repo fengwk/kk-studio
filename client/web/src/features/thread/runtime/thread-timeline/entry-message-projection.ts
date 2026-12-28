@@ -60,18 +60,32 @@ export function projectMessageEntry(
   messages.push(projectUnsupportedMessageEntry(entry, role))
 }
 
+/** 原生启动与终止事实携带的用户输入：它们没有独立的 MESSAGE Entry，在此按正文顺序展示。 */
+export function projectNativeInput(
+  entry: HarnessSessionEntryDTO,
+  input: unknown,
+  messages: DialogueMessage[],
+): void {
+  getRecordList(input).forEach((message, index) => {
+    projectUserMessage(
+      entry, getRecordList(message.contents), messages, 'USER', `${entry.entryId}:${index}`,
+    )
+  })
+}
+
 /** 用户（或编排产出的 CUSTOM_MESSAGE）正文与资源；无可展示内容时记为空消息。 */
 function projectUserMessage(
   entry: HarnessSessionEntryDTO,
   contents: Array<Record<string, unknown>>,
   messages: DialogueMessage[],
   role: string,
+  id = entry.entryId,
 ): void {
   const text = contents.map(contentText).filter(Boolean).join('\n')
   const displayContents = toDialogueContents(contents)
   if (displayContents.length > 0) {
     messages.push({
-      id: entry.entryId,
+      id,
       role: 'user',
       subjectEntryId: entry.entryId,
       text,

@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -35,6 +36,9 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -296,7 +300,12 @@ class HarnessExecutionEligibilityPostgresTest {
         "STOPPED",
         "COMPACTING",
         "COMPACTED_CONTINUATION",
-        "COMPACTED_QUEUED"
+        "COMPACTED_QUEUED",
+        "NATIVE_LAUNCH",
+        "NATIVE_ENDED",
+        "NATIVE_ENDED_EXIT_PENDING",
+        "NATIVE_ENDED_QUEUED",
+        "NATIVE_FORK_QUEUED"
       })
   void sqlAndRuntimeResolveTheSameExecutionIdentity(String state) {
     var root = openTurn(false);
@@ -324,6 +333,9 @@ class HarnessExecutionEligibilityPostgresTest {
                   .update(
                       StoreTestSupport.withReservedSequences(
                           current, 1, ThreadExecutionControl.STOPPED, tx.now()));
+            }
+            if (state.startsWith("NATIVE")) {
+              appendNative(tx, root, identity, state);
             }
             if (state.startsWith("COMPACT")) {
               appendCompaction(
@@ -424,10 +436,11 @@ class HarnessExecutionEligibilityPostgresTest {
                     tx.threads().find(root).orElseThrow(),
                     new DriverRegistry(new FakeAgentDriver("builtin"))));
     assertEquals(expected, actual, state);
-    if (state.startsWith("COMPACT")) {
+    if (state.equals("NATIVE_ENDED")) {
+      assertNull(actual, state);
+    } else if (state.startsWith("COMPACT") || state.startsWith("NATIVE")) {
       assertNotNull(actual, state);
-      assertEquals(
-          state.equals("COMPACTED_QUEUED"), !identity.controlId().equals(actual.controlId()));
+      assertEquals(state.endsWith("QUEUED"), !identity.controlId().equals(actual.controlId()));
     }
   }
 
@@ -800,6 +813,54 @@ class HarnessExecutionEligibilityPostgresTest {
             SAME_MILLISECOND);
     tx.entries().insert(start);
     tx.threads().update(thread.advanceHead(start.id(), tx.now()));
+  }
+
+  /** 追加未进入模型回合的原生启动；FORK 状态模拟复制历史中不带身份、属于其他 Thread 的终止事实。 */
+  private void appendNative(
+      HarnessStore.Transaction tx, UUID root, TurnIdentity identity, String state) {
+    var thread = tx.threads().lock(root).orElseThrow();
+    boolean fork = state.equals("NATIVE_FORK_QUEUED");
+    UUID owner = fork ? tx.nextId() : root;
+    TurnIdentity anchor = fork ? null : identity;
+    UUID launch = tx.nextId();
+    tx.entries()
+        .insert(
+            new Entry(
+                launch,
+                thread.sessionId(),
+                thread.headEntryId(),
+                new NativeLaunchPayload(
+                    anchor,
+                    new BranchSettings(identity.agent().agentId(), null),
+                    owner,
+                    List.of(AgentMessage.user("native input"))),
+                tx.now()));
+    UUID head = launch;
+    if (!state.equals("NATIVE_LAUNCH")) {
+      head = tx.nextId();
+      tx.entries()
+          .insert(
+              new Entry(
+                  head,
+                  thread.sessionId(),
+                  launch,
+                  new NativeTerminalPayload(anchor, owner, NativeTerminalStatus.CANCELLED, null),
+                  tx.now()));
+    }
+    tx.threads().update(thread.advanceHead(head, tx.now()));
+    if (state.equals("NATIVE_LAUNCH") || state.equals("NATIVE_ENDED_EXIT_PENDING")) {
+      ExecutionExitLedger.register(
+          tx,
+          tx.nextId(),
+          root,
+          tx.nextId(),
+          1,
+          tx.nextId(),
+          ExecutionExitKind.LOCAL_EXECUTION,
+          null,
+          EnvironmentId.of(environment),
+          launch);
+    }
   }
 
   /** 在已闭合回合之后追加压缩区间；可选择只打开、或以给定续写义务闭合。 */

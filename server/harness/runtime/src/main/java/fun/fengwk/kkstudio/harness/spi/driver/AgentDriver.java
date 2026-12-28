@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.spi.driver;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -13,7 +14,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
@@ -28,7 +28,7 @@ import java.util.UUID;
 /**
  * Runtime 的窄 Agent Driver 契约。
  *
- * <p>Driver 是 Runtime 端口的实现者：只按锁定 Thread 视图准备 Turn、推进已完成响应、投影中立活动/诊断与停止私有执行。组合根向 {@link
+ * <p>Driver 是 Runtime 端口的实现者：只按锁定 Thread 视图准备 Turn、推进已完成响应、投影中立活动/诊断与停止私有执行。组合根向 {@code
  * DriverRegistry} 注册所有可用 Driver，Runtime 按当前 Turn 的 {@link TurnIdentity.AgentRef#driverId()}
  * 路由。Runtime 不动态加载 Driver，不传递 ServiceLocator，也不读取 Driver 私有状态类型。
  *
@@ -117,6 +117,15 @@ public interface AgentDriver {
       CompactThreadCommand.Idle target, ThreadState thread, EntryPath path, DriverStorage storage) {
     return ManualCompactionAvailability.disabled(
         ManualCompactionAvailability.DisabledReason.EXECUTION_UNSUPPORTED);
+  }
+
+  /**
+   * 该 Driver 对给定 reason 是否在准入时延后写入模型 TURN_START：返回 true 时 Runtime 先写原生启动事实 Entry
+   * 锚定本次输入与身份，直到模型步骤证据由 Driver 自行写 TURN_START；准入/启动阶段无模型的拒绝或终止由 Runtime/Driver 写独立终止事实 Entry 闭合，不写
+   * TURN_END。
+   */
+  default boolean defersTurnStart(TurnStartReason reason) {
+    return false;
   }
 
   /**

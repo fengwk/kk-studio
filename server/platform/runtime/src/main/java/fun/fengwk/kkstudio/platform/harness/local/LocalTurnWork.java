@@ -134,12 +134,12 @@ final class LocalTurnWork {
     }
   }
 
-  HistoryStartPayload start() {
+  HistoryStartPayload launchAnchor() {
     return (HistoryStartPayload) tx.entries().find(turn.launchEntryId()).orElseThrow().payload();
   }
 
   TurnIdentity identity() {
-    return start().identity();
+    return launchAnchor().identity();
   }
 
   ThreadCommand steerCommand() {
@@ -306,12 +306,12 @@ final class LocalTurnWork {
         && "SUCCEEDED".equals(ended.terminalStatus())
         && fact.abandonedAt() == null
         && evidence == ExecutionExitState.REMOTE_ACKNOWLEDGED) {
-      var start = start();
+      var anchor = launchAnchor();
       local
           .binding(thread.id())
           .ifPresent(
               binding -> {
-                if (start instanceof CompactionStartPayload) {
+                if (anchor instanceof CompactionStartPayload) {
                   // Compact never sends a reminder; retain the previous injection hash.
                   if (binding.head() != null
                       && binding
@@ -321,12 +321,11 @@ final class LocalTurnWork {
                                   tx.entries().loadPath(turn.launchEntryId()),
                                   turn.launchEntryId()))
                       && ended.nativeSessionId().equals(binding.nativeSessionId())) {
-                    local.bind(binding.advanceHead(ended.lastTurnEndEntryId()));
+                    local.bind(binding.advanceHead(ended.terminalEntryId()));
                   }
                 } else {
                   local.bind(
-                      binding.establishSession(
-                          ended.lastTurnEndEntryId(), ended.nativeSessionId()));
+                      binding.establishSession(ended.terminalEntryId(), ended.nativeSessionId()));
                 }
               });
     }

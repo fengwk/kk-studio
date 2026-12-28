@@ -40,7 +40,7 @@ public class HarnessPlacementQuery {
             on a.control_id = cast(e.payload ->> 'identity' as uuid)
            and a.session_id = e.session_id
            and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
-          where e.kind in ('TURN_START', 'COMPACTION_START')
+          where e.kind in ('TURN_START', 'COMPACTION_START', 'NATIVE_LAUNCH')
             and e.payload ->> 'identity' is not null
             and a.actor_id = :actor
           group by 1, 2
@@ -77,11 +77,14 @@ public class HarnessPlacementQuery {
         .list();
   }
 
-  /** Durable terminal facts for an actor-owned Turn, positioned by its TURN_START Entry. */
+  /** Durable terminal facts for an actor-owned Turn, positioned by its start Entry. */
   public record OwnedExecution(
       UUID turnStartEntryId, UUID endEntryId, TurnEndOutcome outcome, Instant endedAt) {}
 
-  /** Latest closed Turn owned by each named Thread and attributable to this Actor. */
+  /**
+   * Latest closed Turn or never-started native execution owned by each named Thread and
+   * attributable to this Actor.
+   */
   public Map<UUID, OwnedExecution> latestOwnedExecutions(UUID actorId, Collection<UUID> threadIds) {
     if (threadIds.isEmpty()) {
       return Map.of();
@@ -92,19 +95,29 @@ public class HarnessPlacementQuery {
         from harness_thread t
         cross join lateral (
           select s.id as turn_start_entry_id, e.id as end_entry_id,
-            e.payload ->> 'outcome' as outcome, e.created_at as ended_at
+            case when e.kind = 'TURN_END' then e.payload ->> 'outcome'
+                 when e.payload ->> 'status' = 'SUCCEEDED' then 'COMPLETED'
+                 else e.payload ->> 'status' end as outcome,
+            e.created_at as ended_at
           from harness_entry s
           join harness_control_authorization a
             on a.control_id = cast(s.payload ->> 'identity' as uuid)
            and a.session_id = s.session_id and a.thread_id = t.id
           join lateral (
-            select id, payload, created_at from harness_entry
-            where kind = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
-              and session_id = s.session_id
-            order by sequence desc
-            limit 1
+            (select id, kind, payload, created_at from harness_entry
+             where s.kind = 'TURN_START' and kind = 'TURN_END'
+               and payload #>> '{turnStartEntryId}' = cast(s.id as text)
+               and session_id = s.session_id
+             order by sequence desc limit 1)
+            union all
+            (select id, kind, payload, created_at from harness_entry
+             where s.kind = 'NATIVE_LAUNCH' and kind = 'NATIVE_TERMINAL'
+               and payload ->> 'identity' is not null
+               and cast(payload ->> 'identity' as uuid) = a.control_id
+               and session_id = s.session_id and sequence > s.sequence
+             order by sequence limit 1)
           ) e on true
-          where s.session_id = t.session_id and s.kind = 'TURN_START'
+          where s.session_id = t.session_id and s.kind in ('TURN_START', 'NATIVE_LAUNCH')
             and s.payload ->> 'identity' is not null
             and a.actor_id = :actor
             and s.payload #>> '{ownerThreadId}' = cast(t.id as text)
@@ -239,7 +252,10 @@ public class HarnessPlacementQuery {
   public record OpenTurnRow(
       UUID controlId, UUID agentId, UUID actorId, UUID ownerThreadId, int delegationDepth) {}
 
-  /** Current open TURN_START on the Thread head, without taking locks or store snapshots. */
+  /**
+   * Current open model turn or native launch on the Thread head, without taking locks or store
+   * snapshots.
+   */
   public Optional<OpenTurnRow> openTurnRow(UUID threadId) {
     return jdbc.sql(
             """
@@ -250,7 +266,7 @@ public class HarnessPlacementQuery {
           join harness_entry e on e.id = t.head_entry_id and e.session_id = t.session_id
           cross join lateral (
             select case
-              when e.kind in ('TURN_START', 'STOP')
+              when e.kind in ('TURN_START', 'NATIVE_LAUNCH', 'NATIVE_TERMINAL', 'STOP')
                 then e.payload #>> '{ownerThreadId}' = cast(t.id as text)
               when e.kind = 'TURN_END' then exists (
                 select 1 from harness_entry ts
@@ -267,7 +283,7 @@ public class HarnessPlacementQuery {
           join harness_entry e on e.id = c.parent_entry_id and e.session_id = c.session_id
           cross join lateral (
             select case
-              when e.kind in ('TURN_START', 'STOP')
+              when e.kind in ('TURN_START', 'NATIVE_LAUNCH', 'NATIVE_TERMINAL', 'STOP')
                 then e.payload #>> '{ownerThreadId}' = cast(c.thread_id as text)
               when e.kind = 'TURN_END' then exists (
                 select 1 from harness_entry ts
@@ -289,7 +305,7 @@ public class HarnessPlacementQuery {
         join harness_thread anchor
           on anchor.session_id = a.session_id and anchor.id = a.thread_id
          and anchor.root_thread_id = t.root_thread_id
-        where c.boundary and c.kind = 'TURN_START'
+        where c.boundary and c.kind in ('TURN_START', 'NATIVE_LAUNCH')
           and c.payload #>> '{ownerThreadId}' = cast(t.id as text)
         order by c.depth limit 1
         """)
@@ -333,7 +349,8 @@ public class HarnessPlacementQuery {
             left join harness_control_authorization a
               on a.control_id = cast(
                    case when c.applied_entry_id is null then c.payload ->> 'identity'
-                        when e.kind = 'TURN_START' then e.payload ->> 'identity'
+                        when e.kind in ('TURN_START', 'NATIVE_LAUNCH', 'NATIVE_TERMINAL')
+                          then e.payload ->> 'identity'
                         else null end as uuid)
              and a.session_id = t.session_id and a.thread_id = t.id
             where %s

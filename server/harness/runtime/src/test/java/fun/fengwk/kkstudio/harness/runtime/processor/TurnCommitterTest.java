@@ -14,6 +14,10 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -27,6 +31,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -54,12 +59,52 @@ class TurnCommitterTest {
         "undeclared work type AFFINITY");
   }
 
-  private static void assertInvalidWorkRequest(
-      WorkTargetType declaredType, WorkTargetType requestedType, String expectedMessage) {
+  /** 只由任务通知触发、没有用户正文的原生启动被拒绝时，也必须写下启动与失败事实，不能反复抛错重试。 */
+  @Test
+  void rejectedLaunchWithoutUserInputStillRecordsItsOutcome() {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     var baseline = seedBaseline(store);
-    var sourcePath = path(store, baseline.threadId());
-    AtomicLong ids = new AtomicLong(100);
+    TurnPlan plan = continuationPlan(store, baseline.threadId(), new AtomicLong(100));
+    AgentDriver driver = mock(AgentDriver.class);
+    when(driver.id()).thenReturn("fake");
+    when(driver.defersTurnStart(TurnStartReason.CONTINUATION)).thenReturn(true);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(baseline.threadId()).orElseThrow();
+          tx.work().request(new WorkTarget(WorkTargetType.THREAD, baseline.threadId()));
+          return null;
+        });
+    ClaimedWork claim =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .claimNext(WorkTargetType.THREAD, id(99), Duration.ofMinutes(1), null)
+                    .orElseThrow());
+
+    store.transaction(
+        tx -> {
+          ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          new TurnCommitter(new DriverRegistry(driver))
+              .commit(
+                  tx,
+                  claim,
+                  thread,
+                  plan,
+                  new TurnResolution.Rejected(new AssistantError("NO_INPUT", "no input")));
+          return null;
+        });
+
+    var entries = path(store, baseline.threadId()).entries();
+    var launch = (NativeLaunchPayload) entries.get(entries.size() - 2).payload();
+    var terminal = (NativeTerminalPayload) entries.getLast().payload();
+    assertEquals(List.of(), launch.input());
+    assertEquals(NativeTerminalStatus.FAILED, terminal.status());
+    assertEquals("NO_INPUT", terminal.error().code());
+  }
+
+  private static TurnPlan continuationPlan(
+      InMemoryHarnessStore store, UUID threadId, AtomicLong ids) {
+    var sourcePath = path(store, threadId);
     // A continuation inherits the frozen identity of the execution it continues.
     var identity =
         new TurnIdentity(
@@ -70,19 +115,25 @@ class TurnCommitterTest {
             new TurnIdentity.Placement(id(93), new UUID(0L, 998L), "/"),
             List.of(),
             0);
-    TurnPlan plan =
-        new TurnPlanBuilder()
-            .build(
-                baseline.threadId(),
-                sourcePath,
-                TurnStartReason.CONTINUATION,
-                List.of(),
-                0L,
-                () -> id(ids.incrementAndGet()),
-                NOW,
-                false,
-                List.of(),
-                identity);
+    return new TurnPlanBuilder()
+        .build(
+            threadId,
+            sourcePath,
+            TurnStartReason.CONTINUATION,
+            List.of(),
+            0L,
+            () -> id(ids.incrementAndGet()),
+            NOW,
+            false,
+            List.of(),
+            identity);
+  }
+
+  private static void assertInvalidWorkRequest(
+      WorkTargetType declaredType, WorkTargetType requestedType, String expectedMessage) {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    var baseline = seedBaseline(store);
+    TurnPlan plan = continuationPlan(store, baseline.threadId(), new AtomicLong(100));
     AgentDriver driver = mock(AgentDriver.class);
     when(driver.id()).thenReturn("fake");
     when(driver.workTypes()).thenReturn(List.of(declaredType));

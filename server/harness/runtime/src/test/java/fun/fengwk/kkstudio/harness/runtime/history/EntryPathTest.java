@@ -33,6 +33,9 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -615,6 +618,82 @@ class EntryPathTest {
             assistantMessage(id(4L), id(3L), "call-1:read"),
             toolResult(id(5L), id(4L), 0, id(4L), "call-1", "read"),
             turnEnd(id(6L), id(5L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP)));
+  }
+
+  @Test
+  void nativeLaunchAndTerminalFactsOnlyAppearBetweenModelTurns() {
+    Entry root = root(settings("root"));
+    var identity =
+        new TurnIdentity(
+            id(50L),
+            id(51L),
+            id(52L),
+            new TurnIdentity.AgentRef(id(53L), id(51L), "local"),
+            null,
+            List.of(),
+            1L);
+    var launch =
+        new NativeLaunchPayload(
+            identity, settings("base"), OWNER_THREAD_ID, List.of(AgentMessage.user("input")));
+    Entry launchEntry = new Entry(id(2L), SESSION_ID, root.id(), launch, time(id(2L)));
+    var terminal =
+        new NativeTerminalPayload(
+            identity,
+            OWNER_THREAD_ID,
+            NativeTerminalStatus.FAILED,
+            new AssistantError("LOCAL_EXECUTION_FAILED", "failed"));
+    Entry terminalEntry = new Entry(id(3L), SESSION_ID, id(2L), terminal, time(id(3L)));
+
+    EntryPath path = new EntryPath(List.of(root, launchEntry, terminalEntry));
+    assertTrue(path.openTurnStart().isEmpty());
+    assertEquals(terminalEntry, path.headIgnoringTrailingControlEntries());
+    assertEquals(0, EntryPathMetrics.increment(launchEntry).turnCount());
+    assertEquals(0, EntryPathMetrics.increment(terminalEntry).turnCount());
+
+    // 启动失败后换 Agent：平台基线属于那次原生启动，不得算到下一个 Agent 名下。
+    var owner = identity.agent().driverId();
+    Entry baseline =
+        new Entry(
+            id(7L),
+            SESSION_ID,
+            root.id(),
+            new SystemPayload(Map.of("platform", "native"), List.of(), List.of(), true),
+            time(id(7L)));
+    Entry launched = new Entry(id(8L), SESSION_ID, id(7L), launch, time(id(8L)));
+    Entry failed = new Entry(id(9L), SESSION_ID, id(8L), terminal, time(id(9L)));
+    Entry switched = turnStart(id(10L), id(9L), TurnStartReason.INPUT, settings("base"));
+    EntryPath switchedPath = new EntryPath(List.of(root, baseline, launched, failed, switched));
+    assertTrue(switchedPath.systemContext(owner).isPresent());
+    assertTrue(switchedPath.systemContext(owner + "-other").isEmpty());
+
+    Entry nextStart = turnStart(id(4L), id(3L), TurnStartReason.INPUT, settings("base"));
+    assertEquals(
+        nextStart,
+        new EntryPath(List.of(root, launchEntry, terminalEntry, nextStart))
+            .openTurnStart()
+            .orElseThrow());
+
+    Entry userInLaunch =
+        new Entry(
+            id(5L),
+            SESSION_ID,
+            id(2L),
+            new MessagePayload(AgentMessage.user("x"), null, null),
+            time(id(5L)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new EntryPath(List.of(root, launchEntry, userInLaunch)));
+    Entry userBeforeTerminal =
+        new Entry(
+            id(6L),
+            SESSION_ID,
+            id(2L),
+            new TurnStartPayload(TurnStartReason.INPUT, settings("base"), OWNER_THREAD_ID),
+            time(id(6L)));
+    Entry terminalInTurn = new Entry(id(7L), SESSION_ID, id(6L), terminal, time(id(7L)));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new EntryPath(List.of(root, launchEntry, userBeforeTerminal, terminalInTurn)));
   }
 
   /** STOP 是纯控制停止边界：只允许位于回合之间，不开启/关闭 Turn、不携带取消屏障 TURN，也不改变 settings 与后续 INPUT 约束。 */

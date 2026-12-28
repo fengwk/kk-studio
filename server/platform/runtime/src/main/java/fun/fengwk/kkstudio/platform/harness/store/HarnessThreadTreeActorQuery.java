@@ -28,10 +28,10 @@ public class HarnessThreadTreeActorQuery {
         union all
         select p.thread_id, e.id, e.parent_entry_id, e.kind, e.payload, p.depth+1
         from path p join harness_entry e on e.id=p.parent_entry_id
-        where p.kind not in ('TURN_START', 'COMPACTION_START')
+        where p.kind not in ('TURN_START', 'COMPACTION_START', 'NATIVE_LAUNCH')
       ), latest as (
         select distinct on (thread_id) thread_id, payload
-        from path where kind in ('TURN_START', 'COMPACTION_START') order by thread_id, depth
+        from path where kind in ('TURN_START', 'COMPACTION_START', 'NATIVE_LAUNCH') order by thread_id, depth
       ), queued as (
         select distinct on (thread_id) thread_id, payload
         from harness_thread_command where thread_id in (:ids)
@@ -59,7 +59,7 @@ public class HarnessThreadTreeActorQuery {
                 + """
                 , branch as (
                   select distinct on (thread_id) thread_id, payload #>> '{settings,agentId}' agent_id
-                  from path where kind in ('ROOT', 'SETTINGS', 'TURN_START', 'COMPACTION_START')
+                  from path where kind in ('ROOT', 'SETTINGS', 'TURN_START', 'COMPACTION_START', 'NATIVE_LAUNCH')
                   order by thread_id, depth
                 )
                 select i.id, coalesce(cast(case when anchor.id is not null then a.agent_id end as text), b.agent_id) agent_id

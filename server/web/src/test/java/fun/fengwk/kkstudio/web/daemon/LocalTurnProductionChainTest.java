@@ -2264,16 +2264,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private UUID localTurnEnd(String turn) {
-    return jdbc.queryForObject(
-        """
-        select end_entry.id from local_execution l
-        join harness_entry s on s.id = l.launch_entry_id
-        join harness_entry end_entry on end_entry.id = l.terminal_entry_id
-        where s.payload ->> 'identity' = ?
-        order by s.sequence desc limit 1
-        """,
-        UUID.class,
-        turn);
+    return LocalRunOutcomes.find(jdbc, localRunId(turn)).orElseThrow().endEntryId();
   }
 
   private String localTerminalStatus(String turn) {
@@ -2281,24 +2272,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
   }
 
   private String localTerminalStatus(UUID runId) {
-    String outcome =
-        jdbc.queryForObject(
-            """
-            select e.payload ->> 'outcome' from harness_execution_exit x
-            join harness_entry start on start.id = x.turn_start_entry_id
-            join harness_entry e on e.kind = 'TURN_END'
-              and (e.payload ->> 'turnStartEntryId')::uuid = start.id
-            where x.execution_id = ?
-            order by e.sequence desc limit 1
-            """,
-            String.class,
-            runId);
-    return switch (outcome) {
-      case "COMPLETED" -> "SUCCEEDED";
-      case "FAILED" -> "FAILED";
-      case "STOPPED", "CANCELLED" -> "CANCELLED";
-      default -> throw new IllegalStateException("Unknown TurnEnd outcome " + outcome);
-    };
+    return LocalRunOutcomes.find(jdbc, runId).orElseThrow().status();
   }
 
   private boolean localCleaned(String turn) {

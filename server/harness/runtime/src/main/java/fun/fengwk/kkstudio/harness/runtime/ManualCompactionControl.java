@@ -13,6 +13,8 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
@@ -50,16 +52,19 @@ final class ManualCompactionControl {
     this.configuration = Objects.requireNonNull(configuration, "configuration");
   }
 
+  /** 最近一次普通执行所用的 Agent，含尚未进入模型回合的原生启动；压缩协调不改变它。 */
   static Optional<UUID> priorAgent(EntryPath path, UUID threadId) {
     return path.entries().reversed().stream()
         .map(Entry::payload)
-        .filter(TurnStartPayload.class::isInstance)
-        .map(TurnStartPayload.class::cast)
+        .filter(HistoryStartPayload.class::isInstance)
+        .map(HistoryStartPayload.class::cast)
         .filter(start -> threadId.equals(start.ownerThreadId()) && start.identity() != null)
         .filter(
             start ->
-                start.reason() == TurnStartReason.INPUT
-                    || start.reason() == TurnStartReason.CONTINUATION)
+                start instanceof NativeLaunchPayload
+                    || (start instanceof TurnStartPayload turn
+                        && (turn.reason() == TurnStartReason.INPUT
+                            || turn.reason() == TurnStartReason.CONTINUATION)))
         .map(start -> start.identity().agent().agentId())
         .findFirst();
   }

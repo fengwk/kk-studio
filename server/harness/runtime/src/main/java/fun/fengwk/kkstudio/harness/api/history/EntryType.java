@@ -33,7 +33,11 @@ public enum EntryType {
   /** 安全边界上 append 的 branch settings 应用快照：不参与 turn grammar，不调度模型。 */
   SETTINGS,
   /** 无模型停止边界：仅位于回合之间，作为停止回执锚点并终止续写义务，不是 Turn 边界。 */
-  STOP;
+  STOP,
+  /** 原生普通输入的启动事实：位于回合之间，作为启动/控制/退出/回执锚点，直到模型步骤证据另写 TURN_START。 */
+  NATIVE_LAUNCH,
+  /** 未开启任何模型回合的原生执行终止事实：位于回合之间，不伪造 TURN_END。 */
+  NATIVE_TERMINAL;
 
   /** 是否为 Session Tree 的语义根。 */
   public boolean isRoot() {

@@ -31,8 +31,8 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
@@ -242,8 +242,8 @@ abstract class LocalTurnPostgresTestSupport extends WebPostgresTestSupport {
     assertEquals(count, systems.size());
     for (var entry : systems) {
       int index = entries.indexOf(entry);
-      assertTrue(entries.get(index + 1).payload() instanceof TurnStartPayload);
-      var start = (TurnStartPayload) entries.get(index + 1).payload();
+      assertTrue(entries.get(index + 1).payload() instanceof HistoryStartPayload);
+      var start = (HistoryStartPayload) entries.get(index + 1).payload();
       assertEquals(thread, start.ownerThreadId());
       assertEquals(entry.sessionId(), entries.get(index + 1).sessionId());
       var baseline = (SystemPayload) entry.payload();

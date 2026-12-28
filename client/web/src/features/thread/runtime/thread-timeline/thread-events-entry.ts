@@ -197,6 +197,31 @@ export function projectEntryRecord(
         ], entry.createdAt),
       }
     }
+    case 'NATIVE_LAUNCH':
+      return {
+        ...base,
+        kind: 'NATIVE_LAUNCH',
+        status: 'completed',
+        title: 'NATIVE_LAUNCH',
+        summary: nativeInputSummary(payload.input),
+        details: withTime(base.details, entry.createdAt),
+      }
+    case 'NATIVE_TERMINAL': {
+      const outcome = getString(payload.status)
+      const code = getString(asRecord(payload.error).code)
+      return {
+        ...base,
+        kind: 'NATIVE_TERMINAL',
+        status: outcome === 'SUCCEEDED' ? 'completed' : outcome === 'CANCELLED' ? 'stopped' : 'failed',
+        title: 'NATIVE_TERMINAL',
+        summary: [outcome, code].filter(Boolean).join(' · '),
+        details: withTime([
+          ...base.details,
+          { label: translate('ai.runtime.event.detail.outcome'), value: outcome },
+          ...(code ? [{ label: translate('ai.runtime.event.detail.errorCode'), value: code }] : []),
+        ], entry.createdAt),
+      }
+    }
     case 'TURN_END': {
       const outcome = getString(payload.outcome)
       const usage = turn.pendingUsage
@@ -333,6 +358,14 @@ export function projectEntryRecord(
         details: withTime(base.details, entry.createdAt),
       }
   }
+}
+
+function nativeInputSummary(input: unknown): string {
+  const text = getRecordList(input)
+    .map((message) => messageContentsText(getRecordList(message.contents)))
+    .filter(Boolean)
+    .join(' ')
+  return summarizeField(text, translate('ai.runtime.event.emptyText'))
 }
 
 function stringList(value: unknown): string[] {

@@ -5,6 +5,8 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -48,7 +50,15 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
   @Override
   public void afterEntryInserted(PostgresqlHarnessTransaction tx, Entry entry) {
     if (entry.payload() instanceof TurnStartPayload start) {
-      fenceTurnStart(tx, start);
+      if (start.reason() == TurnStartReason.INPUT
+          || start.reason() == TurnStartReason.CONTINUATION) {
+        fenceExecutionStart(tx, start);
+      }
+      return;
+    }
+    if (entry.payload() instanceof NativeLaunchPayload launch) {
+      // 原生进程启动后就可能改文件，不能等模型回合 Entry 到达才拦截上一回合尚未完成的采集。
+      fenceExecutionStart(tx, launch);
       return;
     }
     if (entry.payload() instanceof TurnEndPayload end) {
@@ -68,10 +78,7 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
     }
   }
 
-  private void fenceTurnStart(PostgresqlHarnessTransaction tx, TurnStartPayload start) {
-    if (start.reason() != TurnStartReason.INPUT && start.reason() != TurnStartReason.CONTINUATION) {
-      return;
-    }
+  private void fenceExecutionStart(PostgresqlHarnessTransaction tx, HistoryStartPayload start) {
     ThreadState thread = tx.threads().find(start.ownerThreadId()).orElse(null);
     if (thread != null && WorkspaceCheckpoints.isPendingThread(tx, thread.rootThreadId())) {
       throw new WorkspaceCheckpointPendingException(thread.id(), thread.rootThreadId());

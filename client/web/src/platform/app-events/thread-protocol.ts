@@ -191,9 +191,13 @@ function isThreadSnapshotEntry(value: unknown): boolean {
         && typeof value.usageCost.estimated === 'boolean'))
 }
 
-// 压缩协调与模型回合边界只接受当前 wire 事实：拒绝私有 identity、旧 TURN_START 压缩形状与旧 close 引用。
+const BOUNDARY_ENTRY_TYPES: ReadonlySet<EntryType> = new Set([
+  'TURN_START', 'COMPACTION_START', 'COMPACTION_END', 'NATIVE_LAUNCH', 'NATIVE_TERMINAL',
+])
+
+// 执行边界只接受当前 wire 事实：拒绝私有 identity、旧 TURN_START 压缩形状与旧 close 引用。
 function isBoundaryEntryPayload(entryType: EntryType, payload: unknown): boolean {
-  if (entryType !== 'TURN_START' && entryType !== 'COMPACTION_START' && entryType !== 'COMPACTION_END') {
+  if (!BOUNDARY_ENTRY_TYPES.has(entryType)) {
     return true
   }
   if (!isRecord(payload) || Object.hasOwn(payload, 'identity')) {
@@ -204,6 +208,13 @@ function isBoundaryEntryPayload(entryType: EntryType, payload: unknown): boolean
   }
   if (entryType === 'COMPACTION_START') {
     return isRecord(payload.compaction)
+  }
+  if (entryType === 'NATIVE_LAUNCH') {
+    return Array.isArray(payload.input)
+  }
+  if (entryType === 'NATIVE_TERMINAL') {
+    return ['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(payload.status as string)
+      && Array.isArray(payload.unansweredInput)
   }
   return typeof payload.compactionStartEntryId === 'string' && !Object.hasOwn(payload, 'turnStartEntryId')
 }

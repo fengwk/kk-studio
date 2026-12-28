@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -51,6 +52,9 @@ final class TurnAuthorizationStore {
           "cwd",
           "delegation_path",
           "authorization_epoch");
+
+  private static final Set<String> IDENTITY_ENTRY_KINDS =
+      Set.of("TURN_START", "COMPACTION_START", "NATIVE_LAUNCH", "NATIVE_TERMINAL");
 
   private static final String INSERT_SQL =
       """
@@ -242,8 +246,7 @@ final class TurnAuthorizationStore {
     List<Ref> refs = new ArrayList<>();
     for (int i = 0; i < raw.size(); i++) {
       RawEntry row = raw.get(i);
-      if (!EntryType.TURN_START.name().equals(row.kind())
-          && !EntryType.COMPACTION_START.name().equals(row.kind())) {
+      if (!IDENTITY_ENTRY_KINDS.contains(row.kind())) {
         continue;
       }
       JsonNode tree = parse(row.payload());

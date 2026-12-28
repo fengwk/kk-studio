@@ -198,7 +198,7 @@ public final class PostgresqlEnvOperationLedger {
                 + """
         from harness_env_operation_exit o
         join harness_execution_exit f on f.execution_id=o.execution_id
-        join harness_entry e on e.id=f.turn_start_entry_id and e.kind='TURN_START'
+        join harness_entry e on e.id=f.turn_start_entry_id and e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH')
         left join harness_control_authorization a on a.control_id = cast(e.payload ->> 'identity' as uuid)
           and a.session_id = e.session_id and a.control_id = o.control_id
           and a.thread_id = f.thread_id and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)

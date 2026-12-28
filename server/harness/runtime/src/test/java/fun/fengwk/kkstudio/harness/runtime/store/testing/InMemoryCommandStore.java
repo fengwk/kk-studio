@@ -5,8 +5,8 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.CommandStore;
 
@@ -257,10 +257,10 @@ final class InMemoryCommandStore implements CommandStore {
       }
       return;
     }
-    if (!(applied.payload() instanceof TurnStartPayload turnStartPayload)
+    if (!(applied.payload() instanceof IdentityPayload turnStartPayload)
         || !command.threadId().equals(turnStartPayload.ownerThreadId())) {
       throw new IllegalArgumentException(
-          "appliedEntryId must reference a TURN_START entry owned by the command thread");
+          "appliedEntryId must reference a TURN_START or native launch/terminal entry owned by the command thread");
     }
   }
 

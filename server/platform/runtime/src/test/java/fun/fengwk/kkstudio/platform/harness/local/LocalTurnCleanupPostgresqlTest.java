@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedEnvironment;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalLaunch;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -259,29 +260,15 @@ class LocalTurnCleanupPostgresqlTest {
 
   @Test
   void exitEventBeforeTerminalClosesRuntimeExitedThenDeletes() {
-    Fixture fixture = prepareTurn(true);
+    Fixture fixture = prepareLaunch(true);
     commit(fixture, EventKind.RECORD, sessionFrame(), false);
 
     commit(fixture, EventKind.EXIT, null, true);
 
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, exitState(fixture));
     assertEquals("FAILED", privateTurn(fixture.store, fixture.runId).terminalStatus());
-    assertEquals(TurnEndOutcome.FAILED, lastTurnEndOutcome(fixture));
-    assertEquals(
-        "RUNTIME_EXITED",
-        jdbc()
-            .queryForObject(
-                """
-                select failure.payload #>> '{error,code}' from harness_execution_exit x
-                join harness_entry start on start.id = x.turn_start_entry_id
-                join harness_entry turn_end on turn_end.kind = 'TURN_END'
-                  and (turn_end.payload ->> 'turnStartEntryId')::uuid = start.id
-                join harness_entry failure on failure.id = turn_end.parent_entry_id
-                where x.execution_id = ?
-                order by turn_end.sequence desc limit 1
-                """,
-                String.class,
-                fixture.runId));
+    assertEquals("FAILED", terminalFactField(fixture, "{status}"));
+    assertEquals("RUNTIME_EXITED", terminalFactField(fixture, "{error,code}"));
     assertTrue(localRowPresent(fixture));
     assertTrue(localWorkPresent(fixture));
 
@@ -292,7 +279,7 @@ class LocalTurnCleanupPostgresqlTest {
 
   @Test
   void confirmedExitTakesDeletionPrecedenceOverIncompatiblePlan() {
-    Fixture fixture = prepareTurn(true);
+    Fixture fixture = prepareLaunch(true);
     jdbc()
         .update(
             "update local_execution set plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
@@ -314,12 +301,12 @@ class LocalTurnCleanupPostgresqlTest {
     assertFalse(localRowPresent(fixture));
     assertFalse(localWorkPresent(fixture));
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, exitState(fixture));
-    assertEquals(TurnEndOutcome.FAILED, lastTurnEndOutcome(fixture));
+    assertEquals("FAILED", terminalFactField(fixture, "{status}"));
   }
 
   @Test
   void neverStartedTurnDeletesAfterConfirmedNoStart() {
-    Fixture fixture = prepareTurn(false);
+    Fixture fixture = prepareLaunch(false);
     assertEquals(ExecutionExitState.UNCONFIRMED, exitState(fixture));
     assertTrue(localRowPresent(fixture));
     assertTrue(localWorkPresent(fixture));
@@ -354,7 +341,7 @@ class LocalTurnCleanupPostgresqlTest {
   /** Daemon 对超大计划返回 INVALID_PLAN 与确定未启动凭据时，服务端按确定拒绝结束并确认本地未启动退出。 */
   @Test
   void daemonInvalidPlanNoStartRejectsTurnWithNotStartedExit() {
-    Fixture fixture = prepareTurn(false);
+    Fixture fixture = prepareLaunch(false);
 
     assertTrue(
         fixture.journal.observe(
@@ -374,13 +361,8 @@ class LocalTurnCleanupPostgresqlTest {
                 NoStart.DEFINITIVE_REJECTION)));
     assertEquals(ExecutionExitState.NOT_STARTED, exitState(fixture));
     assertEquals("FAILED", privateTurn(fixture.store, fixture.runId).terminalStatus());
-    assertEquals(TurnEndOutcome.FAILED, lastTurnEndOutcome(fixture));
-    assertEquals(
-        "INVALID_PLAN",
-        jdbc()
-            .queryForObject(
-                "select payload #>> '{error,code}' from harness_entry where kind = 'ASSISTANT_ERROR'",
-                String.class));
+    assertEquals("FAILED", terminalFactField(fixture, "{status}"));
+    assertEquals("INVALID_PLAN", terminalFactField(fixture, "{error,code}"));
   }
 
   @Test
@@ -559,6 +541,34 @@ class LocalTurnCleanupPostgresqlTest {
         claim,
         fixture.route,
         List.of(event(fixture.runId, EPOCH, fixture.cursor, kind, json, exited)));
+  }
+
+  private static Fixture prepareLaunch(boolean offered) {
+    HarnessStore store = resetStore();
+    EnvironmentId env = EnvironmentId.of(UUID.randomUUID());
+    seedEnvironment(env.value());
+    UUID node = UUID.randomUUID();
+    Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
+    connectEnvironment(env, node, route.instance(), route.generation());
+    UUID turnId = UUID.randomUUID();
+    var seed = seedLocalLaunch(store, env, turnId);
+    PostgresqlLocalTurnJournal journal = journal(store, node);
+    ClaimedWork claim = claim(store, node);
+    assertNotNull(journal.prepare(claim, route));
+    if (offered) {
+      journal.beforeStart(claim, route);
+    }
+    return new Fixture(store, node, route, seed, turnId, journal, claim);
+  }
+
+  private static String terminalFactField(Fixture fixture, String path) {
+    return jdbc()
+        .queryForObject(
+            "select terminal.payload #>> '"
+                + path
+                + "' from harness_entry terminal where terminal.kind = 'NATIVE_TERMINAL' and terminal.payload ->> 'ownerThreadId' = ? order by terminal.sequence desc limit 1",
+            String.class,
+            fixture.seed.threadId().toString());
   }
 
   private static Fixture prepareTurn(boolean offered) {

@@ -4,6 +4,7 @@ import type {
   ChatSpaceEnvironmentDTO,
   ChatSpaceDTO,
   ChatSpaceForksCreated,
+  ChatSpaceMergeStateDTO,
   ChatSpaceForksRequest,
   ChatSpaceTreeDTO,
   InteractionPageDTO,
@@ -200,6 +201,10 @@ test('renders the active Local turn and forks a completed turn to an online envi
     }
     if (method === 'GET' && /\/threads\/[^/]+\/workspace$/.test(pathname)) {
       await route.fulfill({ json: { mode: 'EXISTING', cwd: SOURCE_CWD, commit: null, unavailableReason: null, rebuildable: false } })
+      return
+    }
+    if (method === 'GET' && pathname.endsWith('/workspace/merge')) {
+      await route.fulfill({ json: { active: null, last: null } satisfies ChatSpaceMergeStateDTO })
       return
     }
     if (method === 'POST' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {

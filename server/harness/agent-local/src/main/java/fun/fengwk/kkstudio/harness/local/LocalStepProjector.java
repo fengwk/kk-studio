@@ -278,7 +278,30 @@ public final class LocalStepProjector {
               "failed", "HISTORY_GAP", "Local turn event history is incomplete.");
     }
     boolean unanswered = !state.inputs.isEmpty();
-    if (unanswered || ending.kind().equals("failed") || ending.kind().equals("handled")) {
+    boolean modelStepSeen = state.closed > 0 || state.open != null;
+    LocalStepFrame.Outcome resultOutcome = ending;
+    List<String> unansweredRequestIds = List.of();
+    if (!modelStepSeen && !finalGap) {
+      // 从未收到模型步骤证据：不写伪 OpenStep/TURN_START/TURN_END，交由 HistoryWriter 落独立终止事实。
+      unansweredRequestIds = List.copyOf(state.inputs);
+      if (unanswered || ending.kind().equals("handled") || ending.kind().equals("failed")) {
+        String code =
+            unanswered
+                ? state.uncertainInputs ? "LOCAL_INPUT_UNCERTAIN" : "LOCAL_INPUT_UNANSWERED"
+                : ending.kind().equals("handled")
+                    ? "LOCAL_INPUT_HANDLED"
+                    : historyErrorCode(ending.code());
+        String message =
+            unanswered
+                ? state.uncertainInputs
+                    ? "Whether the local runtime received this message could not be confirmed before it ended."
+                    : "The local runtime accepted this message but ended before replying."
+                : ending.kind().equals("handled")
+                    ? "The local runtime handled this input itself without a model reply."
+                    : historyErrorMessage(ending.message());
+        resultOutcome = new LocalStepFrame.Outcome(ending.kind(), code, message);
+      }
+    } else if (unanswered || ending.kind().equals("failed") || ending.kind().equals("handled")) {
       boolean handled = ending.kind().equals("handled");
       int number = state.closed + 1;
       actions.add(
@@ -319,7 +342,7 @@ public final class LocalStepProjector {
     state.ended = true;
     state.waiting = false;
     state.inputs.clear();
-    actions.add(new LocalStepAction.Finish(ending));
+    actions.add(new LocalStepAction.Finish(resultOutcome, unansweredRequestIds));
   }
 
   /** Settles locally known facts when no usable native terminal frame exists. */

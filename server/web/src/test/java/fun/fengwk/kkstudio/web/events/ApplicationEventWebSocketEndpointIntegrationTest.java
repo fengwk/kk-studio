@@ -858,6 +858,24 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .param("session", sessionId)
         .param("head", followupMessage)
         .update();
+    for (TurnIdentity identity : List.of(historical, current)) {
+      jdbc.sql(
+              """
+          insert into harness_control_authorization (control_id, session_id, thread_id, actor_id, space_id,
+              agent_id, agent_owner_id, driver_id, environment_id, environment_owner_id, cwd,
+              delegation_path, authorization_epoch)
+          values (:control, :session, :thread, :actor, :space, :agent, :actor, 'local',
+              :environment, :actor, '/history', '{}', 0)
+          """)
+          .param("control", identity.controlId())
+          .param("session", sessionId)
+          .param("thread", threadId)
+          .param("actor", actor)
+          .param("space", space)
+          .param("agent", deletedAgent)
+          .param("environment", environment)
+          .update();
+    }
 
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);

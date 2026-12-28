@@ -5,10 +5,17 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -57,6 +64,16 @@ final class TurnCommitter {
     Instant now = tx.now();
     TurnResolution.Accepted accepted =
         resolution instanceof TurnResolution.Accepted acceptedTurn ? acceptedTurn : null;
+    TurnStartPayload candidateStart =
+        (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
+    TurnIdentity identity = candidateStart.identity();
+    boolean launchBoundary =
+        identity != null
+            && thread.id().equals(candidateStart.ownerThreadId())
+            && driverRegistry.of(identity).defersTurnStart(plan.reason());
+    if (launchBoundary) {
+      plan = deferLaunch(plan, now, identity, candidateStart);
+    }
     List<Entry> candidateEntries = plan.candidateEntries();
     if (accepted != null && accepted.systemChange() != null) {
       candidateEntries =
@@ -68,19 +85,93 @@ final class TurnCommitter {
     markCommandsApplied(tx, plan);
     if (accepted != null) {
       advanceCommittedThread(tx, thread, plan, now);
-      installAccepted(tx, plan, accepted);
+      installAccepted(tx, plan, accepted, identity);
       WorkClaims.complete(tx, claim);
     } else {
-      commitRejected(tx, claim, thread, plan, (TurnResolution.Rejected) resolution, now);
+      commitRejected(
+          tx,
+          claim,
+          thread,
+          plan,
+          (TurnResolution.Rejected) resolution,
+          now,
+          launchBoundary,
+          identity);
     }
+  }
+
+  /** 将候选 TURN_START 及其 USER 消息替换为回合间原生启动事实，后续通知保持原 ID 并续接父链。 */
+  private static TurnPlan deferLaunch(
+      TurnPlan plan, Instant now, TurnIdentity identity, TurnStartPayload start) {
+    List<Entry> original = plan.candidateEntries();
+    int startIndex = -1;
+    for (int i = 0; i < original.size(); i++) {
+      if (original.get(i).id().equals(plan.turnStartEntryId())) {
+        startIndex = i;
+        break;
+      }
+    }
+    if (startIndex < 0) {
+      throw new IllegalStateException("deferred launch requires a candidate TURN_START");
+    }
+    List<AgentMessage> input = new ArrayList<>();
+    List<Entry> trailing = new ArrayList<>();
+    for (int i = startIndex + 1; i < original.size(); i++) {
+      Entry entry = original.get(i);
+      if (entry.payload() instanceof MessagePayload message) {
+        input.add(message.message());
+      } else {
+        trailing.add(entry);
+      }
+    }
+    UUID launchId = plan.turnStartEntryId();
+    List<Entry> candidates = new ArrayList<>(trailing.size() + 1);
+    candidates.add(
+        new Entry(
+            launchId,
+            plan.sessionId(),
+            original.get(startIndex).parentEntryId(),
+            NativeLaunchPayload.execution(identity, start.settings(), start.ownerThreadId(), input),
+            now));
+    for (Entry entry : trailing) {
+      candidates.add(
+          new Entry(
+              entry.id(),
+              entry.sessionId(),
+              candidates.getLast().id(),
+              entry.payload(),
+              entry.createdAt()));
+    }
+    List<Entry> fullPath = new ArrayList<>();
+    for (Entry entry : plan.candidatePath().entries()) {
+      if (entry.id().equals(launchId)) {
+        break;
+      }
+      fullPath.add(entry);
+    }
+    fullPath.addAll(candidates);
+    return new TurnPlan(
+        plan.threadId(),
+        plan.sessionId(),
+        plan.cutoffSequence(),
+        plan.plannedCommands(),
+        plan.consumedCommands(),
+        plan.appliedEntryIds(),
+        candidates,
+        new EntryPath(fullPath),
+        launchId,
+        candidates.getLast().id(),
+        plan.reason(),
+        plan.preparationJson());
   }
 
   /** Install Driver-private state, then request only Work types registered by that Driver. */
   private void installAccepted(
-      HarnessStore.Transaction tx, TurnPlan plan, TurnResolution.Accepted accepted) {
-    TurnStartPayload start =
-        (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
-    AgentDriver driver = driverRegistry.of(Objects.requireNonNull(start.identity(), "identity"));
+      HarnessStore.Transaction tx,
+      TurnPlan plan,
+      TurnResolution.Accepted accepted,
+      TurnIdentity identity) {
+    AgentDriver driver = driverRegistry.of(Objects.requireNonNull(identity, "identity"));
     DriverCommits.installAccepted(
         tx,
         driver,
@@ -115,35 +206,56 @@ final class TurnCommitter {
       ThreadState thread,
       TurnPlan plan,
       TurnResolution.Rejected rejected,
-      Instant now) {
-    UUID errorEntryId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                errorEntryId,
-                plan.sessionId(),
-                plan.candidateHeadEntryId(),
-                new AssistantErrorPayload(rejected.error(), null),
-                now));
-    UUID turnEndId = tx.nextId();
-    tx.entries()
-        .insert(
-            new Entry(
-                turnEndId,
-                plan.sessionId(),
-                errorEntryId,
-                new TurnEndPayload(
-                    plan.turnStartEntryId(),
-                    TurnEndOutcome.FAILED,
-                    false,
-                    TurnEndReason.TURN_FAILED),
-                now));
+      Instant now,
+      boolean launchBoundary,
+      TurnIdentity identity) {
+    UUID terminalId;
+    if (launchBoundary) {
+      terminalId = tx.nextId();
+      tx.entries()
+          .insert(
+              new Entry(
+                  terminalId,
+                  plan.sessionId(),
+                  plan.candidateHeadEntryId(),
+                  NativeTerminalPayload.execution(
+                      Objects.requireNonNull(identity, "identity"),
+                      thread.id(),
+                      NativeTerminalStatus.FAILED,
+                      rejected.error(),
+                      List.of()),
+                  now));
+    } else {
+      UUID errorEntryId = tx.nextId();
+      tx.entries()
+          .insert(
+              new Entry(
+                  errorEntryId,
+                  plan.sessionId(),
+                  plan.candidateHeadEntryId(),
+                  new AssistantErrorPayload(rejected.error(), null),
+                  now));
+      UUID turnEndId = tx.nextId();
+      tx.entries()
+          .insert(
+              new Entry(
+                  turnEndId,
+                  plan.sessionId(),
+                  errorEntryId,
+                  new TurnEndPayload(
+                      plan.turnStartEntryId(),
+                      TurnEndOutcome.FAILED,
+                      false,
+                      TurnEndReason.TURN_FAILED),
+                  now));
+      terminalId = turnEndId;
+    }
     boolean requestThread = plan.hasDeferredUserMessages();
     ThreadState advanced =
-        thread.advanceHeadAndInputThroughSequence(turnEndId, nextWatermark(plan, thread), now);
+        thread.advanceHeadAndInputThroughSequence(terminalId, nextWatermark(plan, thread), now);
     tx.threads().update(advanced);
     ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-        tx, advanced, turnEndId, null, now, false, driverRegistry);
+        tx, advanced, terminalId, null, now, false, driverRegistry);
     if (tx.work().lockClaimed(claim).isEmpty()) {
       throw new ClaimLostSignal();
     }
@@ -179,22 +291,19 @@ final class TurnCommitter {
     if (turnStartIndex < 0) {
       throw new IllegalStateException("candidate entries do not contain TURN_START");
     }
-    Entry turnStart = candidateEntries.get(turnStartIndex);
-    if (!(turnStart.payload() instanceof TurnStartPayload)) {
-      throw new IllegalStateException("turnStartEntryId does not identify a TURN_START");
-    }
+    Entry startEntry = candidateEntries.get(turnStartIndex);
     Entry systemEntry =
-        new Entry(tx.nextId(), plan.sessionId(), turnStart.parentEntryId(), systemChange, now);
+        new Entry(tx.nextId(), plan.sessionId(), startEntry.parentEntryId(), systemChange, now);
     List<Entry> result = new ArrayList<>(candidateEntries.size() + 1);
     result.addAll(candidateEntries.subList(0, turnStartIndex));
     result.add(systemEntry);
     result.add(
         new Entry(
-            turnStart.id(),
-            turnStart.sessionId(),
+            startEntry.id(),
+            startEntry.sessionId(),
             systemEntry.id(),
-            turnStart.payload(),
-            turnStart.createdAt()));
+            startEntry.payload(),
+            startEntry.createdAt()));
     result.addAll(candidateEntries.subList(turnStartIndex + 1, candidateEntries.size()));
     return List.copyOf(result);
   }

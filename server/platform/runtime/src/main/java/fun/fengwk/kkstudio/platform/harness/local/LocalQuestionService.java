@@ -11,8 +11,8 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
@@ -154,7 +154,7 @@ public class LocalQuestionService {
             .filter(entry -> entry.id().equals(turn.launchEntryId()))
             .findFirst()
             .orElseThrow(() -> inactive());
-    if (!(startEntry.payload() instanceof TurnStartPayload start)
+    if (!(startEntry.payload() instanceof HistoryStartPayload start)
         || !start.ownerThreadId().equals(threadId)
         || start.identity() == null) {
       throw inactive();
@@ -164,7 +164,7 @@ public class LocalQuestionService {
 
   private static void verifyFrozenIdentity(Entry entry, TurnIdentity expected) {
     if (entry == null
-        || !(entry.payload() instanceof TurnStartPayload start)
+        || !(entry.payload() instanceof HistoryStartPayload start)
         || !expected.equals(start.identity())) {
       throw inactive();
     }

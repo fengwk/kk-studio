@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
 import fun.fengwk.kkstudio.harness.runtime.compaction.Compactions;
+import fun.fengwk.kkstudio.harness.runtime.history.HistoryBodyMessages;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -79,7 +80,7 @@ final class ModelHistoryProjection {
     lastBaselineIndex = lastBaselineIndex(entries);
     int walkStart = startAfterLatestCompaction(path, entries);
     for (int index = walkStart; index < entries.size(); index++) {
-      appendEntry(entries.get(index), index);
+      appendEntry(entries, index);
     }
     messages.addAll(projector.projectSources(projectedMessages));
     messages.addAll(deferredSystemMessages);
@@ -131,7 +132,8 @@ final class ModelHistoryProjection {
     return cutIndex;
   }
 
-  private void appendEntry(Entry entry, int index) {
+  private void appendEntry(List<Entry> entries, int index) {
+    Entry entry = entries.get(index);
     EntryPayload payload = entry.payload();
     if (payload instanceof CompactionStartPayload) {
       inCompactionSpan = true;
@@ -150,7 +152,7 @@ final class ModelHistoryProjection {
       appendSystemChange((SystemPayload) payload);
       return;
     }
-    appendProjectedPayload(entry, index);
+    appendProjectedPayload(entries, entry, index);
   }
 
   private boolean isIncrementalSystemChange(EntryPayload payload, int index) {
@@ -169,9 +171,15 @@ final class ModelHistoryProjection {
     }
   }
 
-  private void appendProjectedPayload(Entry entry, int index) {
+  private void appendProjectedPayload(List<Entry> entries, Entry entry, int index) {
     EntryPayload payload = entry.payload();
-    if (payload instanceof MessagePayload message) {
+    List<AgentMessage> nativeBody = HistoryBodyMessages.bodyMessages(entries, index);
+    if (!nativeBody.isEmpty()) {
+      for (AgentMessage body : nativeBody) {
+        projectedMessages.add(ProviderMessageProjector.ProjectedMessage.of(body));
+      }
+      flushDeferredSystemMessages();
+    } else if (payload instanceof MessagePayload message) {
       appendMessage(entry, message, index);
     } else if (payload instanceof CustomMessagePayload message) {
       projectedMessages.add(ProviderMessageProjector.ProjectedMessage.of(message.message()));

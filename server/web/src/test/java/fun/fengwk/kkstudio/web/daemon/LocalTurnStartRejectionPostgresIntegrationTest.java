@@ -157,30 +157,42 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
           await(
               () ->
                   "NOT_STARTED".equals(exitState(turn)) && localCleaned(turn)
-                      ? localTurnStatus(turn)
+                      ? jdbc.queryForObject(
+                          "select payload ->> 'status' from harness_entry where kind = 'NATIVE_TERMINAL' and payload ->> 'identity' = ? order by sequence desc limit 1",
+                          String.class,
+                          turn)
                       : null,
               "PostgreSQL terminal no-start outcome"));
-      UUID turnEnd = turnEndEntryId(turn);
       assertEquals(
           "The Local turn was rejected: " + error,
           jdbc.queryForObject(
               """
-              select failure.payload #>> '{error,message}' from harness_entry turn_end
-              join harness_entry failure on failure.id = turn_end.parent_entry_id
-              where turn_end.id = ?
+              select payload #>> '{error,message}' from harness_entry
+              where kind = 'NATIVE_TERMINAL' and payload ->> 'identity' = ?
               """,
               String.class,
-              turnEnd));
+              turn));
       assertEquals(
           error,
           jdbc.queryForObject(
               """
-              select failure.payload #>> '{error,code}' from harness_entry turn_end
-              join harness_entry failure on failure.id = turn_end.parent_entry_id
-              where turn_end.id = ?
+              select payload #>> '{error,code}' from harness_entry
+              where kind = 'NATIVE_TERMINAL' and payload ->> 'identity' = ?
               """,
               String.class,
-              turnEnd));
+              turn));
+      assertEquals(
+          1,
+          jdbc.queryForObject(
+              "select count(*) from harness_entry where kind = 'NATIVE_LAUNCH' and payload ->> 'ownerThreadId' = ?",
+              Integer.class,
+              placement.thread().toString()));
+      assertEquals(
+          0,
+          jdbc.queryForObject(
+              "select count(*) from harness_entry where kind = 'TURN_START' and payload ->> 'ownerThreadId' = ?",
+              Integer.class,
+              placement.thread().toString()));
       assertTrue(localCleaned(turn));
 
       List<String> events = Files.exists(eventsFile) ? Files.readAllLines(eventsFile) : List.of();
@@ -218,37 +230,6 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
             """,
             Boolean.class,
             environment));
-  }
-
-  private String localTurnStatus(String turn) {
-    String outcome =
-        jdbc.queryForObject(
-            """
-            select e.payload ->> 'outcome' from harness_entry e
-            join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
-            where e.kind = 'TURN_END' and s.payload ->> 'identity' = ?
-            order by s.sequence desc, e.sequence desc limit 1
-            """,
-            String.class,
-            turn);
-    return switch (outcome) {
-      case "COMPLETED" -> "SUCCEEDED";
-      case "FAILED" -> "FAILED";
-      case "STOPPED", "CANCELLED" -> "CANCELLED";
-      default -> throw new IllegalStateException("Unknown TurnEnd outcome " + outcome);
-    };
-  }
-
-  private UUID turnEndEntryId(String turn) {
-    return jdbc.queryForObject(
-        """
-        select e.id from harness_entry e
-        join harness_entry s on s.id = (e.payload ->> 'turnStartEntryId')::uuid
-        where e.kind = 'TURN_END' and s.payload ->> 'identity' = ?
-        order by s.sequence desc, e.sequence desc limit 1
-        """,
-        UUID.class,
-        turn);
   }
 
   private UUID localRunId(String turn) {

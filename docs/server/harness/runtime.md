@@ -22,14 +22,23 @@
 
 消息、工具调用所在的助手回复和工具结果都用 `MESSAGE` 记录。审批期间，待决定的是工具调用，历史里还没有修改结果。每个节点保存从根累计的 `path_turn_count` 和 `path_tool_call_count`，检查路径预算时无需遍历整棵树。
 
-历史还会记录设置、通知、压缩和失败尝试等事件。没有打开的回合时，用单个 `STOP` 节点记录停止边界，不调用模型，也不增加回合计数。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
+**压缩和原生启动不是模型回合。** 它们各自成对记录，不增加回合计数，也不伪造用户消息或助手答复：
+
+| 事件 | 开始 | 结束 | 说明 |
+| --- | --- | --- | --- |
+| 上下文压缩 | `COMPACTION_START` | `COMPACTION_END` | 摘要所需的模型调用只计入压缩子 Thread |
+| 本地 Agent 启动 | `NATIVE_LAUNCH` | 首个 `TURN_START`，或 `NATIVE_TERMINAL` | 收到原生程序开始模型步骤的证据后才写 `TURN_START` |
+
+`NATIVE_LAUNCH` 保存本次用户输入。随后出现 `TURN_START` 时，同一输入写成正式的用户消息，以后只读取该消息；没有进入回合就结束时，输入仍从启动节点读取。`NATIVE_TERMINAL` 保存结局、错误和尚未得到答复的追加输入。模型上下文、交接、附件和 Fork 共用这套读取规则，因此用户消息不会丢失或重复。
+
+历史还会记录设置、通知和失败尝试等事件。没有打开的回合时，用单个 `STOP` 节点记录停止边界，不调用模型，也不增加回合计数。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
 
 ## 不可变历史树（Session 与 Entry）
 
 如果想保留原方案，再从读完文件的位置试另一种改法，公开分支操作要求切点是来源用户根分支当前路径上的 **`TURN_END`**。不能选中间的工具调用、另一条分支独有的记录或任意消息，否则返回 `INVALID_TURN_END`。创建分支并立即提交首个回合时，若以预期的当前指针为切点，指针已经变化则先报 `TURN_HEAD_CHANGED`。
 
 - **Branch** 在同一 Session 新建独立的 Thread，初始指针指向切点。两条分支共享此前的 Entry，之后各自追加。共享历史不会接管原分支的续写任务。
-- **Fork** 新建 Session 和根分支，只复制切点（`ROOT` 或已闭合 `TURN_END`）处的可共享有效上下文，分配新 ID 并重建父链与节点间引用。有已完成的摘要压缩时，复制从最新完整摘要 `cutEntryId` 所属完整回合（含该回合）到 Fork 切点的有效后缀（跳过原生压缩整轮），并沿保留压缩回合的 `cutEntryId` 逆序补齐引用的先前完整回合；已被摘要覆盖的中间对话不恢复，每个保留回合前紧邻的回合间通知与 `SETTINGS` 一并保留。复制后，压缩 `cutEntryId` 必须对应某个已复制的前序 `TURN_END`，`TURN_END.turnStartEntryId` 与工具结果 `assistantEntryId` 等引用也必须落在复制集合内，否则整个 Fork 失败回滚。工具调用与结果可保留；执行中的任务、排队命令、父子等待关系、原生压缩回合、私有系统内容（如 `SYSTEM` 正文）和原执行身份不复制。
+- **Fork** 新建 Session 和根分支，只复制切点（`ROOT` 或已闭合 `TURN_END`）处的可共享有效上下文，分配新 ID 并重建父链与节点间引用。有已完成的摘要压缩时，复制从最新完整摘要 `cutEntryId` 所属完整回合（含该回合）到 Fork 切点的有效后缀（跳过原生压缩区间），并沿保留压缩区间的 `cutEntryId` 逆序补齐引用的先前完整回合；已被摘要覆盖的中间对话不恢复，每个保留回合前紧邻的回合间通知与 `SETTINGS` 一并保留。复制后，压缩 `cutEntryId` 必须对应某个已复制的前序 `TURN_END`，`TURN_END.turnStartEntryId` 与工具结果 `assistantEntryId` 等引用也必须落在复制集合内，否则整个 Fork 失败回滚。工具调用与结果可保留；执行中的任务、排队命令、父子等待关系、原生压缩区间、私有系统内容（如 `SYSTEM` 正文）和原执行身份不复制。
 
 子任务继承父执行的发起人、所属空间、环境与工作目录，委派链在父链末尾追加父 Agent。续用已结束的子分支保留其私有历史，但和新建分支一样，按本次工具调用生成新的 `controlId`，以子分支当前指针和准入时的授权代次冻结新身份。只有向仍在运行的任务追加消息才沿用原身份。
 
@@ -46,9 +55,9 @@
 
 分支的命令邮箱接收用户消息（`USER_MESSAGE`）、定制消息（`CUSTOM_MESSAGE`）和系统通知（`NOTIFICATION`）。用户回合、子 Thread 创建或续用、运行中子任务追加三个外部输入入口每次只写入一条输入；命令写入、下一序号推进、控制状态置为 `RUNNABLE` 和请求 `THREAD` Work 在同一事务内提交。`THREAD` 后台任务串行处理；输入回合消费排队的消息与通知，本轮分支设置取 Start 输入携带的设置，未携带时沿用当前分支设置；续写不消费排队的命令，消息和通知留给下一次输入处理。停止、审批、问卷提交和切换免审批走专用控制接口，**无需排在当前工具之后**。
 
-排队与已取消的命令保留正文，停止回执据此退回未发送的输入。应用命令时，写入历史并在同一事务中清空命令正文。重试按原请求指纹和提交者判定；已应用的输入通过 `applied_entry_id` 找到对应的 `TURN_START`，从中读取原回合身份，不从当前分支头推断。
+排队与已取消的命令保留正文，停止回执据此退回未发送的输入。应用命令时，写入历史并在同一事务中清空命令正文。重试按原请求指纹和提交者判定；已应用的输入通过 `applied_entry_id` 找到对应的回合起点、原生启动或原生终止节点，从中读取原执行身份，不从当前分支头推断。
 
-输入步骤按执行身份合并连续的排队消息与通知，遇到不同 `controlId` 时截止，剩余命令留待后续步骤。本次输入中有携带身份的用户消息时优先采用其身份，包括排在已应用旧通知之后的新输入；只有通知时，携带派发身份的通知唤醒沿用最近一个由当前分支发起的 `TURN_START` 中的执行身份，不以通知 ID 创建执行身份。
+输入步骤按执行身份合并连续的排队消息与通知，遇到不同 `controlId` 时截止，剩余命令留待后续步骤。本次输入中有携带身份的用户消息时优先采用其身份，包括排在已应用旧通知之后的新输入；只有通知时，携带派发身份的通知唤醒沿用最近一个由当前分支发起的执行节点中的执行身份，不以通知 ID 创建执行身份。
 
 `RUNNABLE` / `STOPPED` 控制能否自动开工，后台工作包括未完成的子任务、尚未结束的后台 shell 和驱动的后台等待。待办包括续写、需要本分支结算的压缩和输入需求。对外状态另按下表从上到下取第一个匹配项：
 
@@ -106,7 +115,7 @@ flowchart TD
 
 `task` 登记子线程和 Join 后立即返回成功。父执行只有后台任务时为 `WAITING`；向运行中子线程续接时，在执行树锁内追加携带其冻结身份的用户消息，不创建新 Join。生成期间的追加在下一步骤边界收取，等待中的子线程立即开启输入步骤；子线程已收敛则创建新 Job。
 
-完成或失败回执通过 `JOB_RESULT` 驱动新的 INPUT 步骤，同一边界的回执合并处理。INPUT 步骤优先使用带身份用户消息的执行身份；只有通知时继承本线程最近一个自有 TURN_START 的身份，没有历史身份时仍由既有归约流程处理。通知不参与用户消息的身份分组。主 Agent 在生成期间收到取消回执时不打断当前调用，等安全边界再写入历史，不为它开启回合。停止整个对话后，排队和迟到的回执只写入历史；新用户消息或定时输入才可恢复执行。工具参数、环境要求、预览和失败输出见[内置工具与异步委派](builtin-tools.md)。
+完成或失败回执通过 `JOB_RESULT` 驱动新的 INPUT 步骤，同一边界的回执合并处理。INPUT 步骤优先使用带身份用户消息的执行身份；只有通知时继承本线程最近一个自有执行节点的身份，没有历史身份时仍由既有归约流程处理。通知不参与用户消息的身份分组。主 Agent 在生成期间收到取消回执时不打断当前调用，等安全边界再写入历史，不为它开启回合。停止整个对话后，排队和迟到的回执只写入历史；新用户消息或定时输入才可恢复执行。工具参数、环境要求、预览和失败输出见[内置工具与异步委派](builtin-tools.md)。
 
 **委派重放与准入**：同一任务调用重放先按 `invocation_id` 命中已有 Join 并返回原回执（不要求父执行仍活动）；未命中且为续用时，若目标子 Thread 上已有幂等键等于 `invocationId` 的命令，则返回该命令之前最近的 Join 并标记追加。
 
@@ -188,8 +197,8 @@ Processor、取消入口与清扫共用 `ShellJobs` 的静态方法完成调度�
 
 Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍可查。Local 的原生压缩由原生程序处理，`NATIVE_COMPACTION` 只记录这次操作，不充当 Builtin 摘要。
 
-- **预算规划**：按当前模型的上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。模型在两次调用之间缩小上下文窗口时，下一次调用先触发压缩：请求估算加上预留预算超过 `C` 时直接返回 `CompactionRequired`，不先计算截断后的输出预算。算出的摘要 `outputBudget` 只冻结在压缩子 Thread 的 `maxOutputTokens`（创建后不可变），压缩子请求与父回合摘要结算都读取该字段；父 `TURN_START` 的压缩元数据只保存模式、触发原因、切点、子 Thread 与 Join 标识，不重复保存预算。压缩分支优先使用当前模型；当前模型放不下摘要请求时，回退到当前路径最近一条助手回复记录、且仍存在并属于同一所有者的模型；两者都不可用时拒绝并说明当前模型上下文不足以压缩且无可用压缩模型。压缩分支继承切点 `SYSTEM`；压缩后的新基线从同一执行最近的 `SYSTEM` 段落重建，保留规则与技能。
-- **切点闭包**：摘要压缩切点固定为已闭合回合的 `TURN_END`。规划要求路径没有开放回合，按 `turnStartEntryId` 划分闭合回合并排除原生压缩回合。切点取「最近一次模型调用回合（`INPUT` / `CONTINUATION` 且含助手消息、模型尝试失败、助手错误或中止记录）之前」与「保留窗口边界」中的较前者，且不早于上一次压缩回合的 `TURN_END`；无新增可压缩对话时返回空。已完成摘要的 `cutEntryId` 必须在当前路径上、是 `TURN_END` 且位于该压缩回合 `TURN_START` 之前，否则按路径数据不一致报错。
+- **预算规划**：按当前模型的上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。模型在两次调用之间缩小上下文窗口时，下一次调用先触发压缩：请求估算加上预留预算超过 `C` 时直接返回 `CompactionRequired`，不先计算截断后的输出预算。算出的摘要 `outputBudget` 只冻结在压缩子 Thread 的 `maxOutputTokens`（创建后不可变），压缩子请求与父回合摘要结算都读取该字段；父 Thread 的 `COMPACTION_START` 只保存模式、触发原因、切点、子 Thread 与 Join 标识，不重复保存预算。压缩分支优先使用当前模型；当前模型放不下摘要请求时，回退到当前路径最近一条助手回复记录、且仍存在并属于同一所有者的模型；两者都不可用时拒绝并说明当前模型上下文不足以压缩且无可用压缩模型。压缩分支继承切点 `SYSTEM`；压缩后的新基线从同一执行最近的 `SYSTEM` 段落重建，保留规则与技能。
+- **切点闭包**：摘要压缩切点固定为已闭合回合的 `TURN_END`。规划要求路径没有开放回合，按 `turnStartEntryId` 划分闭合回合；压缩区间不是回合。切点取「最近一次模型调用回合（`INPUT` / `CONTINUATION` 且含助手消息、模型尝试失败、助手错误或中止记录）之前」与「保留窗口边界」中的较前者，且不早于上一次压缩的 `COMPACTION_END`；无新增可压缩对话时返回空。已完成摘要的 `cutEntryId` 必须在当前路径上、是 `TURN_END` 且位于该次 `COMPACTION_START` 之前，否则按路径数据不一致报错。
 - **空闲手动压缩**：按当前分支设置（含模型覆盖）解析当前 Agent 与上下文窗口；可用性查询与提交共用同一判定，不单独解析 Agent 默认模型。
 - **手动压缩不可用原因**：`THREAD_STOPPED`、`THREAD_BUSY`、`OWNERSHIP_BARRIER`、`NO_RESOLVED_CONTEXT`、`EXECUTION_UNSUPPORTED`、`EXECUTION_REJECTED`、`NOTHING_TO_COMPACT`。
 
@@ -201,11 +210,11 @@ Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍
 
 `ExecutionActivity.read` 在同一事务中读取活动步骤、续写、输入、owner 压缩、未完成子 Join、存活 shell 任务、Driver 存活运行和退出记录，统一供快照、状态列表、执行树、输入控制、Join 终态冻结及删除准入使用。Join 冻结前重新读取本事务最新 ThreadState；嵌套子任务尚未完成时不冻结父 Join。通知可位于步骤输入段或两个步骤之间；输入需求只按命令及接纳水位判断，不因历史中出现通知再次唤醒，原生程序已消费的本地通知不构成新的 KK 输入。自有步骤尚未关闭时，即使 Driver 已清理私有状态，也保留活动身份以允许 Stop 收尾。此评估优先报告活动步骤；STOPPED 的未完成子任务或未确认退出为 `EXIT_PENDING`，否则保留维护压缩的 `RUNNING`；未停止且只剩后台任务时为 `WAITING`，先于残留退出记录。只有 `IDLE` 表示已收敛。定时输入按整棵执行树检查收敛，并要求每个 Thread 邮箱中没有排队命令（含不唤醒模型的回执通知）。身份从自有步骤、续写步骤、Driver 运行锚点、排队用户消息、最近关闭的自有步骤依次解析；STOPPED 或 IDLE 不返回身份，没有执行身份的内部线程允许为空。
 
-Driver 可通过 `liveExecution` 返回运行 ID、首个 `TURN_START` 锚点、等待标记及任务列表，身份只从历史锚点读取。本地 Driver 仅返回未停止线程上没有 `journal.stop` 标记的未结束运行。宿主内 kk-cli 的本地来源权限按此运行 ID 校验，身份从运行的首个步骤锚点解析，不要求该锚点等于当前打开步骤；跨步骤和后台等待不切换执行身份，停止或撤权后立即失效。其自身及以它为父的退出记录不阻塞该活动评估；快照与 `job_list` 通过 `LiveJobs` 合并 Driver 原生任务、子任务与后台 shell。
+Driver 可通过 `liveExecution` 返回运行 ID、启动节点锚点、等待标记及任务列表，身份只从历史锚点读取。本地 Driver 仅返回未停止线程上没有 `journal.stop` 标记的未结束运行。宿主内 kk-cli 的本地来源权限按此运行 ID 校验，身份从运行的启动节点解析，不要求该锚点等于当前打开步骤；跨步骤和后台等待不切换执行身份，停止或撤权后立即失效。其自身及以它为父的退出记录不阻塞该活动评估；快照与 `job_list` 通过 `LiveJobs` 合并 Driver 原生任务、子任务与后台 shell。
 
 线程快照（单游标、多游标与当前状态回读）在只读 `REPEATABLE READ` 快照中无锁读取 Thread、排队命令、Entry 当前状态、Driver 状态、Tool 调用、Join 与退出事实，不等待并发写事务的行锁，允许返回并发提交前的完整旧态。多份快照共享同一事务时复用上述状态投影，只为不同游标裁剪 Entry（游标等于当前 `headEntryId` 时返回空切片，未知或非祖先游标回退完整历史）。`thread.version` 只表示 Thread 结构与控制状态版本，检查点推进时可能不变，不能当作完整快照的 ETag；费用与目录名称等在快照事务外计算。精确规则见[快照与回读规格](../platform/l3-harness-platform-spec.md#快照执行树与待办投影)。
 
-停止、指定 `controlId` 的免审批切换以及工具审批、问卷提交，在进入授权加锁事务前先在只读 `REPEATABLE READ` 快照中无锁预读目标 Thread 的回合身份。预读先核对本 Thread 当前活动身份，未命中或 `controlId` 不等时再沿当前 head 路径查找本 Thread 发起的 `TURN_START`。因此只认本 Thread 发起且仍在当前分支路径上的回合，子 Thread、其他 Thread 或继承而来的回合不匹配。Thread 不存在返回 404，找不到匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读只用于进入后续 `READ_COMMITTED` 锁事务复核授权并执行命令，不授予执行权限。
+停止、指定 `controlId` 的免审批切换以及工具审批、问卷提交，在进入授权加锁事务前先在只读 `REPEATABLE READ` 快照中无锁预读目标 Thread 的回合身份。预读先核对本 Thread 当前活动身份，未命中或 `controlId` 不等时再沿当前 head 路径查找本 Thread 发起的执行节点（回合、压缩、原生启动或终止）。因此只认本 Thread 发起且仍在当前分支路径上的回合，子 Thread、其他 Thread 或继承而来的回合不匹配。Thread 不存在返回 404，找不到匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读只用于进入后续 `READ_COMMITTED` 锁事务复核授权并执行命令，不授予执行权限。
 
 流式追帧准入使用窄读取：在事务中锁定目标 Thread 行并核对当前 head 后，仅当存在本 Thread 可路由 Driver 的开放回合才查询当前尝试的标识、次数与状态（`generationId`、`attempt`、`status`），不装配快照也不读取输出。Builtin 只查该开放回合、head 匹配且尚未写入结果的模型调用；Local 取未结束、未停止且含开放步骤的运行 ID，固定为 `attempt=1`、`RUNNING`。无开放回合或无匹配尝试时返回空；精确查询与状态映射见[流式追帧准入](../platform/l3-harness-platform-spec.md#流式追帧准入)。
 

@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -73,6 +74,9 @@ public final class ThreadJoinProjector {
     }
     if (path.head().payload() instanceof CompactionEndPayload end) {
       return Optional.of(toReceipt(join, path, appliedStart, end.outcome(), end.reason()));
+    }
+    if (path.head().payload() instanceof NativeTerminalPayload terminal) {
+      return Optional.of(toNativeTerminalReceipt(join, terminal));
     }
     TurnEndPayload end = requireTurnEnd(join, path);
     return Optional.of(toReceipt(join, path, appliedStart, end.outcome(), end.reason()));
@@ -149,6 +153,28 @@ public final class ThreadJoinProjector {
         null,
         extractLastAssistantText(path, startIndex),
         lastErrorText != null ? lastErrorText : fallback);
+  }
+
+  private static ThreadJoinReceipt toNativeTerminalReceipt(
+      ThreadJoin join, NativeTerminalPayload terminal) {
+    return switch (terminal.status()) {
+      case FAILED -> new ThreadJoinReceipt(
+          join.invocationId(),
+          join.childThreadId(),
+          ThreadJoinOutcome.ERROR,
+          null,
+          null,
+          terminal.error().message());
+      case CANCELLED -> new ThreadJoinReceipt(
+          join.invocationId(),
+          join.childThreadId(),
+          ThreadJoinOutcome.CANCELLED,
+          null,
+          null,
+          "Cancelled before completion.");
+      case SUCCEEDED -> new ThreadJoinReceipt(
+          join.invocationId(), join.childThreadId(), ThreadJoinOutcome.COMPLETED, null, null, null);
+    };
   }
 
   /** 按已冻结的回合或压缩结束结论投影固定结果：COMPLETED 只取最终回答，其余带部分结果与错误说明。 */

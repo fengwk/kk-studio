@@ -112,17 +112,20 @@ export function scanDurableEntries(entries: readonly HarnessSessionEntryDTO[]): 
       pendingUsage = null
       openCompactionStartId = null
     }
+    const outsideTurn = openCompactionStartId != null
+      || entry.entryType === 'NATIVE_LAUNCH'
+      || entry.entryType === 'NATIVE_TERMINAL'
     const inCompactionSpan = openCompactionStartId != null
-    // 压缩协调区间不是模型回合：区间内 Entry 不归入前一个模型 Turn，也不递增 turnNumber。
+    // 压缩协调区间与原生启动/终止都不是模型回合：这些 Entry 不归入前一个模型 Turn，也不递增 turnNumber。
     const betweenTurns = !inCompactionSpan
       && (entry.entryType === 'SYSTEM' && (turnClosed || currentTurnStartEntryId == null))
     const upcoming = betweenTurns
       ? entries.slice(index + 1).find(next => next.entryType === 'TURN_START')
       : undefined
-    const entryTurnStartId = inCompactionSpan
+    const entryTurnStartId = outsideTurn
       ? null
       : betweenTurns ? upcoming?.entryId ?? null : currentTurnStartEntryId
-    const entryTurnNumber = inCompactionSpan
+    const entryTurnNumber = outsideTurn
       ? 0
       : betweenTurns ? (upcoming ? currentTurnNumber + 1 : 0) : currentTurnNumber
     scan.indexById.set(entry.entryId, index)

@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.driver;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
@@ -22,21 +22,21 @@ public final class TurnDrivers {
 
   private TurnDrivers() {}
 
-  /** Most recent non-null identity of a turn owned by the given Thread. */
+  /** Identity of the latest execution anchor when owned by the given Thread. */
   public static TurnIdentity latestOwnedIdentity(EntryCurrentState state, UUID threadId) {
     Objects.requireNonNull(state, "state");
     Objects.requireNonNull(threadId, "threadId");
-    Entry entry =
-        state.openTurnStartEntry() != null
-            ? state.openTurnStartEntry()
-            : state.openCompactionStartEntry() != null
-                ? state.openCompactionStartEntry()
-                : state.referencedTurnStartEntry();
-    if (entry != null
-        && entry.payload() instanceof HistoryStartPayload start
-        && threadId.equals(start.ownerThreadId())
-        && start.identity() != null) {
-      return start.identity();
+    for (Entry entry :
+        new Entry[] {
+          state.openTurnStartEntry(),
+          state.openCompactionStartEntry(),
+          state.headIgnoringTrailingControlEntries(),
+          state.referencedTurnStartEntry(),
+          state.referencedCompactionStartEntry()
+        }) {
+      if (entry != null && entry.payload() instanceof IdentityPayload start) {
+        return threadId.equals(start.ownerThreadId()) ? start.identity() : null;
+      }
     }
     return null;
   }

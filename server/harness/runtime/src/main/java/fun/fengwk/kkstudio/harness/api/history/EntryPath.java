@@ -111,7 +111,7 @@ public record EntryPath(List<Entry> entries) {
     for (int index = entries.size() - 1; index >= 0; index--) {
       if (entries.get(index).payload() instanceof SystemPayload system && system.baseline()) {
         for (int next = index + 1; next < entries.size(); next++) {
-          if (entries.get(next).payload() instanceof TurnStartPayload start) {
+          if (entries.get(next).payload() instanceof HistoryStartPayload start) {
             String owner = start.identity() == null ? null : start.identity().agent().driverId();
             return driver.equals(owner) ? systemContext() : Optional.empty();
           }
@@ -128,6 +128,8 @@ public record EntryPath(List<Entry> entries) {
     for (Entry entry : entries) {
       if (entry.payload() instanceof TurnStartPayload start) {
         settings = start.settings();
+      } else if (entry.payload() instanceof NativeLaunchPayload launch) {
+        settings = launch.settings();
       } else if (entry.payload() instanceof SettingsPayload applied) {
         settings = applied.settings();
       }
@@ -151,7 +153,9 @@ public record EntryPath(List<Entry> entries) {
       if (entry.payload() instanceof TurnStartPayload) {
         return Optional.of(entry);
       }
-      if (entry.payload() instanceof TurnEndPayload) {
+      if (entry.payload() instanceof TurnEndPayload
+          || entry.payload() instanceof NativeLaunchPayload
+          || entry.payload() instanceof NativeTerminalPayload) {
         return Optional.empty();
       }
     }

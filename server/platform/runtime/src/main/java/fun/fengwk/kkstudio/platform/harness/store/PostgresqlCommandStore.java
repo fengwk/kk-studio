@@ -5,9 +5,9 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.CommandStore;
@@ -363,7 +363,7 @@ final class PostgresqlCommandStore implements CommandStore {
 
   /**
    * {@code appliedEntryId}（若有）必须与命令类型精确匹配：{@code NOTIFICATION} 必须引用自身结构化内容完全一致的 NOTIFICATION
-   * Entry；其它命令必须引用本 Thread 拥有的 TURN_START Entry（不得借用同 Session 的任意 Entry）。
+   * Entry；其它命令必须引用本 Thread 拥有的 TURN_START 或原生启动/终止事实 Entry（不得借用同 Session 的任意 Entry）。
    */
   private void requireValidAppliedEntry(ThreadCommand stored, ThreadCommand command) {
     UUID appliedEntryId = command.appliedEntryId();
@@ -393,10 +393,10 @@ final class PostgresqlCommandStore implements CommandStore {
       }
       return;
     }
-    if (!(applied.payload() instanceof TurnStartPayload turnStart)
+    if (!(applied.payload() instanceof IdentityPayload turnStart)
         || !command.threadId().equals(turnStart.ownerThreadId())) {
       throw new IllegalArgumentException(
-          "applied entry must be a TURN_START entry owned by the command thread");
+          "applied entry must be a TURN_START or native launch/terminal entry owned by the command thread");
     }
   }
 

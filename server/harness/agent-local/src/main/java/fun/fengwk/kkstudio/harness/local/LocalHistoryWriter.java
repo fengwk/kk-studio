@@ -13,6 +13,9 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalStatus;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -30,6 +33,7 @@ import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -63,16 +67,20 @@ public final class LocalHistoryWriter {
       if (action instanceof LocalStepAction.OpenStep open) {
         if (!writer.compactSpan) {
           if (writer.start == null) {
-            var first = writer.first;
+            boolean firstTurn = writer.lastEnd == null;
+            boolean continuation = open.opening() instanceof LocalStepAction.Opening.Continuation;
             writer.start =
                 writer.add(
                     new TurnStartPayload(
-                        open.opening() instanceof LocalStepAction.Opening.Continuation
-                            ? TurnStartReason.CONTINUATION
-                            : TurnStartReason.INPUT,
-                        first.settings(),
-                        first.ownerThreadId(),
-                        first.identity()));
+                        continuation ? TurnStartReason.CONTINUATION : TurnStartReason.INPUT,
+                        writer.first.settings(),
+                        writer.first.ownerThreadId(),
+                        writer.first.identity()));
+            if (firstTurn && !continuation && writer.first instanceof NativeLaunchPayload launch) {
+              for (AgentMessage message : launch.input()) {
+                writer.add(new MessagePayload(message, null, null));
+              }
+            }
           }
           if (open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
             for (String requestId : steer.requestIds()) {
@@ -213,7 +221,49 @@ public final class LocalHistoryWriter {
               case "aborted" -> "CANCELLED";
               default -> "FAILED";
             };
-        writer.local.end(run.id(), writer.lastEnd, writer.status);
+        if (writer.lastEnd == null) {
+          NativeTerminalStatus terminalStatus =
+              kind.equals("aborted")
+                  ? NativeTerminalStatus.CANCELLED
+                  : !finish.unansweredRequestIds().isEmpty()
+                      ? NativeTerminalStatus.FAILED
+                      : NativeTerminalStatus.valueOf(writer.status);
+          List<AgentMessage> unanswered = new ArrayList<>();
+          List<ThreadCommand> applied = new ArrayList<>();
+          for (String requestId : finish.unansweredRequestIds()) {
+            ThreadCommand command = steerCommands.apply(requestId);
+            var userInput = (UserMessageCommandPayload) command.payload();
+            unanswered.add(userInput.message());
+            applied.add(command);
+          }
+          AssistantError error = null;
+          if (terminalStatus == NativeTerminalStatus.FAILED) {
+            String code = finish.outcome().code();
+            String message = finish.outcome().message();
+            error =
+                new AssistantError(
+                    code == null || code.isBlank() ? "LOCAL_EXECUTION_FAILED" : code,
+                    message == null || message.isBlank()
+                        ? "The Local native execution ended before a model turn."
+                        : message);
+          }
+          UUID terminalFactId =
+              writer.add(
+                  NativeTerminalPayload.execution(
+                      writer.first.identity(),
+                      writer.first.ownerThreadId(),
+                      terminalStatus,
+                      error,
+                      unanswered));
+          if (!applied.isEmpty()) {
+            tx.commands()
+                .update(
+                    applied.stream().map(command -> command.markApplied(terminalFactId)).toList());
+          }
+          writer.local.end(run.id(), terminalFactId, terminalStatus.name());
+        } else {
+          writer.local.end(run.id(), writer.lastEnd, writer.status);
+        }
       }
     }
     if (!writer.head.equals(thread.headEntryId())) {

@@ -94,7 +94,7 @@
 
 1. 源事务提交后，匹配的监听器按技能刷新（`@Order(10)`）、ChatSpace（`20`）、Harness（`40`）的顺序分别安排本机任务，技能刷新独立执行。Harness 在独立短事务中处理撤权，提交后发出取消信号，不等待真实退出。
 2. `kk-studio.harness.runtime.workers-enabled=true` 时，Server 启动定期复核，首次延迟 1 秒，每轮结束 1 秒后取下一页，按根 ID 轮转，每页至多 32 个执行根。候选来自 `THREAD` 任务、未应用输入、活跃模型调用、未结束 Local 回合、未结算工具、后台任务或 Join，以及未标记失权的 `UNCONFIRMED` 执行和 `ABANDONED` 远端执行。
-3. 每页在一个 `REPEATABLE_READ` 只读事务内批量核对身份与授权，不锁定正常执行根。事件与定期复核都从分支头定位正在执行、等待继续或已排队的回合，不遍历历史回合。尚未退出的执行按登记时关联的 `TURN_START` 核对，不能用分支当前回合替代。
+3. 每页在一个 `REPEATABLE_READ` 只读事务内批量核对身份与授权，不锁定正常执行根。事件与定期复核都从分支头定位正在执行、等待继续或已排队的回合，不遍历历史回合。尚未退出的执行按登记时关联的起点节点核对，不能用分支当前回合替代。
 
 ### 流级授权复核
 
@@ -131,7 +131,7 @@
 | 取消单个后台任务 | 路径指定 `jobId`，正文指定 `controlId`。先检查分支可见性，再由内核核对任务与操作者，成功返回 204 |
 | 放弃退出确认 | 路径指定 `executionId`，正文传非负 `expectedVersion`。可指向子任务，按该执行原身份授权。首次放弃要求分支已停止且版本匹配；已放弃或已确认退出可重复提交 |
 
-**原回合身份预读。** 指定 `controlId` 的免审批切换、停止以及工具审批和问卷提交，在进入 `READ_COMMITTED` 授权锁事务前，先调用 `requireThreadTurnIdentity(threadId, controlId)` 在只读 `REPEATABLE READ` 快照中无锁解析目标 Thread 的回合身份。解析先核对当前活动执行身份（`controlId` 相等时命中），否则沿当前 `headEntryId` 路径查找 `TURN_START`，要求 `ownerThreadId` 等于该 Thread、`identity` 非空且 `identity.controlId` 相等。子 Thread 的活动回合可被指向子 Thread 的请求命中；根 Thread 不能使用子 Thread 的 `controlId`，继承自其他 Thread 的 `TURN_START` 也不匹配。Thread 不存在返回 404，无匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读不加行锁，也不授予执行权限；随后在锁事务内锁定当前使用权并执行原命令。
+**原回合身份预读。** 指定 `controlId` 的免审批切换、停止以及工具审批和问卷提交，在进入 `READ_COMMITTED` 授权锁事务前，先调用 `requireThreadTurnIdentity(threadId, controlId)` 在只读 `REPEATABLE READ` 快照中无锁解析目标 Thread 的回合身份。解析先核对当前活动执行身份（`controlId` 相等时命中），否则沿当前 `headEntryId` 路径查找执行节点（`TURN_START`、`COMPACTION_START`、`NATIVE_LAUNCH`、`NATIVE_TERMINAL`），要求 `ownerThreadId` 等于该 Thread、`identity` 非空且 `identity.controlId` 相等。子 Thread 的活动回合可被指向子 Thread 的请求命中；根 Thread 不能使用子 Thread 的 `controlId`，继承自其他 Thread 的执行节点也不匹配。Thread 不存在返回 404，无匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读不加行锁，也不授予执行权限；随后在锁事务内锁定当前使用权并执行原命令。
 
 [原回合授权](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/HarnessTurnAuthorization.java)也适用于审批、问卷和 Local 原生问题。非发起人在该检查中得到 404。锁定当前使用权后，若原代次已失效，或空间、Agent 所有者、执行环境及其所有者、工作目录不再匹配，返回 409 `TURN_AUTHORIZATION_CHANGED`。委派任务检查根 Agent 共享和沿途每条委派关系，不要求逐个共享子 Agent。
 
@@ -196,7 +196,7 @@
 
 `GET /api/harness/actor-threads` 按当前登录用户返回最近 50 个执行根，并按空间可见性过滤。每项包含 `threadId`、`name`、`status`、`currentActorId`、`chatSpaceId`、`chatSpaceName`、`updatedAt` 与 `lastExecution`。`name` 采用「会话标题 · 分支名」，不按名称判断分支身份，供活动列表和浏览器通知识别是哪个会话。`status` 为 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE`。`lastExecution` 与当前状态独立；没有该用户在本分支已关闭的回合时为 null。
 
-`lastExecution` 包含 `turnStartEntryId`（TURN_START ID）、`endEntryId`（TURN_END ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（TURN_END 的 created_at，JSON 为 epoch 毫秒）。批量查询按自有 TURN_START 的 sequence 倒序选取最近已关闭回合；不采用其他成员或继承历史的结果。后续回合未关闭时保留上次结果。浏览器仅在线程空闲时判断是否通知。失败原因不下发，避免把敏感错误内容带入系统通知。
+`lastExecution` 包含 `turnStartEntryId`（TURN_START ID；未进入回合时为 NATIVE_LAUNCH ID）、`endEntryId`（TURN_END 或 NATIVE_TERMINAL ID）、`outcome`（COMPLETED / FAILED / STOPPED / CANCELLED）与 `endedAt`（结束节点的 created_at，JSON 为 epoch 毫秒）。批量查询按自有起点的 sequence 倒序选取最近已关闭回合或未进入回合的原生启动；不采用其他成员或继承历史的结果。后续回合未关闭时保留上次结果。浏览器仅在线程空闲时判断是否通知。失败原因不下发，避免把敏感错误内容带入系统通知。
 
 ## 测试入口
 
@@ -204,9 +204,9 @@
 
 ## SYSTEM 段落读取
 
-`SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START`，不使用上一步的身份。
+`SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START` 或 `NATIVE_LAUNCH`，不使用上一步的身份。
 
-快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `controlId`（步骤所属的执行）。
+快照与历史接口不返回执行节点的冻结身份，只在 payload 中附带 `controlId`（步骤所属的执行）。
 
 - **分支选择。** HTTP 分支设置（线程快照 `branchSettings`、执行树节点与 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
 - **当前配置。** 线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`。

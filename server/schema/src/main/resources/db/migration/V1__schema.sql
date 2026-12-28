@@ -482,7 +482,9 @@ create table harness_entry (
             'TURN_END',
             'STOP',
             'NOTIFICATION',
-            'SETTINGS'
+            'SETTINGS',
+            'NATIVE_LAUNCH',
+            'NATIVE_TERMINAL'
         )
     ),
     constraint ck_harness_entry_parent_shape check (
@@ -506,7 +508,7 @@ create index idx_harness_entry_session_sequence
     on harness_entry (session_id, sequence);
 create index idx_harness_entry_control_authorization
     on harness_entry ((cast(payload ->> 'identity' as uuid)))
-    where kind in ('TURN_START', 'COMPACTION_START') and payload ->> 'identity' is not null;
+    where kind in ('TURN_START', 'COMPACTION_START', 'NATIVE_LAUNCH', 'NATIVE_TERMINAL') and payload ->> 'identity' is not null;
 create index idx_harness_entry_turn_end_start
     on harness_entry ((payload #>> '{turnStartEntryId}'), session_id)
     where kind = 'TURN_END';
@@ -518,8 +520,8 @@ comment on table harness_entry is '不可变 Entry：append-only 树节点，ROO
 comment on column harness_entry.id is 'Entry 的全局唯一 UUID';
 comment on column harness_entry.session_id is '所属 Session';
 comment on column harness_entry.parent_entry_id is '父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身';
-comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION_START/COMPACTION_END/COMPACTION/TURN_END/STOP/NOTIFICATION/SETTINGS）';
-comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 与 COMPACTION_START 的 identity 只保存 harness_control_authorization.control_id 引用字符串，不内嵌平台授权身份、提示词、模型配置或工具定义；TURN_START 另存真实模型回合的执行设置；COMPACTION_START 另存压缩协调的 mode/trigger/cut/子执行，COMPACTION_END 保存 compactionStartEntryId、outcome、continueModel、reason，两者均非模型回合；COMPACTION 摘要位于两者之间；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
+comment on column harness_entry.kind is 'Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION_START/COMPACTION_END/COMPACTION/NATIVE_LAUNCH/NATIVE_TERMINAL/TURN_END/STOP/NOTIFICATION/SETTINGS）';
+comment on column harness_entry.payload is 'NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START、COMPACTION_START、NATIVE_LAUNCH 与 NATIVE_TERMINAL 的 identity 只保存 harness_control_authorization.control_id 引用字符串，不内嵌平台授权身份、提示词、模型配置或工具定义；TURN_START 另存真实模型回合的执行设置；COMPACTION_START 另存压缩协调的 mode/trigger/cut/子执行，COMPACTION_END 保存 compactionStartEntryId、outcome、continueModel、reason，两者均非模型回合；COMPACTION 摘要位于两者之间；NATIVE_LAUNCH 保存 settings、ownerThreadId 与 USER input；NATIVE_TERMINAL 保存 ownerThreadId、status、终止 error 与 unansweredInput，两者均非模型回合；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn';
 comment on column harness_entry.path_turn_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取';
 comment on column harness_entry.path_tool_call_count is '物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取';
 comment on column harness_entry.sequence is '数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页';
@@ -527,7 +529,7 @@ comment on column harness_entry.created_at is 'Entry 创建时间（毫秒精度
 comment on index uk_harness_entry_single_root is '每个 Session 至多一个 ROOT Entry';
 comment on index idx_harness_entry_parent is 'parent 回溯与同 Session 树遍历索引';
 comment on index idx_harness_entry_session_sequence is 'Session 内按创建顺序读取与 keyset 分页索引';
-comment on index idx_harness_entry_control_authorization is '按控制授权快照 UUID 引用定位 TURN_START 与 COMPACTION_START，与授权表控制目标主键联查';
+comment on index idx_harness_entry_control_authorization is '按控制授权快照 UUID 引用定位执行起点与原生终止事实，与授权表控制目标主键联查';
 comment on index idx_harness_entry_turn_end_start is '按 TURN_START 关联 TURN_END 结局';
 comment on index idx_harness_entry_compaction_end_start is '按 COMPACTION_START 关联非 Turn 的 COMPACTION_END 结局';
 
@@ -2139,8 +2141,8 @@ comment on table local_execution is '原生执行 ID 对应 durable_work(LOCAL_E
 comment on column local_execution.id is 'Local 原生执行（原生进程运行）唯一标识与 runId，不是逻辑 TurnIdentity.controlId';
 comment on column local_execution.session_id is '所属会话 ID';
 comment on column local_execution.thread_id is '所属线程 ID';
-comment on column local_execution.launch_entry_id is '启动原生执行时的起点 Entry ID：普通回合为 TURN_START，手动原生压缩为 COMPACTION_START';
-comment on column local_execution.terminal_entry_id is '执行结算落盘的最终事实 Entry ID（普通回合为 TURN_END，手动原生压缩为 COMPACTION_END）';
+comment on column local_execution.launch_entry_id is '启动原生执行时的起点 Entry ID：普通输入为 NATIVE_LAUNCH，手动原生压缩为 COMPACTION_START';
+comment on column local_execution.terminal_entry_id is '执行结算落盘的最终事实 Entry ID：TURN_END，手动原生压缩为 COMPACTION_END，未进入模型回合时为 NATIVE_TERMINAL';
 comment on column local_execution.last_turn_end_entry_id is '最近一个闭合边界的 Entry ID：TURN_END，手动原生压缩为 COMPACTION_END';
 comment on column local_execution.environment_id is '目标环境 ID';
 comment on column local_execution.plan is '不可变启动计划快照；接受时由 Server 按文本量预估，协议计划序列化后 256 KiB 上限由 Daemon 校验';

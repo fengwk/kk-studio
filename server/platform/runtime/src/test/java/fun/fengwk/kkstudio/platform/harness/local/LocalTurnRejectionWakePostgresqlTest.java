@@ -7,7 +7,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedEnvironment;
-import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalLaunch;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -22,7 +22,7 @@ import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -96,7 +96,7 @@ class LocalTurnRejectionWakePostgresqlTest {
     store = resetStore();
     environment = EnvironmentId.of(UUID.randomUUID());
     seedEnvironment(environment.value());
-    child = seedLocalTurn(store, environment, run);
+    child = seedLocalLaunch(store, environment, run);
     parentThread = seedThreadBaseline(store).threadId();
     jdbc()
         .update(
@@ -141,7 +141,8 @@ class LocalTurnRejectionWakePostgresqlTest {
     store.transaction(
         tx -> {
           tx.threads().lock(child.threadId()).orElseThrow();
-          var start = (TurnStartPayload) tx.entries().find(child.start()).orElseThrow().payload();
+          var start =
+              (NativeLaunchPayload) tx.entries().find(child.start()).orElseThrow().payload();
           tx.commands()
               .insert(
                   List.of(
@@ -199,8 +200,15 @@ class LocalTurnRejectionWakePostgresqlTest {
         code,
         jdbc()
             .queryForObject(
-                "select payload #>> '{error,code}' from harness_entry where kind = 'ASSISTANT_ERROR'",
+                "select payload #>> '{error,code}' from harness_entry where kind = 'NATIVE_TERMINAL'",
                 String.class));
+    assertEquals(
+        0,
+        jdbc()
+            .queryForObject(
+                "select count(*) from harness_entry where kind in ('TURN_START', 'TURN_END', 'ASSISTANT_ERROR')",
+                Integer.class)
+            .intValue());
     journal.yield(claim, false, false);
     assertEquals(
         0,

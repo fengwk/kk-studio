@@ -294,15 +294,20 @@ class LocalStepLifecycleTest {
 
   @Test
   void failuresHandledCompactionAndQuestion() {
-    for (var body :
-        List.of(List.of(end("failed")), List.of(text(1), step(1, false), end("failed")))) {
-      var p = run(body.toArray(LocalStepFrame[]::new));
-      var error = closes(p).getLast();
-      assertEquals(LocalStepAction.StepOutcome.FAILED, error.outcome());
-      assertEquals("E", error.errorCode());
-      assertEquals("error", error.errorMessage());
-      assertTrue(error.contents().isEmpty());
-    }
+    var noModel = run(end("failed"));
+    assertTrue(opens(noModel).isEmpty());
+    assertTrue(closes(noModel).isEmpty());
+    var noModelFinish = (LocalStepAction.Finish) noModel.actions().getLast();
+    assertEquals("failed", noModelFinish.outcome().kind());
+    assertEquals("E", noModelFinish.outcome().code());
+    assertEquals("error", noModelFinish.outcome().message());
+
+    var afterStep = run(text(1), step(1, false), end("failed"));
+    var error = closes(afterStep).getLast();
+    assertEquals(LocalStepAction.StepOutcome.FAILED, error.outcome());
+    assertEquals("E", error.errorCode());
+    assertEquals("error", error.errorMessage());
+    assertTrue(error.contents().isEmpty());
     var codes = new LinkedHashMap<String, String>();
     codes.put(null, "LOCAL_TURN_FAILED");
     codes.put(" ", "LOCAL_TURN_FAILED");
@@ -312,13 +317,16 @@ class LocalStepLifecycleTest {
     codes.forEach(
         (code, expected) -> {
           var outcome = new LocalStepFrame.Outcome("failed", code, " ");
-          var error = closes(run(new LocalStepFrame.Ended("e", 1, outcome))).getFirst();
-          assertEquals(expected, error.errorCode());
-          assertEquals("Local execution failed.", error.errorMessage());
+          var finish =
+              (LocalStepAction.Finish)
+                  run(new LocalStepFrame.Ended("e", 1, outcome)).actions().getLast();
+          assertEquals(expected, finish.outcome().code());
+          assertEquals("Local execution failed.", finish.outcome().message());
         });
     var handled = run(end("handled"));
-    assertEquals("LOCAL_INPUT_HANDLED", closes(handled).getFirst().errorCode());
-    assertTrue(closes(handled).getFirst().errorMessage().contains("handled"));
+    var handledFinish = (LocalStepAction.Finish) handled.actions().getLast();
+    assertEquals("LOCAL_INPUT_HANDLED", handledFinish.outcome().code());
+    assertTrue(handledFinish.outcome().message().contains("handled"));
     var compact = run(f("compaction", "\"trigger\":\"manual\""), end("completed"));
     assertTrue(opens(compact).isEmpty());
     assertInstanceOf(LocalStepAction.WriteCompaction.class, compact.actions().getFirst());

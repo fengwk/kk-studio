@@ -14,6 +14,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -253,8 +256,10 @@ class WorkspaceCheckpointPostgresTest {
     assertEquals(0, countWork(WorkspaceCheckpoints.WORK_TYPE.value(), endId));
   }
 
-  @Test
-  void threadFenceBlocksNewControlledTurnStartUntilCaptureCompletes() {
+  /** 模型回合与原生进程启动都会改动工作区，上一回合的采集完成前两者都不得提交。 */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void threadFenceBlocksNewExecutionUntilCaptureCompletes(boolean nativeLaunch) {
     ThreadSeed seed = seedPublicThread("builtin", TurnStartReason.INPUT);
     when(workspaces.find(seed.threadId))
         .thenReturn(
@@ -292,11 +297,17 @@ class WorkspaceCheckpointPostgresTest {
                                       nextStart,
                                       seed.sessionId,
                                       seed.lastEndId,
-                                      new TurnStartPayload(
-                                          TurnStartReason.CONTINUATION,
-                                          new BranchSettings(seed.agentId, null),
-                                          seed.threadId,
-                                          seed.identity),
+                                      nativeLaunch
+                                          ? new NativeLaunchPayload(
+                                              seed.identity,
+                                              new BranchSettings(seed.agentId, null),
+                                              seed.threadId,
+                                              List.of())
+                                          : new TurnStartPayload(
+                                              TurnStartReason.CONTINUATION,
+                                              new BranchSettings(seed.agentId, null),
+                                              seed.threadId,
+                                              seed.identity),
                                       tx.now()));
                           return null;
                         }));

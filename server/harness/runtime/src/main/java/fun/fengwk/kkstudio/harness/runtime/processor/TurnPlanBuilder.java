@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -176,10 +177,10 @@ final class TurnPlanBuilder {
       if (inputs.stream().anyMatch(command -> command.type().isNotification())) {
         return sourcePath.entries().reversed().stream()
             .map(Entry::payload)
-            .filter(TurnStartPayload.class::isInstance)
-            .map(TurnStartPayload.class::cast)
+            .filter(IdentityPayload.class::isInstance)
+            .map(IdentityPayload.class::cast)
             .filter(start -> threadId.equals(start.ownerThreadId()))
-            .map(TurnStartPayload::identity)
+            .map(IdentityPayload::identity)
             .filter(Objects::nonNull)
             .findFirst()
             .orElse(null);

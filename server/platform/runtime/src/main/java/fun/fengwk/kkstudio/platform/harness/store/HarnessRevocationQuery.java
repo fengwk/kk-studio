@@ -27,19 +27,22 @@ public class HarnessRevocationQuery {
   private static final String ACTIVE_TURNS_SQL =
       """
       head_path as (
-          select t.id as thread_id, t.session_id, e.parent_entry_id, e.kind, e.payload,
+          select t.id as thread_id, t.session_id, e.id as entry_id, e.parent_entry_id, e.kind, e.payload,
                  false as passed_non_control
           from candidate_threads t join harness_entry e
               on e.id = t.head_entry_id and e.session_id = t.session_id
           union all
-          select p.thread_id, p.session_id, e.parent_entry_id, e.kind, e.payload,
+          select p.thread_id, p.session_id, e.id, e.parent_entry_id, e.kind, e.payload,
                  p.passed_non_control or p.kind not in ('NOTIFICATION','SETTINGS','NATIVE_COMPACTION')
           from head_path p join harness_entry e
               on e.id = p.parent_entry_id and e.session_id = p.session_id
-          where p.kind not in ('TURN_START','TURN_END','COMPACTION_START','COMPACTION_END','ROOT')
+          where p.kind not in ('TURN_START','TURN_END','COMPACTION_START','COMPACTION_END',
+                               'NATIVE_LAUNCH','NATIVE_TERMINAL','ROOT')
       ), active as (
           select t.root_thread_id, t.id as source_thread_id,
-                 cast(case when p.kind in ('TURN_START','COMPACTION_START') then p.payload ->> 'identity'
+                 cast(case when p.kind in ('TURN_START','COMPACTION_START')
+                               or (p.kind = 'NATIVE_LAUNCH' and p.payload ->> 'ownerThreadId' = t.id::text)
+                           then p.payload ->> 'identity'
                       when continuation.id is not null then continuation.payload ->> 'identity'
                       when q.turn_ref is not null then q.turn_ref
                       else waiting.payload ->> 'identity' end as uuid) as turn_ref
@@ -49,8 +52,9 @@ public class HarnessRevocationQuery {
               and continuation.id = coalesce(p.payload ->> 'turnStartEntryId', p.payload ->> 'compactionStartEntryId')::uuid
               and continuation.session_id = t.session_id
               and continuation.payload ->> 'ownerThreadId' = t.id::text
-          left join harness_entry waiting on p.kind in ('TURN_END','COMPACTION_END')
-              and waiting.id = coalesce(p.payload ->> 'turnStartEntryId', p.payload ->> 'compactionStartEntryId')::uuid
+          left join harness_entry waiting on p.kind in ('TURN_END','COMPACTION_END','NATIVE_TERMINAL')
+              and waiting.id = case when p.kind = 'NATIVE_TERMINAL' then p.entry_id
+                  else coalesce(p.payload ->> 'turnStartEntryId', p.payload ->> 'compactionStartEntryId')::uuid end
               and waiting.session_id = t.session_id
               and waiting.payload ->> 'ownerThreadId' = t.id::text
               and (exists (select 1 from (%s) live_jobs where live_jobs.thread_id = t.id)
@@ -62,8 +66,10 @@ public class HarnessRevocationQuery {
                   and c.kind = 'USER_MESSAGE' and c.payload ->> 'identity' is not null
               order by c.sequence limit 1
           ) q on t.execution_control = 'RUNNABLE' and p.kind not in ('TURN_START','COMPACTION_START')
+              and not (p.kind = 'NATIVE_LAUNCH' and p.payload ->> 'ownerThreadId' = t.id::text)
               and continuation.id is null
-          where p.kind in ('ROOT','TURN_START','TURN_END','COMPACTION_START','COMPACTION_END')
+          where p.kind in ('ROOT','TURN_START','TURN_END','COMPACTION_START','COMPACTION_END',
+                           'NATIVE_LAUNCH','NATIVE_TERMINAL')
             and (t.execution_control = 'RUNNABLE'
                  or (p.kind = 'COMPACTION_START' and p.payload #>> '{compaction,joinInvocationId}' is not null))
             and (p.kind not in ('TURN_START','COMPACTION_START') or p.payload ->> 'ownerThreadId' = t.id::text)
@@ -79,11 +85,11 @@ public class HarnessRevocationQuery {
       with recursive matched_refs as materialized (
           select control_id from harness_control_authorization where (%1$s)
       ), matched_entries as materialized (
-          select e.id, e.kind as entry_kind, e.session_id, (e.payload ->> 'ownerThreadId')::uuid as thread_id,
+          select e.id, e.kind as entry_kind, e.session_id, e.sequence, (e.payload ->> 'ownerThreadId')::uuid as thread_id,
                  mr.control_id as turn_ref
           from harness_entry e
           join matched_refs mr on mr.control_id = cast(e.payload ->> 'identity' as uuid)
-          where e.kind in ('TURN_START','COMPACTION_START') and e.payload ->> 'identity' is not null
+          where e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH') and e.payload ->> 'identity' is not null
       ), candidates as (
           select thread_id from matched_entries m
           where (m.entry_kind = 'TURN_START' and not exists (
@@ -95,6 +101,12 @@ public class HarnessRevocationQuery {
               select 1 from harness_entry e where e.kind = 'COMPACTION_END'
                 and e.session_id = m.session_id
                 and e.payload #>> '{compactionStartEntryId}' = m.id::text
+          )) or (m.entry_kind = 'NATIVE_LAUNCH' and not exists (
+              select 1 from harness_entry e where e.kind in ('TURN_START','NATIVE_TERMINAL')
+                and e.payload ->> 'identity' is not null
+                and cast(e.payload ->> 'identity' as uuid) = m.turn_ref
+                and e.session_id = m.session_id
+                and e.sequence > m.sequence
           )) or exists (select 1 from (%3$s) live_jobs where live_jobs.thread_id = m.thread_id)
           union
           select c.thread_id from harness_thread_command c
@@ -124,7 +136,7 @@ public class HarnessRevocationQuery {
           from remote_dependencies d join harness_execution_exit x on x.execution_id = d.execution_id
           join harness_thread t on t.id = x.thread_id
           join harness_entry e on e.id = x.turn_start_entry_id
-              and e.kind in ('TURN_START','COMPACTION_START') and e.session_id = t.session_id
+              and e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH') and e.session_id = t.session_id
               and e.payload ->> 'ownerThreadId' = x.thread_id::text
       ), selected as (
           select root_thread_id, source_thread_id, turn_ref, null::uuid as dependency_environment,

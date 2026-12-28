@@ -633,6 +633,8 @@ export type EntryType =
   | 'NOTIFICATION'
   | 'SETTINGS'
   | 'STOP'
+  | 'NATIVE_LAUNCH'
+  | 'NATIVE_TERMINAL'
 
 export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'ROOT',
@@ -651,6 +653,8 @@ export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'NOTIFICATION',
   'SETTINGS',
   'STOP',
+  'NATIVE_LAUNCH',
+  'NATIVE_TERMINAL',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO */

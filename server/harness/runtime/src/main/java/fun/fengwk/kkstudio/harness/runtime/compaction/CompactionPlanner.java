@@ -16,7 +16,9 @@ import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.runtime.history.HistoryBodyMessages;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -168,6 +170,9 @@ public final class CompactionPlanner {
       for (int i = turn.startIndex(); i <= turn.endIndex(); i++) {
         if (visible[i]) {
           accumulated = Math.addExact(accumulated, TokenEstimator.estimateTokens(entries.get(i)));
+          for (AgentMessage body : HistoryBodyMessages.bodyMessages(entries, i)) {
+            accumulated = Math.addExact(accumulated, TokenEstimator.contentTokens(body.contents()));
+          }
         }
       }
       if (accumulated > keepTokens) {
@@ -180,15 +185,17 @@ public final class CompactionPlanner {
   private static boolean hasSummarizableConversation(
       List<Entry> entries, boolean[] visible, int afterIndex, int upToIndex) {
     for (int i = afterIndex + 1; i <= upToIndex; i++) {
-      if (visible[i] && isSummarizableConversationEntry(entries.get(i))) {
+      if (visible[i] && isSummarizableConversationEntry(entries, i)) {
         return true;
       }
     }
     return false;
   }
 
-  private static boolean isSummarizableConversationEntry(Entry entry) {
-    return entry.payload() instanceof MessagePayload
+  private static boolean isSummarizableConversationEntry(List<Entry> entries, int index) {
+    Entry entry = entries.get(index);
+    return !HistoryBodyMessages.bodyMessages(entries, index).isEmpty()
+        || entry.payload() instanceof MessagePayload
         || entry.payload() instanceof CustomMessagePayload
         || entry.payload() instanceof NotificationPayload
         || entry.payload() instanceof AssistantAbortedPayload;

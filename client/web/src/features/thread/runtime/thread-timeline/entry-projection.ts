@@ -21,7 +21,7 @@ import {
   projectNotificationEntry,
   projectUnknownEntry,
 } from '@/features/thread/runtime/thread-timeline/entry-event-projection'
-import { projectMessageEntry } from '@/features/thread/runtime/thread-timeline/entry-message-projection'
+import { projectMessageEntry, projectNativeInput } from '@/features/thread/runtime/thread-timeline/entry-message-projection'
 import type { EntryProjectionContext } from '@/features/thread/runtime/thread-timeline/entry-projection-context'
 import { translate } from '@/shared/i18n'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
@@ -47,6 +47,18 @@ export function projectDurableEntry(
   if (entryType === 'TURN_START') context.turnStartEntryId = entry.entryId
   if (entryType === 'COMPACTION' || entryType === 'COMPACTION_START' || entryType === 'COMPACTION_END') {
     // 父 Thread 压缩协调区间由 builder 投影独立卡片；这里绝不产生回合页脚或 TURN_END 分叉入口。
+    return
+  }
+  if (entryType === 'NATIVE_LAUNCH') {
+    projectSettingsChange(entry, payload, messages, context)
+    projectNativeInput(entry, payload.input, messages)
+    context.nativeLaunchEntryId = entry.entryId
+    return
+  }
+  if (entryType === 'NATIVE_TERMINAL') {
+    projectNativeInput(entry, payload.unansweredInput, messages)
+    context.nativeLaunchEntryId = undefined
+    projectNativeOutcome(entry, payload, messages)
     return
   }
   if (entryType === 'ROOT') {
@@ -181,13 +193,42 @@ function projectTurnBoundary(
   context.stepMetadata = null
   context.stepModelName = undefined
   if (entry.entryType === 'TURN_START') {
-    projectTurnStartSettings(entry, payload, messages, context)
+    retireNativeLaunchInput(messages, context)
+    projectSettingsChange(entry, payload, messages, context)
   }
   context.stepContentIndex = messages.length
 }
 
-/** TURN_START 的设置差值，并推进 settings 基准。 */
-function projectTurnStartSettings(
+/** 回合已写入同一输入的正式 MESSAGE：移除启动事实的临时展示，用户消息只出现一次。 */
+function retireNativeLaunchInput(messages: DialogueMessage[], context: EntryProjectionContext): void {
+  const launch = context.nativeLaunchEntryId
+  if (launch === undefined) {
+    return
+  }
+  context.nativeLaunchEntryId = undefined
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message.role === 'user' && message.subjectEntryId === launch) {
+      messages.splice(index, 1)
+    }
+  }
+}
+
+/** 未进入模型回合的原生执行结局：失败按错误展示，取消按用户停止展示。 */
+function projectNativeOutcome(
+  entry: HarnessSessionEntryDTO,
+  payload: Record<string, unknown>,
+  messages: DialogueMessage[],
+): void {
+  if (payload.status === 'FAILED') {
+    projectAssistantError(entry, { error: payload.error }, messages)
+  } else if (payload.status === 'CANCELLED') {
+    projectAssistantError(entry, { error: { code: 'CANCELLED' } }, messages)
+  }
+}
+
+/** 执行起点的设置差值，并推进 settings 基准。 */
+function projectSettingsChange(
   entry: HarnessSessionEntryDTO,
   payload: Record<string, unknown>,
   messages: DialogueMessage[],

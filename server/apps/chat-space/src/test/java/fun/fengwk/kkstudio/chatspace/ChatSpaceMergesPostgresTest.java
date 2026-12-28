@@ -870,6 +870,31 @@ class ChatSpaceMergesPostgresTest {
     assertEquals(AFTER_COMMIT, failed.targetAfter());
   }
 
+  /** 本地 Agent 在进入模型回合前就启动失败：合并以原生终止事实为结论，不能因找不到回合结束而悬空。 */
+  @Test
+  void nativeLaunchFailureBeforeAnyTurnFailsTheMerge() {
+    ChatSpaceMergeDTO merge = dispatchToExecuting("Native launch fails");
+    String anchor =
+        "\"ownerThreadId\":\"" + targetId + "\",\"identity\":\"" + lastControlId.get() + "\"";
+    UUID launch =
+        insertEntry(currentHead(targetId), "NATIVE_LAUNCH", "{" + anchor + ",\"input\":[]}");
+    applyCommandToStart(merge.id(), launch);
+    UUID terminal =
+        insertEntry(
+            launch,
+            "NATIVE_TERMINAL",
+            "{"
+                + anchor
+                + ",\"status\":\"FAILED\",\"error\":{\"code\":\"INVALID_PLAN\",\"message\":\"x\"}}");
+    setThreadHead(targetId, terminal, "RUNNABLE");
+
+    runCompletionClaim(nodeB, merge.id());
+
+    ChatSpaceMergeDTO failed = statusOf(merge.id());
+    assertEquals(ChatSpaceMergeStatus.FAILED, failed.status());
+    assertEquals("INVALID_PLAN", failed.reason());
+  }
+
   @Test
   void otherBranchHistoryCutOnSharedStartIsNotTakenAsTargetResult() {
     ChatSpaceMergeDTO merge = dispatchToExecuting("Branch cut isolation");

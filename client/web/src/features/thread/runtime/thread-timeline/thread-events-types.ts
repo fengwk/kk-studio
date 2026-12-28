@@ -5,7 +5,8 @@ import type { TurnUsage } from '@/features/thread/runtime/thread-timeline/thread
  * Event 投影的独立模型：不依赖 DialogueMessage 与 transcript 渲染。
  *
  * durable Entry 全类型都会保留且**恰好一条记录**（含模型回合边界 TURN_START /
- * TURN_END、非模型压缩协调边界 COMPACTION_START / COMPACTION_END 与摘要 COMPACTION）；
+ * TURN_END、非模型压缩协调边界 COMPACTION_START / COMPACTION_END、原生启动与终止
+ * NATIVE_LAUNCH / NATIVE_TERMINAL 与摘要 COMPACTION）；
  * 活跃 model/tool invocation 是单条 synthetic 记录
  * （Provider delta token 绝不逐条成行），并锚定在所属 durable Entry 之后。
  */
@@ -28,6 +29,8 @@ type ThreadEventKind =
   | 'ASSISTANT_ABORTED'
   | 'COMPACTION_START'
   | 'COMPACTION_END'
+  | 'NATIVE_LAUNCH'
+  | 'NATIVE_TERMINAL'
   | 'UNKNOWN_ENTRY'
   | 'CUSTOM_MESSAGE'
   | 'COMPACTION'

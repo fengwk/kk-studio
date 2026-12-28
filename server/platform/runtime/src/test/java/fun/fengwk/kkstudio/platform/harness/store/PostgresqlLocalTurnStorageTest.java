@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.localPreparation;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
+import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalLaunch;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,17 +32,24 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
@@ -60,12 +68,14 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker.Answer;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
+import fun.fengwk.kkstudio.harness.runtime.ActiveExecutionQuery;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -547,7 +557,7 @@ class PostgresqlLocalTurnStorageTest {
           assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, second.id())).isEmpty());
           assertEquals(
               identity,
-              ((TurnStartPayload) tx.entries().find(second.launchEntryId()).orElseThrow().payload())
+              ((IdentityPayload) tx.entries().find(second.launchEntryId()).orElseThrow().payload())
                   .identity());
           return null;
         });
@@ -775,7 +785,7 @@ class PostgresqlLocalTurnStorageTest {
                 epoch,
                 1,
                 EventKind.RECORD,
-                "{\"type\":\"session\",\"nativeSessionId\":\"old\"}",
+                "{\"type\":\"session\",\"nativeSessionId\":\"old\",\"capabilities\":{\"answer\":false,\"steer\":false,\"stopJob\":false}}",
                 false)));
     var target = runtime.findExecutionAbandonmentTarget(threadId, runId).orElseThrow();
     assertFalse(runId.equals(fixture.controlId()));
@@ -857,7 +867,7 @@ class PostgresqlLocalTurnStorageTest {
     UUID daemon = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     seedRoute(jdbc, env, node, daemon, generation);
-    seedLocalTurn(store, env, runId);
+    seedLocalLaunch(store, env, runId);
     var journal =
         new PostgresqlLocalTurnJournal(
             store,
@@ -882,9 +892,8 @@ class PostgresqlLocalTurnStorageTest {
         "The Local turn was rejected: LOCAL_PLAN_INCOMPATIBLE",
         jdbc.queryForObject(
             """
-            select failure.payload #>> '{error,message}' from local_execution turn
-            join harness_entry turn_end on turn_end.id = turn.terminal_entry_id
-            join harness_entry failure on failure.id = turn_end.parent_entry_id
+            select terminal.payload #>> '{error,message}' from local_execution turn
+            join harness_entry terminal on terminal.id = turn.terminal_entry_id and terminal.kind = 'NATIVE_TERMINAL'
             where turn.id = ?
             """,
             String.class,
@@ -979,7 +988,7 @@ class PostgresqlLocalTurnStorageTest {
                           1,
                           EventKind.RECORD,
                           """
-                          {"type":"session","nativeSessionId":"fixture","capabilities":{}}
+                          {"type":"session","nativeSessionId":"fixture","capabilities":{"answer":false,"steer":false,"stopJob":false}}
                           """,
                           false);
                     }
@@ -1576,6 +1585,217 @@ class PostgresqlLocalTurnStorageTest {
         "LOCAL_EXECUTION",
         jdbc.queryForObject(
             "select target_kind from durable_work where target_id = ?", String.class, runId));
+  }
+
+  @Test
+  void nativeLaunchWritesTurnStartOnlyOnModelStepEvidence() {
+    var store = resetStore();
+    UUID node = UUID.randomUUID();
+    var env = EnvironmentId.of(UUID.randomUUID());
+    var route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
+    seedRoute(
+        new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource()),
+        env,
+        node,
+        route.instance(),
+        route.generation());
+    UUID runId = UUID.randomUUID();
+    var seed = seedLocalLaunch(store, env, runId);
+    UUID controlId =
+        ((IdentityPayload)
+                store.readSnapshot(tx -> tx.entries().find(seed.start()).orElseThrow().payload()))
+            .identity()
+            .controlId();
+    assertFalse(runId.equals(controlId));
+    var drivers = new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class)));
+    var journal =
+        new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION, () -> drivers);
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, runId), node);
+    var prepared = journal.prepare(claim, route);
+    assertNotNull(prepared);
+    assertEquals(controlId, prepared.authorization().controlId());
+
+    journal.commitEvents(
+        claim,
+        route,
+        List.of(event(runId, "launch-epoch", 1, EventKind.RECORD, sessionFrame(), false)));
+    store.readSnapshot(
+        tx -> {
+          var thread = tx.threads().find(seed.threadId()).orElseThrow();
+          var path = tx.entries().loadPath(thread.headEntryId());
+          assertTrue(path.openTurnStart().isEmpty());
+          assertTrue(
+              path.entries().stream().noneMatch(e -> e.payload() instanceof TurnStartPayload));
+          assertEquals(
+              seed.start(), tx.threads().find(seed.threadId()).orElseThrow().headEntryId());
+          var row = privateStore(tx).find(runId).orElseThrow();
+          assertEquals(seed.start(), row.launchEntryId());
+          assertNull(row.terminalEntryId());
+          assertTrue(ActiveExecutionQuery.find(tx, runId, drivers).isPresent());
+          return null;
+        });
+
+    journal.commitEvents(
+        claim,
+        route,
+        List.of(
+            event(
+                runId,
+                "launch-epoch",
+                2,
+                EventKind.RECORD,
+                "{\"type\":\"text\",\"step\":1,\"text\":\"first model reply\"}",
+                false)));
+    store.readSnapshot(
+        tx -> {
+          var thread = tx.threads().find(seed.threadId()).orElseThrow();
+          var path = tx.entries().loadPath(thread.headEntryId());
+          var open = path.openTurnStart().orElseThrow();
+          assertNotEquals(seed.start(), open.id());
+          var start = (TurnStartPayload) open.payload();
+          assertEquals(controlId, start.identity().controlId());
+          int openIndex = path.entries().indexOf(open);
+          assertTrue(indexAfterLaunch(path, seed.start(), open.id()));
+          assertTrue(
+              path.entries().subList(openIndex + 1, path.entries().size()).stream()
+                  .anyMatch(
+                      e ->
+                          e.payload() instanceof MessagePayload m
+                              && m.message().role() == AgentMessageRole.USER));
+          var row = privateStore(tx).find(runId).orElseThrow();
+          assertEquals(seed.start(), row.launchEntryId());
+          assertNull(row.terminalEntryId());
+          return null;
+        });
+
+    journal.commitEvents(
+        claim,
+        route,
+        List.of(
+            event(
+                runId,
+                "launch-epoch",
+                3,
+                EventKind.RECORD,
+                "{\"type\":\"step\",\"step\":1,\"continues\":false}",
+                false),
+            event(
+                runId,
+                "launch-epoch",
+                4,
+                EventKind.TERMINAL,
+                "{\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}}",
+                false)));
+    var row = privateTurn(store, runId);
+    assertEquals("SUCCEEDED", row.terminalStatus());
+    assertNotNull(row.lastTurnEndEntryId());
+    assertEquals(row.lastTurnEndEntryId(), row.terminalEntryId());
+    store.readSnapshot(
+        tx -> {
+          var end = tx.entries().find(row.terminalEntryId()).orElseThrow();
+          assertTrue(end.payload() instanceof TurnEndPayload);
+          return null;
+        });
+  }
+
+  private static boolean indexAfterLaunch(EntryPath path, UUID launchId, UUID openId) {
+    int launch = -1;
+    int open = -1;
+    for (int i = 0; i < path.entries().size(); i++) {
+      if (path.entries().get(i).id().equals(launchId)) {
+        launch = i;
+      }
+      if (path.entries().get(i).id().equals(openId)) {
+        open = i;
+      }
+    }
+    return launch >= 0 && open > launch;
+  }
+
+  @Test
+  void nativeLaunchFailureClosesWithTerminalFactAndPreservesCursorErrorAndExitFence() {
+    var store = resetStore();
+    UUID node = UUID.randomUUID();
+    var env = EnvironmentId.of(UUID.randomUUID());
+    var route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
+    seedRoute(
+        new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource()),
+        env,
+        node,
+        route.instance(),
+        route.generation());
+    UUID runId = UUID.randomUUID();
+    var seed = seedLocalLaunch(store, env, runId);
+    var drivers = new DriverRegistry(new LocalAgentDriver(mock(LocalTurnWorker.class)));
+    var journal =
+        new PostgresqlLocalTurnJournal(store, node, ignored -> {}, PREPARATION, () -> drivers);
+    var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, runId), node);
+    journal.prepare(claim, route);
+    journal.beforeStart(claim, route);
+    journal.commitEvents(
+        claim,
+        route,
+        List.of(event(runId, "fail-epoch", 1, EventKind.RECORD, sessionFrame(), false)));
+    journal.commitEvents(
+        claim,
+        route,
+        List.of(
+            event(
+                runId,
+                "fail-epoch",
+                2,
+                EventKind.TERMINAL,
+                "{\"type\":\"ended\",\"outcome\":{\"kind\":\"failed\",\"code\":\"session_open_failed\",\"message\":\"not signed in\"}}",
+                false)));
+
+    UUID terminalFactId = privateTurn(store, runId).terminalEntryId();
+    assertNotNull(terminalFactId);
+    store.readSnapshot(
+        tx -> {
+          var thread = tx.threads().find(seed.threadId()).orElseThrow();
+          var row = privateStore(tx).find(runId).orElseThrow();
+          assertEquals("FAILED", row.terminalStatus());
+          assertNull(row.lastTurnEndEntryId());
+          assertEquals(terminalFactId, row.terminalEntryId());
+          assertEquals(2L, row.cursor());
+          assertEquals(terminalFactId, thread.headEntryId());
+          var path = tx.entries().loadPath(thread.headEntryId());
+          assertTrue(
+              path.entries().stream()
+                  .noneMatch(
+                      e ->
+                          e.payload() instanceof TurnStartPayload
+                              || e.payload() instanceof TurnEndPayload
+                              || e.payload() instanceof AssistantErrorPayload));
+          var terminal = (NativeTerminalPayload) path.head().payload();
+          assertEquals("SESSION_OPEN_FAILED", terminal.error().code());
+          assertEquals("not signed in", terminal.error().message());
+          var launch =
+              (NativeLaunchPayload) tx.entries().find(seed.start()).orElseThrow().payload();
+          assertFalse(launch.input().isEmpty());
+          var activity = ExecutionActivity.read(tx, thread, drivers);
+          assertEquals(ThreadRuntimeStatus.EXIT_PENDING, activity.status());
+          assertEquals(terminal.identity().controlId(), activity.identity().controlId());
+          assertFalse(terminal.identity().controlId().equals(runId));
+          var fact = tx.exits().find(runId).orElseThrow();
+          assertEquals(ExecutionExitState.UNCONFIRMED, fact.state());
+          assertEquals(seed.start(), fact.turnStartEntryId());
+          return null;
+        });
+
+    journal.commitEvents(
+        claim, route, List.of(event(runId, "fail-epoch", 3, EventKind.EXIT, null, true)));
+    journal.yield(claim, true, true);
+    store.readSnapshot(
+        tx -> {
+          assertTrue(privateStore(tx).find(runId).isEmpty());
+          assertTrue(tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, runId)).isEmpty());
+          var thread = tx.threads().find(seed.threadId()).orElseThrow();
+          assertEquals(terminalFactId, thread.headEntryId());
+          var activity = ExecutionActivity.read(tx, thread, drivers);
+          assertEquals(ThreadRuntimeStatus.IDLE, activity.status());
+          return null;
+        });
   }
 
   private static String sessionFrame() {

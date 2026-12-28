@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -198,7 +199,7 @@ public final class HarnessRuntime implements JobOperations {
           }
           var pathEntries = tx.entries().loadPath(thread.headEntryId()).entries();
           for (var entry : pathEntries) {
-            if (entry.payload() instanceof TurnStartPayload start
+            if (entry.payload() instanceof IdentityPayload start
                 && threadId.equals(start.ownerThreadId())
                 && start.identity() != null
                 && controlId.equals(start.identity().controlId())) {

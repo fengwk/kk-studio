@@ -64,6 +64,7 @@ import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
+import fun.fengwk.kkstudio.web.daemon.LocalRunOutcomes;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
@@ -455,7 +456,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
 
     int turnsBeforeUnsupported =
         jdbc.queryForObject(
-            "select count(*) from harness_entry where kind='TURN_START'", Integer.class);
+            "select count(*) from harness_entry where kind in ('TURN_START','NATIVE_LAUNCH')",
+            Integer.class);
     JsonNode unsupportedThread = send(secondClient, request(secondOrigin, threadPath).GET(), 200);
     String unsupportedHead =
         unsupportedThread.required("thread").required("headEntryId").asString();
@@ -476,14 +478,16 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         turnsBeforeUnsupported,
         jdbc.queryForObject(
-            "select count(*) from harness_entry where kind='TURN_START'", Integer.class));
+            "select count(*) from harness_entry where kind in ('TURN_START','NATIVE_LAUNCH')",
+            Integer.class));
 
     // Missing owner connectivity fails before the session is admitted or committed.
     int sessionsBeforeFailure =
         jdbc.queryForObject("select count(*) from harness_session", Integer.class);
     int turnsBeforeFailure =
         jdbc.queryForObject(
-            "select count(*) from harness_entry where kind='TURN_START'", Integer.class);
+            "select count(*) from harness_entry where kind in ('TURN_START','NATIVE_LAUNCH')",
+            Integer.class);
     jdbc.update("delete from cluster_node where id=?", ownerNode);
     var unavailableResponse =
         secondClient.send(
@@ -503,7 +507,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(
         turnsBeforeFailure,
         jdbc.queryForObject(
-            "select count(*) from harness_entry where kind='TURN_START'", Integer.class));
+            "select count(*) from harness_entry where kind in ('TURN_START','NATIVE_LAUNCH')",
+            Integer.class));
   }
 
   /** The library, its upstream and Daemon files stay consistent while B serves every request. */
@@ -1387,29 +1392,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   private String localTerminalStatus(String turn) {
-    return jdbc
-        .query(
-            """
-            select e.payload ->> 'outcome' from harness_execution_exit x
-            join harness_entry start_entry on start_entry.id = x.turn_start_entry_id
-            join harness_entry e on e.kind = 'TURN_END'
-              and (e.payload ->> 'turnStartEntryId')::uuid = start_entry.id
-            where x.kind = 'LOCAL_EXECUTION' and start_entry.payload ->> 'identity' = ?
-            order by x.created_at desc, e.sequence desc limit 1
-            """,
-            (rs, row) -> {
-              String outcome = rs.getString(1);
-              return switch (outcome) {
-                case "COMPLETED" -> "SUCCEEDED";
-                case "FAILED" -> "FAILED";
-                case "STOPPED", "CANCELLED" -> "CANCELLED";
-                default -> outcome;
-              };
-            },
-            turn)
-        .stream()
-        .findFirst()
-        .orElse("");
+    UUID runId = localRunIdOrNull(turn);
+    return runId == null
+        ? ""
+        : LocalRunOutcomes.find(jdbc, runId).map(LocalRunOutcomes::status).orElse("");
   }
 
   private String localExitState(String turn) {
@@ -1450,22 +1436,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     if (runId == null) {
       return false;
     }
-    UUID end =
-        jdbc
-            .query(
-                """
-                select e.id from harness_execution_exit x
-                join harness_entry start_entry on start_entry.id = x.turn_start_entry_id
-                join harness_entry e on e.kind = 'TURN_END'
-                  and (e.payload ->> 'turnStartEntryId')::uuid = start_entry.id
-                where x.execution_id = ?
-                order by e.sequence desc limit 1
-                """,
-                (rs, row) -> rs.getObject(1, UUID.class),
-                runId)
-            .stream()
-            .findFirst()
-            .orElse(null);
+    UUID end = LocalRunOutcomes.find(jdbc, runId).map(LocalRunOutcomes::endEntryId).orElse(null);
     if (end == null) {
       return false;
     }
@@ -1499,18 +1470,19 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   private List<String> nativeTurnEntries(String turn) {
+    UUID runId = localRunId(turn);
     return jdbc.queryForList(
         """
-        select e.kind from harness_entry start_entry
-          join harness_execution_exit x on x.turn_start_entry_id = start_entry.id
-          join local_execution l on l.id = x.execution_id and l.launch_entry_id = start_entry.id
-          join harness_entry end_entry on end_entry.id = l.terminal_entry_id
+        select e.kind from harness_execution_exit x
+          join harness_entry start_entry on start_entry.id = x.turn_start_entry_id
+          join harness_entry end_entry on end_entry.id = ?
           join harness_entry e on e.session_id = start_entry.session_id
             and e.sequence > start_entry.sequence and e.sequence < end_entry.sequence
         where x.execution_id = ? order by e.sequence
         """,
         String.class,
-        localRunId(turn));
+        LocalRunOutcomes.find(jdbc, runId).orElseThrow().endEntryId(),
+        runId);
   }
 
   private void installLocalBridge(Path distribution) throws IOException {

@@ -80,6 +80,11 @@ final class TurnPathValidator {
       requireBetweenTurns("STOP");
       return;
     }
+    if (payload instanceof NativeLaunchPayload || payload instanceof NativeTerminalPayload) {
+      // 原生启动/终止事实是回合间的独立控制与回执锚点，不打开也不关闭模型 Turn。
+      requireBetweenTurns(payload.type().name());
+      return;
+    }
     if (payload instanceof TurnStartPayload start) {
       openTurn(entry, start);
       return;

@@ -27,17 +27,11 @@ class LocalTerminationTest {
                   c.nativeSession() == null ? null : c.nativeSession().nativeSessionId()),
               LocalStepGapViewTest.end(4, kind));
       assertEquals(p, recovered);
-      assertEquals(
-          new LocalStepAction.Opening.SteerInputs(List.of("steer:1", "steer:2")),
-          ((LocalStepAction.OpenStep) p.actions().getFirst()).opening());
-      var close = (LocalStepAction.CloseStep) p.actions().get(1);
-      assertEquals(
-          kind.equals("aborted")
-              ? LocalStepAction.StepOutcome.STOPPED
-              : LocalStepAction.StepOutcome.FAILED,
-          close.outcome());
-      assertEquals(kind.equals("aborted") ? null : "LOCAL_INPUT_UNANSWERED", close.errorCode());
-      assertEquals(3, p.actions().size());
+      assertEquals(1, p.actions().size());
+      var finish = (LocalStepAction.Finish) p.actions().getFirst();
+      assertEquals(List.of("steer:1", "steer:2"), finish.unansweredRequestIds());
+      assertEquals(kind, finish.outcome().kind());
+      assertEquals("LOCAL_INPUT_UNANSWERED", finish.outcome().code());
       new LocalActionEntryPath().convert(p.actions());
     }
   }

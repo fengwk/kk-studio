@@ -316,7 +316,7 @@ class LocalStepChainPostgresqlTest {
       var environment = EnvironmentId.of(UUID.randomUUID());
       seedEnvironment(environment.value());
       UUID run = UUID.randomUUID();
-      var seed = seedLocalTurn(store, environment, run);
+      var seed = seedLocalLaunch(store, environment, run);
       UUID node = UUID.randomUUID();
       var route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
       connectEnvironment(environment, node, route.instance(), route.generation());
@@ -362,19 +362,19 @@ class LocalStepChainPostgresqlTest {
           tx -> {
             var ended = privateStore(tx).find(run).orElseThrow();
             assertEquals("FAILED", ended.terminalStatus());
-            var errors =
-                tx
-                    .entries()
+            var entries =
+                tx.entries()
                     .loadPath(tx.threads().find(seed.threadId()).orElseThrow().headEntryId())
-                    .entries()
-                    .stream()
-                    .map(Entry::payload)
-                    .filter(AssistantErrorPayload.class::isInstance)
-                    .map(AssistantErrorPayload.class::cast)
-                    .toList();
+                    .entries();
+            assertTrue(
+                entries.stream()
+                    .noneMatch(
+                        e ->
+                            e.payload() instanceof TurnStartPayload
+                                || e.payload() instanceof TurnEndPayload));
+            var terminal = (NativeTerminalPayload) entries.getLast().payload();
             assertEquals(
-                invalid ? "LOCAL_PROTOCOL_ERROR" : "RUNTIME_EXITED",
-                errors.getLast().error().code());
+                invalid ? "LOCAL_PROTOCOL_ERROR" : "RUNTIME_EXITED", terminal.error().code());
             assertEquals(
                 invalid,
                 HarnessJson.STRICT_DECIMAL

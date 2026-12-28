@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeTerminalPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -169,7 +170,7 @@ public final class ExecutionExitLedger {
       if (!(start.payload() instanceof HistoryStartPayload payload)
           || !threadId.equals(payload.ownerThreadId())) {
         throw new IllegalArgumentException(
-            "turnStartEntryId must identify a TURN_START or COMPACTION_START owned by the execution thread");
+            "turnStartEntryId must identify an execution start owned by the execution thread");
       }
     }
     Instant now = tx.now();
@@ -387,6 +388,12 @@ public final class ExecutionExitLedger {
       return true;
     }
     if (!(terminal.payload() instanceof TurnEndPayload end)) {
+      if (terminal.payload() instanceof NativeTerminalPayload terminalFact
+          && thread.id().equals(terminalFact.ownerThreadId())) {
+        ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
+            tx, thread, terminal.id(), null, tx.now(), false, drivers);
+        return true;
+      }
       return false;
     }
     int terminalIndex = path.entries().indexOf(terminal);

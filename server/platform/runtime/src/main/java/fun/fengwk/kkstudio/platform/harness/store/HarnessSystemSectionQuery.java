@@ -24,7 +24,7 @@ public class HarnessSystemSectionQuery {
                 + " on a.control_id = cast(e.payload ->> 'identity' as uuid) and a.session_id = e.session_id"
                 + " join harness_thread t on t.session_id = e.session_id and t.id = cast(e.payload ->> 'ownerThreadId' as uuid)"
                 + " and (a.thread_id = t.id or (t.kind = 'COMPACTION' and a.thread_id = t.parent_thread_id))"
-                + " where e.session_id = :session and e.parent_entry_id = :entry and e.kind = 'TURN_START'"
+                + " where e.session_id = :session and e.parent_entry_id = :entry and e.kind in ('TURN_START', 'NATIVE_LAUNCH')"
                 + " order by e.sequence limit 1")
         .param("session", session)
         .param("entry", entry)

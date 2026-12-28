@@ -227,3 +227,48 @@ it('projects baseline and delta context without inserting platform content into 
   expect(messages[1]).toMatchObject({ kind: 'system', systemContext: { baseline: false, removedSections: ['role'], addedTools: 2, removedTools: 1 } })
   expect(messages[2]).toMatchObject({ role: 'user', text: 'original user text' })
 })
+
+describe('native launch projection', () => {
+  function native(
+    entryId: string, entryType: 'NATIVE_LAUNCH' | 'NATIVE_TERMINAL', payload: Record<string, unknown>,
+  ): HarnessSessionEntryDTO {
+    return { entryId, sessionId: 'session-1', parentEntryId: '1', entryType, payload, createdAt: 1, usageCost: null }
+  }
+  const user = (text: string) => ({ role: 'USER', contents: [{ type: 'text', text }] })
+  const launch = native('launch-1', 'NATIVE_LAUNCH', { settings, ownerThreadId: 'thread-1', input: [user('hello')] })
+  const project = (...entries: HarnessSessionEntryDTO[]) => {
+    const messages: DialogueMessage[] = []
+    const context = projectionContext()
+    const tools = new Map<string, string[]>()
+    entries.forEach(entry => projectDurableEntry(entry, messages, tools, context))
+    return messages
+  }
+
+  it('shows the input while no model turn has started', () => {
+    expect(project(launch)).toMatchObject([{ role: 'user', text: 'hello', subjectEntryId: 'launch-1' }])
+  })
+
+  it('shows the user message exactly once after the turn records it', () => {
+    const recorded: HarnessSessionEntryDTO = {
+      ...launch, entryId: 'message-1', entryType: 'MESSAGE', payload: { message: user('hello') },
+    }
+    expect(project(launch, turnStart(), recorded).filter(message => message.role === 'user'))
+      .toMatchObject([{ id: 'message-1', text: 'hello' }])
+  })
+
+  it('keeps launch and unanswered input when the launch fails', () => {
+    const terminal = native('terminal-1', 'NATIVE_TERMINAL', {
+      status: 'FAILED', error: { code: 'LAUNCH_FAILED' }, unansweredInput: [user('and this')],
+    })
+    expect(project(launch, terminal, turnStart())).toMatchObject([
+      { role: 'user', text: 'hello' },
+      { role: 'user', text: 'and this' },
+      { role: 'model_attempt_failure', errorCode: 'LAUNCH_FAILED' },
+    ])
+  })
+
+  it('shows a cancelled launch as stopped rather than failed', () => {
+    const terminal = native('terminal-1', 'NATIVE_TERMINAL', { status: 'CANCELLED', error: null, unansweredInput: [] })
+    expect(project(launch, terminal).at(-1)).toMatchObject({ role: 'entry', kind: 'process_notice' })
+  })
+})

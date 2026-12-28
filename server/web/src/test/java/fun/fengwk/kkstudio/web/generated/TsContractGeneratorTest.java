@@ -168,6 +168,7 @@ class TsContractGeneratorTest {
                 List.of(
                     FIXTURE_PACKAGE,
                     "fun.fengwk.kkstudio.chatspace",
+                    "fun.fengwk.kkstudio.platform.harness.access",
                     "fun.fengwk.kkstudio.platform.catalog.skill.dto"),
                 List.of(ContractController.class),
                 List.of(SkillRemovalDTO.class))

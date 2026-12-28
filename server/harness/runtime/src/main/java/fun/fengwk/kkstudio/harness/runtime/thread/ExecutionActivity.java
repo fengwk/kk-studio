@@ -7,7 +7,8 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
@@ -155,7 +156,13 @@ public record ExecutionActivity(
         }
       }
       if (identity == null) {
+        identity = ownIdentity(state.headIgnoringTrailingControlEntries(), thread.id());
+      }
+      if (identity == null) {
         identity = ownIdentity(state.referencedTurnStartEntry(), thread.id());
+      }
+      if (identity == null) {
+        identity = ownIdentity(state.referencedCompactionStartEntry(), thread.id());
       }
     }
     return new ExecutionActivity(status, identity, live == null ? List.of() : live.jobs());
@@ -191,6 +198,10 @@ public record ExecutionActivity(
       var active = ownIdentity(activity.state().openTurnStartEntry(), activity.threadId());
       if (active == null) {
         active = ownIdentity(activity.state().openCompactionStartEntry(), activity.threadId());
+      }
+      Entry semanticHead = activity.state().headIgnoringTrailingControlEntries();
+      if (active == null && (!hasInput || semanticHead.payload() instanceof NativeLaunchPayload)) {
+        active = ownIdentity(semanticHead, activity.threadId());
       }
       if (active == null && (!hasInput || activity.state().continuationDue(activity.threadId()))) {
         active = ownIdentity(activity.state().referencedTurnStartEntry(), activity.threadId());
@@ -318,7 +329,7 @@ public record ExecutionActivity(
 
   private static TurnIdentity ownIdentity(Entry entry, UUID threadId) {
     return entry != null
-            && entry.payload() instanceof HistoryStartPayload start
+            && entry.payload() instanceof IdentityPayload start
             && threadId.equals(start.ownerThreadId())
         ? start.identity()
         : null;

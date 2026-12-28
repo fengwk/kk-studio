@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
@@ -231,6 +232,11 @@ public final class LocalAgentDriver implements AgentDriver {
       return ManualCompactionAvailability.disabled(DisabledReason.EXECUTION_UNSUPPORTED);
     }
     return ManualCompactionAvailability.enabled();
+  }
+
+  @Override
+  public boolean defersTurnStart(TurnStartReason reason) {
+    return reason == TurnStartReason.INPUT;
   }
 
   @Override

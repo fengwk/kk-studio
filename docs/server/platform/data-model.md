@@ -516,8 +516,8 @@ block-beta
 | `id` | `uuid` | PK，`NOT NULL` | Entry 的全局唯一 UUID |
 | `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属 Session |
 | `parent_entry_id` | `uuid` | 可空，同会话复合 FK | 父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身 |
-| `kind` | `varchar(32)` | `NOT NULL` | Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/STOP/NOTIFICATION/SETTINGS） |
-| `payload` | `jsonb` | `NOT NULL` | NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 的 identity 只保存 harness_control_authorization.control_id 引用字符串，另保存执行设置与压缩事实，不内嵌平台授权身份、提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn |
+| `kind` | `varchar(32)` | `NOT NULL` | Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION_START/COMPACTION_END/COMPACTION/NATIVE_LAUNCH/NATIVE_TERMINAL/TURN_END/STOP/NOTIFICATION/SETTINGS） |
+| `payload` | `jsonb` | `NOT NULL` | NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START、COMPACTION_START、NATIVE_LAUNCH 与 NATIVE_TERMINAL 的 identity 只保存 harness_control_authorization.control_id 引用字符串，不内嵌平台授权身份、提示词、模型配置或工具定义；TURN_START 另存真实模型回合的执行设置；COMPACTION_START 另存压缩协调的 mode/trigger/cut/子执行，COMPACTION_END 保存 compactionStartEntryId、outcome、continueModel、reason，两者均非模型回合；COMPACTION 摘要位于两者之间；NATIVE_LAUNCH 保存 settings、ownerThreadId 与 USER input；NATIVE_TERMINAL 保存 ownerThreadId、status、终止 error 与 unansweredInput，两者均非模型回合；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn |
 | `path_turn_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取 |
 | `path_tool_call_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取 |
 | `sequence` | `bigint` | `NOT NULL`，自增标识（identity） | 数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页 |
@@ -781,16 +781,16 @@ block-beta
 
 `event_cursor` 与 `stream_epoch` 必须同时为空或同时有值，游标非负。
 
-步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目引用写入这些用户消息的 TURN_START。任务回执只写 NOTIFICATION，不创建命令或请求 Work。运行结束或停止且确认退出或未启动后，在同一事务中删除执行记录和对应的 `LOCAL_EXECUTION` 工作。
+步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目引用写入这些用户消息的 TURN_START；未得到模型答复就结束时引用保留该输入的 NATIVE_TERMINAL。任务回执只写 NOTIFICATION，不创建命令或请求 Work。运行结束或停止且确认退出或未启动后，在同一事务中删除执行记录和对应的 `LOCAL_EXECUTION` 工作。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `uuid` | PK，`NOT NULL` | Local 原生执行（原生进程运行）唯一标识与 runId，不是逻辑 TurnIdentity.controlId |
 | `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread`、`harness_entry` | 所属会话 ID |
 | `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
-| `launch_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 启动原生执行时的 TURN_START Entry ID |
-| `terminal_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 执行结算落盘的最终事实 Entry ID（通常为 TURN_END，允许非 TURN_END 事实） |
-| `last_turn_end_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 最近一个已关闭步骤的 TURN_END Entry ID |
+| `launch_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 启动原生执行时的起点 Entry ID：普通输入为 NATIVE_LAUNCH，手动原生压缩为 COMPACTION_START |
+| `terminal_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 执行结算落盘的最终事实 Entry ID：TURN_END，手动原生压缩为 COMPACTION_END，未进入模型回合时为 NATIVE_TERMINAL |
+| `last_turn_end_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 最近一个闭合边界的 Entry ID：TURN_END，手动原生压缩为 COMPACTION_END |
 | `environment_id` | `uuid` | `NOT NULL`，FK `environment` | 目标环境 ID |
 | `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；接受时由 Server 按文本量预估，协议计划序列化后 256 KiB 上限由 Daemon 校验 |
 | `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执 |

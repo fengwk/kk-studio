@@ -106,7 +106,7 @@ public class HarnessExecutionEligibility {
           select t.root_thread_id, t.id, cast(e.payload ->> 'identity' as uuid),
                  case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id, o.authorization_epoch
           from candidate_threads t join harness_execution_exit x on x.thread_id = t.id
-          join harness_entry e on e.id = x.turn_start_entry_id and e.kind in ('TURN_START','COMPACTION_START')
+          join harness_entry e on e.id = x.turn_start_entry_id and e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH')
               and e.session_id = t.session_id and e.payload ->> 'ownerThreadId' = t.id::text
           left join harness_env_operation_exit o on x.kind = 'REMOTE' and o.execution_id = x.execution_id
           where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null

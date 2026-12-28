@@ -341,9 +341,9 @@ class AgentServicePostgresIntegrationTest {
         .sql(
             "insert into chat_space_schedule(id,space_id,title,message,enabled,trigger,"
                 + "time_zone,owner_user_id,version,target_kind,agent_id,"
-                + "environment_id,cwd) values (:id,:space,'daily','ping',false,"
+                + "environment_id,workspace_mode,cwd) values (:id,:space,'daily','ping',false,"
                 + "'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"time\":\"09:00\"}'::jsonb,"
-                + "'UTC',:owner,1,'NEW_SESSION',:agent,:env,'/work')")
+                + "'UTC',:owner,1,'NEW_SESSION',:agent,:env,'EXISTING','/work')")
         .param("id", UUID.randomUUID())
         .param("space", spaceId)
         .param("owner", owner)

@@ -9,7 +9,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
-import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.IdentityPayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeLaunchPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -112,7 +113,7 @@ final class PostgresqlEntryStore implements EntryStore {
       where depth = 0
          or kind = 'ROOT'
          or kind = 'SETTINGS'
-         or kind = 'TURN_START'
+         or kind in ('TURN_START', 'NATIVE_LAUNCH')
       order by depth desc
       """;
 
@@ -164,7 +165,7 @@ final class PostgresqlEntryStore implements EntryStore {
               coalesce(
                   a.settings_id,
                   case
-                      when e.kind in ('ROOT', 'SETTINGS', 'TURN_START') then e.id
+                      when e.kind in ('ROOT', 'SETTINGS', 'TURN_START', 'NATIVE_LAUNCH') then e.id
                   end
               ),
               coalesce(
@@ -276,7 +277,7 @@ final class PostgresqlEntryStore implements EntryStore {
     List<Entry> nextPath = new ArrayList<>(parentPath.entries());
     nextPath.add(entry);
     EntryPath candidatePath = new EntryPath(nextPath);
-    if (entry.payload() instanceof HistoryStartPayload start && start.identity() != null) {
+    if (entry.payload() instanceof IdentityPayload start && start.identity() != null) {
       TurnAuthorizationStore.persist(
           tx,
           List.of(
@@ -322,7 +323,7 @@ final class PostgresqlEntryStore implements EntryStore {
     EntryPath path = new EntryPath(candidate);
     List<TurnAuthorizationStore.Source> forkSources = new ArrayList<>();
     for (Entry entry : entries) {
-      if (entry.payload() instanceof HistoryStartPayload start && start.identity() != null) {
+      if (entry.payload() instanceof IdentityPayload start && start.identity() != null) {
         forkSources.add(
             new TurnAuthorizationStore.Source(
                 entry.sessionId(), start.ownerThreadId(), start.identity()));
@@ -638,6 +639,8 @@ final class PostgresqlEntryStore implements EntryStore {
       EntryPayload payload = rows.get(i).payload();
       if (payload instanceof TurnStartPayload start) {
         return start.settings();
+      } else if (payload instanceof NativeLaunchPayload launch) {
+        return launch.settings();
       } else if (payload instanceof SettingsPayload applied) {
         return applied.settings();
       } else if (payload instanceof RootPayload root) {
@@ -731,6 +734,9 @@ final class PostgresqlEntryStore implements EntryStore {
   private static BranchSettings settingsOf(Entry entry) {
     if (entry.payload() instanceof TurnStartPayload start) {
       return start.settings();
+    }
+    if (entry.payload() instanceof NativeLaunchPayload launch) {
+      return launch.settings();
     }
     if (entry.payload() instanceof SettingsPayload applied) {
       return applied.settings();
