@@ -19,6 +19,17 @@ const (
 	threadC  = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 )
 
+// shortTempDir keeps managed Git paths below the Windows limit; t.TempDir embeds the test name.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func newManagerWithGit(root, gitPath string) (*Manager, error) {
 	m, err := NewManager(root)
 	if err == nil {
@@ -35,7 +46,7 @@ func withLimits(maxFileBytes, maxTotalBytes, maxMaterialBytes int64) func(*Manag
 
 func testManager(t *testing.T, opts ...func(*Manager)) (*Manager, string) {
 	t.Helper()
-	root := filepath.Join(t.TempDir(), "environment-work-data")
+	root := filepath.Join(shortTempDir(t), "w")
 	m, err := NewManager(root)
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
@@ -106,7 +117,7 @@ func changeMap(changes []FileChange) map[string]ChangeKind {
 }
 
 func TestPrepareAndRestartUnderSymlinkedParent(t *testing.T) {
-	base := t.TempDir()
+	base := shortTempDir(t)
 	if err := os.Mkdir(filepath.Join(base, "real"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -165,10 +176,10 @@ func TestProbeAndPrepare(t *testing.T) {
 	}
 
 	initial := prepareThread(t, m, sessionA, threadA)
-	if initial.Commit == "" || initial.Directory != filepath.Join(root, "sessions", sessionA, "threads", threadA) {
+	if initial.Commit == "" || initial.Directory != filepath.Join(root, sessionA, "threads", threadA) {
 		t.Fatalf("unexpected initial status: %+v", initial)
 	}
-	repo := filepath.Join(root, "sessions", sessionA, "repository.git")
+	repo := filepath.Join(root, sessionA, "repo.git")
 	if got := gitRaw(t, "", "--git-dir="+repo, "rev-parse", "--is-bare-repository"); got != "true" {
 		t.Fatalf("bare repository flag = %q", got)
 	}
@@ -230,7 +241,7 @@ func TestSnapshotOperationTreeReuseAndExclusions(t *testing.T) {
 	if got := string(mustReadMaterial(t, m, sessionA, first.Commit, "internal-link", 0)); got != "a.txt" {
 		t.Fatalf("symlink material should store link text, got %q", got)
 	}
-	entries := gitRaw(t, "", "--git-dir="+filepath.Join(m.sessionDir(sessionA), "repository.git"), "ls-tree", "-r", "--name-only", first.Commit)
+	entries := gitRaw(t, "", "--git-dir="+filepath.Join(m.sessionDir(sessionA), "repo.git"), "ls-tree", "-r", "--name-only", first.Commit)
 	for _, forbidden := range []string{".workspace", ".kk-studio", "node_modules", "build-output", "ignored.log"} {
 		if strings.Contains(entries, forbidden) {
 			t.Fatalf("snapshot included excluded %s: %s", forbidden, entries)
@@ -280,7 +291,7 @@ func TestSnapshotOperationTreeReuseAndExclusions(t *testing.T) {
 	}
 
 	// 5 Turn-end associations yield only initial + 3 distinct trees.
-	repo := filepath.Join(m.sessionDir(sessionA), "repository.git")
+	repo := filepath.Join(m.sessionDir(sessionA), "repo.git")
 	if count := gitRaw(t, "", "--git-dir="+repo, "rev-list", "--count", "refs/heads/threads/"+threadA); count != "4" {
 		t.Fatalf("commit count = %s, want 4", count)
 	}
@@ -320,7 +331,7 @@ func TestConcurrentSnapshotSameOperationRunsOnce(t *testing.T) {
 			t.Fatalf("worker %d commit %s != %s", index, results[index].Commit, results[0].Commit)
 		}
 	}
-	count := gitRaw(t, "", "--git-dir="+filepath.Join(m.sessionDir(sessionA), "repository.git"), "rev-list", "--count", "refs/heads/threads/"+threadA)
+	count := gitRaw(t, "", "--git-dir="+filepath.Join(m.sessionDir(sessionA), "repo.git"), "rev-list", "--count", "refs/heads/threads/"+threadA)
 	if count != "2" {
 		t.Fatalf("commit count after concurrent replay = %s, want 2", count)
 	}
@@ -695,7 +706,7 @@ func TestDamageManualGitDeletionAndExplicitRebuild(t *testing.T) {
 		}
 		foundConfig := false
 		for _, entry := range entries {
-			if strings.HasPrefix(entry.Name(), "repository.git-") {
+			if strings.HasPrefix(entry.Name(), "repo.git-") {
 				data, err := os.ReadFile(filepath.Join(m.sessionDir(sessionA), "quarantine", entry.Name(), "config"))
 				if err == nil && strings.Contains(string(data), "hooksPath") {
 					foundConfig = true

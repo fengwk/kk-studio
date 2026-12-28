@@ -273,6 +273,7 @@ func (m *Manager) runGit(ctx context.Context, workDir string, extraEnv []string,
 		"-c", "commit.gpgsign=false",
 		"-c", "tag.gpgsign=false",
 		"-c", "core.fsmonitor=false",
+		"-c", "core.longpaths=true",
 		"-c", "protocol.ext.allow=never",
 	}
 	cmd := exec.CommandContext(ctx, exe, append(fixed, args...)...)
@@ -315,12 +316,14 @@ func validateIDs(sessionID, threadID string) error {
 	return nil
 }
 
+// Keep managed paths short: Git for Windows rejects a Git directory near 220 characters,
+// and tools running in the worktree share the 260-character path limit.
 func (m *Manager) sessionDir(sessionID string) string {
-	return filepath.Join(m.root, "sessions", sessionID)
+	return filepath.Join(m.root, sessionID)
 }
 
 func (m *Manager) repoDir(sessionID string) string {
-	return filepath.Join(m.sessionDir(sessionID), "repository.git")
+	return filepath.Join(m.sessionDir(sessionID), "repo.git")
 }
 
 func (m *Manager) threadDir(sessionID, threadID string) string {

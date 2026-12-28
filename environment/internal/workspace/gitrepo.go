@@ -16,6 +16,7 @@ var allowedLocalConfigKeys = map[string]bool{
 	"core.filemode":                true,
 	"core.bare":                    true,
 	"core.logallrefupdates":        true,
+	"core.longpaths":               true,
 	"core.ignorecase":              true,
 	"core.precomposeunicode":       true,
 	"core.symlinks":                true,
@@ -33,8 +34,7 @@ func isPermissionError(err error) bool {
 }
 
 func (m *Manager) ensureSessionStorage(sessionID string) error {
-	sessions := filepath.Join(m.root, "sessions")
-	for _, dir := range []string{m.root, sessions, m.sessionDir(sessionID)} {
+	for _, dir := range []string{m.root, m.sessionDir(sessionID)} {
 		if err := ensureRealDir(dir, 0o700); err != nil {
 			return err
 		}
@@ -45,7 +45,6 @@ func (m *Manager) ensureSessionStorage(sessionID string) error {
 func (m *Manager) checkSessionStorage(sessionID string) error {
 	for _, dir := range []string{
 		m.root,
-		filepath.Join(m.root, "sessions"),
 		m.sessionDir(sessionID),
 		filepath.Join(m.sessionDir(sessionID), "threads"),
 	} {
@@ -510,6 +509,11 @@ func (m *Manager) initBare(ctx context.Context, sessionID, threadID string) (str
 	if _, err := m.runGit(ctx, m.root, nil, nil, 4096,
 		"init", "--bare", "--template=", "--quiet", "--initial-branch="+branchName(threadID), repo); err != nil {
 		return "", fmt.Errorf("init bare workspace repository: %w", err)
+	}
+	// Persisted for Git commands that Agents and users run inside the worktrees.
+	if _, err := m.runGit(ctx, m.root, nil, nil, 4096,
+		m.bareArgs(sessionID, "config", "core.longpaths", "true")...); err != nil {
+		return "", fmt.Errorf("enable long paths in workspace repository: %w", err)
 	}
 	if err := m.writeRepoOwner(sessionID); err != nil {
 		return "", err

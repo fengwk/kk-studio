@@ -333,7 +333,7 @@ func TestRebuildDoesNotQuarantineOnMissingGitPermissionOrTimeout(t *testing.T) {
 }
 
 func TestControlDirectoriesHooksTemplatesAndAlternatesNeverTrusted(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "env-root")
+	root := filepath.Join(shortTempDir(t), "env-root")
 	marker := filepath.Join(t.TempDir(), "executed")
 	hookContent := "#!/bin/sh\ntouch \"" + marker + "\"\n"
 	for _, dir := range []string{

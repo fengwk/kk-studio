@@ -25,6 +25,17 @@ const (
 	wsOpTwo     = "55555555-5555-4555-8555-555555555555"
 )
 
+// shortTempDir keeps managed Git paths below the Windows limit; t.TempDir embeds the test name.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func wsCall(t *testing.T, p Provider, args map[string]any) runtime.CapabilityResult {
 	t.Helper()
 	executor := p.Capabilities()["host.workspace"]
@@ -92,7 +103,7 @@ func wsSnapshot(t *testing.T, p Provider, threadID, opID string) string {
 }
 
 func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
-	m, err := workspace.NewManager(t.TempDir())
+	m, err := workspace.NewManager(shortTempDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +206,7 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Confirmed branch loss on thread B (THREAD_BRANCH_MISSING) is safe to rebuild via REBUILD.
-	repoDir := filepath.Join(filepath.Dir(filepath.Dir(dirA)), "repository.git")
+	repoDir := filepath.Join(filepath.Dir(filepath.Dir(dirA)), "repo.git")
 	branchRefName := "refs/heads/threads/" + wsThreadB
 	if out, err := exec.Command("git", "--git-dir="+repoDir, "update-ref", "-d", branchRefName).CombinedOutput(); err != nil {
 		t.Fatalf("delete thread B branch ref: %v %s", err, out)
@@ -298,7 +309,7 @@ func wsArmRebuild(t *testing.T, p Provider, sessionID, threadID string) string {
 }
 
 func TestHostWorkspaceRebuildFenceAndTicketProtocol(t *testing.T) {
-	root := t.TempDir()
+	root := shortTempDir(t)
 	m, err := workspace.NewManager(root)
 	if err != nil {
 		t.Fatal(err)
@@ -411,7 +422,7 @@ func TestHostWorkspaceRelativePathAndArgumentShapes(t *testing.T) {
 			t.Fatalf("expected valid relative path of byte length %d", len(path))
 		}
 	}
-	m, err := workspace.NewManager(t.TempDir())
+	m, err := workspace.NewManager(shortTempDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -495,7 +506,7 @@ func TestHostWorkspaceErrorClassificationSeparatesContentAndRepoCorruption(t *te
 	}
 
 	// Real snapshot with a symlink escaping the worktree is unsafe content, not repo corruption/rebuild.
-	m, err := workspace.NewManager(t.TempDir())
+	m, err := workspace.NewManager(shortTempDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

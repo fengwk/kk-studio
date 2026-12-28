@@ -381,11 +381,8 @@ func confirmPendingInstall(dataDir string) {
 // runtime and the production assembly test consume this map so every registered capability
 // carries the same execution-exit obligations.
 func openWorkspaceManager(initial config.DaemonConfig) (*workspace.Manager, error) {
-	if !uuid.Canonical(initial.EnvironmentID) || initial.DataDir == "" {
-		return nil, errors.New("workspace root requires absolute persistent data directory and canonical Environment ID")
-	}
-	// Card DataDir survives DistributionDir replacement during Daemon upgrades; namespace by Environment ID.
-	return workspace.NewManager(filepath.Join(initial.DataDir, "workspaces", initial.EnvironmentID))
+	// Card DataDir belongs to one Environment and survives DistributionDir replacement during upgrades.
+	return workspace.NewManager(filepath.Join(initial.DataDir, "workspaces"))
 }
 
 func productionCapabilities(lspFacade *lsp.Facade, temporaryResources *temp.Manager, skills *skillstore.Store, workspaces *workspace.Manager) map[string]daemonruntime.CapabilityExecutor {

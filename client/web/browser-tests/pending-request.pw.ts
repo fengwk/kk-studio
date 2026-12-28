@@ -84,12 +84,16 @@ test('discarding an incompatible pending record never deletes a concurrent valid
       })
     }, threadId)
 
-    await Promise.all([
+    const [, saved] = await Promise.all([
       page.evaluate((id) => window.pendingStore.loadBoundPendingMessage('alice', id), threadId),
       other.evaluate((entry) => window.pendingStore.saveBoundPendingMessage('alice', entry.threadId, entry), valid),
     ])
 
+    // 旧记录由先提交的事务清理：若是写入方先到，它必须明说未写入，由用户核对历史后重发。
+    expect(saved).toEqual(saved.discardedInvalid
+      ? { attempt: undefined, discardedInvalid: true }
+      : { attempt: 1, discardedInvalid: false })
     expect(await reader.evaluate((id) => window.pendingStore.loadBoundPendingMessage('alice', id), threadId))
-      .toEqual({ pending: { ...valid, unknownOutcome: true }, discardedInvalid: false })
+      .toEqual({ pending: saved.discardedInvalid ? null : { ...valid, unknownOutcome: true }, discardedInvalid: false })
   }
 })

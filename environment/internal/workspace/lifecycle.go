@@ -380,7 +380,7 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, tick
 			if err != nil {
 				return SnapshotResult{}, err
 			}
-			if err := os.Rename(repo, filepath.Join(quarantine, "repository.git-"+uuid.New())); err != nil {
+			if err := os.Rename(repo, filepath.Join(quarantine, "repo.git-"+uuid.New())); err != nil {
 				return SnapshotResult{}, fmt.Errorf("quarantine marker-owned repository metadata: %w", err)
 			}
 		} else if !errors.Is(statErr, os.ErrNotExist) {
