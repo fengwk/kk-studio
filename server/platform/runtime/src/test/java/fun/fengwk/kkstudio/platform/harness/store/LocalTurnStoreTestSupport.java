@@ -81,7 +81,7 @@ public final class LocalTurnStoreTestSupport {
 
   public static Seed seedLocalTurn(
       HarnessStore store, EnvironmentId env, UUID runId, String preparationJson) {
-    return seedLocalTurn(store, env, runId, preparationJson, runId);
+    return seedLocalTurn(store, env, runId, preparationJson, UUID.randomUUID());
   }
 
   public static Seed seedLocalTurn(
@@ -102,6 +102,9 @@ public final class LocalTurnStoreTestSupport {
       String preparationJson,
       UUID controlId,
       String configHash) {
+    if (runId.equals(controlId)) {
+      throw new IllegalArgumentException("runId and controlId must differ");
+    }
     var plan =
         new LocalTurnPlan(
             "claude",
@@ -200,7 +203,7 @@ public final class LocalTurnStoreTestSupport {
                       null,
                       null));
           tx.work().request(new WorkTarget(LocalTurnWorker.TYPE, runId), env);
-          return new Seed(threadId, start, input, actor);
+          return new Seed(threadId, start, input, actor, controlId);
         });
   }
 
@@ -217,5 +220,5 @@ public final class LocalTurnStoreTestSupport {
             runId);
   }
 
-  public record Seed(UUID threadId, UUID start, UUID input, UUID actor) {}
+  public record Seed(UUID threadId, UUID start, UUID input, UUID actor, UUID controlId) {}
 }

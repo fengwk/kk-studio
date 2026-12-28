@@ -23,11 +23,11 @@ public class LocalPendingQuestionQuery {
       UUID actorId, @Nullable UUID root, Instant afterTime, UUID afterId, int limit) {
     return jdbc.query(
         """
-        select turn_id, run_id, thread_id, session_id, interaction_id, created_at,
+        select control_id, run_id, thread_id, session_id, interaction_id, created_at,
                frame ->> 'requestId' as question_id, frame ->> 'question' as arguments_json,
                attempt_id, answer_status
         from (
-          select a.control_id as turn_id,
+          select a.control_id,
                  l.id as run_id, l.thread_id, l.session_id,
                  cast(l.journal #>> '{questionInteractionId}' as uuid) as interaction_id,
                  cast(l.journal #>> '{questionCreatedAt}' as bigint) as created_at,
@@ -54,7 +54,7 @@ public class LocalPendingQuestionQuery {
         """,
         (rs, index) ->
             new Row(
-                rs.getObject("turn_id", UUID.class),
+                rs.getObject("control_id", UUID.class),
                 rs.getObject("run_id", UUID.class),
                 rs.getObject("thread_id", UUID.class),
                 rs.getObject("session_id", UUID.class),
@@ -89,7 +89,7 @@ public class LocalPendingQuestionQuery {
   }
 
   public record Row(
-      UUID turnId,
+      UUID controlId,
       UUID runId,
       UUID threadId,
       UUID sessionId,

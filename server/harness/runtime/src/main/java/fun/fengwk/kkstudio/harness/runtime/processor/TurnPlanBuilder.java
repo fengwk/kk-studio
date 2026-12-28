@@ -142,7 +142,8 @@ final class TurnPlanBuilder {
               default -> null;
             };
         if (nextIdentity != null) {
-          if (inputIdentity != null && !inputIdentity.turnId().equals(nextIdentity.turnId())) {
+          if (inputIdentity != null
+              && !inputIdentity.controlId().equals(nextIdentity.controlId())) {
             break;
           }
           inputIdentity = nextIdentity;

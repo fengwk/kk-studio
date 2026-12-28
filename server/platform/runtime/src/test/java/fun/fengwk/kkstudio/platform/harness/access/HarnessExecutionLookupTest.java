@@ -80,7 +80,7 @@ class HarnessExecutionLookupTest {
 
     assertEquals(
         new Execution(
-            turn.turnId(), ACTOR, CHILD_SESSION, ROOT_THREAD, SPACE, ENVIRONMENT, "/work"),
+            turn.controlId(), ACTOR, CHILD_SESSION, ROOT_THREAD, SPACE, ENVIRONMENT, "/work"),
         result.orElseThrow());
     assertEquals(chain, HarnessTurnAuthorization.delegationEdges(turn));
     assertEquals(ROOT_AGENT, HarnessTurnAuthorization.rootAgentId(turn));

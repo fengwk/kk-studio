@@ -149,7 +149,7 @@ class LocalTurnStartRejectionPostgresIntegrationTest extends WebPostgresTestSupp
                   """
                       .formatted(agent, placement.head()),
                   200)
-              .required("turnId")
+              .required("controlId")
               .asString();
 
       assertEquals(

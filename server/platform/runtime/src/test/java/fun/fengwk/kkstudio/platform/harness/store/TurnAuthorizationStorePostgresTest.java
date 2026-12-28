@@ -161,7 +161,7 @@ class TurnAuthorizationStorePostgresTest {
 
     JdbcTemplate jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
     assertEquals(
-        first.turnId().toString(),
+        first.controlId().toString(),
         jdbc.queryForObject(
             "select payload ->> 'identity' from harness_entry where id = ?",
             String.class,
@@ -291,7 +291,7 @@ class TurnAuthorizationStorePostgresTest {
 
     TurnIdentity conflicting =
         new TurnIdentity(
-            original.turnId(),
+            original.controlId(),
             original.actorId(),
             UUID.randomUUID(),
             original.agent(),
@@ -326,7 +326,7 @@ class TurnAuthorizationStorePostgresTest {
 
     new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource())
         .update(
-            "delete from harness_control_authorization where control_id = ?", original.turnId());
+            "delete from harness_control_authorization where control_id = ?", original.controlId());
     assertThrows(
         IllegalStateException.class, () -> store.readSnapshot(tx -> tx.entries().find(entryId)));
     assertThrows(
@@ -372,7 +372,7 @@ class TurnAuthorizationStorePostgresTest {
             .queryForObject(
                 "select count(*) from harness_control_authorization where control_id = ?",
                 Integer.class,
-                original.turnId()));
+                original.controlId()));
     var fork =
         runtime.createForkedSession(
             UUID.randomUUID(),
@@ -531,7 +531,7 @@ class TurnAuthorizationStorePostgresTest {
         });
     jdbc.update(
         "update harness_thread_command set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where thread_id = ? and sequence = 1",
-        secondIdentity.turnId().toString(),
+        secondIdentity.controlId().toString(),
         firstBaseline.threadId());
     assertThrows(
         IllegalStateException.class,
@@ -699,10 +699,10 @@ class TurnAuthorizationStorePostgresTest {
     return new BranchSettings(identity.agent().agentId(), null);
   }
 
-  private static TurnIdentity identity(UUID turnId, long epoch) {
+  private static TurnIdentity identity(UUID controlId, long epoch) {
     TurnIdentity identity =
         new TurnIdentity(
-            turnId,
+            controlId,
             UUID.randomUUID(),
             UUID.randomUUID(),
             new TurnIdentity.AgentRef(branchSettings().agentId(), UUID.randomUUID(), "builtin"),

@@ -151,7 +151,7 @@ class InteractionControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"type":"ANSWER","submissionId":"%s","turnId":"%s","questionId":"%s","answers":[["optionA","optionB"],["optionC"]]}
+                    {"type":"ANSWER","submissionId":"%s","controlId":"%s","questionId":"%s","answers":[["optionA","optionB"],["optionC"]]}
                     """
                         .formatted(SUBMISSION, TURN, INVOCATION))
                 .requestAttr(
@@ -171,7 +171,7 @@ class InteractionControllerTest {
     TurnToolInputSubmissionCommand command = captor.getValue();
     assertEquals(THREAD, command.threadId());
     assertEquals(INVOCATION, command.questionId());
-    assertEquals(TURN, command.turnId());
+    assertEquals(TURN, command.controlId());
     assertEquals(SUBMISSION, command.submissionId());
     assertEquals(ACTOR, command.actorId());
     assertFalse(command.declined());
@@ -197,7 +197,7 @@ class InteractionControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"type":"DECLINE","submissionId":"%s","turnId":"%s"}
+                    {"type":"DECLINE","submissionId":"%s","controlId":"%s"}
                     """
                         .formatted(SUBMISSION, TURN))
                 .requestAttr(
@@ -215,5 +215,34 @@ class InteractionControllerTest {
     assertTrue(command.declined());
     assertEquals(List.of(), command.answers());
     assertEquals(ACTOR, command.actorId());
+  }
+
+  @Test
+  void localQuestionExposesControlIdAndRunIdWithoutLegacyTurnId() throws Exception {
+    UUID runId = new UUID(0L, 104);
+    var page = new InteractionPageDTO();
+    page.setItems(
+        List.of(
+            new InteractionDTO.LocalQuestion(
+                "question-1",
+                THREAD.toString(),
+                "session-1",
+                THREAD.toString(),
+                "workspace-1",
+                TURN.toString(),
+                runId.toString(),
+                "q-1",
+                InteractionDTO.LocalQuestion.AnswerStatus.UNANSWERED,
+                null,
+                "{}",
+                Instant.parse("2026-03-01T10:00:00Z"))));
+    when(queryService.listInteractions(PRINCIPAL, null, null, 50)).thenReturn(page);
+
+    mvc.perform(get("/api/harness/interactions"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].type").value("LOCAL_QUESTION"))
+        .andExpect(jsonPath("$.items[0].controlId").value(TURN.toString()))
+        .andExpect(jsonPath("$.items[0].runId").value(runId.toString()))
+        .andExpect(jsonPath("$.items[0].turnId").doesNotExist());
   }
 }

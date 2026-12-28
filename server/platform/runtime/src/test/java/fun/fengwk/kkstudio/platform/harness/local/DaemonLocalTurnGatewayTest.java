@@ -36,7 +36,8 @@ class DaemonLocalTurnGatewayTest {
     UUID environmentId = UUID.randomUUID();
     UUID daemonInstanceId = UUID.randomUUID();
     UUID routeGeneration = UUID.randomUUID();
-    UUID turnId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
     UUID executionId = UUID.randomUUID();
     AtomicReference<LocalTurnControl> sent = new AtomicReference<>();
 
@@ -81,17 +82,20 @@ class DaemonLocalTurnGatewayTest {
             plan, new LocalTurnGateway.Input(inputText, List.of()), null, List.of());
     LocalTurnGateway.Authorization authorization =
         new LocalTurnGateway.Authorization(
-            executionId, turnId, daemonInstanceId, routeGeneration, System.currentTimeMillis());
+            executionId, controlId, daemonInstanceId, routeGeneration, System.currentTimeMillis());
 
     LocalTurnGateway.Snapshot snapshot =
         gateway
             .connect(environmentId)
             .orElseThrow()
             .exchange(
-                turnId,
+                runId,
                 "request-1",
                 executionId,
                 new LocalTurnGateway.Start(authorization, prepared));
+
+    assertEquals(runId.toString(), sent.get().getRunId());
+    assertEquals(controlId.toString(), sent.get().getStart().getAuthorization().getControlId());
 
     assertNotNull(sent.get(), "gateway must forward the plan instead of rejecting it locally");
     assertTrue(sent.get().hasStart());

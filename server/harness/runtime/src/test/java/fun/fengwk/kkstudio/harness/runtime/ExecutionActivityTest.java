@@ -390,13 +390,13 @@ class ExecutionActivityTest {
     var previous = f.start(true);
     f.close(false);
     var queued = f.queue();
-    assertEquals(queued, runtime.requireThreadTurnIdentity(child, queued.turnId()));
-    assertEquals(previous, runtime.requireThreadTurnIdentity(child, previous.turnId()));
+    assertEquals(queued, runtime.requireThreadTurnIdentity(child, queued.controlId()));
+    assertEquals(previous, runtime.requireThreadTurnIdentity(child, previous.controlId()));
     assertEquals(
         "TURN_TARGET_INACTIVE",
         assertThrows(
                 DomainException.class,
-                () -> runtime.requireThreadTurnIdentity(root, previous.turnId()))
+                () -> runtime.requireThreadTurnIdentity(root, previous.controlId()))
             .reason());
     f.store.transaction(
         tx -> {
@@ -409,7 +409,7 @@ class ExecutionActivityTest {
         "TURN_TARGET_INACTIVE",
         assertThrows(
                 DomainException.class,
-                () -> runtime.requireThreadTurnIdentity(root, previous.turnId()))
+                () -> runtime.requireThreadTurnIdentity(root, previous.controlId()))
             .reason());
   }
 
@@ -435,7 +435,7 @@ class ExecutionActivityTest {
                             f.baseline.threadId(),
                             identity.actorId(),
                             UUID.randomUUID(),
-                            identity.turnId(),
+                            identity.controlId(),
                             AgentMessage.user("append")),
                         AcceptancePreflight.IDENTITY))
             .reason());
@@ -444,7 +444,7 @@ class ExecutionActivityTest {
         new TurnStopCommand(
             before.id(),
             identity.actorId(),
-            identity.turnId(),
+            identity.controlId(),
             UUID.randomUUID(),
             before.version()));
     assertEquals(

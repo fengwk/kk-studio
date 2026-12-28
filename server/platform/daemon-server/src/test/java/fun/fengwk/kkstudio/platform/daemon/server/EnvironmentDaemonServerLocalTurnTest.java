@@ -158,12 +158,12 @@ class EnvironmentDaemonServerLocalTurnTest {
     assertTrue(sameRequestAfterDisconnect.isCompletedExceptionally());
   }
 
-  private static Envelope localTurnResult(String turnId, String requestId) {
+  private static Envelope localTurnResult(String runId, String requestId) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.LOCAL_TURN_RESULT)
         .setEnvironmentId(ENVIRONMENT_ID.value().toString())
         .setLocalTurnResult(
-            LocalTurnResult.newBuilder().setRunId(turnId).setRequestId(requestId).build())
+            LocalTurnResult.newBuilder().setRunId(runId).setRequestId(requestId).build())
         .build();
   }
 

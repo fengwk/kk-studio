@@ -126,7 +126,7 @@ class HarnessRuntimeToolInputTest {
     runtime = HarnessRuntimeTestSupport.runtime(store, clock);
   }
 
-  // actorId / turnId 占位值由 TurnControlCommands.submission 按当前回合填充。
+  // actorId / controlId 占位值由 TurnControlCommands.submission 按当前回合填充。
   private static TurnToolInputSubmissionCommand command(
       UUID threadId, UUID toolId, UUID submissionId, List<List<String>> answers) {
     return new TurnToolInputSubmissionCommand(
@@ -304,7 +304,7 @@ class HarnessRuntimeToolInputTest {
                     new TurnToolInputSubmissionCommand(
                         baseline.threadId(),
                         TestIds.id(78),
-                        TurnControlCommands.identity(runtime, baseline.threadId()).turnId(),
+                        TurnControlCommands.identity(runtime, baseline.threadId()).controlId(),
                         baseline.toolId(),
                         submissionId,
                         false,
@@ -735,7 +735,7 @@ class HarnessRuntimeToolInputTest {
                     new TurnToolInputSubmissionCommand(
                         baseline.threadId(),
                         TestIds.id(78),
-                        TurnControlCommands.identity(runtime, baseline.threadId()).turnId(),
+                        TurnControlCommands.identity(runtime, baseline.threadId()).controlId(),
                         baseline.toolId(),
                         submissionId,
                         false,
@@ -1090,7 +1090,7 @@ class HarnessRuntimeToolInputTest {
       UUID childId, UUID toolId, UUID submissionId) {
     TurnIdentity identity = TurnControlCommands.identity(runtime, childId);
     return new TurnToolInputSubmissionCommand(
-        childId, identity.actorId(), identity.turnId(), toolId, submissionId, false, List.of());
+        childId, identity.actorId(), identity.controlId(), toolId, submissionId, false, List.of());
   }
 
   /**

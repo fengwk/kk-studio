@@ -263,7 +263,7 @@ class HarnessRuntimeManualCompactionTest {
           TurnIdentity identity = input.identity();
           assertNotNull(identity);
           assertEquals(TEST_AGENT_ID, identity.agent().agentId());
-          assertEquals(receipt.turnId(), identity.turnId());
+          assertEquals(receipt.controlId(), identity.controlId());
           UUID start = tx.nextId();
           UUID user = tx.nextId();
           UUID answer = tx.nextId();
@@ -459,7 +459,7 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(CompactionStart.nativeRequest(), start.compaction());
     assertEquals(
         new TurnIdentity(
-            result.turnId(),
+            result.controlId(),
             command.actorId(),
             new UUID(0L, 999L),
             command.agent(),
@@ -500,7 +500,7 @@ class HarnessRuntimeManualCompactionTest {
     ThreadState before = thread(fixture.store, threadId);
     TurnIdentity active = fixture.runtime.findActiveThreadTurn(threadId).orElseThrow();
     var command =
-        new CompactThreadCommand.Active(threadId, active.actorId(), active.turnId(), active);
+        new CompactThreadCommand.Active(threadId, active.actorId(), active.controlId(), active);
 
     assertEquals(
         ManualCompactionAvailability.disabled(DisabledReason.THREAD_BUSY),

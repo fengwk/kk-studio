@@ -9,6 +9,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSuppo
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedLocalTurn;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -126,7 +127,7 @@ class LocalTurnCleanupPostgresqlTest {
             : "{\"type\":\"ended\",\"outcome\":{\"kind\":\"failed\",\"code\":\"EXIT\",\"message\":\"boom\"}}";
     commit(fixture, EventKind.TERMINAL, terminal, false);
 
-    var ended = privateTurn(fixture.store, fixture.turnId);
+    var ended = privateTurn(fixture.store, fixture.runId);
     assertEquals(outcome.equals("completed") ? "SUCCEEDED" : "FAILED", ended.terminalStatus());
     assertNotNull(ended.terminalEntryId());
     assertTrue(localRowPresent(fixture));
@@ -157,10 +158,30 @@ class LocalTurnCleanupPostgresqlTest {
             tx -> tx.threads().find(fixture.seed.threadId()).orElseThrow().version());
     var stopCommand =
         new TurnStopCommand(
-            fixture.seed.threadId(), fixture.seed.actor(), fixture.turnId, stopRequestId, version);
+            fixture.seed.threadId(),
+            fixture.seed.actor(),
+            fixture.seed.controlId(),
+            stopRequestId,
+            version);
+    assertNotEquals(fixture.seed.controlId(), fixture.runId);
+    DomainException wrongControl =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.stopTurn(
+                    new TurnStopCommand(
+                        fixture.seed.threadId(),
+                        fixture.seed.actor(),
+                        fixture.runId,
+                        UUID.randomUUID(),
+                        version)));
+    assertEquals("TURN_TARGET_INACTIVE", wrongControl.reason());
+    assertNull(privateTurn(fixture.store, fixture.runId).terminalStatus());
     assertNotNull(runtime.stopTurn(stopCommand));
-    assertEquals("CANCELLED", privateTurn(fixture.store, fixture.turnId).terminalStatus());
+    assertEquals("CANCELLED", privateTurn(fixture.store, fixture.runId).terminalStatus());
     assertEquals(ExecutionExitState.UNCONFIRMED, exitState(fixture));
+    assertTrue(
+        fixture.store.readSnapshot(tx -> tx.exits().find(fixture.seed.controlId())).isEmpty());
     assertTrue(localRowPresent(fixture));
     assertTrue(localWorkPresent(fixture));
 
@@ -194,16 +215,20 @@ class LocalTurnCleanupPostgresqlTest {
         new TurnStopCommand(
             fixture.seed.threadId(),
             fixture.seed.actor(),
-            fixture.turnId,
+            fixture.seed.controlId(),
             UUID.randomUUID(),
             version));
     var target =
         runtime
-            .findExecutionAbandonmentTarget(fixture.seed.threadId(), fixture.turnId)
+            .findExecutionAbandonmentTarget(fixture.seed.threadId(), fixture.runId)
             .orElseThrow();
+    assertTrue(
+        runtime
+            .findExecutionAbandonmentTarget(fixture.seed.threadId(), fixture.seed.controlId())
+            .isEmpty());
     long stopped = runtime.getThreadSnapshot(fixture.seed.threadId()).thread().version();
     runtime.abandonExecution(
-        fixture.seed.threadId(), fixture.turnId, fixture.seed.actor(), target, stopped);
+        fixture.seed.threadId(), fixture.runId, fixture.seed.actor(), target, stopped);
     var abandoned = exitFact(fixture);
     assertEquals(ExecutionExitState.ABANDONED, abandoned.state());
     assertNull(abandoned.confirmedAt());
@@ -217,7 +242,7 @@ class LocalTurnCleanupPostgresqlTest {
     jdbc()
         .update(
             "update durable_work set available_at = statement_timestamp() where target_kind = 'LOCAL_EXECUTION' and target_id = ?",
-            fixture.turnId);
+            fixture.runId);
     ClaimedWork claim = claim(fixture.store, fixture.node);
     commit(fixture, EventKind.EXIT, null, true, claim);
     var confirmed = exitFact(fixture);
@@ -240,7 +265,7 @@ class LocalTurnCleanupPostgresqlTest {
     commit(fixture, EventKind.EXIT, null, true);
 
     assertEquals(ExecutionExitState.REMOTE_ACKNOWLEDGED, exitState(fixture));
-    assertEquals("FAILED", privateTurn(fixture.store, fixture.turnId).terminalStatus());
+    assertEquals("FAILED", privateTurn(fixture.store, fixture.runId).terminalStatus());
     assertEquals(TurnEndOutcome.FAILED, lastTurnEndOutcome(fixture));
     assertEquals(
         "RUNTIME_EXITED",
@@ -256,7 +281,7 @@ class LocalTurnCleanupPostgresqlTest {
                 order by turn_end.sequence desc limit 1
                 """,
                 String.class,
-                fixture.turnId));
+                fixture.runId));
     assertTrue(localRowPresent(fixture));
     assertTrue(localWorkPresent(fixture));
 
@@ -271,9 +296,9 @@ class LocalTurnCleanupPostgresqlTest {
     jdbc()
         .update(
             "update local_execution set plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
-            fixture.turnId);
+            fixture.runId);
     assertNull(fixture.journal.prepare(fixture.claim, fixture.route));
-    assertEquals("FAILED", privateTurn(fixture.store, fixture.turnId).terminalStatus());
+    assertEquals("FAILED", privateTurn(fixture.store, fixture.runId).terminalStatus());
     assertEquals(ExecutionExitState.UNCONFIRMED, exitState(fixture));
     assertTrue(localRowPresent(fixture));
     assertTrue(localWorkPresent(fixture));
@@ -281,7 +306,7 @@ class LocalTurnCleanupPostgresqlTest {
     fixture.store.transaction(
         tx -> {
           ExecutionExitLedger.lockAncestorChain(tx, fixture.seed.threadId());
-          var fact = tx.exits().find(fixture.turnId).orElseThrow();
+          var fact = tx.exits().find(fixture.runId).orElseThrow();
           ExecutionExitLedger.confirm(tx, fact, ExecutionExitState.REMOTE_ACKNOWLEDGED, tx.now());
           return null;
         });
@@ -316,7 +341,7 @@ class LocalTurnCleanupPostgresqlTest {
                 false,
                 NoStart.PRE_PROCESS_FAILURE)));
     assertEquals(ExecutionExitState.NOT_STARTED, exitState(fixture));
-    assertEquals("FAILED", privateTurn(fixture.store, fixture.turnId).terminalStatus());
+    assertEquals("FAILED", privateTurn(fixture.store, fixture.runId).terminalStatus());
     assertTrue(localRowPresent(fixture));
     assertTrue(localWorkPresent(fixture));
 
@@ -348,7 +373,7 @@ class LocalTurnCleanupPostgresqlTest {
                 false,
                 NoStart.DEFINITIVE_REJECTION)));
     assertEquals(ExecutionExitState.NOT_STARTED, exitState(fixture));
-    assertEquals("FAILED", privateTurn(fixture.store, fixture.turnId).terminalStatus());
+    assertEquals("FAILED", privateTurn(fixture.store, fixture.runId).terminalStatus());
     assertEquals(TurnEndOutcome.FAILED, lastTurnEndOutcome(fixture));
     assertEquals(
         "INVALID_PLAN",
@@ -387,7 +412,7 @@ class LocalTurnCleanupPostgresqlTest {
                 questionService.answer(
                     new StudioPrincipal(fixture.seed.actor(), StudioRole.USER),
                     fixture.seed.threadId(),
-                    fixture.turnId,
+                    fixture.runId,
                     UUID.randomUUID(),
                     "q-1",
                     HarnessJson.STRICT_DECIMAL.readTree("{\"kind\":\"declined\"}")));
@@ -470,7 +495,7 @@ class LocalTurnCleanupPostgresqlTest {
                       new TurnStopCommand(
                           fixture.seed.threadId(),
                           fixture.seed.actor(),
-                          fixture.turnId,
+                          fixture.seed.controlId(),
                           stopRequestId,
                           version)));
       assertTrue(stopTreeLocked.await(10, TimeUnit.SECONDS));
@@ -480,7 +505,7 @@ class LocalTurnCleanupPostgresqlTest {
                 exitJournal.commitEvents(
                     fixture.claim,
                     fixture.route,
-                    List.of(event(fixture.turnId, EPOCH, exitCursor, EventKind.EXIT, null, true)));
+                    List.of(event(fixture.runId, EPOCH, exitCursor, EventKind.EXIT, null, true)));
                 return null;
               });
       assertTrue(exitStarted.await(10, TimeUnit.SECONDS));
@@ -533,7 +558,7 @@ class LocalTurnCleanupPostgresqlTest {
     fixture.journal.commitEvents(
         claim,
         fixture.route,
-        List.of(event(fixture.turnId, EPOCH, fixture.cursor, kind, json, exited)));
+        List.of(event(fixture.runId, EPOCH, fixture.cursor, kind, json, exited)));
   }
 
   private static Fixture prepareTurn(boolean offered) {
@@ -543,15 +568,15 @@ class LocalTurnCleanupPostgresqlTest {
     UUID node = UUID.randomUUID();
     Route route = new Route(env.value(), UUID.randomUUID(), UUID.randomUUID());
     connectEnvironment(env, node, route.instance(), route.generation());
-    UUID turnId = UUID.randomUUID();
-    var seed = seedLocalTurn(store, env, turnId, localPreparation(env), turnId);
+    UUID runId = UUID.randomUUID();
+    var seed = seedLocalTurn(store, env, runId, localPreparation(env));
     PostgresqlLocalTurnJournal journal = journal(store, node);
     ClaimedWork claim = claim(store, node);
     assertNotNull(journal.prepare(claim, route));
     if (offered) {
       journal.beforeStart(claim, route);
     }
-    return new Fixture(store, node, route, seed, turnId, journal, claim);
+    return new Fixture(store, node, route, seed, runId, journal, claim);
   }
 
   private static PostgresqlLocalTurnJournal journal(HarnessStore store, UUID node) {
@@ -577,16 +602,16 @@ class LocalTurnCleanupPostgresqlTest {
   }
 
   private static boolean localRowPresent(Fixture fixture) {
-    return fixture.store.readSnapshot(tx -> privateStore(tx).find(fixture.turnId)).isPresent();
+    return fixture.store.readSnapshot(tx -> privateStore(tx).find(fixture.runId)).isPresent();
   }
 
   private static boolean localWorkPresent(Fixture fixture) {
     return fixture.store.<Boolean>transaction(
-        tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, fixture.turnId)).isPresent());
+        tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, fixture.runId)).isPresent());
   }
 
-  private static LocalExecutionStore.Execution privateTurn(HarnessStore store, UUID turnId) {
-    return store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow());
+  private static LocalExecutionStore.Execution privateTurn(HarnessStore store, UUID runId) {
+    return store.readSnapshot(tx -> privateStore(tx).find(runId).orElseThrow());
   }
 
   private static ExecutionExitState exitState(Fixture fixture) {
@@ -594,7 +619,7 @@ class LocalTurnCleanupPostgresqlTest {
   }
 
   private static ExecutionExitFact exitFact(Fixture fixture) {
-    return fixture.store.readSnapshot(tx -> tx.exits().find(fixture.turnId).orElseThrow());
+    return fixture.store.readSnapshot(tx -> tx.exits().find(fixture.runId).orElseThrow());
   }
 
   private static TurnEndOutcome lastTurnEndOutcome(Fixture fixture) {
@@ -639,7 +664,7 @@ class LocalTurnCleanupPostgresqlTest {
     final UUID node;
     final Route route;
     final Seed seed;
-    final UUID turnId;
+    final UUID runId;
     final PostgresqlLocalTurnJournal journal;
     final ClaimedWork claim;
     long cursor;
@@ -649,14 +674,14 @@ class LocalTurnCleanupPostgresqlTest {
         UUID node,
         Route route,
         Seed seed,
-        UUID turnId,
+        UUID runId,
         PostgresqlLocalTurnJournal journal,
         ClaimedWork claim) {
       this.store = store;
       this.node = node;
       this.route = route;
       this.seed = seed;
-      this.turnId = turnId;
+      this.runId = runId;
       this.journal = journal;
       this.claim = claim;
     }

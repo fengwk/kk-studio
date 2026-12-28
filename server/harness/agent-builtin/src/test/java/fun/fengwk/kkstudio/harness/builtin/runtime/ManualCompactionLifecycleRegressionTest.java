@@ -388,13 +388,13 @@ class ManualCompactionLifecycleRegressionTest {
   }
 
   private static Entry turnStart(
-      UUID id, UUID sessionId, UUID parentId, UUID threadId, UUID turnId) {
+      UUID id, UUID sessionId, UUID parentId, UUID threadId, UUID controlId) {
     return new Entry(
         id,
         sessionId,
         parentId,
         HarnessRuntimeTestSupport.resolvedCompactionFixtureInput(
-            threadId, parentId, turnId, CONTEXT_WINDOW, MAX_OUTPUT_TOKENS),
+            threadId, parentId, controlId, CONTEXT_WINDOW, MAX_OUTPUT_TOKENS),
         NOW);
   }
 

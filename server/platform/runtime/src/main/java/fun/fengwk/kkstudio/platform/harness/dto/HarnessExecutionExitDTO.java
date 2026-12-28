@@ -21,9 +21,9 @@ public class HarnessExecutionExitDTO {
   /** 登记时间（UTC Instant）。 */
   private Instant registeredAt;
 
-  /** 账本关联的逻辑回合；未冻结身份时为 null。 */
+  /** 关联的控制目标；未冻结身份时为 null。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  private @Nullable String turnId;
+  private @Nullable String controlId;
 
   /** 原 Actor；未冻结身份时为 null。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)

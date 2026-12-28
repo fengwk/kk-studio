@@ -96,7 +96,7 @@ class DatabaseAgentTurnContextResolverTest {
     TurnIdentity direct = identity();
     TurnIdentity delegated =
         new TurnIdentity(
-            direct.turnId(),
+            direct.controlId(),
             direct.actorId(),
             direct.spaceId(),
             direct.agent(),

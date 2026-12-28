@@ -124,7 +124,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
           tx.entries().insert(path.head());
           return null;
         });
-    UUID turnId = path.head().id();
+    UUID turnStartEntryId = path.head().id();
     ModelRequestSpecJsonCodec codec = new ModelRequestSpecJsonCodec();
     jdbc.update(
         "insert into builtin_model_invocation (id,thread_id,turn_start_entry_id,"
@@ -132,8 +132,8 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
             + " values (?,?,?,?,?::jsonb,'RUNNING',1,'[]'::jsonb,now(),now())",
         invocationId,
         thread,
-        turnId,
-        turnId,
+        turnStartEntryId,
+        turnStartEntryId,
         codec.encode(frozen));
     // Updating the real Catalog row causes the next production snapshot to capture LONG.
     jdbc.update(

@@ -69,10 +69,10 @@ public class HarnessTurnSubmissionService {
   }
 
   public TurnReceipt submit(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
-    if (input.turnId() != null) {
+    if (input.controlId() != null) {
       var append =
           new TurnCommand.Append(
-              input.threadId(), actorId, input.key(), input.turnId(), input.message());
+              input.threadId(), actorId, input.key(), input.controlId(), input.message());
       var replayTarget = runtime.findAcceptedAppendAuthorization(append);
       if (replayTarget.isPresent()) {
         return Objects.requireNonNull(
@@ -86,7 +86,7 @@ public class HarnessTurnSubmissionService {
       var target =
           runtime
               .findActiveTurn(input.threadId())
-              .filter(turn -> turn.turnId().equals(input.turnId()))
+              .filter(turn -> turn.controlId().equals(input.controlId()))
               .orElseThrow(
                   () -> DomainException.conflict("TURN_TARGET_INACTIVE", "Turn is not active"));
       return Objects.requireNonNull(

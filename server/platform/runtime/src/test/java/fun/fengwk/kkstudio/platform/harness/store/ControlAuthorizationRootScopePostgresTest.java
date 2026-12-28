@@ -74,7 +74,7 @@ class ControlAuthorizationRootScopePostgresTest {
     // Tamper A's TURN_START reference to the snapshot anchored on B (another execution root).
     jdbc.update(
         "update harness_entry set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where id = ?",
-        identityB.turnId().toString(),
+        identityB.controlId().toString(),
         startA);
     assertThrows(
         IllegalStateException.class,
@@ -108,7 +108,7 @@ class ControlAuthorizationRootScopePostgresTest {
     jdbc.update(
         "update harness_entry set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where id = "
             + "(select head_entry_id from harness_thread where id = ?)",
-        identityB.turnId().toString(),
+        identityB.controlId().toString(),
         a.threadId());
 
     assertTrue(query.placementEnvironments(a.threadId()).isEmpty());
@@ -138,7 +138,7 @@ class ControlAuthorizationRootScopePostgresTest {
     UUID childStart = seedChildTurn(store, parent, childId, ThreadKind.SUBAGENT, childIdentity);
     jdbc.update(
         "update harness_entry set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where id = ?",
-        parentIdentity.turnId().toString(),
+        parentIdentity.controlId().toString(),
         childStart);
 
     var query = new HarnessThreadTreeActorQuery(JdbcClient.create(jdbc));
@@ -223,7 +223,7 @@ class ControlAuthorizationRootScopePostgresTest {
         seedChildTurn(store, parent, childId, ThreadKind.COMPACTION, childPlaceholder);
     jdbc.update(
         "update harness_entry set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where id = ?",
-        parentIdentity.turnId().toString(),
+        parentIdentity.controlId().toString(),
         childStart);
 
     var query = new HarnessThreadTreeActorQuery(JdbcClient.create(jdbc));

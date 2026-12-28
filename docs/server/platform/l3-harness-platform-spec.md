@@ -124,14 +124,14 @@
 | 请求 | 必填条件与结果 |
 | --- | --- |
 | 新回合 | `Idempotency-Key` 为 UUID，正文含 `contents`、`expectedHeadEntryId`、`agentId`，可带 `modelOverride`。分支头不符报 `TURN_HEAD_CHANGED`。合法重试返回原接纳回执，改用同一键提交不同请求报 `IDEMPOTENCY_KEY_REUSED` |
-| 追加消息 | 同样要求幂等键。正文只传 `turnId` 与 `contents`，不得混入新回合字段。已接纳的追加可在重新授权检查通过后重放回执；否则目标不活跃报 `TURN_TARGET_INACTIVE` |
-| 手动压缩 | 只对执行根开放。空闲时传 `expectedHeadEntryId`，按新执行授权；活跃时传 `turnId`，按原回合授权。两字段必须且只能提供一个，接纳返回 202 |
-| 切换免审批 | 不带 `turnId` 时检查分支所在空间和环境使用权；带 `turnId` 时检查原回合授权 |
-| 停止 | 提交 `turnId`、`stopRequestId`、非负 `expectedVersion`。首次停止按分支版本比较，冲突原因 `STALE_VERSION`。同一停止请求先核对目标回合并重放已有回执，不再比较当前版本。成功返回 202 |
-| 取消单个后台任务 | 路径指定 `jobId`，正文指定 `turnId`。先检查分支可见性，再由内核核对任务与操作者，成功返回 204 |
+| 追加消息 | 同样要求幂等键。正文只传 `controlId` 与 `contents`，不得混入新回合字段。已接纳的追加可在重新授权检查通过后重放回执；否则目标不活跃报 `TURN_TARGET_INACTIVE` |
+| 手动压缩 | 只对执行根开放。空闲时传 `expectedHeadEntryId`，按新执行授权；活跃时传 `controlId`，按原回合授权。两字段必须且只能提供一个，接纳返回 202 |
+| 切换免审批 | 不带 `controlId` 时检查分支所在空间和环境使用权；带 `controlId` 时检查原回合授权 |
+| 停止 | 提交 `controlId`、`stopRequestId`、非负 `expectedVersion`。首次停止按分支版本比较，冲突原因 `STALE_VERSION`。同一停止请求先核对目标回合并重放已有回执，不再比较当前版本。成功返回 202 |
+| 取消单个后台任务 | 路径指定 `jobId`，正文指定 `controlId`。先检查分支可见性，再由内核核对任务与操作者，成功返回 204 |
 | 放弃退出确认 | 路径指定 `executionId`，正文传非负 `expectedVersion`。可指向子任务，按该执行原身份授权。首次放弃要求分支已停止且版本匹配；已放弃或已确认退出可重复提交 |
 
-**原回合身份预读。** 指定 `turnId` 的免审批切换、停止以及工具审批和问卷提交，在进入 `READ_COMMITTED` 授权锁事务前，先调用 `requireThreadTurnIdentity(threadId, turnId)` 在只读 `REPEATABLE READ` 快照中无锁解析目标 Thread 的回合身份。解析先核对当前活动执行身份（`turnId` 相等时命中），否则沿当前 `headEntryId` 路径查找 `TURN_START`，要求 `ownerThreadId` 等于该 Thread、`identity` 非空且 `identity.turnId` 相等。子 Thread 的活动回合可被指向子 Thread 的请求命中；根 Thread 不能使用子 Thread 的 `turnId`，继承自其他 Thread 的 `TURN_START` 也不匹配。Thread 不存在返回 404，无匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读不加行锁，也不授予执行权限；随后在锁事务内锁定当前使用权并执行原命令。
+**原回合身份预读。** 指定 `controlId` 的免审批切换、停止以及工具审批和问卷提交，在进入 `READ_COMMITTED` 授权锁事务前，先调用 `requireThreadTurnIdentity(threadId, controlId)` 在只读 `REPEATABLE READ` 快照中无锁解析目标 Thread 的回合身份。解析先核对当前活动执行身份（`controlId` 相等时命中），否则沿当前 `headEntryId` 路径查找 `TURN_START`，要求 `ownerThreadId` 等于该 Thread、`identity` 非空且 `identity.controlId` 相等。子 Thread 的活动回合可被指向子 Thread 的请求命中；根 Thread 不能使用子 Thread 的 `controlId`，继承自其他 Thread 的 `TURN_START` 也不匹配。Thread 不存在返回 404，无匹配身份返回 409 `TURN_TARGET_INACTIVE`。预读不加行锁，也不授予执行权限；随后在锁事务内锁定当前使用权并执行原命令。
 
 [原回合授权](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/HarnessTurnAuthorization.java)也适用于审批、问卷和 Local 原生问题。非发起人在该检查中得到 404。锁定当前使用权后，若原代次已失效，或空间、Agent 所有者、执行环境及其所有者、工作目录不再匹配，返回 409 `TURN_AUTHORIZATION_CHANGED`。委派任务检查根 Agent 共享和沿途每条委派关系，不要求逐个共享子 Agent。
 
@@ -206,7 +206,7 @@
 
 `SYSTEM` 保存当次系统上下文的命名段落正文；首次记录为基线，后续记录仅保存变化段落、移除段落及工具变化。它属于紧随其后的 `TURN_START`，不使用上一步的身份。
 
-快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `turnId`（步骤所属的执行）。
+快照与历史接口不返回 `TURN_START` 的冻结身份，只在 payload 中附带 `controlId`（步骤所属的执行）。
 
 - **分支选择。** HTTP 分支设置（线程快照 `branchSettings`、执行树节点与 Entry `settings`）统一为 `{agentId, agentName, execution}`；`execution` 仅在用户另选模型时存在，形如 `{driver, settings, modelName}`，模型名为另选模型的当前名称（Builtin 按模型 ID 查目录，Local 取选择的模型）。Builtin 执行设置与请求覆盖使用 `modelId`（UUID）与 `variant`，不按模型名称解析。
 - **当前配置。** 线程快照、树节点与分支设置额外返回当前执行方式 `driver`（Agent 已删除且未另选模型时为 `null`）和实际生效模型的 `modelName` 与 `variant`：Builtin 取目录中的当前名称和变体（变体未设置时仅当规划会使用模型默认变体才返回），Local 取模型与 effort，未设置时为 `null`。

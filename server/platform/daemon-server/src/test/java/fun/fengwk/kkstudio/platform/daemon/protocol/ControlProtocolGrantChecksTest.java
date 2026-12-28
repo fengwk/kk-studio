@@ -30,7 +30,7 @@ class ControlProtocolGrantChecksTest {
             .build();
     Grant upload = grant("file", operationId, 0, file.toByteString());
     String executionId = UUID.randomUUID().toString();
-    String turnId = UUID.randomUUID().toString();
+    String controlId = UUID.randomUUID().toString();
     Grant read =
         grant(
             "file",
@@ -49,7 +49,7 @@ class ControlProtocolGrantChecksTest {
                 .setCopy(
                     FileCopyGrant.newBuilder()
                         .setExecutionId(executionId)
-                        .setControlId(turnId)
+                        .setControlId(controlId)
                         .setReadPath("/from")
                         .setWritePath("/to"))
                 .build()
@@ -70,7 +70,7 @@ class ControlProtocolGrantChecksTest {
             0,
             ExecStreamGrant.newBuilder()
                 .setExecutionId(executionId)
-                .setControlId(turnId)
+                .setControlId(controlId)
                 .setWorkdir("/work")
                 .build()
                 .toByteString());

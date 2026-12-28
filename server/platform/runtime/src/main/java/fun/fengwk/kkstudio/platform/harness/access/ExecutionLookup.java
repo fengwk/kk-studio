@@ -11,7 +11,7 @@ public interface ExecutionLookup {
   Optional<Execution> find(UUID executionId);
 
   record Execution(
-      UUID turnId,
+      UUID controlId,
       UUID actor,
       UUID session,
       UUID rootThread,

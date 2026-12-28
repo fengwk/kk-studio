@@ -28,7 +28,7 @@ final class ShellJobCancellation {
       ThreadState thread,
       UUID jobId,
       UUID actorId,
-      UUID turnId,
+      UUID controlId,
       DriverRegistry drivers) {
     var found = tx.shellJobs().find(jobId);
     if (found.isPresent()) {
@@ -42,7 +42,7 @@ final class ShellJobCancellation {
       if (job.status().terminal() || job.cancelReason() != null) {
         return true;
       }
-      TurnAdmission.requireActor(tx, thread, turnId, actorId, drivers);
+      TurnAdmission.requireActor(tx, thread, controlId, actorId, drivers);
       ShellJobs.requestCancel(tx, jobId, JobCancelReason.USER);
       return true;
     }

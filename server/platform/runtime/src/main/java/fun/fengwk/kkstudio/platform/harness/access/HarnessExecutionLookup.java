@@ -68,7 +68,7 @@ public class HarnessExecutionLookup implements ExecutionLookup {
     }
     return Optional.of(
         new Execution(
-            turn.turnId(),
+            turn.controlId(),
             actor,
             active.sessionId(),
             active.rootThreadId(),

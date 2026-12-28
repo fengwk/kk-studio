@@ -166,14 +166,14 @@ class ExecutionOperationsTest {
                   public ExecutionResult receipt(
                       EnvironmentId source,
                       UUID sourceExecutionId,
-                      UUID turnId,
+                      UUID controlId,
                       List<String> args) {
                     observed.set(
                         source.value()
                             + ":"
                             + sourceExecutionId
                             + ":"
-                            + turnId
+                            + controlId
                             + ":"
                             + args.getFirst());
                     return ExecutionOperations.success(json, Map.of("confirmed", true));

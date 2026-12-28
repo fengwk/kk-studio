@@ -239,7 +239,7 @@ class ExecutionExitFinalAnswerTest {
               TurnControlCommands.identity(turnStartId, childId, root.rootEntryId(), settings());
           TurnIdentity identity =
               new TurnIdentity(
-                  base.turnId(),
+                  base.controlId(),
                   base.actorId(),
                   base.spaceId(),
                   new TurnIdentity.AgentRef(

@@ -839,7 +839,7 @@ class HarnessExecutionEligibilityPostgresTest {
                 ((TurnStartPayload)
                         tx.entries().find(copy.turnStartEntryId()).orElseThrow().payload())
                     .identity()
-                    .turnId()),
+                    .controlId()),
         copySource,
         destination,
         UUID.randomUUID());

@@ -210,7 +210,7 @@ public final class HistoryEntryPayloadJsonCodec {
       node.set("compaction", HistoryTurnStartJsonCodec.encodeCompactionStart(value.compaction()));
     }
     if (value.identity() != null) {
-      node.put("identity", value.identity().turnId().toString());
+      node.put("identity", value.identity().controlId().toString());
     }
     return node;
   }
@@ -421,7 +421,7 @@ public final class HistoryEntryPayloadJsonCodec {
     if (resolved == null) {
       throw new IllegalArgumentException(context + " snapshot " + reference + " does not exist");
     }
-    if (!reference.equals(resolved.turnId())) {
+    if (!reference.equals(resolved.controlId())) {
       throw new IllegalArgumentException(context + " snapshot control target mismatch");
     }
     return resolved;

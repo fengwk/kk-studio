@@ -121,7 +121,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
       return ExecutionOperations.invalid();
     }
     UUID local = execution.environment();
-    UUID turn = execution.turnId();
+    UUID turn = execution.controlId();
     try {
       if (!Boolean.TRUE.equals(
           transactions.execute(
@@ -170,7 +170,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
             .filter(
                 candidate ->
                     candidate.matches(
-                        Kind.COPY, source, execution.environment(), execution.turnId()))
+                        Kind.COPY, source, execution.environment(), execution.controlId()))
             .orElse(null);
     if (op == null) {
       return ExecutionOperations.forbidden();
@@ -203,7 +203,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
             .find(id)
             .filter(
                 op ->
-                    op.matches(Kind.COPY, source, execution.environment(), execution.turnId())
+                    op.matches(Kind.COPY, source, execution.environment(), execution.controlId())
                         && op.host().equals(execution.environment()))
             .orElse(null);
     if (registered == null) {

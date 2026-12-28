@@ -299,7 +299,8 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
       assertEquals(TurnStartReason.COMPACTION, compactionStart.reason());
       assertEquals(member.id(), compactionStart.identity().actorId());
       var body = mapper.readTree(receipt.getResponse().getContentAsString());
-      assertEquals(compactionStart.identity().turnId().toString(), body.path("turnId").asText());
+      assertEquals(
+          compactionStart.identity().controlId().toString(), body.path("controlId").asText());
       assertEquals(threadHead(threadId).toString(), body.path("turnStartEntryId").asText());
       assertEquals(
           compactionStart.compaction().childThreadId().toString(),
@@ -372,7 +373,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     assertEquals(actorId, parentStart.identity().agent().ownerId());
     assertEquals(0, HOST_CAPABILITY_CALLS.get(), "COMPACTION preparation must not call the host");
     var receipt = mapper.readTree(accepted.getResponse().getContentAsString());
-    assertEquals(parentStart.identity().turnId().toString(), receipt.path("turnId").asText());
+    assertEquals(parentStart.identity().controlId().toString(), receipt.path("controlId").asText());
     assertEquals(
         parentStart.compaction().childThreadId().toString(),
         receipt.path("childThreadId").asText());
@@ -384,7 +385,8 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 .header("Origin", ORIGIN)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    mapper.writeValueAsString(Map.of("turnId", parentStart.identity().turnId()))))
+                    mapper.writeValueAsString(
+                        Map.of("controlId", parentStart.identity().controlId()))))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.reason").value("MANUAL_COMPACTION_UNAVAILABLE"));
     assertEquals(beforeActiveRejection, persistedFacts(threadId));

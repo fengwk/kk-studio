@@ -7,11 +7,11 @@ import java.util.UUID;
 
 /** Durable acceptance of an independent compaction; only a summary plan has a child thread. */
 public record CompactThreadResult(
-    ThreadState thread, UUID turnId, UUID turnStartEntryId, UUID childThreadId) {
+    ThreadState thread, UUID controlId, UUID turnStartEntryId, UUID childThreadId) {
 
   public CompactThreadResult {
     thread = Objects.requireNonNull(thread, "thread");
-    turnId = Objects.requireNonNull(turnId, "turnId");
+    controlId = Objects.requireNonNull(controlId, "controlId");
     turnStartEntryId = Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
   }
 }

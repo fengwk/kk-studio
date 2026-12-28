@@ -71,7 +71,7 @@ class NulRequestBoundaryHttpTest {
   @Test
   void threadInputTextWithNulReturns400WithFieldPath() throws Exception {
     ObjectNode request = NODES.objectNode();
-    request.put("turnId", TURN.toString());
+    request.put("controlId", TURN.toString());
     request.putArray("contents").addObject().put("type", "TEXT").put("text", "a\u0000b");
     String body = StrictHttpJsonMapperTestSupport.get().writeValueAsString(request);
 

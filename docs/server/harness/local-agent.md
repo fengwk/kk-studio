@@ -40,7 +40,7 @@ Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`
 
 ## 流式投影、历史交接与原生交互
 
-一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_execution.id`）。运行行通过 `thread_id` 与 `launch_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_EXECUTION` 退出记录都使用运行 ID；执行授权登记与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
+一次执行的 `TurnIdentity.controlId` 保持不变，每次启动原生进程另行分配运行 ID（`local_execution.id`）。运行行通过 `thread_id` 与 `launch_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_EXECUTION` 退出记录都使用运行 ID；执行授权登记与 RelayGrants 使用冻结身份中的 `controlId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
 
 运行结束或停止后，Server 在确认进程已退出或从未启动时，一并删除 `local_execution` 和对应的 `LOCAL_EXECUTION` 工作。用户放弃等待不算确认退出。删除后再提交该次运行的问卷答案，返回 `409 LOCAL_QUESTION_NOT_ACTIVE`。空闲时续接和压缩读取 `local_thread_binding`，不依赖执行记录。
 
@@ -61,7 +61,7 @@ Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`
 | **步骤事件与事务** | bridge v5 帧经纯投影器转为步骤动作。每批最多 128 条事件或 1 MiB，在一个事务中写历史、检查点和游标，提交后 ACK 最后游标。主模型每次响应分别写 TURN_START、助手消息、顺序工具结果和 TURN_END；任务回执写 JOB_RESULT，不创建命令或请求 Work |
 | **原生会话复用与历史交接** | 仅在上次成功且确认退出、且以下信息（分支、会话、用户、Agent、环境、工作目录、准备结果与配置指纹、历史指针）完全一致时才复用 `nativeSessionId`（停止回合时清空绑定）。配置变化后不续接旧会话；历史头节点或配置变化后不能压缩旧会话。新建原生会话时自动摘取最近 ≤ **6** 条文本（每条 ≤ **600** 字符；任务结果与步数预算通知按内置 Agent 的模型输入文本计入，`history.md` 同样包含）包裹 `<handoff_context>`，并生成受管 Temp `history.md`（缺失直接拒绝启动） |
 | **忙时插话（Steer）** | 需能力探测与会话握手双确认，单条文本 ≤ **16 KiB**。Daemon 在投递前明确拒绝时（如附加附件路径后超过 **16 KiB**），插话保留在队列中，作为下一轮输入。投递结果未知时不自动重发 |
-| **原生问答与手动 `/compact`** | 待处理问卷同时携带执行 ID `turnId` 与运行 ID `runId`；前者用于匹配活动执行，后者用于通过 `/api/harness/threads/{threadId}/local-turns/{runId}/question` 提交或拒绝问卷，并定位请求回执。服务端通过运行的 `TURN_START` 解析执行身份并校验权限；答案 ≤ **16 KiB**，每次运行最多 **32** 个作答请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
+| **原生问答与手动 `/compact`** | 待处理问卷同时携带执行 ID `controlId` 与运行 ID `runId`；前者用于匹配活动执行，后者用于通过 `/api/harness/threads/{threadId}/local-turns/{runId}/question` 提交或拒绝问卷，并定位请求回执。服务端通过运行的 `TURN_START` 解析执行身份并校验权限；答案 ≤ **16 KiB**，每次运行最多 **32** 个作答请求（状态 `UNANSWERED` / `PENDING` / `UNKNOWN` / `REJECTED`）；空闲原生 `/compact` 仅在可复用同一 `nativeSessionId` 时开放，不建子线程，成功后写入 `NATIVE_COMPACTION` 并推进绑定 head |
 
 ## 平台说明与消息结构
 

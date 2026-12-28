@@ -137,7 +137,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                               .header("Origin", ORIGIN)
                               .header("Idempotency-Key", idempotencyKey.toString())
                               .contentType("application/json")
-                              .content(appendBody(scenario.turnId())))
+                              .content(appendBody(scenario.controlId())))
                       .andReturn());
       int commandPid = awaitBlockedQuery("from environment where id =", threadBarrierPid);
 
@@ -221,7 +221,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
                               .header("Origin", ORIGIN)
                               .header("Idempotency-Key", idempotencyKey.toString())
                               .contentType("application/json")
-                              .content(appendBody(scenario.turnId())))
+                              .content(appendBody(scenario.controlId())))
                       .andReturn());
       awaitBlockedQuery("from chat_space where id =", revokePid);
 
@@ -536,7 +536,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         turnResponse.getResponse().getStatus(),
         turnResponse.getResponse().getContentAsString());
     JsonNode turn = json(turnResponse);
-    UUID turnId = UUID.fromString(turn.path("turnId").asText());
+    UUID controlId = UUID.fromString(turn.path("controlId").asText());
     // The revocation key must be the space through which the HTTP turn was actually accepted.
     assertEquals(
         spaceId,
@@ -549,7 +549,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             """,
             UUID.class,
             threadId));
-    return new Scenario(spaceId, memberId, memberCookie, threadId, turnId, agentId);
+    return new Scenario(spaceId, memberId, memberCookie, threadId, controlId, agentId);
   }
 
   private void assertAcceptedCommand(UUID threadId, ThreadState before, UUID idempotencyKey) {
@@ -721,9 +721,9 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"Initial turn\"}]}";
   }
 
-  private static String appendBody(UUID turnId) {
-    return "{\"turnId\":\"%s\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Concurrent input\"}]}"
-        .formatted(turnId);
+  private static String appendBody(UUID controlId) {
+    return "{\"controlId\":\"%s\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"Concurrent input\"}]}"
+        .formatted(controlId);
   }
 
   private JsonNode json(MvcResult result) throws Exception {
@@ -735,7 +735,12 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
   }
 
   private record Scenario(
-      UUID spaceId, UUID memberId, Cookie memberCookie, UUID threadId, UUID turnId, UUID agentId) {}
+      UUID spaceId,
+      UUID memberId,
+      Cookie memberCookie,
+      UUID threadId,
+      UUID controlId,
+      UUID agentId) {}
 
   private record ThreadRow(long nextCommandSequence, long version, UUID headEntryId) {}
 

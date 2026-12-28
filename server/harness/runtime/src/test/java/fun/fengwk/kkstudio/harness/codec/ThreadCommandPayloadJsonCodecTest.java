@@ -34,7 +34,7 @@ class ThreadCommandPayloadJsonCodecTest {
   @Test
   void roundTripsSupportedPayloads() {
     TurnIdentity identity = identity();
-    Function<UUID, TurnIdentity> resolver = Map.of(identity.turnId(), identity)::get;
+    Function<UUID, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
     List<ThreadCommandPayload> payloads =
         List.of(
             new UserMessageCommandPayload(user("hello")),
@@ -78,7 +78,7 @@ class ThreadCommandPayloadJsonCodecTest {
   @Test
   void encodesStableIdentityReferenceAndRejectsLegacyOrUnresolvedValues() {
     TurnIdentity identity = identity();
-    Function<UUID, TurnIdentity> resolver = Map.of(identity.turnId(), identity)::get;
+    Function<UUID, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
     for (ThreadCommandPayload payload :
         List.of(
             new UserMessageCommandPayload(user("user"), identity, null, null),
@@ -86,7 +86,7 @@ class ThreadCommandPayloadJsonCodecTest {
       String encoded = codec.encode(payload);
       ObjectNode node = (ObjectNode) codecNode(encoded);
       assertTrue(node.get("identity").isString());
-      assertEquals(identity.turnId().toString(), node.get("identity").stringValue());
+      assertEquals(identity.controlId().toString(), node.get("identity").stringValue());
       assertFalse(node.get("identity").toString().contains("actorId"));
       assertEquals(payload, codec.decode(payload.type(), encoded, resolver));
       assertThrows(IllegalArgumentException.class, () -> codec.decode(payload.type(), encoded));
@@ -94,7 +94,7 @@ class ThreadCommandPayloadJsonCodecTest {
       ObjectNode legacyTurnNode = (ObjectNode) codecNode(encoded);
       legacyTurnNode.set(
           "identity",
-          JsonNodeFactory.instance.objectNode().put("turnId", identity.turnId().toString()));
+          JsonNodeFactory.instance.objectNode().put("turnId", identity.controlId().toString()));
       String legacyTurnJson = legacyTurnNode.toString();
       assertThrows(
           IllegalArgumentException.class,
@@ -124,7 +124,7 @@ class ThreadCommandPayloadJsonCodecTest {
     for (ObjectNode corrupted :
         List.of(
             withIdentity(encoded, "not-a-uuid"),
-            withIdentity(encoded, identity.turnId().toString().replace("-", "")),
+            withIdentity(encoded, identity.controlId().toString().replace("-", "")),
             withIdentityNumber(encoded))) {
       assertThrows(
           IllegalArgumentException.class,
@@ -132,7 +132,7 @@ class ThreadCommandPayloadJsonCodecTest {
               codec.decode(
                   ThreadCommandType.USER_MESSAGE,
                   corrupted.toString(),
-                  Map.of(identity.turnId(), identity)::get));
+                  Map.of(identity.controlId(), identity)::get));
     }
   }
 

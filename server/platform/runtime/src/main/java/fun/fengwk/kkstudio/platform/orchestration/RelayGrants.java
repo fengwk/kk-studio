@@ -200,7 +200,7 @@ public final class RelayGrants implements AutoCloseable {
       return null;
     }
     if (!execRegistered(
-        executionId, execution.turnId(), operationId, source.environmentId(), target)) {
+        executionId, execution.controlId(), operationId, source.environmentId(), target)) {
       return null;
     }
     Grant grant =
@@ -210,7 +210,7 @@ public final class RelayGrants implements AutoCloseable {
             operationId,
             ExecStreamGrant.newBuilder()
                 .setExecutionId(executionId.toString())
-                .setControlId(execution.turnId().toString())
+                .setControlId(execution.controlId().toString())
                 .setWorkdir(workdir)
                 .build()
                 .toByteString());
@@ -220,7 +220,7 @@ public final class RelayGrants implements AutoCloseable {
   public Target issueCopyDaemon(UUID targetId, CopyScope scope) {
     UUID executionId = scope.executionId();
     var execution = executions.find(executionId).orElse(null);
-    if (execution == null || !scope.turnId().equals(execution.turnId())) {
+    if (execution == null || !scope.controlId().equals(execution.controlId())) {
       return null;
     }
     Daemon source = readyDaemon(execution.environment());
@@ -235,7 +235,7 @@ public final class RelayGrants implements AutoCloseable {
     FileCopyGrant.Builder copy =
         FileCopyGrant.newBuilder()
             .setExecutionId(executionId.toString())
-            .setControlId(execution.turnId().toString());
+            .setControlId(execution.controlId().toString());
     if (scope.mode().equals("read")) {
       copy.setReadPath(scope.path());
     } else {
@@ -677,7 +677,7 @@ public final class RelayGrants implements AutoCloseable {
             copy ? Kind.COPY : Kind.EXEC,
             entry.owner().holderId(),
             execution.environment(),
-            execution.turnId())
+            execution.controlId())
         && (op.host().equals(target) && op.instance().toString().equals(entry.daemonInstanceId())
             || copy && target.equals(op.copyFrom()));
   }
@@ -791,12 +791,12 @@ public final class RelayGrants implements AutoCloseable {
   }
 
   private boolean execRegistered(
-      UUID executionId, UUID turnId, UUID operationId, UUID source, Daemon target) {
+      UUID executionId, UUID controlId, UUID operationId, UUID source, Daemon target) {
     return operationLedger
         .authorized(operationId)
         .filter(
             op ->
-                op.matches(Kind.EXEC, executionId, source, turnId)
+                op.matches(Kind.EXEC, executionId, source, controlId)
                     && op.host().equals(target.environmentId())
                     && op.instance().equals(target.instanceId()))
         .isPresent();
@@ -805,7 +805,7 @@ public final class RelayGrants implements AutoCloseable {
   private boolean copyRegistered(CopyScope scope, UUID source, Daemon target) {
     return operationLedger
         .authorized(scope.operationId())
-        .filter(op -> op.matches(Kind.COPY, scope.executionId(), source, scope.turnId()))
+        .filter(op -> op.matches(Kind.COPY, scope.executionId(), source, scope.controlId()))
         .filter(
             op ->
                 switch (scope.mode()) {

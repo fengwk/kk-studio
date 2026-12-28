@@ -570,7 +570,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `control_id` | `uuid` | PK | 无外键：现有控制目标 UUID（Java TurnIdentity.turnId），作为控制授权快照主键一次性创建后不可变 |
+| `control_id` | `uuid` | PK | 无外键：现有控制目标 UUID（Java TurnIdentity.controlId），作为控制授权快照主键一次性创建后不可变 |
 | `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 锚定原 Thread 所属 Session UUID（与 thread_id 组成到 harness_thread(session_id,id) 的延迟外键，ON DELETE CASCADE） |
 | `thread_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 锚定原 Thread UUID；同根压缩子 Thread 可复用该控制授权，跨 Session 或不同执行根不得借用 |
 | `actor_id` | `uuid` | `NOT NULL`，FK `studio_user` | 冻结的发起操作人账号 UUID（外键引用 studio_user），历史归属不随账号状态或 Thread 当前用户改写 |
@@ -785,7 +785,7 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | Local 原生执行（原生进程运行）唯一标识与 runId，不是逻辑 TurnIdentity.turnId |
+| `id` | `uuid` | PK，`NOT NULL` | Local 原生执行（原生进程运行）唯一标识与 runId，不是逻辑 TurnIdentity.controlId |
 | `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread`、`harness_entry` | 所属会话 ID |
 | `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
 | `launch_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 启动原生执行时的 TURN_START Entry ID |

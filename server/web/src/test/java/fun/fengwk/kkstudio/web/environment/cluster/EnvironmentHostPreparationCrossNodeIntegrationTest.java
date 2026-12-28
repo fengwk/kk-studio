@@ -311,7 +311,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     awaitTurnEnd(sessionId);
     String effective = hostRules(sessionId);
     assertTrue(effective.contains("cross-node-host-rule-marker"), effective);
-    assertNotNull(started.required("turnId"));
+    assertNotNull(started.required("controlId"));
 
     // The owner node produces the same host rule evidence when it handles its own request.
     JsonNode ownerCreated =
@@ -337,7 +337,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             200);
     awaitTurnEnd(ownerSession);
     assertEquals(effective, hostRules(ownerSession));
-    assertNotNull(ownerTurn.required("turnId"));
+    assertNotNull(ownerTurn.required("controlId"));
 
     // Fork probes the same owner directly from the other Studio node.
     String turnEndId =
@@ -1550,7 +1550,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         turnBody(head(client, origin, path), agentId))),
             200)
-        .required("turnId")
+        .required("controlId")
         .asString();
   }
 
@@ -1581,7 +1581,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       Files.delete(hold);
       var started = response.get(30, TimeUnit.SECONDS);
       assertEquals(200, started.statusCode(), started.body());
-      return JSON.readTree(started.body()).required("turnId").asString();
+      return JSON.readTree(started.body()).required("controlId").asString();
     } finally {
       Files.deleteIfExists(hold);
     }
@@ -1637,7 +1637,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body)),
             202)
-        .required("turnId")
+        .required("controlId")
         .asString();
   }
 

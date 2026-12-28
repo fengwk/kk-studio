@@ -64,14 +64,15 @@ public sealed interface TurnCommand {
     }
   }
 
-  record Append(UUID threadId, UUID actorId, UUID idempotencyKey, UUID turnId, AgentMessage message)
+  record Append(
+      UUID threadId, UUID actorId, UUID idempotencyKey, UUID controlId, AgentMessage message)
       implements TurnCommand {
 
     public Append {
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(actorId, "actorId");
       Objects.requireNonNull(idempotencyKey, "idempotencyKey");
-      Objects.requireNonNull(turnId, "turnId");
+      Objects.requireNonNull(controlId, "controlId");
       Objects.requireNonNull(message, "message");
     }
   }

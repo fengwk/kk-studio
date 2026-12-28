@@ -268,10 +268,10 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     var target = runtime.findActiveTurn(root.threadId()).orElseThrow();
     var first =
         new TurnCommand.Append(
-            root.threadId(), actor, UUID.randomUUID(), opened.turnId(), message(appendReceipt));
+            root.threadId(), actor, UUID.randomUUID(), opened.controlId(), message(appendReceipt));
     var second =
         new TurnCommand.Append(
-            root.threadId(), actor, UUID.randomUUID(), opened.turnId(), first.message());
+            root.threadId(), actor, UUID.randomUUID(), opened.controlId(), first.message());
     var startTogether = new CyclicBarrier(2);
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       var left = threads.submit(() -> compete(startTogether, writes, first, target));

@@ -119,7 +119,7 @@ public class HarnessThreadController {
   }
 
   /**
-   * 独立准入手动压缩：空闲请求按 head CAS，活跃请求绑定明确 turnId；返回 202 Accepted。
+   * 独立准入手动压缩：空闲请求按 head CAS，活跃请求绑定明确 controlId；返回 202 Accepted。
    *
    * <p>压缩会产生 Turn / model invocation / 后续 work；身份与执行授权只从认证和当前服务端状态解析。
    */
@@ -147,8 +147,8 @@ public class HarnessThreadController {
       StudioPrincipal principal) {
     SetThreadYoloCommand command =
         HarnessRuntimeRequestMapper.toSetThreadYoloCommand(threadId.toString(), request);
-    UUID turnId = HarnessRuntimeRequestMapper.toTurnYoloTurnId(request);
-    return threadService.updateYolo(principal, command, turnId);
+    UUID controlId = HarnessRuntimeRequestMapper.toTurnYoloControlId(request);
+    return threadService.updateYolo(principal, command, controlId);
   }
 
   @PostMapping("/{threadId}/jobs/{jobId}/cancel")
@@ -159,7 +159,7 @@ public class HarnessThreadController {
       @RequestBody HarnessJobCancelDTO request,
       StudioPrincipal principal) {
     threadService.cancelJob(
-        principal, threadId, jobId, HarnessRuntimeRequestMapper.toJobCancelTurnId(request));
+        principal, threadId, jobId, HarnessRuntimeRequestMapper.toJobCancelControlId(request));
   }
 
   /** 停止当前 Thread 与完整后代，返回聚合回执（stopRequestId + version CAS 幂等）。 */

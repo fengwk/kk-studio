@@ -66,11 +66,11 @@ public record EnvironmentCapabilityExecutionRequest(
   }
 
   /** Frozen execution identity vouched for by Studio on the authenticated control stream. */
-  public record Execution(UUID executionId, UUID turnId, String cwd) {
+  public record Execution(UUID executionId, UUID controlId, String cwd) {
 
     public Execution {
       Objects.requireNonNull(executionId, "executionId");
-      Objects.requireNonNull(turnId, "turnId");
+      Objects.requireNonNull(controlId, "controlId");
       Objects.requireNonNull(cwd, "cwd");
     }
   }

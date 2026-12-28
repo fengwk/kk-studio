@@ -123,7 +123,7 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | --- | --- |
 | `kk-cli agent list [--cursor <cursor>]` | `items` 每页至多 100 个，合并本人和当前空间共享的可用 Agent，按 UUID 排序。不可见项可能使当前页不足 100 个；继续使用 `nextCursor`，直到它为空 |
 | `kk-cli agent inspect <agent-id>` | 查看单个可用 Agent 的 ID、所有者、名称、说明、驱动及绑定环境和运行时信息，不返回提示词、凭据或工具授权 |
-| `kk-cli thread status [--thread <id>]` | 默认查看当前执行树的公开根。指定 ID 时只允许当前空间内可见的公开 Thread。返回所属会话、名称、历史头、版本、更新时间和 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE` 状态 |
+| `kk-cli thread status [--thread <id>]` | 默认查看当前执行树的公开根。指定 ID 时只允许当前空间内可见的公开 Thread。返回所属会话、名称、历史头、版本、更新时间、活动控制目标 `activeControlId`（无目标时为空）和 `RUNNING`、`WAITING`、`EXIT_PENDING` 或 `IDLE` 状态 |
 
 列表游标只用于同一空间内翻页。能读取其他会话的状态，不代表可以向其中写入或停止任务。
 

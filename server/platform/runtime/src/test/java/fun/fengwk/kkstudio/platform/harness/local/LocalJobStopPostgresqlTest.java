@@ -151,7 +151,9 @@ class LocalJobStopPostgresqlTest {
     var unsupported =
         assertThrows(
             DomainException.class,
-            () -> runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.turnId()));
+            () ->
+                runtime.cancelJob(
+                    seed.threadId(), "one", identity.actorId(), identity.controlId()));
     assertEquals("JOB_STOP_UNSUPPORTED", unsupported.reason());
     store.transaction(
         tx -> {
@@ -174,7 +176,7 @@ class LocalJobStopPostgresqlTest {
                 DomainException.class,
                 () ->
                     runtime.cancelJob(
-                        seed.threadId(), "one", identity.actorId(), identity.turnId()))
+                        seed.threadId(), "one", identity.actorId(), identity.controlId()))
             .reason());
     store.transaction(
         tx -> {
@@ -188,18 +190,20 @@ class LocalJobStopPostgresqlTest {
         });
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(seed.threadId(), "one", UUID.randomUUID(), identity.turnId()));
+        () -> runtime.cancelJob(seed.threadId(), "one", UUID.randomUUID(), identity.controlId()));
     assertThrows(
         DomainException.class,
         () -> runtime.cancelJob(seed.threadId(), "one", identity.actorId(), UUID.randomUUID()));
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(seed.threadId(), "missing", identity.actorId(), identity.turnId()));
+        () ->
+            runtime.cancelJob(
+                seed.threadId(), "missing", identity.actorId(), identity.controlId()));
     long initialVersion = runtime.getThreadSnapshot(seed.threadId()).thread().version();
-    runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.turnId());
+    runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.controlId());
     long stoppingVersion = runtime.getThreadSnapshot(seed.threadId()).thread().version();
     assertTrue(stoppingVersion > initialVersion);
-    runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.turnId());
+    runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.controlId());
     assertEquals(stoppingVersion, runtime.getThreadSnapshot(seed.threadId()).thread().version());
     var jobs = runtime.getThreadSnapshot(seed.threadId()).jobs();
     assertEquals(
@@ -222,7 +226,8 @@ class LocalJobStopPostgresqlTest {
               () -> {
                 start.await();
                 try {
-                  runtime.cancelJob(seed.threadId(), "two", identity.actorId(), identity.turnId());
+                  runtime.cancelJob(
+                      seed.threadId(), "two", identity.actorId(), identity.controlId());
                 } catch (DomainException stoppedFirst) {
                   assertEquals(DomainErrorCode.NOT_FOUND, stoppedFirst.code());
                   assertTrue(
@@ -240,7 +245,7 @@ class LocalJobStopPostgresqlTest {
     }
     assertThrows(
         DomainException.class,
-        () -> runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.turnId()));
+        () -> runtime.cancelJob(seed.threadId(), "one", identity.actorId(), identity.controlId()));
     boolean hasStops =
         store.transaction(
             tx ->

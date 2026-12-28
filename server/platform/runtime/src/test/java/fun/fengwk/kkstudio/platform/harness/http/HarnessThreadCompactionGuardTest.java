@@ -39,12 +39,12 @@ class HarnessThreadCompactionGuardTest {
   void occupiedThreadRejectsActiveCompactionAfterAuthorizationAndBeforeRuntime() {
     UUID actorId = UUID.randomUUID();
     UUID threadId = UUID.randomUUID();
-    UUID turnId = UUID.randomUUID();
+    UUID controlId = UUID.randomUUID();
     HarnessRuntime runtime = mock(HarnessRuntime.class);
     HarnessTurnAuthorization authorization = mock(HarnessTurnAuthorization.class);
     ThreadOperationAdmission admission = mock(ThreadOperationAdmission.class);
     TurnIdentity active = mock(TurnIdentity.class);
-    when(active.turnId()).thenReturn(turnId);
+    when(active.controlId()).thenReturn(controlId);
     when(runtime.findActiveTurn(threadId)).thenReturn(Optional.of(active));
     when(runtime.findRootThreadId(threadId)).thenReturn(Optional.of(threadId));
     PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
@@ -76,7 +76,7 @@ class HarnessThreadCompactionGuardTest {
                 service.compact(
                     new StudioPrincipal(actorId, StudioRole.USER),
                     new HarnessRuntimeRequestMapper.ManualCompactionTarget(
-                        threadId, null, turnId)));
+                        threadId, null, controlId)));
 
     assertEquals("WORKSPACE_OPERATION_CONFLICT", error.reason());
     var order = inOrder(authorization, admission);

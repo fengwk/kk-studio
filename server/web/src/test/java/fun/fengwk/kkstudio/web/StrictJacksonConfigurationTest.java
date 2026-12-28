@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.web;
 
 import static fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures.jsonObject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -11,17 +13,30 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionExitDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessJobCancelDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelOverrideDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolApprovalDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolInputDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsBackendNetworkDTO;
 
 import java.math.BigDecimal;
@@ -144,7 +159,7 @@ class StrictJacksonConfigurationTest {
           String requestJson =
               "{\"expectedHeadEntryId\":\"00000000-0000-0000-0000-000000000001\","
                   + "\"agentId\":\"00000000-0000-0000-0000-000000000002\","
-                  + "\"modelOverride\":null,\"turnId\":null,"
+                  + "\"modelOverride\":null,\"controlId\":null,"
                   + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}";
 
           HarnessTurnSubmissionDTO dto =
@@ -153,7 +168,7 @@ class StrictJacksonConfigurationTest {
           assertEquals("00000000-0000-0000-0000-000000000001", dto.expectedHeadEntryId());
           assertEquals("00000000-0000-0000-0000-000000000002", dto.agentId());
           assertNull(dto.modelOverride());
-          assertNull(dto.turnId());
+          assertNull(dto.controlId());
 
           HarnessTurnSubmissionDTO builtin =
               mapper.readValue(
@@ -184,6 +199,159 @@ class StrictJacksonConfigurationTest {
                   mapper.readValue(
                       requestJson.replace("\"contents\"", "\"unknown\":true,\"contents\""),
                       HarnessTurnSubmissionDTO.class));
+        });
+  }
+
+  @Test
+  void controlIdentifierRequestsUseControlIdAndRejectLegacyTurnId() {
+    runner.run(
+        context -> {
+          JsonMapper mapper =
+              HttpBoundaryConfiguration.strictHttpMapper(context.getBean(JsonMapper.class));
+          String control = "00000000-0000-0000-0000-000000000501";
+          String other = "00000000-0000-0000-0000-000000000502";
+          record ControlRequest(Class<?> type, String json) {}
+          List<ControlRequest> cases =
+              List.of(
+                  new ControlRequest(
+                      HarnessTurnSubmissionDTO.class,
+                      "{\"controlId\":\""
+                          + control
+                          + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}"),
+                  new ControlRequest(
+                      HarnessThreadCompactDTO.class, "{\"controlId\":\"" + control + "\"}"),
+                  new ControlRequest(
+                      HarnessThreadStopDTO.class,
+                      "{\"controlId\":\""
+                          + control
+                          + "\",\"stopRequestId\":\""
+                          + other
+                          + "\",\"expectedVersion\":\"1\"}"),
+                  new ControlRequest(
+                      HarnessThreadYoloUpdateDTO.class,
+                      "{\"controlId\":\"" + control + "\",\"yoloEnabled\":true}"),
+                  new ControlRequest(
+                      HarnessJobCancelDTO.class, "{\"controlId\":\"" + control + "\"}"),
+                  new ControlRequest(
+                      HarnessToolApprovalDTO.class,
+                      "{\"controlId\":\""
+                          + control
+                          + "\",\"decision\":\"ALLOW\",\"decisionId\":\""
+                          + other
+                          + "\"}"),
+                  new ControlRequest(
+                      HarnessToolInputDTO.class,
+                      "{\"type\":\"ANSWER\",\"controlId\":\""
+                          + control
+                          + "\",\"submissionId\":\""
+                          + other
+                          + "\",\"questionId\":\""
+                          + other
+                          + "\",\"answers\":[[\"a\"]]}"),
+                  new ControlRequest(
+                      HarnessToolInputDTO.class,
+                      "{\"type\":\"DECLINE\",\"controlId\":\""
+                          + control
+                          + "\",\"submissionId\":\""
+                          + other
+                          + "\"}"));
+
+          for (ControlRequest c : cases) {
+            Object parsed = mapper.readValue(c.json(), c.type());
+            JsonNode serialized = mapper.readTree(mapper.writeValueAsString(parsed));
+            assertEquals(control, serialized.path("controlId").asString());
+            assertFalse(serialized.has("turnId"));
+
+            String legacyOnly =
+                c.json()
+                    .replace("\"controlId\":\"" + control + "\"", "\"turnId\":\"" + control + "\"");
+            String both =
+                c.json()
+                    .replace(
+                        "\"controlId\":\"" + control + "\"",
+                        "\"controlId\":\"" + control + "\",\"turnId\":\"" + other + "\"");
+            assertNotEquals(c.json(), legacyOnly);
+            assertNotEquals(c.json(), both);
+            assertThrows(JacksonException.class, () -> mapper.readValue(legacyOnly, c.type()));
+            assertThrows(JacksonException.class, () -> mapper.readValue(both, c.type()));
+          }
+        });
+  }
+
+  @Test
+  void controlIdentifierResponsesKeepControlRunAndEntryIdsDistinct() {
+    runner.run(
+        context -> {
+          JsonMapper mapper = context.getBean(JsonMapper.class);
+          String control = "00000000-0000-0000-0000-000000000501";
+          String run = "00000000-0000-0000-0000-000000000601";
+          String entry = "00000000-0000-0000-0000-000000000701";
+
+          var question =
+              new InteractionDTO.LocalQuestion(
+                  "00000000-0000-0000-0000-000000000801",
+                  "00000000-0000-0000-0000-000000000802",
+                  "00000000-0000-0000-0000-000000000803",
+                  "00000000-0000-0000-0000-000000000804",
+                  "00000000-0000-0000-0000-000000000805",
+                  control,
+                  run,
+                  "q-1",
+                  InteractionDTO.LocalQuestion.AnswerStatus.UNANSWERED,
+                  null,
+                  "{}",
+                  Instant.ofEpochMilli(1L));
+          String questionJson = mapper.writerFor(InteractionDTO.class).writeValueAsString(question);
+          JsonNode questionNode = mapper.readTree(questionJson);
+          assertEquals(control, questionNode.path("controlId").asString());
+          assertEquals(run, questionNode.path("runId").asString());
+          assertNotEquals(
+              questionNode.path("controlId").asString(), questionNode.path("runId").asString());
+          assertFalse(questionNode.has("turnId"));
+          assertEquals(question, mapper.readValue(questionJson, InteractionDTO.class));
+
+          var receipt =
+              new HarnessTurnReceiptDTO(
+                  "00000000-0000-0000-0000-000000000803",
+                  "00000000-0000-0000-0000-000000000802",
+                  1L,
+                  control);
+          JsonNode receiptNode = mapper.readTree(mapper.writeValueAsString(receipt));
+          assertEquals(control, receiptNode.path("controlId").asString());
+          assertFalse(receiptNode.has("turnId"));
+          assertEquals(
+              receipt,
+              mapper.readValue(mapper.writeValueAsString(receipt), HarnessTurnReceiptDTO.class));
+
+          var exit = new HarnessExecutionExitDTO();
+          exit.setExecutionId(run);
+          exit.setKind(ExecutionExitKind.TOOL);
+          exit.setRegisteredAt(Instant.ofEpochMilli(2L));
+          exit.setControlId(control);
+          exit.setExpectedVersion(3L);
+          JsonNode exitNode = mapper.readTree(mapper.writeValueAsString(exit));
+          assertEquals(control, exitNode.path("controlId").asString());
+          assertEquals(run, exitNode.path("executionId").asString());
+          assertNotEquals(
+              exitNode.path("controlId").asString(), exitNode.path("executionId").asString());
+          assertFalse(exitNode.has("turnId"));
+
+          var snapshot = new HarnessThreadSnapshotDTO();
+          snapshot.setActiveControlId(control);
+          JsonNode snapshotNode = mapper.readTree(mapper.writeValueAsString(snapshot));
+          assertEquals(control, snapshotNode.path("activeControlId").asString());
+          assertFalse(snapshotNode.has("activeTurnId"));
+
+          var compact = new HarnessThreadCompactResultDTO();
+          compact.setControlId(control);
+          compact.setTurnStartEntryId(entry);
+          JsonNode compactNode = mapper.readTree(mapper.writeValueAsString(compact));
+          assertEquals(control, compactNode.path("controlId").asString());
+          assertEquals(entry, compactNode.path("turnStartEntryId").asString());
+          assertNotEquals(
+              compactNode.path("controlId").asString(),
+              compactNode.path("turnStartEntryId").asString());
+          assertFalse(compactNode.has("turnId"));
         });
   }
 

@@ -89,7 +89,7 @@ final class StopControl {
     return stop(
         new StopCommand(command.threadId(), command.stopRequestId(), command.expectedVersion()),
         command.actorId(),
-        command.turnId(),
+        command.controlId(),
         afterCommit);
   }
 
@@ -98,7 +98,7 @@ final class StopControl {
       UUID parentThreadId,
       UUID jobId,
       UUID actorId,
-      UUID turnId,
+      UUID controlId,
       Consumer<Commit> afterCommit) {
     var join =
         tx.joins()
@@ -119,7 +119,7 @@ final class StopControl {
       return;
     }
     var parent = tx.threads().find(parentThreadId).orElseThrow();
-    TurnAdmission.requireActor(tx, parent, turnId, actorId, driverRegistry);
+    TurnAdmission.requireActor(tx, parent, controlId, actorId, driverRegistry);
     stopChild(tx, child, JobCancelReason.USER, afterCommit);
   }
 
@@ -184,7 +184,7 @@ final class StopControl {
   }
 
   void cancelJob(
-      UUID threadId, String jobId, UUID actorId, UUID turnId, Consumer<Commit> afterCommit) {
+      UUID threadId, String jobId, UUID actorId, UUID controlId, Consumer<Commit> afterCommit) {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, threadId);
@@ -195,7 +195,7 @@ final class StopControl {
             /* Native IDs are opaque. */
           }
           if (invocation != null && tx.joins().find(invocation).isPresent()) {
-            cancelJoinJob(tx, threadId, invocation, actorId, turnId, afterCommit);
+            cancelJoinJob(tx, threadId, invocation, actorId, controlId, afterCommit);
           } else {
             var thread =
                 tx.threads()
@@ -209,13 +209,13 @@ final class StopControl {
                         .isPresent();
             if (invocation != null
                 && ShellJobCancellation.cancel(
-                    tx, thread, invocation, actorId, turnId, driverRegistry)) {
+                    tx, thread, invocation, actorId, controlId, driverRegistry)) {
               UUID cancelled = invocation;
               if (pending) {
                 store.afterCommit(() -> shellCanceller.accept(cancelled));
               }
             } else {
-              cancelNativeJob(tx, threadId, jobId, actorId, turnId);
+              cancelNativeJob(tx, threadId, jobId, actorId, controlId);
             }
           }
           return null;
@@ -223,7 +223,7 @@ final class StopControl {
   }
 
   private void cancelNativeJob(
-      HarnessStore.Transaction tx, UUID threadId, String jobId, UUID actorId, UUID turnId) {
+      HarnessStore.Transaction tx, UUID threadId, String jobId, UUID actorId, UUID controlId) {
     var thread =
         tx.threads()
             .lock(threadId)
@@ -235,7 +235,7 @@ final class StopControl {
         || driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).isEmpty()) {
       throw DomainException.notFound("job", "Job not found");
     }
-    TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
+    TurnAdmission.requireActor(tx, thread, controlId, actorId, driverRegistry);
     var request = driver.cancelJob(thread, jobId, DriverCommits.of(tx, driver.id()));
     if (request == null) {
       throw DomainException.notFound("job", "Job not found");
@@ -391,43 +391,44 @@ final class StopControl {
   }
 
   private Commit stop(
-      StopCommand command, UUID actorId, UUID turnId, Consumer<Commit> afterCommit) {
+      StopCommand command, UUID actorId, UUID controlId, Consumer<Commit> afterCommit) {
     Objects.requireNonNull(command, "command");
     Objects.requireNonNull(afterCommit, "afterCommit");
     return store.transaction(
         tx -> {
-          Commit commit = stop(tx, command, actorId, turnId);
+          Commit commit = stop(tx, command, actorId, controlId);
           // 进程内取消绑定物理 commit：无外层事务时 Stop 事务提交后触发，加入外层事务时只在外层真正提交后触发，回滚不触发。
           store.afterCommit(() -> afterCommit.accept(commit));
           return commit;
         });
   }
 
-  private Commit stop(HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID turnId) {
+  private Commit stop(
+      HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID controlId) {
     // 树锁必须在任何业务行锁之前获取
     ThreadTreeLocks.lockForThread(tx, command.threadId());
     StopTreeCollector.Tree tree = StopTreeCollector.collect(tx, command);
-    return stopLocked(tx, command, actorId, turnId, tree, lockSessionsAndThreads(tx, tree));
+    return stopLocked(tx, command, actorId, controlId, tree, lockSessionsAndThreads(tx, tree));
   }
 
   private Commit stopLocked(
       HarnessStore.Transaction tx,
       StopCommand command,
       UUID actorId,
-      UUID turnId,
+      UUID controlId,
       StopTreeCollector.Tree tree,
       Map<UUID, ThreadState> lockedThreads) {
     ThreadState lockedTarget = lockedThreads.get(command.threadId());
     Optional<Commit> replayed = replayStoredStop(tx, command, lockedTarget);
     if (replayed.isPresent()) {
       if (actorId != null) {
-        requireStopReplayTurn(tx, command, actorId, turnId);
+        requireStopReplayTurn(tx, command, actorId, controlId);
       }
       return replayed.get();
     }
     if (actorId != null) {
       // 首次 Stop 必须验证目标属于当前 actor/turn；重放身份核对只读 root 回执持久化的目标对。
-      stopIdentity(tx, lockedTarget, turnId, actorId);
+      stopIdentity(tx, lockedTarget, controlId, actorId);
     }
     List<StopTreeCollector.Candidate> toStop = requireUnusedStopIdentities(tx, tree, lockedThreads);
     List<ThreadStopContext> contexts = lockStopRows(tx, toStop);
@@ -439,17 +440,17 @@ final class StopControl {
         TurnEndReason.USER_STOP,
         JobCancelReason.USER,
         actorId,
-        actorId == null ? null : turnId);
+        actorId == null ? null : controlId);
   }
 
   private TurnIdentity stopIdentity(
-      HarnessStore.Transaction tx, ThreadState thread, UUID turnId, UUID actorId) {
-    // STOPPED 隐藏活动身份；仍等待退出的本地运行允许携原 turnId 重放停止。
+      HarnessStore.Transaction tx, ThreadState thread, UUID controlId, UUID actorId) {
+    // STOPPED 隐藏活动身份；仍等待退出的本地运行允许携原 controlId 重放停止。
     TurnIdentity closed =
         thread.executionControl().isStopped() ? closedLocalAwaitingExit(tx, thread) : null;
-    return matchesIdentity(closed, actorId, turnId)
+    return matchesIdentity(closed, actorId, controlId)
         ? closed
-        : TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
+        : TurnAdmission.requireActor(tx, thread, controlId, actorId, driverRegistry);
   }
 
   private static TurnIdentity closedLocalAwaitingExit(
@@ -480,13 +481,13 @@ final class StopControl {
   }
 
   private static void requireStopReplayTurn(
-      HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID turnId) {
+      HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID controlId) {
     StoppedThreadReceipt rootReceipt =
         tx.stops().findReceipt(command.threadId(), command.stopRequestId()).orElseThrow();
     // 只比较首次持久化的 root 目标对，绝不扫历史 TurnStart 或混配取消命令；系统停止的目标对为空，不可被 actor 冒充。
     if (rootReceipt.actorId() != null
         && rootReceipt.actorId().equals(actorId)
-        && rootReceipt.controlId().equals(turnId)) {
+        && rootReceipt.controlId().equals(controlId)) {
       return;
     }
     throw conflict(
@@ -494,10 +495,10 @@ final class StopControl {
         "stop request does not belong to this actor and turn");
   }
 
-  private static boolean matchesIdentity(TurnIdentity identity, UUID actorId, UUID turnId) {
+  private static boolean matchesIdentity(TurnIdentity identity, UUID actorId, UUID controlId) {
     return identity != null
         && identity.actorId().equals(actorId)
-        && identity.turnId().equals(turnId);
+        && identity.controlId().equals(controlId);
   }
 
   /** 规范锁序：Sessions (KEY SHARE) → Threads (FOR UPDATE, UuidOrder)。 */

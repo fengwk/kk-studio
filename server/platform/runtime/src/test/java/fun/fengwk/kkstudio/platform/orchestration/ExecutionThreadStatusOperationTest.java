@@ -76,7 +76,9 @@ class ExecutionThreadStatusOperationTest {
       assertThat(node.path("sessionId").asString()).isEqualTo(SESSION.toString());
       assertThat(node.path("status").asString()).isEqualTo(state.name());
       assertThat(node.path("headEntryId").asString()).isEqualTo(HEAD.toString());
-      assertThat(node.path("activeTurnId").asString()).isEqualTo(active.turnId().toString());
+      assertThat(node.path("activeControlId").asString()).isEqualTo(active.controlId().toString());
+      assertThat(node.path("activeControlId").asString()).isNotEqualTo(HEAD.toString());
+      assertThat(node.has("activeTurnId")).isFalse();
       assertThat(node.path("version").asLong()).isEqualTo(thread.version());
       assertThat(node.path("updatedAt").isString()).isTrue();
       assertThat(node.has("yoloEnabledBy")).isFalse();
@@ -98,7 +100,8 @@ class ExecutionThreadStatusOperationTest {
 
     assertThat(node.path("threadId").asString()).isEqualTo(ROOT.toString());
     assertThat(node.path("status").asString()).isEqualTo("IDLE");
-    assertThat(node.path("activeTurnId").isNull()).isTrue();
+    assertThat(node.path("activeControlId").isNull()).isTrue();
+    assertThat(node.has("activeTurnId")).isFalse();
   }
 
   @Test

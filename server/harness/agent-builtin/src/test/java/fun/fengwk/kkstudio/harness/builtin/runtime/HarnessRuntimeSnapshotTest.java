@@ -194,7 +194,7 @@ class HarnessRuntimeSnapshotTest {
             baseline.threadId(),
             active.actorId(),
             TestIds.id(2),
-            active.turnId(),
+            active.controlId(),
             AgentMessage.user("b")),
         AcceptancePreflight.IDENTITY);
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());

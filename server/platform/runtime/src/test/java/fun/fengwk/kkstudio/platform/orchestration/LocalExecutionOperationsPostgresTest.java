@@ -112,7 +112,7 @@ class LocalExecutionOperationsPostgresTest {
                             .map(
                                 active ->
                                     new ExecutionLookup.Execution(
-                                        active.turn().turnId(),
+                                        active.turn().controlId(),
                                         active.turn().actorId(),
                                         active.sessionId(),
                                         active.rootThreadId(),
@@ -130,7 +130,7 @@ class LocalExecutionOperationsPostgresTest {
                         ExecutionLookup.Execution execution, List<String> args) {
                       return ExecutionOperations.success(
                           HarnessJson.STRICT_DECIMAL,
-                          Map.of("turnId", execution.turnId().toString()));
+                          Map.of("controlId", execution.controlId().toString()));
                     }
                   }));
       var call =
@@ -146,7 +146,7 @@ class LocalExecutionOperationsPostgresTest {
           turn.toString(),
           HarnessJson.STRICT_DECIMAL
               .readTree(operations.handle(environment, call).getResultJson())
-              .path("turnId")
+              .path("controlId")
               .asString());
       assertEquals(
           ExecutionErrorCode.EXECUTION_FORBIDDEN,

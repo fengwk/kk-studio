@@ -147,14 +147,14 @@ class HarnessTurnControllerTest {
                 .header("Idempotency-Key", KEY)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"turnId\":\""
+                    "{\"controlId\":\""
                         + TURN
                         + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.sessionId").value(id(21).toString()))
         .andExpect(jsonPath("$.threadId").value(THREAD.toString()))
         .andExpect(jsonPath("$.commandSequence").value(4))
-        .andExpect(jsonPath("$.turnId").value(TURN.toString()));
+        .andExpect(jsonPath("$.controlId").value(TURN.toString()));
 
     verify(authorization).lockActive(ACTOR_ID, THREAD, activeTurn);
     verify(acceptance).submitTurn(eq(expectedCommand), isNull(), eq(activeTurn));
@@ -207,7 +207,7 @@ class HarnessTurnControllerTest {
                 """
                         .formatted(EXPECTED_HEAD, agentId)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.turnId").value(TURN.toString()));
+        .andExpect(jsonPath("$.controlId").value(TURN.toString()));
 
     var order = inOrder(authorization, agents, acceptance);
     order.verify(authorization).lockStart(ACTOR_ID, THREAD, agentId);
@@ -222,11 +222,21 @@ class HarnessTurnControllerTest {
             post("/api/harness/threads/{threadId}/turns", THREAD)
                 .header("Idempotency-Key", KEY)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"turnId\":\"" + TURN + "\",\"contents\":[{\"type\":\"UNKNOWN\"}]}"))
+                .content("{\"controlId\":\"" + TURN + "\",\"contents\":[{\"type\":\"UNKNOWN\"}]}"))
         .andExpect(status().isBadRequest());
     mockMvc
         .perform(
             post("/api/harness/threads/{threadId}/turns", THREAD)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"controlId\":\""
+                        + TURN
+                        + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}"))
+        .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(
+            post("/api/harness/threads/{threadId}/turns", THREAD)
+                .header("Idempotency-Key", UUID.randomUUID())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"turnId\":\""

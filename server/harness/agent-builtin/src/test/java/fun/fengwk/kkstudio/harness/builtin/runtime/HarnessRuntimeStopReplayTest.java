@@ -427,7 +427,7 @@ class HarnessRuntimeStopReplayTest {
     StopResult first =
         runtime.stopTurn(
             new TurnStopCommand(
-                baseline.threadId(), active.actorId(), active.turnId(), TestIds.id(1), 0));
+                baseline.threadId(), active.actorId(), active.controlId(), TestIds.id(1), 0));
     assertStopped(first);
     assertEquals(1, targetReceipt(first).cancelledCommandCount());
     assertEquals(
@@ -440,7 +440,7 @@ class HarnessRuntimeStopReplayTest {
     StopResult replay =
         runtime.stopTurn(
             new TurnStopCommand(
-                baseline.threadId(), active.actorId(), active.turnId(), TestIds.id(1), 0));
+                baseline.threadId(), active.actorId(), active.controlId(), TestIds.id(1), 0));
     assertReplayed(replay);
     assertEquals(
         targetReceipt(first).stopBoundaryEntryId(), targetReceipt(replay).stopBoundaryEntryId());
@@ -468,13 +468,13 @@ class HarnessRuntimeStopReplayTest {
   void pureStopReplayMatchesPersistedRootTargetPairNotHistoricalTurnA() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     UUID threadId = baseline.threadId();
-    UUID aTurnId = UUID.randomUUID();
-    UUID bTurnId = UUID.randomUUID();
+    UUID aControlId = UUID.randomUUID();
+    UUID bControlId = UUID.randomUUID();
     TurnIdentity identityA =
-        TurnControlCommands.identity(aTurnId, threadId, baseline.rootEntryId(), settings());
+        TurnControlCommands.identity(aControlId, threadId, baseline.rootEntryId(), settings());
     TurnIdentity identityB =
         new TurnIdentity(
-            bTurnId,
+            bControlId,
             UUID.randomUUID(),
             identityA.spaceId(),
             identityA.agent(),
@@ -521,20 +521,20 @@ class HarnessRuntimeStopReplayTest {
     StopResult first =
         runtime.stopTurn(
             new TurnStopCommand(
-                threadId, identityB.actorId(), identityB.turnId(), stopRequestId, version));
+                threadId, identityB.actorId(), identityB.controlId(), stopRequestId, version));
     assertFalse(first.replayed());
     StoppedThreadReceipt rootReceipt = targetReceipt(first);
     assertEquals(identityB.actorId(), rootReceipt.actorId());
-    assertEquals(bTurnId, rootReceipt.controlId());
+    assertEquals(bControlId, rootReceipt.controlId());
 
-    // A 的 turnId（同 actor 或不同 actor）都不能重放 B 的 stopRequestId。
+    // A 的 controlId（同 actor 或不同 actor）都不能重放 B 的 stopRequestId。
     DomainException errA =
         assertThrows(
             DomainException.class,
             () ->
                 runtime.stopTurn(
                     new TurnStopCommand(
-                        threadId, identityA.actorId(), aTurnId, stopRequestId, 0L)));
+                        threadId, identityA.actorId(), aControlId, stopRequestId, 0L)));
     assertEquals(HarnessConflictReason.TURN_TARGET_INACTIVE.name(), errA.reason());
     DomainException errCrossPair =
         assertThrows(
@@ -542,14 +542,14 @@ class HarnessRuntimeStopReplayTest {
             () ->
                 runtime.stopTurn(
                     new TurnStopCommand(
-                        threadId, identityB.actorId(), aTurnId, stopRequestId, 0L)));
+                        threadId, identityB.actorId(), aControlId, stopRequestId, 0L)));
     assertEquals(HarnessConflictReason.TURN_TARGET_INACTIVE.name(), errCrossPair.reason());
 
     // 精确 B 目标对精确重放，且 HTTP 前置身份解析也能找回 B 的冻结身份。
-    assertEquals(identityB, runtime.requireThreadTurnIdentity(threadId, bTurnId));
+    assertEquals(identityB, runtime.requireThreadTurnIdentity(threadId, bControlId));
     StopResult replay =
         runtime.stopTurn(
-            new TurnStopCommand(threadId, identityB.actorId(), bTurnId, stopRequestId, version));
+            new TurnStopCommand(threadId, identityB.actorId(), bControlId, stopRequestId, version));
     assertTrue(replay.replayed());
     assertEquals(rootReceipt, targetReceipt(replay));
   }

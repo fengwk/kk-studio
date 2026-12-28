@@ -131,24 +131,24 @@ class HarnessRuntimeApiRecordsTest {
 
     ThreadState thread =
         HarnessRuntimeTestSupport.thread(TestIds.id(1), TestIds.id(2), TestIds.id(3));
-    var turnId = TestIds.id(4);
+    var controlId = TestIds.id(4);
     var turnStartEntryId = TestIds.id(5);
     var childThreadId = TestIds.id(6);
     CompactThreadResult result =
-        new CompactThreadResult(thread, turnId, turnStartEntryId, childThreadId);
+        new CompactThreadResult(thread, controlId, turnStartEntryId, childThreadId);
     assertEquals(thread, result.thread());
-    assertEquals(turnId, result.turnId());
+    assertEquals(controlId, result.controlId());
     assertEquals(turnStartEntryId, result.turnStartEntryId());
     assertEquals(childThreadId, result.childThreadId());
     assertThrows(
         NullPointerException.class,
-        () -> new CompactThreadResult(null, turnId, turnStartEntryId, childThreadId));
+        () -> new CompactThreadResult(null, controlId, turnStartEntryId, childThreadId));
     assertThrows(
         NullPointerException.class,
         () -> new CompactThreadResult(thread, null, turnStartEntryId, childThreadId));
     assertThrows(
         NullPointerException.class,
-        () -> new CompactThreadResult(thread, turnId, null, childThreadId));
+        () -> new CompactThreadResult(thread, controlId, null, childThreadId));
   }
 
   @Test

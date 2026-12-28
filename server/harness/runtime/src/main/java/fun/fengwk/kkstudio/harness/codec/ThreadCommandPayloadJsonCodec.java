@@ -153,7 +153,7 @@ public final class ThreadCommandPayloadJsonCodec {
                 ? MESSAGE_CODEC.encodeRequestNode(value.message())
                 : MESSAGE_CODEC.encodeNode(value.message()));
         if (!requestForm && value.identity() != null) {
-          node.put("identity", value.identity().turnId().toString());
+          node.put("identity", value.identity().controlId().toString());
         }
         if (!requestForm && value.settings() != null) {
           node.set("settings", HistoryValueCodecs.encodeBranchSettings(value.settings()));
@@ -169,7 +169,7 @@ public final class ThreadCommandPayloadJsonCodec {
         ObjectNode node = NODES.objectNode();
         node.set("message", MESSAGE_CODEC.encodeNode(value.message()));
         if (value.identity() != null) {
-          node.put("identity", value.identity().turnId().toString());
+          node.put("identity", value.identity().controlId().toString());
         }
         yield node;
       }

@@ -179,9 +179,9 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** 为授权预读精确 Thread 的回合身份；仅重放时查找当前分支上由该 Thread 发起的回合。 */
-  public TurnIdentity requireThreadTurnIdentity(UUID threadId, UUID turnId) {
+  public TurnIdentity requireThreadTurnIdentity(UUID threadId, UUID controlId) {
     Objects.requireNonNull(threadId, "threadId");
-    Objects.requireNonNull(turnId, "turnId");
+    Objects.requireNonNull(controlId, "controlId");
     return store.readSnapshot(
         tx -> {
           ThreadState thread =
@@ -192,7 +192,7 @@ public final class HarnessRuntime implements JobOperations {
                           DomainException.notFound(
                               "thread", "thread " + threadId + " does not exist"));
           TurnIdentity active = findActiveThreadTurn(tx, thread).orElse(null);
-          if (active != null && turnId.equals(active.turnId())) {
+          if (active != null && controlId.equals(active.controlId())) {
             return active;
           }
           var pathEntries = tx.entries().loadPath(thread.headEntryId()).entries();
@@ -200,7 +200,7 @@ public final class HarnessRuntime implements JobOperations {
             if (entry.payload() instanceof TurnStartPayload start
                 && threadId.equals(start.ownerThreadId())
                 && start.identity() != null
-                && turnId.equals(start.identity().turnId())) {
+                && controlId.equals(start.identity().controlId())) {
               return start.identity();
             }
           }
@@ -208,7 +208,7 @@ public final class HarnessRuntime implements JobOperations {
           var pathIds = pathEntries.stream().map(Entry::id).collect(Collectors.toSet());
           for (var receipt : tx.stops().loadByThread(threadId)) {
             if (receipt.actorId() == null
-                || !turnId.equals(receipt.controlId())
+                || !controlId.equals(receipt.controlId())
                 || receipt.stopBoundaryEntryId() == null
                 || !pathIds.contains(receipt.stopBoundaryEntryId())) {
               continue;
@@ -216,7 +216,7 @@ public final class HarnessRuntime implements JobOperations {
             for (var cancelled :
                 tx.commands().loadCancelledByRequest(threadId, receipt.stopRequestId())) {
               TurnIdentity identity = CommandTurns.identity(tx, cancelled);
-              if (identity != null && turnId.equals(identity.turnId())) {
+              if (identity != null && controlId.equals(identity.controlId())) {
                 return identity;
               }
             }
@@ -588,18 +588,18 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Sets the root switch only while the caller owns the specified accepted turn. */
-  public ThreadState setTurnYolo(UUID threadId, UUID turnId, UUID actorId, boolean enabled) {
+  public ThreadState setTurnYolo(UUID threadId, UUID controlId, UUID actorId, boolean enabled) {
     return updateThreadYolo(
         new SetThreadYoloCommand(threadId, enabled),
-        Objects.requireNonNull(turnId, "turnId"),
+        Objects.requireNonNull(controlId, "controlId"),
         Objects.requireNonNull(actorId, "actorId"));
   }
 
-  private ThreadState updateThreadYolo(SetThreadYoloCommand command, UUID turnId, UUID actorId) {
+  private ThreadState updateThreadYolo(SetThreadYoloCommand command, UUID controlId, UUID actorId) {
     Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
-          if (turnId != null) {
+          if (controlId != null) {
             ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId());
           }
           ThreadState thread =
@@ -616,8 +616,8 @@ public final class HarnessRuntime implements JobOperations {
                     + command.threadId()
                     + " follows its execution root and does not own a yolo switch");
           }
-          if (turnId != null) {
-            TurnAdmission.requireActor(tx, thread, turnId, actorId, driverRegistry);
+          if (controlId != null) {
+            TurnAdmission.requireActor(tx, thread, controlId, actorId, driverRegistry);
           } else {
             if (!ExecutionActivity.read(tx, thread, driverRegistry).converged()) {
               throw DomainException.conflict(
@@ -669,14 +669,14 @@ public final class HarnessRuntime implements JobOperations {
   }
 
   /** Cancels a cloud or native Job without stopping its owner or siblings. */
-  public void cancelJob(UUID threadId, String jobId, UUID actorId, UUID turnId) {
+  public void cancelJob(UUID threadId, String jobId, UUID actorId, UUID controlId) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(actorId, "actorId");
-    Objects.requireNonNull(turnId, "turnId");
+    Objects.requireNonNull(controlId, "controlId");
     if (jobId == null || jobId.isBlank() || jobId.getBytes(StandardCharsets.UTF_8).length > 256) {
       throw DomainException.validation("jobId", "jobId must contain 1 to 256 UTF-8 bytes");
     }
-    stopControl.cancelJob(threadId, jobId, actorId, turnId, this::cancelStoppedExecutions);
+    stopControl.cancelJob(threadId, jobId, actorId, controlId, this::cancelStoppedExecutions);
   }
 
   /** Stops an execution root at its locked version; a missing root is a no-op. */

@@ -156,10 +156,10 @@ final class TurnAuthorizationStore {
   static void persist(PostgresqlHarnessTransaction tx, Collection<Source> sources) {
     Map<UUID, Source> firstByControl = new LinkedHashMap<>();
     for (Source source : sources) {
-      Source previous = firstByControl.putIfAbsent(source.identity().turnId(), source);
+      Source previous = firstByControl.putIfAbsent(source.identity().controlId(), source);
       if (previous != null && !previous.identity().equals(source.identity())) {
         throw new IllegalArgumentException(
-            "conflicting control authorization snapshots for " + source.identity().turnId());
+            "conflicting control authorization snapshots for " + source.identity().controlId());
       }
     }
     if (firstByControl.isEmpty()) {
@@ -171,7 +171,7 @@ final class TurnAuthorizationStore {
                 source -> {
                   TurnIdentity identity = source.identity();
                   return new Object[] {
-                    identity.turnId(),
+                    identity.controlId(),
                     source.sessionId(),
                     source.threadId(),
                     identity.actorId(),
@@ -205,7 +205,7 @@ final class TurnAuthorizationStore {
         sources.stream()
             .map(
                 source ->
-                    new Ref(source.sessionId(), source.threadId(), source.identity().turnId()))
+                    new Ref(source.sessionId(), source.threadId(), source.identity().controlId()))
             .toList();
     requireInScope(tx, refs, stored, false);
   }
@@ -420,7 +420,7 @@ final class TurnAuthorizationStore {
             arrayLiteral(controlIds));
     Map<UUID, ScopedSnapshot> byId = new LinkedHashMap<>();
     for (ScopedSnapshot row : rows) {
-      byId.put(row.identity().turnId(), row);
+      byId.put(row.identity().controlId(), row);
     }
     return Map.copyOf(byId);
   }

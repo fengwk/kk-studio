@@ -300,13 +300,15 @@ class EnvironmentDaemonServerTest {
     Envelope invoke = channel.lastEnvelope();
     assertEquals(
         execution.executionId().toString(), invoke.getInvoke().getExecution().getExecutionId());
-    assertEquals(execution.turnId().toString(), invoke.getInvoke().getExecution().getControlId());
+    assertEquals(
+        execution.controlId().toString(), invoke.getInvoke().getExecution().getControlId());
     assertEquals(execution.cwd(), invoke.getInvoke().getExecution().getCwd());
     assertThrows(
-        NullPointerException.class, () -> new Execution(null, execution.turnId(), execution.cwd()));
+        NullPointerException.class,
+        () -> new Execution(null, execution.controlId(), execution.cwd()));
     assertThrows(
         NullPointerException.class,
-        () -> new Execution(execution.executionId(), execution.turnId(), null));
+        () -> new Execution(execution.executionId(), execution.controlId(), null));
     assertThrows(
         IllegalArgumentException.class,
         () ->

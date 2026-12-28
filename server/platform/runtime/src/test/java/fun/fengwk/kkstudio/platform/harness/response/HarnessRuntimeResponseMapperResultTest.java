@@ -53,7 +53,7 @@ class HarnessRuntimeResponseMapperResultTest {
 
   @Test
   void projectsCompactResultNullableChildThreadAndRejectsThreadMismatch() {
-    // Native acceptance has no child; the execution ID and the start Entry are distinct.
+    // Native acceptance has no child; the control ID and the start Entry are distinct.
     CompactThreadResult nativeResult =
         new CompactThreadResult(HarnessRuntimeTestFixtures.thread(id(1)), id(3), id(2), null);
     HarnessThreadCompactResultDTO nativeDto =
@@ -61,7 +61,7 @@ class HarnessRuntimeResponseMapperResultTest {
             nativeResult,
             HarnessRuntimeTestFixtures.idleSnapshot(),
             HarnessResponseCatalog.Lookup.empty());
-    assertEquals(idText(3), nativeDto.getTurnId());
+    assertEquals(idText(3), nativeDto.getControlId());
     assertEquals(idText(2), nativeDto.getTurnStartEntryId());
     assertNull(nativeDto.getChildThreadId());
 

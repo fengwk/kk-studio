@@ -468,9 +468,9 @@ class VisibleHistoryTest {
         identity);
   }
 
-  private static TurnIdentity delegatedIdentity(UUID turnId) {
+  private static TurnIdentity delegatedIdentity(UUID controlId) {
     return new TurnIdentity(
-        turnId,
+        controlId,
         uuid(1),
         uuid(79),
         new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),

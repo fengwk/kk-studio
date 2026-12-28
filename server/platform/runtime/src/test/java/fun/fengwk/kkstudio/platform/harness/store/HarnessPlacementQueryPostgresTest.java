@@ -159,8 +159,8 @@ class HarnessPlacementQueryPostgresTest {
 
   private UUID turnStart(UUID session, UUID owner, UUID actor, int second) {
     UUID startId = UUID.randomUUID();
-    UUID turnId = UUID.randomUUID();
-    authorization(turnId, sessionOf(owner), owner, actor);
+    UUID controlId = UUID.randomUUID();
+    authorization(controlId, sessionOf(owner), owner, actor);
     jdbc.update(
         """
         insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count, created_at)
@@ -173,15 +173,15 @@ class HarnessPlacementQueryPostgresTest {
         session,
         session,
         owner,
-        turnId.toString(),
+        controlId.toString(),
         second);
     return startId;
   }
 
   private void command(
       UUID thread, UUID actor, int sequence, int second, UUID appliedEntry, boolean cancelled) {
-    UUID turnId = UUID.randomUUID();
-    authorization(turnId, sessionOf(thread), thread, actor);
+    UUID controlId = UUID.randomUUID();
+    authorization(controlId, sessionOf(thread), thread, actor);
     jdbc.update(
         """
         insert into harness_thread_command
@@ -197,7 +197,7 @@ class HarnessPlacementQueryPostgresTest {
         thread,
         sequence,
         appliedEntry,
-        turnId.toString(),
+        controlId.toString(),
         UUID.randomUUID(),
         second,
         appliedEntry,
@@ -205,7 +205,7 @@ class HarnessPlacementQueryPostgresTest {
         cancelled ? Timestamp.from(Instant.EPOCH) : null);
   }
 
-  private void authorization(UUID turnId, UUID session, UUID threadId, UUID actor) {
+  private void authorization(UUID controlId, UUID session, UUID threadId, UUID actor) {
     jdbc.update(
         "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
         actor,
@@ -217,7 +217,7 @@ class HarnessPlacementQueryPostgresTest {
           delegation_path, authorization_epoch)
         values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::uuid[], 0)
         """,
-        turnId,
+        controlId,
         session,
         threadId,
         actor,

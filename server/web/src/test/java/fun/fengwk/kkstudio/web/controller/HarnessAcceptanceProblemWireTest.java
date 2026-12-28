@@ -82,7 +82,7 @@ class HarnessAcceptanceProblemWireTest {
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"turnId\":\""
+                    "{\"controlId\":\""
                         + turn
                         + "\",\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}"))
         .andExpect(status().isConflict())

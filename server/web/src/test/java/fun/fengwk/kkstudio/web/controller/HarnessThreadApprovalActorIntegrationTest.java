@@ -73,7 +73,7 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
                         + DECISION_ID
-                        + "\",\"turnId\":\""
+                        + "\",\"controlId\":\""
                         + TURN
                         + "\",\"actor\":\"forged\",\"reason\":null}"))
         .andExpect(status().isBadRequest())
@@ -96,7 +96,7 @@ class HarnessThreadApprovalActorIntegrationTest extends WebPostgresTestSupport {
                 .content(
                     "{\"decision\":\"ALLOW\",\"decisionId\":\""
                         + DECISION_ID
-                        + "\",\"turnId\":\""
+                        + "\",\"controlId\":\""
                         + TURN
                         + "\",\"reason\":null}"))
         .andExpect(status().isNotFound())

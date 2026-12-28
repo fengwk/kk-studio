@@ -746,7 +746,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             deletedAgent, new ExecutionSelection("local", "{\"runtime\":\"claude\"}"));
     var codec = new HistoryEntryPayloadJsonCodec();
     UUID systemId = UUID.randomUUID();
-    UUID turnId = UUID.randomUUID();
+    UUID turnStartEntryId = UUID.randomUUID();
     UUID userId = UUID.randomUUID();
     UUID assistantId = UUID.randomUUID();
     UUID endId = UUID.randomUUID();
@@ -796,12 +796,12 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                     List.of(),
                     true)),
             new TestHistoryEntry(
-                turnId,
+                turnStartEntryId,
                 systemId,
                 new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, historical)),
             new TestHistoryEntry(
                 userId,
-                turnId,
+                turnStartEntryId,
                 new MessagePayload(AgentMessage.user("shared question"), null, null)),
             new TestHistoryEntry(
                 assistantId,
@@ -821,7 +821,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TestHistoryEntry(
                 endId,
                 assistantId,
-                new TurnEndPayload(turnId, TurnEndOutcome.COMPLETED, false, null)),
+                new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null)),
             new TestHistoryEntry(
                 followupStart,
                 endId,

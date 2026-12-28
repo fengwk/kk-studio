@@ -95,8 +95,8 @@ class LocalJobStopWorkerPostgresqlTest {
             new DriverRegistry(driver, new FakeAgentDriver("builtin")),
             () -> new CompactionConfig(1024));
     var identity = runtime.findActiveTurn(seed.threadId()).orElseThrow();
-    runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.turnId());
-    runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.turnId());
+    runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.controlId());
+    runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.controlId());
     // Move the Work before sending: a new node must find the persisted PENDING request.
     UUID replacement = UUID.randomUUID();
     connectEnvironment(environment, replacement, route.instance(), route.generation());
@@ -161,7 +161,7 @@ class LocalJobStopWorkerPostgresqlTest {
       // A replacement Worker must not resend SENT or UNKNOWN controls. A definite rejection is
       // retryable.
       if (outcome.equals("rejected")) {
-        runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.turnId());
+        runtime.cancelJob(seed.threadId(), "native/one", identity.actorId(), identity.controlId());
       } else {
         store.transaction(
             tx -> {

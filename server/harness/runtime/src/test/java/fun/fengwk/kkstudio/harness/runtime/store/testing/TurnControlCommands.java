@@ -56,7 +56,7 @@ public final class TurnControlCommands {
     return new TurnStopCommand(
         command.threadId(),
         identity.actorId(),
-        identity.turnId(),
+        identity.controlId(),
         command.stopRequestId(),
         command.expectedVersion());
   }
@@ -69,7 +69,7 @@ public final class TurnControlCommands {
 
   public static TurnToolApprovalCommand approval(
       TurnIdentity identity, ToolApprovalCommand command) {
-    return new TurnToolApprovalCommand(identity.actorId(), identity.turnId(), command);
+    return new TurnToolApprovalCommand(identity.actorId(), identity.controlId(), command);
   }
 
   public static TurnToolInputSubmissionCommand submission(
@@ -82,7 +82,7 @@ public final class TurnControlCommands {
     return new TurnToolInputSubmissionCommand(
         command.threadId(),
         identity.actorId(),
-        identity.turnId(),
+        identity.controlId(),
         command.questionId(),
         command.submissionId(),
         command.declined(),

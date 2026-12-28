@@ -78,7 +78,7 @@ public final class ExecutionExitAbandonment {
         exit.executionId(),
         exit.kind(),
         exit.registeredAt(),
-        identity == null ? null : identity.turnId(),
+        identity == null ? null : identity.controlId(),
         identity == null ? null : identity.actorId(),
         thread.version());
   }

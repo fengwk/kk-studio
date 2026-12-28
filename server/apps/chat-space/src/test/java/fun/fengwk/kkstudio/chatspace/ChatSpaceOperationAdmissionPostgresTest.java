@@ -411,12 +411,12 @@ class ChatSpaceOperationAdmissionPostgresTest {
     assertNotNull(startReceipt);
 
     UUID appendKey = UUID.randomUUID();
-    UUID turnId = UUID.fromString(startReceipt.turnId());
+    UUID controlId = UUID.fromString(startReceipt.controlId());
     HarnessTurnReceiptDTO appendReceipt =
         turns.submit(
             f.threadId().toString(),
             appendKey.toString(),
-            appendDto(turnId, "next"),
+            appendDto(controlId, "next"),
             principal(f.actor()));
     assertNotNull(appendReceipt);
 
@@ -436,7 +436,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         turns.submit(
             f.threadId().toString(),
             appendKey.toString(),
-            appendDto(turnId, "next"),
+            appendDto(controlId, "next"),
             principal(f.actor())));
     assertEquals(
         callsBeforeReplays, guard.calls.get(), "accepted exact replays must skip occupancy");
@@ -449,7 +449,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
                 turns.submit(
                     f.threadId().toString(),
                     UUID.randomUUID().toString(),
-                    appendDto(turnId, "fresh append"),
+                    appendDto(controlId, "fresh append"),
                     principal(f.actor())));
     assertEquals(OCCUPANCY_REASON, appendConflict.reason());
 
@@ -707,12 +707,12 @@ class ChatSpaceOperationAdmissionPostgresTest {
         List.of(new HarnessUserMessageContentDTO.TextDTO(text)));
   }
 
-  private static HarnessTurnSubmissionDTO appendDto(UUID turnId, String text) {
+  private static HarnessTurnSubmissionDTO appendDto(UUID controlId, String text) {
     return new HarnessTurnSubmissionDTO(
         null,
         null,
         null,
-        turnId.toString(),
+        controlId.toString(),
         List.of(new HarnessUserMessageContentDTO.TextDTO(text)));
   }
 
