@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -10,10 +9,11 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceMergeStore.Row;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatus;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatusDTO;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
@@ -44,14 +45,11 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.Prepared;
-import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials.Previous;
 import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
 import java.nio.charset.StandardCharsets;
-import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -63,9 +61,9 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
- * Durable workspace merge admission and reconciliation. Occupancy and merge intent commit before
- * host I/O; every state transition, occupancy release and mailbox completion is fenced by the exact
- * WorkClaim row lock in the same short database transaction.
+ * Durable workspace merge admission and reconciliation. All transitions, occupancy releases and
+ * Work completions are fenced by the exact WorkClaim in canonical tree → session → thread → merge →
+ * Work lock order; host I/O never runs inside a database transaction.
  */
 @Service
 public class ChatSpaceMerges {
@@ -78,47 +76,24 @@ public class ChatSpaceMerges {
   private static final Pattern STABLE_CODE = Pattern.compile("^[A-Z0-9]+(_[A-Z0-9]+)*$");
   private static final Pattern SHA_HEX = Pattern.compile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$");
   private static final System.Logger LOGGER = System.getLogger(ChatSpaceMerges.class.getName());
-  private static final String COLUMNS =
-      "id, space_id, session_id, actor_user_id, source_thread_id, target_thread_id, "
-          + "source_head_entry_id, target_head_entry_id, source_commit, target_before, target_after, "
-          + "agent_id, instructions, status, control_id, prepare_attempt, reason, request_hash";
-
-  private record MergeRow(
-      UUID id,
-      UUID spaceId,
-      UUID sessionId,
-      UUID actor,
-      UUID sourceThreadId,
-      UUID targetThreadId,
-      UUID sourceHeadEntryId,
-      UUID targetHeadEntryId,
-      @Nullable String sourceCommit,
-      @Nullable String targetBefore,
-      @Nullable String targetAfter,
-      UUID agentId,
-      String instructions,
-      ChatSpaceMergeStatus status,
-      @Nullable UUID controlId,
-      int prepareAttempt,
-      @Nullable String reason,
-      String requestHash) {}
 
   private record Outcome(ChatSpaceMergeStatus status, @Nullable String reason) {}
 
-  /** Expected control-flow abort when the exact lease is no longer owned; never reaches workers. */
+  /** Expected control-flow abort when the exact lease is no longer owned. */
   private static final class LeaseLostException extends RuntimeException {}
 
-  private final JdbcClient jdbc;
   private final SpaceAccess access;
   private final HarnessTurnAuthorization authorization;
-  private final ObjectProvider<HarnessRuntime> runtimes;
-  private final ObjectProvider<ThreadWorkspaces> workspaces;
-  private final ObjectProvider<WorkspaceVersions> versions;
-  private final ObjectProvider<EnvironmentHostQueries> hosts;
-  private final ObjectProvider<HostWorkspace> hostWorkspaces;
-  private final ObjectProvider<WorkspaceMergeMaterials> materials;
-  private final ObjectProvider<HarnessTurnSubmissionService> submissions;
+  private final HarnessRuntime runtime;
+  private final ThreadWorkspaces workspaces;
+  private final WorkspaceVersions versions;
+  private final EnvironmentHostQueries hosts;
+  private final HostWorkspace hostWorkspace;
+  private final WorkspaceMergeMaterials materials;
+  private final HarnessTurnSubmissionService submissions;
+  private final ThreadOperationAdmission threadOperations;
   private final ChatSpaceThreadOperations operations;
+  private final ChatSpaceMergeStore store;
   private final WorkspaceMergeRuntimeQuery threadQuery;
   private final DurableWorkStore work;
   private final TransactionTemplate writes;
@@ -126,30 +101,36 @@ public class ChatSpaceMerges {
   public ChatSpaceMerges(
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
+      NotificationBus notifications,
       SpaceAccess access,
       HarnessTurnAuthorization authorization,
-      NotificationBus notifications,
-      ObjectProvider<HarnessRuntime> runtimes,
-      ObjectProvider<ThreadWorkspaces> workspaces,
-      ObjectProvider<WorkspaceVersions> versions,
-      ObjectProvider<EnvironmentHostQueries> hosts,
-      ObjectProvider<HostWorkspace> hostWorkspaces,
-      ObjectProvider<WorkspaceMergeMaterials> materials,
-      ObjectProvider<HarnessTurnSubmissionService> submissions,
-      ChatSpaceThreadOperations operations) {
-    this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+      HarnessRuntime runtime,
+      ThreadWorkspaces workspaces,
+      WorkspaceVersions versions,
+      EnvironmentHostQueries hosts,
+      HostWorkspace hostWorkspace,
+      WorkspaceMergeMaterials materials,
+      HarnessTurnSubmissionService submissions,
+      ThreadOperationAdmission threadOperations,
+      ChatSpaceThreadOperations operations,
+      ChatSpaceMergeStore store,
+      WorkspaceMergeRuntimeQuery threadQuery) {
     this.access = Objects.requireNonNull(access, "access");
     this.authorization = Objects.requireNonNull(authorization, "authorization");
-    this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
+    this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.workspaces = Objects.requireNonNull(workspaces, "workspaces");
     this.versions = Objects.requireNonNull(versions, "versions");
     this.hosts = Objects.requireNonNull(hosts, "hosts");
-    this.hostWorkspaces = Objects.requireNonNull(hostWorkspaces, "hostWorkspaces");
+    this.hostWorkspace = Objects.requireNonNull(hostWorkspace, "hostWorkspace");
     this.materials = Objects.requireNonNull(materials, "materials");
     this.submissions = Objects.requireNonNull(submissions, "submissions");
+    this.threadOperations = Objects.requireNonNull(threadOperations, "threadOperations");
     this.operations = Objects.requireNonNull(operations, "operations");
-    this.threadQuery = new WorkspaceMergeRuntimeQuery(jdbc);
-    this.work = new DurableWorkStore(WORK_TYPE, jdbc, transactions, notifications);
+    this.store = Objects.requireNonNull(store, "store");
+    this.threadQuery = Objects.requireNonNull(threadQuery, "threadQuery");
+    this.work =
+        new DurableWorkStore(
+            WORK_TYPE, Objects.requireNonNull(jdbc, "jdbc"), transactions, notifications);
     this.writes = new TransactionTemplate(transactions);
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
@@ -159,7 +140,7 @@ public class ChatSpaceMerges {
       UUID actor, UUID spaceId, UUID targetThreadId, UUID key, ChatSpaceMergeCreateDTO request) {
     validateRequest(actor, spaceId, targetThreadId, key, request);
     String requestHash = requestHash(actor, spaceId, targetThreadId, request);
-    Optional<MergeRow> replay = findByKey(spaceId, key);
+    Optional<Row> replay = store.findByKey(spaceId, key);
     if (replay.isPresent()) {
       return toDto(requireReplay(replay.get(), actor, requestHash));
     }
@@ -172,14 +153,13 @@ public class ChatSpaceMerges {
       throw unsupported();
     }
     UUID agentId =
-        runtimes
-            .getObject()
+        runtime
             .findCurrentSettings(targetThreadId)
             .orElseThrow(() -> DomainException.notFound("thread"))
             .agentId();
     UUID mergeId = UUID.randomUUID();
     try {
-      MergeRow inserted =
+      Row inserted =
           Objects.requireNonNull(
               writes.execute(
                   status -> {
@@ -196,9 +176,11 @@ public class ChatSpaceMerges {
                       throw DomainException.conflict(
                           "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed");
                     }
+                    threadOperations.lockOwnedThreads(
+                        List.of(request.sourceThreadId(), targetThreadId));
                     Map<UUID, MergeThread> threads =
                         byId(
-                            threadQuery.lockThreads(
+                            threadQuery.findThreads(
                                 List.of(request.sourceThreadId(), targetThreadId)));
                     requirePublicThread(
                         threads.get(request.sourceThreadId()),
@@ -206,16 +188,16 @@ public class ChatSpaceMerges {
                         request.sourceHeadEntryId());
                     requirePublicThread(
                         threads.get(targetThreadId), sessionId, request.targetHeadEntryId());
-                    BranchSettings currentAgent =
-                        runtimes
-                            .getObject()
+                    UUID currentAgent =
+                        runtime
                             .findCurrentSettings(targetThreadId)
-                            .orElseThrow(() -> DomainException.notFound("thread"));
-                    if (!agentId.equals(currentAgent.agentId())) {
+                            .orElseThrow(() -> DomainException.notFound("thread"))
+                            .agentId();
+                    if (!agentId.equals(currentAgent)) {
                       throw DomainException.conflict(
                           "TURN_SELECTION_CHANGED", "Target Agent changed during merge admission");
                     }
-                    Optional<MergeRow> concurrentReplay = findByKey(spaceId, key);
+                    Optional<Row> concurrentReplay = store.findByKey(spaceId, key);
                     if (concurrentReplay.isPresent()) {
                       return requireReplay(concurrentReplay.get(), actor, requestHash);
                     }
@@ -232,58 +214,39 @@ public class ChatSpaceMerges {
                         mergeId,
                         ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE,
                         List.of(request.sourceThreadId(), targetThreadId));
-                    jdbc.sql(
-                            """
-                            insert into chat_space_merge
-                              (id, space_id, session_id, actor_user_id, idempotency_key, request_hash,
-                               source_thread_id, target_thread_id, source_head_entry_id,
-                               target_head_entry_id, agent_id, instructions, status)
-                            values (:id, :space, :session, :actor, :key, :hash, :source, :target,
-                                    :sourceHead, :targetHead, :agent, :instructions, 'PREPARING')
-                            """)
-                        .param("id", mergeId)
-                        .param("space", spaceId)
-                        .param("session", sessionId)
-                        .param("actor", actor)
-                        .param("key", key)
-                        .param("hash", requestHash)
-                        .param("source", request.sourceThreadId())
-                        .param("target", targetThreadId)
-                        .param("sourceHead", request.sourceHeadEntryId())
-                        .param("targetHead", request.targetHeadEntryId())
-                        .param("agent", agentId)
-                        .param("instructions", request.instructions())
-                        .update();
+                    Row row =
+                        new Row(
+                            mergeId,
+                            spaceId,
+                            sessionId,
+                            actor,
+                            request.sourceThreadId(),
+                            targetThreadId,
+                            request.sourceHeadEntryId(),
+                            request.targetHeadEntryId(),
+                            null,
+                            null,
+                            null,
+                            agentId,
+                            request.instructions(),
+                            ChatSpaceMergeStatus.PREPARING,
+                            null,
+                            0,
+                            null,
+                            requestHash);
+                    store.insertPreparing(key, row);
                     work.request(mergeId);
-                    return new MergeRow(
-                        mergeId,
-                        spaceId,
-                        sessionId,
-                        actor,
-                        request.sourceThreadId(),
-                        targetThreadId,
-                        request.sourceHeadEntryId(),
-                        request.targetHeadEntryId(),
-                        null,
-                        null,
-                        null,
-                        agentId,
-                        request.instructions(),
-                        ChatSpaceMergeStatus.PREPARING,
-                        null,
-                        0,
-                        null,
-                        requestHash);
+                    return row;
                   }));
       return toDto(inserted);
     } catch (DuplicateKeyException duplicate) {
-      MergeRow existing = findByKey(spaceId, key).orElseThrow(ChatSpaceMerges::duplicateConflict);
+      Row existing = store.findByKey(spaceId, key).orElseThrow(ChatSpaceMerges::duplicateConflict);
       return toDto(requireReplay(existing, actor, requestHash));
     }
   }
 
   /** Returns latest active and latest ended merge for either side of a visible Thread. */
-  public ChatSpaceMergeStatusDTO status(UUID actor, UUID spaceId, UUID threadId) {
+  public ChatSpaceMergeStateDTO status(UUID actor, UUID spaceId, UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
     Directory directory = directory(threadId);
     access
@@ -295,19 +258,13 @@ public class ChatSpaceMerges {
         .filter(candidate -> directory.sessionId().equals(candidate.sessionId()))
         .findFirst()
         .orElseThrow(() -> DomainException.notFound("thread"));
-    return new ChatSpaceMergeStatusDTO(
-        queryOne(
-                "and status in ('PREPARING', 'EXECUTING')",
-                spaceId,
-                directory.sessionId(),
-                threadId)
+    return new ChatSpaceMergeStateDTO(
+        store
+            .findLatest(spaceId, directory.sessionId(), threadId, true)
             .map(ChatSpaceMerges::toDto)
             .orElse(null),
-        queryOne(
-                "and status in ('COMPLETED', 'STOPPED', 'FAILED')",
-                spaceId,
-                directory.sessionId(),
-                threadId)
+        store
+            .findLatest(spaceId, directory.sessionId(), threadId, false)
             .map(ChatSpaceMerges::toDto)
             .orElse(null));
   }
@@ -324,48 +281,46 @@ public class ChatSpaceMerges {
   /** Reconciles one claimed merge; only the exact live lease owner may write or release. */
   public void dispatch(WorkClaim claim) {
     UUID id = claim.targetId();
-    MergeRow current = findRow(id).orElse(null);
-    if (current == null || current.status().isTerminal()) {
-      finishOrCleanMailbox(claim, id, true);
-      return;
-    }
-    if (current.status() == ChatSpaceMergeStatus.PREPARING) {
-      try {
-        reconcilePreparing(current, claim);
-      } catch (LeaseLostException lost) {
-        // A newer lease owner reconciles; this worker performs no writes, dispatch or release.
+    Row current = store.findById(id).orElse(null);
+    try {
+      if (current == null || current.status().isTerminal()) {
+        cleanTerminalMailbox(claim, current);
         return;
-      } catch (DomainException failure) {
-        boolean temporary = failure.code() == DomainErrorCode.UNAVAILABLE;
-        handlePreparationFailure(
-            current, claim, temporary, stableCode(failure.reason(), failure.code().name()));
-      } catch (RuntimeException failure) {
-        logFault("preparation failed", id, failure);
-        handlePreparationFailure(current, claim, true, "WORKSPACE_MERGE_PREPARE_FAILED");
       }
-    } else {
-      try {
+      if (current.status() == ChatSpaceMergeStatus.PREPARING) {
+        try {
+          reconcilePreparing(current, claim);
+        } catch (LeaseLostException lost) {
+          throw lost;
+        } catch (DomainException failure) {
+          boolean temporary = failure.code() == DomainErrorCode.UNAVAILABLE;
+          handlePreparationFailure(
+              current, claim, temporary, stableCode(failure.reason(), failure.code().name()));
+        } catch (RuntimeException failure) {
+          logFault("preparation failed", id, failure);
+          handlePreparationFailure(current, claim, true, "WORKSPACE_MERGE_PREPARE_FAILED");
+        }
+      } else {
         reconcileExecuting(current, claim);
-      } catch (LeaseLostException lost) {
-        return;
-      } catch (RuntimeException failure) {
-        logFault("completion reconciliation deferred to lease recovery", id, failure);
-        // Existing durable_work lease expiry owns temporary/unknown failure redelivery.
       }
+    } catch (LeaseLostException lost) {
+      // Losing transactions rolled back; loser performs no release, write or retry.
+      return;
+    } catch (RuntimeException failure) {
+      logFault("reconciliation deferred to lease recovery", id, failure);
     }
   }
 
-  private void reconcilePreparing(MergeRow initial, WorkClaim claim) {
-    MergeRow current = initial;
+  private void reconcilePreparing(Row initial, WorkClaim claim) {
+    Row current = initial;
     if (current.sourceCommit() == null || current.targetBefore() == null) {
-      MergeRow checked = verifyPreparation(current, claim, false);
+      Row checked = verifyPreparation(current, claim, false);
       if (checked.status() != ChatSpaceMergeStatus.PREPARING) {
         advanceMailboxOwned(claim, checked);
         return;
       }
       Directory target = requireDirectory(checked.targetThreadId(), checked.sessionId());
       HostStamp stamp = readyHost(target);
-      HostWorkspace hostWorkspace = hostWorkspaces.getObject();
       if (!ownsLease(claim)) {
         throw new LeaseLostException();
       }
@@ -374,7 +329,7 @@ public class ChatSpaceMerges {
               hostWorkspace.snapshot(
                   new HostWorkspace.Target(stamp, checked.sessionId(), checked.sourceThreadId()),
                   snapshotKey("source", checked.id())));
-      hostWorkspacesReadyCheck(stamp);
+      hosts.requireCurrent(stamp);
       if (!ownsLease(claim)) {
         throw new LeaseLostException();
       }
@@ -383,17 +338,15 @@ public class ChatSpaceMerges {
               hostWorkspace.snapshot(
                   new HostWorkspace.Target(stamp, checked.sessionId(), checked.targetThreadId()),
                   snapshotKey("target", checked.id())));
-      hostWorkspacesReadyCheck(stamp);
-      MergeRow persisted = persistSnapshotsOwned(claim, checked, sourceCommit, targetCommit);
-      if (persisted.status() != ChatSpaceMergeStatus.PREPARING) {
-        advanceMailboxOwned(claim, persisted);
+      hosts.requireCurrent(stamp);
+      current = persistSnapshotsOwned(claim, checked, sourceCommit, targetCommit);
+      if (current.status() != ChatSpaceMergeStatus.PREPARING) {
+        advanceMailboxOwned(claim, current);
         return;
       }
-      current = persisted;
     }
 
-    // Mandatory authorization/occupancy/head/idle gate immediately before reading materials.
-    MergeRow beforeMaterials = verifyPreparation(current, claim, true);
+    Row beforeMaterials = verifyPreparation(current, claim, true);
     if (beforeMaterials.status() != ChatSpaceMergeStatus.PREPARING) {
       advanceMailboxOwned(claim, beforeMaterials);
       return;
@@ -407,55 +360,55 @@ public class ChatSpaceMerges {
     String sourceCommit = Objects.requireNonNull(beforeMaterials.sourceCommit(), "sourceCommit");
     String targetBefore = Objects.requireNonNull(beforeMaterials.targetBefore(), "targetBefore");
     Prepared prepared =
-        materials
-            .getObject()
-            .prepare(
-                new TempExecutionTarget(
-                    beforeMaterials.actor(),
-                    beforeMaterials.spaceId(),
-                    beforeMaterials.sessionId(),
-                    target.environmentId(),
-                    target.cwd()),
-                stamp,
-                beforeMaterials.sourceThreadId(),
-                beforeMaterials.sourceHeadEntryId(),
-                sourceCommit,
-                beforeMaterials.targetThreadId(),
-                beforeMaterials.targetHeadEntryId(),
-                targetBefore,
-                beforeMaterials.instructions(),
-                previous(beforeMaterials));
-    hostWorkspacesReadyCheck(stamp);
+        materials.prepare(
+            new TempExecutionTarget(
+                beforeMaterials.actor(),
+                beforeMaterials.spaceId(),
+                beforeMaterials.sessionId(),
+                target.environmentId(),
+                target.cwd()),
+            stamp,
+            beforeMaterials.sourceThreadId(),
+            beforeMaterials.sourceHeadEntryId(),
+            sourceCommit,
+            beforeMaterials.targetThreadId(),
+            beforeMaterials.targetHeadEntryId(),
+            targetBefore,
+            beforeMaterials.instructions(),
+            store
+                .previous(
+                    beforeMaterials.sourceThreadId(),
+                    beforeMaterials.targetThreadId(),
+                    beforeMaterials.id())
+                .orElse(null));
+    hosts.requireCurrent(stamp);
     if (!ownsLease(claim)) {
       throw new LeaseLostException();
     }
 
     var message =
         new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(prepared.prompt())));
-    submissions
-        .getObject()
-        .submitWorkspaceMerge(
-            beforeMaterials.actor(),
-            beforeMaterials.targetThreadId(),
-            commandKeyForMerge(beforeMaterials.id()),
-            beforeMaterials.targetHeadEntryId(),
-            beforeMaterials.agentId(),
-            modelOverride(beforeMaterials),
-            message,
-            submission -> recordReceipt(claim, beforeMaterials.id(), submission));
-    MergeRow after = findRow(beforeMaterials.id()).orElse(null);
-    if (after == null) {
-      throw new IllegalStateException("Merge row missing after accepted dispatch");
-    }
+    submissions.submitWorkspaceMerge(
+        beforeMaterials.actor(),
+        beforeMaterials.targetThreadId(),
+        commandKeyForMerge(beforeMaterials.id()),
+        beforeMaterials.targetHeadEntryId(),
+        beforeMaterials.agentId(),
+        modelOverride(beforeMaterials),
+        message,
+        submission -> recordReceipt(claim, beforeMaterials, submission));
+    Row after =
+        store
+            .findById(beforeMaterials.id())
+            .orElseThrow(() -> new IllegalStateException("Merge row missing after dispatch"));
     advanceMailboxOwned(claim, after);
   }
 
   /**
-   * Locks product authorization first, then Thread rows, Work row and merge row. No host I/O occurs
-   * in this transaction; it rechecks heads (any Entry kind), selected Agent, occupancy and
-   * idle/pending.
+   * Product locks → canonical Thread tree/session/row locks → merge row → Work row (last). No host
+   * I/O occurs here; rechecks expected heads (any Entry kind), Agent, occupancy, version and idle.
    */
-  private MergeRow verifyPreparation(MergeRow seed, WorkClaim claim, boolean requireCommits) {
+  private Row verifyPreparation(Row seed, WorkClaim claim, boolean requireCommits) {
     return Objects.requireNonNull(
         writes.execute(
             tx -> {
@@ -469,223 +422,144 @@ public class ChatSpaceMerges {
                   seed.actor(), seed.spaceId(), seed.sourceThreadId(), seed.sessionId());
               requireManagedDirectory(
                   seed.actor(), seed.spaceId(), seed.targetThreadId(), seed.sessionId());
-              List<MergeThread> threads =
-                  threadQuery.lockThreads(List.of(seed.sourceThreadId(), seed.targetThreadId()));
-              var ownedWork = work.lockClaimed(claim);
-              if (ownedWork.isEmpty()) {
-                throw new LeaseLostException();
-              }
-              work.renew(claim, LEASE_DURATION);
-              MergeRow locked = lockRow(seed.id()).orElseThrow(() -> new LeaseLostException());
+              threadOperations.lockOwnedThreads(
+                  List.of(seed.sourceThreadId(), seed.targetThreadId()));
+              Row locked = store.lockById(seed.id()).orElseThrow(() -> new LeaseLostException());
               if (locked.status() != ChatSpaceMergeStatus.PREPARING) {
                 return locked;
               }
-              Map<UUID, MergeThread> byId = byId(threads);
-              requirePublicThread(
-                  byId.get(locked.sourceThreadId()),
-                  locked.sessionId(),
-                  locked.sourceHeadEntryId());
-              requirePublicThread(
-                  byId.get(locked.targetThreadId()),
-                  locked.sessionId(),
-                  locked.targetHeadEntryId());
-              if (!hasMergeOccupancy(locked)) {
-                throw DomainException.conflict(
-                    "THREAD_OPERATION_CONFLICT", "Merge no longer occupies both Threads");
-              }
-              access
-                  .visiblePlacement(locked.actor(), locked.sessionId())
-                  .filter(placement -> locked.spaceId().equals(placement.spaceId()))
-                  .orElseThrow(() -> DomainException.notFound("session"));
-              UUID selectedAgent =
-                  runtimes
-                      .getObject()
-                      .findCurrentSettings(locked.targetThreadId())
-                      .orElseThrow(() -> DomainException.notFound("thread"))
-                      .agentId();
-              if (!locked.agentId().equals(selectedAgent)) {
-                throw DomainException.conflict(
-                    "TURN_SELECTION_CHANGED", "Target Agent changed before merge step");
-              }
-              if (requireCommits
-                  && (locked.sourceCommit() == null || locked.targetBefore() == null)) {
-                throw new IllegalStateException("Merge commits not persisted after snapshot");
-              }
-              if (!isIdle(locked.sourceThreadId()) || !isIdle(locked.targetThreadId())) {
-                throw DomainException.conflict(
-                    "WORKSPACE_THREAD_BUSY", "Source or target Thread is not idle");
-              }
+              checkLockedPreparationFacts(locked, requireCommits);
+              lockOwnedWorkOrThrow(claim);
+              work.renew(claim, LEASE_DURATION);
               return locked;
             }));
   }
 
-  private MergeRow persistSnapshotsOwned(
-      WorkClaim claim, MergeRow seed, String sourceCommit, String targetCommit) {
+  private void checkLockedPreparationFacts(Row locked, boolean requireCommits) {
+    Map<UUID, MergeThread> threads =
+        byId(threadQuery.findThreads(List.of(locked.sourceThreadId(), locked.targetThreadId())));
+    requirePublicThread(
+        threads.get(locked.sourceThreadId()), locked.sessionId(), locked.sourceHeadEntryId());
+    requirePublicThread(
+        threads.get(locked.targetThreadId()), locked.sessionId(), locked.targetHeadEntryId());
+    if (!store.hasOccupancy(locked.id(), locked.sourceThreadId(), locked.targetThreadId())) {
+      throw DomainException.conflict(
+          ChatSpaceThreadOperations.CONFLICT_REASON, "Merge no longer occupies both Threads");
+    }
+    access
+        .visiblePlacement(locked.actor(), locked.sessionId())
+        .filter(placement -> locked.spaceId().equals(placement.spaceId()))
+        .orElseThrow(() -> DomainException.notFound("session"));
+    UUID selectedAgent =
+        runtime
+            .findCurrentSettings(locked.targetThreadId())
+            .orElseThrow(() -> DomainException.notFound("thread"))
+            .agentId();
+    if (!locked.agentId().equals(selectedAgent)) {
+      throw DomainException.conflict(
+          "TURN_SELECTION_CHANGED", "Target Agent changed before merge step");
+    }
+    if (requireCommits && (locked.sourceCommit() == null || locked.targetBefore() == null)) {
+      throw new IllegalStateException("Merge commits missing after snapshot persistence");
+    }
+    if (!isIdle(locked.sourceThreadId()) || !isIdle(locked.targetThreadId())) {
+      throw DomainException.conflict(
+          "WORKSPACE_THREAD_BUSY", "Source or target Thread is not idle");
+    }
+  }
+
+  private Row persistSnapshotsOwned(
+      WorkClaim claim, Row seed, String sourceCommit, String targetCommit) {
     return Objects.requireNonNull(
         writes.execute(
             tx -> {
-              threadQuery.lockThreads(List.of(seed.sourceThreadId(), seed.targetThreadId()));
-              if (work.lockClaimed(claim).isEmpty()) {
-                throw new LeaseLostException();
-              }
-              MergeRow locked = lockRow(seed.id()).orElseThrow(() -> new LeaseLostException());
+              threadOperations.lockOwnedThreads(
+                  List.of(seed.sourceThreadId(), seed.targetThreadId()));
+              Row locked = store.lockById(seed.id()).orElseThrow(() -> new LeaseLostException());
               if (locked.status() != ChatSpaceMergeStatus.PREPARING) {
                 return locked;
               }
-              if (!hasMergeOccupancy(locked)) {
-                throw DomainException.conflict(
-                    "THREAD_OPERATION_CONFLICT",
-                    "Merge lost Thread occupancy before snapshot commit");
-              }
-              Map<UUID, MergeThread> threads =
-                  byId(
-                      threadQuery.findThreads(
-                          List.of(locked.sourceThreadId(), locked.targetThreadId())));
-              requirePublicThread(
-                  threads.get(locked.sourceThreadId()),
-                  locked.sessionId(),
-                  locked.sourceHeadEntryId());
-              requirePublicThread(
-                  threads.get(locked.targetThreadId()),
-                  locked.sessionId(),
-                  locked.targetHeadEntryId());
+              checkLockedPreparationFacts(locked, false);
               if (locked.sourceCommit() != null || locked.targetBefore() != null) {
                 if (!sourceCommit.equals(locked.sourceCommit())
                     || !targetCommit.equals(locked.targetBefore())) {
                   throw DomainException.conflict(
                       "WORKSPACE_COMMIT_UNAVAILABLE", "Merge snapshots differ from recorded facts");
                 }
-                return locked;
+              } else {
+                store.setSnapshots(locked.id(), sourceCommit, targetCommit);
               }
-              jdbc.sql(
-                      """
-                      update chat_space_merge
-                      set source_commit = :sourceCommit, target_before = :targetBefore,
-                          updated_at = current_timestamp
-                      where id = :id and status = 'PREPARING'
-                      """)
-                  .param("sourceCommit", sourceCommit)
-                  .param("targetBefore", targetCommit)
-                  .param("id", locked.id())
-                  .update();
-              return findRow(locked.id()).orElseThrow();
+              lockOwnedWorkOrThrow(claim);
+              return store.findById(locked.id()).orElseThrow();
             }));
   }
 
   /**
-   * Runs inside HarnessTurnSubmissionService's acceptance transaction. Work row lock is held
-   * through commit so lease expiry or another claim cannot interleave between the check and
-   * TurnAdmission.
+   * Runs inside HarnessTurnSubmissionService's acceptance transaction after product lockStart.
+   * Locks canonical tree → session → thread via ThreadOperationAdmission before Runtime re-enters
+   * its tree lock, then merge row and MERGE Work row last (disjoint from Runtime's THREAD Work
+   * rows).
    */
-  private void recordReceipt(WorkClaim claim, UUID mergeId, Supplier<TurnReceipt> submission) {
+  private void recordReceipt(WorkClaim claim, Row seed, Supplier<TurnReceipt> submission) {
     if (!TransactionSynchronizationManager.isActualTransactionActive()) {
       throw new IllegalStateException("Merge acceptance callback requires an active transaction");
     }
-    MergeRow seed = findRow(mergeId).orElseThrow(() -> new LeaseLostException());
     Grant grant =
         authorization.lockStart(
             seed.actor(), seed.targetThreadId(), seed.agentId(), seed.spaceId());
     if (!seed.spaceId().equals(grant.spaceId())) {
       throw unsupported();
     }
-    List<MergeThread> threads =
-        threadQuery.lockThreads(List.of(seed.sourceThreadId(), seed.targetThreadId()));
-    var ownedWork = work.lockClaimed(claim);
-    if (ownedWork.isEmpty()) {
-      throw new LeaseLostException();
-    }
-    work.renew(claim, LEASE_DURATION);
-    MergeRow locked = lockRow(mergeId).orElseThrow(() -> new LeaseLostException());
+    threadOperations.lockOwnedThreads(List.of(seed.sourceThreadId(), seed.targetThreadId()));
+    Row locked = store.lockById(seed.id()).orElseThrow(() -> new LeaseLostException());
     if (locked.status() == ChatSpaceMergeStatus.EXECUTING && locked.controlId() != null) {
       return;
     }
     if (locked.status() != ChatSpaceMergeStatus.PREPARING) {
       throw DomainException.conflict("WORKSPACE_MERGE_NOT_ACTIVE", "Merge is no longer preparing");
     }
-    Map<UUID, MergeThread> byId = byId(threads);
-    requirePublicThread(
-        byId.get(locked.sourceThreadId()), locked.sessionId(), locked.sourceHeadEntryId());
-    requirePublicThread(
-        byId.get(locked.targetThreadId()), locked.sessionId(), locked.targetHeadEntryId());
-    if (!hasMergeOccupancy(locked)
-        || locked.sourceCommit() == null
-        || locked.targetBefore() == null) {
-      throw DomainException.conflict(
-          "THREAD_OPERATION_CONFLICT", "Merge snapshots or occupancy changed before dispatch");
-    }
-    access
-        .visiblePlacement(locked.actor(), locked.sessionId())
-        .filter(placement -> locked.spaceId().equals(placement.spaceId()))
-        .orElseThrow(() -> DomainException.notFound("session"));
-    if (!isIdle(locked.sourceThreadId()) || !isIdle(locked.targetThreadId())) {
-      throw DomainException.conflict("WORKSPACE_THREAD_BUSY", "Thread became busy before dispatch");
-    }
-    UUID selectedAgent =
-        runtimes
-            .getObject()
-            .findCurrentSettings(locked.targetThreadId())
-            .orElseThrow(() -> DomainException.notFound("thread"))
-            .agentId();
-    if (!locked.agentId().equals(selectedAgent)) {
-      throw DomainException.conflict(
-          "TURN_SELECTION_CHANGED", "Target Agent changed before dispatch");
-    }
+    checkLockedPreparationFacts(locked, true);
+    lockOwnedWorkOrThrow(claim);
+    work.renew(claim, LEASE_DURATION);
 
     TurnReceipt receipt = Objects.requireNonNull(submission.get(), "receipt");
     if (!locked.targetThreadId().equals(receipt.threadId())
         || !locked.sessionId().equals(receipt.sessionId())) {
       throw new IllegalStateException("Merge receipt target does not match merge thread");
     }
-    int updated =
-        jdbc.sql(
-                """
-                update chat_space_merge
-                set status = 'EXECUTING', control_id = :control, updated_at = current_timestamp
-                where id = :id and status = 'PREPARING'
-                """)
-            .param("control", receipt.turnId())
-            .param("id", locked.id())
-            .update();
-    if (updated != 1) {
+    if (store.markExecuting(locked.id(), receipt.turnId()) != 1) {
       throw new IllegalStateException("Merge receipt transition failed under row lock");
     }
   }
 
   /**
-   * Checks idle/pending, both Thread locks and the target path in one transaction, then settles
-   * merge, occupancy and Work atomically under the WorkClaim lock. Never settles an earlier T1 over
-   * later work.
+   * Checks idle/pending and target path while holding canonical Thread locks and merge row, then
+   * releases occupancy and completes Work (Work row lock acquired last) atomically.
    */
-  private void reconcileExecuting(MergeRow seed, WorkClaim claim) {
+  private void reconcileExecuting(Row seed, WorkClaim claim) {
     writes.executeWithoutResult(
         tx -> {
-          Map<UUID, MergeThread> threads =
-              byId(
-                  threadQuery.lockThreadsForShare(
-                      List.of(seed.sourceThreadId(), seed.targetThreadId())));
-          if (work.lockClaimed(claim).isEmpty()) {
-            return;
-          }
-          MergeRow locked = lockRow(seed.id()).orElse(null);
-          if (locked == null) {
+          threadOperations.lockOwnedThreads(List.of(seed.sourceThreadId(), seed.targetThreadId()));
+          Row locked = store.lockById(seed.id()).orElse(null);
+          if (locked == null || locked.status().isTerminal()) {
             operations.release(seed.id());
-            work.complete(claim);
-            return;
-          }
-          if (locked.status().isTerminal()) {
-            operations.release(seed.id());
+            lockOwnedWorkOrThrow(claim);
             work.complete(claim);
             return;
           }
           if (locked.status() != ChatSpaceMergeStatus.EXECUTING || locked.controlId() == null) {
             return;
           }
-          MergeThread targetThread = threads.get(locked.targetThreadId());
+          MergeThread targetThread =
+              threadQuery.findThreads(List.of(locked.targetThreadId())).stream()
+                  .findFirst()
+                  .orElse(null);
           boolean idle =
               targetThread != null
                   && isIdle(locked.sourceThreadId())
                   && isIdle(locked.targetThreadId());
           if (!idle) {
+            lockOwnedWorkOrThrow(claim);
             work.reschedule(claim, POLL_DELAY);
             return;
           }
@@ -755,90 +629,82 @@ public class ChatSpaceMerges {
         });
   }
 
-  private String checkpointAfter(MergeRow locked, @Nullable UUID checkpointEntryId) {
-    if (checkpointEntryId == null) {
-      return locked.targetBefore();
-    }
-    return versions
-        .getObject()
-        .findSnapshot(locked.sessionId(), checkpointEntryId)
-        .map(WorkspaceVersions.Snapshot::commitId)
-        .orElse(null);
-  }
-
   private void settleInTransaction(
-      MergeRow locked,
+      Row locked,
       WorkClaim claim,
       ChatSpaceMergeStatus status,
       @Nullable String targetAfter,
       @Nullable String reason) {
     String stableReason = status.isTerminal() ? outcomeReason(status, reason) : null;
-    int updated =
-        jdbc.sql(
-                """
-                update chat_space_merge
-                set status = :status, target_after = :targetAfter, reason = :reason,
-                    updated_at = current_timestamp
-                where id = :id and status = 'EXECUTING'
-                """)
-            .param("status", status.name())
-            .param("targetAfter", targetAfter)
-            .param("reason", stableReason)
-            .param("id", locked.id())
-            .update();
-    if (updated != 1) {
+    if (store.settleExecuting(locked.id(), status, targetAfter, stableReason) != 1) {
       throw new IllegalStateException("Merge completion transition lost locked row");
     }
     operations.release(locked.id());
+    lockOwnedWorkOrThrow(claim);
     work.complete(claim);
   }
 
-  private void advanceMailboxOwned(WorkClaim claim, MergeRow locked) {
+  private String checkpointAfter(Row locked, @Nullable UUID checkpointEntryId) {
+    if (checkpointEntryId == null) {
+      return locked.targetBefore();
+    }
+    return versions
+        .findSnapshot(locked.sessionId(), checkpointEntryId)
+        .map(WorkspaceVersions.Snapshot::commitId)
+        .orElse(null);
+  }
+
+  private void advanceMailboxOwned(WorkClaim claim, Row seed) {
     writes.executeWithoutResult(
         tx -> {
-          if (work.lockClaimed(claim).isEmpty()) {
+          threadOperations.lockOwnedThreads(List.of(seed.sourceThreadId(), seed.targetThreadId()));
+          Row current = store.lockById(seed.id()).orElse(null);
+          boolean complete = current == null || current.status().isTerminal();
+          boolean executing = current != null && current.status() == ChatSpaceMergeStatus.EXECUTING;
+          if (!complete && !executing) {
             return;
           }
-          MergeRow current = lockRow(locked.id()).orElse(null);
-          if (current == null || current.status().isTerminal()) {
-            operations.release(locked.id());
+          if (complete) {
+            operations.release(seed.id());
+          }
+          lockOwnedWorkOrThrow(claim);
+          if (complete) {
             work.complete(claim);
-          } else if (current.status() == ChatSpaceMergeStatus.EXECUTING) {
+          } else {
             work.reschedule(claim, POLL_DELAY);
           }
         });
   }
 
-  private void finishOrCleanMailbox(WorkClaim claim, UUID mergeId, boolean releaseOccupancy) {
+  private void cleanTerminalMailbox(WorkClaim claim, @Nullable Row seed) {
     writes.executeWithoutResult(
         tx -> {
-          if (work.lockClaimed(claim).isEmpty()) {
-            return;
+          if (seed != null) {
+            threadOperations.lockOwnedThreads(
+                List.of(seed.sourceThreadId(), seed.targetThreadId()));
           }
-          if (releaseOccupancy) {
-            operations.release(mergeId);
-          }
+          operations.release(claim.targetId());
+          lockOwnedWorkOrThrow(claim);
           work.complete(claim);
         });
   }
 
   private void handlePreparationFailure(
-      MergeRow seed, WorkClaim claim, boolean retryable, String failureReason) {
+      Row seed, WorkClaim claim, boolean retryable, String failureReason) {
     writes.executeWithoutResult(
         tx -> {
-          threadQuery.lockThreadsForShare(List.of(seed.sourceThreadId(), seed.targetThreadId()));
-          if (work.lockClaimed(claim).isEmpty()) {
-            return;
-          }
-          MergeRow locked = lockRow(seed.id()).orElse(null);
+          threadOperations.lockOwnedThreads(List.of(seed.sourceThreadId(), seed.targetThreadId()));
+          Row locked = store.lockById(seed.id()).orElse(null);
           if (locked == null) {
             operations.release(seed.id());
+            lockOwnedWorkOrThrow(claim);
             work.complete(claim);
             return;
           }
           if (locked.status() != ChatSpaceMergeStatus.PREPARING) {
             if (locked.status().isTerminal()) {
               operations.release(seed.id());
+              lockOwnedWorkOrThrow(claim);
               work.complete(claim);
             }
             return;
@@ -846,99 +712,31 @@ public class ChatSpaceMerges {
           int attempts = locked.prepareAttempt() + 1;
           String reason = stableCode(failureReason, "WORKSPACE_MERGE_PREPARE_FAILED");
           if (retryable && attempts < MAX_PREPARE_ATTEMPTS) {
-            jdbc.sql(
-                    """
-                    update chat_space_merge set prepare_attempt = :attempt, updated_at = current_timestamp
-                    where id = :id and status = 'PREPARING'
-                    """)
-                .param("attempt", attempts)
-                .param("id", locked.id())
-                .update();
+            store.setPrepareAttempt(locked.id(), attempts);
+            lockOwnedWorkOrThrow(claim);
             work.reschedule(claim, RETRY_DELAY);
             return;
           }
-          jdbc.sql(
-                  """
-                  update chat_space_merge
-                  set status = 'FAILED', reason = :reason, updated_at = current_timestamp
-                  where id = :id and status = 'PREPARING'
-                  """)
-              .param("reason", reason)
-              .param("id", locked.id())
-              .update();
+          if (store.failPreparing(locked.id(), reason) != 1) {
+            throw new IllegalStateException("Merge failure transition lost locked row");
+          }
           operations.release(locked.id());
+          lockOwnedWorkOrThrow(claim);
           work.complete(claim);
         });
+  }
+
+  private void lockOwnedWorkOrThrow(WorkClaim claim) {
+    if (work.lockClaimed(claim).isEmpty()) {
+      throw new LeaseLostException();
+    }
   }
 
   private boolean ownsLease(WorkClaim claim) {
     return Boolean.TRUE.equals(writes.execute(tx -> work.lockClaimed(claim).isPresent()));
   }
 
-  private boolean hasMergeOccupancy(MergeRow row) {
-    long total =
-        jdbc.sql("select count(*) from chat_space_thread_operation where operation_id = :operation")
-            .param("operation", row.id())
-            .query(Long.class)
-            .single();
-    long matching =
-        jdbc.sql(
-                """
-                select count(*) from chat_space_thread_operation
-                where operation_id = :operation and kind = :kind
-                  and (thread_id = :source or thread_id = :target)
-                """)
-            .param("operation", row.id())
-            .param("kind", ChatSpaceThreadOperations.KIND_WORKSPACE_MERGE)
-            .param("source", row.sourceThreadId())
-            .param("target", row.targetThreadId())
-            .query(Long.class)
-            .single();
-    return total == 2 && matching == 2;
-  }
-
-  private Optional<MergeRow> findByKey(UUID spaceId, UUID key) {
-    return jdbc.sql(
-            "select "
-                + COLUMNS
-                + " from chat_space_merge where space_id = :space and idempotency_key = :key")
-        .param("space", spaceId)
-        .param("key", key)
-        .query(ChatSpaceMerges::map)
-        .optional();
-  }
-
-  private Optional<MergeRow> findRow(UUID id) {
-    return jdbc.sql("select " + COLUMNS + " from chat_space_merge where id = :id")
-        .param("id", id)
-        .query(ChatSpaceMerges::map)
-        .optional();
-  }
-
-  private Optional<MergeRow> lockRow(UUID id) {
-    return jdbc.sql("select " + COLUMNS + " from chat_space_merge where id = :id for update")
-        .param("id", id)
-        .query(ChatSpaceMerges::map)
-        .optional();
-  }
-
-  private Optional<MergeRow> queryOne(
-      String predicate, UUID spaceId, UUID sessionId, UUID threadId) {
-    return jdbc.sql(
-            "select "
-                + COLUMNS
-                + " from chat_space_merge where space_id = :space and session_id = :session"
-                + " and (source_thread_id = :thread or target_thread_id = :thread) "
-                + predicate
-                + " order by created_at desc, id desc limit 1")
-        .param("space", spaceId)
-        .param("session", sessionId)
-        .param("thread", threadId)
-        .query(ChatSpaceMerges::map)
-        .optional();
-  }
-
-  private MergeRow requireReplay(MergeRow row, UUID actor, String requestHash) {
+  private Row requireReplay(Row row, UUID actor, String requestHash) {
     if (!row.actor().equals(actor) || !row.requestHash().equals(requestHash)) {
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Idempotency key was already used for another request");
@@ -948,29 +746,6 @@ public class ChatSpaceMerges {
         .filter(placement -> row.spaceId().equals(placement.spaceId()))
         .orElseThrow(() -> DomainException.notFound("thread"));
     return row;
-  }
-
-  private Previous previous(MergeRow row) {
-    return jdbc.sql(
-            """
-            select source_commit, target_before, target_after, status from chat_space_merge
-            where source_thread_id = :source and target_thread_id = :target and id <> :id
-              and status in ('COMPLETED', 'STOPPED', 'FAILED')
-              and source_commit is not null and target_before is not null
-            order by created_at desc, id desc limit 1
-            """)
-        .param("source", row.sourceThreadId())
-        .param("target", row.targetThreadId())
-        .param("id", row.id())
-        .query(
-            (rs, index) ->
-                new Previous(
-                    rs.getString("source_commit"),
-                    rs.getString("target_before"),
-                    rs.getString("target_after"),
-                    rs.getString("status")))
-        .optional()
-        .orElse(null);
   }
 
   private Directory requireManagedDirectory(
@@ -1001,17 +776,12 @@ public class ChatSpaceMerges {
 
   private HostStamp readyHost(Directory target) {
     return hosts
-        .getObject()
         .ready(EnvironmentId.of(target.environmentId()))
         .filter(stamp -> stamp.environmentId().equals(EnvironmentId.of(target.environmentId())))
         .orElseThrow(
             () ->
                 DomainException.unavailable(
                     "WORKSPACE_HOST_UNAVAILABLE", "Target Environment host is unavailable"));
-  }
-
-  private void hostWorkspacesReadyCheck(HostStamp stamp) {
-    hosts.getObject().requireCurrent(stamp);
   }
 
   private static String requireSnapshotCommit(String commit) {
@@ -1022,9 +792,8 @@ public class ChatSpaceMerges {
     return commit;
   }
 
-  private @Nullable ExecutionSelection modelOverride(MergeRow row) {
-    return runtimes
-        .getObject()
+  private @Nullable ExecutionSelection modelOverride(Row row) {
+    return runtime
         .findCurrentSettings(row.targetThreadId())
         .filter(settings -> settings.agentId().equals(row.agentId()))
         .map(BranchSettings::execution)
@@ -1045,15 +814,11 @@ public class ChatSpaceMerges {
   }
 
   private boolean isIdle(UUID threadId) {
-    return runtimes.getObject().isTreeConverged(threadId)
-        && !versions.getObject().isPending(threadId);
+    return runtime.isTreeConverged(threadId) && !versions.isPending(threadId);
   }
 
   private Directory directory(UUID threadId) {
-    return workspaces
-        .getObject()
-        .find(threadId)
-        .orElseThrow(() -> DomainException.notFound("thread"));
+    return workspaces.find(threadId).orElseThrow(() -> DomainException.notFound("thread"));
   }
 
   private static Map<UUID, MergeThread> byId(List<MergeThread> threads) {
@@ -1068,7 +833,7 @@ public class ChatSpaceMerges {
     if ("STOP".equals(boundary.kind())) {
       return new Outcome(ChatSpaceMergeStatus.STOPPED, stableCode(boundary.reason(), "USER_STOP"));
     }
-    TurnEndOutcome turnOutcome = TurnEndOutcome.valueOf(boundary.outcome());
+    TurnEndOutcome turnOutcome = TurnEndOutcome.valueOf(Objects.requireNonNull(boundary.outcome()));
     return switch (turnOutcome) {
       case COMPLETED -> targetThread.executionControl().isStopped()
           ? new Outcome(ChatSpaceMergeStatus.STOPPED, "USER_STOP")
@@ -1163,29 +928,7 @@ public class ChatSpaceMerges {
     }
   }
 
-  private static MergeRow map(ResultSet rs, int row) throws SQLException {
-    return new MergeRow(
-        rs.getObject("id", UUID.class),
-        rs.getObject("space_id", UUID.class),
-        rs.getObject("session_id", UUID.class),
-        rs.getObject("actor_user_id", UUID.class),
-        rs.getObject("source_thread_id", UUID.class),
-        rs.getObject("target_thread_id", UUID.class),
-        rs.getObject("source_head_entry_id", UUID.class),
-        rs.getObject("target_head_entry_id", UUID.class),
-        rs.getString("source_commit"),
-        rs.getString("target_before"),
-        rs.getString("target_after"),
-        rs.getObject("agent_id", UUID.class),
-        rs.getString("instructions"),
-        ChatSpaceMergeStatus.valueOf(rs.getString("status")),
-        rs.getObject("control_id", UUID.class),
-        rs.getInt("prepare_attempt"),
-        rs.getString("reason"),
-        rs.getString("request_hash"));
-  }
-
-  private static ChatSpaceMergeDTO toDto(MergeRow row) {
+  private static ChatSpaceMergeDTO toDto(Row row) {
     return new ChatSpaceMergeDTO(
         row.id(),
         row.sourceThreadId(),
@@ -1204,6 +947,6 @@ public class ChatSpaceMerges {
 
   private static DomainException duplicateConflict() {
     return DomainException.conflict(
-        "THREAD_OPERATION_CONFLICT", "Concurrent merge changed Thread occupancy");
+        ChatSpaceThreadOperations.CONFLICT_REASON, "Concurrent merge changed Thread occupancy");
   }
 }

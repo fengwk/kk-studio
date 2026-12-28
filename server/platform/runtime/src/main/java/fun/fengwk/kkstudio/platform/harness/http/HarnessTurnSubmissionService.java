@@ -81,8 +81,8 @@ public class HarnessTurnSubmissionService {
   }
 
   /**
-   * Ordinary user submission path. Non-merge callers guard Thread occupancy before invoking it;
-   * this overload never accepts a MergeAcceptance or merge operation identity.
+   * Ordinary user submission path guarded by ThreadOperationAdmission; never accepts a
+   * MergeAcceptance or merge operation identity.
    */
   public TurnReceipt submit(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
     if (input.turnId() != null) {

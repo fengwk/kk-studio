@@ -19,7 +19,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -50,8 +49,10 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
@@ -302,7 +303,7 @@ class ChatSpaceMergesPostgresTest {
                                           (thread_id, sequence, kind, submitted_by_user_id, payload,
                                            idempotency_key, request_hash)
                                         values (:thread, :sequence, 'USER_MESSAGE', :actor,
-                                                jsonb_build_object('identity', jsonb_build_object('turnId', cast(:control as text))),
+                                                jsonb_build_object('identity', cast(:control as text)),
                                                 :commandKey, :hash)
                                         """)
                                     .param("thread", targetThread)
@@ -334,17 +335,20 @@ class ChatSpaceMergesPostgresTest {
     return new ChatSpaceMerges(
         jdbc,
         transactions,
+        notifications,
         access,
         authorization,
-        notifications,
-        provider(HarnessRuntime.class, runtime),
-        provider(ThreadWorkspaces.class, threadWorkspaces),
-        provider(WorkspaceVersions.class, versions),
-        provider(EnvironmentHostQueries.class, hosts),
-        provider(HostWorkspace.class, hostWorkspace),
-        provider(WorkspaceMergeMaterials.class, materials),
-        provider(HarnessTurnSubmissionService.class, submissions),
-        operations);
+        runtime,
+        threadWorkspaces,
+        versions,
+        hosts,
+        hostWorkspace,
+        materials,
+        submissions,
+        new ThreadOperationAdmission(jdbc, operations),
+        operations,
+        new ChatSpaceMergeStore(jdbc),
+        new WorkspaceMergeRuntimeQuery(jdbc));
   }
 
   @Test
@@ -750,8 +754,8 @@ class ChatSpaceMergesPostgresTest {
     jdbc.sql(
             """
             insert into harness_thread_stop_receipt
-              (thread_id, stop_request_id, root_thread_id, root_stop_request_id, stopped_turn_end_entry_id)
-            values (:thread, :request, :thread, :request, :entry)
+              (thread_id, stop_request_id, root_thread_id, root_stop_request_id, stop_boundary_entry_id, cancel_reason)
+            values (:thread, :request, :thread, :request, :entry, 'USER')
             """)
         .param("thread", targetId)
         .param("request", stopRequest)
@@ -894,7 +898,7 @@ class ChatSpaceMergesPostgresTest {
         "TURN_START",
         """
         jsonb_build_object('ownerThreadId', cast(:thread as text),
-                           'identity', jsonb_build_object('turnId', cast(:control as text)))
+                           'identity', cast(:control as text))
         """,
         Map.of("thread", targetId, "control", controlId));
   }
@@ -1125,19 +1129,5 @@ class ChatSpaceMergesPostgresTest {
         .param("id", id)
         .query(Long.class)
         .single();
-  }
-
-  private static <T> ObjectProvider<T> provider(Class<T> type, T value) {
-    return new ObjectProvider<>() {
-      @Override
-      public T getObject() {
-        return value;
-      }
-
-      @Override
-      public T getObject(Object... args) {
-        return value;
-      }
-    };
   }
 }

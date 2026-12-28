@@ -102,11 +102,13 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMergeRuntimeQuery;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.BuiltinActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
+import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.local.LocalActiveRoots;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessRevocationQuery;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
@@ -115,6 +117,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrches
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.orchestration.WorkspaceMergeMaterials;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.nio.charset.StandardCharsets;
@@ -183,6 +186,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         SpaceAccess.class,
         HarnessPlacementQuery.class,
         ChatSpaceThreadWorkspaces.class,
+        WorkspaceMergeRuntimeQuery.class,
         BuiltinActiveRoots.class,
         LocalActiveRoots.class,
         LiveJobThreads.class,
@@ -225,6 +229,9 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(AgentService.class, () -> mock(AgentService.class));
     context.registerBean(EnvironmentService.class, () -> mock(EnvironmentService.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
+    context.registerBean(WorkspaceMergeMaterials.class, () -> mock(WorkspaceMergeMaterials.class));
+    context.registerBean(
+        HarnessTurnSubmissionService.class, () -> mock(HarnessTurnSubmissionService.class));
     context.registerBean(
         SessionCwdProbe.class,
         () -> {

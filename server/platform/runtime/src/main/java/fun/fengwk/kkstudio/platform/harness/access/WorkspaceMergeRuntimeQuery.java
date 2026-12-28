@@ -15,7 +15,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Narrow JDBC facts for merge admission and completion; never performs host I/O. */
+/**
+ * Narrow read-only JDBC facts for merge path and execution checks; locks use
+ * ThreadOperationAdmission.
+ */
 @Repository
 public class WorkspaceMergeRuntimeQuery {
   private static final String THREAD_COLUMNS =
@@ -68,31 +71,13 @@ public class WorkspaceMergeRuntimeQuery {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  /**
-   * Locks Thread rows in database UUID order; call in ascending Thread ID order with other locks.
-   */
-  public List<MergeThread> lockThreads(Collection<UUID> threadIds) {
-    return queryThreads(threadIds, " for update");
-  }
-
-  /** Share-locks Thread rows in database UUID order for consistent completion verification. */
-  public List<MergeThread> lockThreadsForShare(Collection<UUID> threadIds) {
-    return queryThreads(threadIds, " for share");
-  }
-
+  /** Plain read used only while caller holds canonical ThreadOperationAdmission locks. */
   public List<MergeThread> findThreads(Collection<UUID> threadIds) {
-    return queryThreads(threadIds, "");
-  }
-
-  private List<MergeThread> queryThreads(Collection<UUID> threadIds, String suffix) {
     if (threadIds.isEmpty()) {
       return List.of();
     }
     return jdbc.sql(
-            "select "
-                + THREAD_COLUMNS
-                + " from harness_thread where id in (:ids) order by id"
-                + suffix)
+            "select " + THREAD_COLUMNS + " from harness_thread where id in (:ids) order by id")
         .param("ids", threadIds)
         .query(
             (rs, row) ->
@@ -137,7 +122,7 @@ public class WorkspaceMergeRuntimeQuery {
                        case when b.kind = 'TURN_END' then b.payload ->> 'outcome' else 'STOPPED' end as outcome,
                        b.payload ->> 'reason' as reason, cp.checkpoint_entry_id
                 from harness_thread_stop_receipt r
-                join path b on b.id = r.stopped_turn_end_entry_id
+                join path b on b.id = r.stop_boundary_entry_id
                 left join lateral (
                     select t.id as checkpoint_entry_id from path t
                     where t.kind = 'TURN_END' and t.sequence <= b.sequence
@@ -164,7 +149,7 @@ public class WorkspaceMergeRuntimeQuery {
                     select p.id, p.sequence from path p
                     where p.kind = 'TURN_START'
                       and p.payload #>> '{ownerThreadId}' = cast(:target as text)
-                      and p.payload #>> '{identity,turnId}' = cast(:control as text)
+                      and p.payload ->> 'identity' = cast(:control as text)
                 ), candidates as (
                     select e.sequence as seq, e.id as entry_id, 'TURN_END' as kind,
                            e.payload ->> 'outcome' as outcome, e.payload ->> 'reason' as reason

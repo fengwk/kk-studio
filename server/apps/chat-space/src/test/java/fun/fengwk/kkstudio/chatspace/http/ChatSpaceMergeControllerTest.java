@@ -11,8 +11,8 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatus;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatusDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
@@ -42,7 +42,7 @@ class ChatSpaceMergeControllerTest {
             "2".repeat(40),
             null,
             null);
-    var status = new ChatSpaceMergeStatusDTO(merge, null);
+    var status = new ChatSpaceMergeStateDTO(merge, null);
     when(merges.start(actor, space, target, key, create)).thenReturn(merge);
     when(merges.status(actor, space, target)).thenReturn(status);
 

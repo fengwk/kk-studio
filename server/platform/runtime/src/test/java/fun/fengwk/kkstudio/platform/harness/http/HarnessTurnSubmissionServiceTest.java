@@ -387,7 +387,6 @@ class HarnessTurnSubmissionServiceTest {
                     }));
     assertEquals("WORKSPACE_MERGE_NOT_ACTIVE", rejected.reason());
     verify(acceptance, never()).submitTurn(any(), any(), any());
-
   }
 
   @Test

@@ -11,7 +11,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatusDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStateDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 import java.util.UUID;
@@ -26,7 +26,7 @@ public class ChatSpaceMergeController {
   }
 
   @GetMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge")
-  public ChatSpaceMergeStatusDTO status(
+  public ChatSpaceMergeStateDTO status(
       StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID threadId) {
     return merges.status(actor.userId(), spaceId, threadId);
   }
