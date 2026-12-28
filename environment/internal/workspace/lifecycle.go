@@ -201,14 +201,66 @@ const (
 	rebuildFreshAdmin
 )
 
-// RebuildBaseline explicitly creates a new parentless current baseline from existing files.
-// Only marker-proven internal metadata is quarantined; user .git directories and external pointers never move.
-func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID string) (SnapshotResult, error) {
+// maxRebuildTickets bounds process-local pending rebuild tickets, including tickets armed for
+// canonical but non-existent targets; replacing a target's ticket never grows the map.
+const maxRebuildTickets = 1024
+
+func rebuildTicketKey(sessionID, threadID string) string {
+	return sessionID + "/" + threadID
+}
+
+// ArmRebuild issues a fresh random one-shot rebuild ticket for (sessionID, threadID) inside the
+// Manager session lock. A newer ticket replaces any unconsumed ticket for the same target.
+// Tickets live only in this Manager's memory and are never persisted.
+func (m *Manager) ArmRebuild(sessionID, threadID string) (string, error) {
 	if err := validateIDs(sessionID, threadID); err != nil {
-		return SnapshotResult{}, err
+		return "", err
 	}
 	unlock := m.lockSession(sessionID)
 	defer unlock()
+	if m.rebuildTickets == nil {
+		m.rebuildTickets = make(map[string]string)
+	}
+	key := rebuildTicketKey(sessionID, threadID)
+	if _, exists := m.rebuildTickets[key]; !exists && len(m.rebuildTickets) >= maxRebuildTickets {
+		return "", fmt.Errorf("%w: rebuild ticket capacity reached", ErrInvalidArgument)
+	}
+	ticket := uuid.New()
+	m.rebuildTickets[key] = ticket
+	return ticket, nil
+}
+
+// FenceRebuild revokes every unconsumed ticket for (sessionID, threadID) inside the same session
+// lock held by RebuildBaseline. Returning nil therefore proves no previously armed rebuild is
+// still running or can still enter with a ticket issued before this fence.
+func (m *Manager) FenceRebuild(sessionID, threadID string) error {
+	if err := validateIDs(sessionID, threadID); err != nil {
+		return err
+	}
+	unlock := m.lockSession(sessionID)
+	defer unlock()
+	delete(m.rebuildTickets, rebuildTicketKey(sessionID, threadID))
+	return nil
+}
+
+// RebuildBaseline explicitly creates a new parentless current baseline from existing files.
+// It consumes ticket once under the session lock before running all safety rechecks and rebuild
+// steps; there is no ticketless rebuild path.
+// Only marker-proven internal metadata is quarantined; user .git directories and external pointers never move.
+func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, ticket string) (SnapshotResult, error) {
+	if err := validateIDs(sessionID, threadID); err != nil {
+		return SnapshotResult{}, err
+	}
+	if !uuid.Canonical(ticket) {
+		return SnapshotResult{}, ErrRebuildTicket
+	}
+	unlock := m.lockSession(sessionID)
+	defer unlock()
+	key := rebuildTicketKey(sessionID, threadID)
+	if stored, ok := m.rebuildTickets[key]; !ok || stored != ticket {
+		return SnapshotResult{}, ErrRebuildTicket
+	}
+	delete(m.rebuildTickets, key)
 	if err := ctx.Err(); err != nil {
 		return SnapshotResult{}, err
 	}

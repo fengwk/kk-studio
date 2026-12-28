@@ -27,7 +27,10 @@ final class EnvironmentHostWorkspaceRpcHandler {
     rpc.register(EnvironmentNodeRpc.WORKSPACE_FORK, (peer, request) -> fork(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_INSPECT, (peer, request) -> inspect(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_SNAPSHOT, (peer, request) -> snapshot(request));
+    rpc.register(EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD, (peer, request) -> armRebuild(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_REBUILD, (peer, request) -> rebuild(request));
+    rpc.register(
+        EnvironmentNodeRpc.WORKSPACE_FENCE_REBUILD, (peer, request) -> fenceRebuild(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_MERGE_BASE, (peer, request) -> mergeBase(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_DIFF, (peer, request) -> diff(request));
     rpc.register(EnvironmentNodeRpc.WORKSPACE_READ, (peer, request) -> read(request));
@@ -101,17 +104,45 @@ final class EnvironmentHostWorkspaceRpcHandler {
         });
   }
 
-  EnvironmentNodeRpc.WorkspaceCommitResponse rebuild(
+  EnvironmentNodeRpc.WorkspaceTicketResponse armRebuild(
       EnvironmentNodeRpc.WorkspaceTargetRequest request) throws IOException {
     return execute(
         () -> {
           requireRequest(request);
           HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
-          String commit =
-              workspace.rebuild(
+          UUID ticket =
+              workspace.armRebuild(
                   new HostWorkspace.Target(stamp, request.sessionId(), request.threadId()));
           hostRoutes.requireLocal(stamp);
+          return new EnvironmentNodeRpc.WorkspaceTicketResponse(
+              EnvironmentHostWorkspaceAdapter.checkedTicket(ticket));
+        });
+  }
+
+  EnvironmentNodeRpc.WorkspaceCommitResponse rebuild(
+      EnvironmentNodeRpc.WorkspaceRebuildRequest request) throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
+          UUID ticket = EnvironmentHostWorkspaceAdapter.requireUuid(request.ticket());
+          String commit =
+              workspace.rebuild(
+                  new HostWorkspace.Target(stamp, request.sessionId(), request.threadId()), ticket);
+          hostRoutes.requireLocal(stamp);
           return new EnvironmentNodeRpc.WorkspaceCommitResponse(commit);
+        });
+  }
+
+  Boolean fenceRebuild(EnvironmentNodeRpc.WorkspaceTargetRequest request) throws IOException {
+    return execute(
+        () -> {
+          requireRequest(request);
+          HostStamp stamp = requireHost(request.environmentId(), request.daemonInstanceId());
+          workspace.fenceRebuild(
+              new HostWorkspace.Target(stamp, request.sessionId(), request.threadId()));
+          hostRoutes.requireLocal(stamp);
+          return Boolean.TRUE;
         });
   }
 

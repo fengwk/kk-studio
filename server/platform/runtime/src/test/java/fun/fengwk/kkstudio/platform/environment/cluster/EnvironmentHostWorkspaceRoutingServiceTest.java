@@ -8,8 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -45,6 +47,7 @@ class EnvironmentHostWorkspaceRoutingServiceTest {
       new HostStamp(EnvironmentId.of(UUID.randomUUID()), UUID.randomUUID());
   private static final UUID SESSION = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
   private static final UUID THREAD = UUID.fromString("11111111-2222-4333-8444-555555555555");
+  private static final UUID TICKET = UUID.fromString("77777777-6666-4555-8444-333333333333");
   private static final String COMMIT = "a".repeat(40);
   private static final HostWorkspace.Target TARGET =
       new HostWorkspace.Target(STAMP, SESSION, THREAD);
@@ -233,6 +236,101 @@ class EnvironmentHostWorkspaceRoutingServiceTest {
             eq(Duration.ofSeconds(18))))
         .thenReturn(new EnvironmentNodeRpc.WorkspaceReadResponse(new byte[0]));
     assertArrayEquals(new byte[0], service.read(STAMP, SESSION, COMMIT, "empty.txt", 1024));
+  }
+
+  @Test
+  void rebuildTicketFlowRoutesExactStampAndTicketAndValidatesRemoteResults() throws Exception {
+    when(routes.route(STAMP)).thenReturn(ClusterOwnerRoute.remote(OWNER));
+
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD),
+            any(EnvironmentNodeRpc.WorkspaceTargetRequest.class),
+            eq(Duration.ofSeconds(28))))
+        .thenReturn(new EnvironmentNodeRpc.WorkspaceTicketResponse(TICKET))
+        .thenReturn(null);
+    assertEquals(TICKET, service.armRebuild(TARGET));
+    ArgumentCaptor<EnvironmentNodeRpc.WorkspaceTargetRequest> targetCaptor =
+        ArgumentCaptor.forClass(EnvironmentNodeRpc.WorkspaceTargetRequest.class);
+    verify(rpc)
+        .call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD),
+            targetCaptor.capture(),
+            eq(Duration.ofSeconds(28)));
+    assertEquals(STAMP.environmentId().value(), targetCaptor.getValue().environmentId());
+    assertEquals(STAMP.daemonInstanceId(), targetCaptor.getValue().daemonInstanceId());
+    assertEquals(SESSION, targetCaptor.getValue().sessionId());
+    assertEquals(THREAD, targetCaptor.getValue().threadId());
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> service.armRebuild(TARGET)).reason());
+
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_REBUILD),
+            any(EnvironmentNodeRpc.WorkspaceRebuildRequest.class),
+            eq(Duration.ofSeconds(28))))
+        .thenReturn(new EnvironmentNodeRpc.WorkspaceCommitResponse(COMMIT))
+        .thenReturn(new EnvironmentNodeRpc.WorkspaceCommitResponse("bad"))
+        .thenThrow(new NodeRpc.Failure(HostWorkspace.WORKSPACE_REBUILD_TICKET, "raw /secret"));
+    assertEquals(COMMIT, service.rebuild(TARGET, TICKET));
+    ArgumentCaptor<EnvironmentNodeRpc.WorkspaceRebuildRequest> rebuildCaptor =
+        ArgumentCaptor.forClass(EnvironmentNodeRpc.WorkspaceRebuildRequest.class);
+    verify(rpc)
+        .call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_REBUILD),
+            rebuildCaptor.capture(),
+            eq(Duration.ofSeconds(28)));
+    assertEquals(TICKET, rebuildCaptor.getValue().ticket());
+    assertEquals(STAMP.daemonInstanceId(), rebuildCaptor.getValue().daemonInstanceId());
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> service.rebuild(TARGET, TICKET)).reason());
+    DomainException rejected =
+        assertThrows(DomainException.class, () -> service.rebuild(TARGET, TICKET));
+    assertEquals(HostWorkspace.WORKSPACE_REBUILD_TICKET, rejected.reason());
+    assertFalse(rejected.getMessage().contains("/secret"));
+
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_FENCE_REBUILD),
+            any(EnvironmentNodeRpc.WorkspaceTargetRequest.class),
+            eq(Duration.ofSeconds(28))))
+        .thenReturn(Boolean.TRUE)
+        .thenReturn(Boolean.FALSE)
+        .thenReturn(null);
+    service.fenceRebuild(TARGET);
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> service.fenceRebuild(TARGET)).reason());
+    assertEquals(
+        HostWorkspace.WORKSPACE_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> service.fenceRebuild(TARGET)).reason());
+    verify(routes, times(3)).requireCurrent(STAMP);
+
+    // Post-RPC owner/stamp change rejects the result instead of returning stale success.
+    doThrow(EnvironmentHostQueries.stale("moved")).when(routes).requireCurrent(STAMP);
+    when(rpc.call(
+            eq(OWNER),
+            eq(EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD),
+            any(EnvironmentNodeRpc.WorkspaceTargetRequest.class),
+            eq(Duration.ofSeconds(28))))
+        .thenReturn(new EnvironmentNodeRpc.WorkspaceTicketResponse(TICKET));
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_STALE,
+        assertThrows(DomainException.class, () -> service.armRebuild(TARGET)).reason());
+
+    // Local route uses local adapter without NodeRpc, and null ticket never routes.
+    doReturn(ClusterOwnerRoute.local(OWNER)).when(routes).route(STAMP);
+    when(local.armRebuild(TARGET)).thenReturn(TICKET);
+    when(local.rebuild(TARGET, TICKET)).thenReturn(COMMIT);
+    assertEquals(TICKET, service.armRebuild(TARGET));
+    assertEquals(COMMIT, service.rebuild(TARGET, TICKET));
+    service.fenceRebuild(TARGET);
+    verify(local).fenceRebuild(TARGET);
+    assertThrows(DomainException.class, () -> service.rebuild(TARGET, null));
   }
 
   @Test

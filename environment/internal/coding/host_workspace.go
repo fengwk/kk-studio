@@ -87,7 +87,7 @@ func (p Provider) hostWorkspace(ctx context.Context, call runtime.CapabilityCall
 			Available bool `json:"available"`
 		}{Available: capability.GitAvailable}), nil
 
-	case "PREPARE", "INSPECT", "REBUILD":
+	case "PREPARE", "INSPECT":
 		sessionID, threadID, ok := workspaceTargetIDs(fields)
 		if !ok {
 			return workspaceInvalidArgs(id), nil
@@ -123,11 +123,41 @@ func (p Provider) hostWorkspace(ctx context.Context, call runtime.CapabilityCall
 			}
 			return workspaceCheckoutResult(id, call.MaxOutputBytes, status.Directory, status.Commit), nil
 		}
-		rebuilt, err := m.RebuildBaseline(ctx, sessionID, threadID)
+
+	case "REBUILD":
+		sessionID, threadID, ok := workspaceTargetIDs(fields)
+		ticket, ticketOK := workspaceStringField(fields, "ticket")
+		if !ok || !ticketOK || !uuid.Canonical(ticket) {
+			return workspaceInvalidArgs(id), nil
+		}
+		rebuilt, err := m.RebuildBaseline(ctx, sessionID, threadID, ticket)
 		if err != nil {
 			return mapWorkspaceError(id, err), nil
 		}
 		return workspaceRequiredCommitResult(id, call.MaxOutputBytes, rebuilt.Commit), nil
+
+	case "ARM_REBUILD":
+		sessionID, threadID, ok := workspaceTargetIDs(fields)
+		if !ok {
+			return workspaceInvalidArgs(id), nil
+		}
+		ticket, err := m.ArmRebuild(sessionID, threadID)
+		if err != nil {
+			return mapWorkspaceError(id, err), nil
+		}
+		return workspaceDetailsResult(id, call.MaxOutputBytes, struct {
+			Ticket string `json:"ticket"`
+		}{Ticket: ticket}), nil
+
+	case "FENCE_REBUILD":
+		sessionID, threadID, ok := workspaceTargetIDs(fields)
+		if !ok {
+			return workspaceInvalidArgs(id), nil
+		}
+		if err := m.FenceRebuild(sessionID, threadID); err != nil {
+			return mapWorkspaceError(id, err), nil
+		}
+		return workspaceDetailsResult(id, call.MaxOutputBytes, struct{}{}), nil
 
 	case "FORK":
 		sessionID, threadID, ok := workspaceTargetIDs(fields)
@@ -284,6 +314,8 @@ func mapWorkspaceError(id string, err error) runtime.CapabilityResult {
 		return codedErrorResult(id, "WORKSPACE_REPOSITORY_CORRUPT", "Managed Git repository metadata is corrupt")
 	case errors.Is(err, workspace.ErrWorkspaceUnhealthy):
 		return codedErrorResult(id, "WORKSPACE_UNHEALTHY", "Managed workspace is unhealthy")
+	case errors.Is(err, workspace.ErrRebuildTicket):
+		return codedErrorResult(id, "WORKSPACE_REBUILD_TICKET", "Workspace rebuild ticket is invalid, revoked or already used")
 	default:
 		return codedErrorResult(id, "WORKSPACE_UNAVAILABLE", "Workspace operation failed on this daemon")
 	}
@@ -304,8 +336,10 @@ func workspaceAllowedKeys(op string) ([]string, bool) {
 	switch op {
 	case "AVAILABLE":
 		return []string{"op"}, true
-	case "PREPARE", "INSPECT", "REBUILD":
+	case "PREPARE", "INSPECT", "ARM_REBUILD", "FENCE_REBUILD":
 		return []string{"op", "sessionId", "threadId"}, true
+	case "REBUILD":
+		return []string{"op", "sessionId", "threadId", "ticket"}, true
 	case "FORK":
 		return []string{"op", "sessionId", "threadId", "commit"}, true
 	case "SNAPSHOT":

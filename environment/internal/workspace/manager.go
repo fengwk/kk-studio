@@ -36,6 +36,7 @@ var (
 	ErrWorkspaceUnhealthy = errors.New("managed workspace is unhealthy")
 	ErrDirectoryConflict  = errors.New("workspace directory already exists and is not managed here")
 	ErrMaterialTooLarge   = errors.New("workspace material exceeds read limit")
+	ErrRebuildTicket      = errors.New("rebuild ticket is invalid, revoked or already consumed")
 )
 
 type Capability struct {
@@ -114,6 +115,9 @@ type Manager struct {
 	maxTotalBytes    int64
 	maxMaterialBytes int64
 	sessionLocks     [64]sync.Mutex
+	// rebuildTickets holds at most one one-shot ticket per session/thread target in this Manager
+	// instance only. Every read/write runs under lockSession(sessionID).
+	rebuildTickets map[string]string
 }
 
 func NewManager(root string, opts ...Option) (*Manager, error) {

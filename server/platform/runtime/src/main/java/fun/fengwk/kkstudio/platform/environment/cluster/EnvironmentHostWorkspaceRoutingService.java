@@ -156,21 +156,66 @@ public final class EnvironmentHostWorkspaceRoutingService implements HostWorkspa
   }
 
   @Override
-  public String rebuild(Target target) {
+  public UUID armRebuild(Target target) {
     Target checked = EnvironmentHostWorkspaceAdapter.requireTarget(target);
     return onOwner(
         checked.host(),
         route -> {
           if (route.local()) {
-            return local.rebuild(checked);
+            return EnvironmentHostWorkspaceAdapter.checkedTicket(local.armRebuild(checked));
+          }
+          return EnvironmentHostWorkspaceAdapter.checkedTicket(
+              call(
+                  route,
+                  EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD,
+                  targetRequest(checked),
+                  WRITE_RPC_TIMEOUT));
+        });
+  }
+
+  @Override
+  public String rebuild(Target target, UUID ticket) {
+    Target checked = EnvironmentHostWorkspaceAdapter.requireTarget(target);
+    UUID checkedTicket = EnvironmentHostWorkspaceAdapter.requireUuid(ticket);
+    return onOwner(
+        checked.host(),
+        route -> {
+          if (route.local()) {
+            return local.rebuild(checked, checkedTicket);
           }
           EnvironmentNodeRpc.WorkspaceCommitResponse response =
               call(
                   route,
                   EnvironmentNodeRpc.WORKSPACE_REBUILD,
-                  targetRequest(checked),
+                  new EnvironmentNodeRpc.WorkspaceRebuildRequest(
+                      checked.host().environmentId().value(),
+                      checked.host().daemonInstanceId(),
+                      checked.sessionId(),
+                      checked.threadId(),
+                      checkedTicket),
                   WRITE_RPC_TIMEOUT);
           return EnvironmentHostWorkspaceAdapter.requiredCommit(response);
+        });
+  }
+
+  @Override
+  public void fenceRebuild(Target target) {
+    Target checked = EnvironmentHostWorkspaceAdapter.requireTarget(target);
+    onOwner(
+        checked.host(),
+        route -> {
+          if (route.local()) {
+            local.fenceRebuild(checked);
+            return Boolean.TRUE;
+          }
+          Boolean response =
+              call(
+                  route,
+                  EnvironmentNodeRpc.WORKSPACE_FENCE_REBUILD,
+                  targetRequest(checked),
+                  WRITE_RPC_TIMEOUT);
+          EnvironmentHostWorkspaceAdapter.checkedFence(response);
+          return Boolean.TRUE;
         });
   }
 

@@ -23,7 +23,7 @@ func TestInspectCorruptVsUnavailableAndRebuildGate(t *testing.T) {
 		if err != nil || status.Healthy || status.Reason != "REPOSITORY_CORRUPT" {
 			t.Fatalf("deleted bare Inspect = %+v, %v, want REPOSITORY_CORRUPT", status, err)
 		}
-		if _, err := m.RebuildBaseline(ctx, sessionA, threadA); err != nil {
+		if _, err := rebuildWithTicket(ctx, sessionA, threadA, m); err != nil {
 			t.Fatalf("owned missing metadata rebuild failed: %v", err)
 		}
 	})
@@ -35,7 +35,7 @@ func TestInspectCorruptVsUnavailableAndRebuildGate(t *testing.T) {
 		if err != nil || status.Reason != "NOT_PREPARED" {
 			t.Fatalf("never-prepared Inspect = %+v, %v", status, err)
 		}
-		if _, err := m.RebuildBaseline(ctx, sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(ctx, sessionA, threadA, m); err == nil {
 			t.Fatal("never-prepared rebuild unexpectedly succeeded")
 		}
 	})
@@ -52,7 +52,7 @@ func TestInspectCorruptVsUnavailableAndRebuildGate(t *testing.T) {
 		if err != nil || status.Healthy || status.Reason != "REPOSITORY_UNAVAILABLE" {
 			t.Fatalf("missing Git Inspect = %+v, %v, want REPOSITORY_UNAVAILABLE", status, err)
 		}
-		if _, err := missingGit.RebuildBaseline(ctx, sessionA, threadA); !errors.Is(err, ErrGitUnavailable) {
+		if _, err := rebuildWithTicket(ctx, sessionA, threadA, missingGit); !errors.Is(err, ErrGitUnavailable) {
 			t.Fatalf("missing Git rebuild error = %v, want ErrGitUnavailable", err)
 		}
 	})
@@ -104,7 +104,7 @@ func TestInspectCorruptVsUnavailableAndRebuildGate(t *testing.T) {
 				if tc.name == "operational-failure" {
 					rebuildCtx = context.Background()
 				}
-				if _, err := faulty.RebuildBaseline(rebuildCtx, sessionA, threadA); err == nil {
+				if _, err := rebuildWithTicket(rebuildCtx, sessionA, threadA, faulty); err == nil {
 					t.Fatalf("%s rebuild unexpectedly succeeded", tc.name)
 				}
 				if _, err := os.Stat(filepath.Join(m.sessionDir(sessionA), "quarantine")); !errors.Is(err, os.ErrNotExist) {
@@ -145,7 +145,7 @@ func TestVerifyWorktreeBranchReadFailureVsMissingAndSafeSet(t *testing.T) {
 		if err != nil || status.Healthy || status.Reason != "REPOSITORY_UNAVAILABLE" {
 			t.Fatalf("branch read failure Inspect = %+v, %v, want REPOSITORY_UNAVAILABLE", status, err)
 		}
-		if _, err := faulty.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, faulty); err == nil {
 			t.Fatal("branch read failure rebuild unexpectedly succeeded")
 		}
 		if afterRef := gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "rev-parse", branchRef(threadA)); afterRef != beforeRef {
@@ -164,7 +164,7 @@ func TestVerifyWorktreeBranchReadFailureVsMissingAndSafeSet(t *testing.T) {
 		if err != nil || status.Reason != "THREAD_BRANCH_MISSING" {
 			t.Fatalf("deleted branch Inspect = %+v, %v, want THREAD_BRANCH_MISSING", status, err)
 		}
-		rebuilt, err := m.RebuildBaseline(ctx, sessionA, threadA)
+		rebuilt, err := rebuildWithTicket(ctx, sessionA, threadA, m)
 		if err != nil || rebuilt.Commit == "" {
 			t.Fatalf("THREAD_BRANCH_MISSING rebuild failed: %+v %v", rebuilt, err)
 		}
@@ -182,7 +182,7 @@ func TestVerifyWorktreeBranchReadFailureVsMissingAndSafeSet(t *testing.T) {
 		if err != nil || status.Reason != "WORKTREE_GIT_FILE_MISSING" {
 			t.Fatalf("missing .git Inspect = %+v, %v, want WORKTREE_GIT_FILE_MISSING", status, err)
 		}
-		rebuilt, err := m.RebuildBaseline(ctx, sessionA, threadA)
+		rebuilt, err := rebuildWithTicket(ctx, sessionA, threadA, m)
 		if err != nil || rebuilt.Commit == "" {
 			t.Fatalf("WORKTREE_GIT_FILE_MISSING rebuild failed: %+v %v", rebuilt, err)
 		}
@@ -200,7 +200,7 @@ func TestVerifyWorktreeBranchReadFailureVsMissingAndSafeSet(t *testing.T) {
 		if err != nil || status.Reason != "UNSAFE_METADATA" {
 			t.Fatalf("symlink metadata Inspect = %+v, %v, want UNSAFE_METADATA", status, err)
 		}
-		if _, err := m.RebuildBaseline(ctx, sessionA, threadA); !errors.Is(err, ErrUnsafeContent) {
+		if _, err := rebuildWithTicket(ctx, sessionA, threadA, m); !errors.Is(err, ErrUnsafeContent) {
 			t.Fatalf("UNSAFE_METADATA rebuild error = %v, want ErrUnsafeContent", err)
 		}
 		if _, err := os.Lstat(link); err != nil {
