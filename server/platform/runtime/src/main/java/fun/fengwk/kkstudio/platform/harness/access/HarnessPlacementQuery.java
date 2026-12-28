@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Narrow product read model; JDBC participates in the caller's Spring snapshot. */
@@ -206,6 +207,156 @@ public class HarnessPlacementQuery {
                   changeAt == null ? null : changeAt.toInstant());
             })
         .list();
+  }
+
+  public record ThreadControlRow(
+      UUID id,
+      String kind,
+      UUID sessionId,
+      @Nullable UUID parentThreadId,
+      UUID rootThreadId,
+      String executionControl,
+      long version) {}
+
+  public Optional<ThreadControlRow> threadControlRow(UUID threadId) {
+    return jdbc.sql(
+            "select id, kind, session_id, parent_thread_id, root_thread_id, execution_control, version"
+                + " from harness_thread where id = :id")
+        .param("id", threadId)
+        .query(
+            (rs, row) ->
+                new ThreadControlRow(
+                    rs.getObject("id", UUID.class),
+                    rs.getString("kind"),
+                    rs.getObject("session_id", UUID.class),
+                    rs.getObject("parent_thread_id", UUID.class),
+                    rs.getObject("root_thread_id", UUID.class),
+                    rs.getString("execution_control"),
+                    rs.getLong("version")))
+        .optional();
+  }
+
+  public record OpenTurnRow(
+      UUID controlId, UUID agentId, UUID actorId, UUID ownerThreadId, int delegationDepth) {}
+
+  /** Current open TURN_START on the Thread head, without taking locks or store snapshots. */
+  public Optional<OpenTurnRow> openTurnRow(UUID threadId) {
+    return jdbc.sql(
+            """
+        with recursive chain as (
+          select e.id, e.parent_entry_id, e.session_id, t.id as thread_id, e.kind,
+            e.payload, 0 as depth, b.owned_boundary as boundary
+          from harness_thread t
+          join harness_entry e on e.id = t.head_entry_id and e.session_id = t.session_id
+          cross join lateral (
+            select case
+              when e.kind in ('TURN_START', 'STOP')
+                then e.payload #>> '{ownerThreadId}' = cast(t.id as text)
+              when e.kind = 'TURN_END' then exists (
+                select 1 from harness_entry ts
+                where ts.id = cast(e.payload ->> 'turnStartEntryId' as uuid)
+                  and ts.session_id = e.session_id and ts.kind = 'TURN_START'
+                  and ts.payload #>> '{ownerThreadId}' = cast(t.id as text))
+              else false end as owned_boundary
+          ) b
+          where t.id = :thread
+          union all
+          select e.id, e.parent_entry_id, e.session_id, c.thread_id, e.kind,
+            e.payload, c.depth + 1, b.owned_boundary as boundary
+          from chain c
+          join harness_entry e on e.id = c.parent_entry_id and e.session_id = c.session_id
+          cross join lateral (
+            select case
+              when e.kind in ('TURN_START', 'STOP')
+                then e.payload #>> '{ownerThreadId}' = cast(c.thread_id as text)
+              when e.kind = 'TURN_END' then exists (
+                select 1 from harness_entry ts
+                where ts.id = cast(e.payload ->> 'turnStartEntryId' as uuid)
+                  and ts.session_id = e.session_id and ts.kind = 'TURN_START'
+                  and ts.payload #>> '{ownerThreadId}' = cast(c.thread_id as text))
+              else false end as owned_boundary
+          ) b
+          where not c.boundary
+        )
+        select a.control_id, a.agent_id, a.actor_id,
+          cast(c.payload #>> '{ownerThreadId}' as uuid) as owner_thread_id,
+          cardinality(a.delegation_path) as delegation_depth
+        from chain c
+        join harness_thread t on t.id = c.thread_id and t.session_id = c.session_id
+        join harness_control_authorization a
+          on a.control_id = cast(c.payload ->> 'identity' as uuid)
+         and a.session_id = t.session_id and a.thread_id = t.id
+        join harness_thread anchor
+          on anchor.session_id = a.session_id and anchor.id = a.thread_id
+         and anchor.root_thread_id = t.root_thread_id
+        where c.boundary and c.kind = 'TURN_START'
+          and c.payload #>> '{ownerThreadId}' = cast(t.id as text)
+        order by c.depth limit 1
+        """)
+        .param("thread", threadId)
+        .query(
+            (rs, row) ->
+                new OpenTurnRow(
+                    rs.getObject("control_id", UUID.class),
+                    rs.getObject("agent_id", UUID.class),
+                    rs.getObject("actor_id", UUID.class),
+                    rs.getObject("owner_thread_id", UUID.class),
+                    rs.getInt("delegation_depth")))
+        .optional();
+  }
+
+  public record CommandProgress(
+      long sequence, String state, @Nullable UUID appliedEntryId, @Nullable UUID controlId) {}
+
+  public Optional<CommandProgress> commandBySequence(UUID threadId, long sequence) {
+    return commandProgress(
+        "c.thread_id = :thread and c.sequence = :sequence", threadId, sequence, null);
+  }
+
+  public Optional<CommandProgress> commandByKey(UUID threadId, UUID key) {
+    return commandProgress(
+        "c.thread_id = :thread and c.idempotency_key = :key", threadId, null, key);
+  }
+
+  private Optional<CommandProgress> commandProgress(
+      String condition, UUID threadId, @Nullable Long sequence, @Nullable UUID key) {
+    var query =
+        jdbc.sql(
+                """
+            select c.sequence, c.applied_entry_id,
+              case when c.applied_entry_id is not null then 'APPLIED'
+                   when c.cancelled_at is not null then 'CANCELLED' else 'QUEUED' end as state,
+              a.control_id as control_id
+            from harness_thread_command c
+            join harness_thread t on t.id = c.thread_id
+            left join harness_entry e on e.id = c.applied_entry_id and e.session_id = t.session_id
+            left join harness_control_authorization a
+              on a.control_id = cast(
+                   case when c.applied_entry_id is null then c.payload ->> 'identity'
+                        when e.kind = 'TURN_START' then e.payload ->> 'identity'
+                        else null end as uuid)
+             and a.session_id = t.session_id and a.thread_id = t.id
+            where %s
+            """
+                    .formatted(condition))
+            .param("thread", threadId);
+    if (sequence != null) {
+      query = query.param("sequence", sequence);
+    }
+    if (key != null) {
+      query = query.param("key", key);
+    }
+    return query
+        .query(
+            (rs, row) ->
+                new CommandProgress(
+                    rs.getLong("sequence"),
+                    rs.getString("state"),
+                    rs.getObject("applied_entry_id", UUID.class),
+                    rs.getString("control_id") == null
+                        ? null
+                        : UUID.fromString(rs.getString("control_id"))))
+        .optional();
   }
 
   /** 在当前事务内以外键强度锁定 Session 行，与 Session 深删除互斥。 */

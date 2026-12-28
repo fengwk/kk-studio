@@ -11,7 +11,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.CommandProgress;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.EnvironmentWorkFreshness;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.OpenTurnRow;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadTitle;
 
@@ -21,6 +23,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -146,6 +149,217 @@ class HarnessPlacementQueryPostgresTest {
             source,
             target));
     assertTrue(recentIds(actor, 50).isEmpty());
+  }
+
+  @Test
+  void openTurnUsesIdentityReferenceAndAuthoritativeAuthorization() {
+    UUID session = session();
+    UUID owner = thread(session, "owner", null, null, ThreadKind.USER);
+    UUID actor = UUID.randomUUID();
+    UUID agent = UUID.randomUUID();
+    UUID control = UUID.randomUUID();
+    scopedAuthorization(control, session, owner, actor, agent, "{}");
+    UUID start = turnStartWithControl(session, session, owner, control);
+    UUID message = appendPayload(session, start, "MESSAGE", "{\"text\":\"working\"}");
+    setHead(owner, message);
+
+    assertEquals(
+        Optional.of(new OpenTurnRow(control, agent, actor, owner, 0)), query.openTurnRow(owner));
+
+    UUID d1 = UUID.randomUUID();
+    UUID d2 = UUID.randomUUID();
+    jdbc.update(
+        "update harness_control_authorization set delegation_path = cast(? as uuid[]) where control_id = ?",
+        "{" + d1 + "," + d2 + "}",
+        control);
+    assertEquals(
+        Optional.of(new OpenTurnRow(control, agent, actor, owner, 2)), query.openTurnRow(owner));
+
+    UUID end = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
+        values (?, ?, ?, 'TURN_END', jsonb_build_object('turnStartEntryId', cast(? as text)), 1, 0)
+        """,
+        end,
+        session,
+        message,
+        start.toString());
+    setHead(owner, end);
+    assertTrue(query.openTurnRow(owner).isEmpty());
+
+    UUID stopped = thread(session, "stopped", null, null, ThreadKind.USER);
+    UUID olderControl = UUID.randomUUID();
+    scopedAuthorization(olderControl, session, stopped, actor, agent, "{}");
+    UUID older = turnStartWithControl(session, session, stopped, olderControl);
+    UUID stop =
+        appendPayload(
+            session,
+            older,
+            "STOP",
+            "{\"reason\":\"USER_STOP\",\"ownerThreadId\":\"" + stopped + "\"}");
+    setHead(stopped, stop);
+    assertTrue(query.openTurnRow(stopped).isEmpty());
+  }
+
+  @Test
+  void openTurnTerminatesAtOwnBoundaryAndRejectsBorrowedOrInternalChildAuth() {
+    UUID session = session();
+    UUID rootA = thread(session, "root-a", null, null, ThreadKind.USER);
+    UUID rootB = thread(session, "root-b", null, null, ThreadKind.USER);
+    UUID child = thread(session, "child", rootA, rootA, ThreadKind.SUBAGENT);
+    UUID actor = UUID.randomUUID();
+    UUID agent = UUID.randomUUID();
+
+    UUID ownControl = UUID.randomUUID();
+    scopedAuthorization(ownControl, session, rootA, actor, agent, "{}");
+    UUID ownStart = turnStartWithControl(session, session, rootA, ownControl);
+
+    UUID otherControl = UUID.randomUUID();
+    scopedAuthorization(otherControl, session, rootB, actor, agent, "{}");
+    UUID nonOwnedStart = turnStartWithControl(session, ownStart, rootB, otherControl);
+    jdbc.update(
+        "update harness_entry set payload = jsonb_set(payload, '{ownerThreadId}', to_jsonb(cast(? as text))) where id = ?",
+        rootB.toString(),
+        nonOwnedStart);
+    setHead(rootA, nonOwnedStart);
+    assertEquals(
+        Optional.of(new OpenTurnRow(ownControl, agent, actor, rootA, 0)), query.openTurnRow(rootA));
+
+    // A TURN_START naming rootA as owner but borrowing rootB's authorization is a boundary and
+    // must not walk through to the older open turn or return rootB's control.
+    UUID borrowedRoot = turnStartWithControl(session, nonOwnedStart, rootA, otherControl);
+    setHead(rootA, borrowedRoot);
+    assertTrue(query.openTurnRow(rootA).isEmpty());
+
+    // Borrowing an internal child Thread's authorization is rejected as well.
+    UUID childControl = UUID.randomUUID();
+    scopedAuthorization(childControl, session, child, actor, agent, "{}");
+    UUID borrowedChild = turnStartWithControl(session, ownStart, rootA, childControl);
+    setHead(rootA, borrowedChild);
+    assertTrue(query.openTurnRow(rootA).isEmpty());
+
+    // An internal child Thread borrowing the root's authorization cannot be reported open.
+    UUID childHead = turnStartWithControl(session, session, child, ownControl);
+    setHead(child, childHead);
+    assertTrue(query.openTurnRow(child).isEmpty());
+  }
+
+  @Test
+  void commandProgressUsesAuthoritativeReferenceForQueuedAndAppliedButNotMessage() {
+    UUID session = session();
+    UUID owner = thread(session, "owner", null, null, ThreadKind.USER);
+    UUID actor = UUID.randomUUID();
+    UUID agent = UUID.randomUUID();
+
+    UUID queuedControl = UUID.randomUUID();
+    scopedAuthorization(queuedControl, session, owner, actor, agent, "{}");
+    UUID queuedKey = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash)
+        values (?, 1, 'USER_MESSAGE', jsonb_build_object('identity', cast(? as text)), ?, repeat('a', 64))
+        """,
+        owner,
+        queuedControl.toString(),
+        queuedKey);
+    assertEquals(
+        Optional.of(new CommandProgress(1L, "QUEUED", null, queuedControl)),
+        query.commandByKey(owner, queuedKey));
+    assertEquals(
+        Optional.of(new CommandProgress(1L, "QUEUED", null, queuedControl)),
+        query.commandBySequence(owner, 1L));
+
+    UUID appliedControl = UUID.randomUUID();
+    scopedAuthorization(appliedControl, session, owner, actor, agent, "{}");
+    UUID appliedStart = turnStartWithControl(session, session, owner, appliedControl);
+    jdbc.update(
+        """
+        insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, applied_entry_id)
+        values (?, 2, 'USER_MESSAGE', null, ?, repeat('b', 64), ?)
+        """,
+        owner,
+        UUID.randomUUID(),
+        appliedStart);
+    assertEquals(
+        Optional.of(new CommandProgress(2L, "APPLIED", appliedStart, appliedControl)),
+        query.commandBySequence(owner, 2L));
+
+    // APPLIED MESSAGE entries may carry arbitrary fields; control identity is never guessed there.
+    UUID decoyControl = UUID.randomUUID();
+    scopedAuthorization(decoyControl, session, owner, actor, agent, "{}");
+    UUID message =
+        appendPayload(
+            session,
+            appliedStart,
+            "MESSAGE",
+            "{\"identity\":\"" + decoyControl + "\",\"turnId\":\"" + decoyControl + "\"}");
+    jdbc.update(
+        """
+        insert into harness_thread_command (thread_id, sequence, kind, payload, idempotency_key, request_hash, applied_entry_id)
+        values (?, 3, 'USER_MESSAGE', null, ?, repeat('c', 64), ?)
+        """,
+        owner,
+        UUID.randomUUID(),
+        message);
+    var messageProgress = query.commandBySequence(owner, 3L);
+    assertTrue(messageProgress.isPresent());
+    assertEquals("APPLIED", messageProgress.get().state());
+    assertEquals(null, messageProgress.get().controlId());
+  }
+
+  private UUID turnStartWithControl(UUID session, UUID parent, UUID owner, UUID control) {
+    return appendPayload(
+        session,
+        parent,
+        "TURN_START",
+        "{\"reason\":\"INPUT\",\"ownerThreadId\":\""
+            + owner
+            + "\",\"identity\":\""
+            + control
+            + "\"}");
+  }
+
+  private UUID appendPayload(UUID session, UUID parent, String kind, String json) {
+    UUID id = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into harness_entry (id, session_id, parent_entry_id, kind, payload, path_turn_count, path_tool_call_count)
+        values (?, ?, ?, ?, cast(? as jsonb), 1, 0)
+        """,
+        id,
+        session,
+        parent,
+        kind,
+        json);
+    return id;
+  }
+
+  private void setHead(UUID thread, UUID entry) {
+    jdbc.update("update harness_thread set head_entry_id = ? where id = ?", entry, thread);
+  }
+
+  private void scopedAuthorization(
+      UUID control, UUID session, UUID anchor, UUID actor, UUID agent, String path) {
+    jdbc.update(
+        "insert into studio_user(id,username,password_hash,role) values (?,?,'test-hash','USER') on conflict (id) do nothing",
+        actor,
+        "u" + actor.toString().replace("-", "").substring(0, 31));
+    jdbc.update(
+        """
+        insert into harness_control_authorization (
+          control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
+          delegation_path, authorization_epoch)
+        values (?, ?, ?, ?, ?, ?, ?, 'builtin', cast(? as uuid[]), 0)
+        """,
+        control,
+        session,
+        anchor,
+        actor,
+        UUID.randomUUID(),
+        agent,
+        actor,
+        path);
   }
 
   private List<UUID> recentIds(UUID actor, int limit) {

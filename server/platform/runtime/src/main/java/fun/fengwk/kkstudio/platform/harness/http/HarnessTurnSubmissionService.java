@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrches
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** Takes all product locks before the Harness admission and attachment transaction. */
 @Service
@@ -69,6 +70,14 @@ public class HarnessTurnSubmissionService {
   }
 
   public TurnReceipt submit(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
+    return submit(actorId, input, null, null);
+  }
+
+  public TurnReceipt submit(
+      UUID actorId,
+      HarnessRuntimeRequestMapper.TurnSubmission input,
+      @Nullable Runnable beforeAccept,
+      @Nullable Runnable afterAccept) {
     if (input.controlId() != null) {
       var append =
           new TurnCommand.Append(
@@ -79,7 +88,10 @@ public class HarnessTurnSubmissionService {
             writes.execute(
                 status -> {
                   authorization.lockActive(actorId, input.threadId(), replayTarget.get());
-                  return acceptance.submitTurn(append, null, replayTarget.get());
+                  return withHooks(
+                      beforeAccept,
+                      afterAccept,
+                      () -> acceptance.submitTurn(append, null, replayTarget.get()));
                 }));
       }
       runtime.rejectAppendKeyReuse(append);
@@ -106,14 +118,22 @@ public class HarnessTurnSubmissionService {
                             target.agent().agentId(),
                             target.agent().ownerId(),
                             settings.execution());
-                return acceptance.submitTurn(
-                    append, imageLimits.resolve(agent.ownerId(), agent.model()), target);
+                return withHooks(
+                    beforeAccept,
+                    afterAccept,
+                    () ->
+                        acceptance.submitTurn(
+                            append, imageLimits.resolve(agent.ownerId(), agent.model()), target));
               }));
     }
-    return start(actorId, input);
+    return start(actorId, input, beforeAccept, afterAccept);
   }
 
-  private TurnReceipt start(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
+  private TurnReceipt start(
+      UUID actorId,
+      HarnessRuntimeRequestMapper.TurnSubmission input,
+      @Nullable Runnable beforeAccept,
+      @Nullable Runnable afterAccept) {
     Probe probe =
         Objects.requireNonNull(
             writes.execute(
@@ -123,7 +143,13 @@ public class HarnessTurnSubmissionService {
                       startProbe.replayOrCheckHead(
                           input.threadId(), input.key(), input.expectedHeadEntryId());
                   return new Probe(
-                      selection, replay ? accept(actorId, input, selection, null) : null);
+                      selection,
+                      replay
+                          ? withHooks(
+                              beforeAccept,
+                              afterAccept,
+                              () -> accept(actorId, input, selection, null))
+                          : null);
                 }));
     if (probe.replay() != null) {
       return probe.replay();
@@ -136,7 +162,8 @@ public class HarnessTurnSubmissionService {
               var current = selectMessage(actorId, input);
               threadOperations.requireFree(input.threadId());
               String preparation = turnPreparation.freeze(prepared, current);
-              return accept(actorId, input, current, preparation);
+              return withHooks(
+                  beforeAccept, afterAccept, () -> accept(actorId, input, current, preparation));
             }));
   }
 
@@ -290,5 +317,17 @@ public class HarnessTurnSubmissionService {
             preparationJson),
         imageLimits.resolve(agent.ownerId(), agent.model()),
         null);
+  }
+
+  private static <T> T withHooks(
+      @Nullable Runnable before, @Nullable Runnable after, Supplier<T> body) {
+    if (before != null) {
+      before.run();
+    }
+    T result = body.get();
+    if (after != null) {
+      after.run();
+    }
+    return result;
   }
 }

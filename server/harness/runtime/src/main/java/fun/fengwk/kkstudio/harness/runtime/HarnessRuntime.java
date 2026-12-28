@@ -62,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiPredicate;
@@ -546,6 +547,12 @@ public final class HarnessRuntime implements JobOperations {
           }
           return List.copyOf(statuses);
         });
+  }
+
+  /** Batch admission check that joins the caller's write transaction. */
+  public Set<UUID> busyControlIds(Collection<UUID> threadIds) {
+    return store.transaction(
+        tx -> ExecutionActivity.busyControls(tx, tx.threads().findAll(threadIds), driverRegistry));
   }
 
   /**

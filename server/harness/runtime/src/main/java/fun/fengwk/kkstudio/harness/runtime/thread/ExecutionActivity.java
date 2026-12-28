@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -161,6 +162,44 @@ public record ExecutionActivity(
    */
   public static List<ThreadRuntimeStatus> readStatuses(
       HarnessStore.Transaction tx, List<ThreadState> threads, DriverRegistry drivers) {
+    return readBatch(tx, threads, drivers).stream().map(BatchActivity::status).toList();
+  }
+
+  /** Controls with pending input or unfinished execution, including between model calls. */
+  public static Set<UUID> busyControls(
+      HarnessStore.Transaction tx, List<ThreadState> threads, DriverRegistry drivers) {
+    Set<UUID> controls = new HashSet<>();
+    for (var activity : readBatch(tx, threads, drivers)) {
+      if (activity.status() == ThreadRuntimeStatus.IDLE) {
+        continue;
+      }
+      boolean hasInput = false;
+      for (var command : activity.queued()) {
+        if (command.payload() instanceof UserMessageCommandPayload message
+            && message.identity() != null) {
+          controls.add(message.identity().controlId());
+          hasInput = true;
+        }
+      }
+      var active = ownIdentity(activity.state().openTurnStartEntry(), activity.threadId());
+      if (active == null && (!hasInput || continuationDue(activity.state(), activity.threadId()))) {
+        active = ownIdentity(activity.state().referencedTurnStartEntry(), activity.threadId());
+      }
+      if (active != null) {
+        controls.add(active.controlId());
+      }
+    }
+    return Set.copyOf(controls);
+  }
+
+  private record BatchActivity(
+      UUID threadId,
+      EntryCurrentState state,
+      List<ThreadCommand> queued,
+      ThreadRuntimeStatus status) {}
+
+  private static List<BatchActivity> readBatch(
+      HarnessStore.Transaction tx, List<ThreadState> threads, DriverRegistry drivers) {
     if (threads.isEmpty()) {
       return List.of();
     }
@@ -207,7 +246,7 @@ public record ExecutionActivity(
       exitsByThread.computeIfAbsent(fact.threadId(), key -> new ArrayList<>()).add(fact);
     }
 
-    List<ThreadRuntimeStatus> result = new ArrayList<>(threads.size());
+    List<BatchActivity> result = new ArrayList<>(threads.size());
     for (ThreadState thread : threads) {
       UUID id = thread.id();
       EntryCurrentState state = states.get(id);
@@ -221,19 +260,24 @@ public record ExecutionActivity(
           openOwn && ((TurnStartPayload) open.payload()).reason() == TurnStartReason.COMPACTION;
       boolean continuation = continuationDue(state, id);
       List<ShellJob> shells = shellsByThread.getOrDefault(id, List.of());
+      var queued = queuedByThread.getOrDefault(id, List.of());
       result.add(
-          evaluate(
-              new Facts(
-                  thread.executionControl().isStopped(),
-                  openOwn || (live != null && !live.waiting()),
-                  continuation,
-                  compaction || ownerChildren.contains(id),
-                  ThreadInputDemand.hasQueuedDemand(
-                          queuedByThread.getOrDefault(id, List.of()), thread.kind())
-                      || unconsumed.contains(id),
-                  childCounts.getOrDefault(id, 0) + shells.size(),
-                  live != null && live.waiting(),
-                  hasUnconfirmedExit(exitsByThread.getOrDefault(id, List.of()), shells, live))));
+          new BatchActivity(
+              id,
+              state,
+              queued,
+              evaluate(
+                  new Facts(
+                      thread.executionControl().isStopped(),
+                      openOwn || (live != null && !live.waiting()),
+                      continuation,
+                      compaction || ownerChildren.contains(id),
+                      ThreadInputDemand.hasQueuedDemand(queued, thread.kind())
+                          || unconsumed.contains(id),
+                      childCounts.getOrDefault(id, 0) + shells.size(),
+                      live != null && live.waiting(),
+                      hasUnconfirmedExit(
+                          exitsByThread.getOrDefault(id, List.of()), shells, live)))));
     }
     return List.copyOf(result);
   }

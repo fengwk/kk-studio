@@ -173,7 +173,7 @@ public final class HarnessRuntimeRequestMapper {
                 dto.getReason()));
   }
 
-  record TurnSubmission(
+  public record TurnSubmission(
       UUID threadId,
       UUID key,
       UUID expectedHeadEntryId,
@@ -182,7 +182,7 @@ public final class HarnessRuntimeRequestMapper {
       UUID controlId,
       AgentMessage message) {}
 
-  static TurnSubmission toTurnSubmission(
+  public static TurnSubmission toTurnSubmission(
       String threadId, String key, HarnessTurnSubmissionDTO dto) {
     requireNonNull(dto, "turnSubmission");
     UUID thread = parseUuid(threadId, "threadId");

@@ -17,12 +17,14 @@ kk-cli
 │   │   ├── list [--cursor <cursor>]                     # 查看可用 Agent
 │   │   └── inspect <agent-id>                           # 查看可共享的 Agent 信息
 │   ├── thread
+│   │   ├── branch / send / wait / stop                  # 派发和跟踪公开分支上的工作
 │   │   └── status [--thread <id>]                       # 查看公开分支当前状态
 │   ├── workspace
 │   │   ├── inspect --thread <uuid>                      # 检查分支目录与文件版本
 │   │   ├── checkpoint --thread <uuid> --entry <uuid>    # 查询回合结束时的文件版本
 │   │   └── diff --thread <uuid> --from <uuid> --to <uuid>
 │   ├── session
+│   │   ├── create                                      # 在当前空间创建会话并发送首条消息
 │   │   ├── history [--thread <id>] [--cursor <cursor>]  # 分页读取当前或同空间可见 Thread 的消息历史（JSON）
 │   │   └── export [<session-id>]                        # 将会话全部可见用户分支导出为 Markdown 到受管 Temp
 │   ├── env
@@ -200,6 +202,20 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 | `kk-cli workspace inspect --thread <uuid>` | 目录方式、实际工作路径，以及当前提交或不可用原因 |
 | `kk-cli workspace checkpoint --thread <uuid> --entry <uuid>` | 对应的文件提交或缺失原因。已有目录不会产生托管版本 |
 | `kk-cli workspace diff --thread <uuid> --from <uuid> --to <uuid>` | 从起始位置到结束位置的文件变化。任一版本不可用时不以当前文件代替 |
+
+### 1.8 跨会话派发与跟踪
+
+仅 Agent 所有者本人使用已显式开启委派的 Agent 时，可从当前公开分支向同空间的其他公开分支派发。每个来源控制目标最多派发 8 条命令，同时最多占用 4 个目标控制。被派发的控制目标不能继续派发。停止来源不会级联停止已经接纳的公开工作。
+
+| 命令（均以 `kk-cli` 开头） | 行为 |
+| --- | --- |
+| `session create --key K --agent A --environment E --title T --message M --workspace-mode MODE` | `MANAGED` 禁止传目录，`EXISTING` 必须加 `--cwd` 和宿主绝对路径 |
+| `thread branch --key K --thread B --agent A --title T --message M` | 另加 `--head H` 或 `--entry H`。历史文件版本缺失时不能替用户选择当前文件 |
+| `thread send --key K --thread B --message M` | 另加 `--head H --agent A` 开始新工作，或 `--control C` 追加消息 |
+| `thread wait --thread B --sequence N` | 查询本人本次派发的命令，`--timeout` 为 0 至 15 秒，默认 10 秒。`APPLIED` 仅表示命令已应用，结果另查分支状态和历史 |
+| `thread stop --key K --thread B --control C` | 只能停止当前来源控制亲自启动的目标控制；追加消息不授予停止权 |
+
+`K` 是幂等键；`A`、`E`、`B`、`H`、`C` 分别为 Agent、环境、分支、历史位置和控制目标的 UUID。`T` 是标题，`M` 是消息。创建、分叉和发送成功时返回 `sessionId`、`threadId`、`commandSequence`、`controlId` 和 `key`。用其中的 `commandSequence` 作为 `N`。重试须使用原键和原参数。
 
 ## 二、宿主机守护与运维命令簇
 

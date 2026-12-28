@@ -1,8 +1,8 @@
 # ChatSpace 数据模型
 
-[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 11 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
+[ChatSpace](../../../server/apps/chat-space/pom.xml) 独占写入下列 12 张表。查谁能进入空间，看成员表；查能借用哪些资产，看共享表；查会话放在哪里，看会话放置表。排期定义、创建事实与提交记录分开保存。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。
 
-## 11 张表结构关系
+## 12 张表结构关系
 
 ```mermaid
 ---
@@ -20,12 +20,13 @@ block-beta
     SA["chat_space_agent"]
   end
 
-  block:tree["目录与分支操作（4 表）"]
+  block:tree["目录与分支操作（5 表）"]
     columns 2
     G["chat_space_group"]:::info
     I["chat_space_session"]:::info
     OP["chat_space_thread_operation"]
     WS["chat_space_thread_workspace"]
+    D["chat_space_delegation"]
   end
 
   block:sched["定时排期（3 表）"]
@@ -50,6 +51,7 @@ block-beta
 | `chat_space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
 | `chat_space_group` | `id`；`(space_id, id)` 唯一；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；数据库禁止以自身为父，应用持空间锁沿父链排除间接环 |
 | `chat_space_thread_workspace` | `thread_id` 主键；与 `session_id` 组成复合外键 | 记录托管分支的实际工作目录和初始提交 |
+| `chat_space_delegation` | `(source_control_id, command_key)` 主键，目标命令唯一 | 只记录公开分支间已接纳的委派；来源删除不解除目标的递归限制 |
 | `chat_space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用一个分支，合并同时占用两个分支 |
 | `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `workspace_mode`，仅已有目录填写 `cwd`；可选保存创建幂等摘要 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 为创建时分配的随机 UUID，不保存创建请求摘要 |
@@ -62,7 +64,7 @@ block-beta
 
 ## 逐表字段结构
 
-以下列出 ChatSpace 11 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
+以下列出 ChatSpace 12 张表的全部列定义（与 `V1__schema.sql` 保持同步并受 `check.mjs` 自动校验）。
 
 ### `chat_space`
 
@@ -147,6 +149,22 @@ block-beta
 | `thread_id` | `uuid` | PK，复合 FK `harness_thread` | 公开根 Thread UUID；每个 Thread 一棵托管工作树 |
 | `cwd` | `text` | `NOT NULL`，非空白 | Daemon 返回并冻结的实际绝对工作目录 |
 | `initial_commit` | `text` | `NOT NULL`，40 或 64 位小写十六进制 | 该公开 Thread 工作树准备完成时的初始 Git 提交 ID |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+
+### `chat_space_delegation`
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `source_control_id` | `uuid` | 复合 PK | 无外键：来源控制删除后仍须保留委派记录，防止目标继续派发 |
+| `command_key` | `uuid` | 复合 PK | 委派指令幂等键（--key），在同一来源控制内唯一 |
+| `request_hash` | `char(64)` | `NOT NULL` | 委派请求参数哈希；精确重放要求与首次请求完全一致 |
+| `source_thread_id` | `uuid` | 可空，FK `harness_thread` | 来源公开根 Thread ID；来源深删时置空并保留委派链记录，避免仍在运行的目标控制绕过递归限制 |
+| `actor_user_id` | `uuid` | `NOT NULL`，FK `studio_user` | 发起委派并获授权的账号 ID |
+| `space_id` | `uuid` | `NOT NULL`，FK `chat_space` | 委派约束空间 ID（来源与目标必须同属该空间） |
+| `target_thread_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread_command` | 目标公开根 Thread ID |
+| `target_sequence` | `bigint` | `NOT NULL`，复合 FK `harness_thread_command` | 已派发目标命令序号；与目标 Thread 共同唯一归属一条委派记录 |
+| `target_control_id` | `uuid` | `NOT NULL`，FK `harness_control_authorization` | 目标命令所属控制标识 |
+| `starts_control` | `boolean` | `NOT NULL` | 本次指令是否新建目标执行控制；仅新建控制的派发授权停止该控制，append 不授权 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 
 ### `chat_space_thread_operation`
