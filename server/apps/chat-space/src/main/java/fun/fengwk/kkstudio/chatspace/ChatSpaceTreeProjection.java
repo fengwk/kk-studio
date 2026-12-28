@@ -59,11 +59,11 @@ public class ChatSpaceTreeProjection {
                       session.workspaceMode() == WorkspaceMode.MANAGED
                           ? workspaces.findManagedCwds(session.id())
                           : Map.of();
-                  List<ChatSpaceTreeDTO.Branch> branches =
+                  List<ChatSpaceTreeDTO.Thread> threads =
                       roots.stream()
                           .map(
                               thread ->
-                                  new ChatSpaceTreeDTO.Branch(
+                                  new ChatSpaceTreeDTO.Thread(
                                       thread.id(),
                                       thread.title(),
                                       session.workspaceMode() == WorkspaceMode.MANAGED
@@ -78,7 +78,7 @@ public class ChatSpaceTreeProjection {
                       session.groupId(),
                       session.position(),
                       Objects.requireNonNull(sessionTitles.get(session.id())),
-                      branches,
+                      threads,
                       session.environmentId(),
                       session.workspaceMode(),
                       session.cwd(),

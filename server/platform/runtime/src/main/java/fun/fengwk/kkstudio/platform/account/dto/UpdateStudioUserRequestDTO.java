@@ -6,6 +6,8 @@ import lombok.Getter;
 import lombok.Setter;
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
+
 @Getter
 @Setter
 public class UpdateStudioUserRequestDTO {

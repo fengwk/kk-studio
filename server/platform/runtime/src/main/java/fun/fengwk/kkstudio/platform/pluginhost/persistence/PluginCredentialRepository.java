@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 
 import java.time.Duration;
@@ -29,6 +30,7 @@ public class PluginCredentialRepository {
               rs.getObject("generation", UUID.class),
               rs.getString("plugin_id"),
               JsonValues.write(JsonValues.readTree(rs.getString("payload"))),
+              PluginCredentialKind.valueOf(rs.getString("auth_kind")),
               rs.getString("region"),
               toInstant(rs.getObject("expires_at", OffsetDateTime.class)),
               toInstant(rs.getObject("next_refresh_at", OffsetDateTime.class)),
@@ -94,22 +96,24 @@ public class PluginCredentialRepository {
   public record ConfiguredCredential(
       long configVersion, String valuesJson, PluginCredentialRow credential) {}
 
-  /** 写入一份新的已连接凭据：没有行时插入，有行时整体替换并清空刷新状态。 */
+  /** 写入一份新的已连接凭据：没有行时插入，有行时整体替换认证策略与载荷、重置代次并清空刷新租约。 */
   public void upsertConnected(
       UUID ownerUserId,
       String pluginId,
       String payloadJson,
+      PluginCredentialKind authKind,
       String region,
       Instant expiresAt,
       Instant nextRefreshAt) {
     jdbc.sql(
             """
             insert into plugin_credential (
-                owner_user_id, plugin_id, payload, region, expires_at, next_refresh_at, status)
-            values (:ownerUserId, :pluginId, cast(:payloadJson as jsonb), :region, :expiresAt, :nextRefreshAt, 'CONNECTED')
+                owner_user_id, plugin_id, payload, auth_kind, region, expires_at, next_refresh_at, status)
+            values (:ownerUserId, :pluginId, cast(:payloadJson as jsonb), :authKind, :region, :expiresAt, :nextRefreshAt, 'CONNECTED')
             on conflict (owner_user_id, plugin_id) do update
             set generation = gen_random_uuid(),
                 payload = excluded.payload,
+                auth_kind = excluded.auth_kind,
                 region = excluded.region,
                 expires_at = excluded.expires_at,
                 next_refresh_at = excluded.next_refresh_at,
@@ -124,6 +128,7 @@ public class PluginCredentialRepository {
         .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .param("payloadJson", payloadJson)
+        .param("authKind", authKind.name())
         .param("region", region)
         .param("expiresAt", toOffsetDateTime(expiresAt))
         .param("nextRefreshAt", toOffsetDateTime(nextRefreshAt))
@@ -194,6 +199,7 @@ public class PluginCredentialRepository {
               and exists (
                   select 1 from studio_user u
                   where u.id = credential.owner_user_id and u.disabled_at is null)
+              and credential.auth_kind = 'DEEP_LINK'
               and credential.refresh_lease_token is not null
               and credential.refresh_lease_until <= statement_timestamp()
             """)
@@ -215,6 +221,7 @@ public class PluginCredentialRepository {
                   on configuration.owner_user_id = credential.owner_user_id
                  and configuration.plugin_id = credential.plugin_id
                 where credential.plugin_id in (:pluginIds)
+                  and credential.auth_kind = 'DEEP_LINK'
                   and credential.status in ('CONNECTED', 'REFRESH_FAILED')
                   and credential.next_refresh_at <= statement_timestamp()
                   and credential.refresh_lease_token is null
@@ -256,6 +263,7 @@ public class PluginCredentialRepository {
                     refresh_lease_token = null, refresh_lease_until = null,
                     version = version + 1, updated_at = current_timestamp
                 where owner_user_id = :ownerUserId and plugin_id = :pluginId
+                  and auth_kind = 'DEEP_LINK' and region = :region
                   and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version
                   and exists (
@@ -340,6 +348,7 @@ public class PluginCredentialRepository {
               on configuration.owner_user_id = credential.owner_user_id
              and configuration.plugin_id = credential.plugin_id
             where credential.plugin_id in (:pluginIds)
+              and credential.auth_kind = 'DEEP_LINK'
               and credential.status in ('CONNECTED', 'REFRESH_FAILED')
               and (credential.refresh_lease_token is null
                    or credential.refresh_lease_until <= statement_timestamp())

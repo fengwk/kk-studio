@@ -44,8 +44,6 @@ public record Work(
         state.wakeVersion(),
         state.leaseToken(),
         state.leaseUntil(),
-        state.requiredEnvironmentId() == null
-            ? null
-            : EnvironmentId.of(state.requiredEnvironmentId()));
+        state.routeKey() == null ? null : EnvironmentId.of(state.routeKey()));
   }
 }

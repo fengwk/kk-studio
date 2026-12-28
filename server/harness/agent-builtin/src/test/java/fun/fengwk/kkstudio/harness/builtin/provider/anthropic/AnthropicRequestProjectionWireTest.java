@@ -212,7 +212,7 @@ class AnthropicRequestProjectionWireTest {
                     id(5),
                     SESSION_ID,
                     id(4),
-                    new TurnEndPayload(id(2), TurnEndOutcome.COMPLETED, false, null, null),
+                    new TurnEndPayload(id(2), TurnEndOutcome.COMPLETED, false, null),
                     NOW),
                 new Entry(
                     id(6),
@@ -408,7 +408,7 @@ class AnthropicRequestProjectionWireTest {
         id,
         SESSION_ID,
         parent,
-        new TurnEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null, null),
+        new TurnEndPayload(start, TurnEndOutcome.COMPLETED, continueModel, null),
         NOW);
   }
 

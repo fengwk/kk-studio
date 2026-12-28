@@ -6,10 +6,10 @@ Local Agent 把回合交给执行环境（Environment）上的原生程序，如
 
 ```mermaid
 ---
-title: LOCAL_TURN 对账流程
+title: LOCAL_EXECUTION 对账流程
 ---
 flowchart TD
-  Prep["认领 LOCAL_TURN<br>读取本地账本"] --> Attach["向 Daemon 发 ATTACH 对账"]
+  Prep["认领 LOCAL_EXECUTION<br>读取本地账本"] --> Attach["向 Daemon 发 ATTACH 对账"]
   Attach -- "首次且明确未启动" --> Start["落盘标记<br>发单次 START"]
   Attach -- "运行中或已结束" --> Live["下发 StopJob / Steer / Abort / Answer<br>消费 ≤ 128 事件并 ACK"]
   Start & Live --> Yield["挂起复查<br>500ms 或指数退避"]
@@ -22,7 +22,7 @@ flowchart TD
 - **环境绑定**：Agent 必须指定环境，执行目标必须与绑定一致。可选类型见 [Bridge 接入目录](../../../environment/localagent-bridge/runtime-ids.json)。主机实际安装、版本、工作目录和握手决定本次可用能力；不跨环境替换同名程序。
 - **配置与并发边界**：`nativeAgent` 仅允许用于 `claude`，`launchArgs` 禁止用于 `pi`、`dsh` 和 `bottega`。回合准备结果（运行时设置、版本、能力、平台说明与技能提示词）保存在 `local_thread_binding` 的 `preparation` 列；同一行的其他列记录最近可复用的原生会话及其历史位置。首轮运行中即可展示准入能力，会话握手后按实际能力提供插话与问答。
 - **启动限制**：Server 先按 UTF-8 字节数检查输入与交接上下文。Daemon 对整个启动计划按 Protobuf 编码大小执行 **256 KiB** 上限，因此预检通过的请求仍可能因附加字段超限被拒绝。每台宿主并发会话数默认 **4**（允许范围 `1–128`），只计入尚未终止的存活运行。
-- **任务调度**：使用 `LOCAL_TURN` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。Worker 在持有租约期间定期续租，停机前移交已认领任务，并在发出外部控制请求前复核租约资格。
+- **任务调度**：使用 `LOCAL_EXECUTION` 后台任务（必须满足环境亲和、锁 `rank = 30`），单次认领最多消费 **128** 条事件。Worker 在持有租约期间定期续租，停机前移交已认领任务，并在发出外部控制请求前复核租约资格。
 
 本地平台上下文只包含平台说明、`kk-cli` 用法、Session/Thread 标识、环境 ID 与系统架构和工作目录，不包含 ChatSpace 名称、环境名称、MCP 或插件清单；当前信息通过 `kk-cli space inspect`、`kk-cli env list`、`kk-cli mcp list`、`kk-cli plugin list` 查询。
 
@@ -33,20 +33,24 @@ flowchart TD
 Local 协议封闭定义了 6 条控制指令（`Attach`、`Start`、`Abort`、`Answer`、`Steer`、`StopJob`）与 6 种运行态（`UNKNOWN`、`NOT_STARTED`、`ACCEPTED`、`RUNNING`、`LOGICAL_END`、`EXITED`），围绕三条硬约束保证幂等：
 
 1. **先 `ATTACH` 对账、至多一次 `START`**：Worker 连上目标 Environment 后先向 Daemon 发 `ATTACH` 查现场。只有在从未发过启动请求、授权/实例/路由代次完全匹配且现场无任何历史或退出事实时，才先落盘启动意图再发送至多一次 `START`。若曾发过但未收到确认，则在原路由上发 `ATTACH(seal=true)`，要求阻止迟到的启动请求并核对未启动证据（`DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE`），绝不盲目重发。
-2. **逻辑结束 ≠ 进程已退出**：模型回复完毕进入 `LOGICAL_END` 后，只有收到 Daemon 的正向进程退出回执才确认 `LOCAL_TURN` 物理退出；用户点停止时驱动在可证明尚未物理启动时同事务清理记录，否则**保留并同事务唤醒 `LOCAL_TURN` 任务**（清除退避等待）持续对账，直到拿到真实退出证明。
+2. **逻辑结束 ≠ 进程已退出**：模型回复完毕进入 `LOGICAL_END` 后，只有收到 Daemon 的正向进程退出回执才确认 `LOCAL_EXECUTION` 物理退出；用户点停止时驱动在可证明尚未物理启动时同事务清理记录，否则**保留并同事务唤醒 `LOCAL_EXECUTION` 任务**（清除退避等待）持续对账，直到拿到真实退出证明。
 3. **固定轮询与退避窗口**：同代次健康运行且无未决控制指令时每 **500 ms** 复查一次；无新权威证据时按 `1 / 2 / 4 / 8 / 16 / 30 秒` 指数退避。Daemon 侧启动窗口 **5 分钟**（要求数据库与宿主机时钟差 ≤ **10 秒**），日志保留 **24 小时**，每台宿主最多 **128** 次运行；每次运行的未 ACK 事件 ≤ **1 MiB**，记录 ≤ **4 MiB**，累计受理的控制请求 ≤ **32** 个（停止另留一个名额）。
 
 仅剩原生后台任务时，Bridge 进入等待。连续 **2 小时**没有原生事件，Bridge 尝试以 `TIMED_OUT` 停止这些任务。停止成功时运行以 `completed / idle_timeout` 结束，停止失败则以 `failed / stop_failed` 结束。恢复生成会取消等待计时。
 
 ## 流式投影、历史交接与原生交互
 
-一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_turn_execution.id`）。运行行通过 `thread_id` 与 `turn_start_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_TURN` 退出记录都使用运行 ID；执行授权登记与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
+一次执行的 `TurnIdentity.turnId` 保持不变，每次启动原生进程另行分配运行 ID（`local_execution.id`）。运行行通过 `thread_id` 与 `launch_entry_id` 定位，不以执行身份作主键。后台任务、Daemon 控制、日志、流式 `generationId` 和 `LOCAL_EXECUTION` 退出记录都使用运行 ID；执行授权登记与 RelayGrants 使用冻结身份中的 `turnId`。退出记录通过 `turn_start_entry_id` 解析发起人及执行身份。
 
-运行结束或停止后，Server 在确认进程已退出或从未启动时，一并删除 `local_turn_execution` 和对应的 `LOCAL_TURN` 工作。用户放弃等待不算确认退出。删除后再提交该次运行的问卷答案，返回 `409 LOCAL_QUESTION_NOT_ACTIVE`。空闲时续接和压缩读取 `local_thread_binding`，不依赖执行记录。
+运行结束或停止后，Server 在确认进程已退出或从未启动时，一并删除 `local_execution` 和对应的 `LOCAL_EXECUTION` 工作。用户放弃等待不算确认退出。删除后再提交该次运行的问卷答案，返回 `409 LOCAL_QUESTION_NOT_ACTIVE`。空闲时续接和压缩读取 `local_thread_binding`，不依赖执行记录。
 
-恢复同一次运行与下一个步骤复用原生会话是两件事。前者核对运行 ID、执行代次和连续的事件序号，先提交事件再向 Daemon 确认（ACK）。如果提交后 ACK 丢失，下次连接可补发确认。后者以本次运行首个 `TURN_START` 的父条目为历史切点，忽略尾部控制条目，与成功退出后保存的绑定 head 比较；不使用执行开始时冻结的 `acceptedHeadEntryId`。因此同一执行的后续步骤可以复用原生会话，另开分支不会直接沿用原分支的原生会话。
+恢复同一次运行与下一个步骤复用原生会话是两件事。前者核对运行 ID、执行代次和连续的事件序号，先提交事件再向 Daemon 确认（ACK）。如果提交后 ACK 丢失，下次连接可补发确认。后者以本次运行首个 `TURN_START` 的父条目为历史切点，忽略尾部控制条目，与成功退出后保存的绑定 head 比较。因此同一执行的后续步骤可以复用原生会话，另开分支不会直接沿用原分支的原生会话。
 
-追加输入的送达回执不直接写历史，也不标记命令已应用。只有原生 input 帧后的步骤才物化用户消息；已送达或送达无法确认的输入不会重发，运行结束前仍未生效的输入以未答复步骤保留，无法确认送达时使用 LOCAL_INPUT_UNCERTAIN。明确被拒的输入仍排队，交给后续执行。
+追加消息按命令序号投递。Steer 只是运行期间的投递方式，回执不等于消息已进入历史。
+
+- **已送达**：保留回执，不再投递这条消息。原生 `input` 帧确认使用后，才把用户消息关联到实际处理它的回合。
+- **明确未送达**：消息留在队首，后面的短消息也不能越过它。下一次可接纳输入时按原顺序处理。
+- **送达结果未知**：只查询原请求的回执和事件，不重发，也不投递后续消息。原生运行结束时仍无法确认，就保留原消息并标明 `LOCAL_INPUT_UNCERTAIN`；持续返回 `DELIVERY_PENDING` 不阻止处理终止事件。
 
 停止与撤权通过步骤投影器收尾，保留已生成文本和工具结果，未完成工具标记取消，存活任务写取消通知。等待期间没有打开步骤也会停止本地运行；物理退出确认前仍保留退出围栏。原生压缩回合被显式停止时，驱动在同一回合内补取消错误屏障（已写入原生压缩结果则不重复写），以带本次停止请求标识的 `STOPPED` `TURN_END` 收尾，Runtime 直接采用该边界。原生进程未经停止请求自行中止时（如 Daemon 关闭 bridge）同样保留已生成内容，步骤以 `CANCELLED` 结束。检查点在同一事务中随 journal 保存；账号资格查询读取检查点内的 `waiting` 识别等待中的本地运行，检查点内的 `ended` 由 `terminal_status` 派生而不重复保存。
 

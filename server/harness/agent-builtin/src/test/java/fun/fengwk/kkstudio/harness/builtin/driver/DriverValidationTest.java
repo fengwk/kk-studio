@@ -14,6 +14,8 @@ import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 
+import java.util.Set;
+
 class DriverValidationTest {
 
   /** 客户端选择不存在的 Driver 或无效 settings，必须在接受事务前返回校验错误。 */
@@ -34,6 +36,7 @@ class DriverValidationTest {
                 DomainException.class,
                 () -> drivers.validate(new ExecutionSelection("builtin", "{}")))
             .code());
+    assertEquals(Set.of("modelId", "variant"), drivers.publicSettingFields("builtin"));
     assertThrows(IllegalArgumentException.class, () -> BuiltinExecution.parseSettings("{}"));
     drivers.validate(
         new ExecutionSelection(

@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionGrants.Check;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
-import fun.fengwk.kkstudio.platform.storage.service.TempScopeAccessChecker;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -30,7 +29,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Composes product relations and platform asset facts; no Studio role grants space access. */
-public class SpaceAccess implements TempScopeAccessChecker {
+public class SpaceAccess {
   public record Asset(AssetKind kind, UUID id) {}
 
   public enum Source {
@@ -59,12 +58,6 @@ public class SpaceAccess implements TempScopeAccessChecker {
     this.jdbc = jdbc;
     this.environments = environments;
     this.agents = agents;
-  }
-
-  @Override
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public boolean canUseEnvironment(UUID actor, UUID environment, @Nullable UUID scope) {
-    return canUseEnv(actor, environment, scope);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

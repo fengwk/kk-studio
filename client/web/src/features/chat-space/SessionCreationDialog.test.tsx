@@ -14,7 +14,7 @@ const environment = { id: 'env', name: 'Build', ownerId: 'me', sharedInSpace: fa
 
 const personal: AgentDTO = {
   id: 'agent', name: 'Coder', driver: 'builtin', sharedSpaceCount: 0,
-  tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
+  tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0,
 }
 
 beforeEach(() => {

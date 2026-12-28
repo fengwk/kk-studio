@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Authorization;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Event;
@@ -19,7 +20,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -117,7 +117,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             claim,
             route,
             work -> {
-              if (work.fact != null || work.stopped() || work.turn.endEntryId() != null) {
+              if (work.fact != null || work.stopped() || work.turn.terminalEntryId() != null) {
                 return null;
               }
               LocalTurnPlan plan = work.decodePlan();
@@ -140,7 +140,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           var fact = work.fact;
           var turn = work.turn;
           if (fact != null && fact.state().confirmed()
-              || fact == null && (work.stopped() || turn.endEntryId() != null)
+              || fact == null && (work.stopped() || turn.terminalEntryId() != null)
               || work.decodePlan() == null) {
             return null;
           }
@@ -170,10 +170,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                     turn.id(),
                     1,
                     claim.leaseToken(),
-                    ExecutionExitKind.LOCAL_TURN,
+                    ExecutionExitKind.LOCAL_EXECUTION,
                     null,
                     claim.requiredEnvironmentId(),
-                    turn.startEntryId());
+                    turn.launchEntryId());
           } else {
             if (work.stopped() && !work.data.path("offered").asBoolean() && !turn.accepted()) {
               work.exit(ExecutionExitState.NOT_STARTED);
@@ -190,7 +190,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   daemon,
                   generation,
                   fact.registeredAt().toEpochMilli());
-          var pendingAnswer = work.answers().delivery(work.stopped() || turn.endEntryId() != null);
+          var pendingAnswer =
+              work.answers().delivery(work.stopped() || turn.terminalEntryId() != null);
           return new LocalTurnWorker.Launch(
               authorization,
               launchPlan,
@@ -214,7 +215,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         work -> {
           if (work.stopped()
               || work.turn.accepted()
-              || work.turn.endEntryId() != null
+              || work.turn.terminalEntryId() != null
               || work.fact == null
               || work.fact.state() != ExecutionExitState.UNCONFIRMED
               || !work.turn.routeGeneration().equals(route.generation())
@@ -236,7 +237,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           if (work.fact.state().confirmed()
               || answer != null
                   && (work.stopped()
-                      || work.turn.endEntryId() != null
+                      || work.turn.terminalEntryId() != null
                       || !work.answers().offer(answer))) {
             throw new ClaimLostSignal();
           }
@@ -286,7 +287,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   "CAPACITY",
                   "AUTHORIZATION_EXPIRED",
                   "ADMISSION_PAUSED" -> {
-                ended = work.turn.endEntryId() == null && !work.stopped();
+                ended = work.turn.terminalEntryId() == null && !work.stopped();
                 work.failRejected(error);
                 work.save();
               }
@@ -322,7 +323,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   && snapshot.lastCursor() > work.turn.cursor();
           boolean exited = false;
           if (!replayable && (snapshot.terminal() != null || snapshot.exited())) {
-            if (work.turn.endEntryId() == null
+            if (work.turn.terminalEntryId() == null
                 && !work.stopped()
                 && !"PLAN_CONFLICT".equals(error)) {
               ended = true;
@@ -440,26 +441,17 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
   @Override
   public LocalTurnWorker.Steer reserveSteer(ClaimedWork claim, Route route, Snapshot snapshot) {
-    var candidate =
+    var reservation =
         commit(
             claim,
             route,
-            work -> {
-              var command = work.steerCommand();
-              if (command == null
-                  || work.pendingSteer(command)
-                  || !work.canSteer(route, snapshot)) {
-                return null;
-              }
-              var message = (UserMessageCommandPayload) command.payload();
-              var inputs = message.message().contents().stream().map(LocalTurnPlan::input).toList();
-              return inputs.contains(null)
-                  ? null
-                  : new SteerPreparation(command.sequence(), work.execution(), inputs);
-            },
+            work -> steerReservation(work, route, snapshot),
             CommitOptions.queue(snapshot.state() == State.RUNNING));
-    Prepared<Input> prepared =
-        candidate == null ? null : preparation.input(candidate.execution(), candidate.parts());
+    if (reservation.reconciled() != null || reservation.fresh() == null) {
+      return reservation.reconciled();
+    }
+    var candidate = reservation.fresh();
+    Prepared<Input> prepared = preparation.input(candidate.execution(), candidate.parts());
     return commit(
         claim,
         route,
@@ -469,13 +461,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             return null;
           }
           var key = "steer:" + command.sequence();
-          if (work.pendingSteer(command)) {
-            Input frozen =
-                HarnessJson.STRICT_DECIMAL.treeToValue(
-                    work.data.required("steerInput"), Input.class);
-            return new LocalTurnWorker.Steer(key, frozen, true);
-          }
-          if (candidate == null
+          if (work.pendingSteer(command)
               || command.sequence() != candidate.sequence()
               || !work.canSteer(route, snapshot)) {
             return null;
@@ -492,7 +478,42 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           work.save();
           return new LocalTurnWorker.Steer(key, input, false);
         },
-        CommitOptions.queue(candidate != null));
+        CommitOptions.queue(true));
+  }
+
+  private SteerReservation steerReservation(LocalTurnWork work, Route route, Snapshot snapshot) {
+    var checkpoint = work.checkpoint();
+    if (!work.stopped() && work.turn.terminalEntryId() == null && !checkpoint.ended()) {
+      String pending = work.data.path("pendingSteer").asString("");
+      if (!pending.isEmpty()) {
+        boolean confirmed = checkpoint.pendingInputs().contains(pending);
+        boolean stillQueued =
+            work.queued.stream().anyMatch(command -> pending.equals("steer:" + command.sequence()));
+        if (confirmed || !stillQueued) {
+          if (confirmed) {
+            work.data.withObjectProperty("steerReceipts").put(pending, "DELIVERED");
+          }
+          work.data.remove("pendingSteer");
+          work.data.remove("steerInput");
+          work.save();
+        } else {
+          Input frozen =
+              HarnessJson.STRICT_DECIMAL.treeToValue(work.data.required("steerInput"), Input.class);
+          return new SteerReservation(new LocalTurnWorker.Steer(pending, frozen, true), null);
+        }
+      }
+    }
+    var command = work.steerCommand();
+    if (command == null || work.pendingSteer(command) || !work.canSteer(route, snapshot)) {
+      return new SteerReservation(null, null);
+    }
+    var message = (UserMessageCommandPayload) command.payload();
+    var inputs = message.message().contents().stream().map(LocalTurnPlan::input).toList();
+    return new SteerReservation(
+        null,
+        inputs.contains(null)
+            ? null
+            : new SteerPreparation(command.sequence(), work.execution(), inputs));
   }
 
   @Override
@@ -519,13 +540,17 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   || "rejected".equals(kind) && "unsupported".equals(code);
           boolean queued =
               unsupported
-                  || "NOT_ACTIVE".equals(reply.error())
-                  || "INVALID_INPUT".equals(reply.error())
-                  || "CAPACITY".equals(reply.error())
+                  || !steer.offered()
+                      && ("NOT_ACTIVE".equals(reply.error())
+                          || "INVALID_INPUT".equals(reply.error())
+                          || "CAPACITY".equals(reply.error()))
                   || "rejected".equals(kind)
                       && ("not_active".equals(code) || "no_active_turn".equals(code));
-          work.data.remove("pendingSteer");
-          work.data.remove("steerInput");
+          // 结果未知保留冻结输入与 pendingSteer，后续仅以 receiptOnly 查原回执，绝不重新投递。
+          if (delivered || queued) {
+            work.data.remove("pendingSteer");
+            work.data.remove("steerInput");
+          }
           work.data
               .withObjectProperty("steerReceipts")
               .put(
@@ -597,18 +622,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       ClaimedWork claim, Route route, Function<LocalTurnWork, T> mutation, CommitOptions options) {
     return store.transaction(
         tx -> {
-          var local = tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
+          var local = tx.driverStorage(LocalAgentDriver.ID, LocalExecutionStore.class);
           var initial = local.find(claim.target().id()).orElseThrow(ClaimLostSignal::new);
           if (!initial.environmentId().equals(claim.requiredEnvironmentId().value())) {
             throw new ClaimLostSignal();
           }
           if (options.lockAuthorization()
-              && initial.endEntryId() == null
+              && initial.terminalEntryId() == null
               && (options.lockQueue() || tx.exits().find(initial.id()).isEmpty())) {
             var owner = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
             var start =
                 (TurnStartPayload)
-                    tx.entries().find(initial.startEntryId()).orElseThrow().payload();
+                    tx.entries().find(initial.launchEntryId()).orElseThrow().payload();
             preparation.lockAuthorization(start.identity(), owner.rootThreadId());
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
@@ -663,6 +688,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       return new CommitOptions(true, true, lockAuthorization);
     }
   }
+
+  private record SteerReservation(LocalTurnWorker.Steer reconciled, SteerPreparation fresh) {}
 
   private record SteerPreparation(
       long sequence, Execution execution, List<LocalTurnPlan.Input> parts) {}

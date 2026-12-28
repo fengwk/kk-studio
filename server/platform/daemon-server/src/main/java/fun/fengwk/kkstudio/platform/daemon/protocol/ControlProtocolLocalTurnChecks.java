@@ -171,7 +171,7 @@ final class ControlProtocolLocalTurnChecks {
   private static void validateLocalLaunchAuthorization(
       LocalLaunchAuthorization authorization, String path) {
     requireUuid(true, authorization.getExecutionId(), path + ".executionId");
-    requireUuid(true, authorization.getTurnId(), path + ".turnId");
+    requireUuid(true, authorization.getControlId(), path + ".controlId");
     requireUuid(true, authorization.getDaemonInstanceId(), path + ".daemonInstanceId");
     requireUuid(true, authorization.getRouteGeneration(), path + ".routeGeneration");
     if (authorization.getIssuedAtMillis() <= 0) {

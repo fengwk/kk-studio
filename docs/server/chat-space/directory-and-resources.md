@@ -6,7 +6,7 @@
 
 ## 目录树结构、排序与防环
 
-`GET /api/chat-spaces/{spaceId}/tree` 返回 `{treeVersion, groups, sessions}`。`chat-space-tree` 事件既能发送相同结构的快照，也能发送增量；增量通过 `fromCursor` 指明基于哪一帧，列出变更项和删除的 ID。每个会话包含 `id`（会话 UUID）、`groupId`（根目录为 `null`）、`position`、`title`、`branches`（公开分支数组，可为 `[]`）、`environmentId`、`cwd` 和 `createdByUserId`。
+`GET /api/chat-spaces/{spaceId}/tree` 返回 `{treeVersion, groups, sessions}`。`chat-space-tree` 事件既能发送相同结构的快照，也能发送增量；增量通过 `fromCursor` 指明基于哪一帧，列出变更项和删除的 ID。每个会话包含 `id`（会话 UUID）、`groupId`（根目录为 `null`）、`position`、`title`、`threads`（公开分支数组，可为 `[]`）、`environmentId`、`cwd` 和 `createdByUserId`。
 
 - **同级两段排序**：同一父分组（或根目录）下，分组按 `position` 从 `0` 连续递增，会话同样从 `0` 连续递增；界面展示时始终先列分组、再列会话。
 - **延迟唯一约束**：分组与会话的同级位置唯一约束均声明为数据库延迟校验（`DEFERRABLE INITIALLY DEFERRED`），允许在单事务内直接重排或互换顺序而不会在中途触发冲突。
@@ -49,6 +49,19 @@ flowchart TD
 新建会话时，同一请求键换用不同请求内容会收到 `409 IDEMPOTENCY_KEY_REUSED`。准备与提交之间 Agent 或授权发生变化，可能返回 `409 TURN_SELECTION_CHANGED`，需重新确认选择。
 
 删除会话前，先改掉或删除指向它的排期，否则返回 `409 SESSION_SCHEDULE_TARGET`。**暂停排期不会解除对分组或会话的引用。** 若执行尚未结束（包括已排队的回合），删除会被拒绝（`EXECUTION_NOT_SETTLED`），目录版本和会话绑定不变。
+
+## 查看文件版本与重建基线
+
+以下路径以 `/api/chat-spaces/{spaceId}` 为前缀。读取者须为当前空间成员，并有权使用对应环境。Server 只向可见公开分支提供工作区信息。
+
+| 请求 | 行为 |
+| --- | --- |
+| `GET /environments/{environmentId}/workspace-capability` | 返回 `available`。不可用时由用户选择其他环境或已有目录，不自动切换 |
+| `GET /threads/{threadId}/workspace` | 返回 `mode`、`cwd`、`commit`、`unavailableReason` 与 `rebuildable`。只有托管版本明确失效时才提示重建，离线或检查超时不表示版本损坏 |
+| `GET /threads/{threadId}/workspace/checkpoints/{turnEndEntryId}` | 先确认回合结束位置在当前分支历史路径上，再读取同一条检查点的提交或不可用原因 |
+| `POST /threads/{threadId}/workspace/rebuild` | 用户确认后发送 `{"confirm":true}`。Server 复核权限、分支空闲、无待保存版本和操作占用，向原宿主实例请求从当前文件建立新基线 |
+
+`rebuildable` 只表示检查时的文件状态，不是写入许可。重建不恢复已经丢失的历史版本，也不会让旧检查点指向新文件。
 
 ## 远端目录浏览与执行期 `space inspect`
 

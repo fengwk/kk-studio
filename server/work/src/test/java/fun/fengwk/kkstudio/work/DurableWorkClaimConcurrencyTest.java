@@ -41,7 +41,7 @@ class DurableWorkClaimConcurrencyTest {
 
   @SuppressWarnings("resource")
   private static final PostgreSQLContainer POSTGRES =
-      new PostgreSQLContainer("postgres:17").withDatabaseName("kk_studio_work_claim_test");
+      new PostgreSQLContainer("postgres:17-alpine").withDatabaseName("kk_studio_work_claim_test");
 
   private static JdbcClient jdbc;
   private static DataSourceTransactionManager transactions;
@@ -78,7 +78,7 @@ class DurableWorkClaimConcurrencyTest {
         PreparedStatement statement =
             connection.prepareStatement(
                 "insert into durable_work (target_kind, target_id, available_at, wake_version,"
-                    + " lease_token, lease_until, required_environment_id)"
+                    + " lease_token, lease_until, route_key)"
                     + " values ('JOB', ?, ?, 1, null, null, ?)")) {
       for (int i = 0; i < 1200; i++) {
         UUID id = new UUID(0, i * 31L + 7);
@@ -125,7 +125,7 @@ class DurableWorkClaimConcurrencyTest {
                       continue;
                     }
                     WorkClaim claim = claimOpt.get();
-                    UUID env = claim.requiredEnvironmentId();
+                    UUID env = claim.routeKey();
                     boolean allowed = env == null || Arrays.asList(route).contains(env);
                     assertTrue(allowed, "claimed a row outside the serviceable environment set");
                     // 租约为 60s 不会在测试内自然过期：只要未主动归还，令牌必须始终能锁行成功。
@@ -184,7 +184,7 @@ class DurableWorkClaimConcurrencyTest {
     Long remainingEligible =
         jdbc.sql(
                 "select count(*) from durable_work where target_kind = 'JOB'"
-                    + " and (required_environment_id is null or required_environment_id in (?, ?))"
+                    + " and (route_key is null or route_key in (?, ?))"
                     + " and available_at <= statement_timestamp()"
                     + " and (lease_until is null or lease_until <= statement_timestamp())")
             .params(envA, envB)

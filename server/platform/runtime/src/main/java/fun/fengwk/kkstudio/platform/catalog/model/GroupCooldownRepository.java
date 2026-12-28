@@ -7,7 +7,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-/** PostgreSQL group cooldowns keyed by stable owner-scoped model identities. */
+/** PostgreSQL group cooldowns keyed by owner-scoped group and member model identities. */
 public final class GroupCooldownRepository {
 
   public boolean isCooling(
@@ -22,13 +22,15 @@ public final class GroupCooldownRepository {
             """
             select exists (
                 select 1 from model_group_cooldown c
-                join model g on g.id = c.group_model_id and g.owner_user_id = ?
+                join model g on g.id = c.group_model_id and g.owner_user_id = ? and g.kind = 'GROUP'
+                join model m on m.id = c.member_model_id and m.owner_user_id = ? and m.kind = 'MODEL'
                 where c.group_model_id = ? and c.member_model_id = ?
                   and c.variant = ? and c.group_version = ?
                   and g.version = ? and c.cooldown_until > ?
             )
             """,
             (rs, rowNumber) -> rs.getBoolean(1),
+            ownerUserId,
             ownerUserId,
             groupModelId,
             memberModelId,
@@ -59,9 +61,12 @@ public final class GroupCooldownRepository {
     }
     boolean memberExists =
         sql.queryOne(
-                "select 1 from model_group_member where group_model_id = ? and owner_user_id = ?"
-                    + " and member_model_id = ? and variant = ? for key share",
+                "select 1 from model_group_member gm"
+                    + " join model m on m.id = gm.member_model_id and m.owner_user_id = ? and m.kind = 'MODEL'"
+                    + " where gm.group_model_id = ? and gm.owner_user_id = ?"
+                    + " and gm.member_model_id = ? and gm.variant = ? for key share of gm",
                 (rs, rowNumber) -> true,
+                ownerUserId,
                 groupModelId,
                 ownerUserId,
                 memberModelId,

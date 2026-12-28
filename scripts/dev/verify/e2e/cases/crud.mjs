@@ -106,7 +106,7 @@ registerCase({
   id: 'crud.agent.invalid_name',
   level: 'L1',
   title: 'Agent 非法 name 拒绝',
-  docs: 'POST /api/platform/agents 使用当前扁平字段：driver/defaultModelId/variant/tools/skillIds/useProjectSkills/subagentIds；name 空白或包含 / => 400',
+  docs: 'POST /api/platform/agents 使用当前扁平字段：driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds；name 空白或包含 / => 400',
   async run(ctx) {
     const model = await firstModel(ctx)
     for (const [name, messageIncludes] of [
@@ -125,6 +125,7 @@ registerCase({
             tools: [],
             skillIds: [],
             useProjectSkills: false,
+            allowDelegation: false,
             subagentIds: [],
             launchArgs: [],
           }),
@@ -153,6 +154,7 @@ registerCase({
           tools: [],
           skillIds: [],
           useProjectSkills: false,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
         }),
@@ -442,7 +444,7 @@ registerCase({
   id: 'crud.agent.lifecycle',
   level: 'L1',
   title: 'Agent name identity 创建/更新/直接删除/同名重建',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；DELETE 按 expectedVersion 直接删除（过期版本返回 version_conflict，无历史引用物理删），同名可立即重建且新记录 id 不同、version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const [model, updatedModel] = await firstTwoModels(ctx)
     const name = `e2e-agent-${cid().slice(0, 8)}`
@@ -457,6 +459,7 @@ registerCase({
           tools: [],
           skillIds: [],
           useProjectSkills: false,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
         })
@@ -473,6 +476,7 @@ registerCase({
           tools: [],
           skillIds: [],
           useProjectSkills: true,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
           expectedVersion: agent.version,
@@ -513,6 +517,7 @@ registerCase({
           tools: [],
           skillIds: [],
           useProjectSkills: false,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
         })
@@ -537,7 +542,7 @@ registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
   title: 'Agent subagent UUID 引用与删除保护',
-  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skillIds/useProjectSkills/allowDelegation/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；活动 parent 引用 child 时 child DELETE => 409 in_use；移除引用后可直接删除 child 与 parent',
   async run(ctx) {
     const model = await firstModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -555,6 +560,7 @@ registerCase({
             tools: [],
             skillIds: [],
             useProjectSkills: false,
+            allowDelegation: false,
             subagentIds: [],
             launchArgs: [],
           })
@@ -575,6 +581,7 @@ registerCase({
             tools: [],
             skillIds: [],
             useProjectSkills: false,
+            allowDelegation: false,
             subagentIds: [childId],
             launchArgs: [],
           })
@@ -614,6 +621,7 @@ registerCase({
               tools: parent.tools,
               skillIds: parent.skillIds,
               useProjectSkills: parent.useProjectSkills,
+              allowDelegation: parent.allowDelegation,
               subagentIds: [],
               launchArgs: parent.launchArgs,
               expectedVersion: parent.version,

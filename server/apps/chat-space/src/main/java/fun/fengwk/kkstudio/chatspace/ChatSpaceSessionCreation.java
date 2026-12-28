@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
@@ -276,7 +277,7 @@ public class ChatSpaceSessionCreation {
                           key,
                           currentAgent.executionOverride(),
                           message,
-                          currentAgent.ref(),
+                          AgentRuntimeAdapter.ref(currentAgent),
                           grant.placement(),
                           grant.spaceId(),
                           preparation);
@@ -483,7 +484,7 @@ public class ChatSpaceSessionCreation {
                       key,
                       currentAgent.executionOverride(),
                       message,
-                      currentAgent.ref(),
+                      AgentRuntimeAdapter.ref(currentAgent),
                       branchPlacement,
                       grant.spaceId(),
                       preparation);

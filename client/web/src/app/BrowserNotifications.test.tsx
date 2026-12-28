@@ -96,16 +96,16 @@ it('renders question status and resets after failed reads', async () => {
 })
 
 it('notifies changed execution ends, suppresses recovery, and shares simultaneous thread reads', async () => {
-  let rows = [{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: 'me', updatedAt: 0, lastExecution: null as null | { turnId: string; endEntryId: string; outcome: string; endedAt: number } }]
+  let rows = [{ threadId: 'root', chatSpaceId: 'space', name: 'Title', status: 'RUNNING', currentActorId: 'me', updatedAt: 0, lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number } }]
   mocks.request.mockImplementation(async () => rows)
   render(<BrowserNotifications />)
   act(() => mocks.executions.onSubscribed())
   await act(async () => {})
-  rows = [{ ...rows[0], status: 'COMPLETED', lastExecution: { turnId: 'turn', endEntryId: 'end', outcome: 'COMPLETED', endedAt: 1 } }]
+  rows = [{ ...rows[0], status: 'IDLE', lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end', outcome: 'COMPLETED', endedAt: 1 } }]
   act(() => mocks.executions.onEvent('changed' as never))
   await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())
   expect(mocks.show.mock.calls[0][1]).toBe('execution:end')
-  rows = [{ ...rows[0], lastExecution: { turnId: 'turn', endEntryId: 'end2', outcome: 'FAILED', endedAt: 2 } }]
+  rows = [{ ...rows[0], lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end2', outcome: 'FAILED', endedAt: 2 } }]
   act(() => { mocks.executions.onResync(); mocks.executions.onEvent('changed' as never) })
   await act(async () => {})
   expect(mocks.show).toHaveBeenCalledOnce()
@@ -113,7 +113,7 @@ it('notifies changed execution ends, suppresses recovery, and shares simultaneou
   act(() => { changed(); mocks.executions.onEvent('changed' as never) })
   await act(async () => {})
   expect(mocks.request).toHaveBeenCalledOnce()
-  rows = [{ ...rows[0], lastExecution: { turnId: 'turn', endEntryId: 'end3', outcome: 'FAILED', endedAt: 3 } }]
+  rows = [{ ...rows[0], lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end3', outcome: 'FAILED', endedAt: 3 } }]
   act(() => mocks.executions.onEvent('changed' as never))
   await waitFor(() => expect(mocks.show).toHaveBeenCalledTimes(2))
   expect(mocks.show.mock.calls[1][3]).toBe('执行失败')
@@ -174,7 +174,7 @@ it('isolates interaction baseline failures from execution notifications', async 
       status: 'RUNNING',
       currentActorId: 'me',
       updatedAt: 0,
-      lastExecution: null as null | { turnId: string; endEntryId: string; outcome: string; endedAt: number },
+      lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number },
     }]
     let resolveThreads!: (value: typeof rows) => void
     mocks.list.mockReset()
@@ -194,8 +194,8 @@ it('isolates interaction baseline failures from execution notifications', async 
 
     rows = [{
       ...rows[0],
-      status: 'COMPLETED',
-      lastExecution: { turnId: 'turn', endEntryId: 'end-after-interaction-fail', outcome: 'COMPLETED', endedAt: 1 },
+      status: 'IDLE',
+      lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end-after-interaction-fail', outcome: 'COMPLETED', endedAt: 1 },
     }]
     mocks.request.mockResolvedValueOnce(rows)
     act(() => mocks.executions.onEvent('changed' as never))
@@ -218,7 +218,7 @@ it('skips HTTP work while preference is disabled and restores baselines when ena
     status: 'RUNNING',
     currentActorId: 'me',
     updatedAt: 0,
-    lastExecution: null as null | { turnId: string; endEntryId: string; outcome: string; endedAt: number },
+    lastExecution: null as null | { turnStartEntryId: string; endEntryId: string; outcome: string; endedAt: number },
   }]
   mocks.request.mockImplementation(async () => rows)
 
@@ -244,8 +244,8 @@ it('skips HTTP work while preference is disabled and restores baselines when ena
 
   rows = [{
     ...rows[0],
-    status: 'COMPLETED',
-    lastExecution: { turnId: 'turn', endEntryId: 'end-reenabled', outcome: 'COMPLETED', endedAt: 2 },
+    status: 'IDLE',
+    lastExecution: { turnStartEntryId: 'turn', endEntryId: 'end-reenabled', outcome: 'COMPLETED', endedAt: 2 },
   }]
   act(() => mocks.executions.onEvent('changed' as never))
   await waitFor(() => expect(mocks.show).toHaveBeenCalledOnce())

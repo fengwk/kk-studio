@@ -28,6 +28,7 @@ class PostgresqlHarnessSchemaTest {
    */
   private static final List<String> RUNTIME_TABLES =
       List.of(
+          "harness_control_authorization",
           "harness_entry",
           "harness_env_operation_exit",
           "harness_execution_exit",
@@ -292,10 +293,10 @@ class PostgresqlHarnessSchemaTest {
         agentExecutionId,
         envId);
 
-    // 3. durable_work 接受由模块定义的 target 与 required_environment_id。
+    // 3. durable_work 接受由模块定义的 target 与 route_key。
     jdbc.update(
         "insert into durable_work (target_kind, target_id, available_at, wake_version,"
-            + " required_environment_id) values ('CUSTOM_DRIVER', ?, now(), 1, ?)",
+            + " route_key) values ('CUSTOM_DRIVER', ?, now(), 1, ?)",
         threadId,
         envId);
 
@@ -306,7 +307,7 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into durable_work (target_kind, target_id, available_at, wake_version,"
-                        + " required_environment_id) values ('custom', ?, now(), 1, ?)",
+                        + " route_key) values ('custom', ?, now(), 1, ?)",
                     UUID.randomUUID(),
                     envId));
     assertTrue(invalidType.getMessage().contains("ck_durable_work_target_kind"));
@@ -520,7 +521,7 @@ class PostgresqlHarnessSchemaTest {
         List.of(
             "builtin_model_invocation.error",
             "builtin_model_invocation.failed_attempts",
-            "builtin_model_invocation.group_execution",
+            "builtin_model_invocation.group_progress",
             "builtin_model_invocation.request_spec",
             "builtin_model_invocation.result",
             "builtin_model_invocation.stream_checkpoint",
@@ -555,11 +556,16 @@ class PostgresqlHarnessSchemaTest {
             "idx_builtin_model_invocation_request_head",
             "idx_builtin_model_invocation_thread_nonterminal",
             "idx_builtin_model_invocation_turn_start",
-            "idx_harness_command_revocation_identity",
+            "idx_harness_control_authorization_actor",
+            "idx_harness_control_authorization_agent",
+            "idx_harness_control_authorization_agent_owner",
+            "idx_harness_control_authorization_delegation",
+            "idx_harness_control_authorization_environment",
+            "idx_harness_control_authorization_space",
+            "idx_harness_control_authorization_thread",
+            "idx_harness_entry_control_authorization",
             "idx_harness_entry_parent",
-            "idx_harness_entry_revocation_identity",
             "idx_harness_entry_session_sequence",
-            "idx_harness_entry_turn_actor",
             "idx_harness_entry_turn_end_start",
             "idx_harness_env_operation_exit_copy_from",
             "idx_harness_env_operation_exit_due",
@@ -579,8 +585,8 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_shell_job_live_thread",
             "idx_harness_shell_job_thread",
             "idx_harness_shell_job_turn",
-            "idx_harness_thread_command_actor",
             "idx_harness_thread_command_applied",
+            "idx_harness_thread_command_control_authorization",
             "idx_harness_thread_command_queued",
             "idx_harness_thread_command_stop_request",
             "idx_harness_thread_join_child_thread",
@@ -631,12 +637,10 @@ class PostgresqlHarnessSchemaTest {
     // 索引必须保持既定形状；Work 的 claim 与过期扫描索引覆盖全部 target type。
     assertTrue(modelResult.contains("WHERE (result_entry_id IS NOT NULL)"));
     assertTrue(workAvailable.contains("(target_kind, available_at, target_id)"));
-    assertTrue(workAvailable.contains("WHERE (required_environment_id IS NULL)"));
-    String workEnvironment = indexDefinition("idx_durable_work_environment_available");
-    assertTrue(
-        workEnvironment.contains(
-            "(required_environment_id, target_kind, available_at, target_id)"));
-    assertTrue(workEnvironment.contains("WHERE (required_environment_id IS NOT NULL)"));
+    assertTrue(workAvailable.contains("WHERE (route_key IS NULL)"));
+    String workRoute = indexDefinition("idx_durable_work_route_available");
+    assertTrue(workRoute.contains("(route_key, target_kind, available_at, target_id)"));
+    assertTrue(workRoute.contains("WHERE (route_key IS NOT NULL)"));
     assertTrue(workLease.contains("(lease_until, target_kind, target_id)"));
     assertTrue(workLease.contains("WHERE (lease_until IS NOT NULL)"));
     assertTrue(threadParent.contains("(parent_thread_id)"));
@@ -653,9 +657,9 @@ class PostgresqlHarnessSchemaTest {
     assertTrue(parentPending.contains("(parent_thread_id)"));
     assertTrue(parentPending.contains("WHERE (terminal_entry_id IS NULL)"));
     assertTrue(
-        indexDefinition("idx_local_turn_execution_thread_open")
+        indexDefinition("idx_local_execution_thread_open")
             .contains(
-                "ON public.local_turn_execution USING btree (thread_id) WHERE (terminal_status IS NULL)"));
+                "ON public.local_execution USING btree (thread_id) WHERE (terminal_status IS NULL)"));
     // 执行代次只增不删到 Thread 深删：按 thread_id 删除与 Thread 外键检查、以及自引用 parent 外键检查都必须走索引。
     assertTrue(indexDefinition("idx_harness_execution_exit_thread").contains("(thread_id)"));
     String exitParent = indexDefinition("idx_harness_execution_exit_parent");

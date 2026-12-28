@@ -12,10 +12,10 @@ public interface LocalTurnGateway {
   interface Connection {
     Route route();
 
-    Snapshot exchange(UUID turnId, String requestId, UUID executionId, Control control)
+    Snapshot exchange(UUID runId, String requestId, UUID executionId, Control control)
         throws IOException, InterruptedException;
 
-    Stream subscribe(UUID turnId, UUID executionId, String epoch, long cursor) throws IOException;
+    Stream subscribe(UUID runId, UUID executionId, String epoch, long cursor) throws IOException;
   }
 
   interface Stream extends AutoCloseable {
@@ -32,7 +32,7 @@ public interface LocalTurnGateway {
   record Route(UUID environmentId, UUID instance, UUID generation) {}
 
   record Authorization(
-      UUID executionId, UUID turnId, UUID instance, UUID generation, long issuedAtMillis) {
+      UUID executionId, UUID controlId, UUID instance, UUID generation, long issuedAtMillis) {
     public boolean original(Route route) {
       return instance.equals(route.instance()) && generation.equals(route.generation());
     }
@@ -123,5 +123,5 @@ public interface LocalTurnGateway {
   }
 
   record Event(
-      UUID turnId, String epoch, long cursor, EventKind kind, String json, boolean exited) {}
+      UUID runId, String epoch, long cursor, EventKind kind, String json, boolean exited) {}
 }

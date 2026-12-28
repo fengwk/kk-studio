@@ -180,9 +180,9 @@ export function useChatSpacePanes({
     }
     switch (target.kind) {
       case 'thread': {
-        const branch = rows.get(target.threadId)
+        const thread = rows.get(target.threadId)
         return {
-          title: branch?.kind === 'thread' ? branch.name : t('chatSpace.unavailable'),
+          title: thread?.kind === 'thread' ? thread.name : t('chatSpace.unavailable'),
           content: renderers.thread && <renderers.thread key={key} {...props} target={target} />,
         }
       }

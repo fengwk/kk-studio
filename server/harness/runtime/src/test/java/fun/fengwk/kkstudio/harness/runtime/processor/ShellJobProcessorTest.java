@@ -112,7 +112,6 @@ public abstract class ShellJobProcessorTest {
                       template.settings().agentId(), UUID.randomUUID(), "builtin"),
                   new TurnIdentity.Placement(ENV.value(), new UUID(0L, 998L), "/tmp"),
                   List.of(),
-                  b.rootEntryId(),
                   1);
           tx.entries()
               .insert(

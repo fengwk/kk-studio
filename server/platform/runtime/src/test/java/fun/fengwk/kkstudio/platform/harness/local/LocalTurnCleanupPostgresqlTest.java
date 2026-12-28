@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Event;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.EventKind;
@@ -47,7 +48,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -61,7 +61,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal.Prepared;
@@ -128,7 +128,7 @@ class LocalTurnCleanupPostgresqlTest {
 
     var ended = privateTurn(fixture.store, fixture.turnId);
     assertEquals(outcome.equals("completed") ? "SUCCEEDED" : "FAILED", ended.terminalStatus());
-    assertNotNull(ended.endEntryId());
+    assertNotNull(ended.terminalEntryId());
     assertTrue(localRowPresent(fixture));
     assertTrue(localWorkPresent(fixture));
     assertEquals(ExecutionExitState.UNCONFIRMED, exitState(fixture));
@@ -216,7 +216,7 @@ class LocalTurnCleanupPostgresqlTest {
 
     jdbc()
         .update(
-            "update durable_work set available_at = statement_timestamp() where target_kind = 'LOCAL_TURN' and target_id = ?",
+            "update durable_work set available_at = statement_timestamp() where target_kind = 'LOCAL_EXECUTION' and target_id = ?",
             fixture.turnId);
     ClaimedWork claim = claim(fixture.store, fixture.node);
     commit(fixture, EventKind.EXIT, null, true, claim);
@@ -270,7 +270,7 @@ class LocalTurnCleanupPostgresqlTest {
     Fixture fixture = prepareTurn(true);
     jdbc()
         .update(
-            "update local_turn_execution set plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
+            "update local_execution set plan = jsonb_build_object('protocolPlan', 'CgZjbGF1ZGU=') where id = ?",
             fixture.turnId);
     assertNull(fixture.journal.prepare(fixture.claim, fixture.route));
     assertEquals("FAILED", privateTurn(fixture.store, fixture.turnId).terminalStatus());
@@ -585,7 +585,7 @@ class LocalTurnCleanupPostgresqlTest {
         tx -> tx.work().find(new WorkTarget(LocalTurnWorker.TYPE, fixture.turnId)).isPresent());
   }
 
-  private static LocalTurnStore.Turn privateTurn(HarnessStore store, UUID turnId) {
+  private static LocalExecutionStore.Execution privateTurn(HarnessStore store, UUID turnId) {
     return store.readSnapshot(tx -> privateStore(tx).find(turnId).orElseThrow());
   }
 

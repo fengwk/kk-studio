@@ -2,7 +2,7 @@
 
 [`V1__schema.sql`](../../server/schema/src/main/resources/db/migration/V1__schema.sql) 定义 PostgreSQL 17 空库的初始结构。生产服务与隔离测试共用这份基线。**修改基线或 Flyway 校验和不会更新已初始化的表结构。** 重建数据库前须确认操作范围并保留备份。
 
-49 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
+50 张业务表（不含 Flyway 历史表）分别由 ChatSpace、Platform Runtime 和 Work 写入。下表按用途列出表名；完整列定义见各模块的规格，`check.mjs` 核对文档列清单与 SQL 是否一致。
 
 ```mermaid
 ---
@@ -11,19 +11,19 @@ title: 写入归属
 block-beta
   columns 1
 
-  CS["Server L4 · ChatSpace（9 表）：chat_space*"]:::info
+  CS["Server L4 · ChatSpace（10 表）：chat_space*"]:::info
 
-  block:plat["Server L3 · Platform Runtime（39 表）"]
+  block:plat["Server L3 · Platform Runtime（42 表）"]
     columns 1
-    block:p3["Platform L3 · Harness 与 Driver（14 表）"]
+    block:p3["Platform L3 · Harness 与 Driver（16 表）"]
       columns 3
-      HR["Harness 核心与订阅（11）<br>harness_* · realtime_subscription"]
+      HR["Harness 适配与订阅（13）<br>harness_* · realtime_subscription<br>workspace_checkpoint"]
       DR["Driver 私有（3）<br>builtin_* · local_*"]
     end
-    block:p2["Platform L2 · 核心业务域与临时上传（24 表）"]
+    block:p2["Platform L2 · 核心业务域与临时上传（25 表）"]
       columns 3
       Acc["账号认证<br>2 表"]
-      Sys["系统设置<br>1 表"]
+      Sys["设置与传输身份<br>2 表"]
       Cat["个人目录<br>9 表"]
       Env["受管环境<br>2 表"]
       Plg["插件宿主<br>3 表"]
@@ -40,12 +40,12 @@ block-beta
 
 | 分区 | 表清单 |
 | --- | --- |
-| **ChatSpace（9）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_creation`、`chat_space_schedule_run` |
-| **Platform 的 Harness 适配（11）** | `harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
-| **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` |
+| **ChatSpace（10）** | `chat_space`、`chat_space_member`、`chat_space_environment`、`chat_space_agent`、`chat_space_group`、`chat_space_session`、`chat_space_schedule`、`chat_space_schedule_creation`、`chat_space_schedule_run`、`chat_space_thread_operation` |
+| **Platform 的 Harness 适配（13）** | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job` |
+| **Driver 私有（3）** | `builtin_model_invocation`、`local_thread_binding`、`local_execution` |
 | **临时上传（2）** | `temp_upload`、`temp_upload_archive`（`platform.temp` 写入） |
 | **账号认证（2）** | `studio_user`、`login_session` |
-| **系统设置（1）** | `system_setting` |
+| **系统设置与传输身份（2）** | `system_setting`、`system_identity` |
 | **个人目录（9）** | `provider`、`model`、`model_group_member`、`model_group_cooldown`、`agent`、`agent_subagent`、`skill_repository`、`skill`、`agent_skill` |
 | **受管环境（2）** | `environment`、`environment_connection` |
 | **插件宿主（3）** | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` |
@@ -55,9 +55,9 @@ block-beta
 
 `harness_shell_job.deadline_at` 在登记时按创建时间加时限冻结，非空且不可修改；等待启动与运行共用这一期限。`idx_harness_shell_job_deadline(deadline_at, id)` 仅索引 READY/RUNNING 行，供环境无关的超期清扫使用；锁后复核有效租约，终态更新与删除 Work 在同一事务提交。
 
-`harness_execution_exit.kind = JOB` 表示后台 shell 的 Daemon 退出事实：必须绑定环境且没有父执行，允许保存 `process.exec` 能力标识以便重新挂接。它与 `LOCAL_TURN` 一样不能用 Studio 或本地所有者退出代替远端退出证据；放弃等待与撤权标记均保留在后续真实确认的记录上。
+`harness_execution_exit.kind = JOB` 表示后台 shell 的 Daemon 退出事实：必须绑定环境且没有父执行，允许保存 `process.exec` 能力标识以便重新挂接。它与 `LOCAL_EXECUTION` 一样不能用 Studio 或本地所有者退出代替远端退出证据；放弃等待与撤权标记均保留在后续真实确认的记录上。
 
-`harness_entry` 与 `harness_thread_command` 各有一个回合身份部分 GIN 索引（`idx_harness_entry_revocation_identity`、`idx_harness_command_revocation_identity`），表达式为 `payload -> 'identity'` 并使用 `jsonb_path_ops`，分别覆盖非空身份的 TURN_START 与未应用且未取消的 Command；撤权查询以 `@>` 筛选候选记录，再核对完整身份字段。
+`harness_control_authorization` 在接纳事务内冻结账号、空间、Agent、委派链与环境。`harness_entry` 和 `harness_thread_command` 的 `identity` 字段只存控制目标 UUID。撤权先按冻结依赖筛选，再核对执行树归属与当前授权代次。与原 Thread 关联的延迟外键允许同一事务先写历史，提交时必须存在所属 Thread。
 
 ## 建表约定
 
@@ -101,9 +101,9 @@ block-beta
 
 不同模块共享以下约定，具体约束以各表定义为准：
 
-1. **主键与时钟**：多数实体用应用生成的 UUID，关系表常用复合主键；`system_setting` 固定为 `id = 1`。租约与调度以数据库时钟为准：`statement_timestamp()` 取语句开始时间，需要检查即时状态的操作用 `clock_timestamp()`。JSON 内容的具体语义由写入模块校验。
+1. **主键与时钟**：多数实体用应用生成的 UUID，关系表常用复合主键；`system_setting` 与 `system_identity` 分别固定为 `id = 1`。租约与调度以数据库时钟为准：`statement_timestamp()` 取语句开始时间，需要检查即时状态的操作用 `clock_timestamp()`。JSON 内容的具体语义由写入模块校验。
 2. **个人所有权与 NFKC 唯一命名**：个人资产表（`provider`、`model`、`agent`、`environment`）均带非空 `owner_user_id`，对外改名不影响内部 `(owner_user_id, id)` 复合外键关联。唯一名称键统一使用生成列 `lower(btrim(normalize(name, NFKC)))`；支持软删的表采用 `where deleted_at is null` 部分唯一索引，软删后立即释放同名名额。Agent 使用 `(owner_user_id, environment_id, name_key) nulls not distinct where deleted_at is null` 唯一索引：同一环境内名称唯一，不同环境允许同名；内置 Agent 的空环境视为同一分组，允许与本地 Agent 同名。
-3. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。`durable_work.required_environment_id` 不建外键，仍有 Work 要求该环境时直接软删。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
+3. **跨表保护与 `SAVEPOINT` 软删降级**：会话放置、排期等历史引用通过 `ON DELETE RESTRICT` 保护。在线环境、仍被活跃 Agent 引用的子代理不能删除。通过前置检查后，删除 Environment 或 Agent 时先建 `SAVEPOINT` 尝试物理删除；遇外键冲突（`23503`）则回滚到保存点并软删，释放名称。`durable_work.route_key` 不建外键，仍有 Work 要求该环境时直接软删。环境还要清除注册令牌和绑定码，Agent 则解除默认模型和指向子代理的引用。
 4. **同级排序与全局单次放置**：支持同级重排的目录与分组表使用 `UNIQUE NULLS NOT DISTINCT ... DEFERRABLE INITIALLY DEFERRED` 延迟唯一约束，允许在单事务内无冲突交换顺序。`chat_space_session` 以 `session_id` 为主键，每个会话只能放在一个空间的一个位置。
 5. **路径隔离与只存摘要**：正式对象存储与宿主机临时上传回执分别保存在 `storage_upload` 和 `temp_upload`，按表隔离。登录会话令牌、环境注册令牌与一次性绑定码在库内只存 SHA-256 哈希摘要，绝不落明文。
 

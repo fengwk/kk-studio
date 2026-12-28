@@ -41,7 +41,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
@@ -383,8 +383,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         insertEntry(
             session,
             message,
-            new TurnEndPayload(
-                start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+            new TurnEndPayload(start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             1);
     jdbc.update(
         "insert into harness_thread(id, session_id, head_entry_id, request_hash, name, root_thread_id, yolo_enabled_by_user_id, kind, max_output_tokens, execution_control, next_command_sequence, version, created_at, updated_at) values (?, ?, ?, ?, 'Source', ?, ?, 'USER', null, 'RUNNABLE', 1, 0, current_timestamp, current_timestamp)",

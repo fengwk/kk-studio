@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
@@ -942,6 +943,7 @@ class MiniMaxMavisToolFailureTest {
     return new PluginCredentialSnapshot(
         UUID.randomUUID(),
         MiniMaxMavisPlugin.PLUGIN_ID,
+        PluginCredentialKind.DEEP_LINK,
         MavisRegion.CN.id().toUpperCase(),
         Instant.now().plusSeconds(3600),
         version,

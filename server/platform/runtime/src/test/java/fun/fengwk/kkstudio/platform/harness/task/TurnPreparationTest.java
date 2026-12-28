@@ -25,12 +25,14 @@ import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -49,6 +51,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
@@ -137,16 +140,22 @@ class TurnPreparationTest {
     environment.setVersion(7L);
     DaemonConfigDTO config = new DaemonConfigDTO();
     var describedServer = new DaemonMcpServerConfiguration();
+    describedServer.setType("stdio");
+    describedServer.setCommand("mcp");
     describedServer.setEnabled(true);
     describedServer.setDescription("Alpha <search>, repositories");
     var namesOnlyServer = new DaemonMcpServerConfiguration();
+    namesOnlyServer.setType("stdio");
+    namesOnlyServer.setCommand("mcp");
     namesOnlyServer.setEnabled(true);
     var disabledServer = new DaemonMcpServerConfiguration();
+    disabledServer.setType("stdio");
+    disabledServer.setCommand("mcp");
     disabledServer.setEnabled(false);
     disabledServer.setDescription("Do not render");
     config.setMcpServers(
         Map.of("zeta", namesOnlyServer, "alpha", describedServer, "disabled", disabledServer));
-    environment.setDaemonConfig(config);
+    environment.setConfigJson(DaemonConfigCodec.write(config));
     when(environments.getById(ENVIRONMENT)).thenReturn(environment);
     var host =
         new DaemonHostInfo(
@@ -170,7 +179,13 @@ class TurnPreparationTest {
     when(usableAccess.resolve())
         .thenReturn(
             new PluginCredentialSnapshot(
-                UUID.randomUUID(), "usable.tool", null, null, 1, "{\"apiKey\":\"do-not-render\"}"));
+                UUID.randomUUID(),
+                "usable.tool",
+                PluginCredentialKind.STATIC_KEY,
+                null,
+                null,
+                1,
+                "{\"apiKey\":\"do-not-render\"}"));
     when(credentials.scope(eq(ACTOR), any(Plugin.class), any(PluginConfig.class)))
         .thenAnswer(
             invocation -> {
@@ -274,6 +289,7 @@ class TurnPreparationTest {
     assertTrue(parameters.contains("22.1.0"));
     assertTrue(localNode.required("runtimeCapabilities").required("answer").asBoolean());
     String reminder = localNode.required("platformPrompt").asString();
+    assertTrue(reminder.contains("<job_result>"), reminder);
     assertEquals(
         PromptRenderer.read("fun/fengwk/kkstudio/platform/harness/task/local-reminder.snapshot.md")
             .formatted(SESSION, THREAD, ENVIRONMENT)
@@ -373,11 +389,10 @@ class TurnPreparationTest {
             .id(agentId)
             .ownerUserId(ACTOR)
             .name("assistant")
-            .driver(driver)
-            .environmentId(environmentId)
-            .runtime(runtime)
-            .model(model)
-            .effort(effort)
+            .config(
+                driver.equals(LocalAgentDriver.ID)
+                    ? new AgentConfig.Local(environmentId, runtime, model, effort, null, List.of())
+                    : new AgentConfig.Builtin(null, null, null, List.of()))
             .skillIds(skillIds)
             .useProjectSkills(true)
             .version(1L)

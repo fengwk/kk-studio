@@ -54,7 +54,7 @@ message FileReadGrant {
 
 message FileCopyGrant {
   string execution_id = 1;
-  string turn_id = 2;
+  string control_id = 2;
   // Absolute source path the peer may read.
   string read_path = 3;
   // Absolute destination path the peer may write.

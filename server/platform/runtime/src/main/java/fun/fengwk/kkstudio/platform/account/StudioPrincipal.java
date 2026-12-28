@@ -1,6 +1,6 @@
 package fun.fengwk.kkstudio.platform.account;
 
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 
 import java.util.UUID;
 

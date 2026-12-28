@@ -95,7 +95,7 @@ async function runMissingSkillCase({ dropAgent = false, reportSkipped = true } =
         return { json: { created: refs, conflicts: [], skipped, credentialsRequired: [] } }
       }
       if (!body.allowPartial) throw new HttpError(400, JSON.stringify({ code: 'validation' }), path)
-      agent = { id: agentId, name: entry.name, skillIds: [], useProjectSkills: entry.useProjectSkills, version: '0' }
+      agent = { id: agentId, name: entry.name, skillIds: [], useProjectSkills: entry.useProjectSkills, allowDelegation: entry.allowDelegation, version: '0' }
       environment = { id: environmentId, name: card.name, version: '0' }
       return { json: { imported: refs, skipped, credentialsRequired: [] } }
     },

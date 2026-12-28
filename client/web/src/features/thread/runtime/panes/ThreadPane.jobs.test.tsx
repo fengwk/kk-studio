@@ -20,7 +20,7 @@ function mount() {
   const projection = {
     threadId: 'thread', jobs: [{ jobId: 'job', stoppable: true }], unavailable: false,
     entries: [], toolInvocations: [], unconfirmedExecutions: [], queuedCustomMessages: [], queuedCommands: [],
-    timeline: { messages: [], compactionInProgress: false }, snapshotQuery: { data: { currentActorId: 'actor', activeTurnId: 'turn' }, refetch },
+    timeline: { messages: [], compactionInProgress: false }, snapshotQuery: { data: { currentActorId: 'actor', activeControlId: 'turn' }, refetch },
   } as unknown as ThreadProjection
   render(<ThreadPane projection={projection} environment={null} activity={{}} views={{ initialConversationScrollTop: null }} />)
   const transcript = state.panel.mock.lastCall![0].transcript as ThreadPanelTranscriptInput

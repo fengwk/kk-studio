@@ -15,7 +15,7 @@ import (
 
 func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 	registry := new(executionipc.Registry)
-	identity := executionipc.Identity{ExecutionID: "execution-tools", TurnID: "turn-tools", CWD: t.TempDir()}
+	identity := executionipc.Identity{ExecutionID: "execution-tools", ControlID: "turn-tools", CWD: t.TempDir()}
 	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestToolCLIUsesExecutionIPCAndNormalizesArguments(t *testing.T) {
 
 func TestToolCLIUsesJSONArgumentFormAndReturnsStructuredErrors(t *testing.T) {
 	registry := new(executionipc.Registry)
-	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "exec", TurnID: "turn", CWD: t.TempDir()})
+	handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "exec", ControlID: "turn", CWD: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestToolCLIReportsEnvelopeIssueAndEmptyToolFailure(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			registry := new(executionipc.Registry)
-			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "exec", TurnID: "turn", CWD: t.TempDir()})
+			handle, _, err := registry.Issue(t.Context(), executionipc.Identity{ExecutionID: "exec", ControlID: "turn", CWD: t.TempDir()})
 			if err != nil {
 				t.Fatal(err)
 			}

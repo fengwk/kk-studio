@@ -1243,7 +1243,6 @@ describe('thread timeline', () => {
           outcome: 'COMPLETED',
           continueModel: false,
           reason: 'no-continuation',
-          closeRequestId: null,
         }),
         entry('3', 'MESSAGE', messagePayload('USER', [{ type: 'text', text: 'next turn' }])),
       ],

@@ -23,8 +23,6 @@ class JobCompletionRendererTest {
     String shellPrompt = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/tools/shell.md");
     String taskPrompt = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/tools/task.md");
     String rules = PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/system/7-rules.md");
-    String localPrompt =
-        PromptRenderer.read("fun/fengwk/kkstudio/harness/prompts/local/platform.md");
     String message =
         NotificationText.render(
             new JobReceipt(
@@ -34,7 +32,6 @@ class JobCompletionRendererTest {
     assertTrue(shellPrompt.contains("<" + tag + ">"), shellPrompt);
     assertTrue(taskPrompt.contains("<" + tag + ">"), taskPrompt);
     assertTrue(rules.contains("<" + tag + ">"), rules);
-    assertTrue(localPrompt.contains("<" + tag + ">"), localPrompt);
     assertTrue(rules.contains("<" + outerTag(SystemReminder.wrap(message)) + ">"), rules);
   }
 

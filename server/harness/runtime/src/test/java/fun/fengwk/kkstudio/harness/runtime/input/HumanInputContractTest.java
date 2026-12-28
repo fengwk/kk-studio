@@ -280,37 +280,33 @@ class HumanInputContractTest {
             .size());
   }
 
-  /** 提交命令自身的形状校验：actor 必须非空、无首尾空白且有界；拒答不得携带答案。 */
+  /** 提交命令自身的形状校验：actorId 必须非空，拒答不得携带答案。 */
   @Test
   void submissionCommandRejectsMalformedShape() {
+    assertThrows(NullPointerException.class, () -> submission(null, true, List.of(List.of("a"))));
     assertThrows(
-        IllegalArgumentException.class,
-        () -> submission("  alice  ", false, List.of(List.of("a"))));
-    assertThrows(
-        IllegalArgumentException.class, () -> submission(" ", false, List.of(List.of("a"))));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> submission("a".repeat(129), false, List.of(List.of("a"))));
-    assertThrows(
-        IllegalArgumentException.class, () -> submission("alice", true, List.of(List.of("a"))));
+        IllegalArgumentException.class, () -> submission(id(2L), true, List.of(List.of("a"))));
     assertThrows(NullPointerException.class, () -> submission(null, false, List.of()));
     // 合法的拒答，以及"未填写的问题"以 null 占位保留（由运行时按冻结问卷精确拒绝）。
-    assertTrue(submission("alice", true, List.of()).declined());
+    assertTrue(submission(id(2L), true, List.of()).declined());
     TurnToolInputSubmissionCommand withGap =
-        submission("alice", false, Collections.singletonList(null));
+        submission(id(2L), false, Collections.singletonList(null));
     assertEquals(1, withGap.answers().size());
     assertNull(withGap.answers().get(0));
   }
 
+  private static UUID id(long value) {
+    return new UUID(0L, value);
+  }
+
   private static TurnToolInputSubmissionCommand submission(
-      String actor, boolean declined, List<List<String>> answers) {
+      UUID actorId, boolean declined, List<List<String>> answers) {
     return new TurnToolInputSubmissionCommand(
         new UUID(0L, 1L),
-        new UUID(0L, 2L),
+        actorId,
         new UUID(0L, 3L),
         new UUID(0L, 4L),
         new UUID(0L, 5L),
-        actor,
         declined,
         answers);
   }

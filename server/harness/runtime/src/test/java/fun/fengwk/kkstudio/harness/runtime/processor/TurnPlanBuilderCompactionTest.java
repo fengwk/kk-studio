@@ -183,7 +183,7 @@ class TurnPlanBuilderCompactionTest {
                 store,
                 baseline.threadId(),
                 new UserMessageCommandPayload(
-                    userMessage("start"), null, null, settings, "{\"prepared\":true}")));
+                    userMessage("start"), null, settings, "{\"prepared\":true}")));
 
     TurnPlan input = build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(user), null);
     assertEquals("{\"prepared\":true}", input.preparationJson());
@@ -236,7 +236,6 @@ class TurnPlanBuilderCompactionTest {
             new TurnIdentity.AgentRef(settings.agentId(), TestIds.id(901), "fake"),
             null,
             List.of(),
-            baseline.rootEntryId(),
             1);
     var other =
         new TurnIdentity(
@@ -246,13 +245,11 @@ class TurnPlanBuilderCompactionTest {
             identity.agent(),
             null,
             List.of(),
-            baseline.rootEntryId(),
             1);
     var payloads =
         List.of(
-            new UserMessageCommandPayload(userMessage("start"), identity, null, null, null),
-            new UserMessageCommandPayload(
-                userMessage("append"), identity, identity.turnId(), null, null),
+            new UserMessageCommandPayload(userMessage("start"), identity, null, null),
+            new UserMessageCommandPayload(userMessage("append"), identity, null, null),
             new NotificationCommandPayload(
                 new NotificationPayload(
                     TestIds.id(904),
@@ -268,8 +265,7 @@ class TurnPlanBuilderCompactionTest {
                         null,
                         null),
                     null)),
-            new UserMessageCommandPayload(
-                userMessage("another execution"), other, null, null, null));
+            new UserMessageCommandPayload(userMessage("another execution"), other, null, null));
     var commands =
         payloads.stream()
             .map(
@@ -298,8 +294,7 @@ class TurnPlanBuilderCompactionTest {
                 plan.turnStartEntryId(),
                 TurnEndOutcome.CANCELLED,
                 false,
-                TurnEndReason.HISTORY_CUT,
-                null),
+                TurnEndReason.HISTORY_CUT),
             NOW));
     var resumed =
         new TurnPlanBuilder()

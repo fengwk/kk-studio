@@ -13,6 +13,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -77,7 +78,8 @@ class HarnessResponseCatalogPostgresIntegrationTest {
             new AgentAccessQuery(jdbc),
             new ModelRepository(jdbc),
             new HarnessThreadTreeActorQuery(jdbc),
-            new ModelRuntimeConfigParser(JsonMapper.builder().build()));
+            new ModelRuntimeConfigParser(JsonMapper.builder().build()),
+            new DriverRegistry());
   }
 
   @Test

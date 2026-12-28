@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryPathMetrics;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
@@ -33,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
@@ -104,7 +106,6 @@ class EntryPathTest {
                     new TurnIdentity.AgentRef(settings.agentId(), id(904L), owner),
                     null,
                     List.of(),
-                    id(900L),
                     0)),
             time(id(901L)));
     var path = new EntryPath(List.of(root, baseline, start));
@@ -135,13 +136,12 @@ class EntryPathTest {
     Entry instruction = compactionInstruction(id(3L), id(2L));
     Entry toolAssistant = assistantMessage(id(4L), id(3L), "call-1:bash");
     Entry toolError = compactionToolError(id(5L), id(4L), id(4L), "call-1", "bash", 0);
-    Entry toolTurnEnd = turnEnd(id(6L), id(5L), id(2L), TurnEndOutcome.COMPLETED, true, null, null);
+    Entry toolTurnEnd = turnEnd(id(6L), id(5L), id(2L), TurnEndOutcome.COMPLETED, true, null);
     Entry continuationStart =
         turnStart(
             id(7L), id(6L), TurnStartReason.COMPACTION_BRANCH_CONTINUATION, settings("branch"));
     Entry finalAnswer = assistantMessage(id(8L), id(7L));
-    Entry continuationEnd =
-        turnEnd(id(9L), id(8L), id(7L), TurnEndOutcome.COMPLETED, false, null, null);
+    Entry continuationEnd = turnEnd(id(9L), id(8L), id(7L), TurnEndOutcome.COMPLETED, false, null);
 
     EntryPath path =
         new EntryPath(
@@ -317,7 +317,7 @@ class EntryPathTest {
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("first"));
     Entry user = userMessage(id(3L), id(2L));
     Entry end =
-        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT, null);
+        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT);
     Entry secondStart = turnStart(id(5L), id(4L), TurnStartReason.INPUT, settings("second"));
     Entry secondUser = userMessage(id(6L), id(5L));
 
@@ -341,11 +341,11 @@ class EntryPathTest {
     Entry start1 = turnStart(id(2L), id(1L), TurnStartReason.INPUT, firstTurn);
     Entry user1 = userMessage(id(3L), id(2L));
     Entry end1 =
-        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT, null);
+        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT);
     Entry start2 = turnStart(id(5L), id(4L), TurnStartReason.INPUT, latestTurn);
     Entry user2 = userMessage(id(6L), id(5L));
     Entry end2 =
-        turnEnd(id(7L), id(6L), id(5L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT, null);
+        turnEnd(id(7L), id(6L), id(5L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT);
 
     EntryPath path = new EntryPath(List.of(root, start1, user1, end1, start2, user2, end2));
 
@@ -366,7 +366,7 @@ class EntryPathTest {
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, live);
     Entry user = userMessage(id(3L), id(2L));
     Entry assistant = assistantMessage(id(4L), id(3L));
-    Entry end = turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null);
     Entry compaction = compactionStart(id(6L), id(5L), compactionOnly);
 
     EntryPath path = new EntryPath(List.of(root, start, user, assistant, end, compaction));
@@ -397,7 +397,7 @@ class EntryPathTest {
     Entry root = root(settings("root"));
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn"));
     Entry end =
-        turnEnd(id(3L), id(2L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT, null);
+        turnEnd(id(3L), id(2L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT);
 
     assertEquals(start, new EntryPath(List.of(root, start)).head());
     assertEquals(end, new EntryPath(List.of(root, start, end)).head());
@@ -438,7 +438,7 @@ class EntryPathTest {
     Entry assistant = assistantMessage(id(4L), id(3L), "call-1:read", "call-2:grep");
     Entry tool0 = toolResult(id(5L), id(4L), 0, id(4L), "call-1", "read");
     Entry tool1 = toolResult(id(6L), id(5L), 1, id(4L), "call-2", "grep");
-    Entry end = turnEnd(id(7L), id(6L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(7L), id(6L), id(2L), TurnEndOutcome.COMPLETED, null);
 
     EntryPath path = new EntryPath(List.of(root, start, user, assistant, tool0, tool1, end));
 
@@ -452,7 +452,7 @@ class EntryPathTest {
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn"));
     Entry custom = customMessage(id(3L), id(2L));
     Entry assistant = assistantMessage(id(4L), id(3L));
-    Entry end = turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null);
 
     new EntryPath(List.of(root, start, custom, assistant, end));
   }
@@ -462,7 +462,7 @@ class EntryPathTest {
     Entry root = root(settings("root"));
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.CONTINUATION, settings("turn"));
     Entry assistant = assistantMessage(id(3L), id(2L));
-    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null);
 
     new EntryPath(List.of(root, start, assistant, end));
   }
@@ -475,10 +475,9 @@ class EntryPathTest {
     Entry root = root(settings("root"));
     Entry start = compactionStart(id(2L), id(1L), settings("turn"), trigger);
     Entry result = compactionResult(id(3L), id(2L));
-    Entry end =
-        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, continueModel, null, null);
+    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, continueModel, null);
     Entry invalidEnd =
-        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, !continueModel, null, null);
+        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, !continueModel, null);
 
     EntryPath path = new EntryPath(List.of(root, start, result, end));
     assertEquals(end, path.head());
@@ -500,7 +499,7 @@ class EntryPathTest {
                     turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn")),
                     userMessage(id(3L), id(2L)),
                     compactionResult(id(4L), id(3L)),
-                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
+                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null))));
     // COMPACTION turn 绝不消费 USER / CUSTOM / 普通 ASSISTANT 结果。
     assertThrows(
         IllegalArgumentException.class,
@@ -511,7 +510,7 @@ class EntryPathTest {
                     compactionStart(id(2L), id(1L), settings("turn")),
                     userMessage(id(3L), id(2L)),
                     compactionResult(id(4L), id(3L)),
-                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
+                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -521,7 +520,7 @@ class EntryPathTest {
                     compactionStart(id(2L), id(1L), settings("turn")),
                     customMessage(id(3L), id(2L)),
                     compactionResult(id(4L), id(3L)),
-                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
+                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -530,7 +529,7 @@ class EntryPathTest {
                     root,
                     compactionStart(id(2L), id(1L), settings("turn")),
                     assistantMessage(id(3L), id(2L)),
-                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
+                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null))));
   }
 
   @Test
@@ -542,16 +541,14 @@ class EntryPathTest {
             root,
             compactionStart(id(2L), id(1L), settings("turn")),
             assistantError(id(3L), id(2L)),
-            turnEnd(
-                id(4L), id(3L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED, null)));
+            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED)));
     // 停止压缩：ASSISTANT_ABORTED + STOPPED。
     new EntryPath(
         List.of(
             root,
             compactionStart(id(2L), id(1L), settings("turn")),
             assistantAborted(id(3L), id(2L)),
-            turnEnd(
-                id(4L), id(3L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP, id(1L))));
+            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP)));
   }
 
   @Test
@@ -564,8 +561,7 @@ class EntryPathTest {
             turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn")),
             userMessage(id(3L), id(2L)),
             assistantError(id(4L), id(3L)),
-            turnEnd(
-                id(5L), id(4L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED, null)));
+            turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED)));
 
     new EntryPath(
         List.of(
@@ -573,33 +569,20 @@ class EntryPathTest {
             turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn")),
             userMessage(id(3L), id(2L)),
             assistantAborted(id(4L), id(3L)),
-            turnEnd(
-                id(5L), id(4L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP, id(1L))));
+            turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP)));
 
     new EntryPath(
         List.of(
             root,
             turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn")),
-            turnEnd(
-                id(3L),
-                id(2L),
-                id(2L),
-                TurnEndOutcome.CANCELLED,
-                TurnEndReason.HISTORY_CUT,
-                null)));
+            turnEnd(id(3L), id(2L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT)));
 
     new EntryPath(
         List.of(
             root,
             turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn")),
             userMessage(id(3L), id(2L)),
-            turnEnd(
-                id(4L),
-                id(3L),
-                id(2L),
-                TurnEndOutcome.CANCELLED,
-                TurnEndReason.HISTORY_CUT,
-                null)));
+            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT)));
 
     new EntryPath(
         List.of(
@@ -608,99 +591,62 @@ class EntryPathTest {
             userMessage(id(3L), id(2L)),
             assistantMessage(id(4L), id(3L), "call-1:read"),
             toolResult(id(5L), id(4L), 0, id(4L), "call-1", "read"),
-            turnEnd(
-                id(6L), id(5L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP, id(1L))));
+            turnEnd(id(6L), id(5L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP)));
   }
 
-  /**
-   * STOP turn 是显式停止的持久屏障：只允许 ASSISTANT_ERROR 取消屏障 + STOPPED/continueModel=false/closeRequestId 非
-   * null 的 TURN_END；紧随其后的普通 INPUT turn 仍按既有约束校验（STOP 不放宽任何约束）。
-   */
+  /** STOP 是纯控制停止边界：只允许位于回合之间，不开启/关闭 Turn、不携带取消屏障 TURN，也不改变 settings 与后续 INPUT 约束。 */
   @Test
-  void acceptsStopBarrierTurnAndUnchangedFollowingTurns() {
+  void acceptsStopControlBoundaryBetweenTurnsAndKeepsNextTurnRules() {
     Entry root = root(settings("root"));
-    Entry stopStart = turnStart(id(2L), id(1L), TurnStartReason.STOP, settings("stop"));
-    Entry error = cancelBarrier(id(3L), id(2L));
-    Entry stopEnd =
-        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP, id(9L));
+    Entry inputStart = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("base"));
+    Entry user = userMessage(id(3L), id(2L));
+    Entry assistant = assistantMessage(id(4L), id(3L));
+    Entry completed = turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null);
+    Entry stop =
+        new Entry(
+            id(6L), SESSION_ID, id(5L), new StopPayload(TurnEndReason.USER_STOP), time(id(6L)));
 
-    EntryPath path = new EntryPath(List.of(root, stopStart, error, stopEnd));
-    assertEquals(stopEnd, path.head());
-    assertEquals(TurnStartReason.STOP, ((TurnStartPayload) stopStart.payload()).reason());
-    // STOP turn 不承载 settings 变更：settings 快照仍是它写入时的那份。
-    assertEquals(settings("stop"), path.baseSettings());
+    EntryPath stoppedPath =
+        new EntryPath(List.of(root, inputStart, user, assistant, completed, stop));
+    assertEquals(stop, stoppedPath.head());
+    assertEquals(stop, stoppedPath.headIgnoringTrailingControlEntries());
+    assertTrue(stoppedPath.openTurn().isEmpty());
+    assertEquals(settings("base"), stoppedPath.baseSettings());
+    assertEquals(0, EntryPathMetrics.increment(stop).turnCount());
 
-    Entry inputStart = turnStart(id(5L), id(4L), TurnStartReason.INPUT, settings("next"));
-    Entry user = userMessage(id(6L), id(5L));
-    Entry assistant = assistantMessage(id(7L), id(6L));
-    Entry completed = turnEnd(id(8L), id(7L), id(5L), TurnEndOutcome.COMPLETED, null, null);
+    Entry nextStart = turnStart(id(7L), stop.id(), TurnStartReason.INPUT, settings("next"));
+    Entry nextUser = userMessage(id(8L), nextStart.id());
+    Entry nextAssistant = assistantMessage(id(9L), nextUser.id());
+    Entry nextEnd =
+        turnEnd(id(10L), nextAssistant.id(), nextStart.id(), TurnEndOutcome.COMPLETED, null);
     EntryPath next =
         new EntryPath(
-            List.of(root, stopStart, error, stopEnd, inputStart, user, assistant, completed));
-    assertEquals(completed, next.head());
+            List.of(
+                root,
+                inputStart,
+                user,
+                assistant,
+                completed,
+                stop,
+                nextStart,
+                nextUser,
+                nextAssistant,
+                nextEnd));
+    assertEquals(nextEnd, next.head());
   }
 
   @Test
-  void rejectsStopTurnShapeViolations() {
+  void rejectsStopControlBoundaryInsideOpenTurnOrWithNonStopReason() {
     Entry root = root(settings("root"));
-    Entry start = turnStart(id(2L), id(1L), TurnStartReason.STOP, settings("stop"));
-    Entry error = cancelBarrier(id(3L), id(2L));
-    Entry stopped =
-        turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP, id(9L));
-
-    // 不允许 USER / CUSTOM MESSAGE、真实 Assistant、Tool 结果、ABORTED barrier、COMPACTION 载荷、model attempt
-    // failure。
-    assertRejectsEntryPath(List.of(root, start, userMessage(id(3L), id(2L))));
-    assertRejectsEntryPath(List.of(root, start, customMessage(id(3L), id(2L))));
-    assertRejectsEntryPath(List.of(root, start, assistantMessage(id(3L), id(2L))));
-    assertRejectsEntryPath(
-        List.of(
-            root,
-            start,
-            assistantMessage(id(3L), id(2L), "call-1:read"),
-            toolResult(id(4L), id(3L), 0, id(3L), "call-1", "read")));
-    assertRejectsEntryPath(List.of(root, start, assistantAborted(id(3L), id(2L))));
-    assertRejectsEntryPath(List.of(root, start, modelAttemptFailure(id(3L), id(2L), 1)));
-    // 缺少唯一取消屏障。
-    assertRejectsEntryPath(
-        List.of(
-            root,
-            start,
-            turnEnd(
-                id(3L), id(2L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP, id(9L))));
-    // 取消屏障必须是稳定 CANCELLED code：模型失败的 ASSISTANT_ERROR 不属于显式停止。
-    assertRejectsEntryPath(List.of(root, start, assistantError(id(3L), id(2L))));
-    assertRejectsEntryPath(
-        List.of(
-            root,
-            start,
-            assistantErrorWithMessage(id(3L), id(2L), "MODEL_FAILED", "down"),
-            stopped));
-    // 重复取消屏障。
-    assertRejectsEntryPath(List.of(root, start, error, assistantError(id(4L), id(3L)), stopped));
-    // outcome 必须是 STOPPED：COMPLETED / FAILED / CANCELLED 都不允许。
-    assertRejectsEntryPath(
-        List.of(
-            root,
-            start,
-            error,
-            turnEnd(
-                id(4L), id(3L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.CANCELLED, null)));
-    assertRejectsEntryPath(
-        List.of(
-            root,
-            start,
-            error,
-            turnEnd(
-                id(4L), id(3L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED, null)));
-    // TURN_END 必须引用本 turn 的 TURN_START。
-    assertRejectsEntryPath(
-        List.of(
-            root,
-            start,
-            error,
-            turnEnd(
-                id(4L), id(3L), id(1L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP, id(9L))));
+    Entry inputStart = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("base"));
+    Entry user = userMessage(id(3L), id(2L));
+    Entry stopInTurn =
+        new Entry(
+            id(4L), SESSION_ID, user.id(), new StopPayload(TurnEndReason.USER_STOP), time(id(4L)));
+    assertRejectsEntryPath(List.of(root, inputStart, user, stopInTurn));
+    assertRejectsEntryPath(List.of(root, stopInTurn));
+    assertThrows(IllegalArgumentException.class, () -> new StopPayload(TurnEndReason.CANCELLED));
+    assertThrows(IllegalArgumentException.class, () -> new StopPayload(TurnEndReason.HISTORY_CUT));
   }
 
   private static void assertRejectsEntryPath(List<Entry> entries) {
@@ -726,7 +672,7 @@ class EntryPathTest {
     Entry root = root(settings("root"));
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn"));
     Entry end =
-        turnEnd(id(3L), id(2L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT, null);
+        turnEnd(id(3L), id(2L), id(2L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT);
 
     assertThrows(
         IllegalArgumentException.class,
@@ -811,21 +757,19 @@ class EntryPathTest {
             root,
             start,
             assistantMessage(id(3L), id(2L)),
-            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null, null)));
+            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null)));
     new EntryPath(
         List.of(
             root,
             turnStart(id(2L), id(1L), TurnStartReason.CONTINUATION, settings("turn")),
             assistantError(id(3L), id(2L)),
-            turnEnd(
-                id(4L), id(3L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED, null)));
+            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED)));
     new EntryPath(
         List.of(
             root,
             turnStart(id(2L), id(1L), TurnStartReason.CONTINUATION, settings("turn")),
             assistantAborted(id(3L), id(2L)),
-            turnEnd(
-                id(4L), id(3L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP, id(1L))));
+            turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP)));
   }
 
   /** 测试意图：CONTINUATION 的设置仅在 TURN_START 快照中，任何 USER/CUSTOM 消息都不能搭车。 */
@@ -841,7 +785,7 @@ class EntryPathTest {
             new TurnStartPayload(TurnStartReason.CONTINUATION, settings("turn"), threadId),
             time(id(2L)));
     Entry assistant = assistantMessage(id(3L), id(2L));
-    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null);
     EntryPath accepted = new EntryPath(List.of(root, start, assistant, end));
     assertEquals(end, accepted.head());
 
@@ -991,7 +935,7 @@ class EntryPathTest {
                     root,
                     start,
                     user,
-                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
+                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, null))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1001,7 +945,7 @@ class EntryPathTest {
                     start,
                     user,
                     assistantAborted(id(4L), id(3L)),
-                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
+                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1011,7 +955,7 @@ class EntryPathTest {
                     start,
                     user,
                     assistantError(id(4L), id(3L)),
-                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
+                    turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1022,7 +966,7 @@ class EntryPathTest {
                     user,
                     assistantMessage(id(4L), id(3L), "call-1:read", "call-2:grep"),
                     toolResult(id(5L), id(4L), 0, id(4L), "call-1", "read"),
-                    turnEnd(id(6L), id(5L), id(2L), TurnEndOutcome.COMPLETED, null, null))));
+                    turnEnd(id(6L), id(5L), id(2L), TurnEndOutcome.COMPLETED, null))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1032,12 +976,7 @@ class EntryPathTest {
                     start,
                     user,
                     turnEnd(
-                        id(4L),
-                        id(3L),
-                        id(2L),
-                        TurnEndOutcome.STOPPED,
-                        TurnEndReason.USER_STOP,
-                        id(1L)))));
+                        id(4L), id(3L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1048,12 +987,7 @@ class EntryPathTest {
                     user,
                     assistantMessage(id(4L), id(3L), "call-1:read"),
                     turnEnd(
-                        id(5L),
-                        id(4L),
-                        id(2L),
-                        TurnEndOutcome.STOPPED,
-                        TurnEndReason.USER_STOP,
-                        id(1L)))));
+                        id(5L), id(4L), id(2L), TurnEndOutcome.STOPPED, TurnEndReason.USER_STOP))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1068,8 +1002,7 @@ class EntryPathTest {
                         id(4L),
                         id(2L),
                         TurnEndOutcome.FAILED,
-                        TurnEndReason.TURN_FAILED,
-                        null))));
+                        TurnEndReason.TURN_FAILED))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1084,8 +1017,7 @@ class EntryPathTest {
                         id(4L),
                         id(2L),
                         TurnEndOutcome.FAILED,
-                        TurnEndReason.TURN_FAILED,
-                        null))));
+                        TurnEndReason.TURN_FAILED))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1098,8 +1030,7 @@ class EntryPathTest {
                         id(2L),
                         id(2L),
                         TurnEndOutcome.FAILED,
-                        TurnEndReason.TURN_FAILED,
-                        null))));
+                        TurnEndReason.TURN_FAILED))));
   }
 
   @Test
@@ -1167,7 +1098,7 @@ class EntryPathTest {
   void rejectsTurnEndWithoutOpenTurnStart() {
     Entry root = root(settings("root"));
     Entry user = userMessage(id(2L), id(1L));
-    Entry end = turnEnd(id(3L), id(2L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(3L), id(2L), id(2L), TurnEndOutcome.COMPLETED, null);
     assertThrows(IllegalArgumentException.class, () -> new EntryPath(List.of(root, user, end)));
   }
 
@@ -1176,7 +1107,7 @@ class EntryPathTest {
     Entry root = root(settings("root"));
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn"));
     Entry end =
-        turnEnd(id(3L), id(2L), id(99L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT, null);
+        turnEnd(id(3L), id(2L), id(99L), TurnEndOutcome.CANCELLED, TurnEndReason.HISTORY_CUT);
     assertThrows(IllegalArgumentException.class, () -> new EntryPath(List.of(root, start, end)));
   }
 
@@ -1188,7 +1119,7 @@ class EntryPathTest {
     Entry failure1 = modelAttemptFailure(id(4L), id(3L), 1);
     Entry failure2 = modelAttemptFailure(id(5L), id(4L), 2);
     Entry assistant = assistantMessage(id(6L), id(5L));
-    Entry end = turnEnd(id(7L), id(6L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(7L), id(6L), id(2L), TurnEndOutcome.COMPLETED, null);
 
     EntryPath path = new EntryPath(List.of(root, turn, user, failure1, failure2, assistant, end));
     assertEquals(end, path.head());
@@ -1233,7 +1164,7 @@ class EntryPathTest {
     Entry notification = notification(id(2L), id(1L));
     Entry start = turnStart(id(3L), id(2L), TurnStartReason.INPUT, settings("turn"));
     Entry reply = assistantMessage(id(4L), id(3L));
-    Entry end = turnEnd(id(5L), id(4L), id(3L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(5L), id(4L), id(3L), TurnEndOutcome.COMPLETED, null);
 
     EntryPath path = new EntryPath(List.of(root, notification, start, reply, end));
 
@@ -1247,7 +1178,7 @@ class EntryPathTest {
     Entry notification = notification(id(2L), id(1L));
     Entry first = turnStart(id(3L), id(2L), TurnStartReason.INPUT, settings("turn"));
     Entry firstReply = assistantMessage(id(4L), id(3L));
-    Entry firstEnd = turnEnd(id(5L), id(4L), id(3L), TurnEndOutcome.COMPLETED, null, null);
+    Entry firstEnd = turnEnd(id(5L), id(4L), id(3L), TurnEndOutcome.COMPLETED, null);
     Entry second = turnStart(id(6L), id(5L), TurnStartReason.INPUT, settings("turn"));
     Entry secondReply = assistantMessage(id(7L), id(6L));
 
@@ -1265,11 +1196,10 @@ class EntryPathTest {
     Entry notification = notification(id(2L), id(1L));
     Entry compaction = compactionStart(id(3L), id(2L), settings("turn"));
     Entry summary = compactionResult(id(4L), id(3L));
-    Entry compactionEnd =
-        turnEnd(id(5L), id(4L), id(3L), TurnEndOutcome.COMPLETED, true, null, null);
+    Entry compactionEnd = turnEnd(id(5L), id(4L), id(3L), TurnEndOutcome.COMPLETED, true, null);
     Entry start = turnStart(id(6L), id(5L), TurnStartReason.INPUT, settings("turn"));
     Entry reply = assistantMessage(id(7L), id(6L));
-    Entry end = turnEnd(id(8L), id(7L), id(6L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(8L), id(7L), id(6L), TurnEndOutcome.COMPLETED, null);
 
     EntryPath path =
         new EntryPath(
@@ -1285,7 +1215,7 @@ class EntryPathTest {
     Entry start = turnStart(id(2L), id(1L), TurnStartReason.INPUT, settings("turn"));
     Entry notification = notification(id(3L), id(2L));
     Entry reply = assistantMessage(id(4L), id(3L));
-    Entry end = turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null);
     assertEquals(end, new EntryPath(List.of(root, start, notification, reply, end)).head());
 
     Entry user = userMessage(id(3L), id(2L));
@@ -1370,13 +1300,8 @@ class EntryPathTest {
   }
 
   private static Entry turnEnd(
-      UUID id,
-      UUID parentId,
-      UUID turnStartEntryId,
-      TurnEndOutcome outcome,
-      TurnEndReason reason,
-      UUID closeRequestId) {
-    return turnEnd(id, parentId, turnStartEntryId, outcome, false, reason, closeRequestId);
+      UUID id, UUID parentId, UUID turnStartEntryId, TurnEndOutcome outcome, TurnEndReason reason) {
+    return turnEnd(id, parentId, turnStartEntryId, outcome, false, reason);
   }
 
   private static Entry turnEnd(
@@ -1385,13 +1310,12 @@ class EntryPathTest {
       UUID turnStartEntryId,
       TurnEndOutcome outcome,
       boolean continueModel,
-      TurnEndReason reason,
-      UUID closeRequestId) {
+      TurnEndReason reason) {
     return new Entry(
         id,
         SESSION_ID,
         parentId,
-        new TurnEndPayload(turnStartEntryId, outcome, continueModel, reason, closeRequestId),
+        new TurnEndPayload(turnStartEntryId, outcome, continueModel, reason),
         time(id));
   }
 
@@ -1556,7 +1480,7 @@ class EntryPathTest {
     Entry user = userMessage(id(3L), id(2L));
     Entry nativeAuditInTurn = nativeCompaction(id(4L), id(3L));
     Entry assistant = assistantMessage(id(5L), id(4L));
-    Entry end = turnEnd(id(6L), id(5L), id(2L), TurnEndOutcome.COMPLETED, null, null);
+    Entry end = turnEnd(id(6L), id(5L), id(2L), TurnEndOutcome.COMPLETED, null);
     Entry nativeAuditOutside = nativeCompaction(id(7L), id(6L));
 
     EntryPath path =
@@ -1572,7 +1496,7 @@ class EntryPathTest {
     Entry root = root(settings("root"));
     Entry start = nativeCompactionStart(id(2L), id(1L));
     Entry audit = nativeCompaction(id(3L), id(2L));
-    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, false, null, null);
+    Entry end = turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, false, null);
 
     assertEquals(end, new EntryPath(List.of(root, start, audit, end)).head());
     assertThrows(
@@ -1582,7 +1506,7 @@ class EntryPathTest {
                 List.of(
                     root,
                     start,
-                    turnEnd(id(4L), id(2L), id(2L), TurnEndOutcome.COMPLETED, false, null, null))));
+                    turnEnd(id(4L), id(2L), id(2L), TurnEndOutcome.COMPLETED, false, null))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1591,7 +1515,7 @@ class EntryPathTest {
                     root,
                     start,
                     audit,
-                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, true, null, null))));
+                    turnEnd(id(4L), id(3L), id(2L), TurnEndOutcome.COMPLETED, true, null))));
     assertThrows(
         IllegalArgumentException.class,
         () -> new EntryPath(List.of(root, start, compactionResult(id(3L), id(2L)))));

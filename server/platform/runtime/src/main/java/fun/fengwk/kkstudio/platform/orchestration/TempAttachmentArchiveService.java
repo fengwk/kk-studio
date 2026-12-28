@@ -28,6 +28,7 @@ import java.util.UUID;
 @Slf4j
 public final class TempAttachmentArchiveService {
   private final TempUploadReceiptService receipts;
+  private final TempRelayAuthorization authorization;
   private final TempUploadArchiveRepository archives;
   private final TempArchiveStager transfer;
   private final StorageUploadService uploads;
@@ -40,6 +41,7 @@ public final class TempAttachmentArchiveService {
   // The composition root supplies the relay adapter; only first-time saves need it.
   TempAttachmentArchiveService(
       TempUploadReceiptService receipts,
+      TempRelayAuthorization authorization,
       TempUploadArchiveRepository archives,
       TempArchiveStager transfer,
       StorageUploadService uploads,
@@ -49,6 +51,7 @@ public final class TempAttachmentArchiveService {
       SessionBlobAccess downloads,
       PlatformTransactionManager transactions) {
     this.receipts = receipts;
+    this.authorization = authorization;
     this.archives = archives;
     this.transfer = transfer;
     this.uploads = uploads;
@@ -71,7 +74,7 @@ public final class TempAttachmentArchiveService {
     if (existing.isPresent()) {
       return existing.get();
     }
-    var source = receipts.authorizeArchive(actor, spaceId, sessionId, receiptId);
+    var source = authorization.authorizeArchive(actor, spaceId, sessionId, receiptId);
     if (!source.environmentId().equals(placement.environmentId())
         || !source.cwd().equals(placement.cwd())) {
       throw notFound();

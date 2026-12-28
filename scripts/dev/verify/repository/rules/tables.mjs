@@ -1,4 +1,3 @@
-import { moduleDependencies } from './modules.mjs'
 import { platformLayerByRoot, platformRoot } from './packages.mjs'
 import { javaStringLiterals, mainJavaFiles } from './support/java.mjs'
 import { isWithin } from './support/repository.mjs'
@@ -10,6 +9,7 @@ import { schemaSqlPath } from './support/schema.mjs'
  */
 const tableOwners = [
   ['temp_upload', `${platformRoot}/temp`],
+  ['workspace_checkpoint', `${platformRoot}/harness/store`],
   ['studio_user', `${platformRoot}/account`],
   ['login_session', `${platformRoot}/account`],
   ['agent', `${platformRoot}/catalog/definition`],
@@ -27,9 +27,15 @@ const tableOwners = [
   ['realtime_', `${platformRoot}/harness/realtime`],
   ['session_', `${platformRoot}/storage/persistence`],
   ['storage_', `${platformRoot}/storage/persistence`],
+  ['system_identity', `${platformRoot}/settings`],
   ['system_setting', `${platformRoot}/settings`],
 ]
-const privateTablePrefixes = ['builtin_model_', 'local_', 'login_session']
+const privateTablePrefixes = [
+  'builtin_model_',
+  'local_',
+  'login_session',
+  'system_identity',
+]
 const sqlTableReference =
   /\b(from|join|update|insert\s+into|delete\s+from)\s+([a-z_][a-z0-9_]*)\b/gi
 
@@ -44,16 +50,6 @@ function platformLayer(relativePath) {
   return isWithin(relativePath, platformRoot)
     ? platformLayerByRoot[relativePath.slice(platformRoot.length + 1).split('/', 1)[0]]
     : Number.NaN
-}
-
-function modulePathFor(relativePath) {
-  let match = null
-  for (const modulePath of Object.keys(moduleDependencies)) {
-    if (isWithin(relativePath, modulePath) && (!match || modulePath.length > match.length)) {
-      match = modulePath
-    }
-  }
-  return match
 }
 
 export function checkTableOwnership(context) {
@@ -72,9 +68,6 @@ export function checkTableOwnership(context) {
 
   for (const relativePath of mainJavaFiles(context)) {
     const source = context.read(relativePath)
-    const modulePath = modulePathFor(relativePath)
-    const dependsOnWork =
-      Array.isArray(moduleDependencies[modulePath]) && moduleDependencies[modulePath].includes('work')
     for (const literal of javaStringLiterals(source)) {
       for (const match of literal.text.matchAll(sqlTableReference)) {
         const operation = match[1].toLowerCase().replace(/\s+/gu, ' ')
@@ -84,8 +77,8 @@ export function checkTableOwnership(context) {
           continue
         }
         const readOnly = operation === 'from' || operation === 'join'
-        // Work-dependent modules may only read durable_work for environment affinity filtering.
-        if (table === 'durable_work' && readOnly && dependsOnWork) {
+        // Platform L3 read models may join durable_work; other callers use the work module's read contract.
+        if (table === 'durable_work' && readOnly && platformLayer(relativePath) >= 3) {
           continue
         }
         const isPrivate = privateTablePrefixes.some((prefix) => table.startsWith(prefix))

@@ -73,9 +73,25 @@
 - `/v1/exec` 要求非空 `target`、`workdir` 和首项非空的 `argv`。HTTP 200 仅表示开始返回 NDJSON，`stdout` 和 `stderr` 分块使用无填充标准 Base64，最后用 `done` 报告结果。单帧写入限时 10 秒，撤权后不再交付已取得的退出证据。
 - 原子调用按调用 ID 在 `runtime-invocations.json` 记录状态。恢复查询对当前运行中的调用重发 `STARTED`；有可重放终态时重发终态和已有退出证据。重启后记录仍为运行中或缺少终态正文时返回 `RECOVER_NOT_FOUND`，若已有未确认的退出证据仍补发 `EXECUTION_EXITED`。缺少结果不证明操作未执行。
 
+## 托管工作区
+
+`host.workspace` 只供 Server 内部使用。调用固定到获准环境的 READY 实例；跨节点时由持有连接的节点复核实例。Daemon 根据 Session 与公开 Thread 的 UUID 定位文件，不把调用参数解释为任意宿主路径。
+
+| 操作 | 约束与结果 |
+| --- | --- |
+| `AVAILABLE` | 探测 Git，超时 10 秒；不创建目录 |
+| `PREPARE`、`FORK` | 准备托管目录或按指定版本分叉；返回实际绝对路径与提交 ID |
+| `INSPECT` | 返回目录、当前提交或不可用原因；检查不修复文件 |
+| `SNAPSHOT` | 用操作 ID 识别重放；文件无变化时复用提交 |
+| `REBUILD` | 对获准的损坏目录，保留当前文件并建立无父提交的新基线 |
+| `MERGE_BASE` | 仅显式 `commit: null` 表示无共同祖先；字段缺失不是有效答复 |
+| `DIFF`、`READ` | 差异最多 20,000 项，单次读取至多 512 KiB；空文件返回空 Base64 字符串，材料缺失与提交失效分别报告 |
+
+除探测外，查询超时 15 秒，写操作超时 25 秒。结果详情上限 1 MiB。读取只接受相对路径，拒绝空段、`.`、`..`、反斜杠、控制字符、Git 元数据与敏感文件。宿主错误采用稳定原因码，不返回 Git 标准错误或未授权路径。
+
 ## 技能同步与发现
 
-`agent.context` 与 `file` 的能力版本为 2。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
+`agent.context` 与 `file` 的能力版本为 3。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
 
 1. Daemon 持锁返回 `SkillInventory`。清单和计划均以 4 字节大端无符号长度开始，后接最多 4 MiB 的 protobuf，长度 0 表示空消息。
 2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空技能目录**。不完整的消息不是 FIN。

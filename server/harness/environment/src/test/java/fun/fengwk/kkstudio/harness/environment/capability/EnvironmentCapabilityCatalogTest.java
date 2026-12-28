@@ -41,7 +41,8 @@ class EnvironmentCapabilityCatalogTest {
             "fs.grep",
             "fs.find-files",
             "agent.context",
-            "host.directories"),
+            "host.directories",
+            "host.workspace"),
         expected.stream().map(EnvironmentCapabilityId::value).toList());
     assertEquals(
         expected,

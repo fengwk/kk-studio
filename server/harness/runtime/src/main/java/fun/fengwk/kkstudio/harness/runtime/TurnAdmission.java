@@ -63,7 +63,6 @@ final class TurnAdmission {
 
     var activity = ExecutionActivity.read(tx, root, drivers);
     TurnIdentity identity;
-    UUID appendTo = null;
     boolean clearYolo = false;
     if (command instanceof TurnCommand.Start start) {
       if (!start.expectedHeadEntryId().equals(root.headEntryId())) {
@@ -87,11 +86,9 @@ final class TurnAdmission {
         throw conflict(
             HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
       }
-      appendTo = active.turnId();
       identity = active;
     }
-    return accept(
-        tx, root, command, preflight, input, digest, identity, appendTo, clearYolo, tx.now());
+    return accept(tx, root, command, preflight, input, digest, identity, clearYolo, tx.now());
   }
 
   // The caller inserted the execution root in this transaction and owns its tree lock.
@@ -111,7 +108,6 @@ final class TurnAdmission {
         input,
         requestDigest(start, input),
         freezeStart(tx, root, start, drivers, authorizationEpoch),
-        null,
         false,
         tx.now());
   }
@@ -135,7 +131,6 @@ final class TurnAdmission {
         start.agent(),
         start.placement(),
         List.of(),
-        root.headEntryId(),
         authorizationEpoch);
   }
 
@@ -147,7 +142,6 @@ final class TurnAdmission {
       UserMessageCommandPayload input,
       String digest,
       TurnIdentity identity,
-      UUID appendTo,
       boolean clearYolo,
       Instant now) {
     AgentMessage preparedMessage = preflight.prepare(root.sessionId(), input.message());
@@ -158,8 +152,7 @@ final class TurnAdmission {
             ? new BranchSettings(start.agent().agentId(), start.modelOverride())
             : null;
     var durable =
-        new UserMessageCommandPayload(
-            preparedMessage, identity, appendTo, settings, preparationJson);
+        new UserMessageCommandPayload(preparedMessage, identity, settings, preparationJson);
     ThreadCommand accepted =
         ThreadInputs.accept(
             tx,

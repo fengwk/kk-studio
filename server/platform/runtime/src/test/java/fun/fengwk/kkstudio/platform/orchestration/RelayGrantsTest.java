@@ -627,13 +627,13 @@ class RelayGrantsTest {
     var exec =
         ExecStreamGrant.newBuilder()
             .setExecutionId(EXECUTION.toString())
-            .setTurnId(TURN.toString())
+            .setControlId(TURN.toString())
             .setWorkdir("/work")
             .build();
     var copy =
         FileCopyGrant.newBuilder()
             .setExecutionId(EXECUTION.toString())
-            .setTurnId(TURN.toString())
+            .setControlId(TURN.toString())
             .setReadPath("/from/file");
     return List.of(
         entry(owner, OPERATION, "exec", exec.toByteString()),
@@ -860,7 +860,7 @@ class RelayGrantsTest {
             .setKind(kind)
             .setOperationId(OPERATION.toString())
             .setSourceExecutionId(EXECUTION.toString())
-            .setTurnId(TURN.toString())
+            .setControlId(TURN.toString())
             .build();
     return new PostgresqlEnvOperationLedger.Operation(
         key,

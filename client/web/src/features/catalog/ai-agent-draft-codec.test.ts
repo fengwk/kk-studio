@@ -62,6 +62,7 @@ const baseAgent = (): AgentDTO => ({
   tools: [' read ', ''],
   skillIds: [skillId],
   useProjectSkills: true,
+  allowDelegation: true,
   subagentIds: [agentId],
   runtime: null,
   model: null,
@@ -77,14 +78,26 @@ const baseAgent = (): AgentDTO => ({
 describe('ai-agent-draft-codec', () => {
   it('seeds the default Model by UUID and handles an empty catalog', () => {
     expect(emptyAgentDraft(model())).toMatchObject({ driver: 'builtin', defaultModelId: modelId })
-    expect(emptyAgentDraft()).toMatchObject({ driver: 'builtin', defaultModelId: '', subagentIds: [] })
+    expect(emptyAgentDraft()).toMatchObject({ driver: 'builtin', defaultModelId: '', subagentIds: [], allowDelegation: false })
+  })
+
+  it('round-trips cross-session delegation for both drivers in create and update bodies', () => {
+    const environmentId = '00000000-0000-4000-8000-000000000009'
+    const localBase = { driver: 'local', environmentId, runtime: 'claude', allowDelegation: true }
+    expect(toAgentDraft({ ...baseAgent(), driver: 'local', allowDelegation: true }).allowDelegation).toBe(true)
+    expect(toEditableAgent(draft({ allowDelegation: true })).allowDelegation).toBe(true)
+    expect(toEditableAgentUpdate(draft({ allowDelegation: true })).allowDelegation).toBe(true)
+    expect(toEditableAgent(draft(localBase)).allowDelegation).toBe(true)
+    expect(toEditableAgentUpdate(draft(localBase)).allowDelegation).toBe(true)
+    expect(toEditableAgent(draft({ ...localBase, allowDelegation: false })).allowDelegation).toBe(false)
+    expect(toEditableAgentUpdate(draft({ ...localBase, allowDelegation: false })).allowDelegation).toBe(false)
   })
 
   it('projects flat Agent DTOs into editable drafts', () => {
     expect(toAgentDraft(baseAgent())).toEqual({
       name: 'assistant', description: '', driver: 'builtin', systemPrompt: '',
       defaultModelId: modelId, variant: 'quality', tools: ['read'], skillIds: [skillId], useProjectSkills: true,
-      subagentIds: [agentId], environmentId: '', runtime: '', model: '', effort: '',
+      allowDelegation: true, subagentIds: [agentId], environmentId: '', runtime: '', model: '', effort: '',
       nativeAgent: '', launchArgs: [],
     })
   })
@@ -93,13 +106,13 @@ describe('ai-agent-draft-codec', () => {
     expect(toEditableAgent(draft())).toEqual({
       name: 'assistant', description: 'description', driver: 'builtin', systemPrompt: 'prompt',
       defaultModelId: modelId, variant: 'quality', tools: ['read', 'shell'], skillIds: [skillId], useProjectSkills: true,
-      subagentIds: [agentId], environmentId: null, runtime: null, model: null, effort: null,
+      allowDelegation: false, subagentIds: [agentId], environmentId: null, runtime: null, model: null, effort: null,
       nativeAgent: null, launchArgs: [],
     })
     expect(toEditableAgentUpdate(draft())).toEqual({
       description: 'description', driver: 'builtin', systemPrompt: 'prompt',
       defaultModelId: modelId, variant: 'quality', tools: ['read', 'shell'], skillIds: [skillId], useProjectSkills: true,
-      subagentIds: [agentId], environmentId: null, runtime: null, model: null, effort: null,
+      allowDelegation: false, subagentIds: [agentId], environmentId: null, runtime: null, model: null, effort: null,
       nativeAgent: null, launchArgs: [],
     })
   })
@@ -112,7 +125,7 @@ describe('ai-agent-draft-codec', () => {
     })
     expect(toEditableAgent(local)).toEqual({
       name: 'assistant', description: 'description', driver: 'local', systemPrompt: null,
-      defaultModelId: null, variant: null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      defaultModelId: null, variant: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
       environmentId, runtime: 'claude', model: 'runtime-model', effort: 'high', nativeAgent: 'native',
       launchArgs: [' --keep-space ', ''],
     })

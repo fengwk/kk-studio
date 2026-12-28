@@ -3,8 +3,11 @@ package fun.fengwk.kkstudio.harness.codec;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
@@ -16,10 +19,12 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-import java.util.function.Consumer;
+import java.util.function.Function;
 
 class ThreadCommandPayloadJsonCodecTest {
 
@@ -28,13 +33,16 @@ class ThreadCommandPayloadJsonCodecTest {
 
   @Test
   void roundTripsSupportedPayloads() {
+    TurnIdentity identity = identity();
+    Function<UUID, TurnIdentity> resolver = Map.of(identity.turnId(), identity)::get;
     List<ThreadCommandPayload> payloads =
         List.of(
             new UserMessageCommandPayload(user("hello")),
             new CustomMessageCommandPayload(user("custom")),
-            new CustomMessageCommandPayload(user("compaction"), identity()));
+            new CustomMessageCommandPayload(user("compaction"), identity));
     for (ThreadCommandPayload payload : payloads) {
-      assertEquals(payload, codec.decode(payload.type(), codec.encode(payload)));
+      String json = codec.encode(payload);
+      assertEquals(payload, codec.decode(payload.type(), json, resolver));
     }
   }
 
@@ -66,62 +74,93 @@ class ThreadCommandPayloadJsonCodecTest {
         NullPointerException.class, () -> codec.decode(ThreadCommandType.NOTIFICATION, null));
   }
 
-  /** 命令中的 identity 沿用严格边界：未知字段与错误类型都是 IllegalArgumentException。 */
+  /** identity 只落控制目标引用 UUID 字符串；无解析器、缺失快照或旧整包对象一律拒绝。 */
   @Test
-  void rejectsUnknownOrWrongTypedIdentityFields() {
-    List<ThreadCommandPayload> payloads =
+  void encodesStableIdentityReferenceAndRejectsLegacyOrUnresolvedValues() {
+    TurnIdentity identity = identity();
+    Function<UUID, TurnIdentity> resolver = Map.of(identity.turnId(), identity)::get;
+    for (ThreadCommandPayload payload :
         List.of(
-            new UserMessageCommandPayload(user("user"), identity(), null, null, null),
-            new CustomMessageCommandPayload(user("custom"), identity()));
-    for (ThreadCommandPayload payload : payloads) {
-      ObjectNode encoded = codec.encodeNode(payload);
-      for (Consumer<ObjectNode> corruption :
-          List.<Consumer<ObjectNode>>of(
-              node -> node.put("version", 7),
-              node -> ((ObjectNode) node.get("agent")).put("settings", "bogus"),
-              node -> node.put("actorId", 123),
-              node -> node.put("turnId", "not-a-uuid"),
-              node -> node.put("spaceId", "not-a-uuid"),
-              node -> node.put("delegationPath", "not-an-array"),
-              node -> ((ObjectNode) node.get("agent")).put("driverId", 1),
-              node -> ((ObjectNode) node.get("placement")).put("environmentOwnerId", 1))) {
-        ObjectNode corrupted = encoded.deepCopy();
-        corruption.accept((ObjectNode) corrupted.get("identity"));
-        var error =
-            assertThrows(
-                IllegalArgumentException.class,
-                () -> codec.decode(payload.type(), corrupted.toString()),
-                corrupted::toString);
-        assertEquals("malformed " + payload.type() + ".identity JSON", error.getMessage());
-      }
+            new UserMessageCommandPayload(user("user"), identity, null, null),
+            new CustomMessageCommandPayload(user("custom"), identity))) {
+      String encoded = codec.encode(payload);
+      ObjectNode node = (ObjectNode) codecNode(encoded);
+      assertTrue(node.get("identity").isString());
+      assertEquals(identity.turnId().toString(), node.get("identity").stringValue());
+      assertFalse(node.get("identity").toString().contains("actorId"));
+      assertEquals(payload, codec.decode(payload.type(), encoded, resolver));
+      assertThrows(IllegalArgumentException.class, () -> codec.decode(payload.type(), encoded));
+
+      ObjectNode legacyTurnNode = (ObjectNode) codecNode(encoded);
+      legacyTurnNode.set(
+          "identity",
+          JsonNodeFactory.instance.objectNode().put("turnId", identity.turnId().toString()));
+      String legacyTurnJson = legacyTurnNode.toString();
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> codec.decode(payload.type(), legacyTurnJson, resolver));
+
+      ObjectNode legacyActorNode = (ObjectNode) codecNode(encoded);
+      legacyActorNode.set(
+          "identity",
+          JsonNodeFactory.instance.objectNode().put("actorId", identity.actorId().toString()));
+      String legacyActorJson = legacyActorNode.toString();
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> codec.decode(payload.type(), legacyActorJson, resolver));
+      assertThrows(
+          IllegalArgumentException.class, () -> codec.decode(payload.type(), encoded, id -> null));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> codec.decode(payload.type(), encoded, id -> otherTurnIdentity(identity)));
     }
   }
 
   @Test
-  void rejectsIncompleteIdentityFields() {
-    List<ThreadCommandPayload> payloads =
+  void rejectsNonCanonicalIdentityReferences() {
+    TurnIdentity identity = identity();
+    ObjectNode encoded =
+        codec.encodeNode(new UserMessageCommandPayload(user("user"), identity, null, null));
+    for (ObjectNode corrupted :
         List.of(
-            new UserMessageCommandPayload(user("user"), identity(), null, null, null),
-            new CustomMessageCommandPayload(user("custom"), identity()));
-    for (ThreadCommandPayload payload : payloads) {
-      ObjectNode encoded = codec.encodeNode(payload);
-      for (Consumer<ObjectNode> corruption :
-          List.<Consumer<ObjectNode>>of(
-              node -> node.remove("spaceId"),
-              node -> node.remove("delegationPath"),
-              node -> node.remove("placement"),
-              node -> ((ObjectNode) node.get("placement")).remove("environmentOwnerId"),
-              node -> node.remove("acceptedHeadEntryId"))) {
-        ObjectNode corrupted = encoded.deepCopy();
-        corruption.accept((ObjectNode) corrupted.get("identity"));
-        var error =
-            assertThrows(
-                IllegalArgumentException.class,
-                () -> codec.decode(payload.type(), corrupted.toString()),
-                corrupted::toString);
-        assertEquals("malformed " + payload.type() + ".identity JSON", error.getMessage());
-      }
+            withIdentity(encoded, "not-a-uuid"),
+            withIdentity(encoded, identity.turnId().toString().replace("-", "")),
+            withIdentityNumber(encoded))) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              codec.decode(
+                  ThreadCommandType.USER_MESSAGE,
+                  corrupted.toString(),
+                  Map.of(identity.turnId(), identity)::get));
     }
+  }
+
+  private static ObjectNode withIdentity(ObjectNode template, String value) {
+    ObjectNode copy = template.deepCopy();
+    copy.put("identity", value);
+    return copy;
+  }
+
+  private static ObjectNode withIdentityNumber(ObjectNode template) {
+    ObjectNode copy = template.deepCopy();
+    copy.put("identity", 42);
+    return copy;
+  }
+
+  private static JsonNode codecNode(String json) {
+    return HarnessJson.STRICT_DECIMAL.readTree(json);
+  }
+
+  private static TurnIdentity otherTurnIdentity(TurnIdentity base) {
+    return new TurnIdentity(
+        UUID.randomUUID(),
+        base.actorId(),
+        base.spaceId(),
+        base.agent(),
+        base.placement(),
+        base.delegationPath(),
+        base.authorizationEpoch());
   }
 
   private static TurnIdentity identity() {
@@ -140,7 +179,6 @@ class ThreadCommandPayloadJsonCodecTest {
             UUID.fromString("00000000-0000-0000-0000-000000000008"),
             "/work"),
         List.of(),
-        UUID.fromString("00000000-0000-0000-0000-000000000005"),
         0);
   }
 

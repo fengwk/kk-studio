@@ -130,7 +130,6 @@ class LocalRuntimeCapabilityProjectionTest {
             HarnessRuntimeTestFixtures.DEFAULT_AGENT_ID, UUID.randomUUID(), driver),
         null,
         List.of(),
-        HarnessRuntimeTestFixtures.id(1),
         1L);
   }
 }

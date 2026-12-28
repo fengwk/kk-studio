@@ -138,7 +138,7 @@ class HarnessRuntimeStopReplayTest {
                       sessionId,
                       assistant1,
                       new TurnEndPayload(
-                          turnStart1, TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, key),
+                          turnStart1, TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP),
                       T1));
           tx.entries().insert(turnStartEntry(turnStart2, sessionId, turnEnd1, T1, threadId));
           tx.entries().insert(userMessageEntry(user2, sessionId, turnStart2, T1));
@@ -295,11 +295,7 @@ class HarnessRuntimeStopReplayTest {
                       sessionId,
                       assistantId,
                       new TurnEndPayload(
-                          turnStartId,
-                          TurnEndOutcome.CANCELLED,
-                          false,
-                          TurnEndReason.HISTORY_CUT,
-                          TestIds.id(1)),
+                          turnStartId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
                       T1));
           tx.threads().insert(thread(threadId, sessionId, turnEndId));
         });
@@ -384,7 +380,6 @@ class HarnessRuntimeStopReplayTest {
                 baseline.toolId(),
                 ToolApprovalDecision.ALLOWED,
                 TestIds.id(3),
-                "tester",
                 "approve")));
     DomainException error =
         assertThrows(
@@ -415,22 +410,24 @@ class HarnessRuntimeStopReplayTest {
     var frozenInput =
         store.transaction(
             tx -> tx.commands().find(baseline.threadId(), 1L).orElseThrow().payload());
+    var active = runtime.findActiveThreadTurn(baseline.threadId()).orElseThrow();
     StopResult first =
         runtime.stopTurn(
-            TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+            new TurnStopCommand(
+                baseline.threadId(), active.actorId(), active.turnId(), TestIds.id(1), 0));
     assertStopped(first);
     assertEquals(1, targetReceipt(first).cancelledCommandCount());
     assertEquals(
         List.of(new CancelledThreadInput(1L, TestIds.id(1), frozenInput)),
         targetReceipt(first).cancelledInputs());
     assertEquals(1L, first.thread().version());
+    assertTrue(first.thread().headEntryId().equals(targetReceipt(first).stoppedTurnEndEntryId()));
 
-    // 同一网络重试命中 live receipt（STOP barrier Turn）：返回 replayed、同一条 TURN_END 与同一取消事实，不再第二次取消。
+    // 同一网络重试命中持久回执（纯 STOP 控制边界）：返回 replayed、同一边界与同一取消事实，不再第二次取消。
     StopResult replay =
         runtime.stopTurn(
-            TurnControlCommands.stop(
-                runtime, new StopCommand(baseline.threadId(), TestIds.id(1), 0)));
+            new TurnStopCommand(
+                baseline.threadId(), active.actorId(), active.turnId(), TestIds.id(1), 0));
     assertReplayed(replay);
     assertEquals(
         targetReceipt(first).stoppedTurnEndEntryId(),

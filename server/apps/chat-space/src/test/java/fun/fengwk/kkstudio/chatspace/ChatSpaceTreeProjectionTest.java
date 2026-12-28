@@ -70,8 +70,8 @@ class ChatSpaceTreeProjectionTest {
                 0,
                 "Build",
                 List.of(
-                    new ChatSpaceTreeDTO.Branch(main, "Main", "/managed/main"),
-                    new ChatSpaceTreeDTO.Branch(
+                    new ChatSpaceTreeDTO.Thread(main, "Main", "/managed/main"),
+                    new ChatSpaceTreeDTO.Thread(
                         alternative, "Alternative", "/managed/alternative")),
                 environment,
                 WorkspaceMode.MANAGED,
@@ -82,7 +82,7 @@ class ChatSpaceTreeProjectionTest {
                 group,
                 1,
                 "Shared",
-                List.of(new ChatSpaceTreeDTO.Branch(sharedBranch, "Shared branch", "/shared")),
+                List.of(new ChatSpaceTreeDTO.Thread(sharedBranch, "Shared branch", "/shared")),
                 environment,
                 WorkspaceMode.EXISTING,
                 "/shared",

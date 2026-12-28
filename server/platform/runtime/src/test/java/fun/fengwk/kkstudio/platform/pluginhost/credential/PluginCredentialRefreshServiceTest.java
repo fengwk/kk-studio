@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialRefresher;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
@@ -38,6 +39,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** {@link PluginCredentialRefreshService} 按类型化结果终结刷新，并以租约与版本防止迟到覆盖。 */
@@ -64,12 +66,58 @@ class PluginCredentialRefreshServiceTest {
     verifyNoInteractions(repository);
   }
 
+  /** 即使 StaticKey 插件意外提供 refresher，认证策略也决定它不进入自动刷新。 */
+  @Test
+  void staticKeyPolicyNeverRefreshesEvenWithRefresherBean() {
+    Plugin staticPlugin =
+        new Plugin() {
+          @Override
+          public PluginDescriptor descriptor() {
+            return new PluginDescriptor("static.plugin", "Static", "1.0");
+          }
+
+          @Override
+          public PluginConfigSchema configurationSchema() {
+            return TestPluginFixtures.EMPTY_SCHEMA;
+          }
+
+          @Override
+          public PluginAuthSpec authenticationSpec() {
+            return new PluginAuthSpec.StaticKey("apiKey", Set.of());
+          }
+
+          @Override
+          public Optional<PluginCredentialRefresher> refresher() {
+            return Optional.of(
+                snapshot -> {
+                  throw new AssertionError("static credential must never be refreshed");
+                });
+          }
+
+          @Override
+          public PluginInstance configure(PluginConfig config, PluginContext context) {
+            return TestPluginFixtures.emptyInstance();
+          }
+        };
+    PluginCredentialRefreshService service =
+        new PluginCredentialRefreshService(
+            new PluginRegistry(List.of(staticPlugin)), repository, properties, clock());
+
+    assertEquals(0, service.refreshOnce());
+    assertEquals(Optional.empty(), service.earliestRefreshAt());
+    verifyNoInteractions(repository);
+  }
+
   /** 成功刷新以租约和版本 CAS 替换凭据；没有到期行时结束扫描。 */
   @Test
   void successReplacesTheCredential() {
     PluginCredentialMaterial material =
         new PluginCredentialMaterial(
-            "CN", NOW.plusSeconds(3600), NOW.plusSeconds(1800), NEW_PAYLOAD);
+            PluginCredentialKind.DEEP_LINK,
+            "CN",
+            NOW.plusSeconds(3600),
+            NOW.plusSeconds(1800),
+            NEW_PAYLOAD);
     refresher = snapshot -> material;
     PluginCredentialRow claimed = claimed();
     when(repository.claimDue(eq(List.of(PLUGIN_ID)), any(), any(UUID.class)))
@@ -97,7 +145,11 @@ class PluginCredentialRefreshServiceTest {
     refresher =
         snapshot ->
             new PluginCredentialMaterial(
-                "CN", NOW.plusSeconds(3600), NOW.plusSeconds(1800), NEW_PAYLOAD);
+                PluginCredentialKind.DEEP_LINK,
+                "CN",
+                NOW.plusSeconds(3600),
+                NOW.plusSeconds(1800),
+                NEW_PAYLOAD);
     PluginCredentialRow first = claimed();
     PluginCredentialRow lost = claimed();
     when(repository.markExpiredLeasesUncertain(
@@ -150,11 +202,21 @@ class PluginCredentialRefreshServiceTest {
     for (PluginCredentialMaterial material :
         List.of(
             new PluginCredentialMaterial(
-                "US", NOW.plusSeconds(3600), NOW.plusSeconds(1800), NEW_PAYLOAD),
-            new PluginCredentialMaterial("CN", NOW, NOW, NEW_PAYLOAD),
+                PluginCredentialKind.DEEP_LINK,
+                "US",
+                NOW.plusSeconds(3600),
+                NOW.plusSeconds(1800),
+                NEW_PAYLOAD),
             new PluginCredentialMaterial(
-                "CN", NOW.plusSeconds(3600), NOW.minusSeconds(30), NEW_PAYLOAD),
-            new PluginCredentialMaterial(null, null, null, NEW_PAYLOAD))) {
+                PluginCredentialKind.DEEP_LINK, "CN", NOW, NOW, NEW_PAYLOAD),
+            new PluginCredentialMaterial(
+                PluginCredentialKind.DEEP_LINK,
+                "CN",
+                NOW.plusSeconds(3600),
+                NOW.minusSeconds(30),
+                NEW_PAYLOAD),
+            new PluginCredentialMaterial(
+                PluginCredentialKind.STATIC_KEY, null, null, null, NEW_PAYLOAD))) {
       assertFailure(
           snapshot -> material,
           PluginCredentialStatus.REFRESH_FAILED,
@@ -225,6 +287,7 @@ class PluginCredentialRefreshServiceTest {
         UUID.randomUUID(),
         PLUGIN_ID,
         OLD_PAYLOAD,
+        PluginCredentialKind.DEEP_LINK,
         "CN",
         NOW.plusSeconds(120),
         NOW.plusSeconds(60),

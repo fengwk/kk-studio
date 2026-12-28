@@ -15,7 +15,7 @@ import java.util.UUID;
 class WorkValuesTest {
 
   @Test
-  void snapshotExposesTheSharedStateWithoutLosingEnvironmentAffinity() {
+  void snapshotExposesTheSharedStateWithoutLosingRouteKey() {
     UUID target = UUID.randomUUID();
     UUID environment = UUID.randomUUID();
     Instant now = Instant.parse("2026-10-31T00:00:00Z");
@@ -27,17 +27,17 @@ class WorkValuesTest {
     assertEquals(state.availableAt(), work.availableAt());
     assertEquals(state.wakeVersion(), work.wakeVersion());
     assertEquals(state.leaseToken(), work.leaseToken());
-    assertEquals(environment, work.state().requiredEnvironmentId());
+    assertEquals(environment, work.state().routeKey());
   }
 
   @Test
-  void claimRejectsANonPositiveWakeVersionAndKeepsOptionalAffinity() {
+  void claimRejectsANonPositiveWakeVersionAndKeepsOptionalRouteKey() {
     UUID target = UUID.randomUUID();
     Instant until = Instant.parse("2026-10-31T00:00:30Z");
     UUID owner = UUID.randomUUID();
     assertThrows(IllegalArgumentException.class, () -> new WorkClaim(target, 0, owner, until));
     WorkClaim claim = new WorkClaim(target, 1, owner, until);
-    assertNull(claim.requiredEnvironmentId());
+    assertNull(claim.routeKey());
     assertEquals(target, claim.targetId());
     assertEquals(1, claim.claimedWakeVersion());
     assertEquals(owner, claim.leaseToken());

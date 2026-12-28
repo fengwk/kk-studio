@@ -39,7 +39,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
@@ -152,7 +152,20 @@ class ChatSpaceControllerTest {
                     null,
                     null)));
     when(treeProjection.project(ACTOR_ID, SPACE_ID))
-        .thenReturn(new ChatSpaceTreeDTO("7", List.of(), List.of()));
+        .thenReturn(
+            new ChatSpaceTreeDTO(
+                "7",
+                List.of(),
+                List.of(
+                    new ChatSpaceTreeDTO.Session(
+                        TARGET_ID,
+                        null,
+                        0,
+                        "Session",
+                        List.of(new ChatSpaceTreeDTO.Thread(TARGET_ID, "main")),
+                        ENVIRONMENT_ID,
+                        "/work",
+                        ACTOR_ID))));
     when(directory.createGroup(any(), any(), any()))
         .thenReturn(
             new ChatSpaceDirectory.CreatedGroup(
@@ -263,7 +276,9 @@ class ChatSpaceControllerTest {
   void treeAndDirectoryRoutesBindVersionsAndPlacement() throws Exception {
     mvc.perform(get(BASE + "/" + SPACE_ID + "/tree"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.treeVersion").value("7"));
+        .andExpect(jsonPath("$.treeVersion").value("7"))
+        .andExpect(jsonPath("$.sessions[0].threads[0].id").value(TARGET_ID.toString()))
+        .andExpect(jsonPath("$.sessions[0].branches").doesNotExist());
     mvc.perform(
             post(BASE + "/" + SPACE_ID + "/groups")
                 .contentType(MediaType.APPLICATION_JSON)

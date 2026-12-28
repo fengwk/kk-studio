@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ModelInvocationError;
@@ -354,11 +353,11 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
         threadId);
     assertLastTurnEnd(threadId, TurnEndOutcome.COMPLETED);
     assertEquals(5, gateway.calls());
-    String large = new FrozenModelIdentity(actorId, modelId).encode();
-    String small = new FrozenModelIdentity(actorId, smallModelId).encode();
+    String large = modelId.toString();
+    String small = smallModelId.toString();
     assertEquals(
         List.of(large, large, large, large, small),
-        gateway.requests().stream().map(request -> request.model().modelName()).toList());
+        gateway.requests().stream().map(request -> request.model().modelRef()).toList());
   }
 
   @Test
@@ -420,14 +419,14 @@ class AgentMutationBetweenModelCallsPostgresIntegrationTest extends WebPostgresT
     assertLastTurnEnd(threadId, TurnEndOutcome.COMPLETED);
     assertEquals(3, gateway.calls());
     List<ProviderRequest> requests = gateway.requests();
-    String large = new FrozenModelIdentity(actorId, modelId).encode();
-    String small = new FrozenModelIdentity(actorId, smallModelId).encode();
-    assertEquals(large, requests.get(0).model().modelName());
+    String large = modelId.toString();
+    String small = smallModelId.toString();
+    assertEquals(large, requests.get(0).model().modelRef());
     assertTrue(requests.get(0).systemInstruction().contains("initial prompt"));
-    assertEquals(large, requests.get(1).model().modelName());
+    assertEquals(large, requests.get(1).model().modelRef());
     assertTrue(requests.get(1).systemInstruction().contains("initial prompt"));
     assertFalse(requests.get(1).systemInstruction().contains("updated prompt"));
-    assertEquals(small, requests.get(2).model().modelName());
+    assertEquals(small, requests.get(2).model().modelRef());
     assertTrue(requests.get(2).systemInstruction().contains("updated prompt"));
   }
 

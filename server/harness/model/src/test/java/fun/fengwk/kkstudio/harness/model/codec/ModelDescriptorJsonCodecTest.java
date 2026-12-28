@@ -217,7 +217,7 @@ class ModelDescriptorJsonCodecTest {
     ArrayNode names = NODES.arrayNode();
     root.propertyNames().forEach(names::add);
     assertEquals(
-        List.of("providerName", "modelName", "modelId", "inputModalities", "tools", "reasoning"),
+        List.of("providerRef", "modelRef", "modelId", "inputModalities", "tools", "reasoning"),
         List.of(
             names.get(0).asText(),
             names.get(1).asText(),
@@ -241,7 +241,7 @@ class ModelDescriptorJsonCodecTest {
   @Test
   void rejectsMissingDescriptorField() {
     ObjectNode node = canonicalDescriptorNode();
-    node.remove("modelName");
+    node.remove("modelRef");
     assertThrows(IllegalArgumentException.class, () -> codec.decodeDescriptorNode(node));
   }
 
@@ -257,7 +257,7 @@ class ModelDescriptorJsonCodecTest {
   @Test
   void rejectsInvalidProviderName() {
     ObjectNode node = canonicalDescriptorNode();
-    node.put("providerName", "");
+    node.put("providerRef", "");
     assertThrows(IllegalArgumentException.class, () -> codec.decodeDescriptorNode(node));
   }
 
@@ -346,13 +346,13 @@ class ModelDescriptorJsonCodecTest {
   @Test
   void rejectsProviderNameBoundary() {
     ObjectNode zero = canonicalDescriptorNode();
-    zero.put("providerName", "");
+    zero.put("providerRef", "");
     assertThrows(IllegalArgumentException.class, () -> codec.decodeDescriptorNode(zero));
     ObjectNode neg = canonicalDescriptorNode();
-    neg.put("providerName", " provider");
+    neg.put("providerRef", " provider");
     assertThrows(IllegalArgumentException.class, () -> codec.decodeDescriptorNode(neg));
     ObjectNode str = canonicalDescriptorNode();
-    str.put("providerName", 10);
+    str.put("providerRef", 10);
     assertThrows(IllegalArgumentException.class, () -> codec.decodeDescriptorNode(str));
   }
 

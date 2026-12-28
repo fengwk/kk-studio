@@ -659,7 +659,6 @@ public final class HarnessRuntimeTestSupport {
                       TurnControlCommands.identity(
                           idempotencyKey, threadId, thread.headEntryId(), settings()),
                       null,
-                      null,
                       null)
                   : payload;
           tx.commands()
@@ -791,7 +790,7 @@ public final class HarnessRuntimeTestSupport {
         id,
         sessionId,
         parentId,
-        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, continueModel, null, null),
+        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, continueModel, null),
         createdAt);
   }
 

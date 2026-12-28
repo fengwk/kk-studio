@@ -68,13 +68,13 @@ export function useApprovalDecision({
       const snapshotKey = queryKeys.threads.snapshot(threadId)
       const snapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(snapshotKey)
         ?? await harnessService.getThreadSnapshot(threadId)
-      const turnId = (snapshot as HarnessThreadSnapshotDTO & { activeTurnId?: string | null }).activeTurnId
-      if (!turnId) throw new Error(t('ai.runtime.action.threadNotLoaded'))
+      const controlId = snapshot.activeControlId
+      if (!controlId) throw new Error(t('ai.runtime.action.threadNotLoaded'))
       await harnessService.decideApproval(threadId, invocationId, {
         decision,
         decisionId,
         reason: decision === 'DENY' ? denyReason.trim() || null : null,
-        turnId,
+        controlId,
       })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all }),

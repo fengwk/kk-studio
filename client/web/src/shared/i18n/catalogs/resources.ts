@@ -639,6 +639,11 @@ export const resourcesCatalog = {
   },
   'ai.catalog.form.skillsClearConfirm': { 'en-US': 'Clear and switch', 'zh-CN': '清空并切换' },
   'ai.catalog.form.agentSubagents': { 'en-US': 'Subagents', 'zh-CN': '子 Agent' },
+  'ai.catalog.form.allowDelegation': { 'en-US': 'Allow cross-session delegation', 'zh-CN': '允许跨会话委派' },
+  'ai.catalog.form.allowDelegationHint': {
+    'en-US': 'Only when the owner starts this Agent can it write to other sessions in the same space. This setting does not control internal subagents.',
+    'zh-CN': '仅当所有者本人启动此 Agent 时，它才能向同一空间的其他会话写入内容。此设置不影响内部子 Agent。',
+  },
   'ai.catalog.form.searchTools': { 'en-US': 'Search tools', 'zh-CN': '搜索工具' },
   'ai.catalog.form.searchSubagents': { 'en-US': 'Search subagents', 'zh-CN': '搜索子 Agent' },
   'ai.catalog.form.allCapabilities': { 'en-US': 'All', 'zh-CN': '全部' },

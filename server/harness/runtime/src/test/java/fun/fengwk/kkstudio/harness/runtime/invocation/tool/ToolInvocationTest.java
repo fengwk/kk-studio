@@ -482,7 +482,7 @@ class ToolInvocationTest {
         true,
         ToolApprovalDecision.ALLOWED,
         id(1L),
-        "actor",
+        id(50L),
         null,
         REQUESTED,
         REQUESTED.plusSeconds(1));
@@ -493,7 +493,7 @@ class ToolInvocationTest {
         true,
         ToolApprovalDecision.DENIED,
         id(2L),
-        "actor",
+        id(50L),
         null,
         REQUESTED,
         REQUESTED.plusSeconds(1));

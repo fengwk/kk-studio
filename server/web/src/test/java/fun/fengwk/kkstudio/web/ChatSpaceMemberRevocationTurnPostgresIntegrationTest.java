@@ -35,7 +35,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
@@ -542,8 +542,10 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
         spaceId,
         jdbc.queryForObject(
             """
-            select (payload #>> '{identity,spaceId}')::uuid
-            from harness_thread_command where thread_id = ? and kind = 'USER_MESSAGE'
+            select a.space_id
+            from harness_thread_command c
+            join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as uuid)
+            where c.thread_id = ? and c.kind = 'USER_MESSAGE'
             """,
             UUID.class,
             threadId));

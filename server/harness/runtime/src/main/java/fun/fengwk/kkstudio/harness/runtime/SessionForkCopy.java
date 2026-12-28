@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * 会话 fork 的有效上下文复制：把来源 branch 在切点处的模型可见上下文复制为新身份的不可变 Entry。
@@ -48,7 +49,8 @@ final class SessionForkCopy {
       UUID newSessionId,
       UUID newRootEntryId,
       EntryPath sourceCutPath,
-      Instant now) {
+      Instant now,
+      Function<String, Set<String>> publicFields) {
     List<Entry> entries = sourceCutPath.entries();
     boolean[] included = effectiveEntries(sourceCutPath);
     Map<UUID, UUID> newIds = new HashMap<>();
@@ -59,7 +61,7 @@ final class SessionForkCopy {
         continue;
       }
       Entry source = entries.get(i);
-      EntryPayload shared = VisibleHistory.sharedPayload(source.payload());
+      EntryPayload shared = VisibleHistory.sharedPayload(source.payload(), publicFields);
       if (shared == null) {
         continue;
       }
@@ -130,8 +132,7 @@ final class SessionForkCopy {
           requireMapped(end.turnStartEntryId(), newIds),
           end.outcome(),
           end.continueModel(),
-          end.reason(),
-          end.closeRequestId() == null ? null : tx.nextId());
+          end.reason());
     }
     if (payload instanceof TurnStartPayload start && start.compaction() != null) {
       CompactionStart compaction = start.compaction();

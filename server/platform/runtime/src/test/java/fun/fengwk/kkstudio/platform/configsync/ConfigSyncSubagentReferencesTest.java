@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
@@ -72,9 +73,8 @@ class ConfigSyncSubagentReferencesTest {
         Agent.builder()
             .id(UUID.nameUUIDFromBytes("coder".getBytes(StandardCharsets.UTF_8)))
             .name("coder")
-            .driver("local")
-            .environmentId(environment.getId())
-            .runtime("claude")
+            .config(
+                new AgentConfig.Local(environment.getId(), "claude", null, null, null, List.of()))
             .version(0L)
             .build();
     Agent parent =

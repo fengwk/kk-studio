@@ -4,14 +4,10 @@ import org.springframework.jdbc.core.RowMapper;
 
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.interaction.EnvironmentToolWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
@@ -61,17 +57,6 @@ final class PostgresqlHarnessRows {
               resultSet.getString("title"),
               instant(resultSet, "created_at"));
 
-  static final RowMapper<Entry> ENTRY =
-      (resultSet, rowNumber) -> {
-        EntryType type = EntryType.valueOf(resultSet.getString("kind"));
-        return new Entry(
-            uuid(resultSet, "id"),
-            uuid(resultSet, "session_id"),
-            nullableUuid(resultSet, "parent_entry_id"),
-            ENTRY_PAYLOADS.decode(type, resultSet.getString("payload")),
-            instant(resultSet, "created_at"));
-      };
-
   static final RowMapper<ThreadState> THREAD =
       (resultSet, rowNumber) ->
           new ThreadState(
@@ -91,24 +76,6 @@ final class PostgresqlHarnessRows {
               resultSet.getLong("version"),
               instant(resultSet, "created_at"),
               instant(resultSet, "updated_at"));
-
-  static final RowMapper<ThreadCommand> COMMAND =
-      (resultSet, rowNumber) -> {
-        ThreadCommandType type = ThreadCommandType.valueOf(resultSet.getString("kind"));
-        String payload = resultSet.getString("payload");
-        return new ThreadCommand(
-            uuid(resultSet, "thread_id"),
-            resultSet.getLong("sequence"),
-            type,
-            payload == null ? null : COMMAND_PAYLOADS.decode(type, payload),
-            uuid(resultSet, "idempotency_key"),
-            resultSet.getString("request_hash"),
-            nullableUuid(resultSet, "applied_entry_id"),
-            nullableUuid(resultSet, "stop_request_id"),
-            nullableInstant(resultSet, "cancelled_at"),
-            instant(resultSet, "created_at"),
-            nullableUuid(resultSet, "submitted_by_user_id"));
-      };
 
   static final RowMapper<ThreadJoin> JOIN =
       (resultSet, rowNumber) ->
@@ -191,7 +158,7 @@ final class PostgresqlHarnessRows {
       (resultSet, rowNumber) ->
           new EnvironmentToolWait(
               uuid(resultSet, "invocation_id"),
-              nullableEnvironmentId(resultSet.getObject("required_environment_id")),
+              nullableEnvironmentId(resultSet.getObject("route_key")),
               resultSet.getBoolean("invocation_ready"),
               resultSet.getBoolean("work_available"),
               nullableInstant(resultSet, "work_freshness_at"));

@@ -82,7 +82,7 @@ func (ExecOutcome_State) EnumDescriptor() ([]byte, []int) {
 type ExecStreamGrant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ExecutionId   string                 `protobuf:"bytes,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
-	TurnId        string                 `protobuf:"bytes,2,opt,name=turn_id,json=turnId,proto3" json:"turn_id,omitempty"`
+	ControlId     string                 `protobuf:"bytes,2,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
 	Workdir       string                 `protobuf:"bytes,3,opt,name=workdir,proto3" json:"workdir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -125,9 +125,9 @@ func (x *ExecStreamGrant) GetExecutionId() string {
 	return ""
 }
 
-func (x *ExecStreamGrant) GetTurnId() string {
+func (x *ExecStreamGrant) GetControlId() string {
 	if x != nil {
-		return x.TurnId
+		return x.ControlId
 	}
 	return ""
 }
@@ -469,10 +469,11 @@ var File_exec_proto protoreflect.FileDescriptor
 const file_exec_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"exec.proto\x12\x1ckkstudio.environment.control\"g\n" +
+	"exec.proto\x12\x1ckkstudio.environment.control\"m\n" +
 	"\x0fExecStreamGrant\x12!\n" +
-	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x17\n" +
-	"\aturn_id\x18\x02 \x01(\tR\x06turnId\x12\x18\n" +
+	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x1d\n" +
+	"\n" +
+	"control_id\x18\x02 \x01(\tR\tcontrolId\x12\x18\n" +
 	"\aworkdir\x18\x03 \x01(\tR\aworkdir\"x\n" +
 	"\bExecOpen\x12?\n" +
 	"\x05start\x18\x02 \x01(\v2'.kkstudio.environment.control.ExecStartH\x00R\x05startB\t\n" +

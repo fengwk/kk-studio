@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.tool.ToolRequirements;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -101,7 +102,6 @@ class DatabaseAgentTurnContextResolverTest {
             direct.agent(),
             direct.placement(),
             List.of(UUID.randomUUID()),
-            direct.acceptedHeadEntryId(),
             direct.authorizationEpoch());
     String report = "only your final message is delivered as the task report";
 
@@ -218,7 +218,7 @@ class DatabaseAgentTurnContextResolverTest {
                     .id(AGENT_ID)
                     .ownerUserId(new UUID(0L, 555L))
                     .name("assistant")
-                    .driver("builtin")
+                    .config(new AgentConfig.Builtin(null, null, null, List.of()))
                     .version(7L)
                     .build(),
                 null,
@@ -383,7 +383,6 @@ class DatabaseAgentTurnContextResolverTest {
         new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
         new TurnIdentity.Placement(ENVIRONMENT_UUID, new UUID(0L, 998L), CWD),
         List.of(),
-        UUID.randomUUID(),
         0);
   }
 
@@ -394,9 +393,7 @@ class DatabaseAgentTurnContextResolverTest {
             .id(AGENT_ID)
             .ownerUserId(OWNER_ID)
             .name("assistant")
-            .driver("builtin")
-            .systemPrompt("You are a focused assistant.")
-            .tools(tools)
+            .config(new AgentConfig.Builtin(null, "You are a focused assistant.", null, tools))
             .version(7L)
             .build();
     return new AgentRuntime(agent, null, null, subagents, null);

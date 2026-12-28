@@ -101,6 +101,41 @@ class ChatSpaceTreeEventPublisherTest {
   }
 
   @Test
+  void deltaIncludesSessionsWhosePublicThreadsChanged() {
+    UUID environment = new UUID(0, 1);
+    UUID threadId = new UUID(0, 4);
+    Session before =
+        new Session(
+            new UUID(0, 2),
+            null,
+            0,
+            "Session",
+            List.of(new ChatSpaceTreeDTO.Thread(threadId, "main")),
+            environment,
+            "/work",
+            ACTOR);
+    Session renamed =
+        new Session(
+            before.id(),
+            null,
+            0,
+            "Session",
+            List.of(new ChatSpaceTreeDTO.Thread(threadId, "Review")),
+            environment,
+            "/work",
+            ACTOR);
+    ChatSpaceTreeProjection projection = mock(ChatSpaceTreeProjection.class);
+    when(projection.project(ACTOR, SPACE))
+        .thenReturn(new ChatSpaceTreeDTO("10", List.of(), List.of(before)))
+        .thenReturn(new ChatSpaceTreeDTO("11", List.of(), List.of(renamed)));
+    ChatSpaceTreeEventPublisher publisher =
+        new ChatSpaceTreeEventPublisher(projection, mock(ChatSpaceService.class));
+
+    publisher.initialize(ACTOR, SPACE, null);
+    assertEquals(List.of(renamed), publisher.initialize(ACTOR, SPACE, "10").delta().sessions());
+  }
+
+  @Test
   void unknownActorCursorRequiresResync() {
     ChatSpaceTreeProjection projection = mock(ChatSpaceTreeProjection.class);
     when(projection.project(ACTOR, SPACE)).thenReturn(tree(4));

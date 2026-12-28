@@ -309,7 +309,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(Map.of("system", "Test system instruction."), system.sections());
     TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(2).payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelName());
+    assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelRef());
     MessagePayload userPayload = (MessagePayload) path.entries().get(3).payload();
     assertEquals(AgentMessageRole.USER, userPayload.message().role());
     assertEquals("hi", ((TextMessageContent) userPayload.message().contents().get(0)).text());
@@ -568,7 +568,6 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             previous.agent(),
             previous.placement(),
             previous.delegationPath(),
-            thread(fixture.store, baseline.threadId()).headEntryId(),
             previous.authorizationEpoch());
     seedCommand(
         fixture.store,
@@ -584,7 +583,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     seedCommand(
         fixture.store,
         baseline.threadId(),
-        new UserMessageCommandPayload(userMessage("new input"), next, null, null, null));
+        new UserMessageCommandPayload(userMessage("new input"), next, null, null));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
     fixture.nextClaim(baseline.threadId());
@@ -763,7 +762,6 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                       new TurnIdentity.AgentRef(fakeSettings.agentId(), actorId, fakeDriver.id()),
                       new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/"),
                       List.of(),
-                      rootEntryId,
                       0);
               tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
               tx.entries()
@@ -800,8 +798,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                           endEntryId,
                           sessionId,
                           assistantEntryId,
-                          new TurnEndPayload(
-                              startEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+                          new TurnEndPayload(startEntryId, TurnEndOutcome.COMPLETED, false, null),
                           NOW));
               tx.threads().insert(threadState(threadId, sessionId, endEntryId, NOW));
               ownerIdentity.set(identity);

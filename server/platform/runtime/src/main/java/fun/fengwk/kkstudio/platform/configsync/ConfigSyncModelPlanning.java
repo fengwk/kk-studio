@@ -65,7 +65,9 @@ final class ConfigSyncModelPlanning {
             new ModelAvailability(
                 ModelKind.GROUP,
                 null,
-                groupConfigCodec.decode(model.groupConfigJson(), model.groupMembers())));
+                groupConfigCodec.decode(
+                    model.groupConfigJson(),
+                    ModelGroupConfigCodec.toMemberDtos(model.groupMembers()))));
       }
     }
     Map<String, ProviderIdentity> providerIdentities = new HashMap<>();

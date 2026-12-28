@@ -16,6 +16,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 	"github.com/fengwk/kk-studio/environment/internal/skillstore"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
+	"github.com/fengwk/kk-studio/environment/internal/workspace"
 )
 
 const (
@@ -46,12 +47,15 @@ type Provider struct {
 	Skills *skillstore.Store
 	// LSPStatus reports the available language for the optional fs.read header.
 	LSPStatus func(file string) (language string, available bool)
+	// Workspaces is the daemon-process singleton manager on the persistent per-Environment root.
+	Workspaces *workspace.Manager
 }
 
 func (p Provider) Capabilities() map[string]runtime.CapabilityExecutor {
 	handlers := map[string]runtime.CapabilityExecutor{
 		"agent.context":    p.agentContext,
 		"host.directories": browseDirectories,
+		"host.workspace":   p.hostWorkspace,
 		"fs.read":          p.readCapability,
 		"fs.write":         writeCapability,
 		"fs.write.preview": previewWriteCapability,

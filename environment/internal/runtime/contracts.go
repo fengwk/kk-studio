@@ -29,7 +29,7 @@ type CapabilityCall struct {
 // local images are scaled into before they leave the daemon.
 type ExecutionIdentity struct {
 	ExecutionID string
-	TurnID      string
+	ControlID   string
 	CWD         string
 }
 

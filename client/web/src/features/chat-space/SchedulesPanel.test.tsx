@@ -202,7 +202,7 @@ describe('SchedulesPanel', () => {
     const rejected = outcome === 'rejection'
     const post = stubScheduleRequests(`/api/chat-spaces/${spaceId}/schedules`, [],
       rejected ? () => problem(409, 'IDEMPOTENCY_KEY_REUSED') : undefined)
-    renderPanel({ ...emptyTree, sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', branches: [{ id: id(15), title: 'main' }] }] })
+    renderPanel({ ...emptyTree, sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Create schedule' }))
@@ -214,7 +214,7 @@ describe('SchedulesPanel', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Assistant' }))
     fireEvent.click(dialog.getByRole('button', { name: 'Target' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Continue thread' }))
-    fireEvent.click(dialog.getByRole('button', { name: 'Source branch' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Source thread' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Source / main' }))
     fireEvent.click(dialog.getByRole('button', { name: 'Create schedule' }))
 
@@ -276,9 +276,9 @@ describe('SchedulesPanel', () => {
     expect(keyOf(third)).not.toBe(keyOf(first))
   })
 
-  const branchTree: ChatSpaceTreeDTO = {
+  const threadTree: ChatSpaceTreeDTO = {
     treeVersion: '0', groups: [],
-    sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', branches: [{ id: id(15), title: 'main' }] }],
+    sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }],
   }
 
   function stubCreate(rejection?: Response) {
@@ -299,7 +299,7 @@ describe('SchedulesPanel', () => {
   }
 
   async function openValidCreateForm() {
-    renderPanel(branchTree)
+    renderPanel(threadTree)
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Create schedule' }))
     const titleInput = dialog.getByRole('textbox', { name: 'Title' })
@@ -310,7 +310,7 @@ describe('SchedulesPanel', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Assistant' }))
     fireEvent.click(dialog.getByRole('button', { name: 'Target' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Continue thread' }))
-    fireEvent.click(dialog.getByRole('button', { name: 'Source branch' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Source thread' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Source / main' }))
     return { dialog, titleInput }
   }
@@ -416,7 +416,7 @@ describe('SchedulesPanel', () => {
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [], sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', branches: [{ id: id(15), title: 'main' }] }] })
+    renderPanel({ treeVersion: '0', groups: [], sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })
@@ -445,14 +445,14 @@ describe('SchedulesPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Target' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Continue thread' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Source branch' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Source thread' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Source / main' }))
-    expect(screen.getByRole('button', { name: 'Source branch' })).toHaveAttribute('data-value', id(15))
+    expect(screen.getByRole('button', { name: 'Source thread' })).toHaveAttribute('data-value', id(15))
     fireEvent.click(screen.getByRole('button', { name: 'Target' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Branch thread' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Source branch' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Source thread' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Source / main' }))
-    expect(screen.getByRole('button', { name: 'Source branch' })).toHaveAttribute('data-value', id(15))
+    expect(screen.getByRole('button', { name: 'Source thread' })).toHaveAttribute('data-value', id(15))
   })
 
   it.each([

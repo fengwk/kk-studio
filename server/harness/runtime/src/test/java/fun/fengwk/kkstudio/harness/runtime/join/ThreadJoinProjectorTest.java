@@ -207,7 +207,7 @@ class ThreadJoinProjectorTest {
                       turnEnd1,
                       sessionId,
                       assistant1,
-                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, false, null),
                       T0));
 
           // 命令 1（已应用）与 命令 2（执行前已取消）
@@ -317,8 +317,7 @@ class ThreadJoinProjectorTest {
                       turnEndOrphan,
                       sessionId,
                       assistantOrphan,
-                      new TurnEndPayload(
-                          turnStartOrphan, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStartOrphan, TurnEndOutcome.COMPLETED, false, null),
                       T0));
 
           seedAppliedCommand(tx, childThreadId, 1L, "task prompt", turnStartOrphan);
@@ -381,7 +380,7 @@ class ThreadJoinProjectorTest {
                       turnEnd1,
                       sessionId,
                       draftAssistant,
-                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, true, null),
                       T0));
           tx.entries()
               .insert(
@@ -406,7 +405,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       finalAssistant,
                       new TurnEndPayload(
-                          turnStartContinuation, TurnEndOutcome.COMPLETED, false, null, null),
+                          turnStartContinuation, TurnEndOutcome.COMPLETED, false, null),
                       T1));
 
           seedAppliedCommand(tx, childThreadId, 1L, "implement feature", turnStart1);
@@ -487,7 +486,7 @@ class ThreadJoinProjectorTest {
                       turnEnd,
                       sessionId,
                       draftAssistant,
-                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null),
                       T0));
           seedAppliedCommand(tx, childThreadId, 1L, "do work", turnStart);
           return null;
@@ -560,7 +559,7 @@ class ThreadJoinProjectorTest {
                       turnEnd1,
                       sessionId,
                       assistant1,
-                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, true, null),
                       T0));
           tx.entries()
               .insert(
@@ -586,11 +585,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       assistantError,
                       new TurnEndPayload(
-                          turnStart2,
-                          TurnEndOutcome.FAILED,
-                          false,
-                          TurnEndReason.TURN_FAILED,
-                          null),
+                          turnStart2, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
                       T1));
 
           seedAppliedCommand(tx, childThreadId, 1L, "run task", turnStart1);
@@ -663,7 +658,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       assistantError,
                       new TurnEndPayload(
-                          turnStart, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null),
+                          turnStart, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
                       T0));
 
           seedAppliedCommand(tx, childThreadId, 1L, "run task", turnStart);
@@ -736,7 +731,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       assistantError,
                       new TurnEndPayload(
-                          turnStart, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED, null),
+                          turnStart, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
                       T0));
 
           seedAppliedCommand(tx, childThreadId, 1L, "run task", turnStart);
@@ -817,11 +812,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       assistant,
                       new TurnEndPayload(
-                          turnStart,
-                          TurnEndOutcome.FAILED,
-                          false,
-                          TurnEndReason.OUTPUT_TRUNCATED,
-                          null),
+                          turnStart, TurnEndOutcome.FAILED, false, TurnEndReason.OUTPUT_TRUNCATED),
                       T0));
 
           seedAppliedCommand(tx, childThreadId, 1L, "run task", turnStart);
@@ -896,11 +887,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       aborted,
                       new TurnEndPayload(
-                          turnStart,
-                          TurnEndOutcome.STOPPED,
-                          false,
-                          TurnEndReason.USER_STOP,
-                          id(888)),
+                          turnStart, TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP),
                       T0));
 
           seedAppliedCommand(tx, childThreadId, 1L, "long task", turnStart);
@@ -969,7 +956,7 @@ class ThreadJoinProjectorTest {
                       turnEnd1,
                       sessionId,
                       assistant1,
-                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, true, null),
                       T0));
           tx.entries()
               .insert(
@@ -977,7 +964,7 @@ class ThreadJoinProjectorTest {
                       turnStart2,
                       sessionId,
                       turnEnd1,
-                      new TurnStartPayload(TurnStartReason.STOP, SETTINGS, childThreadId),
+                      new TurnStartPayload(TurnStartReason.CONTINUATION, SETTINGS, childThreadId),
                       T1));
           tx.entries()
               .insert(
@@ -995,11 +982,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       assistantError,
                       new TurnEndPayload(
-                          turnStart2,
-                          TurnEndOutcome.STOPPED,
-                          false,
-                          TurnEndReason.USER_STOP,
-                          id(888)),
+                          turnStart2, TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP),
                       T1));
 
           seedAppliedCommand(tx, childThreadId, 1L, "long task", turnStart1);
@@ -1065,11 +1048,7 @@ class ThreadJoinProjectorTest {
                       sessionId,
                       assistant,
                       new TurnEndPayload(
-                          turnStart,
-                          TurnEndOutcome.CANCELLED,
-                          false,
-                          TurnEndReason.CANCELLED,
-                          null),
+                          turnStart, TurnEndOutcome.CANCELLED, false, TurnEndReason.CANCELLED),
                       T0));
 
           seedAppliedCommand(tx, childThreadId, 1L, "task x", turnStart);
@@ -1141,7 +1120,7 @@ class ThreadJoinProjectorTest {
                       turnEnd1,
                       sessionId,
                       assistant1,
-                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, false, null),
                       T0));
 
           // 轮次 2 (T1)
@@ -1163,7 +1142,7 @@ class ThreadJoinProjectorTest {
                       turnEnd2,
                       sessionId,
                       assistant2,
-                      new TurnEndPayload(turnStart2, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart2, TurnEndOutcome.COMPLETED, false, null),
                       T1));
 
           seedAppliedCommand(tx, childThreadId, 1L, "prompt 1", turnStart1);
@@ -1232,7 +1211,7 @@ class ThreadJoinProjectorTest {
                       turnEnd1,
                       sessionId,
                       assistant1,
-                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, false, null),
                       T0));
 
           seedAppliedCommand(tx, childThreadId, 1L, "task 1", turnStart1);
@@ -1278,7 +1257,7 @@ class ThreadJoinProjectorTest {
                       turnEnd2,
                       sessionId,
                       assistant2,
-                      new TurnEndPayload(turnStart2, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart2, TurnEndOutcome.COMPLETED, false, null),
                       T2));
 
           seedAppliedCommand(tx, childThreadId, 2L, "task 2", turnStart2);
@@ -1348,7 +1327,7 @@ class ThreadJoinProjectorTest {
                       turnEnd,
                       sessionId,
                       assistant,
-                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null),
                       T0));
 
           // 包含多段内容的 USER 命令与 CUSTOM_MESSAGE 命令
@@ -1465,7 +1444,7 @@ class ThreadJoinProjectorTest {
                       turnEnd,
                       sessionId,
                       assistant,
-                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStart, TurnEndOutcome.COMPLETED, false, null),
                       T0));
 
           tx.threads().lock(childThreadId);

@@ -267,7 +267,6 @@ class ExecutionOperationsTest {
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT, ACTOR, CWD),
             List.of(),
-            UUID.randomUUID(),
             0);
     return new ActiveExecution(
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));
@@ -278,7 +277,7 @@ class ExecutionOperationsTest {
         .setExecution(
             ExecutionIdentity.newBuilder()
                 .setExecutionId(EXECUTION.toString())
-                .setTurnId(turn.toString())
+                .setControlId(turn.toString())
                 .setCwd(CWD))
         .setOperation(operation)
         .addAllArgs(List.of(args))

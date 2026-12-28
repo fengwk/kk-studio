@@ -20,8 +20,6 @@ import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentUpdateListener;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationErrorDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeDTO;
@@ -31,6 +29,8 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateProgressDTO
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventLevel;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 
 import java.time.Clock;

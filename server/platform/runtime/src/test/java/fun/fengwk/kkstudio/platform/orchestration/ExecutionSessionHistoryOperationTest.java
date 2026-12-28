@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 class ExecutionSessionHistoryOperationTest {
@@ -54,7 +55,10 @@ class ExecutionSessionHistoryOperationTest {
   void keepsNamesInTurnStartSettingsWithoutIdentity() {
     UUID threadId = UUID.randomUUID();
     UUID sessionId = UUID.randomUUID();
-    BranchSettings settings = settings();
+    BranchSettings settings =
+        new BranchSettings(
+            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
+            new ExecutionSelection("local", "{\"model\":\"lm\",\"secret\":\"hidden\"}"));
     Entry root =
         new Entry(UUID.randomUUID(), sessionId, null, new RootPayload(settings), Instant.EPOCH);
     Entry start =
@@ -74,7 +78,6 @@ class ExecutionSessionHistoryOperationTest {
                     new TurnIdentity.AgentRef(settings.agentId(), UUID.randomUUID(), "local"),
                     new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/work"),
                     List.of(),
-                    root.id(),
                     1L)),
             Instant.EPOCH);
     EntryPath path = new EntryPath(List.of(root, start));
@@ -91,7 +94,8 @@ class ExecutionSessionHistoryOperationTest {
                 Map.of(
                     settings,
                     new HarnessResponseCatalog.BranchView(
-                        "builtin", "claude", "high", "gpt-5", null))));
+                        "local", "claude", "high", "gpt-5", null)),
+                driver -> Set.of("model")));
 
     var result =
         new ExecutionSessionHistoryOperation(histories, catalog, JSON)
@@ -106,6 +110,10 @@ class ExecutionSessionHistoryOperationTest {
     assertThat(settingsNode.path("agentName").asString()).isEqualTo("shared-agent");
     assertThat(settingsNode.path("execution").path("driver").asString()).isEqualTo("local");
     assertThat(settingsNode.path("execution").path("modelName").asString()).isEqualTo("gpt-5");
+    assertThat(settingsNode.path("execution").path("settings").path("model").asString())
+        .isEqualTo("lm");
+    assertThat(settingsNode.path("execution").path("settings").has("secret")).isFalse();
+    assertThat(settingsNode.path("execution").toString()).doesNotContain("hidden");
     assertThat(settingsNode.has("modelName")).isFalse();
     assertThat(settingsNode.has("variant")).isFalse();
   }
@@ -129,7 +137,10 @@ class ExecutionSessionHistoryOperationTest {
 
   private static HarnessResponseCatalog catalog() {
     HarnessResponseCatalog catalog = mock(HarnessResponseCatalog.class);
-    when(catalog.lookup(any(), any(), any())).thenReturn(HarnessResponseCatalog.Lookup.empty());
+    when(catalog.lookup(any(), any(), any()))
+        .thenReturn(
+            new HarnessResponseCatalog.Lookup(
+                Map.of(), Map.of(), Map.of(), Map.of(), driver -> Set.of("model", "effort")));
     return catalog;
   }
 

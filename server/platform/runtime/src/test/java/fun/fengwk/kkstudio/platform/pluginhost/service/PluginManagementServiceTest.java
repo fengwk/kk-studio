@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheck;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
@@ -131,6 +132,7 @@ class PluginManagementServiceTest {
                     UUID.randomUUID(),
                     STATIC_ID,
                     "{\"apiKey\":\"secret-value\"}",
+                    PluginCredentialKind.STATIC_KEY,
                     null,
                     null,
                     null,
@@ -247,6 +249,7 @@ class PluginManagementServiceTest {
                     UUID.randomUUID(),
                     STATIC_ID,
                     "{\"region\":\"eu\"}",
+                    PluginCredentialKind.STATIC_KEY,
                     null,
                     null,
                     null,
@@ -469,7 +472,11 @@ class PluginManagementServiceTest {
             material("US", NOW.plusSeconds(3600)),
             material("CN", NOW),
             new PluginCredentialMaterial(
-                "CN", NOW.plusSeconds(3600), NOW.minusSeconds(30), "{\"token\":\"t\"}"))) {
+                PluginCredentialKind.DEEP_LINK,
+                "CN",
+                NOW.plusSeconds(3600),
+                NOW.minusSeconds(30),
+                "{\"token\":\"t\"}"))) {
       when(authHandler.complete("app://other")).thenReturn(material);
       assertThrows(
           DomainException.class,
@@ -567,11 +574,12 @@ class PluginManagementServiceTest {
   }
 
   private PluginAuthAttemptRow claim(String region) {
-    return new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, "claim-hash", 1L, region);
+    return new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, null, "claim-hash", 1L, region);
   }
 
   private static PluginCredentialMaterial material(String region, Instant expiresAt) {
-    return new PluginCredentialMaterial(region, expiresAt, NOW, "{\"token\":\"t\"}");
+    return new PluginCredentialMaterial(
+        PluginCredentialKind.DEEP_LINK, region, expiresAt, NOW, "{\"token\":\"t\"}");
   }
 
   private abstract static class BasePlugin implements Plugin {

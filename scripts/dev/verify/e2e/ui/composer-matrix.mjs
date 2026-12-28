@@ -1004,6 +1004,7 @@ async function createChatSpaceHoldingQueueFixture(
         tools: [],
         skillIds: [],
         useProjectSkills: false,
+        allowDelegation: false,
         subagentIds: [],
         launchArgs: [],
       },
@@ -1061,7 +1062,7 @@ async function createChatSpaceHoldingQueueFixture(
         for (const message of queuedMessages) {
           await submitTurn(apiCtx, state.threadId, {
             idempotencyKey: cid(),
-            turnId: historicalTurn.turnId,
+            controlId: historicalTurn.controlId,
             contents: [{ type: 'TEXT', text: message }],
           })
         }
@@ -1109,10 +1110,10 @@ async function createTwoChatSpaceHoldingFixture(apiCtx, { title, firstMessage, s
         contents: [{ type: 'TEXT', text: message }],
       })
       await heldRequest
-      return receipt.turnId
+      return receipt.controlId
     }
-    fixture.firstTurnId = await startHeldTurn(fixture.threadId, firstMessage)
-    fixture.secondTurnId = await startHeldTurn(fixture.secondThreadId, secondMessage)
+    fixture.firstControlId = await startHeldTurn(fixture.threadId, firstMessage)
+    fixture.secondControlId = await startHeldTurn(fixture.secondThreadId, secondMessage)
     return fixture
   } catch (error) {
     await fixture?.dispose().catch(() => undefined)

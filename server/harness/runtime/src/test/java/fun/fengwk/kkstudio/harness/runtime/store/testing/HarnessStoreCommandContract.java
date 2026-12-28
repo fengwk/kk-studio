@@ -47,6 +47,8 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Command mailbox 约束：唯一 key、queued 顺序、terminal marker 与不可变身份。 */
@@ -1268,6 +1270,47 @@ public abstract class HarnessStoreCommandContract {
     assertFalse(
         store.<Boolean>transaction(
             tx -> tx.commands().hasAppliedNotificationAfter(TestIds.id(99), 0)));
+  }
+
+  @Test
+  void threadsWithUnconsumedNotificationUsesProvidedWatermarksPerThread() {
+    UUID sourceThreadId = TestIds.id(42);
+    insertNotificationCommand(TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId, 1);
+    UUID appliedEntryId =
+        insertNotificationEntry(TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(baseline.threadId());
+          tx.commands()
+              .update(
+                  List.of(
+                      queuedCommand(tx, baseline.threadId(), TestIds.id(1))
+                          .markApplied(appliedEntryId)));
+        });
+
+    Map<UUID, Long> watermarks = Map.of(baseline.threadId(), 0L, TestIds.id(99), 0L);
+    assertEquals(
+        Set.of(baseline.threadId()),
+        store.readSnapshot(tx -> tx.commands().threadsWithUnconsumedNotification(watermarks)));
+
+    Map<UUID, Long> aboveSequence = Map.of(baseline.threadId(), 1L);
+    assertTrue(
+        store
+            .readSnapshot(tx -> tx.commands().threadsWithUnconsumedNotification(aboveSequence))
+            .isEmpty());
+    for (long watermark : new long[] {0L, 1L, 2L}) {
+      assertEquals(
+          store.readSnapshot(
+              tx -> tx.commands().hasAppliedNotificationAfter(baseline.threadId(), watermark)),
+          store
+              .readSnapshot(
+                  tx ->
+                      tx.commands()
+                          .threadsWithUnconsumedNotification(
+                              Map.of(baseline.threadId(), watermark)))
+              .contains(baseline.threadId()));
+    }
   }
 
   @Test

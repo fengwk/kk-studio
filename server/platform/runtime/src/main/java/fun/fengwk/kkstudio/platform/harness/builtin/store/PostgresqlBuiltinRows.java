@@ -52,8 +52,8 @@ final class PostgresqlBuiltinRows {
               instant(resultSet, "created_at"),
               instant(resultSet, "updated_at"),
               decodeNullable(
-                  resultSet.getString("group_execution"),
-                  json -> JSON.read(json, ModelGroupProgress.class, "groupExecution")),
+                  resultSet.getString("group_progress"),
+                  json -> JSON.read(json, ModelGroupProgress.class, "groupProgress")),
               nullableInstant(resultSet, "requested_at"));
 
   private PostgresqlBuiltinRows() {}

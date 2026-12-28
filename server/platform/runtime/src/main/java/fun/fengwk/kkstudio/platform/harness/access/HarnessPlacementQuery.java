@@ -35,15 +35,25 @@ public class HarnessPlacementQuery {
           select cast(e.payload #>> '{ownerThreadId}' as uuid) as thread_id,
             e.session_id, max(e.created_at) as last_activity
           from harness_entry e
+          join harness_control_authorization a
+            on a.control_id = cast(e.payload ->> 'identity' as uuid)
+           and a.session_id = e.session_id
+           and a.thread_id = cast(e.payload ->> 'ownerThreadId' as uuid)
           where e.kind = 'TURN_START'
-            and e.payload #>> '{identity,actorId}' = cast(:actor as text)
+            and e.payload ->> 'identity' is not null
+            and a.actor_id = :actor
           group by 1, 2
           union all
           select c.thread_id, cast(null as uuid), max(c.created_at)
           from harness_thread_command c
+          join harness_thread ct on ct.id = c.thread_id
+          join harness_control_authorization a
+            on a.control_id = cast(c.payload ->> 'identity' as uuid)
+           and a.session_id = ct.session_id and a.thread_id = ct.id
           where c.applied_entry_id is null
             and c.cancelled_at is null
-            and c.payload #>> '{identity,actorId}' = cast(:actor as text)
+            and c.payload ->> 'identity' is not null
+            and a.actor_id = :actor
           group by c.thread_id
         )
         select t.id
@@ -66,11 +76,11 @@ public class HarnessPlacementQuery {
         .list();
   }
 
-  /** Durable terminal facts for an actor-owned execution step. */
+  /** Durable terminal facts for an actor-owned Turn, positioned by its TURN_START Entry. */
   public record OwnedExecution(
-      UUID turnId, UUID endEntryId, TurnEndOutcome outcome, Instant endedAt) {}
+      UUID turnStartEntryId, UUID endEntryId, TurnEndOutcome outcome, Instant endedAt) {}
 
-  /** Latest closed turn owned by each named Thread and attributable to this Actor. */
+  /** Latest closed Turn owned by each named Thread and attributable to this Actor. */
   public Map<UUID, OwnedExecution> latestOwnedExecutions(UUID actorId, Collection<UUID> threadIds) {
     if (threadIds.isEmpty()) {
       return Map.of();
@@ -80,17 +90,22 @@ public class HarnessPlacementQuery {
         select t.id, latest.*
         from harness_thread t
         cross join lateral (
-          select s.payload #>> '{identity,turnId}' as turn_id, e.id as end_entry_id,
+          select s.id as turn_start_entry_id, e.id as end_entry_id,
             e.payload ->> 'outcome' as outcome, e.created_at as ended_at
           from harness_entry s
+          join harness_control_authorization a
+            on a.control_id = cast(s.payload ->> 'identity' as uuid)
+           and a.session_id = s.session_id and a.thread_id = t.id
           join lateral (
             select id, payload, created_at from harness_entry
             where kind = 'TURN_END' and payload #>> '{turnStartEntryId}' = cast(s.id as text)
               and session_id = s.session_id
+            order by sequence desc
             limit 1
           ) e on true
           where s.session_id = t.session_id and s.kind = 'TURN_START'
-            and s.payload #>> '{identity,actorId}' = cast(:actor as text)
+            and s.payload ->> 'identity' is not null
+            and a.actor_id = :actor
             and s.payload #>> '{ownerThreadId}' = cast(t.id as text)
           order by s.sequence desc
           limit 1
@@ -106,7 +121,7 @@ public class HarnessPlacementQuery {
                 outcomes.put(
                     rs.getObject("id", UUID.class),
                     new OwnedExecution(
-                        UUID.fromString(rs.getString("turn_id")),
+                        rs.getObject("turn_start_entry_id", UUID.class),
                         rs.getObject("end_entry_id", UUID.class),
                         TurnEndOutcome.valueOf(rs.getString("outcome")),
                         rs.getTimestamp("ended_at").toInstant()));
@@ -147,7 +162,7 @@ public class HarnessPlacementQuery {
         from durable_work w
         join harness_tool_invocation i on w.target_kind = 'TOOL' and w.target_id = i.id
         join harness_thread t on t.id = i.thread_id
-        where i.status = 'READY' and w.required_environment_id = :environment
+        where i.status = 'READY' and w.route_key = :environment
         """)
         .param("environment", environmentId)
         .query(UUID.class)
@@ -162,7 +177,7 @@ public class HarnessPlacementQuery {
       @Nullable UUID rootFilter, @Nullable EnvironmentWorkFreshness after, int limit) {
     return jdbc.sql(
             """
-        select t.root_thread_id, w.required_environment_id,
+        select t.root_thread_id, w.route_key,
                least(
                  min(w.available_at) filter (where w.available_at > transaction_timestamp()),
                  min(w.lease_until) filter (where w.lease_until > transaction_timestamp())
@@ -170,12 +185,12 @@ public class HarnessPlacementQuery {
         from harness_tool_invocation i
         join harness_thread t on t.id = i.thread_id
         join durable_work w on w.target_kind = 'TOOL' and w.target_id = i.id
-        where i.status = 'READY' and w.required_environment_id is not null
+        where i.status = 'READY' and w.route_key is not null
           and (cast(:rootFilter as uuid) is null or t.root_thread_id = :rootFilter)
           and (cast(:afterRoot as uuid) is null
-               or (t.root_thread_id, w.required_environment_id) > (:afterRoot, :afterEnvironment))
-        group by t.root_thread_id, w.required_environment_id
-        order by t.root_thread_id, w.required_environment_id
+               or (t.root_thread_id, w.route_key) > (:afterRoot, :afterEnvironment))
+        group by t.root_thread_id, w.route_key
+        order by t.root_thread_id, w.route_key
         limit :limit
         """)
         .param("rootFilter", rootFilter)
@@ -187,7 +202,7 @@ public class HarnessPlacementQuery {
               var changeAt = rs.getTimestamp("change_at");
               return new EnvironmentWorkFreshness(
                   rs.getObject("root_thread_id", UUID.class),
-                  rs.getObject("required_environment_id", UUID.class),
+                  rs.getObject("route_key", UUID.class),
                   changeAt == null ? null : changeAt.toInstant());
             })
         .list();
@@ -218,7 +233,9 @@ public class HarnessPlacementQuery {
     return jdbc.sql(
             """
         select id, session_id, root_thread_id as root_id, name as title
-        from harness_thread where session_id in (:ids) and kind = 'USER' and parent_thread_id is null
+        from harness_thread
+        where session_id in (:ids) and kind = 'USER' and parent_thread_id is null
+          and root_thread_id = id
         order by created_at, id
         """)
         .param("ids", sessionIds)
@@ -226,10 +243,10 @@ public class HarnessPlacementQuery {
         .list();
   }
 
-  public record BranchTitle(UUID id, String title) {}
+  public record ThreadTitle(UUID id, String title) {}
 
-  /** Public branch summaries only; the caller supplies an authorized Session. */
-  public List<BranchTitle> publicBranchPage(UUID session, @Nullable UUID after, int limit) {
+  /** Public user Thread summaries only; the caller supplies an authorized Session. */
+  public List<ThreadTitle> publicThreadPage(UUID session, @Nullable UUID after, int limit) {
     return jdbc.sql(
             """
             select id, name as title from harness_thread
@@ -240,7 +257,7 @@ public class HarnessPlacementQuery {
         .param("session", session)
         .param("after", after)
         .param("limit", limit)
-        .query(BranchTitle.class)
+        .query(ThreadTitle.class)
         .list();
   }
 }

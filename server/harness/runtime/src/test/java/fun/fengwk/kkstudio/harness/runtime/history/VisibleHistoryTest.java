@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.history;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.RequestSummaryMessage;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -50,7 +52,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 class VisibleHistoryTest {
   private static final BranchSettings BUILTIN =
@@ -152,7 +156,7 @@ class VisibleHistoryTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
                 null));
-    append(prefix, new TurnEndPayload(firstTurn.id(), TurnEndOutcome.COMPLETED, false, null, null));
+    append(prefix, new TurnEndPayload(firstTurn.id(), TurnEndOutcome.COMPLETED, false, null));
     TurnIdentity differentPlacement =
         new TurnIdentity(
             uuid(100),
@@ -161,7 +165,6 @@ class VisibleHistoryTest {
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(80), uuid(78), "/other"),
             List.of(),
-            uuid(102),
             0);
     TurnIdentity differentEnvironmentOwner =
         new TurnIdentity(
@@ -171,7 +174,6 @@ class VisibleHistoryTest {
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(80), "/"),
             List.of(),
-            uuid(102),
             0);
     TurnIdentity differentSpace =
         new TurnIdentity(
@@ -181,7 +183,6 @@ class VisibleHistoryTest {
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
             List.of(),
-            uuid(102),
             0);
     TurnIdentity differentDelegationPath =
         new TurnIdentity(
@@ -191,7 +192,6 @@ class VisibleHistoryTest {
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
             List.of(uuid(10)),
-            uuid(102),
             0);
     for (TurnIdentity next :
         List.of(
@@ -206,26 +206,26 @@ class VisibleHistoryTest {
       append(entries, baseline("current instruction"));
       append(entries, start(next));
       var branch = new EntryPath(entries);
-      var projected = VisibleHistory.forExecution(branch, false);
+      var projected = VisibleHistory.forExecution(branch, true);
       assertEquals(
           "current instruction", projected.systemContext().orElseThrow().systemInstruction());
       assertEquals(
           List.of(new TextMessageContent("shared answer")),
           message(projected, assistant).message().contents());
-      assertTrue(VisibleHistory.ownsOpenTurnConfiguration(branch, next.agent().ownerId()));
-      assertFalse(VisibleHistory.ownsOpenTurnConfiguration(branch, uuid(99)));
+      assertTrue(VisibleHistory.requestSummary(branch, next::equals).isPresent());
+      assertTrue(VisibleHistory.requestSummary(branch, original::equals).isEmpty());
     }
     append(prefix, start(original));
     var same = new EntryPath(prefix);
-    assertSame(same, VisibleHistory.forExecution(same, false));
-    assertTrue(VisibleHistory.forExecution(same, true).systemContext().isEmpty());
+    assertSame(same, VisibleHistory.forExecution(same, true));
+    assertTrue(VisibleHistory.forExecution(same, false).systemContext().isEmpty());
   }
 
   @Test
   void delegatedSubagentReusesPrivateHistoryAcrossParentTurns() {
     List<Entry> entries = new ArrayList<>();
     append(entries, new RootPayload(BUILTIN));
-    var firstStart = append(entries, start(delegatedIdentity(uuid(1), uuid(2))));
+    var firstStart = append(entries, start(delegatedIdentity(uuid(1))));
     append(entries, new MessagePayload(AgentMessage.user("question"), null, null));
     var assistant =
         append(
@@ -240,15 +240,18 @@ class VisibleHistoryTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
                 null));
-    append(
-        entries, new TurnEndPayload(firstStart.id(), TurnEndOutcome.COMPLETED, false, null, null));
-    append(entries, start(delegatedIdentity(uuid(3), uuid(4))));
-    var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
+    append(entries, new TurnEndPayload(firstStart.id(), TurnEndOutcome.COMPLETED, false, null));
+    append(entries, start(delegatedIdentity(uuid(3))));
+    var projected = VisibleHistory.forExecution(new EntryPath(entries), true);
     assertEquals(
         List.of(
             new TextMessageContent("shared answer"),
             new ThinkingMessageContent("private reasoning")),
         message(projected, assistant).message().contents());
+    var noPrivateReplay = VisibleHistory.forExecution(new EntryPath(entries), false);
+    assertEquals(
+        List.of(new TextMessageContent("shared answer")),
+        message(noPrivateReplay, assistant).message().contents());
   }
 
   @Test
@@ -267,9 +270,9 @@ class VisibleHistoryTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(0, 0, 0, 0, Map.of(), null, null)),
                 null));
-    append(entries, new TurnEndPayload(turn.id(), TurnEndOutcome.COMPLETED, false, null, null));
+    append(entries, new TurnEndPayload(turn.id(), TurnEndOutcome.COMPLETED, false, null));
     append(entries, start(identity(1, 1, 3, BUILTIN)));
-    var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
+    var projected = VisibleHistory.forExecution(new EntryPath(entries), true);
     assertEquals(
         new MessagePayload(AgentMessage.user("question"), null, null), message(projected, user));
     var projectedAnswer = message(projected, answer);
@@ -300,50 +303,70 @@ class VisibleHistoryTest {
                 0,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                new ToolInputReceipt(uuid(2), "operator", Instant.EPOCH)));
+                new ToolInputReceipt(uuid(2), uuid(99), Instant.EPOCH)));
     var publicPayload = VisibleHistory.publicPayload(source);
     var projected = publicPayload.toString();
     assertTrue(projected.contains("shared result"));
     assertFalse(projected.contains("private reasoning"));
     assertFalse(projected.contains("operator"));
+    assertFalse(projected.contains(uuid(99).toString()));
+    assertTrue(publicPayload.path("toolResultMetadata").path("inputReceipt").isNull());
+    assertNull(
+        ((MessagePayload) VisibleHistory.sharedPayload(source))
+            .toolResultMetadata()
+            .inputReceipt());
     assertFalse(publicPayload.path("toolResultMetadata").has("toolCallId"));
     assertFalse(publicPayload.path("toolResultMetadata").has("synthetic"));
   }
 
   @Test
   void projectsPublicSettingsFailuresAndEmptySharedMessages() {
+    var builtinWhitelist = Set.of("modelId", "variant");
+    var localWhitelist = Set.of("model", "effort");
     var builtin =
         VisibleHistory.publicSelection(
             new ExecutionSelection(
-                "builtin", "{\"modelId\":\"m\",\"variant\":null,\"apiKey\":\"secret\"}"));
+                "builtin", "{\"modelId\":\"m\",\"variant\":null,\"apiKey\":\"secret\"}"),
+            builtinWhitelist);
     assertEquals("{\"modelId\":\"m\",\"variant\":null}", builtin.settingsJson());
     var local =
         VisibleHistory.publicSelection(
             new ExecutionSelection(
-                "local", "{\"model\":\"lm\",\"effort\":\"high\",\"secret\":\"x\"}"));
+                "local", "{\"model\":\"lm\",\"effort\":\"high\",\"secret\":\"x\"}"),
+            localWhitelist);
     assertEquals("{\"effort\":\"high\",\"model\":\"lm\"}", local.settingsJson());
     assertEquals(
         "{}",
-        VisibleHistory.publicSelection(new ExecutionSelection("other", "{\"secret\":1}"))
+        VisibleHistory.publicSelection(new ExecutionSelection("other", "{\"secret\":1}"), Set.of())
             .settingsJson());
     assertEquals(
         "{\"modelId\":\"m\"}",
         VisibleHistory.publicSelection(
-                new ExecutionSelection("builtin", "{\"modelId\":\"m\",\"variant\":3}"))
+                new ExecutionSelection("builtin", "{\"modelId\":\"m\",\"variant\":3}"),
+                builtinWhitelist)
             .settingsJson());
+    Function<String, Set<String>> whitelists =
+        driver -> driver.equals("builtin") ? builtinWhitelist : Set.of();
     assertEquals(
         "Execution cancelled", VisibleHistory.publicErrorMessage(AssistantError.CANCELLED_CODE));
     assertEquals("Execution failed", VisibleHistory.publicErrorMessage("OTHER"));
     assertTrue(VisibleHistory.sharedPayload(baseline("private system")) == null);
     assertEquals(
-        new RootPayload(VisibleHistory.sharedSettings(BUILTIN)),
-        VisibleHistory.sharedPayload(new RootPayload(BUILTIN)));
+        new RootPayload(VisibleHistory.sharedSettings(BUILTIN, whitelists)),
+        VisibleHistory.sharedPayload(new RootPayload(BUILTIN), whitelists));
+    var defaultSharedRoot = (RootPayload) VisibleHistory.sharedPayload(new RootPayload(BUILTIN));
+    assertEquals("{}", defaultSharedRoot.settings().execution().settingsJson());
     assertTrue(
         VisibleHistory.publicPayload(
-                new TurnEndPayload(
-                    uuid(1), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, uuid(2)))
+                new TurnEndPayload(uuid(1), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP))
             .path("closeRequestId")
             .isMissingNode());
+    assertEquals(
+        "{\"reason\":\"USER_STOP\"}",
+        VisibleHistory.publicPayload(new StopPayload(TurnEndReason.USER_STOP)).toString());
+    assertEquals(
+        new StopPayload(TurnEndReason.ACCESS_REVOKED),
+        VisibleHistory.sharedPayload(new StopPayload(TurnEndReason.ACCESS_REVOKED)));
 
     var message =
         new MessagePayload(
@@ -419,8 +442,8 @@ class VisibleHistoryTest {
         List.of(
             new RequestSummaryMessage(AgentMessageRole.USER, 1),
             new RequestSummaryMessage(AgentMessageRole.ASSISTANT, 2)),
-        VisibleHistory.requestSummary(new EntryPath(entries), uuid(2)).orElseThrow());
-    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), uuid(99)).isEmpty());
+        VisibleHistory.requestSummary(new EntryPath(entries), context -> true).orElseThrow());
+    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), context -> false).isEmpty());
   }
 
   private static MessagePayload message(EntryPath path, Entry source) {
@@ -445,7 +468,7 @@ class VisibleHistoryTest {
         identity);
   }
 
-  private static TurnIdentity delegatedIdentity(UUID turnId, UUID acceptedHeadEntryId) {
+  private static TurnIdentity delegatedIdentity(UUID turnId) {
     return new TurnIdentity(
         turnId,
         uuid(1),
@@ -453,7 +476,6 @@ class VisibleHistoryTest {
         new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
         new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
         List.of(uuid(10), uuid(11)),
-        acceptedHeadEntryId,
         0);
   }
 
@@ -465,7 +487,6 @@ class VisibleHistoryTest {
         new TurnIdentity.AgentRef(uuid(agent), uuid(owner), settings.execution().driver()),
         new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
         List.of(),
-        uuid(102),
         0);
   }
 

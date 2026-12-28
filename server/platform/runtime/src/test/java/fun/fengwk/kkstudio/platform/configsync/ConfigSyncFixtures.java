@@ -14,9 +14,11 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
+import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigValidator;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentReferenceResolver;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
@@ -32,6 +34,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupMember;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -41,6 +44,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
@@ -101,7 +105,7 @@ final class ConfigSyncFixtures {
           mock(AgentReferenceResolver.class),
           mock(ModelRepository.class),
           MODEL_CONFIG_PARSER,
-          mock(AgentConfigValidator.class),
+          new AgentConfigValidator(new HarnessCatalog(List.of())),
           mock(AgentAccessQuery.class),
           mock(SharedAssetUsageQuery.class),
           mock(EnvironmentRepository.class),
@@ -203,7 +207,17 @@ final class ConfigSyncFixtures {
         .kind(ModelKind.GROUP)
         .name(name)
         .groupConfigJson(GROUP_CONFIG_CODEC.encode(group))
-        .groupMembers(members)
+        .groupMembers(
+            members.stream()
+                .map(
+                    member ->
+                        new ModelGroupMember(
+                            UUID.nameUUIDFromBytes(
+                                ("member-" + member.getModelName())
+                                    .getBytes(StandardCharsets.UTF_8)),
+                            member.getModelName(),
+                            member.getVariant()))
+                .toList())
         .version(0L)
         .build();
   }
@@ -223,10 +237,12 @@ final class ConfigSyncFixtures {
                 .map(n -> UUID.nameUUIDFromBytes(n.getBytes(StandardCharsets.UTF_8)))
                 .toList())
         .name(name)
-        .driver("builtin")
-        .defaultModelId(
-            UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)))
-        .tools(new ArrayList<>(tools))
+        .config(
+            new AgentConfig.Builtin(
+                UUID.nameUUIDFromBytes(("model-" + modelName).getBytes(StandardCharsets.UTF_8)),
+                null,
+                null,
+                new ArrayList<>(tools)))
         .version(0L)
         .build();
   }
@@ -239,7 +255,7 @@ final class ConfigSyncFixtures {
     environment.setRegistrationTokenHash(RegistrationTokens.hash("token-" + name));
     DaemonConfigDTO config = new DaemonConfigDTO();
 
-    environment.setDaemonConfig(config);
+    environment.setConfigJson(DaemonConfigCodec.write(config));
     return environment;
   }
 

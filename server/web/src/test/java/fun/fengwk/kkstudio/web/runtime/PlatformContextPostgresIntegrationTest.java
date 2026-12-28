@@ -17,10 +17,12 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -29,7 +31,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TempAttachmentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
-import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -392,7 +394,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
               "scheduled opening",
               true,
               new ScheduleTriggerDTO(
-                  ScheduleTriggerDTO.Type.ONCE,
+                  ScheduleTriggerType.ONCE,
                   null,
                   LocalDate.now().plusDays(1).toString(),
                   "12:00",
@@ -402,7 +404,8 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                   10),
               "UTC",
               agent,
-              new ChatSpaceScheduleTargetDTO(Type.NEW_SESSION, null, null, environment, "/work"));
+              new ChatSpaceScheduleTargetDTO(
+                  ScheduleTargetType.NEW_SESSION, null, null, environment, "/work"));
       var schedule = schedules.create(actor, space, UUID.randomUUID(), draft);
       Instant dueAt = Instant.now().truncatedTo(ChronoUnit.MINUTES).minus(Duration.ofMinutes(1));
       LocalDateTime scheduledLocal = LocalDateTime.ofInstant(dueAt, ZoneOffset.UTC);
@@ -418,7 +421,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
       scheduleDispatcher.dispatch(scheduleDispatcher.claim().orElseThrow());
       ChatSpaceScheduleRunDTO scheduled =
           schedules.runs(actor, space, schedule.id(), null).items().getFirst();
-      assertEquals(ChatSpaceScheduleRunDTO.Result.SUBMITTED, scheduled.result());
+      assertEquals(ScheduleRunOutcome.SUBMITTED, scheduled.result());
       assertTrue(scheduled.outputThreadId() != null);
       UUID scheduledThread = scheduled.outputThreadId();
       assertEquals(
@@ -469,7 +472,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                 actor,
                 space,
                 null,
-                TempCreationBindingHash.sha256(actor, space, creationKey),
+                TempRelayAuthorization.creationKeyHash(actor, space, creationKey),
                 environment,
                 "/work"),
             receiptId,

@@ -1,0 +1,172 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import tools.jackson.databind.json.JsonMapper;
+
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+class ExecutionThreadStatusOperationTest {
+  private static final JsonMapper JSON = JsonMapper.builder().build();
+  private static final UUID ACTOR = UUID.randomUUID();
+  private static final UUID SPACE = UUID.randomUUID();
+  private static final UUID SESSION = UUID.randomUUID();
+  private static final UUID ROOT = UUID.randomUUID();
+  private static final UUID HEAD = UUID.randomUUID();
+  private static final UUID ENV = UUID.randomUUID();
+
+  private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
+  private final HarnessRuntime runtime = mock(HarnessRuntime.class);
+  private final SpaceAccess access = mock(SpaceAccess.class);
+  private final ExecutionThreadStatusOperation operation =
+      new ExecutionThreadStatusOperation(
+          new ExecutionSessionHistory(runtimes, access), runtimes, JSON);
+  private final Execution execution =
+      new Execution(UUID.randomUUID(), ACTOR, SESSION, ROOT, SPACE, ENV, "/work");
+  private final Placement placement = new Placement(SPACE, ENV, "/work");
+
+  @Test
+  void returnsAllFourRuntimeStatesAndHeadWithoutPrivateFields() throws Exception {
+    when(runtimes.getObject()).thenReturn(runtime);
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    ThreadState thread = thread(ROOT, SESSION, null, ThreadKind.USER, HEAD);
+    when(runtime.findThreadState(ROOT)).thenReturn(Optional.of(thread));
+    TurnIdentity active =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            ACTOR,
+            SPACE,
+            new TurnIdentity.AgentRef(UUID.randomUUID(), ACTOR, "builtin"),
+            new TurnIdentity.Placement(ENV, ACTOR, "/work"),
+            List.of(),
+            1L);
+
+    for (ThreadRuntimeStatus state : ThreadRuntimeStatus.values()) {
+      when(runtime.getThreadStatuses(List.of(ROOT)))
+          .thenReturn(List.of(new ThreadStatus(thread, state, active)));
+      var result = operation.execute(execution, List.of("--thread", ROOT.toString()));
+
+      assertThat(result.hasResultJson()).isTrue();
+      var node = JSON.readTree(result.getResultJson());
+      assertThat(node.path("threadId").asString()).isEqualTo(ROOT.toString());
+      assertThat(node.path("sessionId").asString()).isEqualTo(SESSION.toString());
+      assertThat(node.path("status").asString()).isEqualTo(state.name());
+      assertThat(node.path("headEntryId").asString()).isEqualTo(HEAD.toString());
+      assertThat(node.path("activeTurnId").asString()).isEqualTo(active.turnId().toString());
+      assertThat(node.path("version").asLong()).isEqualTo(thread.version());
+      assertThat(node.path("updatedAt").isString()).isTrue();
+      assertThat(node.has("yoloEnabledBy")).isFalse();
+      assertThat(node.has("creationRequestHash")).isFalse();
+      assertThat(node.has("executionControl")).isFalse();
+    }
+  }
+
+  @Test
+  void defaultsToRootThreadAndNullActiveTurn() throws Exception {
+    when(runtimes.getObject()).thenReturn(runtime);
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    ThreadState root = thread(ROOT, SESSION, null, ThreadKind.USER, HEAD);
+    when(runtime.findThreadState(ROOT)).thenReturn(Optional.of(root));
+    when(runtime.getThreadStatuses(List.of(ROOT)))
+        .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.IDLE, null)));
+
+    var node = JSON.readTree(operation.execute(execution, List.of()).getResultJson());
+
+    assertThat(node.path("threadId").asString()).isEqualTo(ROOT.toString());
+    assertThat(node.path("status").asString()).isEqualTo("IDLE");
+    assertThat(node.path("activeTurnId").isNull()).isTrue();
+  }
+
+  @Test
+  void hidesInternalForeignSpaceAndMissingThreads() {
+    when(runtimes.getObject()).thenReturn(runtime);
+    UUID subId = UUID.randomUUID();
+    ThreadState sub = thread(subId, SESSION, ROOT, ThreadKind.SUBAGENT, UUID.randomUUID());
+    when(runtime.findThreadState(subId)).thenReturn(Optional.of(sub));
+    UUID foreign = UUID.randomUUID();
+    ThreadState other =
+        thread(foreign, UUID.randomUUID(), null, ThreadKind.USER, UUID.randomUUID());
+    when(runtime.findThreadState(foreign)).thenReturn(Optional.of(other));
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    when(access.visiblePlacement(ACTOR, other.sessionId()))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV, "/work")));
+
+    for (UUID hidden : List.of(subId, foreign, UUID.randomUUID())) {
+      assertThat(
+              operation.execute(execution, List.of("--thread", hidden.toString())).getErrorCode())
+          .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    }
+    verify(runtime, never()).getThreadStatuses(any());
+  }
+
+  @Test
+  void checksVisibilityOnceAndValidatesArgumentsBeforeReading() {
+    when(runtimes.getObject()).thenReturn(runtime);
+    ThreadState root = thread(ROOT, SESSION, null, ThreadKind.USER, HEAD);
+    when(runtime.findThreadState(ROOT)).thenReturn(Optional.of(root));
+    when(runtime.getThreadStatuses(List.of(ROOT)))
+        .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.IDLE, null)));
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    assertThat(operation.execute(execution, List.of()).hasResultJson()).isTrue();
+    verify(access, times(1)).visiblePlacement(ACTOR, SESSION);
+
+    for (List<String> bad :
+        List.of(
+            List.of("--thread"),
+            List.of("--thread", "not-a-uuid"),
+            List.of(ROOT.toString()),
+            List.of("--cursor", UUID.randomUUID().toString()),
+            List.of("--thread", ROOT.toString(), "--thread", ROOT.toString()))) {
+      assertThat(operation.execute(execution, bad).getErrorCode())
+          .isEqualTo(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+    }
+    verify(access, times(1)).visiblePlacement(ACTOR, SESSION);
+  }
+
+  private static ThreadState thread(
+      UUID id, UUID session, UUID parent, ThreadKind kind, UUID head) {
+    Instant now = Instant.parse("2026-01-01T00:00:00Z");
+    return new ThreadState(
+        id,
+        session,
+        parent,
+        head,
+        kind == ThreadKind.USER
+            ? "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            : null,
+        "main",
+        parent == null ? id : parent,
+        null,
+        kind,
+        null,
+        ThreadExecutionControl.RUNNABLE,
+        0,
+        1,
+        3,
+        now,
+        now);
+  }
+}

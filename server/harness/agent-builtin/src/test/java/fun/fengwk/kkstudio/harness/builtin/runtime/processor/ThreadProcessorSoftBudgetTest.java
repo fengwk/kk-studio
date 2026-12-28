@@ -26,8 +26,6 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.AssistantError;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -36,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
@@ -489,44 +488,19 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     UUID sessionId = createSession(fixture.store);
     UUID rootEntryId = createRootEntry(fixture.store, sessionId);
 
-    // 创建处于 STOPPED 终界的父线程（STOP TurnStart -> CANCELLED AssistantError -> STOPPED TurnEnd）
+    // 创建处于 STOP 控制边界的父线程（无伪造 TURN_START/TURN_END）
     UUID parentId =
         fixture.store.transaction(
             tx -> {
               UUID pid = tx.nextId();
-              UUID stopTurnStartId = tx.nextId();
-              UUID stopBarrierId = tx.nextId();
               UUID stopTurnEndId = tx.nextId();
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          stopTurnStartId,
-                          sessionId,
-                          rootEntryId,
-                          new TurnStartPayload(
-                              TurnStartReason.STOP, branchSettings(), pid, null, null),
-                          NOW));
-              tx.entries()
-                  .insert(
-                      new Entry(
-                          stopBarrierId,
-                          sessionId,
-                          stopTurnStartId,
-                          new AssistantErrorPayload(
-                              new AssistantError("CANCELLED", "Explicitly stopped"), null),
-                          NOW));
               tx.entries()
                   .insert(
                       new Entry(
                           stopTurnEndId,
                           sessionId,
-                          stopBarrierId,
-                          new TurnEndPayload(
-                              stopTurnStartId,
-                              TurnEndOutcome.STOPPED,
-                              false,
-                              TurnEndReason.USER_STOP,
-                              UUID.randomUUID()),
+                          rootEntryId,
+                          new StopPayload(TurnEndReason.USER_STOP),
                           NOW));
               tx.threads()
                   .insert(
@@ -608,8 +582,8 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
   }
 
   @Test
-  void compactionAndStopTurnsDoNotCountTowardMaxTurns() {
-    // 测试意图：验证 countActualTurns 严格排除 COMPACTION 与 STOP 类型的 TurnStart。
+  void compactionAndStopBoundaryDoNotCountTowardMaxTurns() {
+    // 测试意图：验证 countActualTurns 严格排除 COMPACTION 与 STOP 控制边界，只计 INPUT 与 CONTINUATION。
     Fixture fixture = fixture();
     UUID sessionId = createSession(fixture.store);
     UUID rootEntryId = createRootEntry(fixture.store, sessionId);
@@ -630,6 +604,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
     UUID turnStart2 = UUID.randomUUID();
     UUID assistant2 = UUID.randomUUID();
     UUID turnEnd2 = UUID.randomUUID();
+    UUID stopBoundaryId = UUID.randomUUID();
 
     seedChildCommand(fixture.store, childId, new UserMessageCommandPayload(userMessage("initial")));
 
@@ -674,7 +649,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       turnEnd1,
                       sessionId,
                       assistant1,
-                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(turnStart1, TurnEndOutcome.COMPLETED, true, null),
                       NOW));
           tx.entries()
               .insert(
@@ -703,8 +678,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       compactionTurnEnd,
                       sessionId,
                       compactionEntry,
-                      new TurnEndPayload(
-                          compactionTurnStart, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(compactionTurnStart, TurnEndOutcome.COMPLETED, true, null),
                       NOW));
           tx.entries()
               .insert(
@@ -734,9 +708,18 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
                       turnEnd2,
                       sessionId,
                       assistant2,
-                      new TurnEndPayload(turnStart2, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(turnStart2, TurnEndOutcome.COMPLETED, true, null),
                       NOW));
-          tx.threads().update(tx.threads().find(childId).orElseThrow().advanceHead(turnEnd2, NOW));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      stopBoundaryId,
+                      sessionId,
+                      turnEnd2,
+                      new StopPayload(TurnEndReason.USER_STOP),
+                      NOW));
+          tx.threads()
+              .update(tx.threads().find(childId).orElseThrow().advanceHead(stopBoundaryId, NOW));
 
           List<ThreadCommand> commands = tx.commands().loadQueued(childId);
           ThreadCommand appliedCmd = commands.get(0).markApplied(turnStart1);
@@ -763,7 +746,7 @@ class ThreadProcessorSoftBudgetTest extends ThreadProcessorTestBase {
 
     fixture.store.transaction(
         tx -> {
-          EntryPath path = tx.entries().loadPath(turnEnd2);
+          EntryPath path = tx.entries().loadPath(stopBoundaryId);
           int turns = ThreadLifecycleCoordinator.countActualTurns(tx, path, join);
           // 实际应该只有 Turn 1 (INPUT) 和 Turn 2 (CONTINUATION) 计入，COMPACTION 被排除，所以是 2 轮
           assertEquals(2, turns);

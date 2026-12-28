@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,12 +22,11 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -57,10 +55,9 @@ import java.util.function.Function;
 /**
  * 空闲 Stop 的持久契约：显式 Stop 绝不 no-op。
  *
- * <p>父 Thread 等异步子委派时本地 turn 已结束，此时 Stop 若不留 durable 事实就只是一个空动作，后台扫描器随后会照常注入子结果并唤醒父。 因此每次 idle Stop
- * 都必须在同一事务里写一个完整的 STOP barrier Turn：TURN_START({@code STOP}) → ASSISTANT_ERROR(CANCELLED) →
- * TURN_END(STOPPED, closeRequestId)，把 head 推进到该 TURN_END，并且只递增 一次 version；queued Command 在同一 now
- * 被取消；只有 Work 行时也照样留下停止边界；任何 deleteWork 失败让整个事务回滚 （Entry、Command、version 都不落盘）。
+ * <p>父 Thread 等异步子委派时本地 turn 已结束，此时 Stop 若不留 durable 事实就只是一个空动作，后台扫描器随后会照常注入子结果并唤醒父。 因此每次无模型 idle
+ * Stop 都必须在同一事务里写一个非模型 STOP 控制 Entry（不伪造 TURN_START/END），把 head 推进到该边界并只递增一次 version；queued Command
+ * 在同一 now 被取消；只有 Work 行时也照样留下停止边界；任何 deleteWork 失败让整个事务回滚。
  */
 class HarnessRuntimeStopIdleTest {
 
@@ -74,18 +71,17 @@ class HarnessRuntimeStopIdleTest {
   }
 
   @Test
-  void idleStopPersistsStopBarrierTurnAndBumpsVersionOnce() {
+  void idleStopPersistsStopControlBoundaryAndBumpsVersionOnce() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     runtime.stopRoot(baseline.threadId());
     var receipt = store.transaction(tx -> tx.stops().loadByThread(baseline.threadId()).getLast());
     var stopped = runtime.findThreadState(baseline.threadId()).orElseThrow();
     assertEquals(0, receipt.cancelledCommandCount());
     assertEquals(1L, stopped.version());
-    UUID turnEndId =
-        assertStopBarrierTurn(
-            pathOf(baseline.threadId()), baseline.threadId(), receipt.stopRequestId());
-    assertEquals(turnEndId, receipt.stoppedTurnEndEntryId());
-    assertEquals(turnEndId, stopped.headEntryId());
+    UUID boundaryId = assertStopControlBoundary(pathOf(baseline.threadId()));
+    assertEquals(boundaryId, receipt.stoppedTurnEndEntryId());
+    assertEquals(boundaryId, stopped.headEntryId());
+    assertEquals(0, store.transaction(tx -> tx.entries().loadPathMetrics(boundaryId)).turnCount());
 
     // 停止边界不是模型工作：没有排队命令、没有 Model/Tool 执行。
     var snapshot = runtime.getThreadSnapshot(baseline.threadId());
@@ -104,6 +100,17 @@ class HarnessRuntimeStopIdleTest {
                         tx.entries().find(baseline.turnStartEntryId()).orElseThrow().payload())
                     .identity());
 
+    store.transaction(
+        tx -> {
+          ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          UUID userId = tx.nextId();
+          tx.entries()
+              .insert(
+                  HarnessRuntimeTestSupport.userMessageEntry(
+                      userId, baseline.sessionId(), baseline.turnStartEntryId(), T3));
+          tx.threads().update(thread.advanceHead(userId, T3));
+          return null;
+        });
     runtime.stopRoot(baseline.threadId());
 
     EntryPath path = pathOf(baseline.threadId());
@@ -136,7 +143,7 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(1L, result.thread().nextCommandSequence());
     assertEquals(
         targetReceipt(result).stoppedTurnEndEntryId(),
-        assertStopBarrierTurn(pathOf(baseline.threadId()), baseline.threadId(), TestIds.id(1)));
+        assertStopControlBoundary(pathOf(baseline.threadId())));
     List<ThreadCommand> commands =
         store.transaction(
             tx -> {
@@ -158,7 +165,7 @@ class HarnessRuntimeStopIdleTest {
   }
 
   @Test
-  void idleWorkOnlyStopStillPersistsStopBarrierAndDeletesWork() {
+  void idleWorkOnlyStopStillPersistsControlBoundaryAndDeletesWork() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     seedThreadWork(store, baseline.threadId());
     runtime.stopRoot(baseline.threadId());
@@ -167,9 +174,7 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(0, receipt.cancelledCommandCount());
     assertEquals(1L, stopped.version());
     assertEquals(
-        receipt.stoppedTurnEndEntryId(),
-        assertStopBarrierTurn(
-            pathOf(baseline.threadId()), baseline.threadId(), receipt.stopRequestId()));
+        receipt.stoppedTurnEndEntryId(), assertStopControlBoundary(pathOf(baseline.threadId())));
     assertFalse(
         store
             .transaction(
@@ -190,7 +195,7 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(1L, result.thread().version());
     assertEquals(
         targetReceipt(result).stoppedTurnEndEntryId(),
-        assertStopBarrierTurn(pathOf(baseline.threadId()), baseline.threadId(), TestIds.id(1)));
+        assertStopControlBoundary(pathOf(baseline.threadId())));
     assertFalse(
         store
             .transaction(
@@ -285,7 +290,6 @@ class HarnessRuntimeStopIdleTest {
     TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, turnEnd.payload());
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(turnStartId, end.turnStartEntryId());
-    assertEquals(TestIds.id(1), end.closeRequestId());
     assertEquals(turnEnd.id(), targetReceipt(result).stoppedTurnEndEntryId());
   }
 
@@ -345,7 +349,6 @@ class HarnessRuntimeStopIdleTest {
     TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, path.head().payload());
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(turnStartId, end.turnStartEntryId());
-    assertEquals(TestIds.id(1), end.closeRequestId());
     assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
   }
 
@@ -381,19 +384,17 @@ class HarnessRuntimeStopIdleTest {
     assertFalse(result.replayed());
     assertEquals(2L, result.thread().version());
     EntryPath path = pathOf(baseline.threadId());
-    // ROOT + TURN_START(INPUT) + CANCELLED/HISTORY_CUT TURN_END + STOP barrier Turn 的三条 Entry。
-    assertEquals(6, path.entries().size());
+    // ROOT + TURN_START(INPUT) + CANCELLED/HISTORY_CUT TURN_END + 单条 STOP 控制 Entry。
+    assertEquals(4, path.entries().size());
     TurnEndPayload cut = assertInstanceOf(TurnEndPayload.class, path.entries().get(2).payload());
     assertEquals(TurnEndOutcome.CANCELLED, cut.outcome());
     assertEquals(TurnEndReason.HISTORY_CUT, cut.reason());
     assertEquals(turnStartId, cut.turnStartEntryId());
-    assertNull(cut.closeRequestId());
-    assertEquals(
-        targetReceipt(result).stoppedTurnEndEntryId(),
-        assertStopBarrierTurn(path, baseline.threadId(), TestIds.id(1)));
-    // 停止边界是路径末尾的 STOP turn：历史 cut 的 TURN_END 不是停止边界。
-    assertEquals(
-        TurnStartReason.STOP, ((TurnStartPayload) path.entries().get(3).payload()).reason());
+    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(4, path.entries().size());
+    // 停止边界是路径末尾的非模型 STOP 控制 Entry：历史 cut 的 TURN_END 不是停止边界。
+    StopPayload stop = assertInstanceOf(StopPayload.class, path.head().payload());
+    assertEquals(TurnEndReason.USER_STOP, stop.reason());
   }
 
   /** 自有 open Turn 的工具调用缺少 sibling 是损坏状态，Stop 必须拒绝且不能伪造结果。 */
@@ -444,30 +445,19 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(4, path.entries().size());
   }
 
-  /** 断言路径末尾是一个完整的 STOP barrier Turn，并返回它的 TURN_END id。 */
-  private UUID assertStopBarrierTurn(EntryPath path, UUID ownerThreadId, UUID stopRequestId) {
-    List<Entry> entries = path.entries();
-    Entry turnEnd = path.head();
-    TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, turnEnd.payload());
-    assertEquals(TurnEndOutcome.STOPPED, end.outcome());
-    assertEquals(TurnEndReason.USER_STOP, end.reason());
-    assertFalse(end.continueModel());
-    assertEquals(stopRequestId, end.closeRequestId());
-
-    Entry barrier = entries.get(entries.size() - 2);
-    assertEquals(turnEnd.id(), entries.get(entries.size() - 1).id());
-    assertEquals(barrier.id(), turnEnd.parentEntryId());
-    AssistantErrorPayload error = assertInstanceOf(AssistantErrorPayload.class, barrier.payload());
-    assertEquals("CANCELLED", error.error().code());
-
-    Entry turnStart = entries.get(entries.size() - 3);
-    TurnStartPayload start = assertInstanceOf(TurnStartPayload.class, turnStart.payload());
-    assertEquals(TurnStartReason.STOP, start.reason());
-    assertEquals(ownerThreadId, start.ownerThreadId());
-    assertEquals(turnStart.id(), end.turnStartEntryId());
-    assertEquals(turnStart.id(), barrier.parentEntryId());
-    assertNotNull(start.settings());
-    return turnEnd.id();
+  /** 断言路径末尾是纯控制 STOP 边界 Entry（无伪造 TURN_START/TURN_END），并返回其 Entry id。 */
+  private UUID assertStopControlBoundary(EntryPath path) {
+    Entry head = path.head();
+    StopPayload stop = assertInstanceOf(StopPayload.class, head.payload());
+    assertEquals(TurnEndReason.USER_STOP, stop.reason());
+    assertEquals(head, path.headIgnoringTrailingControlEntries());
+    assertTrue(path.openTurn().isEmpty());
+    long turnStarts =
+        path.entries().stream().filter(e -> e.payload() instanceof TurnStartPayload).count();
+    long turnEnds =
+        path.entries().stream().filter(e -> e.payload() instanceof TurnEndPayload).count();
+    assertEquals(turnStarts, turnEnds, "STOP control boundary must not open or close turns");
+    return head.id();
   }
 
   private EntryPath pathOf(UUID threadId) {

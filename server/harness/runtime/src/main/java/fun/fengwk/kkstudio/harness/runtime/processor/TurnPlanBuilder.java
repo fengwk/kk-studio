@@ -64,11 +64,6 @@ final class TurnPlanBuilder {
       throw new IllegalArgumentException(
           "compaction preparation must be present iff reason is COMPACTION");
     }
-    if (reason == TurnStartReason.STOP) {
-      // STOP Turn 只由 StopControl 在自己的事务里完整写入；它绝不调度模型，因此必须 fail closed。
-      throw new IllegalArgumentException("STOP turns are never planned by the processor");
-    }
-
     List<ThreadCommand> consumedCommands =
         consumedCommands(reason, plannedCommands, pendingNotificationInput);
     TurnIdentity identity =

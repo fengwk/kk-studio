@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModel;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalModelList;
@@ -104,9 +105,10 @@ class HarnessThreadControllerLocalModelsTest extends HarnessThreadControllerTest
             .id(id(2))
             .ownerUserId(id(3))
             .name("Local")
-            .driver(driver)
-            .runtime("codex")
-            .environmentId(id(4))
+            .config(
+                driver.equals("local")
+                    ? new AgentConfig.Local(id(4), "codex", null, null, null, List.of())
+                    : new AgentConfig.Builtin(null, null, null, List.of()))
             .version(1L)
             .build();
     when(catalogAgents.readCurrentAgent(id(2), id(3)))

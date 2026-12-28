@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKey;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.GrantKind;
@@ -195,7 +196,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
             UUID.randomUUID(),
             agent.executionOverride(),
             AgentMessage.user("Cache test"),
-            agent.ref(),
+            AgentRuntimeAdapter.ref(agent),
             null,
             SPACE,
             null),
@@ -204,7 +205,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
     TurnIdentity identity = runtime.findActiveTurn(threadId).orElseThrow();
     return store.transaction(
         tx -> {
-          Entry root = tx.entries().loadPath(identity.acceptedHeadEntryId()).root();
+          Entry root = tx.entries().findRoot(sessionId).orElseThrow();
           Entry candidate =
               new Entry(
                   tx.nextId(),

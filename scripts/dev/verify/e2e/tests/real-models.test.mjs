@@ -164,7 +164,7 @@ test('real selection narrows API inventory and uses the same model in UI, preser
 })
 
 /** Agent creation rejects a body that omits any of these non-null fields. */
-const requiredAgentFields = ['name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'subagentIds', 'launchArgs']
+const requiredAgentFields = ['name', 'driver', 'tools', 'skillIds', 'useProjectSkills', 'allowDelegation', 'subagentIds', 'launchArgs']
 
 test('every real case sends all required Agent fields', async () => {
   const stopBeforeExecution = new Error('fixture stops after agent creation')
@@ -225,7 +225,7 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
     const threadId = '00000000-0000-4000-8000-000000005001'
     const entryId = '00000000-0000-4000-8000-000000006001'
     const commandId = '00000000-0000-4000-8000-000000007001'
-    const turnId = '00000000-0000-4000-8000-000000008001'
+    const controlId = '00000000-0000-4000-8000-000000008001'
     const invId = '00000000-0000-4000-8000-000000009001'
     let approved = false
     let sessionBody = null
@@ -261,7 +261,7 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
       if (route === '/api/chat-spaces') return { status: 200, json: [{ id: spaceId, version: '1', archivedAt: null }] }
       if (method === 'DELETE') return { status: 204, json: null }
       if (method === 'PUT' && route === `/api/harness/threads/${threadId}/tool-invocations/${invId}/approval`) {
-        assert.equal(body.turnId, turnId)
+        assert.equal(body.controlId, controlId)
         assert.equal(body.decision, 'ALLOW')
         approved = true
         return { status: 200, json: { id: invId, status: 'READY' } }
@@ -272,7 +272,7 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
             status: 200,
             json: {
               thread: { threadId, sessionId, headEntryId: entryId, parentThreadId: null, rootThreadId: threadId, yoloEnabled: false, name: 'img', version: '0', executionControl: 'RUNNABLE', status: 'RUNNING' },
-              activeTurnId: turnId, activeAssistantOutput: null, queuedCommands: [],
+              activeControlId: controlId, activeAssistantOutput: null, queuedCommands: [],
               toolInvocations: [{ id: invId, toolName: 'read', status: 'WAITING_APPROVAL' }],
               entries: [],
             },
@@ -282,7 +282,7 @@ test('real.tool_read_image reads RED_PNG via read tool, approves WAITING_APPROVA
           status: 200,
           json: {
             thread: { threadId, sessionId, headEntryId: entryId, parentThreadId: null, rootThreadId: threadId, yoloEnabled: false, name: 'img', version: '1', executionControl: 'RUNNABLE', status: 'IDLE' },
-            activeTurnId: null, activeAssistantOutput: null, queuedCommands: [], toolInvocations: [],
+            activeControlId: null, activeAssistantOutput: null, queuedCommands: [], toolInvocations: [],
             entries: [
               ...(toolResult ? [{ entryId, entryType: 'MESSAGE', payload: { message: { role: 'TOOL', contents: [toolResult] } } }] : []),
               { entryId, entryType: 'MESSAGE', payload: { message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'red' }] }, assistantMetadata: { usage } } },

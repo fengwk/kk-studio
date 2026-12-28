@@ -56,7 +56,7 @@ class LocalExecutionOperationsPostgresTest {
                 run,
                 1,
                 UUID.randomUUID(),
-                ExecutionExitKind.LOCAL_TURN,
+                ExecutionExitKind.LOCAL_EXECUTION,
                 null,
                 environment,
                 seed.start());
@@ -139,7 +139,7 @@ class LocalExecutionOperationsPostgresTest {
               .setExecution(
                   ExecutionIdentity.newBuilder()
                       .setExecutionId(run.toString())
-                      .setTurnId(turn.toString())
+                      .setControlId(turn.toString())
                       .setCwd("/fixture"))
               .build();
       assertEquals(
@@ -155,7 +155,8 @@ class LocalExecutionOperationsPostgresTest {
                   environment,
                   call.toBuilder()
                       .setExecution(
-                          call.getExecution().toBuilder().setTurnId(UUID.randomUUID().toString()))
+                          call.getExecution().toBuilder()
+                              .setControlId(UUID.randomUUID().toString()))
                       .build())
               .getErrorCode());
       jdbc()

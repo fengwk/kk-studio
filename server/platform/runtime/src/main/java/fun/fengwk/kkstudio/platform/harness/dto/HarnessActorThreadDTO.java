@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+
 import java.time.Instant;
 
 /** A recent execution root previously accepted or started by the authenticated Actor. */
@@ -22,8 +24,11 @@ import java.time.Instant;
 public class HarnessActorThreadDTO {
   private String threadId;
   private String name;
-  private String status;
-  private String currentActorId;
+
+  /** Thread 活动四态：RUNNING / EXIT_PENDING / WAITING / IDLE。 */
+  private ThreadRuntimeStatus status;
+
+  private @Nullable String currentActorId;
 
   @JsonProperty("chatSpaceId")
   private String spaceId;
@@ -33,7 +38,9 @@ public class HarnessActorThreadDTO {
 
   private Instant updatedAt;
 
-  /** Latest closed execution owned by this actor; null while the thread is not IDLE. */
+  /**
+   * Latest closed Turn result owned by this actor; null when this actor has no closed Turn here.
+   */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable HarnessLastExecutionDTO lastExecution;
 }

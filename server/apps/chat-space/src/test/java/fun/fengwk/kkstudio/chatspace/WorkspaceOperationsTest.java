@@ -1,0 +1,198 @@
+package fun.fengwk.kkstudio.chatspace;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Change;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+class WorkspaceOperationsTest {
+  private static final UUID EXECUTION_ID = UUID.randomUUID();
+  private static final UUID THREAD = UUID.randomUUID();
+  private static final UUID ENTRY = UUID.randomUUID();
+  private static final UUID FROM = UUID.randomUUID();
+  private static final UUID TO = UUID.randomUUID();
+
+  private final ChatSpaceWorkspaces workspaces = mock(ChatSpaceWorkspaces.class);
+  private final ObjectMapper json = new ObjectMapper();
+  private final WorkspaceInspectOperation inspect = new WorkspaceInspectOperation(workspaces, json);
+  private final WorkspaceCheckpointOperation checkpoint =
+      new WorkspaceCheckpointOperation(workspaces, json);
+  private final WorkspaceDiffOperation diff = new WorkspaceDiffOperation(workspaces, json);
+  private final Execution execution =
+      new Execution(
+          UUID.randomUUID(),
+          UUID.randomUUID(),
+          UUID.randomUUID(),
+          UUID.randomUUID(),
+          UUID.randomUUID(),
+          UUID.randomUUID(),
+          "/cwd");
+  private final ChatSpaceWorkspaces.Resolved resolved =
+      new ChatSpaceWorkspaces.Resolved(
+          THREAD, UUID.randomUUID(), UUID.randomUUID(), WorkspaceMode.MANAGED, "/managed");
+
+  @Test
+  void malformedFlagsUnknownFlagsDuplicatesAndNonCanonicalUuidsAreInvalid() throws Exception {
+    List<List<String>> inspectBad =
+        List.of(
+            List.of(),
+            List.of("--thread"),
+            List.of("--thread", THREAD.toString(), "--thread", THREAD.toString()),
+            List.of("--thread", THREAD.toString().toUpperCase()),
+            List.of("--thread", THREAD.toString(), "--extra", "x"),
+            List.of("--entry", THREAD.toString()));
+    for (List<String> args : inspectBad) {
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+          inspect.execute(execution, EXECUTION_ID, args, "inv").getErrorCode(),
+          String.valueOf(args));
+    }
+
+    List<List<String>> checkpointBad =
+        List.of(
+            List.of("--thread", THREAD.toString()),
+            List.of("--thread", THREAD.toString(), "--thread", ENTRY.toString()),
+            List.of("--thread", THREAD.toString(), "--entry", "not-a-uuid"));
+    for (List<String> args : checkpointBad) {
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+          checkpoint.execute(execution, EXECUTION_ID, args, "inv").getErrorCode(),
+          String.valueOf(args));
+    }
+
+    List<List<String>> diffBad =
+        List.of(
+            List.of("--thread", THREAD.toString(), "--from", FROM.toString()),
+            List.of(
+                "--thread", THREAD.toString(), "--from", FROM.toString(), "--to", "noncanonical"),
+            List.of("--thread", THREAD.toString(), "--to", TO.toString(), "--to", FROM.toString()));
+    for (List<String> args : diffBad) {
+      assertEquals(
+          ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+          diff.execute(execution, EXECUTION_ID, args, "inv").getErrorCode(),
+          String.valueOf(args));
+    }
+    verify(workspaces, never()).validExecutionScope(any(), any());
+
+    // Reversed flag pair order is accepted and produces the checkpoint JSON.
+    when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
+    when(workspaces.findForExecution(execution, THREAD)).thenReturn(resolved);
+    when(workspaces.hasTurnEndsOnPath(resolved, ENTRY)).thenReturn(true);
+    when(workspaces.checkpointOf(resolved, ENTRY))
+        .thenReturn(new ChatSpaceWorkspaceCheckpointDTO("sha", null));
+    ExecutionResult reordered =
+        checkpoint.execute(
+            execution,
+            EXECUTION_ID,
+            List.of("--entry", ENTRY.toString(), "--thread", THREAD.toString()),
+            "inv");
+    assertEquals("sha", json.readTree(reordered.getResultJson()).get("commit").asString());
+  }
+
+  @Test
+  void crossSpaceOrOverDelegatedExecutionsAreForbiddenBeforeTouchingWorkspace() {
+    when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(false);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        inspect
+            .execute(execution, EXECUTION_ID, List.of("--thread", THREAD.toString()), "inv")
+            .getErrorCode());
+
+    when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
+    when(workspaces.findForExecution(execution, THREAD)).thenReturn(null);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        inspect
+            .execute(execution, EXECUTION_ID, List.of("--thread", THREAD.toString()), "inv")
+            .getErrorCode());
+    verify(workspaces, never()).statusOf(any());
+  }
+
+  @Test
+  void inspectAndCheckpointReturnExplicitStatusesWithoutFabrication() throws Exception {
+    when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
+    when(workspaces.findForExecution(execution, THREAD)).thenReturn(resolved);
+    when(workspaces.statusOf(resolved))
+        .thenReturn(
+            new ChatSpaceThreadWorkspaceDTO(
+                WorkspaceMode.MANAGED, "/managed", null, "ENVIRONMENT_OFFLINE", false));
+    ExecutionResult inspected =
+        inspect.execute(execution, EXECUTION_ID, List.of("--thread", THREAD.toString()), "inv");
+    JsonNode node = json.readTree(inspected.getResultJson());
+    assertEquals("MANAGED", node.get("mode").asString());
+    assertTrue(node.get("commit").isNull());
+    assertEquals("ENVIRONMENT_OFFLINE", node.get("unavailableReason").asString());
+
+    when(workspaces.hasTurnEndsOnPath(resolved, ENTRY)).thenReturn(false);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        checkpoint
+            .execute(
+                execution,
+                EXECUTION_ID,
+                List.of("--thread", THREAD.toString(), "--entry", ENTRY.toString()),
+                "inv")
+            .getErrorCode());
+    verify(workspaces, never()).checkpointOf(resolved, ENTRY);
+
+    when(workspaces.hasTurnEndsOnPath(resolved, ENTRY)).thenReturn(true);
+    when(workspaces.checkpointOf(resolved, ENTRY))
+        .thenReturn(
+            new ChatSpaceWorkspaceCheckpointDTO(null, ChatSpaceWorkspaces.COMMIT_UNAVAILABLE));
+    ExecutionResult missed =
+        checkpoint.execute(
+            execution,
+            EXECUTION_ID,
+            List.of("--thread", THREAD.toString(), "--entry", ENTRY.toString()),
+            "inv");
+    JsonNode missedNode = json.readTree(missed.getResultJson());
+    assertTrue(missedNode.get("commit").isNull());
+    assertEquals("WORKSPACE_COMMIT_UNAVAILABLE", missedNode.get("unavailableReason").asString());
+  }
+
+  @Test
+  void diffResolvesBothEndEntriesToStoredCommitsAndNeverGuessesMissingOnes() throws Exception {
+    when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
+    when(workspaces.findForExecution(execution, THREAD)).thenReturn(resolved);
+    List<String> args =
+        List.of("--thread", THREAD.toString(), "--from", FROM.toString(), "--to", TO.toString());
+    when(workspaces.hasTurnEndsOnPath(resolved, FROM, TO)).thenReturn(true);
+    when(workspaces.commitFor(resolved, FROM)).thenReturn(Optional.empty());
+    when(workspaces.commitFor(resolved, TO)).thenReturn(Optional.of("to-sha"));
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        diff.execute(execution, EXECUTION_ID, args, "inv").getErrorCode());
+    verify(workspaces, never()).diffCommits(any(), any(), any());
+
+    when(workspaces.commitFor(resolved, FROM)).thenReturn(Optional.of("from-sha"));
+    when(workspaces.diffCommits(resolved, "from-sha", "to-sha"))
+        .thenReturn(List.of(new Change("src/a.txt", "MODIFIED")));
+    ExecutionResult result = diff.execute(execution, EXECUTION_ID, args, "inv");
+    JsonNode node = json.readTree(result.getResultJson());
+    assertEquals("from-sha", node.get("fromCommit").asString());
+    assertEquals("to-sha", node.get("toCommit").asString());
+    assertEquals("src/a.txt", node.get("changes").get(0).get("path").asString());
+    assertEquals("MODIFIED", node.get("changes").get(0).get("kind").asString());
+    assertFalse(node.toString().isEmpty());
+  }
+}

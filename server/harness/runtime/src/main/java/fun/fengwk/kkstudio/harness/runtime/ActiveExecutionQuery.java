@@ -24,7 +24,7 @@ public final class ActiveExecutionQuery {
     if (!live(source)) {
       return Optional.empty();
     }
-    boolean local = source.kind() == ExecutionExitKind.LOCAL_TURN;
+    boolean local = source.kind() == ExecutionExitKind.LOCAL_EXECUTION;
     boolean job = source.kind() == ExecutionExitKind.JOB;
     UUID startId =
         local ? source.turnStartEntryId() : job ? jobStart(tx, source) : shellStart(tx, source);

@@ -160,8 +160,7 @@ class PostgresqlEntryBulkTest {
               end,
               sessionId,
               assistant,
-              new TurnEndPayload(
-                  start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+              new TurnEndPayload(start, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
               T1));
       parent = end;
     }

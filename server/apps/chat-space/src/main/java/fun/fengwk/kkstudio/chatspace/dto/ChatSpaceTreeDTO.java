@@ -10,14 +10,14 @@ import java.util.UUID;
 public record ChatSpaceTreeDTO(String treeVersion, List<Group> groups, List<Session> sessions) {
   public record Group(UUID id, @Nullable UUID parentId, String name, int position) {}
 
-  public record Branch(UUID id, String title, String cwd) {}
+  public record Thread(UUID id, String title, String cwd) {}
 
   public record Session(
       UUID id,
       @Nullable UUID groupId,
       int position,
       String title,
-      List<Branch> branches,
+      List<Thread> threads,
       UUID environmentId,
       WorkspaceMode workspaceMode,
       @Nullable String cwd,

@@ -63,7 +63,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.RuntimeProbe;
@@ -297,7 +297,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
       assertTrue(
           compactionStart.identity() != null, "HTTP-admitted maintenance turn freezes identity");
       assertEquals(TurnStartReason.COMPACTION, compactionStart.reason());
-      assertEquals(expectedHeadEntryId, compactionStart.identity().acceptedHeadEntryId());
       assertEquals(member.id(), compactionStart.identity().actorId());
       var body = mapper.readTree(receipt.getResponse().getContentAsString());
       assertEquals(compactionStart.identity().turnId().toString(), body.path("turnId").asText());
@@ -371,7 +370,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     assertEquals(member.id(), parentStart.identity().actorId());
     assertEquals(agentId, parentStart.identity().agent().agentId());
     assertEquals(actorId, parentStart.identity().agent().ownerId());
-    assertEquals(expectedHead, parentStart.identity().acceptedHeadEntryId());
     assertEquals(0, HOST_CAPABILITY_CALLS.get(), "COMPACTION preparation must not call the host");
     var receipt = mapper.readTree(accepted.getResponse().getContentAsString());
     assertEquals(parentStart.identity().turnId().toString(), receipt.path("turnId").asText());

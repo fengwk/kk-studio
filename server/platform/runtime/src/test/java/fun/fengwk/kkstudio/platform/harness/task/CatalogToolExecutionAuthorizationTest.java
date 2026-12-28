@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -38,7 +39,6 @@ class CatalogToolExecutionAuthorizationTest {
           new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, "builtin"),
           new TurnIdentity.Placement(ENVIRONMENT_ID, new UUID(0L, 998L), "/work"),
           List.of(),
-          UUID.randomUUID(),
           0);
 
   @Test
@@ -115,8 +115,7 @@ class CatalogToolExecutionAuthorizationTest {
             .id(AGENT_ID)
             .ownerUserId(OWNER_ID)
             .name("assistant")
-            .driver("builtin")
-            .tools(tools)
+            .config(new AgentConfig.Builtin(null, null, null, tools))
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, subagents, null);

@@ -17,8 +17,8 @@ import java.util.UUID;
  * status=UNKNOWN}；真实结果不允许携带 reason。
  *
  * <p>{@code inputReceipt} 是内部人工输入工具（{@code ask_user}）回答的 durable 提交回执：Invocation 行在结果物化后被物理删除，
- * 因此已接受回答的 submissionId / actor / acceptedAt 随结果一起迁入 Entry 元数据，绝不写入业务 {@code detailsJson}。synthetic
- * 结果不携带回执。工具名称由同一结果的 {@code tool_result} 内容承载。
+ * 因此已接受回答的 submissionId / actorId / acceptedAt 随结果一起迁入 Entry 元数据，绝不写入业务 {@code
+ * detailsJson}。synthetic 结果不携带回执。工具名称由同一结果的 {@code tool_result} 内容承载。
  */
 public record ToolResultMetadata(
     UUID invocationId,

@@ -6,17 +6,23 @@
 
 会话（Session）保存一棵只追加的历史树，每个节点（Entry）通过 `parentEntryId` 指向父记录，只有 `ROOT` 没有父节点。对话分支（Thread）持有 `headEntryId`，从这个指针沿父链回到根，就能找到本分支的历史。追加记录只推进当前分支的指针。
 
-用户启动的回合（Turn）有自己的 `turnId`。它标识本次执行，记录发起人、所属空间、Agent 身份引用、执行环境与环境所有者、工作目录，以及非子任务为空的委派链（根 Agent 到父 Agent）；Agent 的模型、提示词、工具与子 Agent 在每次模型调用时按当前配置读取。历史里的 `TURN_START` 和 `TURN_END` 标记的是一次响应的起止，`TURN_END.turnStartEntryId` 指回对应的开始节点。**同一执行的全部响应原样复用冻结的 `TurnIdentity`**，追加输入不创建新执行身份；`acceptedHeadEntryId` 始终表示执行开始时的历史指针。输入回执按命令序号区分追加请求；追加重放先按原请求指纹和提交者返回原回执，不读取当前模型或设置，同键不同内容或提交者返回 `IDEMPOTENCY_KEY_REUSED`。例如，下面一次请求包含三次响应：
+**一次请求可以触发多个回合（Turn）。** 每个模型回合以 `TURN_START` 开始，由输入（`INPUT`）或续写（`CONTINUATION`）触发一次模型调用。模型调用最终失败时记录失败并闭合，不执行工具。成功时处理这次响应发起的零到多个工具调用。每项工具都有结果后才正常闭合；工具失败也是结果，下一回合可以据此调整方案。模型调用内部的重试是尝试（Attempt），不等于拿到响应后再续写。
 
-| 响应 | 分支上依次追加的内容 | 后续动作 |
+每个回合由各自的 `TURN_START` 节点 ID 标识。`TURN_END.turnStartEntryId` 必须指向本回合的开始节点。`continueModel=true` 表示本回合已经闭合，还需要开启下一回合。比如，下面一次请求触发三个回合：
+
+| 回合 | 分支上依次追加的内容 | 后续动作 |
 | --- | --- | --- |
 | 读文件（`INPUT`） | `TURN_START`、用户消息、助手请求 `read`、文件内容、`TURN_END` | 结束节点的 `continueModel` 为真，安排续写 |
 | 改命令（`CONTINUATION`） | `TURN_START`、助手请求 `edit`，批准并执行后追加工具结果和 `TURN_END` | 续写沿用本次执行身份，把修改结果交给模型 |
 | 答复（`CONTINUATION`） | `TURN_START`、助手说明改了什么、`TURN_END` | 无需继续时结束本次执行 |
 
+**历史回合和执行身份是两种不同的标识。** 当前接口字段 `TurnIdentity.turnId` 在接纳新执行时分配，续写沿用它，不能用它区分上表中的三个回合。冻结的执行身份包含发起人、所属空间、Agent 身份引用、执行环境与环境所有者、工作目录，以及非子任务为空的委派链（根 Agent 到父 Agent）。Agent 的模型、提示词、工具与子 Agent 在每次模型调用时按当前配置读取。
+
+首次接纳时核对 `expectedHeadEntryId`，不在每个回合重复保存该指针。追加输入沿用当前控制目标。输入回执按命令序号区分追加请求；追加重放先按原请求指纹和提交者返回原回执，不读取当前模型或设置，同键不同内容或提交者返回 `IDEMPOTENCY_KEY_REUSED`。
+
 消息、工具调用所在的助手回复和工具结果都用 `MESSAGE` 记录。审批期间，待决定的是工具调用，历史里还没有修改结果。每个节点保存从根累计的 `path_turn_count` 和 `path_tool_call_count`，检查路径预算时无需遍历整棵树。
 
-历史还会记录设置、通知、压缩和失败尝试等事件。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
+历史还会记录设置、通知、压缩和失败尝试等事件。没有打开的回合时，用单个 `STOP` 节点记录停止边界，不调用模型，也不增加回合计数。完整定义见[节点类型](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryType.java)、[启动原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/TurnStartReason.java)和[结束原因](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnEndReason.java)。
 
 ## 不可变历史树（Session 与 Entry）
 
@@ -121,13 +127,13 @@ flowchart TD
 
 本地运行处于 WAITING 时虽没有打开的历史步骤，停止仍先锁定其存活运行记录，再获取 Work 锁。驱动在停止事务内保存已生成内容、物化已送达未生效的追加并关闭步骤后，Runtime 仍将执行控制持久化为 STOPPED；迟到帧只推进运行游标和确认退出，不改写历史或步骤检查点。
 
-`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生，并带 `closeRequestId`。需要单独记录停止边界时，Runtime 写入 `STOP` 起止记录和取消错误，不调用模型。
+`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生。停止请求 ID 和边界 Entry 的对应关系只保存在停止回执中。没有活跃回合时，Runtime 写入一条 `STOP`，不调用模型，也不增加回合计数。
 
-本分支的未关闭回合已不可能继续被模型推进时：回合内已有助手结果（含 `NATIVE_COMPACTION`）且工具结果齐全，直接复用该结果补写 `STOPPED` 的 `TURN_END`；尚无结果时，`INPUT` 回合须已有输入（含回合间通知被该回合接纳或输入段内的通知），其它回合原因允许直接追加取消错误屏障，按 `STOPPED` 关闭。空 `INPUT` 回合或工具结果不全时，先在当前历史切点以 `CANCELLED` 收尾再写独立 `STOP` 边界。驱动在停止时已写出带本次 `closeRequestId` 的 `STOPPED` `TURN_END`（含 Local 原生压缩回合）时直接采用，不重复关闭或另起停止回合。
+本分支的未关闭回合已不可能继续被模型推进时：回合内已有助手结果（含 `NATIVE_COMPACTION`）且工具结果齐全，直接复用该结果补写 `STOPPED` 的 `TURN_END`；尚无结果时，`INPUT` 回合须已有输入（含回合间通知被该回合接纳或输入段内的通知），其它回合原因允许直接追加取消错误屏障，按 `STOPPED` 关闭。空 `INPUT` 回合或工具结果不全时，先在当前历史切点以 `CANCELLED` 收尾再写独立 `STOP` 边界。驱动已在停止事务中写出 `STOPPED` 的 `TURN_END` 时直接采用，不重复关闭。
 
 ### 物理退出账本
 
-停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_TURN`）和后台 shell（`JOB`）每次执行的退出记录。
+停止回执说明 Server 已处理停止请求。要判断能否继续，还需分别核对本地驱动（`DRIVER`）、本地工具（`TOOL`）、远端调用（`REMOTE`）、原生进程范围（`LOCAL_EXECUTION`）和后台 shell（`JOB`）每次执行的退出记录。
 
 | 记录 | 确认范围 |
 | --- | --- |
@@ -138,7 +144,7 @@ flowchart TD
 
 本地日志按 `1 / 2 / 4 / 8 / 16 / 30` 秒退避重放，身份或不变量冲突每 30 秒核对。远端按 `1 / 2 / 4 / 8 / 15` 秒退避探测，总预算为 `EXEC 86752 秒`、`COPY 2150 秒`。
 
-删除要求 `converged()`，并额外拒绝已放弃退出、排队命令、未消费通知或未完成 Join。Worker 在逻辑步骤已关闭但 LOCAL_TURN 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
+删除要求 `converged()`，并额外拒绝已放弃退出、排队命令、未消费通知或未完成 Join。Worker 在逻辑步骤已关闭但 LOCAL_EXECUTION 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
 
 本分支无未确认执行且直接子 Join 和压缩结算均已完成后，新的用户或定制消息可让停止的分支恢复为 `RUNNABLE`。通知或设置不会自动恢复它。
 

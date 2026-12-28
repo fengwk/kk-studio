@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "properties": {
+    "op": {"type": "string", "enum": ["AVAILABLE", "PREPARE", "FORK", "INSPECT", "SNAPSHOT", "REBUILD", "MERGE_BASE", "DIFF", "READ"]},
+    "sessionId": {"type": "string", "minLength": 36, "description": "Canonical session UUID; required by all operations except AVAILABLE."},
+    "threadId": {"type": "string", "minLength": 36, "description": "Canonical thread UUID; required by PREPARE, FORK, INSPECT, SNAPSHOT and REBUILD."},
+    "commit": {"type": "string", "minLength": 40, "description": "Full lowercase hex object ID for FORK and READ."},
+    "operationId": {"type": "string", "minLength": 36, "description": "Canonical idempotency UUID for SNAPSHOT."},
+    "source": {"type": "string", "minLength": 40, "description": "Source commit for MERGE_BASE."},
+    "target": {"type": "string", "minLength": 40, "description": "Target commit for MERGE_BASE."},
+    "from": {"type": "string", "minLength": 40, "description": "Base commit for DIFF."},
+    "to": {"type": "string", "minLength": 40, "description": "Compared commit for DIFF."},
+    "filePath": {"type": "string", "minLength": 1, "description": "Canonical relative material path for READ."},
+    "maxBytes": {"type": "integer", "description": "Positive byte limit for READ, at most 524288."}
+  },
+  "required": ["op"],
+  "additionalProperties": false
+}

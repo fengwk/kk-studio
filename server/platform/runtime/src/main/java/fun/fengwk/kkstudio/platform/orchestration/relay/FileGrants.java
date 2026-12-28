@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.UploadGrant;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -739,7 +738,7 @@ public final class FileGrants {
     String creationKeyHash =
         request.createKey() == null
             ? null
-            : TempCreationBindingHash.sha256(userId, space, request.createKey());
+            : TempRelayAuthorization.creationKeyHash(userId, space, request.createKey());
     return authorization.authorizeUpload(
         userId,
         space,

@@ -87,15 +87,15 @@ export async function submitQuestionnaireAnswer(
       }
       return
     } else {
-      const { activeTurnId: turnId } = await harnessService.getThreadSnapshot(threadId)
-      if (!turnId) throw new Error('The active turn is unavailable')
+      const { activeControlId: controlId } = await harnessService.getThreadSnapshot(threadId)
+      if (!controlId) throw new Error('The active turn is unavailable')
       if (answers !== null && !Array.isArray(answers)) throw new Error('The questionnaire answer is unavailable')
       result = await interactionService.submitToolInput(
         threadId,
         interactionId,
         answers === null
-          ? { type: 'DECLINE', submissionId, turnId }
-          : { type: 'ANSWER', submissionId, turnId, questionId: interactionId, answers },
+          ? { type: 'DECLINE', submissionId, controlId }
+          : { type: 'ANSWER', submissionId, controlId, questionId: interactionId, answers },
       )
     }
   } catch (err) {

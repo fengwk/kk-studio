@@ -25,6 +25,7 @@ export interface AgentCreateDTO {
   tools: string[]
   skillIds: string[]
   useProjectSkills: boolean
+  allowDelegation: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -49,6 +50,7 @@ export interface AgentDTO {
   tools: string[]
   skillIds: string[]
   useProjectSkills: boolean
+  allowDelegation: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -84,6 +86,7 @@ export interface AgentUpdateDTO {
   tools: string[]
   skillIds: string[]
   useProjectSkills: boolean
+  allowDelegation: boolean
   subagentIds: string[]
   runtime?: string | null
   model?: string | null
@@ -282,7 +285,7 @@ export interface ChatSpaceScheduleRunPageDTO {
   olderCursor?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO.Result */
+/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome */
 export type ChatSpaceScheduleRunResult =
   | 'SUBMITTED'
   | 'SKIPPED'
@@ -303,7 +306,7 @@ export interface ChatSpaceScheduleTargetDTO {
   cwd?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO.Type */
+/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType */
 export type ChatSpaceScheduleTargetType =
   | 'NEW_SESSION'
   | 'CONTINUE'
@@ -346,12 +349,6 @@ export interface ChatSpaceSessionPositionDTO {
   expectedTreeVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Branch */
-export interface ChatSpaceTreeBranch {
-  id: string
-  title: string
-}
-
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO */
 export interface ChatSpaceTreeDTO {
   treeVersion: string
@@ -373,10 +370,44 @@ export interface ChatSpaceTreeSession {
   groupId?: string | null
   position: number
   title: string
-  branches: ChatSpaceTreeBranch[]
+  threads: ChatSpaceTreeThread[]
   environmentId: string
+  workspaceMode: 'MANAGED' | 'EXISTING'
   cwd: string
   createdByUserId: string
+}
+
+// BEGIN 手工预置 F004 merge-contract 契约，后续由集成方统一生成替换。
+export type ChatSpaceMergeStatus = 'PREPARING' | 'EXECUTING' | 'COMPLETED' | 'STOPPED' | 'FAILED'
+
+export interface ChatSpaceMergeDTO {
+  id: string
+  sourceThreadId: string
+  targetThreadId: string
+  status: ChatSpaceMergeStatus
+  sourceCommit: string | null
+  targetBefore: string | null
+  targetAfter: string | null
+  reason: string | null
+}
+
+export interface ChatSpaceMergeStateDTO {
+  active: ChatSpaceMergeDTO | null
+  last: ChatSpaceMergeDTO | null
+}
+
+export interface ChatSpaceMergeCreateDTO {
+  sourceThreadId: string
+  sourceHeadEntryId: string
+  targetHeadEntryId: string
+  instructions: string
+}
+// END 手工预置 F004 merge-contract 契约。
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Thread */
+export interface ChatSpaceTreeThread {
+  id: string
+  title: string
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO */
@@ -554,6 +585,7 @@ export type EntryType =
   | 'TURN_END'
   | 'NOTIFICATION'
   | 'SETTINGS'
+  | 'STOP'
 
 export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'ROOT',
@@ -569,6 +601,7 @@ export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'TURN_END',
   'NOTIFICATION',
   'SETTINGS',
+  'STOP',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO */
@@ -642,7 +675,7 @@ export interface EnvironmentEventDTO {
   message: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel */
+/** Java：fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventLevel */
 export type EnvironmentEventLevel =
   | 'INFO'
   | 'WARN'
@@ -652,7 +685,7 @@ export const ENVIRONMENT_EVENT_LEVEL_VALUES: readonly EnvironmentEventLevel[] = 
   'WARN',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType */
+/** Java：fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventType */
 export type EnvironmentEventType =
   | 'CONNECTING'
   | 'READY'
@@ -867,14 +900,14 @@ export type ExecutionExitKind =
   | 'DRIVER'
   | 'TOOL'
   | 'REMOTE'
-  | 'LOCAL_TURN'
+  | 'LOCAL_EXECUTION'
   | 'JOB'
 
 export const EXECUTION_EXIT_KIND_VALUES: readonly ExecutionExitKind[] = [
   'DRIVER',
   'TOOL',
   'REMOTE',
-  'LOCAL_TURN',
+  'LOCAL_EXECUTION',
   'JOB',
 ]
 
@@ -928,8 +961,8 @@ export interface HarnessActiveToolDTO {
 export interface HarnessActorThreadDTO {
   threadId: string
   name: string
-  status: string
-  currentActorId: string
+  status: ThreadRuntimeStatus
+  currentActorId?: string | null
   chatSpaceId: string
   chatSpaceName: string
   updatedAt: number
@@ -990,7 +1023,7 @@ export interface HarnessExecutionExitDTO {
   executionId: string
   kind: ExecutionExitKind
   registeredAt: number
-  turnId: string | null
+  controlId: string | null
   actorId: string | null
   expectedVersion: string
 }
@@ -1031,7 +1064,7 @@ export const HARNESS_IMAGE_INPUT_TIER_VALUES: readonly HarnessImageInputTier[] =
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobCancelDTO */
 export interface HarnessJobCancelDTO {
-  turnId: string
+  controlId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO */
@@ -1055,7 +1088,7 @@ export interface HarnessJobDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessLastExecutionDTO */
 export interface HarnessLastExecutionDTO {
-  turnId: string
+  turnStartEntryId: string
   endEntryId: string
   outcome: TurnEndOutcome
   endedAt: number
@@ -1186,13 +1219,13 @@ export interface HarnessThreadCommandDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO */
 export interface HarnessThreadCompactDTO {
   expectedHeadEntryId?: string | null
-  turnId?: string | null
+  controlId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO */
 export interface HarnessThreadCompactResultDTO {
   thread: HarnessThreadDTO
-  turnId: string
+  controlId: string
   turnStartEntryId: string
   childThreadId: string | null
 }
@@ -1218,7 +1251,7 @@ export interface HarnessThreadDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO */
 export interface HarnessThreadSnapshotDTO {
   thread: HarnessThreadDTO
-  activeTurnId?: string | null
+  activeControlId?: string | null
   currentActorId?: string | null
   localRuntimeCapabilities?: HarnessLocalRuntimeCapabilitiesDTO | null
   baseEntryId: string | null
@@ -1234,7 +1267,7 @@ export interface HarnessThreadSnapshotDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopDTO */
 export interface HarnessThreadStopDTO {
-  turnId: string
+  controlId: string
   stopRequestId: string
   expectedVersion: string
 }
@@ -1285,13 +1318,13 @@ export interface HarnessThreadTreeNodeDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO */
 export interface HarnessThreadYoloUpdateDTO {
-  turnId?: string | null
+  controlId?: string | null
   yoloEnabled: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessToolApprovalDTO */
 export interface HarnessToolApprovalDTO {
-  turnId: string
+  controlId: string
   decision: HarnessToolApprovalDecision
   decisionId: string
   reason?: string | null
@@ -1311,7 +1344,7 @@ export const HARNESS_TOOL_APPROVAL_DECISION_VALUES: readonly HarnessToolApproval
 export interface HarnessToolInputAnswer {
   type: 'ANSWER'
   submissionId: string
-  turnId: string
+  controlId: string
   questionId: string
   answers: (string[])[]
 }
@@ -1320,7 +1353,7 @@ export interface HarnessToolInputAnswer {
 export interface HarnessToolInputDecline {
   type: 'DECLINE'
   submissionId: string
-  turnId: string
+  controlId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessToolInputDTO */
@@ -1333,7 +1366,7 @@ export interface HarnessToolInputResultDTO {
   threadId: string
   toolInvocationId: string
   submissionId: string
-  actor: string
+  actorId: string
   acceptedAt: number
   materialized: boolean
 }
@@ -1343,7 +1376,7 @@ export interface HarnessTurnReceiptDTO {
   sessionId: string
   threadId: string
   commandSequence: string
-  turnId: string
+  controlId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO */
@@ -1351,7 +1384,7 @@ export interface HarnessTurnSubmissionDTO {
   expectedHeadEntryId?: string | null
   agentId?: string | null
   modelOverride?: HarnessModelOverrideDTO | null
-  turnId?: string | null
+  controlId?: string | null
   contents: HarnessUserMessageContentDTO[]
 }
 
@@ -1446,7 +1479,7 @@ export interface InteractionLocalQuestion {
   sessionId: string
   rootThreadId: string
   spaceId: string
-  turnId: string
+  controlId: string
   runId: string
   questionId: string
   answerStatus: InteractionLocalQuestionAnswerStatus
@@ -2096,7 +2129,7 @@ export interface ScheduleTriggerDTO {
   catchUpMinutes?: number | null
 }
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Frequency */
+/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency */
 export type ScheduleTriggerFrequency =
   | 'DAILY'
   | 'WEEKDAYS'
@@ -2112,7 +2145,7 @@ export const SCHEDULE_TRIGGER_FREQUENCY_VALUES: readonly ScheduleTriggerFrequenc
   'CRON',
 ]
 
-/** Java：fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO.Type */
+/** Java：fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType */
 export type ScheduleTriggerType =
   | 'REPEAT'
   | 'ONCE'
@@ -2320,7 +2353,7 @@ export interface StudioPasswordRequestDTO {
   newPassword: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.account.dto.StudioRole */
+/** Java：fun.fengwk.kkstudio.platform.account.role.StudioRole */
 export type StudioRole =
   | 'ADMIN'
   | 'USER'
@@ -2749,6 +2782,10 @@ export interface ApiRoutes {
     path: { receiptId: string; sessionId: string; spaceId: string }
     response: TempAttachmentArchiveControllerArchiveStatus
   }
+  'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge': {
+    path: { spaceId: string; threadId: string }
+    response: ChatSpaceMergeStateDTO
+  }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
     response: ChatSpaceTreeDTO
@@ -2961,6 +2998,11 @@ export interface ApiRoutes {
     path: { sourceId: string; spaceId: string }
     body: ChatSpaceBranchCreateDTO
     response: HarnessTurnReceiptDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge': {
+    path: { spaceId: string; threadId: string }
+    body: ChatSpaceMergeCreateDTO
+    response: ChatSpaceMergeDTO
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO

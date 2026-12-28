@@ -403,7 +403,7 @@ class ManualCompactionLifecycleRegressionTest {
         id,
         sessionId,
         parentId,
-        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, false, null),
         NOW);
   }
 

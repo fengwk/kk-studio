@@ -243,6 +243,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         assert.match(options.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/i)
         assert.equal(options.body.agentId, agentId)
         assert.equal(options.body.expectedHeadEntryId, thread.headEntryId)
+        assert.equal(Object.hasOwn(options.body, 'controlId'), false)
         assert.equal(Object.hasOwn(options.body, 'turnId'), false)
         assert.equal(options.body.contents.length, 1)
         const text = options.body.contents[0].text
@@ -292,7 +293,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         }
         return {
           status: 200,
-          json: { sessionId, threadId, turnId: randomUUID(), commandSequence: sequence },
+          json: { sessionId, threadId, controlId: randomUUID(), commandSequence: sequence },
         }
       }
       throw new Error(`Unexpected mock request: ${method} ${url}`)
@@ -355,6 +356,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           tools: [],
           skillIds: [],
           useProjectSkills: false,
+          allowDelegation: false,
           subagentIds: [],
           launchArgs: [],
         })

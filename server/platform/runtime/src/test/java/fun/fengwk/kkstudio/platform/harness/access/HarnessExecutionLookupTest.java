@@ -67,7 +67,6 @@ class HarnessExecutionLookupTest {
             new TurnIdentity.AgentRef(CHILD_AGENT, OWNER, "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT, ENVIRONMENT_OWNER, "/work"),
             List.of(ROOT_AGENT, PARENT_AGENT),
-            new UUID(0, 13),
             0);
     when(placements.threadRoots(List.of(ROOT_THREAD)))
         .thenReturn(
@@ -98,7 +97,6 @@ class HarnessExecutionLookupTest {
             new TurnIdentity.AgentRef(PARENT_AGENT, OWNER, "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT, ENVIRONMENT_OWNER, "/work"),
             List.of(ROOT_AGENT),
-            new UUID(0, 13),
             0);
     when(placements.threadRoots(List.of(ROOT_THREAD)))
         .thenReturn(

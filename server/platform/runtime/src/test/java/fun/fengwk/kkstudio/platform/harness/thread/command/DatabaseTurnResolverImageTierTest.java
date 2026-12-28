@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.TokenEstimator;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
@@ -98,8 +99,7 @@ class DatabaseTurnResolverImageTierTest {
             .id(AGENT_ID)
             .ownerUserId(ACTOR_ID)
             .name("assistant")
-            .driver(BuiltinExecution.DRIVER)
-            .defaultModelId(MODEL_ID)
+            .config(new AgentConfig.Builtin(MODEL_ID, null, null, List.of()))
             .version(1L)
             .build();
     AgentRuntimeReader agentRuntimes = mock(AgentRuntimeReader.class);
@@ -153,7 +153,6 @@ class DatabaseTurnResolverImageTierTest {
             new TurnIdentity.AgentRef(AGENT_ID, ACTOR_ID, BuiltinExecution.DRIVER),
             null,
             List.of(),
-            ROOT_ID,
             0);
     return new EntryPath(
         List.of(

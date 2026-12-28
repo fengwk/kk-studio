@@ -153,8 +153,7 @@ class ThreadContextClassifierTest {
                 entry(
                     TURN_END_ID,
                     ASSISTANT_ID,
-                    new TurnEndPayload(
-                        TURN_START_ID, TurnEndOutcome.COMPLETED, true, null, null))));
+                    new TurnEndPayload(TURN_START_ID, TurnEndOutcome.COMPLETED, true, null))));
     assertEquals(
         ThreadContext.IdleOrHistorical.class,
         classifier
@@ -833,8 +832,7 @@ class ThreadContextClassifierTest {
             entry(
                 TURN_END_ID,
                 ASSISTANT_ID,
-                new TurnEndPayload(
-                    TURN_START_ID, TurnEndOutcome.COMPLETED, continueModel, null, null))));
+                new TurnEndPayload(TURN_START_ID, TurnEndOutcome.COMPLETED, continueModel, null))));
   }
 
   private static EntryPayload userMessage() {

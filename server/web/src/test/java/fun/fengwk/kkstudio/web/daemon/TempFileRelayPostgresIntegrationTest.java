@@ -24,13 +24,14 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
-import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
@@ -157,7 +158,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       int count = jdbc.queryForObject("select count(*) from temp_upload", Integer.class);
       assertEquals(2, count, "only the successful session and draft uploads register receipts");
       assertEquals(
-          TempCreationBindingHash.sha256(actor, space, CREATE_KEY),
+          TempRelayAuthorization.creationKeyHash(actor, space, CREATE_KEY),
           jdbc.queryForObject(
               "select creation_key_hash from temp_upload where id = ? and owner_user_id = ? and space_id = ? and session_id is null and environment_id = ? and cwd = ?",
               String.class,
@@ -244,7 +245,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                 createdSession,
                 draftReceipt));
         assertEquals(
-            TempCreationBindingHash.sha256(actor, space, CREATE_KEY),
+            TempRelayAuthorization.creationKeyHash(actor, space, CREATE_KEY),
             jdbc.queryForObject(
                 "select creation_key_hash from temp_upload where id = ? and session_id = ? and consumed_at is not null",
                 String.class,
@@ -386,7 +387,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
                       agent.executionOverride(),
                       new AgentMessage(
                           AgentMessageRole.USER, List.of(new TempReceiptMessageContent(receipt))),
-                      agent.ref(),
+                      AgentRuntimeAdapter.ref(agent),
                       grant.placement(),
                       grant.spaceId(),
                       null);

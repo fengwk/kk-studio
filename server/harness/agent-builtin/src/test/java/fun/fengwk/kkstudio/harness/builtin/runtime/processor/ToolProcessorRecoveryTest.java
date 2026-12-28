@@ -1001,7 +1001,7 @@ class ToolProcessorRecoveryTest {
             tool.decideApproval(
                 ToolApprovalDecision.DENIED,
                 id(1L),
-                "actor",
+                id(2L),
                 "no",
                 ToolProcessorTestSupport.NOW,
                 ToolProcessorTestSupport.NOW));

@@ -77,7 +77,7 @@ describe('MetaMessageBlock', () => {
     }
 
     render(<EntryCutContext.Provider value={{ fork: requestFork, branch: requestBranch }}><MetaMessageBlock message={message} /></EntryCutContext.Provider>)
-    fireEvent.click(screen.getByRole('button', { name: '从此处新建会话' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制会话' }))
     expect(requestFork).toHaveBeenCalledWith('turn-end-id')
     fireEvent.click(screen.getByRole('button', { name: '从此处分支' }))
     expect(requestBranch).toHaveBeenCalledWith('turn-end-id')

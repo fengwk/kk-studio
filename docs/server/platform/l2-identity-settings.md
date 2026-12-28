@@ -56,7 +56,7 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 
 - 内置 Agent 用名称标识。本地 Agent 的选择、排序和冲突判断使用「环境名/Agent 名称」，定义中的 `environmentName` 在导入环境后解析为 ID。子代理引用写裸名称只匹配内置 Agent，本地 Agent 必须写 `{name, environment}`。缺少子代理时，引用它的条目列入 `skipped`，`reason` 指明缺失名称。
 - 已删除环境上的本地 Agent 及直接或间接依赖它的父 Agent 不进入可选清单，全选也不会导出。显式请求这些条目返回 `AGENT_ENVIRONMENT_UNAVAILABLE`，需先重新绑定环境。不会改用同名内置 Agent。
-- `skills` 按选择顺序导出名称，`useProjectSkills` 仅在开启时写入。不导出宿主程序、技能仓库、令牌或技能文件。导入按当前用户技能库精确匹配名称；缺失技能单独列为跳过项，确认部分导入后保留 Agent 和其余技能。
+- `skills` 按选择顺序导出名称，`useProjectSkills` 和 `allowDelegation` 仅在开启时写入。导入时省略表示关闭。`allowDelegation` 只允许所有者本人发起跨会话委派，不授予内部子 Agent 权限。不导出宿主程序、技能仓库、令牌或技能文件。导入按当前用户技能库精确匹配名称；缺失技能单独列为跳过项，确认部分导入后保留 Agent 和其余技能。
 
 ### 管理员系统设置与 YAML 限制
 

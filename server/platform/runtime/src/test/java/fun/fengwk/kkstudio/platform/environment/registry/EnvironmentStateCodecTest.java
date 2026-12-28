@@ -6,11 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
-
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * EnvironmentStateCodec 的事件往返与 fail-closed 测试。
@@ -28,6 +26,51 @@ class EnvironmentStateCodecTest {
     assertNull(codec.decodeCapabilities(null));
     assertEquals(List.of(), codec.decodeCapabilities("[]"));
     assertEquals(List.of("exec"), codec.decodeCapabilities("[\"exec\"]"));
+  }
+
+  @Test
+  void configurationProblemsDecodeToDomainValuesAndFailClosed() {
+    String json = "[{\"capability\":\"lsp\",\"version\":0,\"code\":\"INVALID\",\"field\":null}]";
+    assertEquals(
+        List.of(new EnvironmentConfigurationProblem("lsp", 0L, "INVALID", null)),
+        codec.decodeConfigurationProblems(json));
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            codec.decodeConfigurationProblems(
+                "[{\"capability\":\"lsp\",\"version\":-1,\"code\":\"INVALID\",\"field\":null}]"));
+    assertThrows(
+        RuntimeException.class,
+        () ->
+            codec.decodeConfigurationProblems(
+                "[{\"capability\":\"lsp\",\"version\":1,\"code\":\"INVALID\",\"field\":null,\"x\":1}]"));
+  }
+
+  @Test
+  void connectionSnapshotPreservesUnnegotiatedNullVersusNegotiatedEmptyCapabilities() {
+    UUID node = UUID.randomUUID();
+    EnvironmentConnection unnegotiated =
+        new EnvironmentConnection(
+            node,
+            UUID.randomUUID(),
+            LiveEnvironmentStatus.OFFLINE,
+            null,
+            List.of(),
+            NOW,
+            NOW.plusSeconds(60),
+            null);
+    EnvironmentConnection negotiatedEmpty =
+        new EnvironmentConnection(
+            node,
+            UUID.randomUUID(),
+            LiveEnvironmentStatus.OFFLINE,
+            null,
+            List.of(),
+            NOW,
+            NOW.plusSeconds(60),
+            List.of());
+    assertNull(unnegotiated.enabledCapabilities());
+    assertEquals(List.of(), negotiatedEmpty.enabledCapabilities());
   }
 
   /** 测试意图：单条事件编码结果可在事件数组中正确解码，并保留时间、级别、类型与去敏消息。 */

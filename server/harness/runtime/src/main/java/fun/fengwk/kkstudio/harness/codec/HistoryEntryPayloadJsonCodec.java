@@ -12,6 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -32,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -50,6 +52,8 @@ import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * history Entry payload 的严格、确定性 JSON codec：{@link RootPayload} / {@link TurnStartPayload} / {@link
@@ -89,7 +93,8 @@ public final class HistoryEntryPayloadJsonCodec {
       orderedSet("summaryText", "assistantMetadata");
   private static final Set<String> SETTINGS_FIELDS = orderedSet("settings", "ownerThreadId");
   private static final Set<String> TURN_END_FIELDS =
-      orderedSet("turnStartEntryId", "outcome", "continueModel", "reason", "closeRequestId");
+      orderedSet("turnStartEntryId", "outcome", "continueModel", "reason");
+  private static final Set<String> STOP_FIELDS = orderedSet("reason");
   private static final Set<String> ERROR_FIELDS = orderedSet("code", "message");
   private static final Set<String> ERROR_OPTIONAL_FIELDS = orderedSet("metadata");
   private static final Set<String> FAILURE_METADATA_FIELDS =
@@ -124,6 +129,7 @@ public final class HistoryEntryPayloadJsonCodec {
       case AssistantAbortedPayload value -> encodeAssistantAborted(value);
       case CompactionPayload value -> encodeCompaction(value);
       case TurnEndPayload value -> encodeTurnEnd(value);
+      case StopPayload value -> encodeStop(value);
       case NotificationPayload value -> encodeNotification(value);
       case SettingsPayload value -> encodeSettings(value);
     };
@@ -134,8 +140,15 @@ public final class HistoryEntryPayloadJsonCodec {
    * IllegalArgumentException}。
    */
   public EntryPayload decode(EntryType type, String json) {
+    return decode(type, json, UNRESOLVED_IDENTITY);
+  }
+
+  /** 按 {@code identity} 引用 UUID 通过平台快照解析器恢复内存 {@link TurnIdentity}；缺失快照直接拒绝。 */
+  public EntryPayload decode(
+      EntryType type, String json, Function<UUID, TurnIdentity> identityResolver) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(json, "json");
+    Objects.requireNonNull(identityResolver, "identityResolver");
     JsonNode root;
     try {
       root = JsonCodecSupport.readTree(MAPPER, json);
@@ -146,17 +159,24 @@ public final class HistoryEntryPayloadJsonCodec {
     if (root == null || root.isMissingNode()) {
       throw new IllegalArgumentException("malformed " + type.name() + " entry payload JSON");
     }
-    return decodeNode(type, root);
+    return decodeNode(type, root, identityResolver);
   }
 
   /** 从任意 {@link JsonNode} 按 {@link EntryType} 解码 payload。 */
   public EntryPayload decodeNode(EntryType type, JsonNode value) {
+    return decodeNode(type, value, UNRESOLVED_IDENTITY);
+  }
+
+  /** 从任意 {@link JsonNode} 解码 payload，并用给定解析器按引用恢复 {@code identity}。 */
+  public EntryPayload decodeNode(
+      EntryType type, JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     Objects.requireNonNull(type, "type");
     Objects.requireNonNull(value, "value");
+    Objects.requireNonNull(identityResolver, "identityResolver");
     return switch (type) {
       case ROOT -> decodeRoot(value);
       case SYSTEM -> HistorySystemJsonCodec.decodeSystem(value);
-      case TURN_START -> decodeTurnStart(value);
+      case TURN_START -> decodeTurnStart(value, identityResolver);
       case MESSAGE -> decodeMessage(value);
       case MODEL_ATTEMPT_FAILURE -> decodeModelAttemptFailure(value);
       case NATIVE_COMPACTION -> decodeNativeCompaction(value);
@@ -165,6 +185,7 @@ public final class HistoryEntryPayloadJsonCodec {
       case ASSISTANT_ABORTED -> decodeAssistantAborted(value);
       case COMPACTION -> decodeCompaction(value);
       case TURN_END -> decodeTurnEnd(value);
+      case STOP -> decodeStop(value);
       case NOTIFICATION -> decodeNotification(value);
       case SETTINGS -> decodeSettings(value);
     };
@@ -189,7 +210,7 @@ public final class HistoryEntryPayloadJsonCodec {
       node.set("compaction", HistoryTurnStartJsonCodec.encodeCompactionStart(value.compaction()));
     }
     if (value.identity() != null) {
-      node.set("identity", MAPPER.valueToTree(value.identity()));
+      node.put("identity", value.identity().turnId().toString());
     }
     return node;
   }
@@ -222,7 +243,7 @@ public final class HistoryEntryPayloadJsonCodec {
     attemptNode.put("thinking", attempt.thinking());
     node.set("attempt", attemptNode);
     ObjectNode modelNode = NODES.objectNode();
-    modelNode.put("modelName", value.model().modelName());
+    modelNode.put("modelRef", value.model().modelRef());
     if (value.model().variant() == null) {
       modelNode.putNull("variant");
     } else {
@@ -300,11 +321,12 @@ public final class HistoryEntryPayloadJsonCodec {
     } else {
       node.put("reason", value.reason().name());
     }
-    if (value.closeRequestId() == null) {
-      node.putNull("closeRequestId");
-    } else {
-      node.put("closeRequestId", value.closeRequestId().toString());
-    }
+    return node;
+  }
+
+  private static ObjectNode encodeStop(StopPayload value) {
+    ObjectNode node = NODES.objectNode();
+    node.put("reason", value.reason().name());
     return node;
   }
 
@@ -382,7 +404,30 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.decodeBranchSettings(node.get("settings"), "ROOT.settings"));
   }
 
-  private static TurnStartPayload decodeTurnStart(JsonNode value) {
+  private static final Function<UUID, TurnIdentity> UNRESOLVED_IDENTITY =
+      id -> {
+        throw new IllegalArgumentException(
+            "turn identity reference " + id + " requires platform snapshot resolution");
+      };
+
+  static TurnIdentity resolveIdentity(
+      JsonNode node, String context, Function<UUID, TurnIdentity> identityResolver) {
+    if (node == null || !node.isString()) {
+      throw new IllegalArgumentException(context + " must be a canonical UUID reference string");
+    }
+    UUID reference = Uuids.parseCanonical(node.stringValue(), context);
+    TurnIdentity resolved = identityResolver.apply(reference);
+    if (resolved == null) {
+      throw new IllegalArgumentException(context + " snapshot " + reference + " does not exist");
+    }
+    if (!reference.equals(resolved.turnId())) {
+      throw new IllegalArgumentException(context + " snapshot control target mismatch");
+    }
+    return resolved;
+  }
+
+  private static TurnStartPayload decodeTurnStart(
+      JsonNode value, Function<UUID, TurnIdentity> identityResolver) {
     ObjectNode node = object(value, "TURN_START");
     JsonCodecSupport.requireFields(node, TURN_START_FIELDS, Set.of("identity"), "TURN_START");
     return new TurnStartPayload(
@@ -391,8 +436,7 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "TURN_START"),
         HistoryTurnStartJsonCodec.decodeNullableCompactionStart(node.get("compaction")),
         node.has("identity")
-            ? StrictJson.standard()
-                .read(node.get("identity"), TurnIdentity.class, "TURN_START.identity")
+            ? resolveIdentity(node.get("identity"), "TURN_START.identity", identityResolver)
             : null);
   }
 
@@ -433,10 +477,10 @@ public final class HistoryEntryPayloadJsonCodec {
             JsonCodecSupport.text(attemptNode, "thinking"));
     ObjectNode modelNode = object(node.get("model"), "MODEL_ATTEMPT_FAILURE.model");
     JsonCodecSupport.requireFields(
-        modelNode, orderedSet("modelName", "variant"), "MODEL_ATTEMPT_FAILURE.model");
+        modelNode, orderedSet("modelRef", "variant"), "MODEL_ATTEMPT_FAILURE.model");
     ModelSelection model =
         ModelSelection.model(
-            JsonCodecSupport.text(modelNode, "modelName"),
+            JsonCodecSupport.text(modelNode, "modelRef"),
             modelNode.get("variant").isNull() ? null : JsonCodecSupport.text(modelNode, "variant"));
     Instant requestedAt =
         node.get("requestedAt").isNull()
@@ -522,8 +566,14 @@ public final class HistoryEntryPayloadJsonCodec {
         HistoryValueCodecs.requiredPositiveId(node, "turnStartEntryId", "TURN_END"),
         readEnum(TurnEndOutcome.class, JsonCodecSupport.text(node, "outcome"), "TURN_END.outcome"),
         JsonCodecSupport.requiredBoolean(node, "continueModel", "TURN_END"),
-        HistoryValueCodecs.nullableEnum(TurnEndReason.class, node, "reason", "TURN_END.reason"),
-        HistoryValueCodecs.nullablePositiveId(node, "closeRequestId", "TURN_END"));
+        HistoryValueCodecs.nullableEnum(TurnEndReason.class, node, "reason", "TURN_END.reason"));
+  }
+
+  private static StopPayload decodeStop(JsonNode value) {
+    ObjectNode node = object(value, "STOP");
+    JsonCodecSupport.requireFields(node, STOP_FIELDS, "STOP");
+    return new StopPayload(
+        readEnum(TurnEndReason.class, JsonCodecSupport.text(node, "reason"), "STOP.reason"));
   }
 
   static NotificationPayload decodeNotification(JsonNode value) {

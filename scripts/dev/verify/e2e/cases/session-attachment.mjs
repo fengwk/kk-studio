@@ -112,7 +112,7 @@ registerCase({
       })
       cleanup.sessionId = session.sessionId
       cleanup.threadId = session.threadId
-      cleanup.turnId = await submitImageTurn(ctx, session.threadId, catalog.agent.id, [
+      await submitImageTurn(ctx, session.threadId, catalog.agent.id, [
         { type: 'TEXT', text: marker }, { type: 'ATTACHMENT', uploadId: upload.id },
       ])
       await waitForQuiescentThread(ctx, session.threadId)
@@ -149,7 +149,6 @@ registerCase({
     let held = null
     let unrelated = null
     let threadId = null
-    let activeTurnId = null
     let primaryError = null
 
     try {
@@ -181,7 +180,7 @@ registerCase({
         contents: null,
       })
       threadId = String(held.threadId)
-      activeTurnId = await submitImageTurn(ctx, threadId, catalog.agent.id, [{ type: 'TEXT', text: marker }])
+      await submitImageTurn(ctx, threadId, catalog.agent.id, [{ type: 'TEXT', text: marker }])
 
       const finalThread = await waitForQuiescentAllowingTool(ctx, threadId, 'read', {
         timeoutMs: 60_000,
@@ -223,7 +222,6 @@ registerCase({
         spaceId,
         sessionId: held?.sessionId,
         threadId,
-        turnId: activeTurnId,
       })
       primaryError ??= cleanupError
     }
@@ -233,10 +231,9 @@ registerCase({
 
 async function submitImageTurn(ctx, threadId, agentId, contents) {
   const { thread } = await getThreadSnapshot(ctx, threadId)
-  const receipt = await submitTurn(ctx, threadId, {
+  await submitTurn(ctx, threadId, {
     idempotencyKey: cid(), expectedHeadEntryId: thread.headEntryId, agentId, contents,
   })
-  return receipt.turnId
 }
 
 export function assertModelPng(request, toolCallId) {

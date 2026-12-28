@@ -25,7 +25,7 @@ const spaceTree: ChatSpaceTreeDTO = {
       groupId: nestedGroupId,
       position: 0,
       title: 'Origin',
-      branches: [],
+      threads: [], workspaceMode: 'EXISTING',
       environmentId: 'available',
       cwd: '/work/source',
       createdByUserId: userId,

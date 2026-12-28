@@ -502,7 +502,7 @@ class ToolExecutionGatewayAdmitTest {
         .decide(
             ToolApprovalDecision.ALLOWED,
             UUID.randomUUID(),
-            "actor",
+            UUID.randomUUID(),
             "approved",
             now.plusSeconds(1));
   }

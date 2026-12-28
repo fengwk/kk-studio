@@ -19,17 +19,18 @@ import java.util.UUID;
 
 /** Reads user-visible Thread paths within the execution's visible Chat Space. */
 @Component
-class ExecutionSessionHistory {
+public class ExecutionSessionHistory {
   // HarnessRuntime 通过 Shell 作业处理器、Daemon 与历史导出依赖会话历史。
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final SpaceAccess access;
 
-  ExecutionSessionHistory(ObjectProvider<HarnessRuntime> runtimes, SpaceAccess access) {
+  public ExecutionSessionHistory(ObjectProvider<HarnessRuntime> runtimes, SpaceAccess access) {
     this.runtimes = runtimes;
     this.access = access;
   }
 
-  ThreadState requireVisibleThread(Execution execution, UUID threadId) {
+  /** Returns a USER Thread whose Session is currently placed in the execution's space. */
+  public ThreadState requireVisibleThread(Execution execution, UUID threadId) {
     ThreadState thread = runtimes.getObject().findThreadState(threadId).orElse(null);
     if (thread == null || thread.kind() != ThreadKind.USER) {
       return null;
