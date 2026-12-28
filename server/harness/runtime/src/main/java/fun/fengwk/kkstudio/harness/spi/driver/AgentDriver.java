@@ -1,8 +1,8 @@
 package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -108,15 +108,15 @@ public interface AgentDriver {
   }
 
   /**
-   * 解析 candidate Turn；成功时只返回语义计划，具体私有状态由 {@code install} 提交。
+   * 解析 candidate Turn；成功时只返回语义计划，具体私有状态由 {@code install} 提交。只用于真实模型 Turn，父 Thread 压缩协调走 {@link
+   * #resolveCompaction}。
    *
-   * @param preparationJson 被消费的用户输入命令携带的 Driver 解释准备结果；没有时为 null
+   * @param preparationJson 被消费用户输入携带的 Driver 解释准备结果；没有时为 null
    */
   TurnResolution resolveTurn(
       UUID rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
-      CompactionPreparation preparation,
       String preparationJson);
 
   /** Resolves a candidate using this Driver's private read view in the planning transaction. */
@@ -124,10 +124,23 @@ public interface AgentDriver {
       UUID rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
-      CompactionPreparation preparation,
       String preparationJson,
       DriverStorage storage) {
-    return resolveTurn(rootSessionId, thread, candidatePath, preparation, preparationJson);
+    return resolveTurn(rootSessionId, thread, candidatePath, preparationJson);
+  }
+
+  /**
+   * 解析父 Thread 的非 Turn 压缩协调：candidatePath 含未持久化的开放 COMPACTION_START。SUMMARY 模式返回 {@link
+   * TurnResolution.Compaction} 或 Rejected；NATIVE 模式返回 {@link TurnResolution.Accepted}（其 install 以 COMPACTION_START 为锚点）或 Rejected。
+   */
+  default TurnResolution resolveCompaction(
+      UUID rootSessionId,
+      ThreadState thread,
+      EntryPath candidatePath,
+      String preparationJson,
+      DriverStorage storage) {
+    return new TurnResolution.Rejected(
+        new AssistantError("COMPACTION_UNSUPPORTED", "Driver does not support this compaction mode."));
   }
 
   /**

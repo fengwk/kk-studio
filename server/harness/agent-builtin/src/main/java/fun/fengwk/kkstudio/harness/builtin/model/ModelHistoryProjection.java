@@ -1,7 +1,8 @@
 package fun.fengwk.kkstudio.harness.builtin.model;
 
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -32,7 +33,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionPrompts;
-import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
+import fun.fengwk.kkstudio.harness.runtime.compaction.Compactions;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -42,8 +43,8 @@ import java.util.UUID;
 /**
  * 压缩感知的历史投影：把不可变 {@link EntryPath} 投影为 Provider messages，不改写 durable 历史。
  *
- * <p>路径上存在 complete 压缩时，以最新 complete 压缩的 summary 作为单个 wrapper USER 消息，并从其 cutEntryId
- * 继续投影。COMPACTION 控制 turn 内部、TURN 边界、MODEL_ATTEMPT_FAILURE 与 ASSISTANT_ERROR 不进入 Provider messages。
+ * <p>路径上存在 complete 摘要压缩时，以最新 complete 压缩的 summary 作为单个 wrapper USER 消息，并从其 cutEntryId
+ * 继续投影。COMPACTION_START…COMPACTION_END 协调区间内部、TURN 边界、MODEL_ATTEMPT_FAILURE 与 ASSISTANT_ERROR 不进入 Provider messages。
  *
  * <p>增量 system 变更紧跟下一条用户侧消息之后插入（{@code USER -> SYSTEM -> ASSISTANT}），避免前置到 USER 之前或把工具/系统变更切进
  * assistant 与 tool 结果之间。
@@ -62,7 +63,7 @@ final class ModelHistoryProjection {
   private int lastBaselineIndex;
   private int thinkingDropFrom = -1;
   private int thinkingDropBefore = -1;
-  private boolean inCompactionTurn;
+  private boolean inCompactionSpan;
   private Entry lastAssistantEntry;
 
   ModelHistoryProjection(
@@ -105,11 +106,11 @@ final class ModelHistoryProjection {
    * @return 从哪个 Entry 下标开始逐条投影
    */
   private int startAfterLatestCompaction(EntryPath path, List<Entry> entries) {
-    Optional<CompactionTurns.CompactionTurn> latest = CompactionTurns.latestComplete(path);
+    Optional<Compactions.CompactionSpan> latest = Compactions.latestComplete(path);
     if (latest.isEmpty()) {
       return 0;
     }
-    CompactionTurns.CompactionTurn complete = latest.get();
+    Compactions.CompactionSpan complete = latest.get();
     int cutIndex = indexOfId(entries, complete.freezing().cutEntryId());
     if (cutIndex < 0 || complete.resultIndex() < 0 || cutIndex > complete.resultIndex()) {
       throw new IllegalStateException(
@@ -131,17 +132,15 @@ final class ModelHistoryProjection {
 
   private void appendEntry(Entry entry, int index) {
     EntryPayload payload = entry.payload();
-    if (payload instanceof TurnStartPayload turnStart) {
-      if (turnStart.reason() == TurnStartReason.COMPACTION) {
-        inCompactionTurn = true;
-      }
+    if (payload instanceof CompactionStartPayload) {
+      inCompactionSpan = true;
       return;
     }
-    if (payload instanceof TurnEndPayload) {
-      inCompactionTurn = false;
+    if (payload instanceof CompactionEndPayload) {
+      inCompactionSpan = false;
       return;
     }
-    if (inCompactionTurn) {
+    if (inCompactionSpan || payload instanceof TurnStartPayload || payload instanceof TurnEndPayload) {
       return;
     }
     if (isIncrementalSystemChange(payload, index)) {

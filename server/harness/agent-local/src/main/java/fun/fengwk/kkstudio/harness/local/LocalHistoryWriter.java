@@ -4,8 +4,26 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
-import fun.fengwk.kkstudio.harness.api.history.*;
-import fun.fengwk.kkstudio.harness.api.session.*;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.NativeStepMetadata;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
@@ -43,61 +61,78 @@ public final class LocalHistoryWriter {
     var writer = new Batch(tx, run, thread, runtime);
     for (var action : actions) {
       if (action instanceof LocalStepAction.OpenStep open) {
-        if (writer.start == null) {
-          var first = writer.first;
-          writer.start =
-              writer.add(
-                  new TurnStartPayload(
-                      open.opening() instanceof LocalStepAction.Opening.Continuation
-                          ? TurnStartReason.CONTINUATION
-                          : TurnStartReason.INPUT,
-                      first.settings(),
-                      first.ownerThreadId(),
-                      null,
-                      first.identity()));
-        }
-        if (open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
-          for (String requestId : steer.requestIds()) {
-            var command = steerCommands.apply(requestId);
-            var input = (UserMessageCommandPayload) command.payload();
-            writer.add(new MessagePayload(input.message(), null, null));
-            tx.commands().update(List.of(command.markApplied(writer.start)));
+        if (!writer.compactSpan) {
+          if (writer.start == null) {
+            var first = writer.first;
+            writer.start =
+                writer.add(
+                    new TurnStartPayload(
+                        open.opening() instanceof LocalStepAction.Opening.Continuation
+                            ? TurnStartReason.CONTINUATION
+                            : TurnStartReason.INPUT,
+                        first.settings(),
+                        first.ownerThreadId(),
+                        first.identity()));
+          }
+          if (open.opening() instanceof LocalStepAction.Opening.SteerInputs steer) {
+            for (String requestId : steer.requestIds()) {
+              var command = steerCommands.apply(requestId);
+              var input = (UserMessageCommandPayload) command.payload();
+              writer.add(new MessagePayload(input.message(), null, null));
+              tx.commands().update(List.of(command.markApplied(writer.start)));
+            }
           }
         }
       } else if (action instanceof LocalStepAction.CloseStep close) {
-        if (close.outcome() == LocalStepAction.StepOutcome.FAILED) {
-          writer.add(
-              new AssistantErrorPayload(
-                  new AssistantError(close.errorCode(), close.errorMessage()), null));
+        if (writer.compactSpan) {
+          if (close.outcome() == LocalStepAction.StepOutcome.COMPLETED) {
+            writer.ensureNativeResult();
+            writer.closeCompaction(TurnEndOutcome.COMPLETED, null);
+          } else if (close.outcome() == LocalStepAction.StepOutcome.STOPPED) {
+            writer.endStoppedCompaction(closeRequestId, stopReason);
+          } else {
+            if (writer.canAppendResult()) {
+              writer.add(
+                  new AssistantErrorPayload(
+                      new AssistantError(close.errorCode(), close.errorMessage()), null));
+            }
+            writer.closeCompaction(TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED);
+          }
         } else {
-          UUID assistant =
+          if (close.outcome() == LocalStepAction.StepOutcome.FAILED) {
+            writer.add(
+                new AssistantErrorPayload(
+                    new AssistantError(close.errorCode(), close.errorMessage()), null));
+          } else {
+            UUID assistant =
+                writer.add(
+                    new MessagePayload(
+                        new AgentMessage(AgentMessageRole.ASSISTANT, close.contents()),
+                        new AssistantMessageMetadata(
+                            GenerationStopReason.COMPLETE,
+                            close.usage(),
+                            close.decodeMillis(),
+                            null,
+                            null,
+                            null,
+                            close.effort(),
+                            close.nativeStep()),
+                        null));
+            int index = 0;
+            for (var result : close.results()) {
               writer.add(
                   new MessagePayload(
-                      new AgentMessage(AgentMessageRole.ASSISTANT, close.contents()),
-                      new AssistantMessageMetadata(
-                          GenerationStopReason.COMPLETE,
-                          close.usage(),
-                          close.decodeMillis(),
-                          null,
-                          null,
-                          null,
-                          close.effort(),
-                          close.nativeStep()),
-                      null));
-          int index = 0;
-          for (var result : close.results()) {
-            writer.add(
-                new MessagePayload(
-                    new AgentMessage(AgentMessageRole.TOOL, List.of(result.content())),
-                    null,
-                    new ToolResultMetadata(
-                        result.invocationId(), assistant, index++, result.status(), null, null)));
+                      new AgentMessage(AgentMessageRole.TOOL, List.of(result.content())),
+                      null,
+                      new ToolResultMetadata(
+                          result.invocationId(), assistant, index++, result.status(), null, null)));
+            }
           }
-        }
-        switch (close.outcome()) {
-          case COMPLETED -> writer.end(TurnEndOutcome.COMPLETED, close.continues(), null);
-          case FAILED -> writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
-          case STOPPED -> writer.endStopped(closeRequestId, stopReason);
+          switch (close.outcome()) {
+            case COMPLETED -> writer.end(TurnEndOutcome.COMPLETED, close.continues(), null);
+            case FAILED -> writer.end(TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
+            case STOPPED -> writer.endStopped(closeRequestId, stopReason);
+          }
         }
       } else if (action instanceof LocalStepAction.WriteReceipt receipt) {
         writer.add(
@@ -115,39 +150,57 @@ public final class LocalHistoryWriter {
                 f.trigger(), f.preTokens(), f.postTokens(), null, f.durationMs()));
       } else if (action instanceof LocalStepAction.Finish finish) {
         String kind = finish.outcome().kind();
-        if (writer.start != null) {
-          boolean compact = writer.first.reason() == TurnStartReason.COMPACTION;
-          if (kind.equals("completed")) {
-            if (compact) {
-              if (!writer.compacted) {
-                writer.add(new NativeCompactionPayload("manual", null, null, null, null));
+        if (writer.compactSpan) {
+          if (!writer.compactionClosed) {
+            if (kind.equals("completed")) {
+              writer.ensureNativeResult();
+              writer.closeCompaction(TurnEndOutcome.COMPLETED, null);
+            } else if (kind.equals("aborted")) {
+              if (writer.canAppendResult() && closeRequestId != null && !writer.compacted) {
+                writer.add(
+                    new AssistantErrorPayload(
+                        new AssistantError(
+                            AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
+                        null));
               }
+              writer.endStoppedCompaction(closeRequestId, stopReason);
             } else {
-              writer.add(
-                  new MessagePayload(
-                      new AgentMessage(
-                          AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(""))),
-                      new AssistantMessageMetadata(
-                          GenerationStopReason.COMPLETE,
-                          null,
-                          null,
-                          null,
-                          null,
-                          null,
-                          null,
-                          new NativeStepMetadata(
-                              writer.runtime, null, null, null, null, null, null, false, false)),
-                      null));
+              if (writer.canAppendResult()) {
+                String code = finish.outcome().code();
+                writer.add(
+                    new AssistantErrorPayload(
+                        new AssistantError(
+                            code == null || code.isBlank() ? "COMPACTION_FAILED" : code,
+                            "The Local compaction failed."),
+                        null));
+              }
+              writer.closeCompaction(TurnEndOutcome.FAILED, TurnEndReason.TURN_FAILED);
             }
+          }
+        } else if (writer.start != null) {
+          if (kind.equals("completed")) {
+            writer.add(
+                new MessagePayload(
+                    new AgentMessage(
+                        AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(""))),
+                    new AssistantMessageMetadata(
+                        GenerationStopReason.COMPLETE,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new NativeStepMetadata(
+                            writer.runtime, null, null, null, null, null, null, false, false)),
+                    null));
             writer.end(TurnEndOutcome.COMPLETED, false, null);
           } else if (kind.equals("aborted")) {
-            if (!compact || (closeRequestId != null && !writer.compacted)) {
-              writer.add(
-                  new AssistantErrorPayload(
-                      new AssistantError(
-                          AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
-                      null));
-            }
+            writer.add(
+                new AssistantErrorPayload(
+                    new AssistantError(
+                        AssistantError.CANCELLED_CODE, "The Local turn was aborted."),
+                    null));
             writer.endStopped(closeRequestId, stopReason);
           } else {
             throw new IllegalStateException(
@@ -174,36 +227,78 @@ public final class LocalHistoryWriter {
     final LocalTurnStore.Turn run;
     final DriverCommit commit;
     final LocalTurnStore local;
-    final TurnStartPayload first;
+    final HistoryStartPayload first;
+    final boolean compactSpan;
+    final UUID compactionAnchorId;
     UUID head;
     UUID start;
     UUID lastEnd;
     String status;
     String runtime;
     boolean compacted;
+    boolean spanHasResult;
+    boolean compactionClosed;
 
     Batch(
         HarnessStore.Transaction tx, LocalTurnStore.Turn run, ThreadState thread, String runtime) {
       this.run = run;
       commit = DriverCommits.of(tx, LocalAgentDriver.ID);
       local = commit.privateStorage(LocalTurnStore.class);
-      first = (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
+      Entry startEntry = tx.entries().find(run.startEntryId()).orElseThrow();
+      EntryPayload startPayload = startEntry.payload();
+      this.first = (HistoryStartPayload) startPayload;
+      this.compactSpan = startPayload instanceof CompactionStartPayload;
+      this.compactionAnchorId = compactSpan ? startEntry.id() : null;
       this.runtime = runtime == null ? LocalAgentDriver.decodePlan(run.plan()).runtime() : runtime;
       head = thread.headEntryId();
-      var open = tx.entries().loadCurrent(head).openTurnStartEntry();
-      start = open == null ? null : open.id();
-      if (open != null && first.reason() == TurnStartReason.COMPACTION) {
+      if (compactSpan) {
         var path = tx.entries().loadPath(head).entries();
         boolean current = false;
         for (var entry : path) {
-          current |= entry.id().equals(open.id());
+          current |= entry.id().equals(compactionAnchorId);
           compacted |= current && entry.payload() instanceof NativeCompactionPayload;
         }
+        start = null;
+      } else {
+        var open = tx.entries().loadCurrent(head).openTurnStartEntry();
+        start = open == null ? null : open.id();
       }
       lastEnd = run.lastStepEntryId();
     }
 
+    boolean canAppendResult() {
+      return !compactionClosed && !spanHasResult;
+    }
+
+    void ensureNativeResult() {
+      if (!compacted) {
+        add(new NativeCompactionPayload("manual", null, null, null, null));
+        compacted = true;
+      }
+    }
+
+    void endStoppedCompaction(UUID request, TurnEndReason reason) {
+      if (request == null) {
+        closeCompaction(TurnEndOutcome.CANCELLED, TurnEndReason.CANCELLED);
+      } else {
+        closeCompaction(TurnEndOutcome.STOPPED, reason);
+      }
+    }
+
+    void closeCompaction(TurnEndOutcome outcome, TurnEndReason reason) {
+      if (!compactionClosed) {
+        lastEnd = add(new CompactionEndPayload(compactionAnchorId, outcome, false, reason));
+        compactionClosed = true;
+        local.closeStep(run.id(), lastEnd);
+      }
+    }
+
     UUID add(EntryPayload payload) {
+      if (compactSpan
+          && (payload instanceof NativeCompactionPayload
+              || payload instanceof AssistantErrorPayload)) {
+        spanHasResult = true;
+      }
       UUID id = commit.nextId();
       commit.insertEntry(new Entry(id, run.sessionId(), head, payload, commit.now()));
       head = id;

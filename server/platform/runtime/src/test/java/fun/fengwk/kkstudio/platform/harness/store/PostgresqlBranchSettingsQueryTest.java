@@ -61,10 +61,7 @@ class PostgresqlBranchSettingsQueryTest {
                           id,
                           baseline.sessionId(),
                           baseline.rootEntryId(),
-                          new TurnStartPayload(
-                              TurnStartReason.INPUT,
-                              expectedSettings,
-                              StoreTestSupport.OWNER_THREAD_ID),
+                          new TurnStartPayload(TurnStartReason.INPUT, expectedSettings, StoreTestSupport.OWNER_THREAD_ID),
                           StoreTestSupport.T1));
               return id;
             });

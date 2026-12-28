@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -94,12 +95,7 @@ class EntryPathTest {
             id(901L),
             SESSION_ID,
             baseline.id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT,
-                settings,
-                id(100L),
-                null,
-                new TurnIdentity(
+            new TurnStartPayload(TurnStartReason.INPUT, settings, id(100L), new TurnIdentity(
                     id(902L),
                     id(903L),
                     new UUID(0L, 999L),
@@ -1415,12 +1411,7 @@ class EntryPathTest {
         id,
         SESSION_ID,
         parentId,
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            settings,
-            OWNER_THREAD_ID,
-            CompactionStart.pending(trigger, id(1L)),
-            null),
+        new CompactionStartPayload(CompactionStart.pending(trigger, id(1L)), settings, OWNER_THREAD_ID, null),
         time(id));
   }
 
@@ -1527,12 +1518,7 @@ class EntryPathTest {
         id,
         SESSION_ID,
         parentId,
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            settings("native"),
-            OWNER_THREAD_ID,
-            CompactionStart.nativeRequest(),
-            null),
+        new CompactionStartPayload(CompactionStart.nativeRequest(), settings("native"), OWNER_THREAD_ID, null),
         time(id));
   }
 

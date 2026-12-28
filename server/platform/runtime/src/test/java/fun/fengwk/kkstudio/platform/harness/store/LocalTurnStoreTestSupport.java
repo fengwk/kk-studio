@@ -167,8 +167,7 @@ public final class LocalTurnStoreTestSupport {
                       start,
                       sessionId,
                       root,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT, settings, threadId, null, identity),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity),
                       tx.now()));
           tx.entries().insert(new Entry(input, sessionId, start, userMessagePayload(), tx.now()));
           tx.threads().insert(threadState(threadId, sessionId, input, 1, 0, tx.now(), tx.now()));

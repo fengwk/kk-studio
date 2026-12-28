@@ -444,12 +444,12 @@ class ManualCompactionLifecycleRegressionTest {
     }
 
     @Override
-    public Result resolve(
-        UUID threadId,
-        UUID rootSessionId,
-        EntryPath path,
-        CompactionPreparation preparation,
-        String preparationJson) {
+    public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+      return new CompactionResolved(4096);
+    }
+
+    @Override
+    public Result resolveCompaction(EntryPath path) {
       return new CompactionResolved(4096);
     }
   }

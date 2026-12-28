@@ -15,17 +15,18 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 
 import java.util.Set;
 
-/** TURN_START 的嵌套值形态：compaction start。 */
-final class HistoryTurnStartJsonCodec {
+/** COMPACTION_START 内嵌压缩元数据的值形态。 */
+final class HistoryCompactionJsonCodec {
 
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
-  private static final Set<String> COMPACTION_START_FIELDS =
+  private static final Set<String> COMPACTION_METADATA_FIELDS =
       orderedSet("mode", "trigger", "cutEntryId", "childThreadId", "joinInvocationId");
+  private static final String LABEL = "COMPACTION_START.compaction";
 
-  private HistoryTurnStartJsonCodec() {}
+  private HistoryCompactionJsonCodec() {}
 
-  static ObjectNode encodeCompactionStart(CompactionStart start) {
+  static ObjectNode encodeCompaction(CompactionStart start) {
     ObjectNode node = NODES.objectNode();
     node.put("mode", start.mode().name());
     node.put("trigger", start.trigger().name());
@@ -47,23 +48,20 @@ final class HistoryTurnStartJsonCodec {
     return node;
   }
 
-  static CompactionStart decodeNullableCompactionStart(JsonNode value) {
-    if (value.isNull()) {
-      return null;
-    }
-    ObjectNode node = object(value, "TURN_START.compaction");
-    JsonCodecSupport.requireFields(node, COMPACTION_START_FIELDS, "TURN_START.compaction");
+  static CompactionStart decodeCompaction(JsonNode value) {
+    ObjectNode node = object(value, LABEL);
+    JsonCodecSupport.requireFields(node, COMPACTION_METADATA_FIELDS, LABEL);
     return new CompactionStart(
         readEnum(
             CompactionMode.class,
             JsonCodecSupport.text(node, "mode"),
-            "TURN_START.compaction.mode"),
+            LABEL + ".mode"),
         readEnum(
             CompactionTrigger.class,
             JsonCodecSupport.text(node, "trigger"),
-            "TURN_START.compaction.trigger"),
-        HistoryValueCodecs.nullablePositiveId(node, "cutEntryId", "TURN_START.compaction"),
-        HistoryValueCodecs.nullablePositiveId(node, "childThreadId", "TURN_START.compaction"),
-        HistoryValueCodecs.nullablePositiveId(node, "joinInvocationId", "TURN_START.compaction"));
+            LABEL + ".trigger"),
+        HistoryValueCodecs.nullablePositiveId(node, "cutEntryId", LABEL),
+        HistoryValueCodecs.nullablePositiveId(node, "childThreadId", LABEL),
+        HistoryValueCodecs.nullablePositiveId(node, "joinInvocationId", LABEL));
   }
 }

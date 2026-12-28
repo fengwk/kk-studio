@@ -142,7 +142,7 @@ class HarnessRuntimeApiRecordsTest {
         new CompactThreadResult(thread, turnId, turnStartEntryId, childThreadId);
     assertEquals(thread, result.thread());
     assertEquals(turnId, result.turnId());
-    assertEquals(turnStartEntryId, result.turnStartEntryId());
+    assertEquals(turnStartEntryId, result.compactionStartEntryId());
     assertEquals(childThreadId, result.childThreadId());
     assertThrows(
         NullPointerException.class,

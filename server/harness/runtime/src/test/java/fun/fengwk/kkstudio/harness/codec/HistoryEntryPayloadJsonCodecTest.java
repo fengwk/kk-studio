@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -575,8 +577,7 @@ class HistoryEntryPayloadJsonCodecTest {
             id(7L),
             11L);
     TurnStartPayload payload =
-        TurnStartPayload.execution(
-            TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity);
+        TurnStartPayload.execution(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity);
 
     String encoded = CODEC.encode(payload);
     assertTrue(encoded.contains("\"identity\":{"));
@@ -612,8 +613,7 @@ class HistoryEntryPayloadJsonCodecTest {
             11L);
     ObjectNode encoded =
         CODEC.encodeNode(
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
+            new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity));
     for (Consumer<ObjectNode> corruption :
         List.<Consumer<ObjectNode>>of(
             node -> node.put("version", 7),
@@ -649,8 +649,7 @@ class HistoryEntryPayloadJsonCodecTest {
             11L);
     ObjectNode encoded =
         CODEC.encodeNode(
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
+            new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity));
     for (Consumer<ObjectNode> corruption :
         List.<Consumer<ObjectNode>>of(
             node -> node.remove("spaceId"),
@@ -685,8 +684,7 @@ class HistoryEntryPayloadJsonCodecTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            TurnStartPayload.execution(
-                TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, null, identity));
+            TurnStartPayload.execution(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity));
   }
 
   @Test
@@ -713,35 +711,52 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   @Test
-  void roundTripsCompactionStartMetadataInsideTurnStart() {
-    // A completed compaction freezes its trigger and branch identities on TURN_START.
+  void roundTripsCompactionStartMetadataOnCompactionStart() {
+    // A completed compaction freezes its trigger and branch identities on non-Turn COMPACTION_START.
     CompactionStart start =
         new CompactionStart(
             CompactionMode.SUMMARY, CompactionTrigger.THRESHOLD, id(50L), id(3L), id(2L));
-    TurnStartPayload payload =
-        new TurnStartPayload(TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, start, null);
+    CompactionStartPayload payload =
+        new CompactionStartPayload(start, settings(), OWNER_THREAD_ID, null);
 
-    assertEquals(payload, CODEC.decode(EntryType.TURN_START, CODEC.encode(payload)));
-    assertEquals(payload, CODEC.decodeNode(EntryType.TURN_START, CODEC.encodeNode(payload)));
+    assertEquals(payload, CODEC.decode(EntryType.COMPACTION_START, CODEC.encode(payload)));
+    assertEquals(payload, CODEC.decodeNode(EntryType.COMPACTION_START, CODEC.encodeNode(payload)));
 
     // pending compaction start（run group 全 null）往返
     CompactionStart pending = CompactionStart.pending(CompactionTrigger.THRESHOLD, id(4L));
-    TurnStartPayload pendingPayload =
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, pending, null);
+    CompactionStartPayload pendingPayload =
+        new CompactionStartPayload(pending, settings(), OWNER_THREAD_ID, null);
 
-    assertEquals(pendingPayload, CODEC.decode(EntryType.TURN_START, CODEC.encode(pendingPayload)));
+    assertEquals(pendingPayload, CODEC.decode(EntryType.COMPACTION_START, CODEC.encode(pendingPayload)));
     assertEquals(
-        pendingPayload, CODEC.decodeNode(EntryType.TURN_START, CODEC.encodeNode(pendingPayload)));
+        pendingPayload, CODEC.decodeNode(EntryType.COMPACTION_START, CODEC.encodeNode(pendingPayload)));
 
     CompactionStart nativeRequest = CompactionStart.nativeRequest();
-    TurnStartPayload nativePayload =
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION, settings(), OWNER_THREAD_ID, nativeRequest, null);
-    assertEquals(nativePayload, CODEC.decode(EntryType.TURN_START, CODEC.encode(nativePayload)));
+    CompactionStartPayload nativePayload =
+        new CompactionStartPayload(nativeRequest, settings(), OWNER_THREAD_ID, null);
+    assertEquals(nativePayload, CODEC.decode(EntryType.COMPACTION_START, CODEC.encode(nativePayload)));
     assertEquals(
-        nativePayload, CODEC.decodeNode(EntryType.TURN_START, CODEC.encodeNode(nativePayload)));
+        nativePayload, CODEC.decodeNode(EntryType.COMPACTION_START, CODEC.encodeNode(nativePayload)));
     assertTrue(CODEC.encode(nativePayload).contains("\"mode\":\"NATIVE\""));
+  }
+
+  @Test
+  void compactionEndRoundTripsAndTurnStartRejectsLegacyCompactionFields() {
+    CompactionEndPayload completed =
+        new CompactionEndPayload(id(9L), TurnEndOutcome.COMPLETED, true, null);
+    assertEquals(
+        completed,
+        CODEC.decode(EntryType.COMPACTION_END, CODEC.encode(completed)));
+    CompactionEndPayload failed =
+        new CompactionEndPayload(
+            id(9L), TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED);
+    assertEquals(failed, CODEC.decode(EntryType.COMPACTION_END, CODEC.encode(failed)));
+    var legacyNode = CODEC.encodeNode(new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID));
+    legacyNode.put("reason", "COMPACTION");
+    assertThrows(IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, legacyNode));
+    legacyNode.put("reason", "INPUT");
+    legacyNode.putNull("compaction");
+    assertThrows(IllegalArgumentException.class, () -> CODEC.decodeNode(EntryType.TURN_START, legacyNode));
   }
 
   @Test

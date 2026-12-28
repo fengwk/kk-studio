@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -189,12 +190,7 @@ class HarnessRuntimeStopContinuationTest {
                           historyStartId,
                           sessionId,
                           inputEndId,
-                          new TurnStartPayload(
-                              TurnStartReason.COMPACTION,
-                              settings(),
-                              threadId,
-                              compaction,
-                              TurnControlCommands.identity(
+                          new CompactionStartPayload(compaction, settings(), threadId, TurnControlCommands.identity(
                                   inputStartId, threadId, rootId, settings())),
                           T5));
               tx.entries()

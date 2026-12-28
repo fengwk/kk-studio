@@ -60,7 +60,7 @@ class PostgresqlCancelledChildAgentNameTest {
     var runtime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, sessionId, path, preparation, json) -> null),
+            builtinRegistry(store, (threadId, sessionId, path, json) -> null),
             () -> new CompactionConfig(20_000));
     var parent = seedThreadBaseline(store);
     var identity =

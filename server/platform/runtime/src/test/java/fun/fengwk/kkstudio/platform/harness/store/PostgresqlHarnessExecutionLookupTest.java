@@ -957,7 +957,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       start,
                       session,
                       root,
-                      new TurnStartPayload(TurnStartReason.INPUT, settings, thread, null, identity),
+                      new TurnStartPayload(TurnStartReason.INPUT, settings, thread, identity),
                       now));
           UUID input = tx.nextId();
           tx.entries()
@@ -1033,7 +1033,7 @@ class PostgresqlHarnessExecutionLookupTest {
             List.of(),
             userEntryId,
             0);
-    var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
+    var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, identity);
     var now = StoreTestSupport.T1;
     var call = new ToolCall(toolCallId, "shell", "{}");
     var binding =

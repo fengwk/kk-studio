@@ -123,7 +123,7 @@ class DatabaseTurnResolverImageTierTest {
 
     EntryPath acceptedPath = acceptedPath();
     TurnResolver.Result firstResult =
-        resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null, null);
+        resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null);
     ModelRequestSpec first =
         assertInstanceOf(TurnResolver.Resolved.class, firstResult, firstResult.toString()).spec();
     assertEquals(ImageInputTier.P720, first.imageInputTier());
@@ -132,7 +132,7 @@ class DatabaseTurnResolverImageTierTest {
     ModelRequestSpec next =
         assertInstanceOf(
                 TurnResolver.Resolved.class,
-                resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null, null))
+                resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath, null))
             .spec();
 
     assertEquals(ImageInputTier.P1080, next.imageInputTier());
@@ -162,8 +162,7 @@ class DatabaseTurnResolverImageTierTest {
                 TURN_START_ID,
                 SESSION_ID,
                 ROOT_ID,
-                new TurnStartPayload(
-                    TurnStartReason.INPUT, branchSettings, THREAD_ID, null, identity),
+                new TurnStartPayload(TurnStartReason.INPUT, branchSettings, THREAD_ID, identity),
                 NOW.plusSeconds(1))));
   }
 

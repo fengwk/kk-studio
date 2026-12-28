@@ -17,6 +17,8 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -82,7 +84,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
+    CompactionEndPayload end = (CompactionEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
     assertEquals(true, end.continueModel());
     assertNull(end.reason());
@@ -101,7 +103,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
+    CompactionEndPayload end = (CompactionEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.COMPLETED, end.outcome());
     assertEquals(false, end.continueModel());
     assertNull(end.reason());
@@ -116,7 +118,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
+    CompactionEndPayload end = (CompactionEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.FAILED, end.outcome());
     assertEquals(TurnEndReason.TURN_FAILED, end.reason());
     assertEquals(false, end.continueModel());
@@ -132,7 +134,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
+    CompactionEndPayload end = (CompactionEndPayload) path.head().payload();
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
@@ -149,11 +151,11 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    assertEquals(TurnStartReason.COMPACTION, ((TurnStartPayload) path.head().payload()).reason());
+    assertEquals(compactionAnchorId(fixture), path.head().id());
     assertNull(threadWork(fixture));
   }
 
-  /** 测试意图：只有 owner 自己的摘要压缩 Turn 等待子执行；其它 reason、非 owner 历史与原生压缩都返回 null。 */
+  /** 测试意图：只有 owner 自己的开放摘要压缩区间等待子执行；其它模式、非 owner 历史与原生压缩都返回 null。 */
   @Test
   void onlyTheOwnerSummaryTurnAwaitsAChild() {
     Fixture fixture = fixture(CompactionTrigger.THRESHOLD, ChildTerminal.COMPLETED);
@@ -168,27 +170,20 @@ class OwnerTurnSettlementTest {
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, fixture.ownerThreadId())));
+            new CompactionStartPayload(CompactionStart.nativeRequest(), SETTINGS, fixture.ownerThreadId(), null)));
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION, SETTINGS, id(9_000L), compaction, null)));
+            new CompactionStartPayload(compaction, SETTINGS, id(9_000L), null)));
     assertNull(
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                SETTINGS,
-                fixture.ownerThreadId(),
-                CompactionStart.nativeRequest(),
-                null)));
+            new CompactionStartPayload(CompactionStart.nativeRequest(), SETTINGS, fixture.ownerThreadId(), null)));
     assertEquals(
         compaction,
         OwnerTurnSettlement.awaitedSummary(
             ownerThread(fixture),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION, SETTINGS, fixture.ownerThreadId(), compaction, null)));
+            new CompactionStartPayload(compaction, SETTINGS, fixture.ownerThreadId(), null)));
   }
 
   private static void settle(Fixture fixture) {
@@ -197,13 +192,17 @@ class OwnerTurnSettlementTest {
         tx -> {
           ThreadState owner = tx.threads().lock(fixture.ownerThreadId()).orElseThrow();
           EntryPath path = tx.entries().loadPath(owner.headEntryId());
-          Entry openTurn = path.openTurnStart().orElseThrow();
-          TurnStartPayload start = (TurnStartPayload) openTurn.payload();
+          Entry openCompaction = path.openCompactionStart().orElseThrow();
+          CompactionStartPayload start = (CompactionStartPayload) openCompaction.payload();
           new OwnerTurnSettlement(
                   new DriverRegistry(new FakeAgentDriver("fake"), new FakeAgentDriver("builtin")))
-              .settle(tx, fixture.claim(), owner, path, start.compaction(), openTurn, tx.now());
+              .settle(tx, fixture.claim(), owner, path, start.compaction(), openCompaction, tx.now());
           return null;
         });
+  }
+
+  private static UUID compactionAnchorId(Fixture fixture) {
+    return fixture.store().transaction(tx -> tx.threads().find(fixture.ownerThreadId()).orElseThrow().headEntryId());
   }
 
   private static ThreadState ownerThread(Fixture fixture) {
@@ -230,7 +229,7 @@ class OwnerTurnSettlementTest {
     settle(fixture);
 
     EntryPath path = settledPath(fixture);
-    assertEquals(TurnEndOutcome.FAILED, ((TurnEndPayload) path.head().payload()).outcome());
+    assertEquals(TurnEndOutcome.FAILED, ((CompactionEndPayload) path.head().payload()).outcome());
     assertEquals("COMPACTION_BUDGET_EXCEEDED", errorPayload(path).error().code());
   }
 
@@ -374,8 +373,7 @@ class OwnerTurnSettlementTest {
                 compactionStartId,
                 sessionId,
                 turnEndId,
-                new TurnStartPayload(
-                    TurnStartReason.COMPACTION, SETTINGS, ownerThreadId, compaction, null),
+                new CompactionStartPayload(compaction, SETTINGS, ownerThreadId, null),
                 NOW));
     tx.threads().update(afterTurn.advanceHead(compactionStartId, NOW));
     return ownerThreadId;
@@ -534,7 +532,7 @@ class OwnerTurnSettlementTest {
   }
 
   private static TurnStartPayload turnStart(UUID ownerThreadId) {
-    return new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, ownerThreadId, null, null);
+    return new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, ownerThreadId, null);
   }
 
   private static MessagePayload userMessage(String text) {

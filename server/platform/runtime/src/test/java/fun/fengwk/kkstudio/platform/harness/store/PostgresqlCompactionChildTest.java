@@ -300,14 +300,9 @@ class PostgresqlCompactionChildTest {
 
   private static TurnStartPayload inputTurnStart(
       BranchSettings settings, UUID ownerThreadId, TurnIdentity identity) {
-    return new TurnStartPayload(
-        TurnStartReason.INPUT,
-        settings.agentId().equals(identity.agent().agentId())
+    return new TurnStartPayload(TurnStartReason.INPUT, settings.agentId().equals(identity.agent().agentId())
             ? settings
-            : new BranchSettings(identity.agent().agentId(), settings.execution()),
-        ownerThreadId,
-        null,
-        identity);
+            : new BranchSettings(identity.agent().agentId(), settings.execution()), ownerThreadId, identity);
   }
 
   /** 测试只需 Stop 的真实 Model 取消语义，不执行任何工具。 */
@@ -490,7 +485,6 @@ class PostgresqlCompactionChildTest {
               UUID threadId,
               UUID rootSessionId,
               EntryPath path,
-              CompactionPreparation preparation,
               String preparationJson) {
             if (preparation != null) {
               return new TurnResolver.CompactionResolved(4096);
@@ -1728,12 +1722,7 @@ class PostgresqlCompactionChildTest {
                       startId,
                       child.sessionId(),
                       child.headEntryId(),
-                      new TurnStartPayload(
-                          TurnStartReason.COMPACTION_BRANCH_INPUT,
-                          settings,
-                          childThreadId,
-                          null,
-                          identity),
+                      new TurnStartPayload(TurnStartReason.COMPACTION_BRANCH_INPUT, settings, childThreadId, identity),
                       T1));
           tx.entries().insert(new Entry(inputId, child.sessionId(), startId, instruction, T1));
           tx.entries()
@@ -2092,7 +2081,7 @@ class PostgresqlCompactionChildTest {
         identity == null
             ? branchSettings()
             : new BranchSettings(identity.agent().agentId(), branchSettings().execution());
-    return new TurnStartPayload(TurnStartReason.INPUT, settings, ownerThreadId, null, identity);
+    return new TurnStartPayload(TurnStartReason.INPUT, settings, ownerThreadId, identity);
   }
 
   /** 在基线历史之后追加一个仍要求续作的普通 INPUT turn。 */

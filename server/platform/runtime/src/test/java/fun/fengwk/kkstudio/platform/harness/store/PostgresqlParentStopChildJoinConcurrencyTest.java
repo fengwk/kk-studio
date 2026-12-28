@@ -259,7 +259,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
 
   private ThreadProcessor createThreadProcessor() {
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation, preparationJson) ->
+        (threadId, rootSessionId, path, preparationJson) ->
             new TurnResolver.Rejected(
                 new AssistantError("RESOLVER_REJECT", "no continuation in test"));
     return new ThreadProcessor(

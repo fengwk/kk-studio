@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -172,17 +173,11 @@ class HistoryEntryPayloadTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION, SETTINGS, OWNER_THREAD_ID, null, null));
+            new CompactionStartPayload(null, SETTINGS, OWNER_THREAD_ID, null));
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new TurnStartPayload(
-                TurnStartReason.INPUT,
-                SETTINGS,
-                OWNER_THREAD_ID,
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, OWNER_THREAD_ID),
-                null));
+            new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, null));
     TurnIdentity mismatch =
         new TurnIdentity(
             UUID.randomUUID(),
@@ -196,7 +191,7 @@ class HistoryEntryPayloadTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, null, mismatch));
+            new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, OWNER_THREAD_ID, mismatch));
   }
 
   @Test

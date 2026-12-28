@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -219,12 +220,7 @@ class EntryCurrentStateTest {
         entryId,
         SESSION,
         parentId,
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            settings,
-            OWNER,
-            CompactionStart.pending(CompactionTrigger.THRESHOLD, id(1L)),
-            null),
+        new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, id(1L)), settings, OWNER, null),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }
 

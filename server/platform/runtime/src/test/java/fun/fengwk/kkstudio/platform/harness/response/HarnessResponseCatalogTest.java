@@ -301,8 +301,7 @@ class HarnessResponseCatalogTest {
           entry(
               sessionId,
               entries.getLast().id(),
-              new TurnStartPayload(
-                  TurnStartReason.INPUT, settings, UUID.randomUUID(), null, null)));
+              new TurnStartPayload(TurnStartReason.INPUT, settings, UUID.randomUUID(), null)));
     }
 
     HarnessResponseCatalog.Lookup lookup = catalog.lookup(List.of(), entries, List.of());

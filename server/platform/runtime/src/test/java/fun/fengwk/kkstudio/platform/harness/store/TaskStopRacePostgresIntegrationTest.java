@@ -216,7 +216,7 @@ class TaskStopRacePostgresIntegrationTest {
 
   private ThreadProcessor createThreadProcessor() {
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation, preparationJson) -> rejectUnexpectedModel();
+        (threadId, rootSessionId, path, preparationJson) -> rejectUnexpectedModel();
     return new ThreadProcessor(
         store,
         builtinRegistry(store, resolver),

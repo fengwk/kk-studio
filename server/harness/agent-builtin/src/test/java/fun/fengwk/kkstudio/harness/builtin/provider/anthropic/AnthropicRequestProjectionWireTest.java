@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -352,15 +354,10 @@ class AnthropicRequestProjectionWireTest {
             id(10),
             SESSION_ID,
             id(9),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings(),
-                THREAD_ID,
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, id(5)),
-                null),
+            new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, id(5)), settings(), THREAD_ID, null),
             NOW));
     entries.add(new Entry(id(11), SESSION_ID, id(10), new CompactionPayload("summary", null), NOW));
-    entries.add(turnEnd(id(12), id(11), id(10), true));
+    entries.add(new Entry(id(12), SESSION_ID, id(11), new CompactionEndPayload(id(10), TurnEndOutcome.COMPLETED, true, null), NOW));
     entries.add(turnStart(id(13), id(12), TurnStartReason.INPUT));
     entries.add(new Entry(id(14), SESSION_ID, id(13), user("new question"), NOW));
     entries.add(

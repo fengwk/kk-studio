@@ -346,12 +346,7 @@ class ToolDispatchTest {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          SETTINGS,
-                          threadId,
-                          null,
-                          TurnControlCommands.identity(
+                      new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, threadId, TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, SETTINGS)),
                       NOW));
           ThreadState thread =

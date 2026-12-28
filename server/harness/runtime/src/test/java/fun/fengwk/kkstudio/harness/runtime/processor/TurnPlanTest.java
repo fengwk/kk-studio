@@ -53,20 +53,7 @@ class TurnPlanTest {
     EntryPath candidatePath = path(store, baseline.threadId());
     List<Entry> entries = candidatePath.entries();
     TurnPlan plan =
-        new TurnPlan(
-            baseline.threadId(),
-            baseline.sessionId(),
-            1L,
-            List.of(),
-            List.of(),
-            Map.of(),
-            entries,
-            candidatePath,
-            TestIds.id(99),
-            TestIds.id(100),
-            TurnStartReason.INPUT,
-            null,
-            null);
+        new TurnPlan(baseline.threadId(), baseline.sessionId(), 1L, List.of(), List.of(), Map.of(), entries, candidatePath, TestIds.id(99), TestIds.id(100), TurnStartReason.INPUT, null);
     assertEquals(baseline.threadId(), plan.threadId());
     assertEquals(TestIds.id(100), plan.candidateHeadEntryId());
     assertEquals(TurnStartReason.INPUT, plan.reason());
@@ -89,37 +76,11 @@ class TurnPlanTest {
     EntryPath candidatePath = path(store, baseline.threadId());
     // continuation 保留 message 命令（未消费）-> deferred wake。
     TurnPlan withDeferred =
-        new TurnPlan(
-            baseline.threadId(),
-            baseline.sessionId(),
-            1L,
-            List.of(message),
-            List.of(),
-            Map.of(),
-            candidatePath.entries(),
-            candidatePath,
-            TestIds.id(99),
-            TestIds.id(100),
-            TurnStartReason.CONTINUATION,
-            null,
-            null);
+        new TurnPlan(baseline.threadId(), baseline.sessionId(), 1L, List.of(message), List.of(), Map.of(), candidatePath.entries(), candidatePath, TestIds.id(99), TestIds.id(100), TurnStartReason.CONTINUATION, null);
     assertTrue(withDeferred.hasDeferredUserMessages());
     // 同一命令已被消费 -> 不需要 wake。
     TurnPlan consumed =
-        new TurnPlan(
-            baseline.threadId(),
-            baseline.sessionId(),
-            1L,
-            List.of(message),
-            List.of(message),
-            Map.of(),
-            candidatePath.entries(),
-            candidatePath,
-            TestIds.id(99),
-            TestIds.id(100),
-            TurnStartReason.CONTINUATION,
-            null,
-            null);
+        new TurnPlan(baseline.threadId(), baseline.sessionId(), 1L, List.of(message), List.of(message), Map.of(), candidatePath.entries(), candidatePath, TestIds.id(99), TestIds.id(100), TurnStartReason.CONTINUATION, null);
     assertFalse(consumed.hasDeferredUserMessages());
   }
 
@@ -154,18 +115,7 @@ class TurnPlanTest {
 
     TurnPlan plan =
         new TurnPlanBuilder()
-            .build(
-                baseline.threadId(),
-                source,
-                TurnStartReason.CONTINUATION,
-                queued,
-                notice.sequence(),
-                ids(7300),
-                NOW,
-                null,
-                false,
-                List.of(),
-                null);
+            .build(baseline.threadId(), source, TurnStartReason.CONTINUATION, queued, notice.sequence(), ids(7300), NOW, false, List.of(), null);
 
     assertEquals(List.of(), plan.consumedCommands());
     assertEquals(Map.of(), plan.appliedEntryIds());
@@ -206,18 +156,7 @@ class TurnPlanTest {
 
     TurnPlan overridden =
         new TurnPlanBuilder()
-            .build(
-                baseline.threadId(),
-                source,
-                TurnStartReason.INPUT,
-                List.of(withSettings),
-                withSettings.sequence(),
-                ids(7400),
-                NOW,
-                null,
-                false,
-                List.of(),
-                null);
+            .build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(withSettings), withSettings.sequence(), ids(7400), NOW, false, List.of(), null);
     assertEquals(
         override,
         ((TurnStartPayload) overridden.candidatePath().openTurnStart().orElseThrow().payload())
@@ -225,18 +164,7 @@ class TurnPlanTest {
 
     TurnPlan fallback =
         new TurnPlanBuilder()
-            .build(
-                baseline.threadId(),
-                source,
-                TurnStartReason.INPUT,
-                List.of(plain),
-                plain.sequence(),
-                ids(7500),
-                NOW,
-                null,
-                false,
-                List.of(),
-                null);
+            .build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(plain), plain.sequence(), ids(7500), NOW, false, List.of(), null);
     assertEquals(
         source.baseSettings(),
         ((TurnStartPayload) fallback.candidatePath().openTurnStart().orElseThrow().payload())
@@ -258,18 +186,7 @@ class TurnPlanTest {
 
     TurnPlan plan =
         new TurnPlanBuilder()
-            .build(
-                baseline.threadId(),
-                sourcePath,
-                TurnStartReason.INPUT,
-                List.of(custom),
-                1L,
-                ids(7_100L),
-                NOW,
-                null,
-                false,
-                List.of(),
-                null);
+            .build(baseline.threadId(), sourcePath, TurnStartReason.INPUT, List.of(custom), 1L, ids(7_100L), NOW, false, List.of(), null);
 
     assertEquals(List.of(custom), plan.consumedCommands());
     assertEquals(2, plan.candidateEntries().size());
@@ -304,8 +221,7 @@ class TurnPlanTest {
             previousStart,
             source.root().sessionId(),
             source.head().id(),
-            TurnStartPayload.execution(
-                TurnStartReason.INPUT, source.baseSettings(), baseline.threadId(), null, original),
+            TurnStartPayload.execution(TurnStartReason.INPUT, source.baseSettings(), baseline.threadId(), original),
             NOW));
     history.add(
         new Entry(
@@ -322,18 +238,7 @@ class TurnPlanTest {
 
     var plan =
         new TurnPlanBuilder()
-            .build(
-                baseline.threadId(),
-                source,
-                TurnStartReason.INPUT,
-                List.of(first, sibling, later),
-                later.sequence(),
-                ids(7200),
-                NOW,
-                null,
-                false,
-                List.of(),
-                null);
+            .build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(first, sibling, later), later.sequence(), ids(7200), NOW, false, List.of(), null);
 
     assertEquals(List.of(first, sibling, later), plan.consumedCommands());
     assertEquals(later.sequence(), plan.cutoffSequence());
@@ -381,18 +286,7 @@ class TurnPlanTest {
 
     var plan =
         new TurnPlanBuilder()
-            .build(
-                baseline.threadId(),
-                source,
-                TurnStartReason.INPUT,
-                List.of(user),
-                user.sequence(),
-                ids(7300),
-                NOW,
-                null,
-                true,
-                List.of(oldNotification),
-                null);
+            .build(baseline.threadId(), source, TurnStartReason.INPUT, List.of(user), user.sequence(), ids(7300), NOW, true, List.of(oldNotification), null);
 
     assertEquals(
         newIdentity, ((TurnStartPayload) plan.candidateEntries().getFirst().payload()).identity());
@@ -438,37 +332,11 @@ class TurnPlanTest {
     assertThrows(
         NullPointerException.class,
         () ->
-            new TurnPlan(
-                baseline.threadId(),
-                baseline.sessionId(),
-                0L,
-                List.of(),
-                List.of(),
-                Map.of(),
-                List.of(),
-                null,
-                TestIds.id(99),
-                TestIds.id(100),
-                TurnStartReason.INPUT,
-                null,
-                null));
+            new TurnPlan(baseline.threadId(), baseline.sessionId(), 0L, List.of(), List.of(), Map.of(), List.of(), null, TestIds.id(99), TestIds.id(100), TurnStartReason.INPUT, null));
     assertThrows(
         NullPointerException.class,
         () ->
-            new TurnPlan(
-                baseline.threadId(),
-                baseline.sessionId(),
-                0L,
-                List.of(),
-                List.of(),
-                Map.of(),
-                List.of(),
-                candidatePath,
-                TestIds.id(99),
-                TestIds.id(100),
-                null,
-                null,
-                null));
+            new TurnPlan(baseline.threadId(), baseline.sessionId(), 0L, List.of(), List.of(), Map.of(), List.of(), candidatePath, TestIds.id(99), TestIds.id(100), null, null));
   }
 
   private static TurnPlan validPlan(
@@ -478,19 +346,6 @@ class TurnPlanTest {
       EntryPath candidatePath,
       UUID turnStartEntryId,
       UUID candidateHeadEntryId) {
-    return new TurnPlan(
-        threadId,
-        sessionId,
-        cutoffSequence,
-        List.of(),
-        List.of(),
-        Map.of(),
-        candidatePath.entries(),
-        candidatePath,
-        turnStartEntryId,
-        candidateHeadEntryId,
-        TurnStartReason.INPUT,
-        null,
-        null);
+    return new TurnPlan(threadId, sessionId, cutoffSequence, List.of(), List.of(), Map.of(), candidatePath.entries(), candidatePath, turnStartEntryId, candidateHeadEntryId, TurnStartReason.INPUT, null);
   }
 }

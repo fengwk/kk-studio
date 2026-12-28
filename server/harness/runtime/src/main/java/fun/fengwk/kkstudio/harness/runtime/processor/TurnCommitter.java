@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -11,12 +10,10 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.runtime.CompactionChildSpawn;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
-import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -32,7 +29,7 @@ import java.util.UUID;
 
 /**
  * Turn 计划的原子提交：在已锁定 Session / Thread / Claim 的当前事务内按低序 mutation 写入 TURN_START + Message + Command
- * markers + Thread 更新 + Driver 私有 Turn 状态与 Work（accepted / compaction），或 AssistantError + FAILED
+ * markers + Thread 更新 + Driver 私有 Turn 状态与 Work（accepted），或 AssistantError + FAILED
  * TURN_END（rejected）。
  *
  * <p>本类只负责把已解析的计划落库并完成 claim；解析、锁序与状态分类由 {@link ThreadProcessor} 承担。
@@ -48,7 +45,7 @@ final class TurnCommitter {
   /**
    * 在调用方事务内提交一次已解析的 turn plan。
    *
-   * <p>accepted 与 compaction 都推进 head 与输入水位并完成 claim；rejected 追加失败边界、结算 Join，仅在仍保留合法 deferred
+   * <p>accepted 推进 head 与输入水位并完成 claim；rejected 追加失败边界、结算 Join，仅在仍保留合法 deferred
    * messages 时先请求 THREAD wake 再 complete。
    */
   void commit(
@@ -58,40 +55,20 @@ final class TurnCommitter {
       TurnPlan plan,
       TurnResolution resolution) {
     Instant now = tx.now();
-    CompactionStart compactionStart = null;
-    TurnResolution.Accepted accepted = null;
-    CompactionResolution compaction = null;
-    if (resolution instanceof TurnResolution.Accepted acceptedTurn) {
-      accepted = acceptedTurn;
-    } else if (resolution instanceof TurnResolution.Compaction compactionTurn) {
-      compaction = compactionTurn.resolution();
-      TurnStartPayload candidateStart =
-          (TurnStartPayload) plan.candidatePath().openTurnStart().orElseThrow().payload();
-      compactionStart =
-          CompactionChildSpawn.start(
-              tx,
-              thread,
-              compaction,
-              plan.preparation(),
-              driverRegistry,
-              candidateStart.identity(),
-              candidateStart.settings());
-    }
+    TurnResolution.Accepted accepted =
+        resolution instanceof TurnResolution.Accepted acceptedTurn ? acceptedTurn : null;
     List<Entry> candidateEntries = plan.candidateEntries();
     if (accepted != null && accepted.systemChange() != null) {
       candidateEntries =
           insertSystemChange(tx, plan, candidateEntries, accepted.systemChange(), now);
     }
     for (Entry entry : candidateEntries) {
-      tx.entries().insert(withCreatedAt(withResolvedTurnStart(entry, plan, compactionStart), now));
+      tx.entries().insert(withCreatedAt(entry, now));
     }
     markCommandsApplied(tx, plan);
     if (accepted != null) {
       advanceCommittedThread(tx, thread, plan, now);
       installAccepted(tx, plan, accepted);
-      WorkClaims.complete(tx, claim);
-    } else if (compaction != null) {
-      advanceCommittedThread(tx, thread, plan, now);
       WorkClaims.complete(tx, claim);
     } else {
       commitRejected(tx, claim, thread, plan, (TurnResolution.Rejected) resolution, now);
@@ -227,22 +204,4 @@ final class TurnCommitter {
         entry.id(), entry.sessionId(), entry.parentEntryId(), entry.payload(), createdAt);
   }
 
-  /** 插入前补齐 Driver 解析成功时的 compactionStart；rejected 保持 null。 */
-  static Entry withResolvedTurnStart(Entry entry, TurnPlan plan, CompactionStart compactionStart) {
-    if (!entry.id().equals(plan.turnStartEntryId())
-        || !(entry.payload() instanceof TurnStartPayload start)) {
-      return entry;
-    }
-    return new Entry(
-        entry.id(),
-        entry.sessionId(),
-        entry.parentEntryId(),
-        new TurnStartPayload(
-            start.reason(),
-            start.settings(),
-            start.ownerThreadId(),
-            compactionStart != null ? compactionStart : start.compaction(),
-            start.identity()),
-        entry.createdAt());
-  }
 }

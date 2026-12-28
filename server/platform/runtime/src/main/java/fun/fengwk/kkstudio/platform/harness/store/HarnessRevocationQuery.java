@@ -38,10 +38,10 @@ public class HarnessRevocationQuery {
           select p.thread_id, e.parent_entry_id, e.kind, e.payload,
                  p.passed_non_control or p.kind not in ('NOTIFICATION','SETTINGS','NATIVE_COMPACTION')
           from head_path p join harness_entry e on e.id = p.parent_entry_id
-          where p.kind not in ('TURN_START','TURN_END','ROOT')
+          where p.kind not in ('TURN_START','TURN_END','COMPACTION_START','COMPACTION_END','ROOT')
       ), active as (
           select t.root_thread_id,
-                 case when p.kind = 'TURN_START' then p.payload -> 'identity'
+                 case when p.kind in ('TURN_START','COMPACTION_START') then p.payload -> 'identity'
                       when continuation.id is not null then continuation.payload -> 'identity'
                       when q.identity is not null then q.identity
                       else waiting.payload -> 'identity' end as identity
@@ -61,12 +61,12 @@ public class HarnessRevocationQuery {
               where c.thread_id = t.id and c.applied_entry_id is null and c.cancelled_at is null
                   and c.kind = 'USER_MESSAGE' and c.payload ->> 'identity' is not null
               order by c.sequence limit 1
-          ) q on t.execution_control = 'RUNNABLE' and p.kind <> 'TURN_START'
+          ) q on t.execution_control = 'RUNNABLE' and p.kind not in ('TURN_START','COMPACTION_START')
               and continuation.id is null
-          where p.kind in ('ROOT','TURN_START','TURN_END')
+          where p.kind in ('ROOT','TURN_START','TURN_END','COMPACTION_START')
             and (t.execution_control = 'RUNNABLE'
-                 or (p.kind = 'TURN_START' and p.payload ->> 'reason' = 'COMPACTION'))
-            and (p.kind <> 'TURN_START' or p.payload ->> 'ownerThreadId' = t.id::text)
+                 or (p.kind = 'COMPACTION_START' and p.payload #>> '{compaction,joinInvocationId}' is not null))
+            and (p.kind not in ('TURN_START','COMPACTION_START') or p.payload ->> 'ownerThreadId' = t.id::text)
       )
       """;
 
@@ -77,16 +77,19 @@ public class HarnessRevocationQuery {
   private static final String SELECT_SQL =
       """
       with recursive matched_entries as materialized (
-          select id, (payload ->> 'ownerThreadId')::uuid as thread_id, payload -> 'identity' as identity
+          select id, kind as entry_kind, (payload ->> 'ownerThreadId')::uuid as thread_id
           from harness_entry
-          where kind = 'TURN_START' and payload -> 'identity' is not null and (%1$s)
+          where kind in ('TURN_START', 'COMPACTION_START') and payload -> 'identity' is not null and (%1$s)
       ), candidates as (
           select thread_id from matched_entries m
-          where not exists (
+          where (m.entry_kind = 'TURN_START' and not exists (
               select 1 from harness_entry e where e.kind = 'TURN_END'
                 and e.payload #>> '{turnStartEntryId}' = m.id::text
                 and e.payload ->> 'continueModel' = 'false'
-          ) or exists (select 1 from (%3$s) live_jobs where live_jobs.thread_id = m.thread_id)
+          )) or (m.entry_kind = 'COMPACTION_START' and not exists (
+              select 1 from harness_entry e where e.kind = 'COMPACTION_END'
+                and e.payload #>> '{compactionStartEntryId}' = m.id::text
+          )) or exists (select 1 from (%3$s) live_jobs where live_jobs.thread_id = m.thread_id)
           union
           select thread_id from harness_thread_command
           where applied_entry_id is null and cancelled_at is null and payload -> 'identity' is not null

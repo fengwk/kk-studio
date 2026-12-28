@@ -444,12 +444,7 @@ public final class ToolProcessorTestSupport {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          branchSettings(),
-                          threadId,
-                          null,
-                          TurnControlCommands.identity(
+                      new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), threadId, TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
           tx.entries()
@@ -537,12 +532,7 @@ public final class ToolProcessorTestSupport {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          branchSettings(),
-                          threadId,
-                          null,
-                          TurnControlCommands.identity(
+                      new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), threadId, TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, branchSettings())),
                       now.plusMillis(1)));
           tx.entries()

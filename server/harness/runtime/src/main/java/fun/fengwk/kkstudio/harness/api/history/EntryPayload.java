@@ -6,7 +6,8 @@ package fun.fengwk.kkstudio.harness.api.history;
  * <p>每种实现必须能唯一标识自身所属的 {@link EntryType}，以便在追加 Entry 时做强制校验。
  */
 public sealed interface EntryPayload
-    permits RootPayload,
+    permits HistoryStartPayload,
+        RootPayload,
         SystemPayload,
         TurnStartPayload,
         MessagePayload,
@@ -15,6 +16,8 @@ public sealed interface EntryPayload
         CustomMessagePayload,
         AssistantErrorPayload,
         AssistantAbortedPayload,
+        CompactionStartPayload,
+        CompactionEndPayload,
         CompactionPayload,
         TurnEndPayload,
         StopPayload,

@@ -80,7 +80,7 @@ class PostgresqlGenerationAttemptTest {
     builtinRuntime =
         new HarnessRuntime(
             store,
-            builtinRegistry(store, (threadId, sessionId, path, preparation, prep) -> null),
+            builtinRegistry(store, (threadId, sessionId, path, prep) -> null),
             () -> null);
   }
 
@@ -370,12 +370,9 @@ class PostgresqlGenerationAttemptTest {
                       id,
                       threadState.sessionId(),
                       rootId,
-                      new TurnStartPayload(
-                          TurnStartReason.INPUT,
-                          ((TurnStartPayload)
+                      new TurnStartPayload(TurnStartReason.INPUT, ((TurnStartPayload)
                                   tx.entries().find(seed.start()).orElseThrow().payload())
-                              .settings(),
-                          threadState.id()),
+                              .settings(), threadState.id()),
                       T1));
           return null;
         });

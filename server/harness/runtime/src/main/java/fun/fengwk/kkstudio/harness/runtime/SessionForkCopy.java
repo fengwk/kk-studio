@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -10,8 +12,8 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
-import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
+import fun.fengwk.kkstudio.harness.runtime.compaction.Compactions;
+import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -29,12 +31,12 @@ import java.util.function.Function;
 /**
  * 会话 fork 的有效上下文复制：把来源 branch 在切点处的模型可见上下文复制为新身份的不可变 Entry。
  *
- * <p>复制范围是「切点处的有效上下文」：存在 complete 压缩时从该压缩 {@code cutEntryId} 所在的完整 Turn 起（摘要由复制过去的 COMPACTION Entry
- * 在投影时重建），并补齐所引用的旧切点回合，否则从 ROOT 之后的完整历史起；两者都以切点（fork 边界，ROOT 或已闭合 TURN_END）收尾。因此每个复制的 Turn
- * 都完整，绝不修补半轮。
+ * <p>复制范围是「切点处的有效上下文」：存在 complete 摘要压缩时从其 {@code cutEntryId} 所在的完整模型 Turn 起（摘要由复制过去的
+ * COMPACTION_START/COMPACTION/COMPACTION_END 区间在投影时重建），否则从 ROOT 之后的完整历史起；两者都以切点（ROOT 或已闭合
+ * TURN_END）收尾。因此复制的模型 Turn 与压缩协调区间都完整，绝不修补半轮或伪造切点。
  *
- * <p>只复制共享历史事实：重写跨 Entry 的引用（压缩 cut / turn prefix 引用与 tool result 的 assistantEntryId）到新
- * id，绝不复用旧身份；Local 只保留投影摘要，原始注入和原生工具诊断不进入 Fork。invocation / command / join 与执行控制绝不复制。
+ * <p>只复制共享历史事实：重写跨 Entry 的引用（压缩 cut / compactionStartEntryId 与 tool result 的 assistantEntryId）到新
+ * id，绝不复用旧身份；NATIVE 压缩区间与 Local 原始注入不进入 Fork。invocation / command / join 与执行控制绝不复制。
  */
 final class SessionForkCopy {
 
@@ -76,39 +78,60 @@ final class SessionForkCopy {
     return List.copyOf(copiedEntries);
   }
 
-  /** 逆序保留最新切点及其后缀。切点本身可以是压缩回合，只补齐其引用的完整回合，不恢复中间已摘要的对话。 */
+  /** 逆序保留最新切点及其后缀；闭合压缩区间作为非 Turn 单元整体取舍，NATIVE 区间不复制。 */
   private static boolean[] effectiveEntries(EntryPath path) {
     List<Entry> entries = path.entries();
     boolean[] included = new boolean[entries.size()];
     UUID latestCut =
-        CompactionTurns.latestComplete(path).map(turn -> turn.freezing().cutEntryId()).orElse(null);
+        Compactions.latestComplete(path).map(span -> span.freezing().cutEntryId()).orElse(null);
     Set<UUID> requiredCuts = new HashSet<>();
     boolean suffix = true;
     for (int i = entries.size() - 1; i > 0; i--) {
       Entry entry = entries.get(i);
-      if (!(entry.payload() instanceof TurnEndPayload)) {
-        included[i] |= suffix;
+      EntryPayload payload = entry.payload();
+      if (payload instanceof CompactionEndPayload) {
+        int startIndex = compactionStartIndex(entries, i);
+        CompactionStartPayload start =
+            (CompactionStartPayload) entries.get(startIndex).payload();
+        if (start.compaction().mode() != CompactionMode.NATIVE
+            && (requiredCuts.remove(entry.id()) || suffix)) {
+          Arrays.fill(included, extendBackOverBetweenTurnControls(entries, startIndex), i + 1, true);
+          requiredCuts.add(start.compaction().cutEntryId());
+        }
+        if (entry.id().equals(latestCut)) {
+          suffix = false;
+        }
+        i = startIndex - 1;
         continue;
       }
-      int startIndex = CompactionTurns.closedTurnStartIndex(entries, i);
-      TurnStartPayload start = (TurnStartPayload) entries.get(startIndex).payload();
-      CompactionStart compaction = start.compaction();
-      if ((compaction == null || compaction.mode() != CompactionMode.NATIVE)
-          && (requiredCuts.remove(entry.id()) || suffix)) {
-        Arrays.fill(included, extendBackOverBetweenTurnControls(entries, startIndex), i + 1, true);
-        if (compaction != null) {
-          requiredCuts.add(compaction.cutEntryId());
+      if (payload instanceof TurnEndPayload) {
+        int startIndex = CompactionHistory.closedTurnStartIndex(entries, i);
+        if (requiredCuts.remove(entry.id()) || suffix) {
+          Arrays.fill(included, extendBackOverBetweenTurnControls(entries, startIndex), i + 1, true);
         }
+        if (entry.id().equals(latestCut)) {
+          suffix = false;
+        }
+        i = startIndex - 1;
+        continue;
       }
-      if (entry.id().equals(latestCut)) {
-        suffix = false;
-      }
-      i = startIndex;
+      included[i] |= suffix;
     }
     if (!requiredCuts.isEmpty()) {
       throw new IllegalStateException("fork compaction cut must reference a prior shared TURN_END");
     }
     return included;
+  }
+
+  private static int compactionStartIndex(List<Entry> entries, int endIndex) {
+    CompactionEndPayload end = (CompactionEndPayload) entries.get(endIndex).payload();
+    for (int i = endIndex - 1; i > 0; i--) {
+      if (entries.get(i).payload() instanceof CompactionStartPayload
+          && entries.get(i).id().equals(end.compactionStartEntryId())) {
+        return i;
+      }
+    }
+    throw new IllegalStateException("missing COMPACTION_START for COMPACTION_END");
   }
 
   /** 从 {@code index} 向前吸收紧邻的回合间通知 / SETTINGS；绝不越过 ROOT。 */
@@ -134,14 +157,19 @@ final class SessionForkCopy {
           end.continueModel(),
           end.reason());
     }
-    if (payload instanceof TurnStartPayload start && start.compaction() != null) {
-      CompactionStart compaction = start.compaction();
-      return new TurnStartPayload(
-          start.reason(),
+    if (payload instanceof CompactionEndPayload end) {
+      return new CompactionEndPayload(
+          requireMapped(end.compactionStartEntryId(), newIds),
+          end.outcome(),
+          end.continueModel(),
+          end.reason());
+    }
+    if (payload instanceof CompactionStartPayload start) {
+      return new CompactionStartPayload(
+          CompactionStart.pending(
+              start.compaction().trigger(), requireMapped(start.compaction().cutEntryId(), newIds)),
           start.settings(),
           start.ownerThreadId(),
-          CompactionStart.pending(
-              compaction.trigger(), requireMapped(compaction.cutEntryId(), newIds)),
           null);
     }
     if (payload instanceof MessagePayload message) {

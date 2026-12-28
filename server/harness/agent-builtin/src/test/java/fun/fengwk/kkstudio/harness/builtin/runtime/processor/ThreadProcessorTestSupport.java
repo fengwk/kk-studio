@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
@@ -263,12 +264,7 @@ public final class ThreadProcessorTestSupport {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
           TurnStartPayload template = turnStartFactory.apply(thread.id());
           TurnStartPayload start =
-              new TurnStartPayload(
-                  template.reason(),
-                  template.settings(),
-                  template.ownerThreadId(),
-                  template.compaction(),
-                  accepted.identity());
+              new TurnStartPayload(template.reason(), template.settings(), template.ownerThreadId(), accepted.identity());
           UUID turnStartEntryId = tx.nextId();
           UUID userEntryId = tx.nextId();
           tx.entries()
@@ -316,7 +312,7 @@ public final class ThreadProcessorTestSupport {
             new DriverRegistry(
                 List.of(
                     HarnessRuntimeTestSupport.driver(
-                        store, (id, sessionId, path, preparation, preparationJson) -> null))),
+                        store, (id, sessionId, path, preparationJson) -> null))),
             () -> COMPACTION_CONFIG);
     ThreadState thread = store.transaction(tx -> tx.threads().find(threadId).orElseThrow());
     runtime.submitTurn(
@@ -474,7 +470,7 @@ public final class ThreadProcessorTestSupport {
                 new DriverRegistry(
                     List.of(
                         HarnessRuntimeTestSupport.driver(
-                            store, (id, sessionId, path, preparation, preparationJson) -> null))),
+                            store, (id, sessionId, path, preparationJson) -> null))),
                 () -> COMPACTION_CONFIG);
         TurnIdentity active = runtime.findActiveTurn(threadId).orElse(null);
         if (active != null && actorId.equals(active.actorId())) {
@@ -990,14 +986,13 @@ public final class ThreadProcessorTestSupport {
 
   static TurnStartPayload resolvedInputTurnStart(
       UUID ownerThreadId, List<ToolBinding> toolBindings) {
-    return new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), ownerThreadId, null, null);
+    return new TurnStartPayload(TurnStartReason.INPUT, branchSettings(), ownerThreadId, null);
   }
 
   /** Resolver 成功后的 COMPACTION TurnStart：owner 为创建 Thread，contextWindow 已冻结。 */
-  static TurnStartPayload resolvedCompactionTurnStart(
+  static fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload resolvedCompactionTurnStart(
       UUID ownerThreadId, CompactionStart compaction) {
-    return new TurnStartPayload(
-        TurnStartReason.COMPACTION, branchSettings(), ownerThreadId, compaction, null);
+    return new CompactionStartPayload(compaction, branchSettings(), ownerThreadId, null);
   }
 
   static EntryPayload userMessagePayload(String text) {
@@ -1362,16 +1357,11 @@ public final class ThreadProcessorTestSupport {
     }
 
     @Override
-    public Result resolve(
-        UUID threadId,
-        UUID rootSessionId,
-        EntryPath path,
-        CompactionPreparation preparation,
-        String preparationJson) {
+    public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
+      lastPreparation = null;
       calls++;
       lastThreadId = threadId;
       lastPath = path;
-      lastPreparation = preparation;
       if (onResolve != null) {
         onResolve.run();
       }
@@ -1379,14 +1369,32 @@ public final class ThreadProcessorTestSupport {
         throw failure;
       }
       if (autoConsistent) {
-        // 按 candidate path 的最终 branch 事实自动构造一致 spec；压缩 turn 按冻结 preparation 构造 CompactionResolved。
-        if (preparation != null) {
-          return new TurnResolver.CompactionResolved(4096);
-        }
         return new TurnResolver.Resolved(requestFor(path));
       }
       if (results.isEmpty()) {
         return null;
+      }
+      return results.poll();
+    }
+
+    @Override
+    public Result resolveCompaction(EntryPath path) {
+      var compaction =
+          ((fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload)
+                  path.openCompactionStart().orElseThrow().payload())
+              .compaction();
+      lastPreparation = new CompactionPreparation(compaction.trigger(), compaction.cutEntryId());
+      calls++;
+      lastThreadId = path.root().sessionId();
+      lastPath = path;
+      if (onResolve != null) {
+        onResolve.run();
+      }
+      if (failure != null) {
+        throw failure;
+      }
+      if (autoConsistent || results.isEmpty()) {
+        return new TurnResolver.CompactionResolved(4096);
       }
       return results.poll();
     }

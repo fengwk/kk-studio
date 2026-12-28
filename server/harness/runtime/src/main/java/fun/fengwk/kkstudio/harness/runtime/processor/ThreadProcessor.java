@@ -11,17 +11,23 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.runtime.CompactionChildSpawn;
 import fun.fengwk.kkstudio.harness.runtime.ExecutionRootSession;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
@@ -48,6 +54,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -99,8 +106,8 @@ import java.util.UUID;
  * deferred messages 时先请求 THREAD 再 complete，绝不立即重排同一压缩。
  *
  * <p>压缩触发正交：soft threshold 在 continuation 边界或真实 user demand 到达时门控；hard overflow 立即压缩并只恢复一次。 压缩在隔离的同
- * Session COMPACTION branch Thread 中执行，父 Thread durable wait 且无父 generation。摘要完成后以单一 COMPACTION
- * 结果替换前缀；成功压缩继续 owner model。压缩消费零 queued Command，另一 Thread 拥有的共享历史 turn 不压缩， COMPACTION
+ * Session COMPACTION branch Thread 中执行，父 Thread durable wait 且无父 generation。父 Thread 以 COMPACTION_START/COMPACTION_END 非 Turn 区间协调，摘要完成后写入 COMPACTION
+ * 结果并以 COMPACTION_END 关闭；成功自动压缩由后续真实 CONTINUATION Turn 续作 owner model。压缩协调消费零 queued Command，另一 Thread 拥有的共享历史 turn 不压缩， COMPACTION
  * 子执行树内绝不再次规划压缩。
  */
 @Slf4j
@@ -207,10 +214,12 @@ public final class ThreadProcessor {
     Instant now = tx.now();
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
     Optional<Entry> openTurn = path.openTurnStart();
-    if (openTurn.isPresent() && openTurn.get().payload() instanceof TurnStartPayload startPayload) {
-      CompactionStart awaited = OwnerTurnSettlement.awaitedSummary(thread, startPayload);
+    Optional<Entry> openCompaction = path.openCompactionStart();
+    if (openCompaction.isPresent()
+        && openCompaction.get().payload() instanceof CompactionStartPayload compactionPayload) {
+      CompactionStart awaited = OwnerTurnSettlement.awaitedSummary(thread, compactionPayload);
       if (awaited != null) {
-        ownerTurnSettlement.settle(tx, claim, thread, path, awaited, openTurn.get(), now);
+        ownerTurnSettlement.settle(tx, claim, thread, path, awaited, openCompaction.get(), now);
         return;
       }
     }
@@ -241,6 +250,7 @@ public final class ThreadProcessor {
       return;
     }
     if (openTurn.isEmpty()
+        && openCompaction.isEmpty()
         && !thread.executionControl().isStopped()
         && !ThreadInputDemand.hasInputDemand(tx, thread)
         && applyPassiveNotifications(tx, claim, thread, now)) {
@@ -462,7 +472,7 @@ public final class ThreadProcessor {
       EntryPath path,
       TurnStartReason reason,
       Instant now) {
-    planStep(tx, claim, thread, path, reason, null, null, now);
+    planStep(tx, claim, thread, path, reason, null, now);
   }
 
   private void planStep(
@@ -471,15 +481,17 @@ public final class ThreadProcessor {
       ThreadState thread,
       EntryPath path,
       TurnStartReason reason,
-      CompactionPreparation preparation,
       TurnIdentity inheritedIdentity,
       Instant now) {
     // 分类与构造同事务：classifier 已确认的 precondition 在此不可达，泄露即为不变量失败，fail closed 绝不循环重试。
     // 回合之间可追加已物化系统通知；续写义务锚点必须看到通知之前的 TURN_END。
+    boolean continuationAnchor =
+        path.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end
+            ? end.continueModel()
+            : path.headIgnoringTrailingControlEntries().payload() instanceof CompactionEndPayload compactEnd
+                && compactEnd.continueModel();
     if (reason == TurnStartReason.CONTINUATION
-        && (path.openTurnStart().isPresent()
-            || !(path.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end
-                && end.continueModel()))) {
+        && (path.openTurnStart().isPresent() || !continuationAnchor)) {
       throw new IllegalStateException(
           "continuation preconditions changed under the same transaction for thread "
               + thread.id());
@@ -513,7 +525,6 @@ public final class ThreadProcessor {
             thread.nextCommandSequence() - 1,
             tx::nextId,
             now,
-            preparation,
             pendingNotificationInput,
             pendingAppliedNotifications,
             inheritedIdentity);
@@ -547,7 +558,6 @@ public final class ThreadProcessor {
               ExecutionRootSession.resolve(tx, thread),
               thread,
               plan.candidatePath(),
-              plan.preparation(),
               plan.preparationJson(),
               DriverCommits.storageOf(tx, driver.id()));
     } catch (TurnResolveTransientException transientFailure) {
@@ -564,31 +574,18 @@ public final class ThreadProcessor {
       resolution = new TurnResolution.Rejected(DETERMINISTIC_FAILURE);
     }
     if (resolution instanceof TurnResolution.CompactionRequired required) {
-      if (plan.reason() == TurnStartReason.COMPACTION) {
-        // 压缩 turn 已运行在压缩子执行内：再次要求压缩会让同一路径无限重规划，属于 Driver 契约违背。
-        // 与其它确定性 resolver 失败一样落 durable FAILED，避免 lease 过期后反复重试同一请求。
-        log.warn(
-            "driver {} returned CompactionRequired for a COMPACTION turn on thread {};"
-                + " failing the turn",
-            driver.id(),
-            thread.id());
-        resolution = new TurnResolution.Rejected(DETERMINISTIC_FAILURE);
-      } else {
-        // 当前 INPUT / CONTINUATION 尚未提交；用它之前的历史判定重试窗口，不区分上次压缩的 trigger。
-        if (thread.allowsAutoCompaction()
-            && !CompactionHistory.isPostCompactionRetry(
-                path, CompactionHistory.latestClosedTurn(path))) {
-          CompactionPreparation preparation =
-              compactionGate.preparation(
-                  path, CompactionTrigger.THRESHOLD, required.conversationContextWindow());
-          if (preparation != null) {
-            planStep(
-                tx, claim, thread, path, TurnStartReason.COMPACTION, preparation, identity, now);
-            return;
-          }
+      // 当前 INPUT / CONTINUATION 尚未提交；用它之前的历史判定重试窗口，不区分上次压缩的 trigger。
+      if (thread.allowsAutoCompaction()
+          && !CompactionHistory.isPostCompactionRetry(path, path.entries().size())) {
+        CompactionPreparation preparation =
+            compactionGate.preparation(
+                path, CompactionTrigger.THRESHOLD, required.conversationContextWindow());
+        if (preparation != null) {
+          startSummaryCompaction(tx, claim, thread, path, preparation, identity, now);
+          return;
         }
-        resolution = new TurnResolution.Rejected(CONTEXT_BUDGET_EXCEEDED);
       }
+      resolution = new TurnResolution.Rejected(CONTEXT_BUDGET_EXCEEDED);
     }
     turnCommitter.commit(tx, claim, thread, plan, resolution);
   }
@@ -608,16 +605,99 @@ public final class ThreadProcessor {
     if (preparation == null) {
       return false;
     }
-    planStep(
-        tx,
-        claim,
-        thread,
-        path,
-        TurnStartReason.COMPACTION,
-        preparation,
-        executionIdentity(path),
-        now);
+    startSummaryCompaction(
+        tx, claim, thread, path, preparation, executionIdentity(path), now);
     return true;
+  }
+
+  /** 启动父 Thread 的非 Turn 摘要压缩协调：父只落 COMPACTION_START，模型 Turn 只发生在新建 COMPACTION 子 Thread。 */
+  private void startSummaryCompaction(
+      HarnessStore.Transaction tx,
+      ClaimedWork claim,
+      ThreadState thread,
+      EntryPath path,
+      CompactionPreparation preparation,
+      TurnIdentity identity,
+      Instant now) {
+    BranchSettings settings = path.baseSettings();
+    CompactionStartPayload pendingPayload =
+        new CompactionStartPayload(preparation.pendingStart(), settings, thread.id(), identity);
+    UUID startEntryId = tx.nextId();
+    Entry candidate = new Entry(startEntryId, thread.sessionId(), path.head().id(), pendingPayload, now);
+    List<Entry> candidateList = new ArrayList<>(path.entries());
+    candidateList.add(candidate);
+    TurnResolution resolution;
+    try {
+      resolution =
+          identity == null
+              ? new TurnResolution.Rejected(MISSING_IDENTITY)
+              : driverRegistry
+                  .of(identity)
+                  .resolveCompaction(
+                      ExecutionRootSession.resolve(tx, thread),
+                      thread,
+                      new EntryPath(candidateList),
+                      null,
+                      DriverCommits.storageOf(tx, identity.agent().driverId()));
+    } catch (TurnResolveTransientException transientFailure) {
+      throw transientFailure;
+    } catch (RuntimeException deterministicFailure) {
+      log.warn("compaction resolver failed deterministically for thread {}", thread.id(), deterministicFailure);
+      resolution = new TurnResolution.Rejected(DETERMINISTIC_FAILURE);
+    }
+    if (resolution instanceof TurnResolution.Compaction summary) {
+      CompactionStart resolved =
+          CompactionChildSpawn.start(
+              tx,
+              thread,
+              summary.resolution(),
+              preparation,
+              driverRegistry,
+              identity,
+              settings);
+      tx.entries()
+          .insert(
+              new Entry(
+                  startEntryId,
+                  thread.sessionId(),
+                  candidate.parentEntryId(),
+                  new CompactionStartPayload(resolved, settings, thread.id(), identity),
+                  now));
+      ThreadState advanced = thread.advanceHead(startEntryId, now);
+      tx.threads().update(advanced);
+      WorkClaims.complete(tx, claim);
+      return;
+    }
+    if (!(resolution instanceof TurnResolution.Rejected)) {
+      resolution = new TurnResolution.Rejected(DETERMINISTIC_FAILURE);
+    }
+    UUID errorId = tx.nextId();
+    tx.entries()
+        .insert(
+            new Entry(
+                errorId,
+                thread.sessionId(),
+                startEntryId,
+                new AssistantErrorPayload(((TurnResolution.Rejected) resolution).error(), null),
+                now));
+    UUID endId = tx.nextId();
+    tx.entries()
+        .insert(
+            new Entry(
+                endId,
+                thread.sessionId(),
+                errorId,
+                new CompactionEndPayload(startEntryId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
+                now));
+    ThreadState advanced = thread.advanceHead(endId, now);
+    tx.threads().update(advanced);
+    boolean requestThread =
+        !advanced.executionControl().isStopped()
+            && ThreadInputDemand.hasQueuedDemand(tx.commands().loadQueued(thread.id()));
+    if (requestThread) {
+      tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
+    }
+    WorkClaims.complete(tx, claim);
   }
 
   private static TurnIdentity candidateIdentity(EntryPath path) {

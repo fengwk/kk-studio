@@ -166,7 +166,7 @@ class HarnessRuntimeStopModelTest {
         seedModel(store, ModelInvocationStatus.RUNNING);
     AgentDriver delegate =
         new BuiltinAgentDriver(
-            (threadId, rootSessionId, path, preparation, preparationJson) -> null,
+            (threadId, rootSessionId, path, preparationJson) -> null,
             mock(ModelProcessor.class));
     AgentDriver driver =
         (AgentDriver)
@@ -311,7 +311,7 @@ class HarnessRuntimeStopModelTest {
     HarnessRuntimeTestSupport.seedToolWork(store, tool);
     AgentDriver delegate =
         new BuiltinAgentDriver(
-            (threadId, rootSessionId, path, preparation, preparationJson) -> null,
+            (threadId, rootSessionId, path, preparationJson) -> null,
             mock(ModelProcessor.class));
     AgentDriver failing =
         (AgentDriver)

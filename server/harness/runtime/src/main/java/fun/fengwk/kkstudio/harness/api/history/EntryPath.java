@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 
 import java.util.HashSet;
 import java.util.List;
@@ -123,12 +122,11 @@ public record EntryPath(List<Entry> entries) {
     return Optional.empty();
   }
 
-  /** 返回沿路径最近的非 COMPACTION settings snapshot；压缩执行模型绝不污染真实 branch settings。 */
+  /** 返回沿路径最近的非协调 settings snapshot；COMPACTION_START 的 settings 只描述压缩执行模型，不污染真实 branch settings。 */
   public BranchSettings baseSettings() {
     BranchSettings settings = ((RootPayload) root().payload()).settings();
     for (Entry entry : entries) {
-      if (entry.payload() instanceof TurnStartPayload start
-          && start.reason() != TurnStartReason.COMPACTION) {
+      if (entry.payload() instanceof TurnStartPayload start) {
         settings = start.settings();
       } else if (entry.payload() instanceof SettingsPayload applied) {
         settings = applied.settings();
@@ -154,6 +152,22 @@ public record EntryPath(List<Entry> entries) {
         return Optional.of(entry);
       }
       if (entry.payload() instanceof TurnEndPayload) {
+        return Optional.empty();
+      }
+    }
+    return Optional.empty();
+  }
+
+  /** 返回当前尚未被 COMPACTION_END 关闭的 COMPACTION_START Entry（非 Turn）；没有时返回空。 */
+  public Optional<Entry> openCompactionStart() {
+    for (int i = entries.size() - 1; i >= 0; i--) {
+      Entry entry = entries.get(i);
+      if (entry.payload() instanceof CompactionStartPayload) {
+        return Optional.of(entry);
+      }
+      if (entry.payload() instanceof CompactionEndPayload
+          || entry.payload() instanceof TurnStartPayload
+          || entry.payload() instanceof TurnEndPayload) {
         return Optional.empty();
       }
     }

@@ -54,7 +54,7 @@ class PostgresqlAssistantErrorSettlementTest {
     PostgresqlThreadProcessorTestSupport.AdmittedRoot baseline =
         PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
             store,
-            builtinRegistry(store, (threadId, rootSessionId, path, preparation, prep) -> null),
+            builtinRegistry(store, (threadId, rootSessionId, path, prep) -> null),
             "assistant error fixture");
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, baseline.threadId());
     String message =
@@ -117,7 +117,7 @@ class PostgresqlAssistantErrorSettlementTest {
 
     AtomicBoolean resolved = new AtomicBoolean(false);
     TurnResolver resolver =
-        (threadId, rootSessionId, path, preparation, preparationJson) -> {
+        (threadId, rootSessionId, path, preparationJson) -> {
           resolved.set(true);
           return new TurnResolver.Rejected(
               new AssistantError("TEST_REJECTED", "must not resolve on terminal settlement"));

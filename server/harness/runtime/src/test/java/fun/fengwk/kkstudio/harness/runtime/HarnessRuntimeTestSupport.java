@@ -728,12 +728,7 @@ public final class HarnessRuntimeTestSupport {
         id,
         sessionId,
         parentId,
-        TurnStartPayload.execution(
-            TurnStartReason.INPUT,
-            settings(),
-            ownerThreadId,
-            null,
-            TurnControlCommands.identity(id, ownerThreadId, parentId, settings())),
+        TurnStartPayload.execution(TurnStartReason.INPUT, settings(), ownerThreadId, TurnControlCommands.identity(id, ownerThreadId, parentId, settings())),
         createdAt);
   }
 

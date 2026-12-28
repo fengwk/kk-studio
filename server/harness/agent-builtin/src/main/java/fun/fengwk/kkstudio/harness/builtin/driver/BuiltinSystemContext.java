@@ -29,7 +29,7 @@ final class BuiltinSystemContext {
   /**
    * 计算本次 turn 的 system change。
    *
-   * <p>COMPACTION turn 不写 system change；缺少 baseline 时写完整 baseline；否则写增量变更。assistant 以 CONTINUE
+   * <p>普通 Turn 不写压缩协调候选；缺少 baseline 时写完整 baseline；否则写增量变更。assistant 以 CONTINUE
    * 暂停后只通知文本变更， 不改变工具集合。
    */
   static SystemPayload change(ThreadState thread, EntryPath path, ModelRequestSpec spec) {

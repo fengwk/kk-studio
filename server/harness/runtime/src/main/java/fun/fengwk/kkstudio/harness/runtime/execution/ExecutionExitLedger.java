@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionIdentity;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -163,10 +164,10 @@ public final class ExecutionExitLedger {
                   () ->
                       new IllegalArgumentException(
                           "turnStartEntryId " + validatedAssociation + " does not exist"));
-      if (!(start.payload() instanceof TurnStartPayload payload)
+      if (!(start.payload() instanceof HistoryStartPayload payload)
           || !threadId.equals(payload.ownerThreadId())) {
         throw new IllegalArgumentException(
-            "turnStartEntryId must identify a TURN_START owned by the execution thread");
+            "turnStartEntryId must identify a TURN_START or COMPACTION_START owned by the execution thread");
       }
     }
     Instant now = tx.now();

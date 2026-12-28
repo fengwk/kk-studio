@@ -457,12 +457,7 @@ class VisibleHistoryTest {
   }
 
   private static TurnStartPayload start(TurnIdentity identity) {
-    return new TurnStartPayload(
-        TurnStartReason.INPUT,
-        new BranchSettings(identity.agent().agentId(), null),
-        uuid(101),
-        null,
-        identity);
+    return new TurnStartPayload(TurnStartReason.INPUT, new BranchSettings(identity.agent().agentId(), null), uuid(101), identity);
   }
 
   private static TurnIdentity delegatedIdentity(UUID turnId, UUID acceptedHeadEntryId) {

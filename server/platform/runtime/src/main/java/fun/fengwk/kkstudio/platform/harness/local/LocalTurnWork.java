@@ -5,15 +5,15 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
@@ -133,8 +133,8 @@ final class LocalTurnWork {
     }
   }
 
-  TurnStartPayload start() {
-    return (TurnStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload();
+  HistoryStartPayload start() {
+    return (HistoryStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload();
   }
 
   TurnIdentity identity() {
@@ -309,7 +309,7 @@ final class LocalTurnWork {
           .binding(thread.id())
           .ifPresent(
               binding -> {
-                if (start.reason() == TurnStartReason.COMPACTION) {
+                if (start instanceof CompactionStartPayload) {
                   // Compact never sends a reminder; retain the previous injection hash.
                   if (binding.head() != null
                       && binding

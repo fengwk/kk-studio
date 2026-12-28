@@ -11,7 +11,7 @@ public record CompactionPreparation(CompactionTrigger trigger, UUID cutEntryId) 
     Objects.requireNonNull(cutEntryId, "cutEntryId");
   }
 
-  /** The pending durable metadata written on the owner's COMPACTION turn. */
+  /** The pending durable metadata written on the owner's COMPACTION_START Entry. */
   public CompactionStart pendingStart() {
     return CompactionStart.pending(trigger, cutEntryId);
   }

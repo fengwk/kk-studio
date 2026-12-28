@@ -89,7 +89,7 @@ class BuiltinAgentDriverContractTest {
 
   /** 本测试不解析 turn：resolver 永不参与锁定路径。 */
   private static final TurnResolver UNUSED_RESOLVER =
-      (threadId, rootSessionId, path, preparation, preparationJson) -> null;
+      (threadId, rootSessionId, path, preparationJson) -> null;
 
   private InMemoryBuiltinHarnessStore store;
   private BuiltinAgentDriver driver;
@@ -117,8 +117,7 @@ class BuiltinAgentDriverContractTest {
             new UUID(0L, 3L),
             sessionId,
             baseline.id(),
-            new TurnStartPayload(
-                TurnStartReason.INPUT, settings(), threadId, null, identity(threadId)),
+            new TurnStartPayload(TurnStartReason.INPUT, settings(), threadId, identity(threadId)),
             T0);
     Entry user = userEntry(new UUID(0L, 4L), sessionId, turnStart.id());
     Entry pausedAssistant =
@@ -144,8 +143,7 @@ class BuiltinAgentDriverContractTest {
             new UUID(0L, 8L),
             sessionId,
             pausedEnd.id(),
-            new TurnStartPayload(
-                TurnStartReason.CONTINUATION, settings(), threadId, null, identity(threadId)),
+            new TurnStartPayload(TurnStartReason.CONTINUATION, settings(), threadId, identity(threadId)),
             T0);
     EntryPath pausedPath =
         new EntryPath(
@@ -189,8 +187,7 @@ class BuiltinAgentDriverContractTest {
             new UUID(0L, 11L),
             sessionId,
             continuationEnd.id(),
-            new TurnStartPayload(
-                TurnStartReason.CONTINUATION, settings(), threadId, null, identity(threadId)),
+            new TurnStartPayload(TurnStartReason.CONTINUATION, settings(), threadId, identity(threadId)),
             T0);
     Entry committedContinuationStart =
         new Entry(
@@ -466,7 +463,7 @@ class BuiltinAgentDriverContractTest {
         id,
         sessionId,
         parentEntryId,
-        new TurnStartPayload(TurnStartReason.INPUT, settings(), ownerThreadId, null, null),
+        new TurnStartPayload(TurnStartReason.INPUT, settings(), ownerThreadId, null),
         T0);
   }
 
@@ -476,12 +473,7 @@ class BuiltinAgentDriverContractTest {
         id,
         sessionId,
         parentEntryId,
-        TurnStartPayload.execution(
-            reason,
-            settings(),
-            ownerThreadId,
-            null,
-            TurnControlCommands.identity(id, ownerThreadId, parentEntryId, settings())),
+        TurnStartPayload.execution(reason, settings(), ownerThreadId, TurnControlCommands.identity(id, ownerThreadId, parentEntryId, settings())),
         T0);
   }
 

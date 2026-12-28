@@ -120,8 +120,7 @@ public abstract class ShellJobProcessorTest {
                       start,
                       b.sessionId(),
                       b.rootEntryId(),
-                      new TurnStartPayload(
-                          template.reason(), template.settings(), threadId, null, identity),
+                      new TurnStartPayload(template.reason(), template.settings(), threadId, identity),
                       T1));
           tx.threads().insert(siblingRoot(threadId, b.sessionId(), start, "shell"));
           tx.threads().lock(threadId).orElseThrow();

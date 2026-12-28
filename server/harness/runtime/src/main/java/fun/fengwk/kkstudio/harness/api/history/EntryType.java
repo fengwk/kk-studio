@@ -20,7 +20,11 @@ public enum EntryType {
   ASSISTANT_ERROR,
   /** 用户主动 stop 的 assistant turn：仅保存安全 text/thinking，绝不包含 tool call。 */
   ASSISTANT_ABORTED,
-  /** 自动压缩（compaction）turn 的摘要结果：仅出现在 COMPACTION turn 的 assistant result 位置。 */
+  /** 父 Thread 压缩协调的非 Turn 起点：冻结 SUMMARY 切分或 NATIVE 请求。 */
+  COMPACTION_START,
+  /** 父 Thread 压缩协调的非 Turn 终点：关闭对应的 COMPACTION_START。 */
+  COMPACTION_END,
+  /** SUMMARY 压缩的 durable 摘要结果：只出现在 COMPACTION_START 与 COMPACTION_END 之间。 */
   COMPACTION,
   /** 一次 Model response turn 的关闭结果与 continuation obligation。 */
   TURN_END,
@@ -36,7 +40,7 @@ public enum EntryType {
     return this == ROOT;
   }
 
-  /** 是否为可透明越过的回合间控制节点：解析回合锚点（headIgnoringTrailingControlEntries）时跳过。 STOP 本身是停止边界锚点，不在此列。 */
+  /** 是否为可透明越过的回合间控制节点：解析回合锚点（headIgnoringTrailingControlEntries）时跳过。 STOP 与 COMPACTION_START/COMPACTION_END 不在此列。 */
   public boolean isControl() {
     return this == NOTIFICATION || this == SETTINGS || this == NATIVE_COMPACTION;
   }

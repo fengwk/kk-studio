@@ -448,7 +448,7 @@ class HarnessWorkDispatcherHandoffTest {
             store,
             builtinRegistry(
                 store,
-                (threadId, rootSessionId, path, preparation, preparationJson) -> {
+                (threadId, rootSessionId, path, preparationJson) -> {
                   throw new AssertionError("resolver must not be called for a quiescent thread");
                 }),
             new ThreadProcessorConfig(

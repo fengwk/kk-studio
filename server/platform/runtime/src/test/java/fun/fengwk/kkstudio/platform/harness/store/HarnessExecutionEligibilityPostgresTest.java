@@ -720,12 +720,7 @@ class HarnessExecutionEligibilityPostgresTest {
             tx.nextId(),
             thread.sessionId(),
             thread.headEntryId(),
-            TurnStartPayload.execution(
-                TurnStartReason.INPUT,
-                new BranchSettings(agent.agentId(), null),
-                root,
-                null,
-                identity),
+            TurnStartPayload.execution(TurnStartReason.INPUT, new BranchSettings(agent.agentId(), null), root, identity),
             SAME_MILLISECOND);
     tx.entries().insert(start);
     tx.threads().update(thread.advanceHead(start.id(), tx.now()));

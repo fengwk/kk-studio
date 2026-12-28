@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.thread;
 
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -39,6 +40,9 @@ public final class ThreadContextClassifier {
     if (openTurn.isEmpty()) {
       requireNoDriverOrSiblings(driverState, toolSiblings, "without an open turn");
       Entry head = state.headIgnoringTrailingControlEntries();
+      if (head.payload() instanceof CompactionEndPayload end && end.continueModel()) {
+        return new ThreadContext.ContinuationDue();
+      }
       if (head.payload() instanceof TurnEndPayload end && end.continueModel()) {
         TurnStartPayload start = referencedTurnStart(state, end);
         if (thread.id().equals(start.ownerThreadId())) {

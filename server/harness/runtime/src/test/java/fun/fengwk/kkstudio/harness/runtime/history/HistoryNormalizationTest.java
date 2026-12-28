@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -147,12 +148,7 @@ class HistoryNormalizationTest {
     Entry turn =
         path.append(
             root.id(),
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings(),
-                OWNER_THREAD_ID,
-                CompactionStart.nativeRequest(),
-                null));
+            new CompactionStartPayload(CompactionStart.nativeRequest(), settings(), OWNER_THREAD_ID, null));
     path.append(turn.id(), new NativeCompactionPayload("manual", 100L, 50L, null, 5L));
     EntryPath entryPath = path.build();
 
@@ -244,12 +240,7 @@ class HistoryNormalizationTest {
     Entry compactionStart(UUID parentId) {
       return append(
           parentId,
-          new TurnStartPayload(
-              TurnStartReason.COMPACTION,
-              settings(),
-              OWNER_THREAD_ID,
-              CompactionStart.pending(CompactionTrigger.THRESHOLD, new UUID(0L, 3L)),
-              null));
+          new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, new UUID(0L, 3L)), settings(), OWNER_THREAD_ID, null));
     }
 
     Entry append(UUID parentId, EntryPayload payload) {

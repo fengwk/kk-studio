@@ -125,17 +125,12 @@ public final class ModelAttemptMaterialization {
    * BuiltinHistoryPayloadMapper#assistantPayload} 的 ASSISTANT payload。任何字段漂移（text / thinking / tool
    * call renderer / metadata / summary text）都必须被拒。
    *
-   * <p>压缩 turn 不创建 ModelInvocation（压缩在隔离的 child Runtime Thread 内执行），因此这里不接受任何压缩调用形状。
+   * <p>本方法只服务模型 TURN_START 所属的真实模型调用。
    */
   private static void requireSuccessfulResult(
       ModelInvocation invocation, EntryPath resultPath, TurnStartPayload start) {
     Entry resultEntry = resultPath.head();
     EntryPayload resultPayload = resultEntry.payload();
-    if (start.compaction() != null) {
-      throw new IllegalArgumentException(
-          "a COMPACTION turn must not have model invocations; compaction runs in a child runtime"
-              + " thread");
-    }
     MessagePayload expected =
         new BuiltinHistoryPayloadMapper()
             .assistantPayload(

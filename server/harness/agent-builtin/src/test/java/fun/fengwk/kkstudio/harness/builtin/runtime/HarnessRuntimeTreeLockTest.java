@@ -365,7 +365,7 @@ class HarnessRuntimeTreeLockTest {
             .transaction(
                 tx ->
                     builtin(store, tx)
-                        .findModelInvocationByTurn(baseline.threadId(), result.turnStartEntryId()))
+                        .findModelInvocationByTurn(baseline.threadId(), result.compactionStartEntryId()))
             .isEmpty());
     assertNotNull(
         fixture.store.transaction(
@@ -582,16 +582,13 @@ class HarnessRuntimeTreeLockTest {
           }
 
           @Override
-          public Result resolve(
-              UUID threadId,
-              UUID rootSessionId,
-              EntryPath path,
-              CompactionPreparation preparation,
-              String preparationJson) {
-            if (preparation != null) {
-              return new TurnResolver.CompactionResolved(4096);
-            }
+          public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
             return new TurnResolver.Resolved(HarnessRuntimeTestSupport.modelRequest());
+          }
+
+          @Override
+          public Result resolveCompaction(EntryPath path) {
+            return new TurnResolver.CompactionResolved(4096);
           }
         };
     CompactionConfigProvider provider = () -> new CompactionConfig(20_000);

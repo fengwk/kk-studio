@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -706,12 +707,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
         id,
         sessionId,
         parentId,
-        new TurnStartPayload(
-            TurnStartReason.COMPACTION,
-            settings(),
-            ownerThreadId,
-            CompactionStart.pending(CompactionTrigger.THRESHOLD, cutEntryId),
-            null),
+        new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, cutEntryId), settings(), ownerThreadId, null),
         createdAt);
   }
 
@@ -727,7 +723,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
         id,
         sessionId,
         parentId,
-        new TurnStartPayload(reason, branchSettings, ownerThreadId, null, null),
+        new TurnStartPayload(reason, branchSettings, ownerThreadId, null),
         createdAt);
   }
 

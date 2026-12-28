@@ -137,15 +137,13 @@ public final class BuiltinAgentDriver implements AgentDriver {
       UUID rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
-      CompactionPreparation preparation,
       String preparationJson) {
     TurnResolver.Result result;
     try {
       result =
-          thread.kind() == ThreadKind.COMPACTION && preparation == null
+          thread.kind() == ThreadKind.COMPACTION
               ? resolver.resolveCompactionBranch(thread.id(), rootSessionId, candidatePath)
-              : resolver.resolve(
-                  thread.id(), rootSessionId, candidatePath, preparation, preparationJson);
+              : resolver.resolve(thread.id(), rootSessionId, candidatePath, preparationJson);
     } catch (TurnResolveTransientException transientFailure) {
       throw transientFailure;
     }
@@ -159,6 +157,23 @@ public final class BuiltinAgentDriver implements AgentDriver {
       case TurnResolver.CompactionRequired required -> new TurnResolution.CompactionRequired(
           required.conversationContextWindow());
       case TurnResolver.Resolved resolved -> accepted(thread, candidatePath, resolved);
+    };
+  }
+
+  @Override
+  public TurnResolution resolveCompaction(
+      UUID rootSessionId,
+      ThreadState thread,
+      EntryPath candidatePath,
+      String preparationJson,
+      DriverStorage storage) {
+    TurnResolver.Result result = resolver.resolveCompaction(candidatePath);
+    return switch (result) {
+      case TurnResolver.CompactionResolved resolved -> new TurnResolution.Compaction(
+          new CompactionResolution(resolved.outputBudget()));
+      case TurnResolver.Rejected rejected -> new TurnResolution.Rejected(rejected.error());
+      default -> throw new IllegalStateException(
+          "summary compaction resolver returned an invalid result: " + result.getClass().getSimpleName());
     };
   }
 

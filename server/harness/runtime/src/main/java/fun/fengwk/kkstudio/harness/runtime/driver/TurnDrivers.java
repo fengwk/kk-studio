@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.driver;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -14,8 +15,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * The single driver-routing rule for an existing Thread: the driver of the Thread's own most recent
- * {@code TURN_START}, ended or not. A Thread with no own executable turn has no driver state.
+ * The single driver-routing rule for an existing Thread: the driver of the Thread's own open TURN_START or open
+ * COMPACTION_START, else its most recently closed TURN_START. A Thread with none has no driver state.
  */
 public final class TurnDrivers {
 
@@ -28,9 +29,11 @@ public final class TurnDrivers {
     Entry entry =
         state.openTurnStartEntry() != null
             ? state.openTurnStartEntry()
-            : state.referencedTurnStartEntry();
+            : state.openCompactionStartEntry() != null
+                ? state.openCompactionStartEntry()
+                : state.referencedTurnStartEntry();
     if (entry != null
-        && entry.payload() instanceof TurnStartPayload start
+        && entry.payload() instanceof HistoryStartPayload start
         && threadId.equals(start.ownerThreadId())
         && start.identity() != null) {
       return start.identity();

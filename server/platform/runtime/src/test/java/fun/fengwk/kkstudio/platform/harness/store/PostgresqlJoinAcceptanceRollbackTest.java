@@ -535,7 +535,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
     ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
     try {
       TurnResolver resolver =
-          (threadId, rootSessionId, path, preparation, preparationJson) ->
+          (threadId, rootSessionId, path, preparationJson) ->
               new TurnResolver.Resolved(
                   PostgresqlThreadProcessorTestSupport.consistentRequest(path, modelRequest()));
       ThreadProcessor processor =

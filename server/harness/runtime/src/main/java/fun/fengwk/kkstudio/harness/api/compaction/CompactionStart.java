@@ -3,7 +3,7 @@ package fun.fengwk.kkstudio.harness.api.compaction;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Durable metadata for a COMPACTION owner turn. */
+/** Durable metadata for a parent COMPACTION_START coordination span. */
 public record CompactionStart(
     CompactionMode mode,
     CompactionTrigger trigger,

@@ -781,10 +781,7 @@ class PostgresqlStopReceiptTest {
                       turnStartId,
                       sessionId,
                       parentEntryId,
-                      new TurnStartPayload(
-                          stopped ? TurnStartReason.CONTINUATION : TurnStartReason.INPUT,
-                          StoreTestSupport.branchSettings(),
-                          ownerThreadId),
+                      new TurnStartPayload(stopped ? TurnStartReason.CONTINUATION : TurnStartReason.INPUT, StoreTestSupport.branchSettings(), ownerThreadId),
                       StoreTestSupport.T1));
           UUID parentId = turnStartId;
           if (stopped) {

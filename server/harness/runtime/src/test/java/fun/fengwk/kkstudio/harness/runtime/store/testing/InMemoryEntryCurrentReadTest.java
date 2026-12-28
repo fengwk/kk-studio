@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -120,12 +121,7 @@ class InMemoryEntryCurrentReadTest {
             store,
             baseline.sessionId(),
             end,
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings("poison"),
-                baseline.threadId(),
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()),
-                null),
+            new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, baseline.rootEntryId()), settings("poison"), baseline.threadId(), null),
             4);
     UUID summary =
         insert(store, baseline.sessionId(), compaction, new CompactionPayload("summary", null), 5);

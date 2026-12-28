@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
@@ -208,8 +209,7 @@ class DatabaseTurnResolverTest {
                     id(997),
                     otherSession,
                     id(996),
-                    new TurnStartPayload(
-                        TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                    new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                     NOW)));
     ModelRequestSpec other = fixture.resolved(otherSessionPath);
     ProviderCacheControl otherCache =
@@ -299,7 +299,7 @@ class DatabaseTurnResolverTest {
             (path, messages) -> TokenEstimator.estimateRequestTokens(path, messages),
             SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT));
     TurnResolver.Result result =
-        resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
+        resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null);
     TurnResolver.Rejected rejected = assertInstanceOf(TurnResolver.Rejected.class, result);
     assertEquals("tool not found: task", rejected.error().message());
   }
@@ -365,8 +365,7 @@ class DatabaseTurnResolverTest {
                     id(2),
                     SESSION_ID,
                     id(1),
-                    new TurnStartPayload(
-                        TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                    new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                     NOW),
                 user(id(3), id(2), "word ".repeat(2_000))));
     TurnResolver.Rejected rejected =
@@ -426,8 +425,7 @@ class DatabaseTurnResolverTest {
                     id(3),
                     SESSION_ID,
                     id(2),
-                    new TurnStartPayload(
-                        TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                    new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                     NOW),
                 user(id(4), id(3), "first user"),
                 assistant(id(5), id(4), "first reply"),
@@ -448,8 +446,7 @@ class DatabaseTurnResolverTest {
                     id(8),
                     SESSION_ID,
                     id(7),
-                    new TurnStartPayload(
-                        TurnStartReason.CONTINUATION, settings, THREAD_ID, null, identity),
+                    new TurnStartPayload(TurnStartReason.CONTINUATION, settings, THREAD_ID, identity),
                     NOW)));
     ModelRequestSpec spec = fixture.resolved(path);
     List<String> estimated = fixture.estimatedSystemMessages();
@@ -635,14 +632,12 @@ class DatabaseTurnResolverTest {
 
     for (TurnStartReason reason : List.of(TurnStartReason.CONTINUATION, TurnStartReason.INPUT)) {
       TurnResolver.Result singleResult =
-          single.resolver.resolve(
-              THREAD_ID, SESSION_ID, single.pathWithExistingHost(reason), null, null);
+          single.resolver.resolve(THREAD_ID, SESSION_ID, single.pathWithExistingHost(reason), null);
       TurnResolver.Resolved singleResolved =
           assertInstanceOf(TurnResolver.Resolved.class, singleResult);
       assertEnvironmentBound(singleResolved.spec());
       TurnResolver.Result groupResult =
-          group.resolver.resolve(
-              THREAD_ID, SESSION_ID, group.pathWithExistingHost(reason), null, null);
+          group.resolver.resolve(THREAD_ID, SESSION_ID, group.pathWithExistingHost(reason), null);
       assertEnvironmentBound(assertInstanceOf(TurnResolver.Resolved.class, groupResult).spec());
     }
   }
@@ -663,7 +658,7 @@ class DatabaseTurnResolverTest {
     Fixture fixture = new Fixture(List.of("read"));
     fixture.setSystemPrompt("first prompt");
     TurnResolver.Result firstResult =
-        fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
+        fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null);
     ModelRequestSpec first = assertInstanceOf(TurnResolver.Resolved.class, firstResult).spec();
     assertTrue(first.systemInstruction().contains("first prompt"));
     assertEquals(MODEL_ID.toString(), first.model().modelRef());
@@ -685,7 +680,7 @@ class DatabaseTurnResolverTest {
             PromptCacheRetention.NONE));
     fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-second", "second-config");
     TurnResolver.Result secondResult =
-        fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
+        fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null);
     ModelRequestSpec second = assertInstanceOf(TurnResolver.Resolved.class, secondResult).spec();
     assertTrue(second.systemInstruction().contains("second prompt"));
     assertEquals(SECOND_MODEL_ID.toString(), second.model().modelRef());
@@ -702,7 +697,7 @@ class DatabaseTurnResolverTest {
     Fixture fixture = new Fixture(List.of());
     assertInstanceOf(
         TurnResolver.Resolved.class,
-        fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null));
+        fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null));
     fixture.parsedByConfig.put(
         "small-config",
         parsed(
@@ -717,7 +712,7 @@ class DatabaseTurnResolverTest {
     TurnResolver.CompactionRequired required =
         assertInstanceOf(
             TurnResolver.CompactionRequired.class,
-            fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null));
+            fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null));
     assertEquals(1024, required.conversationContextWindow());
   }
 
@@ -749,7 +744,7 @@ class DatabaseTurnResolverTest {
     TurnResolver.CompactionRequired required =
         assertInstanceOf(
             TurnResolver.CompactionRequired.class,
-            fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null));
+            fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null));
     assertEquals(1024, required.conversationContextWindow());
   }
 
@@ -762,7 +757,7 @@ class DatabaseTurnResolverTest {
     TurnResolver.CompactionResolved resolved =
         assertInstanceOf(
             TurnResolver.CompactionResolved.class,
-            fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), preparation, null));
+            fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null));
     assertEquals(819L, resolved.outputBudget());
 
     fixture.setParsed(
@@ -813,7 +808,7 @@ class DatabaseTurnResolverTest {
       TurnResolver.CompactionRequired required =
           assertInstanceOf(
               TurnResolver.CompactionRequired.class,
-              fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null, null));
+              fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null));
       assertEquals(window, required.conversationContextWindow());
     }
   }
@@ -985,12 +980,12 @@ class DatabaseTurnResolverTest {
       ModelRequestSpec singleSpec =
           assertInstanceOf(
                   TurnResolver.Resolved.class,
-                  single.resolver.resolve(THREAD_ID, SESSION_ID, path, null, null))
+                  single.resolver.resolve(THREAD_ID, SESSION_ID, path, null))
               .spec();
       ModelRequestSpec groupSpec =
           assertInstanceOf(
                   TurnResolver.Resolved.class,
-                  group.resolver.resolve(THREAD_ID, SESSION_ID, path, null, null))
+                  group.resolver.resolve(THREAD_ID, SESSION_ID, path, null))
               .spec();
 
       assertEquals(singleSpec.systemSections(), groupSpec.systemSections());
@@ -1009,12 +1004,7 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec spec =
         assertInstanceOf(
                 TurnResolver.Resolved.class,
-                fixture.resolver.resolve(
-                    THREAD_ID,
-                    SESSION_ID,
-                    pathWithExistingHostSections(TurnStartReason.CONTINUATION),
-                    null,
-                    null))
+                fixture.resolver.resolve(THREAD_ID, SESSION_ID, pathWithExistingHostSections(TurnStartReason.CONTINUATION), null))
             .spec();
 
     assertEquals(
@@ -1137,7 +1127,7 @@ class DatabaseTurnResolverTest {
     crashing.failParse(new IllegalStateException("model configuration store down"));
     assertThrows(
         IllegalStateException.class,
-        () -> crashing.resolver.resolve(THREAD_ID, SESSION_ID, crashing.path(), null, null));
+        () -> crashing.resolver.resolve(THREAD_ID, SESSION_ID, crashing.path(), null));
 
     List<DataAccessException> failures =
         List.of(
@@ -1150,7 +1140,7 @@ class DatabaseTurnResolverTest {
       TurnResolveTransientException transientFailure =
           assertThrows(
               TurnResolveTransientException.class,
-              () -> fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null));
+              () -> fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null));
       assertSame(failure, transientFailure.getCause());
       assertEquals("turn resolution infrastructure unavailable", transientFailure.getMessage());
     }
@@ -1211,13 +1201,13 @@ class DatabaseTurnResolverTest {
     EntryPath path = fixture.path();
     assertThrows(
         NullPointerException.class,
-        () -> fixture.resolver.resolve(null, SESSION_ID, path, null, null));
+        () -> fixture.resolver.resolve(null, SESSION_ID, path, null));
     assertThrows(
         NullPointerException.class,
-        () -> fixture.resolver.resolve(THREAD_ID, null, path, null, null));
+        () -> fixture.resolver.resolve(THREAD_ID, null, path, null));
     assertThrows(
         NullPointerException.class,
-        () -> fixture.resolver.resolve(THREAD_ID, SESSION_ID, null, null, null));
+        () -> fixture.resolver.resolve(THREAD_ID, SESSION_ID, null, null));
   }
 
   @Test
@@ -1265,7 +1255,7 @@ class DatabaseTurnResolverTest {
     TurnResolver.Rejected rejected =
         assertInstanceOf(
             TurnResolver.Rejected.class,
-            resolver.resolve(THREAD_ID, SESSION_ID, base.path(), null, null));
+            resolver.resolve(THREAD_ID, SESSION_ID, base.path(), null));
     assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
     assertEquals(
         "internal tool cannot be selected by an Agent: secret", rejected.error().message());
@@ -1378,13 +1368,13 @@ class DatabaseTurnResolverTest {
     fixture.setLimits(estimated + reserve, 1024);
     assertInstanceOf(
         TurnResolver.Resolved.class,
-        fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null, null));
+        fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null));
 
     fixture.setLimits(estimated + reserve - 1, 1024);
     TurnResolver.CompactionRequired required =
         assertInstanceOf(
             TurnResolver.CompactionRequired.class,
-            fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null, null));
+            fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null));
     assertEquals(estimated + reserve - 1, required.conversationContextWindow());
   }
 
@@ -1594,12 +1584,7 @@ class DatabaseTurnResolverTest {
             startId,
             SESSION_ID,
             parent,
-            new TurnStartPayload(
-                TurnStartReason.COMPACTION,
-                settings,
-                THREAD_ID,
-                CompactionStart.pending(CompactionTrigger.THRESHOLD, cut),
-                identity),
+            new CompactionStartPayload(CompactionStart.pending(CompactionTrigger.THRESHOLD, cut), settings, THREAD_ID, identity),
             NOW));
     UUID resultId = id(startNum + 1);
     entries.add(
@@ -1628,7 +1613,7 @@ class DatabaseTurnResolverTest {
         id,
         SESSION_ID,
         parent,
-        new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+        new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
         NOW);
   }
 
@@ -1662,7 +1647,7 @@ class DatabaseTurnResolverTest {
             id(2),
             SESSION_ID,
             id(1),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
             NOW.plusSeconds(1));
     Entry user = user(id(3), id(2), text);
     Entry assistant = assistantWithModel(id(4), id(3), "previous reply", previousModel);
@@ -1672,7 +1657,7 @@ class DatabaseTurnResolverTest {
             id(6),
             SESSION_ID,
             id(5),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
             NOW.plusSeconds(2));
     return new EntryPath(List.of(root, start, user, assistant, end, nextStart));
   }
@@ -1729,7 +1714,7 @@ class DatabaseTurnResolverTest {
                 id(3),
                 SESSION_ID,
                 id(2),
-                new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                 NOW.plusSeconds(2)),
             user(id(4), id(3), "hello"),
             assistant(id(5), id(4), "reply"),
@@ -1738,7 +1723,7 @@ class DatabaseTurnResolverTest {
                 id(7),
                 SESSION_ID,
                 id(6),
-                new TurnStartPayload(reason, settings, THREAD_ID, null, identity),
+                new TurnStartPayload(reason, settings, THREAD_ID, identity),
                 NOW.plusSeconds(3))));
   }
 
@@ -1777,7 +1762,7 @@ class DatabaseTurnResolverTest {
             id(3),
             SESSION_ID,
             id(2),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
             NOW.plusSeconds(2)));
     entries.add(user(id(4), id(3), "hello"));
     entries.add(assistant(id(5), id(4), "reply"));
@@ -1788,7 +1773,7 @@ class DatabaseTurnResolverTest {
             id(10),
             SESSION_ID,
             id(9),
-            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+            new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
             NOW.plusSeconds(3)));
     return new EntryPath(entries);
   }
@@ -2266,7 +2251,7 @@ class DatabaseTurnResolverTest {
                   id(2),
                   SESSION_ID,
                   id(1),
-                  new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                  new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                   NOW.plusSeconds(1))));
     }
 
@@ -2309,7 +2294,7 @@ class DatabaseTurnResolverTest {
                   id(3),
                   SESSION_ID,
                   id(2),
-                  new TurnStartPayload(reason, settings, THREAD_ID, null, identity),
+                  new TurnStartPayload(reason, settings, THREAD_ID, identity),
                   NOW.plusSeconds(2))));
     }
 
@@ -2332,7 +2317,7 @@ class DatabaseTurnResolverTest {
                   id(2),
                   SESSION_ID,
                   id(1),
-                  new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                  new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                   NOW.plusSeconds(1)),
               user(id(3), id(2), text)));
     }
@@ -2362,7 +2347,7 @@ class DatabaseTurnResolverTest {
                   id(3),
                   SESSION_ID,
                   id(2),
-                  new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                  new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                   NOW.plusSeconds(2))));
     }
 

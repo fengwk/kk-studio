@@ -267,8 +267,7 @@ class LocalHistoryWriterPostgresqlTest {
                     UUID.randomUUID(),
                     run.sessionId(),
                     thread.headEntryId(),
-                    new TurnStartPayload(
-                        TurnStartReason.CONTINUATION, first.settings(), thread.id()),
+                    new TurnStartPayload(TurnStartReason.CONTINUATION, first.settings(), thread.id()),
                     tx.now()));
             var spec =
                 new ModelRequestSpec(

@@ -2,7 +2,8 @@ package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -137,6 +138,8 @@ final class InMemoryEntryStore implements EntryStore {
     Entry head = tx.requireExistingEntry(headEntryId);
     Entry nonControl = null;
     Entry openTurn = null;
+    Entry openCompaction = null;
+    boolean compactionResolved = false;
     boolean turnResolved = false;
     BranchSettings settings = null;
     Entry referenced = null;
@@ -156,6 +159,14 @@ final class InMemoryEntryStore implements EntryStore {
           turnResolved = true;
         }
       }
+      if (!compactionResolved) {
+        if (entry.payload() instanceof CompactionStartPayload) {
+          openCompaction = entry;
+          compactionResolved = true;
+        } else if (entry.payload() instanceof CompactionEndPayload) {
+          compactionResolved = true;
+        }
+      }
       if (settings == null) {
         settings = settingsOf(entry);
       }
@@ -167,7 +178,7 @@ final class InMemoryEntryStore implements EntryStore {
         referenced = entry;
         referencedResolved = true;
       }
-      if (nonControl != null && turnResolved && settings != null && referencedResolved) {
+      if (nonControl != null && turnResolved && compactionResolved && settings != null && referencedResolved) {
         break;
       }
       cursor = entry.payload().type().isRoot() ? null : entry.parentEntryId();
@@ -175,7 +186,7 @@ final class InMemoryEntryStore implements EntryStore {
     if (nonControl == null || settings == null || !referencedResolved) {
       throw new IllegalArgumentException("entry path for " + headEntryId + " is incomplete");
     }
-    return new EntryCurrentState(head, nonControl, openTurn, referenced, settings);
+    return new EntryCurrentState(head, nonControl, openTurn, referenced, openCompaction, settings);
   }
 
   /** 收集祖先 Entry 引用后交给参考算法，不构造 {@link EntryPath}，也不复制计数规则。 */
@@ -216,8 +227,7 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   private static BranchSettings settingsOf(Entry entry) {
-    if (entry.payload() instanceof TurnStartPayload start
-        && start.reason() != TurnStartReason.COMPACTION) {
+    if (entry.payload() instanceof TurnStartPayload start) {
       return start.settings();
     }
     if (entry.payload() instanceof SettingsPayload applied) {

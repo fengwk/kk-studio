@@ -8,9 +8,6 @@ public enum TurnStartReason {
   /** 由上一轮工具执行结果或继续义务驱动开启 Turn。 */
   CONTINUATION,
 
-  /** 自动对话压缩 Turn，消费零排队命令且仅承载压缩模型调用。 */
-  COMPACTION,
-
   /** COMPACTION 分支的唯一内部摘要指令输入。 */
   COMPACTION_BRANCH_INPUT,
 

@@ -140,7 +140,7 @@ class PostgresqlThreadDeletionLifecycleTest {
         new DriverRegistry(
             List.of(
                 new BuiltinAgentDriver(
-                    (threadId, rootSessionId, path, preparation, preparationJson) -> null,
+                    (threadId, rootSessionId, path, preparationJson) -> null,
                     mock(ModelProcessor.class)),
                 alpha,
                 beta));

@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -153,8 +154,7 @@ class ResolvedRequestValidatorTest {
                 TURN_START_ENTRY_ID,
                 SESSION_ID,
                 ROOT_ENTRY_ID,
-                TurnStartPayload.execution(
-                    TurnStartReason.INPUT, settings, THREAD_ID, null, identity),
+                TurnStartPayload.execution(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                 NOW)));
   }
 
@@ -166,8 +166,7 @@ class ResolvedRequestValidatorTest {
                 TURN_START_ENTRY_ID,
                 SESSION_ID,
                 ROOT_ENTRY_ID,
-                new TurnStartPayload(
-                    TurnStartReason.COMPACTION, settings, THREAD_ID, compaction, null),
+                new CompactionStartPayload(compaction, settings, THREAD_ID, null),
                 NOW)));
   }
 

@@ -12,7 +12,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
+import fun.fengwk.kkstudio.harness.runtime.compaction.Compactions;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.join.ThreadJoinCompletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -266,8 +266,8 @@ public final class ThreadLifecycleCoordinator {
 
   private static boolean settlesOpenMaintenance(
       HarnessStore.Transaction tx, ThreadState parent, List<ThreadJoin> matches) {
-    return CompactionTurns.openUserRequest(
-            tx.entries().loadCurrent(parent.headEntryId()).openTurnStart(), parent.id())
+    return Compactions.openUserRequest(
+            tx.entries().loadCurrent(parent.headEntryId()).openCompactionStart(), parent.id())
         .filter(
             start ->
                 matches.stream()

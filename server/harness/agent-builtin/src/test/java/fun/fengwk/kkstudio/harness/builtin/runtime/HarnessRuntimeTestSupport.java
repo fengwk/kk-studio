@@ -116,12 +116,7 @@ public final class HarnessRuntimeTestSupport {
         }
 
         @Override
-        public Result resolve(
-            UUID threadId,
-            UUID rootSessionId,
-            EntryPath path,
-            CompactionPreparation preparation,
-            String preparationJson) {
+        public Result resolve(UUID threadId, UUID rootSessionId, EntryPath path, String preparationJson) {
           return null;
         }
       };
@@ -360,12 +355,7 @@ public final class HarnessRuntimeTestSupport {
                       turnStartEntryId,
                       sessionId,
                       rootEntryId,
-                      new TurnStartPayload(
-                          TurnStartReason.CONTINUATION,
-                          settings(),
-                          threadId,
-                          null,
-                          TurnControlCommands.identity(
+                      new TurnStartPayload(TurnStartReason.CONTINUATION, settings(), threadId, TurnControlCommands.identity(
                               turnStartEntryId, threadId, rootEntryId, settings())),
                       T1));
           ThreadState thread = thread(threadId, sessionId, turnStartEntryId);
@@ -1089,12 +1079,7 @@ public final class HarnessRuntimeTestSupport {
         id,
         sessionId,
         parentId,
-        TurnStartPayload.execution(
-            TurnStartReason.INPUT,
-            settings,
-            ownerThreadId,
-            null,
-            TurnControlCommands.identity(id, ownerThreadId, parentId, settings)),
+        TurnStartPayload.execution(TurnStartReason.INPUT, settings, ownerThreadId, TurnControlCommands.identity(id, ownerThreadId, parentId, settings)),
         createdAt);
   }
 
@@ -1114,12 +1099,7 @@ public final class HarnessRuntimeTestSupport {
   static TurnStartPayload resolvedCompactionFixtureInput(
       UUID threadId, UUID parentEntryId, UUID turnId, int contextWindow, int maxOutputTokens) {
     var input = manualCompactionCommand(threadId, parentEntryId);
-    return new TurnStartPayload(
-        TurnStartReason.INPUT,
-        new BranchSettings(input.agent().agentId(), null),
-        threadId,
-        null,
-        new TurnIdentity(
+    return new TurnStartPayload(TurnStartReason.INPUT, new BranchSettings(input.agent().agentId(), null), threadId, new TurnIdentity(
             turnId,
             input.actorId(),
             input.spaceId(),

@@ -8,8 +8,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionMode;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability.DisabledReason;
-import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -24,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -208,7 +210,6 @@ public final class LocalAgentDriver implements AgentDriver {
       UUID rootSessionId,
       ThreadState thread,
       EntryPath path,
-      CompactionPreparation preparation,
       String preparationJson) {
     return plan(thread, path, null, preparationJson);
   }
@@ -218,12 +219,33 @@ public final class LocalAgentDriver implements AgentDriver {
       UUID rootSessionId,
       ThreadState thread,
       EntryPath path,
-      CompactionPreparation preparation,
       String preparationJson,
       DriverStorage storage) {
     return plan(
         thread,
         path,
+        storage == null ? null : storage.privateStorage(LocalTurnStore.class),
+        preparationJson);
+  }
+
+  @Override
+  public TurnResolution resolveCompaction(
+      UUID rootSessionId,
+      ThreadState thread,
+      EntryPath path,
+      String preparationJson,
+      DriverStorage storage) {
+    var anchor = path.openCompactionStart().orElse(null);
+    if (anchor == null || !(anchor.payload() instanceof CompactionStartPayload start)
+        || start.compaction().mode() != CompactionMode.NATIVE || start.identity() == null) {
+      return rejected("Local native compaction requires a NATIVE COMPACTION_START.");
+    }
+    return compactPlan(
+        thread,
+        path,
+        anchor,
+        start.settings(),
+        start.identity(),
         storage == null ? null : storage.privateStorage(LocalTurnStore.class),
         preparationJson);
   }
@@ -240,9 +262,6 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("A Local turn requires a frozen Agent and Environment placement.");
     }
     var placement = identity.placement();
-    if (start.reason() == TurnStartReason.COMPACTION) {
-      return compactPlan(thread, path, anchor, start, identity, local, preparationJson);
-    }
     Binding previous = local == null ? null : local.binding(thread.id()).orElse(null);
     if (preparationJson == null) {
       if (previous == null || !identityMatches(previous, thread, identity)) {
@@ -327,7 +346,7 @@ public final class LocalAgentDriver implements AgentDriver {
       ThreadState thread,
       EntryPath path,
       Entry anchor,
-      TurnStartPayload start,
+      BranchSettings branchSettings,
       TurnIdentity identity,
       LocalTurnStore local,
       String preparationJson) {
@@ -348,14 +367,14 @@ public final class LocalAgentDriver implements AgentDriver {
     }
     PreparedTurn preparedTurn;
     try {
-      preparedTurn = prepareTurn(preparationJson, identity, start.settings().execution());
+      preparedTurn = prepareTurn(preparationJson, identity, branchSettings.execution());
     } catch (IllegalArgumentException invalid) {
       return rejected(invalid.getMessage());
     }
     LocalPrepared prepared = preparedTurn.prepared();
     Settings settings = preparedTurn.settings();
     String reminder = preparedTurn.reminder();
-    String configHash = configHash(preparationJson, start.settings().execution());
+    String configHash = configHash(preparationJson, branchSettings.execution());
     if (!configHash.equals(previous.configHash())) {
       return rejected("Local compaction configuration changed.");
     }
