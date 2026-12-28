@@ -148,13 +148,33 @@ final class EnvironmentHostWorkspaceAdapter {
             EnvironmentHostWorkspaceAdapter::commitBody));
   }
 
-  String rebuild(HostWorkspace.Target target) {
+  UUID armRebuild(HostWorkspace.Target target) {
     requireTarget(target);
+    UUID ticket =
+        parseSuccess(
+            invoke(stamp(target), targetArgs("ARM_REBUILD", target), WRITE_TIMEOUT),
+            Set.of("ticket"),
+            body -> canonicalUuid(requiredText(body, "ticket")));
+    return checkedTicket(ticket);
+  }
+
+  String rebuild(HostWorkspace.Target target, UUID ticket) {
+    requireTarget(target);
+    requireUuid(ticket);
+    ObjectNode args = targetArgs("REBUILD", target).put("ticket", ticket.toString());
     return requiredCommit(
         parseSuccess(
-            invoke(stamp(target), targetArgs("REBUILD", target), WRITE_TIMEOUT),
+            invoke(stamp(target), args, WRITE_TIMEOUT),
             Set.of("commit"),
             EnvironmentHostWorkspaceAdapter::commitBody));
+  }
+
+  void fenceRebuild(HostWorkspace.Target target) {
+    requireTarget(target);
+    parseSuccess(
+        invoke(stamp(target), targetArgs("FENCE_REBUILD", target), WRITE_TIMEOUT),
+        Set.of(),
+        body -> null);
   }
 
   @Nullable String mergeBase(HostStamp host, UUID sessionId, String source, String target) {
@@ -301,6 +321,39 @@ final class EnvironmentHostWorkspaceAdapter {
     return response.commit();
   }
 
+  static UUID checkedTicket(EnvironmentNodeRpc.WorkspaceTicketResponse response) {
+    if (response == null) {
+      throw invalidResponse();
+    }
+    return checkedTicket(response.ticket());
+  }
+
+  static UUID checkedTicket(UUID ticket) {
+    if (ticket == null) {
+      throw invalidResponse();
+    }
+    return ticket;
+  }
+
+  static void checkedFence(Boolean response) {
+    if (!Boolean.TRUE.equals(response)) {
+      throw invalidResponse();
+    }
+  }
+
+  private static UUID canonicalUuid(String value) {
+    final UUID parsed;
+    try {
+      parsed = UUID.fromString(value);
+    } catch (IllegalArgumentException invalid) {
+      throw invalidResponse();
+    }
+    if (!parsed.toString().equals(value)) {
+      throw invalidResponse();
+    }
+    return parsed;
+  }
+
   static @Nullable String checkedMergeBase(EnvironmentNodeRpc.WorkspaceMergeBaseResponse response) {
     if (response == null || response.commit() == null) {
       throw invalidResponse();
@@ -392,6 +445,9 @@ final class EnvironmentHostWorkspaceAdapter {
           "Workspace repository metadata is corrupt on the selected Environment");
       case HostWorkspace.WORKSPACE_UNHEALTHY -> DomainException.conflict(
           HostWorkspace.WORKSPACE_UNHEALTHY, "Managed workspace is unhealthy on this Environment");
+      case HostWorkspace.WORKSPACE_REBUILD_TICKET -> DomainException.conflict(
+          HostWorkspace.WORKSPACE_REBUILD_TICKET,
+          "Workspace rebuild ticket is invalid, revoked or already used");
       case HostWorkspace.WORKSPACE_CONFLICT -> DomainException.conflict(
           HostWorkspace.WORKSPACE_CONFLICT, "Workspace target conflicts with existing state");
       case HostWorkspace.WORKSPACE_UNSAFE_CONTENT -> DomainException.conflict(

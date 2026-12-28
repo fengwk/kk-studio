@@ -26,6 +26,7 @@ public interface HostWorkspace {
   String WORKSPACE_TOO_LARGE = "WORKSPACE_TOO_LARGE";
   String WORKSPACE_GIT_UNAVAILABLE = "WORKSPACE_GIT_UNAVAILABLE";
   String WORKSPACE_UNAVAILABLE = "WORKSPACE_UNAVAILABLE";
+  String WORKSPACE_REBUILD_TICKET = "WORKSPACE_REBUILD_TICKET";
 
   /** Maximum raw bytes returned by one read; keeps base64 JSON inside the 1 MiB details limit. */
   int MAX_READ_BYTES = 512 * 1024;
@@ -52,7 +53,23 @@ public interface HostWorkspace {
   /** Reusing the same key returns the original commit, even after later writes. */
   String snapshot(Target target, UUID operationId);
 
-  String rebuild(Target target);
+  /**
+   * Issues a fresh random one-shot rebuild ticket on the target host; replaces prior tickets for
+   * that target only.
+   */
+  UUID armRebuild(Target target);
+
+  /**
+   * Consumes ticket on the target host before running rebuild rechecks; old or replayed tickets are
+   * rejected.
+   */
+  String rebuild(Target target, UUID ticket);
+
+  /**
+   * Revokes pending tickets for target on the same host session lock and waits out any in-flight
+   * rebuild; success proves pre-fence tickets can no longer rebuild.
+   */
+  void fenceRebuild(Target target);
 
   @Nullable String mergeBase(HostStamp host, UUID sessionId, String source, String target);
 

@@ -619,7 +619,7 @@ func TestDamageManualGitDeletionAndExplicitRebuild(t *testing.T) {
 			t.Fatal("unhealthy inspection damaged user files")
 		}
 
-		rebuilt, err := m.RebuildBaseline(ctx, sessionA, threadA)
+		rebuilt, err := rebuildWithTicket(ctx, sessionA, threadA, m)
 		if err != nil {
 			t.Fatalf("RebuildBaseline: %v", err)
 		}
@@ -649,7 +649,7 @@ func TestDamageManualGitDeletionAndExplicitRebuild(t *testing.T) {
 		writeFile(t, filepath.Join(repo, "config"), "[core]\n\tbare = true\n\thooksPath = /tmp\n")
 		// Keep the managed worktree gitfile; repository corruption alone must be quarantined safely.
 
-		result, err := m.RebuildBaseline(ctx, sessionA, threadA)
+		result, err := rebuildWithTicket(ctx, sessionA, threadA, m)
 		if err != nil || result.Commit == "" {
 			t.Fatalf("RebuildBaseline on corrupt state: %+v, %v", result, err)
 		}

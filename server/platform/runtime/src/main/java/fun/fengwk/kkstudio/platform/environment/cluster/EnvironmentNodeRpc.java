@@ -128,14 +128,29 @@ public final class EnvironmentNodeRpc {
               WorkspaceCommitResponse.class,
               WORKSPACE_REQUEST_BYTES,
               WORKSPACE_SMALL_RESPONSE_BYTES);
-  static final NodeRpc.Procedure<WorkspaceTargetRequest, WorkspaceCommitResponse>
+  static final NodeRpc.Procedure<WorkspaceTargetRequest, WorkspaceTicketResponse>
+      WORKSPACE_ARM_REBUILD =
+          procedure(
+              "environment.host.workspace.arm-rebuild",
+              WorkspaceTargetRequest.class,
+              WorkspaceTicketResponse.class,
+              WORKSPACE_REQUEST_BYTES,
+              WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceRebuildRequest, WorkspaceCommitResponse>
       WORKSPACE_REBUILD =
           procedure(
               "environment.host.workspace.rebuild",
-              WorkspaceTargetRequest.class,
+              WorkspaceRebuildRequest.class,
               WorkspaceCommitResponse.class,
               WORKSPACE_REQUEST_BYTES,
               WORKSPACE_SMALL_RESPONSE_BYTES);
+  static final NodeRpc.Procedure<WorkspaceTargetRequest, Boolean> WORKSPACE_FENCE_REBUILD =
+      procedure(
+          "environment.host.workspace.fence-rebuild",
+          WorkspaceTargetRequest.class,
+          Boolean.class,
+          WORKSPACE_REQUEST_BYTES,
+          16);
   static final NodeRpc.Procedure<WorkspaceMergeBaseRequest, WorkspaceMergeBaseResponse>
       WORKSPACE_MERGE_BASE =
           procedure(
@@ -169,6 +184,17 @@ public final class EnvironmentNodeRpc {
 
   public record WorkspaceSnapshotRequest(
       UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId, UUID operationId) {}
+
+  public record WorkspaceRebuildRequest(
+      UUID environmentId, UUID daemonInstanceId, UUID sessionId, UUID threadId, UUID ticket) {}
+
+  public record WorkspaceTicketResponse(UUID ticket) {
+    public WorkspaceTicketResponse {
+      if (ticket == null) {
+        throw new IllegalArgumentException("ticket is required");
+      }
+    }
+  }
 
   public record WorkspaceMergeBaseRequest(
       UUID environmentId, UUID daemonInstanceId, UUID sessionId, String source, String target) {}

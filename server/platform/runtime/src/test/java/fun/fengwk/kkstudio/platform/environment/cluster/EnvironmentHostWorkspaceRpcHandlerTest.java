@@ -43,6 +43,7 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
   private static final UUID DAEMON = UUID.randomUUID();
   private static final UUID SESSION = UUID.randomUUID();
   private static final UUID THREAD = UUID.randomUUID();
+  private static final UUID TICKET = UUID.randomUUID();
   private static final String COMMIT = "c".repeat(40);
 
   private final NodeRpc rpc = mock(NodeRpc.class);
@@ -62,7 +63,9 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_FORK), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_INSPECT), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_SNAPSHOT), any());
+    verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_ARM_REBUILD), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_REBUILD), any());
+    verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_FENCE_REBUILD), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_MERGE_BASE), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_DIFF), any());
     verify(rpc).register(eq(EnvironmentNodeRpc.WORKSPACE_READ), any());
@@ -121,6 +124,51 @@ class EnvironmentHostWorkspaceRpcHandlerTest {
     assertEquals(
         new HostWorkspace.Status("/managed/a", null, "NOT_PREPARED"),
         mapper.readValue(statusJson, HostWorkspace.Status.class));
+
+    reply(false, "{\"ticket\":\"" + TICKET + "\"}");
+    var targetRequest = new EnvironmentNodeRpc.WorkspaceTargetRequest(ENV, DAEMON, SESSION, THREAD);
+    assertEquals(TICKET, handler.armRebuild(targetRequest).ticket());
+
+    reply(false, "{\"commit\":\"" + COMMIT + "\"}");
+    var rebuildRequest =
+        new EnvironmentNodeRpc.WorkspaceRebuildRequest(ENV, DAEMON, SESSION, THREAD, TICKET);
+    assertEquals(COMMIT, handler.rebuild(rebuildRequest).commit());
+    var rebuildDecoded =
+        mapper.readValue(
+            mapper.writeValueAsBytes(rebuildRequest),
+            EnvironmentNodeRpc.WorkspaceRebuildRequest.class);
+    assertEquals(TICKET, rebuildDecoded.ticket());
+
+    reply(false, "{}");
+    assertEquals(Boolean.TRUE, handler.fenceRebuild(targetRequest));
+  }
+
+  @Test
+  void rebuildTicketAndFenceRejectMalformedOrStaleOwnerBeforeOrAfterDaemon() throws Exception {
+    verifyBad(
+        () ->
+            handler.rebuild(
+                new EnvironmentNodeRpc.WorkspaceRebuildRequest(
+                    ENV, DAEMON, SESSION, THREAD, null)));
+    verifyBad(() -> handler.rebuild(null));
+    verifyBad(
+        () ->
+            handler.armRebuild(
+                new EnvironmentNodeRpc.WorkspaceTargetRequest(ENV, DAEMON, null, THREAD)));
+    verifyBad(
+        () ->
+            handler.fenceRebuild(
+                new EnvironmentNodeRpc.WorkspaceTargetRequest(ENV, DAEMON, SESSION, null)));
+    verifyBad(() -> handler.fenceRebuild(null));
+    verifyNoInteractions(daemons);
+
+    var stamp = new HostStamp(EnvironmentId.of(ENV), DAEMON);
+    var targetRequest = new EnvironmentNodeRpc.WorkspaceTargetRequest(ENV, DAEMON, SESSION, THREAD);
+    doNothing().doThrow(EnvironmentHostQueries.stale("moved")).when(hostRoutes).requireLocal(stamp);
+    reply(false, "{\"ticket\":\"" + TICKET + "\"}");
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_STALE,
+        assertThrows(NodeRpc.Failure.class, () -> handler.armRebuild(targetRequest)).code());
   }
 
   @Test

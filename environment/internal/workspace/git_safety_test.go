@@ -178,7 +178,7 @@ func TestRebuildRefusesUnmanagedPathsAndNeverRecreatesWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 		beforeHead := gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "rev-parse", branchRef(threadA))
-		if _, err := m.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, m); err == nil {
 			t.Fatal("RebuildBaseline recreated or accepted missing worktree")
 		}
 		if _, err := os.Lstat(wt); !errors.Is(err, os.ErrNotExist) {
@@ -199,7 +199,7 @@ func TestRebuildRefusesUnmanagedPathsAndNeverRecreatesWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeFile(t, filepath.Join(wt, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n")
-		if _, err := m.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, m); err == nil {
 			t.Fatal("user .git directory was accepted for quarantine")
 		}
 		info, err := os.Lstat(filepath.Join(wt, ".git"))
@@ -221,7 +221,7 @@ func TestRebuildRefusesUnmanagedPathsAndNeverRecreatesWorktree(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeFile(t, filepath.Join(m.repoDir(sessionA), "config"), "[core]\n\tbare = true\n\thooksPath = /tmp\n")
-		if _, err := m.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, m); err == nil {
 			t.Fatal("external .git pointer accepted")
 		}
 		if got := readFile(t, filepath.Join(wt, ".git")); got != pointer {
@@ -245,7 +245,7 @@ func TestRebuildRefusesUnmanagedPathsAndNeverRecreatesWorktree(t *testing.T) {
 		userBare := m.repoDir(sessionA)
 		gitRaw(t, "", "init", "--bare", "--template=", userBare)
 		headBefore := readFile(t, filepath.Join(userBare, "HEAD"))
-		if _, err := m.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, m); err == nil {
 			t.Fatal("unowned bare repository at managed path was used")
 		}
 		if readFile(t, filepath.Join(userBare, "HEAD")) != headBefore {
@@ -265,7 +265,7 @@ func TestRebuildDoesNotQuarantineOnMissingGitPermissionOrTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := missingGit.RebuildBaseline(context.Background(), sessionA, threadA); !errors.Is(err, ErrGitUnavailable) {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, missingGit); !errors.Is(err, ErrGitUnavailable) {
 			t.Fatalf("missing Git Rebuild error = %v, want ErrGitUnavailable", err)
 		}
 		if _, err := os.Stat(m.repoOwnerPath(sessionA)); err != nil {
@@ -278,7 +278,7 @@ func TestRebuildDoesNotQuarantineOnMissingGitPermissionOrTimeout(t *testing.T) {
 		prepareThread(t, m, sessionA, threadA)
 		canceled, cancel := context.WithCancel(context.Background())
 		cancel()
-		if _, err := m.RebuildBaseline(canceled, sessionA, threadA); !errors.Is(err, context.Canceled) {
+		if _, err := rebuildWithTicket(canceled, sessionA, threadA, m); !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled Rebuild error = %v", err)
 		}
 
@@ -297,7 +297,7 @@ func TestRebuildDoesNotQuarantineOnMissingGitPermissionOrTimeout(t *testing.T) {
 		timeoutCtx, timeoutCancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
 		defer timeoutCancel()
 		start := time.Now()
-		_, err = slow.RebuildBaseline(timeoutCtx, sessionA, threadA)
+		_, err = rebuildWithTicket(timeoutCtx, sessionA, threadA, slow)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("timeout Rebuild error = %v, want DeadlineExceeded", err)
 		}
@@ -323,7 +323,7 @@ func TestRebuildDoesNotQuarantineOnMissingGitPermissionOrTimeout(t *testing.T) {
 		if _, err := os.ReadFile(config); err == nil {
 			t.Skip("process bypasses file permission bits (running as root)")
 		}
-		if _, err := m.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, m); err == nil {
 			t.Fatal("permission-denied repository rebuild unexpectedly succeeded")
 		}
 		if _, err := os.Stat(m.repoOwnerPath(sessionA)); err != nil {
@@ -425,7 +425,7 @@ func TestExternalAlternatesEnvAndMetadataSymlinksRejected(t *testing.T) {
 	if _, err := m.Snapshot(ctx, sessionA, threadA, "linked-pack"); !errors.Is(err, ErrWorkspaceUnhealthy) {
 		t.Fatalf("Snapshot with external pack symlink error = %v", err)
 	}
-	if _, err := m.RebuildBaseline(ctx, sessionA, threadA); !errors.Is(err, ErrUnsafeContent) {
+	if _, err := rebuildWithTicket(ctx, sessionA, threadA, m); !errors.Is(err, ErrUnsafeContent) {
 		t.Fatalf("Rebuild with external metadata symlink error = %v, want ErrUnsafeContent", err)
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
@@ -456,7 +456,7 @@ func TestRebuildDoesNotQuarantineOnOperationalGitFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := faulty.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+	if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, faulty); err == nil {
 		t.Fatal("operational config command failure unexpectedly rebuilt repository")
 	}
 	if _, err := os.Stat(m.repoOwnerPath(sessionA)); err != nil {

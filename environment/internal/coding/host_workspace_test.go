@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"github.com/fengwk/kk-studio/environment/internal/workspace"
 )
 
@@ -205,11 +206,12 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 	if status.UnavailableReason == nil || *status.UnavailableReason != "THREAD_BRANCH_MISSING" {
 		t.Fatalf("deleted branch status = %+v, want THREAD_BRANCH_MISSING", status)
 	}
+	ticketB := wsArmRebuild(t, p, wsSessionID, wsThreadB)
 	var rebuilt struct {
 		Commit string `json:"commit"`
 	}
 	wsOK(t, wsCall(t, p, map[string]any{
-		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadB,
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadB, "ticket": ticketB,
 	}), &rebuilt)
 	wantNoBase := wsCall(t, p, map[string]any{
 		"op": "MERGE_BASE", "sessionId": wsSessionID, "source": baseCommit, "target": rebuilt.Commit,
@@ -258,6 +260,7 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 	healthyHead := wsSnapshot(t, p, wsThreadA, wsOpTwo)
 	rebuildRefused := wsCall(t, p, map[string]any{
 		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA,
+		"ticket": wsArmRebuild(t, p, wsSessionID, wsThreadA),
 	})
 	if got := wsCode(t, rebuildRefused); got != "WORKSPACE_UNAVAILABLE" {
 		t.Fatalf("healthy REBUILD refusal code = %s, want WORKSPACE_UNAVAILABLE", got)
@@ -276,6 +279,97 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 	}), &corruptStatus)
 	if corruptStatus.UnavailableReason == nil || *corruptStatus.UnavailableReason != "REPOSITORY_CORRUPT" || corruptStatus.Commit != nil {
 		t.Fatalf("deleted bare repo status = %+v, want REPOSITORY_CORRUPT with null commit", corruptStatus)
+	}
+}
+
+func wsArmRebuild(t *testing.T, p Provider, sessionID, threadID string) string {
+	t.Helper()
+	var view struct {
+		Ticket string `json:"ticket"`
+	}
+	res := wsCall(t, p, map[string]any{
+		"op": "ARM_REBUILD", "sessionId": sessionID, "threadId": threadID,
+	})
+	wsOK(t, res, &view)
+	if view.Ticket == "" || len(view.Ticket) != 36 || !uuid.Canonical(view.Ticket) {
+		t.Fatalf("invalid ARM_REBUILD ticket: %s", res.Details)
+	}
+	return view.Ticket
+}
+
+func TestHostWorkspaceRebuildFenceAndTicketProtocol(t *testing.T) {
+	root := t.TempDir()
+	m, err := workspace.NewManager(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Provider{Workspaces: m}
+	var checkout struct {
+		Directory string `json:"directory"`
+		Commit    string `json:"commit"`
+	}
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "PREPARE", "sessionId": wsSessionID, "threadId": wsThreadA,
+	}), &checkout)
+	wsOK(t, wsCall(t, p, map[string]any{
+		"op": "FORK", "sessionId": wsSessionID, "threadId": wsThreadB, "commit": checkout.Commit,
+	}), &checkout)
+
+	// Old ticketless REBUILD shape and ARM with extra fields are rejected by exact-keys gate.
+	if got := wsCode(t, wsCall(t, p, map[string]any{
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA,
+	})); got != "INVALID_ARGUMENT" {
+		t.Fatalf("ticketless REBUILD code = %s, want INVALID_ARGUMENT", got)
+	}
+	if got := wsCode(t, wsCall(t, p, map[string]any{
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA, "ticket": uuid.New(),
+	})); got != "WORKSPACE_REBUILD_TICKET" {
+		t.Fatalf("never-armed canonical ticket code = %s, want WORKSPACE_REBUILD_TICKET", got)
+	}
+
+	ticketA := wsArmRebuild(t, p, wsSessionID, wsThreadA)
+	ticketB := wsArmRebuild(t, p, wsSessionID, wsThreadB)
+	// A newer ARM on thread A replaces ticketA without touching thread B's ticket.
+	replacedA := wsArmRebuild(t, p, wsSessionID, wsThreadA)
+	if replacedA == ticketA {
+		t.Fatal("ARM did not rotate ticket")
+	}
+	if got := wsCode(t, wsCall(t, p, map[string]any{
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA, "ticket": ticketA,
+	})); got != "WORKSPACE_REBUILD_TICKET" {
+		t.Fatalf("replaced ticket code = %s, want WORKSPACE_REBUILD_TICKET", got)
+	}
+
+	// FENCE on A revokes replacedA only, returns exact {} and leaves B armed.
+	fenceRes := wsCall(t, p, map[string]any{
+		"op": "FENCE_REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA,
+	})
+	wsOK(t, fenceRes, &map[string]any{})
+	if strings.TrimSpace(string(fenceRes.Details)) != "{}" {
+		t.Fatalf("FENCE_REBUILD details = %s, want {}", fenceRes.Details)
+	}
+	if got := wsCode(t, wsCall(t, p, map[string]any{
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA, "ticket": replacedA,
+	})); got != "WORKSPACE_REBUILD_TICKET" {
+		t.Fatalf("fenced ticket code = %s, want WORKSPACE_REBUILD_TICKET", got)
+	}
+	// Sibling B ticket passes ticket gate (fails healthy-state gate with WORKSPACE_UNAVAILABLE).
+	if got := wsCode(t, wsCall(t, p, map[string]any{
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadB, "ticket": ticketB,
+	})); got != "WORKSPACE_UNAVAILABLE" {
+		t.Fatalf("sibling ticket after FENCE on A = %s, want WORKSPACE_UNAVAILABLE (state refusal)", got)
+	}
+
+	// Manager restart (new instance on same root) drops all in-memory tickets.
+	oldTicket := wsArmRebuild(t, p, wsSessionID, wsThreadA)
+	restarted, err := workspace.NewManager(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := wsCode(t, wsCall(t, Provider{Workspaces: restarted}, map[string]any{
+		"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA, "ticket": oldTicket,
+	})); got != "WORKSPACE_REBUILD_TICKET" {
+		t.Fatalf("pre-restart ticket code = %s, want WORKSPACE_REBUILD_TICKET", got)
 	}
 }
 
@@ -346,6 +440,12 @@ func TestHostWorkspaceRelativePathAndArgumentShapes(t *testing.T) {
 		{"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA},
 		{"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA, "operationId": "bad"},
 		{"op": "REBUILD", "sessionId": wsSessionID},
+		{"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA},
+		{"op": "REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA, "ticket": "bad"},
+		{"op": "ARM_REBUILD", "sessionId": wsSessionID},
+		{"op": "ARM_REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA, "ticket": wsOpOne},
+		{"op": "FENCE_REBUILD", "sessionId": wsSessionID},
+		{"op": "FENCE_REBUILD", "sessionId": wsSessionID, "threadId": wsThreadA, "ticket": wsOpOne},
 		{"op": "MERGE_BASE", "sessionId": wsSessionID, "source": commit},
 		{"op": "DIFF", "sessionId": wsSessionID, "from": commit},
 		{"op": "READ", "sessionId": wsSessionID, "commit": commit, "filePath": "a.txt"},

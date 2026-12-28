@@ -1,9 +1,10 @@
 {
   "type": "object",
   "properties": {
-    "op": {"type": "string", "enum": ["AVAILABLE", "PREPARE", "FORK", "INSPECT", "SNAPSHOT", "REBUILD", "MERGE_BASE", "DIFF", "READ"]},
+    "op": {"type": "string", "enum": ["AVAILABLE", "PREPARE", "FORK", "INSPECT", "SNAPSHOT", "ARM_REBUILD", "REBUILD", "FENCE_REBUILD", "MERGE_BASE", "DIFF", "READ"]},
     "sessionId": {"type": "string", "minLength": 36, "description": "Canonical session UUID; required by all operations except AVAILABLE."},
-    "threadId": {"type": "string", "minLength": 36, "description": "Canonical thread UUID; required by PREPARE, FORK, INSPECT, SNAPSHOT and REBUILD."},
+    "threadId": {"type": "string", "minLength": 36, "description": "Canonical thread UUID; required by PREPARE, FORK, INSPECT, SNAPSHOT, ARM_REBUILD, REBUILD and FENCE_REBUILD."},
+    "ticket": {"type": "string", "minLength": 36, "description": "Canonical one-shot rebuild UUID ticket issued by ARM_REBUILD; required by REBUILD."},
     "commit": {"type": "string", "minLength": 40, "description": "Full lowercase hex object ID for FORK and READ."},
     "operationId": {"type": "string", "minLength": 36, "description": "Canonical idempotency UUID for SNAPSHOT."},
     "source": {"type": "string", "minLength": 40, "description": "Source commit for MERGE_BASE."},

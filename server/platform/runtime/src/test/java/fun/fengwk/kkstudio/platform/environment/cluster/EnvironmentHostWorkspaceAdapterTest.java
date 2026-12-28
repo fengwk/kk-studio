@@ -9,7 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -48,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
@@ -58,6 +62,7 @@ class EnvironmentHostWorkspaceAdapterTest {
   private static final UUID SESSION = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
   private static final UUID THREAD = UUID.fromString("11111111-2222-4333-8444-555555555555");
   private static final UUID OPERATION = UUID.fromString("99999999-8888-4777-8666-555555555555");
+  private static final UUID TICKET = UUID.fromString("aaaaaaaa-6666-4555-8444-333333333333");
   private static final String COMMIT_A = "a".repeat(40);
   private static final String COMMIT_B = "b".repeat(40);
   private static final String DIR = "/root/sessions/a/threads/b";
@@ -86,13 +91,96 @@ class EnvironmentHostWorkspaceAdapterTest {
     assertEquals(COMMIT_A, adapter.snapshot(TARGET, OPERATION));
     assertSent("SNAPSHOT", 25, "\"operationId\":\"" + OPERATION + "\"");
 
-    assertEquals(COMMIT_A, adapter.rebuild(TARGET));
-    assertSent("REBUILD", 25);
+    reply(false, "{\"ticket\":\"" + TICKET + "\"}");
+    assertEquals(TICKET, adapter.armRebuild(TARGET));
+    assertSent(
+        "ARM_REBUILD", 25, "\"sessionId\":\"" + SESSION + "\"", "\"threadId\":\"" + THREAD + "\"");
+
+    reply(false, "{\"commit\":\"" + COMMIT_A + "\"}");
+    assertEquals(COMMIT_A, adapter.rebuild(TARGET, TICKET));
+    assertSent("REBUILD", 25, "\"ticket\":\"" + TICKET + "\"");
+
+    reply(false, "{}");
+    adapter.fenceRebuild(TARGET);
+    assertSent("FENCE_REBUILD", 25);
 
     reply(false, "{\"directory\":\"" + DIR + "\",\"commit\":\"\"}");
     DomainException missingCommit =
         assertThrows(DomainException.class, () -> adapter.prepare(TARGET));
     assertEquals(HostWorkspace.WORKSPACE_UNAVAILABLE, missingCommit.reason());
+  }
+
+  @Test
+  void rebuildTicketAndFenceValidateStrictShapesTimeoutsAndInstanceConsistency() {
+    for (String badTicketJson :
+        List.of(
+            "{\"ticket\":\"1-1-1-1-1\"}",
+            "{\"ticket\":\"" + TICKET.toString().toUpperCase() + "\"}",
+            "{\"ticket\":null}",
+            "{}",
+            "{\"ticket\":\"" + TICKET + "\",\"extra\":1}")) {
+      reply(false, badTicketJson);
+      assertEquals(
+          HostWorkspace.WORKSPACE_UNAVAILABLE,
+          assertThrows(DomainException.class, () -> adapter.armRebuild(TARGET)).reason(),
+          badTicketJson);
+    }
+
+    for (String badFenceJson : List.of("{\"ok\":true}", "{\"extra\":1}")) {
+      reply(false, badFenceJson);
+      assertEquals(
+          HostWorkspace.WORKSPACE_UNAVAILABLE,
+          assertThrows(DomainException.class, () -> adapter.fenceRebuild(TARGET)).reason(),
+          badFenceJson);
+    }
+
+    // Stale/consumed ticket rejection maps to a stable conflict reason without leaking daemon text.
+    reply(true, "{\"code\":\"WORKSPACE_REBUILD_TICKET\",\"message\":\"raw /private/ticket\"}");
+    DomainException ticketFailure =
+        assertThrows(DomainException.class, () -> adapter.rebuild(TARGET, TICKET));
+    assertEquals(DomainErrorCode.CONFLICT, ticketFailure.code());
+    assertEquals(HostWorkspace.WORKSPACE_REBUILD_TICKET, ticketFailure.reason());
+    assertFalse(ticketFailure.getMessage().contains("/private"));
+
+    // Timeout/failed terminal signal never pretends fence, arm or rebuild succeeded.
+    doAnswer(
+            invocation -> {
+              EnvironmentCapabilityExecutionListener listener = invocation.getArgument(3);
+              listener.onError(new TimeoutException("remote stalled"));
+              return handle;
+            })
+        .when(daemons)
+        .invokeOnReadyInstance(any(), any(), any(), any());
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> adapter.armRebuild(TARGET)).reason());
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> adapter.rebuild(TARGET, TICKET)).reason());
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        assertThrows(DomainException.class, () -> adapter.fenceRebuild(TARGET)).reason());
+
+    // Daemon instance mismatch is reported as stale for all three operations.
+    doThrow(new EnvironmentDaemonInstanceMismatchException())
+        .when(daemons)
+        .invokeOnReadyInstance(any(), any(), any(), any());
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_STALE,
+        assertThrows(DomainException.class, () -> adapter.armRebuild(TARGET)).reason());
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_STALE,
+        assertThrows(DomainException.class, () -> adapter.rebuild(TARGET, TICKET)).reason());
+    assertEquals(
+        EnvironmentHostQueries.HOST_PREPARATION_STALE,
+        assertThrows(DomainException.class, () -> adapter.fenceRebuild(TARGET)).reason());
+
+    // Null ticket or target is rejected before touching the daemon.
+    reset(daemons);
+    assertThrows(DomainException.class, () -> adapter.rebuild(TARGET, null));
+    assertThrows(DomainException.class, () -> adapter.armRebuild(null));
+    assertThrows(DomainException.class, () -> adapter.fenceRebuild(null));
+    verifyNoInteractions(daemons);
   }
 
   @Test
@@ -318,8 +406,9 @@ class EnvironmentHostWorkspaceAdapterTest {
     assertFalse(unhealthy.getMessage().contains("secret-value"));
     assertFalse(unhealthy.getMessage().contains("/private"));
 
-    when(daemons.invokeOnReadyInstance(any(), any(), any(), any()))
-        .thenThrow(new EnvironmentDaemonInstanceMismatchException());
+    doThrow(new EnvironmentDaemonInstanceMismatchException())
+        .when(daemons)
+        .invokeOnReadyInstance(any(), any(), any(), any());
     assertEquals(
         EnvironmentHostQueries.HOST_PREPARATION_STALE,
         assertThrows(DomainException.class, () -> adapter.prepare(TARGET)).reason());

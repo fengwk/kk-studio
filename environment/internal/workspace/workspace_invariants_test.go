@@ -266,7 +266,7 @@ func TestOwnershipMarkersCheckedByCheckBareAndVerifyWorktree(t *testing.T) {
 		if _, err := m.Snapshot(context.Background(), sessionA, threadA, "scope-confusion"); !errors.Is(err, ErrWorkspaceUnhealthy) {
 			t.Fatalf("session marker accepted as repository marker: %v", err)
 		}
-		if _, err := m.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, m); err == nil {
 			t.Fatal("Rebuild accepted wrong-scope repository marker")
 		}
 	})
@@ -285,7 +285,7 @@ func TestOwnershipMarkersCheckedByCheckBareAndVerifyWorktree(t *testing.T) {
 		if _, err := m.Snapshot(context.Background(), sessionA, threadA, "unowned-worktree"); !errors.Is(err, ErrWorkspaceUnhealthy) {
 			t.Fatalf("missing thread marker Snapshot error = %v", err)
 		}
-		if _, err := m.RebuildBaseline(context.Background(), sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(context.Background(), sessionA, threadA, m); err == nil {
 			t.Fatal("Rebuild without thread marker succeeded")
 		}
 		if got := gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "rev-parse", branchRef(threadA)); got != before {
@@ -310,7 +310,7 @@ func TestOwnershipMarkersCheckedByCheckBareAndVerifyWorktree(t *testing.T) {
 		if _, err := m.ForkThread(ctx, sessionA, threadB, owner.InitialCommit); err != nil {
 			t.Fatalf("ForkThread failed marker checks on newly initialized repo: %v", err)
 		}
-		if _, err := m.RebuildBaseline(ctx, sessionA, threadA); err == nil {
+		if _, err := rebuildWithTicket(ctx, sessionA, threadA, m); err == nil {
 			t.Fatal("healthy workspace rebuild must be refused")
 		}
 		if got := gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "rev-parse", branchRef(threadA)); got != owner.InitialCommit {
