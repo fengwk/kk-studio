@@ -1,8 +1,15 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T3;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T4;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.resolvedTurnStartPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -15,8 +22,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -25,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -49,8 +61,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    runtime.stopRoot(source.threadId());
-    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
+    UUID cut = appendClosedInputTurn(store, source);
     assertThrows(
         DomainException.class,
         () ->
@@ -77,6 +88,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     assertEquals(source.sessionId(), branch.sessionId());
     assertNull(branch.parentThreadId());
     assertEquals(branch.id(), branch.rootThreadId());
+    int expectedCopied = store.readSnapshot(tx -> tx.entries().loadPath(cut).entries().size() - 1);
     var fork =
         runtime.createForkedSession(
             UUID.randomUUID(),
@@ -85,7 +97,7 @@ class PostgresqlIdleExecutionIntegrationTest {
             source.threadId(),
             cut,
             id -> {},
-            (session, entries) -> assertEquals(3, entries.size()));
+            (session, entries) -> assertEquals(expectedCopied, entries.size()));
     assertEquals("main", fork.name());
     assertNotEquals(cut, fork.headEntryId());
 
@@ -109,8 +121,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    runtime.stopRoot(source.threadId());
-    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
+    UUID cut = appendClosedInputTurn(store, source);
     UUID forkId = UUID.randomUUID();
     UUID forkSession = UUID.randomUUID();
     var fork =
@@ -171,8 +182,7 @@ class PostgresqlIdleExecutionIntegrationTest {
     HarnessRuntime runtime =
         new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
     var source = seedThreadBaseline(store);
-    runtime.stopRoot(source.threadId());
-    UUID cut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
+    UUID cut = appendClosedInputTurn(store, source);
     UUID branchId = UUID.randomUUID();
     var branchReceipt =
         runtime.createExecutionBranch(
@@ -376,5 +386,39 @@ class PostgresqlIdleExecutionIntegrationTest {
         agent,
         new TurnIdentity.Placement(new UUID(4, 2), new UUID(0L, 998L), "/test"),
         new UUID(0L, 999L));
+  }
+
+  private static UUID appendClosedInputTurn(HarnessStore store, Baseline baseline) {
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          UUID startId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      startId,
+                      baseline.sessionId(),
+                      baseline.rootEntryId(),
+                      resolvedTurnStartPayload(baseline.threadId()),
+                      T1));
+          UUID userId = tx.nextId();
+          tx.entries()
+              .insert(new Entry(userId, baseline.sessionId(), startId, userMessagePayload(), T2));
+          UUID assistantId = tx.nextId();
+          tx.entries()
+              .insert(new Entry(assistantId, baseline.sessionId(), userId, assistantPayload(), T3));
+          UUID endId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      endId,
+                      baseline.sessionId(),
+                      assistantId,
+                      new TurnEndPayload(
+                          startId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
+                      T4));
+          tx.threads().update(thread.advanceHead(endId, T4));
+          return endId;
+        });
   }
 }

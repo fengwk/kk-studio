@@ -160,6 +160,7 @@ final class PostgresqlHarnessStoreFixture {
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ACTOR, "turn-ctrl-actor"});
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_AGENT_OWNER, "turn-ctrl-agent-owner"});
     accounts.add(new Object[] {TurnControlCommands.ACCOUNT_ENV_OWNER, "turn-ctrl-env-owner"});
+    accounts.add(new Object[] {new UUID(0L, 998L), "turn-ctrl-placement-env"});
     new JdbcTemplate(
             new DriverManagerDataSource(
                 databaseUrl(TEMPLATE_DATABASE), POSTGRES.getUsername(), POSTGRES.getPassword()))

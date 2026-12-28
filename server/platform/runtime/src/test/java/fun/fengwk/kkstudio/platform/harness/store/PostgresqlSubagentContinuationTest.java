@@ -5,12 +5,18 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.succeededRequest;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T1;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T3;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T4;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.assistantResponse;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoinReceipt;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.resolvedTurnStartPayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -29,7 +35,11 @@ import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.SubagentTaskReceipt;
@@ -55,6 +65,7 @@ import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Child;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.SpawnTestSupport.Ticket;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -287,8 +298,7 @@ class PostgresqlSubagentContinuationTest {
     UUID childId = delegation.child().id();
     ThreadSnapshot running = snapshot(childId);
     var source = seedThreadBaseline(store);
-    runtime.stopRoot(source.threadId());
-    UUID idleCut = runtime.findThreadState(source.threadId()).orElseThrow().headEntryId();
+    UUID idleCut = appendClosedInputTurn(store, source);
     UUID forkSessionId = UUID.randomUUID();
     UUID forkThreadId = UUID.randomUUID();
     var fork =
@@ -483,6 +493,40 @@ class PostgresqlSubagentContinuationTest {
               .updateModelInvocation(model.succeed(response, model.streamCheckpoint(), T1));
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, threadId));
           return null;
+        });
+  }
+
+  private static UUID appendClosedInputTurn(HarnessStore store, Baseline baseline) {
+    return store.transaction(
+        tx -> {
+          var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+          UUID startId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      startId,
+                      baseline.sessionId(),
+                      baseline.rootEntryId(),
+                      resolvedTurnStartPayload(baseline.threadId()),
+                      T1));
+          UUID userId = tx.nextId();
+          tx.entries()
+              .insert(new Entry(userId, baseline.sessionId(), startId, userMessagePayload(), T2));
+          UUID assistantId = tx.nextId();
+          tx.entries()
+              .insert(new Entry(assistantId, baseline.sessionId(), userId, assistantPayload(), T3));
+          UUID endId = tx.nextId();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      endId,
+                      baseline.sessionId(),
+                      assistantId,
+                      new TurnEndPayload(
+                          startId, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
+                      T4));
+          tx.threads().update(thread.advanceHead(endId, T4));
+          return endId;
         });
   }
 }

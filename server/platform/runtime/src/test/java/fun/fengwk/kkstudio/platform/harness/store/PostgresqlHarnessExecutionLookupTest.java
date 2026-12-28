@@ -929,6 +929,9 @@ class PostgresqlHarnessExecutionLookupTest {
       UUID node) {}
 
   private LocalSeed seedLocalTurn() {
+    UUID localActor = UUID.randomUUID();
+    UUID localAgentOwner = UUID.randomUUID();
+    PostgresqlHarnessStoreFixture.seedAccounts(localActor, localAgentOwner);
     return store.transaction(
         tx -> {
           UUID session = tx.nextId();
@@ -942,9 +945,9 @@ class PostgresqlHarnessExecutionLookupTest {
           var identity =
               new TurnIdentity(
                   tx.nextId(),
-                  tx.nextId(),
+                  localActor,
                   new UUID(0L, 999L),
-                  new TurnIdentity.AgentRef(agent, tx.nextId(), "local"),
+                  new TurnIdentity.AgentRef(agent, localAgentOwner, "local"),
                   new TurnIdentity.Placement(ENVIRONMENT.value(), new UUID(0L, 998L), "/workspace"),
                   List.of(),
                   0);
@@ -1031,6 +1034,7 @@ class PostgresqlHarnessExecutionLookupTest {
             new TurnIdentity.Placement(environment, new UUID(0L, 998L), "/workspace"),
             List.of(),
             0);
+    PostgresqlHarnessStoreFixture.seedAccounts(identity);
     var turnStart = new TurnStartPayload(TurnStartReason.INPUT, settings, threadId, null, identity);
     var now = StoreTestSupport.T1;
     var call = new ToolCall(toolCallId, "shell", "{}");

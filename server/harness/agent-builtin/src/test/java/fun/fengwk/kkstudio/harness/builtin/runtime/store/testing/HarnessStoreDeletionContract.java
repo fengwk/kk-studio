@@ -51,6 +51,10 @@ public abstract class HarnessStoreDeletionContract {
 
   protected abstract HarnessStore createStore();
 
+  protected int countRetainedSessionEntries(UUID sessionId) {
+    return store.transaction(tx -> tx.entries().loadPageBySession(sessionId, null, 1000)).size();
+  }
+
   @BeforeEach
   void setUpStore() {
     store = createStore();
@@ -159,11 +163,7 @@ public abstract class HarnessStoreDeletionContract {
     assertTrue(store.transaction(tx -> tx.work().find(modelWork)).isEmpty());
     assertTrue(store.transaction(tx -> tx.work().find(toolWork)).isEmpty());
     assertTrue(store.transaction(tx -> tx.sessions().find(baseline.sessionId())).isPresent());
-    assertEquals(
-        4,
-        store
-            .transaction(tx -> tx.entries().loadPageBySession(baseline.sessionId(), null, 1000))
-            .size());
+    assertEquals(4, countRetainedSessionEntries(baseline.sessionId()));
   }
 
   @Test

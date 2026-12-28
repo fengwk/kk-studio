@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.runtime.ShellJobs;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.*;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.thread.ThreadTreeLocks;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionDrain;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionHandle;
@@ -107,10 +108,12 @@ public abstract class ShellJobProcessorTest {
           TurnIdentity identity =
               new TurnIdentity(
                   UUID.randomUUID(),
-                  UUID.randomUUID(),
+                  TurnControlCommands.ACCOUNT_ACTOR,
                   new UUID(0L, 999L),
                   new TurnIdentity.AgentRef(
-                      template.settings().agentId(), UUID.randomUUID(), "builtin"),
+                      template.settings().agentId(),
+                      TurnControlCommands.ACCOUNT_AGENT_OWNER,
+                      "builtin"),
                   new TurnIdentity.Placement(ENV.value(), new UUID(0L, 998L), "/tmp"),
                   List.of(),
                   1);

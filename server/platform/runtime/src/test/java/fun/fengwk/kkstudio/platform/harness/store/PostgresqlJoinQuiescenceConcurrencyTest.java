@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
@@ -135,6 +136,24 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
           UUID rootEntryId = admitted.rootEntryId();
           UUID threadA = admitted.threadId();
           var identity = admitted.identity();
+          TurnIdentity childBIdentity =
+              new TurnIdentity(
+                  tx.nextId(),
+                  identity.actorId(),
+                  identity.spaceId(),
+                  identity.agent(),
+                  identity.placement(),
+                  identity.delegationPath(),
+                  identity.authorizationEpoch());
+          TurnIdentity childCIdentity =
+              new TurnIdentity(
+                  tx.nextId(),
+                  identity.actorId(),
+                  identity.spaceId(),
+                  identity.agent(),
+                  identity.placement(),
+                  identity.delegationPath(),
+                  identity.authorizationEpoch());
           UUID threadB = tx.nextId();
           UUID threadC = tx.nextId();
 
@@ -149,7 +168,8 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       bStart,
                       sessionId,
                       rootEntryId,
-                      PostgresqlThreadProcessorTestSupport.resolvedTurnStart(threadB, identity),
+                      PostgresqlThreadProcessorTestSupport.resolvedTurnStart(
+                          threadB, childBIdentity),
                       now));
           tx.entries().insert(new Entry(bUser, sessionId, bStart, userMessagePayload(), now));
           if (!bTerminalPending) {
@@ -173,7 +193,8 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                       cStart,
                       sessionId,
                       rootEntryId,
-                      PostgresqlThreadProcessorTestSupport.resolvedTurnStart(threadC, identity),
+                      PostgresqlThreadProcessorTestSupport.resolvedTurnStart(
+                          threadC, childCIdentity),
                       now));
           tx.entries().insert(new Entry(cUser, sessionId, cStart, userMessagePayload(), now));
 
@@ -222,14 +243,14 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
               PostgresqlThreadProcessorTestSupport.withPayload(
                   command(threadB, 1L, tx.nextId()),
                   new UserMessageCommandPayload(
-                      AgentMessage.user("message 1"), identity, null, null));
+                      AgentMessage.user("message 1"), childBIdentity, null, null));
           tx.commands().insert(List.of(bCommand));
           tx.commands().update(List.of(withConsumedTurnStart(bCommand, bStart)));
           ThreadCommand cCommand =
               PostgresqlThreadProcessorTestSupport.withPayload(
                   command(threadC, 1L, tx.nextId()),
                   new UserMessageCommandPayload(
-                      AgentMessage.user("message 1"), identity, null, null));
+                      AgentMessage.user("message 1"), childCIdentity, null, null));
           tx.commands().insert(List.of(cCommand));
           tx.commands().update(List.of(withConsumedTurnStart(cCommand, cStart)));
 

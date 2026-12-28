@@ -45,7 +45,7 @@ class PostgresqlForkContractTest {
                     .withPublicSettingFields(Set.of("modelId", "variant"))),
             () -> null);
     Baseline baseline = seedThreadBaseline(store);
-    UUID cut = stopAtVisibleTurn(runtime, baseline);
+    UUID cut = appendClosedInputTurn(store, baseline);
     var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
     UUID sessionId = UUID.randomUUID();
     UUID threadId = UUID.randomUUID();
@@ -161,10 +161,5 @@ class PostgresqlForkContractTest {
           tx.threads().update(thread.advanceHead(endId, T4));
           return endId;
         });
-  }
-
-  private static UUID stopAtVisibleTurn(HarnessRuntime runtime, Baseline baseline) {
-    runtime.stopRoot(baseline.threadId());
-    return runtime.findThreadState(baseline.threadId()).orElseThrow().headEntryId();
   }
 }

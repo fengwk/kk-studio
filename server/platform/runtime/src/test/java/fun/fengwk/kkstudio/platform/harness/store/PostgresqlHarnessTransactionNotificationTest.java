@@ -277,6 +277,13 @@ class PostgresqlHarnessTransactionNotificationTest {
                       "Inspect",
                       "call-1"));
         });
+    inTransaction(
+        store,
+        tx -> {
+          ThreadState current = tx.threads().lock(child.threadId()).orElseThrow();
+          UUID assistantEntryId = tx.tools().find(child.toolId()).orElseThrow().assistantEntryId();
+          tx.threads().update(current.advanceHead(assistantEntryId, T2));
+        });
     updateTool(store, child.toolId(), tool -> tool.markApprovalNotRequired(T2));
     updateTool(store, child.toolId(), tool -> tool.markRunning(T4));
     var jobs = runtime.getThreadSnapshot(parent.threadId()).jobs();
