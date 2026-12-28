@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 
 import java.util.List;
@@ -21,13 +22,19 @@ import java.util.UUID;
 @Component
 class AgentInspectOperation implements ExecutionOperations.Operation {
   private final SpaceAccess access;
+  private final ThreadWorkspaces workspaces;
   private final AgentAccessQuery agentAccess;
   private final AgentService agents;
   private final ObjectMapper json;
 
   AgentInspectOperation(
-      SpaceAccess access, AgentAccessQuery agentAccess, AgentService agents, ObjectMapper json) {
+      SpaceAccess access,
+      ThreadWorkspaces workspaces,
+      AgentAccessQuery agentAccess,
+      AgentService agents,
+      ObjectMapper json) {
     this.access = access;
+    this.workspaces = workspaces;
     this.agentAccess = agentAccess;
     this.agents = agents;
     this.json = json;
@@ -66,7 +73,7 @@ class AgentInspectOperation implements ExecutionOperations.Operation {
   }
 
   private boolean authorized(Execution execution, UUID agentId) {
-    return AgentDiscoverySupport.hasPlacement(execution, access)
+    return AgentDiscoverySupport.hasPlacement(execution, access, workspaces)
         && access.canUseAgent(execution.actor(), agentId, execution.space());
   }
 }
