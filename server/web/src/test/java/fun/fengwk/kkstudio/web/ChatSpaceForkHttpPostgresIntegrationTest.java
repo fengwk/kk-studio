@@ -151,7 +151,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
       UUID sourceSession, UUID sourceThread, UUID turnEnd, UUID targetEnvironment) {
     return """
         {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
-         "title":"Forked history","environmentId":"%s","cwd":"%s"}
+         "title":"Forked history","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s"}
         """
         .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD);
   }
@@ -274,7 +274,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     String groupedBody =
         """
         {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
-         "title":"Grouped fork","environmentId":"%s","cwd":"%s","groupId":"%s"}
+         "title":"Grouped fork","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s","groupId":"%s"}
         """
             .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, targetGroup);
     JsonNode grouped = fork(targetSpace, UUID.randomUUID(), groupedBody);
@@ -290,7 +290,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     String missingGroupBody =
         """
         {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
-         "title":"Missing folder","environmentId":"%s","cwd":"%s","groupId":"%s"}
+         "title":"Missing folder","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s","groupId":"%s"}
         """
             .formatted(
                 sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, UUID.randomUUID());
@@ -347,7 +347,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         "insert into harness_session(id, title, created_at) values (?, 'Fork source session', current_timestamp)",
         session);
     jdbc.update(
-        "insert into chat_space_session(space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id) values (?, null, 0, ?, ?, '/source/workspace', ?)",
+        "insert into chat_space_session(workspace_mode, space_id, group_id, position, session_id, environment_id, cwd, created_by_user_id) values ('EXISTING',?, null, 0, ?, ?, '/source/workspace', ?)",
         sourceSpace,
         session,
         sourceEnvironment,

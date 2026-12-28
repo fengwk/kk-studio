@@ -228,8 +228,9 @@ public record ExecutionActivity(
                   openOwn || (live != null && !live.waiting()),
                   continuation,
                   compaction || ownerChildren.contains(id),
-                  ThreadInputDemand.hasInputDemand(
-                      queuedByThread.getOrDefault(id, List.of()), unconsumed.contains(id)),
+                  ThreadInputDemand.hasQueuedDemand(
+                          queuedByThread.getOrDefault(id, List.of()), thread.kind())
+                      || unconsumed.contains(id),
                   childCounts.getOrDefault(id, 0) + shells.size(),
                   live != null && live.waiting(),
                   hasUnconfirmedExit(exitsByThread.getOrDefault(id, List.of()), shells, live))));

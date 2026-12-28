@@ -21,6 +21,7 @@ const spaceTree: ChatSpaceTreeDTO = {
   ],
   sessions: [
     {
+      workspaceMode: 'EXISTING',
       id: 'session',
       groupId: nestedGroupId,
       position: 0,
@@ -64,6 +65,7 @@ function renderDialog(cwd = '/work/source', environmentId = offlineEnvironment.i
     if (url.pathname === `/api/chat-spaces/${sourceSpace.id}/environments`) {
       return Response.json([offlineEnvironment, readyEnvironment])
     }
+    if (url.pathname.endsWith('/workspace-capability')) return Response.json({ available: true })
     if (url.pathname === `/api/chat-spaces/${sourceSpace.id}/forks` && init?.method === 'POST') {
       submittedBodies.push(JSON.parse(String(init.body)))
       return Response.json({ sessionId: 'created-session', threadId: 'created-thread', treeVersion: '2' })
@@ -102,6 +104,8 @@ describe('ForkSessionDialog', () => {
 
     // The inherited placement cannot be submitted until both fields are valid.
     expect(await screen.findByRole('alert')).toHaveTextContent('The inherited Environment is offline.')
+    await user.click(screen.getByRole('button', { name: 'Directory type' }))
+    await user.click(await screen.findByRole('option', { name: 'Use existing directory' }))
     expect(screen.getByRole('combobox', { name: 'Working directory' })).toBeDisabled()
     const createButton = screen.getByRole('button', { name: 'Create' })
     expect(createButton).toBeDisabled()
@@ -137,6 +141,8 @@ describe('ForkSessionDialog', () => {
     const folderSelect = screen.getByRole('button', { name: 'Folder' })
     await waitFor(() => expect(folderSelect).toHaveTextContent('Work / Specs'))
 
+    await user.click(screen.getByRole('button', { name: 'Directory type' }))
+    await user.click(await screen.findByRole('option', { name: 'Use existing directory' }))
     await user.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('created-thread'))
     expect(submittedBodies).toEqual([
@@ -146,6 +152,7 @@ describe('ForkSessionDialog', () => {
         turnEndEntryId: 'turn-end',
         title: 'Fork',
         environmentId: readyEnvironment.id,
+        workspaceMode: 'EXISTING',
         cwd: '/work/source',
         groupId: nestedGroupId,
       },

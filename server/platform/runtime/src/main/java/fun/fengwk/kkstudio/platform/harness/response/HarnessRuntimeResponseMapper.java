@@ -629,10 +629,8 @@ public final class HarnessRuntimeResponseMapper {
     HarnessStoppedThreadReceiptDTO dto = new HarnessStoppedThreadReceiptDTO();
     dto.setThreadId(receipt.threadId().toString());
     dto.setStopRequestId(receipt.stopRequestId().toString());
-    dto.setStoppedTurnEndEntryId(
-        receipt.stoppedTurnEndEntryId() == null
-            ? null
-            : receipt.stoppedTurnEndEntryId().toString());
+    dto.setStopBoundaryEntryId(
+        receipt.stopBoundaryEntryId() == null ? null : receipt.stopBoundaryEntryId().toString());
     dto.setCancelledCommandCount(receipt.cancelledCommandCount());
     dto.setCancelledInputs(
         mapAll(receipt.cancelledInputs(), HarnessRuntimeResponseMapper::toCancelledInputDto));

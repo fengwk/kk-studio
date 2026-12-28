@@ -29,5 +29,9 @@ public final class EnvironmentCapabilityIds {
   public static final EnvironmentCapabilityId HOST_DIRECTORIES =
       new EnvironmentCapabilityId("host.directories");
 
+  /** Internal managed workspace operations on a READY host; not a model tool. */
+  public static final EnvironmentCapabilityId HOST_WORKSPACE =
+      new EnvironmentCapabilityId("host.workspace");
+
   private EnvironmentCapabilityIds() {}
 }

@@ -510,6 +510,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                           null,
                           null,
                           null,
+                          null,
                           null),
                       null));
           tx.commands()
@@ -571,6 +572,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                           null,
                           null,
                           null,
+                          null,
                           null),
                       null));
           tx.commands()
@@ -611,6 +613,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                           null,
                           null,
                           null,
+                          null,
                           null),
                       null));
           ThreadCommand command =
@@ -641,6 +644,7 @@ class ThreadLifecycleCoordinatorJoinTest {
                               JobKind.SUBAGENT,
                               JobStatus.COMPLETED,
                               "agent",
+                              null,
                               null,
                               null,
                               null,

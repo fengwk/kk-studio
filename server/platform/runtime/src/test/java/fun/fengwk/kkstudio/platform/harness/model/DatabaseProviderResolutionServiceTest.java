@@ -83,7 +83,6 @@ class DatabaseProviderResolutionServiceTest {
           new TurnIdentity.AgentRef(new UUID(0L, 13L), OWNER_ID, "builtin"),
           null,
           List.of(),
-          new UUID(0L, 14L),
           0L);
 
   @BeforeEach

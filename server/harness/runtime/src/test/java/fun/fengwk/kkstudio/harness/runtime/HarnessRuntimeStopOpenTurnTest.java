@@ -114,7 +114,7 @@ class HarnessRuntimeStopOpenTurnTest {
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
     assertEquals(
-        path.head().id(), HarnessRuntimeTestSupport.targetReceipt(result).stoppedTurnEndEntryId());
+        path.head().id(), HarnessRuntimeTestSupport.targetReceipt(result).stopBoundaryEntryId());
   }
 
   @Test

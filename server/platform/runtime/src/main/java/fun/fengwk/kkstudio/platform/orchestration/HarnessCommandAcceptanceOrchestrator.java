@@ -166,6 +166,27 @@ public class HarnessCommandAcceptanceOrchestrator {
       String name,
       OpeningTurn firstTurn,
       Integer protocolMaxImages) {
+    return createExecutionBranch(
+        sourceThreadId,
+        expectedHeadEntryId,
+        turnEndEntryId,
+        threadId,
+        name,
+        firstTurn,
+        protocolMaxImages,
+        null);
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TurnReceipt createExecutionBranch(
+      UUID sourceThreadId,
+      UUID expectedHeadEntryId,
+      UUID turnEndEntryId,
+      UUID threadId,
+      String name,
+      OpeningTurn firstTurn,
+      Integer protocolMaxImages,
+      String creationRequestHash) {
     return runtime.createExecutionBranch(
         sourceThreadId,
         expectedHeadEntryId,
@@ -173,7 +194,8 @@ public class HarnessCommandAcceptanceOrchestrator {
         threadId,
         name,
         firstTurn,
-        preflight(firstTurn.actorId(), ignored -> creationBinding(firstTurn), protocolMaxImages));
+        preflight(firstTurn.actorId(), ignored -> creationBinding(firstTurn), protocolMaxImages),
+        creationRequestHash);
   }
 
   /**

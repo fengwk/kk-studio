@@ -120,7 +120,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
   let phase = 'idle'
   let agentRecord = null
   let firstStopRequest = null
-  let stoppedTurnEndEntryId = null
+  let stopBoundaryEntryId = null
   let abortedEntryId = null
   let postStopReads = 0
   let followUpMarker = null
@@ -162,7 +162,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
     return {
       threadId,
       stopRequestId: firstStopRequest.stopRequestId,
-      stoppedTurnEndEntryId,
+      stopBoundaryEntryId,
       cancelledCommandCount: 0,
       cancelledInputs: [],
     }
@@ -383,7 +383,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           }
           stopRequests.push(firstStopRequest)
           abortedEntryId = randomUUID()
-          stoppedTurnEndEntryId = randomUUID()
+          stopBoundaryEntryId = randomUUID()
           entries.push(
             {
               ...sessionEntry('ASSISTANT_ABORTED', {
@@ -396,12 +396,12 @@ function createStopCaseContext({ exitConverges = true } = {}) {
             },
             {
               ...sessionEntry('TURN_END', { outcome: 'STOPPED' }),
-              entryId: stoppedTurnEndEntryId,
+              entryId: stopBoundaryEntryId,
             },
           )
           thread = {
             ...thread,
-            headEntryId: stoppedTurnEndEntryId,
+            headEntryId: stopBoundaryEntryId,
             version: (BigInt(thread.version) + 1n).toString(),
             executionControl: 'STOPPED',
             status: 'RUNNING',

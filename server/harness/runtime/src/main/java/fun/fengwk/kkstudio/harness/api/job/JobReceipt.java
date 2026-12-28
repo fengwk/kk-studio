@@ -6,7 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
 
-/** 一个后台任务的不可变终态回执；report 在 COMPLETED 时是完整报告，其余状态是部分结果。 */
+/**
+ * 一个后台任务的不可变终态回执；report 在 COMPLETED 时是完整报告，其余状态是部分结果。 请求过取消时 {@code cancelReason} 记录首次取消原因（UNKNOWN
+ * 表示取消后仍未确认停止）。
+ */
 public record JobReceipt(
     String jobId,
     JobKind kind,
@@ -15,7 +18,8 @@ public record JobReceipt(
     @Nullable String toolCallId,
     @Nullable UUID childThreadId,
     @Nullable String report,
-    @Nullable String error) {
+    @Nullable String error,
+    @Nullable JobCancelReason cancelReason) {
 
   public JobReceipt {
     if (jobId == null || jobId.isBlank() || bytes(jobId) > 256) {
@@ -27,6 +31,9 @@ public record JobReceipt(
       throw new IllegalArgumentException("A job receipt requires a terminal status");
     }
     JobTitles.requireTitle(title);
+    if (cancelReason != null && status != JobStatus.CANCELLED && status != JobStatus.UNKNOWN) {
+      throw new IllegalArgumentException("cancelReason requires CANCELLED or UNKNOWN status");
+    }
   }
 
   private static int bytes(String text) {

@@ -79,7 +79,7 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(0, receipt.cancelledCommandCount());
     assertEquals(1L, stopped.version());
     UUID boundaryId = assertStopControlBoundary(pathOf(baseline.threadId()));
-    assertEquals(boundaryId, receipt.stoppedTurnEndEntryId());
+    assertEquals(boundaryId, receipt.stopBoundaryEntryId());
     assertEquals(boundaryId, stopped.headEntryId());
     assertEquals(0, store.transaction(tx -> tx.entries().loadPathMetrics(boundaryId)).turnCount());
 
@@ -142,7 +142,7 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(1L, result.thread().version());
     assertEquals(1L, result.thread().nextCommandSequence());
     assertEquals(
-        targetReceipt(result).stoppedTurnEndEntryId(),
+        targetReceipt(result).stopBoundaryEntryId(),
         assertStopControlBoundary(pathOf(baseline.threadId())));
     List<ThreadCommand> commands =
         store.transaction(
@@ -174,7 +174,7 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(0, receipt.cancelledCommandCount());
     assertEquals(1L, stopped.version());
     assertEquals(
-        receipt.stoppedTurnEndEntryId(), assertStopControlBoundary(pathOf(baseline.threadId())));
+        receipt.stopBoundaryEntryId(), assertStopControlBoundary(pathOf(baseline.threadId())));
     assertFalse(
         store
             .transaction(
@@ -194,7 +194,7 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(1, targetReceipt(result).cancelledCommandCount());
     assertEquals(1L, result.thread().version());
     assertEquals(
-        targetReceipt(result).stoppedTurnEndEntryId(),
+        targetReceipt(result).stopBoundaryEntryId(),
         assertStopControlBoundary(pathOf(baseline.threadId())));
     assertFalse(
         store
@@ -290,7 +290,7 @@ class HarnessRuntimeStopIdleTest {
     TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, turnEnd.payload());
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(turnStartId, end.turnStartEntryId());
-    assertEquals(turnEnd.id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(turnEnd.id(), targetReceipt(result).stopBoundaryEntryId());
   }
 
   /**
@@ -349,7 +349,7 @@ class HarnessRuntimeStopIdleTest {
     TurnEndPayload end = assertInstanceOf(TurnEndPayload.class, path.head().payload());
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(turnStartId, end.turnStartEntryId());
-    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(path.head().id(), targetReceipt(result).stopBoundaryEntryId());
   }
 
   /**
@@ -390,7 +390,7 @@ class HarnessRuntimeStopIdleTest {
     assertEquals(TurnEndOutcome.CANCELLED, cut.outcome());
     assertEquals(TurnEndReason.HISTORY_CUT, cut.reason());
     assertEquals(turnStartId, cut.turnStartEntryId());
-    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(path.head().id(), targetReceipt(result).stopBoundaryEntryId());
     assertEquals(4, path.entries().size());
     // 停止边界是路径末尾的非模型 STOP 控制 Entry：历史 cut 的 TURN_END 不是停止边界。
     StopPayload stop = assertInstanceOf(StopPayload.class, path.head().payload());

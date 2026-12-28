@@ -867,7 +867,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
     String id = UUID.randomUUID().toString();
     String body =
         """
-        {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s","title":"Fork","environmentId":"%s","cwd":"/tmp"}
+        {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s","title":"Fork","environmentId":"%s","workspaceMode":"EXISTING","cwd":"/tmp"}
         """
             .formatted(id, id, id, id);
     mvc.perform(

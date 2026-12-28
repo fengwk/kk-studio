@@ -70,6 +70,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
@@ -219,7 +220,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
             space.id(),
             UUID.randomUUID(),
             new ChatSpaceSessionCreateDTO(
-                "stopped compaction", null, environmentId, "/workspace", agentId, null));
+                "stopped compaction",
+                null,
+                environmentId,
+                "/workspace",
+                WorkspaceMode.EXISTING,
+                agentId,
+                null));
     UUID threadId = session.threadId();
 
     startDispatcher(null);
@@ -290,7 +297,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
       assertTrue(
           compactionStart.identity() != null, "HTTP-admitted maintenance turn freezes identity");
       assertEquals(TurnStartReason.COMPACTION, compactionStart.reason());
-      assertEquals(expectedHeadEntryId, compactionStart.identity().acceptedHeadEntryId());
       assertEquals(member.id(), compactionStart.identity().actorId());
       var body = mapper.readTree(receipt.getResponse().getContentAsString());
       assertEquals(compactionStart.identity().turnId().toString(), body.path("turnId").asText());
@@ -337,7 +343,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 space.id(),
                 UUID.randomUUID(),
                 new ChatSpaceSessionCreateDTO(
-                    "manual compaction", null, environmentId, "/workspace", agentId, null))
+                    "manual compaction",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    WorkspaceMode.EXISTING,
+                    agentId,
+                    null))
             .threadId();
 
     startDispatcher(null);
@@ -358,7 +370,6 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
     assertEquals(member.id(), parentStart.identity().actorId());
     assertEquals(agentId, parentStart.identity().agent().agentId());
     assertEquals(actorId, parentStart.identity().agent().ownerId());
-    assertEquals(expectedHead, parentStart.identity().acceptedHeadEntryId());
     assertEquals(0, HOST_CAPABILITY_CALLS.get(), "COMPACTION preparation must not call the host");
     var receipt = mapper.readTree(accepted.getResponse().getContentAsString());
     assertEquals(parentStart.identity().turnId().toString(), receipt.path("turnId").asText());
@@ -430,7 +441,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 space.id(),
                 UUID.randomUUID(),
                 new ChatSpaceSessionCreateDTO(
-                    "manual override", null, environmentId, "/workspace", agentId, null))
+                    "manual override",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    WorkspaceMode.EXISTING,
+                    agentId,
+                    null))
             .threadId();
 
     startDispatcher(null);
@@ -481,7 +498,13 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                 space.id(),
                 UUID.randomUUID(),
                 new ChatSpaceSessionCreateDTO(
-                    "compaction interleave", null, environmentId, "/workspace", agentId, null))
+                    "compaction interleave",
+                    null,
+                    environmentId,
+                    "/workspace",
+                    WorkspaceMode.EXISTING,
+                    agentId,
+                    null))
             .threadId();
 
     startDispatcher(null);
@@ -568,6 +591,7 @@ class StoppedCompactionRevocationPostgresIntegrationTest extends WebPostgresTest
                     null,
                     environmentId,
                     "/workspace",
+                    WorkspaceMode.EXISTING,
                     agentId,
                     null))
             .threadId();

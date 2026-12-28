@@ -732,8 +732,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .update();
     jdbc.sql(
             """
-        insert into chat_space_session(space_id, position, session_id, environment_id, cwd, created_by_user_id)
-        values (:space, 0, :session, :environment, '/history', :actor)
+        insert into chat_space_session(workspace_mode, space_id, position, session_id, environment_id, cwd, created_by_user_id)
+        values ('EXISTING',:space, 0, :session, :environment, '/history', :actor)
         """)
         .param("space", space)
         .param("session", sessionId)
@@ -766,7 +766,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             new TurnIdentity.Placement(environment, actor, "/history"),
             List.of(),
-            systemId,
             0);
     var current =
         new TurnIdentity(
@@ -776,7 +775,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             new TurnIdentity.Placement(environment, actor, "/history"),
             List.of(),
-            endId,
             0);
     var entries =
         List.of(
@@ -1285,10 +1283,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         placedSessionId ->
             jdbc.sql(
                     """
-                    insert into chat_space_session (
+                    insert into chat_space_session (workspace_mode,
                         space_id, session_id, position, environment_id, cwd,
                         created_by_user_id)
-                    values (:space, :session, 0, :environment, '/workspace', :creator)
+                    values ('EXISTING',:space, :session, 0, :environment, '/workspace', :creator)
                     """)
                 .param("space", spaceId)
                 .param("session", placedSessionId)

@@ -7,8 +7,8 @@ import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalRuntimeEvidence;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.TurnDrivers;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -40,15 +40,16 @@ public class LocalRuntimeCapabilityProjection {
     }
     return store.transaction(
         tx -> {
-          LocalTurnStore local = tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
-          LocalTurnStore.Binding binding = local.binding(thread.id()).orElse(null);
+          LocalExecutionStore local =
+              tx.driverStorage(LocalAgentDriver.ID, LocalExecutionStore.class);
+          LocalExecutionStore.Binding binding = local.binding(thread.id()).orElse(null);
           if (binding == null) {
             return null;
           }
           LocalRuntimeEvidence evidence = binding.evidence();
           JsonNode session =
-              local.openTurns(thread.id()).stream()
-                  .filter(turn -> turn.endEntryId() == null)
+              local.openExecutions(thread.id()).stream()
+                  .filter(turn -> turn.terminalEntryId() == null)
                   .findFirst()
                   .map(
                       turn -> {

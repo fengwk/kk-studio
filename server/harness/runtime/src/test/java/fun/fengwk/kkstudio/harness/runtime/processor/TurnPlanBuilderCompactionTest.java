@@ -212,6 +212,7 @@ class TurnPlanBuilderCompactionTest {
                             null,
                             null,
                             null,
+                            null,
                             null),
                         null))));
     TurnPlan notificationInput =
@@ -236,7 +237,6 @@ class TurnPlanBuilderCompactionTest {
             new TurnIdentity.AgentRef(settings.agentId(), TestIds.id(901), "fake"),
             null,
             List.of(),
-            baseline.rootEntryId(),
             1);
     var other =
         new TurnIdentity(
@@ -246,7 +246,6 @@ class TurnPlanBuilderCompactionTest {
             identity.agent(),
             null,
             List.of(),
-            baseline.rootEntryId(),
             1);
     var payloads =
         List.of(
@@ -262,6 +261,7 @@ class TurnPlanBuilderCompactionTest {
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "agent",
+                        null,
                         null,
                         null,
                         null,

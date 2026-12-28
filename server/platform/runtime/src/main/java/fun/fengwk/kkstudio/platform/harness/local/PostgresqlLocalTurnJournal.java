@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Authorization;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Event;
@@ -19,7 +20,6 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Route;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.Snapshot;
 import fun.fengwk.kkstudio.harness.local.LocalTurnGateway.State;
 import fun.fengwk.kkstudio.harness.local.LocalTurnPlan;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -117,7 +117,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             claim,
             route,
             work -> {
-              if (work.fact != null || work.stopped() || work.turn.endEntryId() != null) {
+              if (work.fact != null || work.stopped() || work.turn.terminalEntryId() != null) {
                 return null;
               }
               LocalTurnPlan plan = work.decodePlan();
@@ -140,7 +140,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           var fact = work.fact;
           var turn = work.turn;
           if (fact != null && fact.state().confirmed()
-              || fact == null && (work.stopped() || turn.endEntryId() != null)
+              || fact == null && (work.stopped() || turn.terminalEntryId() != null)
               || work.decodePlan() == null) {
             return null;
           }
@@ -170,10 +170,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                     turn.id(),
                     1,
                     claim.leaseToken(),
-                    ExecutionExitKind.LOCAL_TURN,
+                    ExecutionExitKind.LOCAL_EXECUTION,
                     null,
                     claim.requiredEnvironmentId(),
-                    turn.startEntryId());
+                    turn.launchEntryId());
           } else {
             if (work.stopped() && !work.data.path("offered").asBoolean() && !turn.accepted()) {
               work.exit(ExecutionExitState.NOT_STARTED);
@@ -190,7 +190,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   daemon,
                   generation,
                   fact.registeredAt().toEpochMilli());
-          var pendingAnswer = work.answers().delivery(work.stopped() || turn.endEntryId() != null);
+          var pendingAnswer =
+              work.answers().delivery(work.stopped() || turn.terminalEntryId() != null);
           return new LocalTurnWorker.Launch(
               authorization,
               launchPlan,
@@ -214,7 +215,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         work -> {
           if (work.stopped()
               || work.turn.accepted()
-              || work.turn.endEntryId() != null
+              || work.turn.terminalEntryId() != null
               || work.fact == null
               || work.fact.state() != ExecutionExitState.UNCONFIRMED
               || !work.turn.routeGeneration().equals(route.generation())
@@ -236,7 +237,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           if (work.fact.state().confirmed()
               || answer != null
                   && (work.stopped()
-                      || work.turn.endEntryId() != null
+                      || work.turn.terminalEntryId() != null
                       || !work.answers().offer(answer))) {
             throw new ClaimLostSignal();
           }
@@ -286,7 +287,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   "CAPACITY",
                   "AUTHORIZATION_EXPIRED",
                   "ADMISSION_PAUSED" -> {
-                ended = work.turn.endEntryId() == null && !work.stopped();
+                ended = work.turn.terminalEntryId() == null && !work.stopped();
                 work.failRejected(error);
                 work.save();
               }
@@ -322,7 +323,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   && snapshot.lastCursor() > work.turn.cursor();
           boolean exited = false;
           if (!replayable && (snapshot.terminal() != null || snapshot.exited())) {
-            if (work.turn.endEntryId() == null
+            if (work.turn.terminalEntryId() == null
                 && !work.stopped()
                 && !"PLAN_CONFLICT".equals(error)) {
               ended = true;
@@ -482,7 +483,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
 
   private SteerReservation steerReservation(LocalTurnWork work, Route route, Snapshot snapshot) {
     var checkpoint = work.checkpoint();
-    if (!work.stopped() && work.turn.endEntryId() == null && !checkpoint.ended()) {
+    if (!work.stopped() && work.turn.terminalEntryId() == null && !checkpoint.ended()) {
       String pending = work.data.path("pendingSteer").asString("");
       if (!pending.isEmpty()) {
         boolean confirmed = checkpoint.pendingInputs().contains(pending);
@@ -621,18 +622,18 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       ClaimedWork claim, Route route, Function<LocalTurnWork, T> mutation, CommitOptions options) {
     return store.transaction(
         tx -> {
-          var local = tx.driverStorage(LocalAgentDriver.ID, LocalTurnStore.class);
+          var local = tx.driverStorage(LocalAgentDriver.ID, LocalExecutionStore.class);
           var initial = local.find(claim.target().id()).orElseThrow(ClaimLostSignal::new);
           if (!initial.environmentId().equals(claim.requiredEnvironmentId().value())) {
             throw new ClaimLostSignal();
           }
           if (options.lockAuthorization()
-              && initial.endEntryId() == null
+              && initial.terminalEntryId() == null
               && (options.lockQueue() || tx.exits().find(initial.id()).isEmpty())) {
             var owner = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
             var start =
                 (TurnStartPayload)
-                    tx.entries().find(initial.startEntryId()).orElseThrow().payload();
+                    tx.entries().find(initial.launchEntryId()).orElseThrow().payload();
             preparation.lockAuthorization(start.identity(), owner.rootThreadId());
           }
           ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());

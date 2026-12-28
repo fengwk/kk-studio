@@ -12,9 +12,11 @@ import fun.fengwk.kkstudio.harness.spi.store.StopReceiptStore;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -45,6 +47,7 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
     }
     InMemoryState.StopRootKey root = new InMemoryState.StopRootKey(rootThreadId, rootStopRequestId);
     List<InMemoryState.StopReceiptKey> keys = new ArrayList<>(receipts.size());
+    Set<UUID> boundaries = new HashSet<>();
     boolean rootReceiptPresent = false;
     for (StoppedThreadReceipt receipt : receipts) {
       tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(receipt.threadId()));
@@ -61,8 +64,19 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
               "root stop receipt must carry the root stop request id " + rootStopRequestId);
         }
       }
-      if (receipt.stoppedTurnEndEntryId() != null) {
-        requireStopBoundary(receipt.threadId(), receipt.stoppedTurnEndEntryId());
+      if (receipt.stopBoundaryEntryId() != null) {
+        requireStopBoundary(receipt.threadId(), receipt.stopBoundaryEntryId());
+        if (!boundaries.add(receipt.stopBoundaryEntryId())
+            || state.stopReceipts.values().stream()
+                .anyMatch(
+                    stored ->
+                        receipt
+                            .stopBoundaryEntryId()
+                            .equals(stored.receipt().stopBoundaryEntryId()))) {
+          throw new IllegalArgumentException(
+              "stop boundary is already bound to another receipt: "
+                  + receipt.stopBoundaryEntryId());
+        }
       }
       keys.add(key);
     }
@@ -95,8 +109,11 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
     if (!boundary.sessionId().equals(thread.sessionId())) {
       throw new IllegalArgumentException("stop boundary must be in the receipt thread's session");
     }
-    if (boundary.payload() instanceof StopPayload) {
-      return;
+    if (boundary.payload() instanceof StopPayload stop) {
+      if (threadId.equals(stop.ownerThreadId())) {
+        return;
+      }
+      throw new IllegalArgumentException("stop boundary owner must match receipt thread");
     }
     if (!(boundary.payload() instanceof TurnEndPayload end)
         || end.outcome() != TurnEndOutcome.STOPPED) {
@@ -109,6 +126,20 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
       throw new IllegalArgumentException(
           "stop boundary must close a turn owned by thread " + threadId);
     }
+  }
+
+  @Override
+  public Optional<StoppedThreadReceipt> findByBoundary(UUID threadId, UUID stopBoundaryEntryId) {
+    tx.checkOpen();
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(stopBoundaryEntryId, "stopBoundaryEntryId");
+    return state.stopReceipts.values().stream()
+        .map(InMemoryState.StoredStopReceipt::receipt)
+        .filter(
+            receipt ->
+                receipt.threadId().equals(threadId)
+                    && stopBoundaryEntryId.equals(receipt.stopBoundaryEntryId()))
+        .findFirst();
   }
 
   @Override

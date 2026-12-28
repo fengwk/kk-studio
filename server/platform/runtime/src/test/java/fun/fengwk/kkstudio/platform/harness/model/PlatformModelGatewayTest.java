@@ -62,7 +62,6 @@ class PlatformModelGatewayTest {
               "builtin"),
           null,
           List.of(),
-          new UUID(0L, 44L),
           0L);
   private static final ModelCallTimeoutPolicy TIMEOUT_POLICY =
       new ModelCallTimeoutPolicy(Duration.ofSeconds(45), Duration.ofSeconds(3));

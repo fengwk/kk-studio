@@ -226,7 +226,7 @@ class LocalHistoryWriterPostgresqlTest {
             assertEquals(
                 expectedCloses.size(),
                 path.entries().stream().filter(e -> e.payload() instanceof TurnEndPayload).count());
-            assertEquals(run.lastStepEntryId(), run.endEntryId());
+            assertEquals(run.lastTurnEndEntryId(), run.terminalEntryId());
             assertEquals(path.entries().getLast().id(), thread.headEntryId());
             assertNotNull(run.terminalStatus());
             var costs =
@@ -261,7 +261,7 @@ class LocalHistoryWriterPostgresqlTest {
             }
             var nextEntries = new ArrayList<>(path.entries());
             var first =
-                (TurnStartPayload) tx.entries().find(run.startEntryId()).orElseThrow().payload();
+                (TurnStartPayload) tx.entries().find(run.launchEntryId()).orElseThrow().payload();
             nextEntries.add(
                 new Entry(
                     UUID.randomUUID(),
@@ -347,7 +347,7 @@ class LocalHistoryWriterPostgresqlTest {
                     ? "SUCCEEDED"
                     : kind.equals("aborted") ? "CANCELLED" : "FAILED",
                 privateStore(tx).find(runId).orElseThrow().terminalStatus());
-            assertEquals(endId, privateStore(tx).find(runId).orElseThrow().lastStepEntryId());
+            assertEquals(endId, privateStore(tx).find(runId).orElseThrow().lastTurnEndEntryId());
             return null;
           });
     }

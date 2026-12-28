@@ -6,7 +6,7 @@
 
 ## 目录树结构、排序与防环
 
-`GET /api/chat-spaces/{spaceId}/tree` 返回 `{treeVersion, groups, sessions}`。`chat-space-tree` 事件既能发送相同结构的快照，也能发送增量；增量通过 `fromCursor` 指明基于哪一帧，列出变更项和删除的 ID。每个会话包含 `id`（会话 UUID）、`groupId`（根目录为 `null`）、`position`、`title`、`threads`（公开分支数组，可为 `[]`）、`environmentId`、`cwd` 和 `createdByUserId`。
+`GET /api/chat-spaces/{spaceId}/tree` 返回 `{treeVersion, groups, sessions}`。`chat-space-tree` 事件既能发送相同结构的快照，也能发送增量；增量通过 `fromCursor` 指明基于哪一帧，列出变更项和删除的 ID。每个会话包含 `id`（会话 UUID）、`groupId`（根目录为 `null`）、`position`、`title`、`threads`（公开分支数组，可为 `[]`）、`environmentId`、`workspaceMode`、`cwd` 和 `createdByUserId`。每个公开分支包含 `id`、`title` 和实际目录 `cwd`；托管会话的会话级 `cwd` 为空。
 
 - **同级两段排序**：同一父分组（或根目录）下，分组按 `position` 从 `0` 连续递增，会话同样从 `0` 连续递增；界面展示时始终先列分组、再列会话。
 - **延迟唯一约束**：分组与会话的同级位置唯一约束均声明为数据库延迟校验（`DEFERRABLE INITIALLY DEFERRED`），允许在单事务内直接重排或互换顺序而不会在中途触发冲突。
@@ -25,7 +25,7 @@
 
 ## Session 新建、Branch、Fork 与深删
 
-首次创建会话，即使暂不发消息，也要在可写空间选好可用的 Agent 和已就绪的执行环境（可自有或共享）。Server 在事务外请 Daemon 确认工作目录（cwd）是宿主机上存在的绝对目录，提交前复核权限和宿主实例。环境离线（`ENVIRONMENT_OFFLINE`）、探测失败（`CWD_PROBE_FAILED`）与目录无效（`cwd` 校验失败）要分开处理。
+首次创建会话，即使暂不发消息，也要在可写空间选好可用的 Agent 和已就绪的执行环境（可自有或共享）。新建与 Fork 均须指定 `workspaceMode`。选择 `EXISTING` 时，Daemon 验证 `cwd` 是宿主机上存在的绝对目录；选择 `MANAGED` 时不传 `cwd`，由 Daemon 创建工作树。宿主机操作在事务外执行，提交前复核权限和宿主实例。环境离线（`ENVIRONMENT_OFFLINE`）、探测失败（`CWD_PROBE_FAILED`）与目录无效（`cwd` 校验失败）要分开处理。
 
 ```mermaid
 ---
@@ -41,14 +41,27 @@ flowchart TD
 | 操作 | 路由与核心行为 |
 | --- | --- |
 | **新建 Session** | `POST /api/chat-spaces/{spaceId}/sessions`（必填规范小写 UUID `Idempotency-Key`）：支持携带可选首轮输入原子提交，同时消费对应宿主 Temp 上传回执，并登记请求摘要与目录版本号支持精确幂等重放；携带首轮输入时，重放返回本次请求的 `Idempotency-Key` 作为初始命令 ID，不携带输入时返回空值 |
-| **新建公开分支（Branch）** | `POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches`（校验 `Idempotency-Key`）：指定 Agent 和首轮输入，从当前分支头（`expectedHeadEntryId`）或指定回合末尾（`turnEndEntryId`）二选一起步。在同一会话新建独立执行的对话分支（`Thread`），共用原环境和 cwd，不隔离文件改动 |
-| **复制会话（Fork）** | `POST /api/chat-spaces/{spaceId}/forks`（校验 `Idempotency-Key`）：从可见源会话复制到可写目标空间，需指定目标环境和 cwd，不要求 Agent，也不提交回合。可跨空间指定目标分组 `groupId`（默认根目录，纳入幂等指纹）；前端弹窗默认保持在当前空间并继承源会话所在文件夹。复制历史至指定 `turnEndEntryId` 并同事务保留正式 Blob 引用，不迁移授权、YOLO 或 Temp 附件 |
+| **新建公开分支（Branch）** | `POST /api/chat-spaces/{spaceId}/threads/{sourceId}/branches`（校验 `Idempotency-Key`）：指定 Agent 和首轮输入，从当前分支头（`expectedHeadEntryId`）或指定回合末尾（`turnEndEntryId`）二选一起步。在同一会话新建独立执行的对话分支（`Thread`），沿用原环境。已有目录共享文件；托管模式按切点建立独立工作树。历史文件版本缺失时返回 `409 WORKSPACE_COMMIT_UNAVAILABLE`，仅在明确确认 `useCurrentFiles=true` 后才使用当前文件，其他请求传 `false` |
+| **复制会话（Fork）** | `POST /api/chat-spaces/{spaceId}/forks`（校验 `Idempotency-Key`）：从可见源会话复制到可写目标空间，需指定目标环境和目录模式，不复制源工作区文件，不要求 Agent，也不提交回合。可跨空间指定目标分组 `groupId`（默认根目录，纳入幂等指纹）；前端弹窗默认保持在当前空间并继承源会话所在文件夹。复制历史至指定 `turnEndEntryId` 并同事务保留正式 Blob 引用，不迁移授权、YOLO 或 Temp 附件 |
 | **移动会话** | `PUT /api/chat-spaces/{spaceId}/sessions/{id}/position`，请求体 `ChatSpaceSessionPositionDTO` 包含 `expectedTreeVersion`、`groupId`（根目录为 `null`）和 `position`。锁空间并核对成员资格、可写状态与树版本，版本冲突返回 `409 version_conflict`。目标分组和会话必须属于该空间。先排除被移动会话，再取目标会话序列的插入位置，范围为 `0` 到序列长度（含）。跨组移入分组时先锁目标分组，再按会话 ID 升序锁受影响的会话放置行，重排相关序列并返回树版本 |
-| **深删会话** | `DELETE /api/chat-spaces/{spaceId}/sessions/{id}` 锁定空间和受影响的会话位置，委托执行内核在同一事务删除会话及子会话、分支树、命令、工具调用、退出账本、Blob 引用与目录放置行，并补齐同级位置 |
+| **深删会话** | `DELETE /api/chat-spaces/{spaceId}/sessions/{id}` 锁定空间和受影响的会话位置，委托执行内核在同一事务删除会话及子会话、分支树、命令、工具调用、退出账本、Blob 引用与目录放置行，并补齐同级位置；宿主机上的文件保留 |
 
 新建会话时，同一请求键换用不同请求内容会收到 `409 IDEMPOTENCY_KEY_REUSED`。准备与提交之间 Agent 或授权发生变化，可能返回 `409 TURN_SELECTION_CHANGED`，需重新确认选择。
 
 删除会话前，先改掉或删除指向它的排期，否则返回 `409 SESSION_SCHEDULE_TARGET`。**暂停排期不会解除对分组或会话的引用。** 若执行尚未结束（包括已排队的回合），删除会被拒绝（`EXECUTION_NOT_SETTLED`），目录版本和会话绑定不变。
+
+## 查看文件版本与重建基线
+
+以下路径以 `/api/chat-spaces/{spaceId}` 为前缀。读取者须为当前空间成员，并有权使用对应环境。Server 只向可见公开分支提供工作区信息。
+
+| 请求 | 行为 |
+| --- | --- |
+| `GET /environments/{environmentId}/workspace-capability` | 返回 `available`。不可用时由用户选择其他环境或已有目录，不自动切换 |
+| `GET /threads/{threadId}/workspace` | 返回 `mode`、`cwd`、`commit`、`unavailableReason` 与 `rebuildable`。只有托管版本明确失效时才提示重建，离线或检查超时不表示版本损坏 |
+| `GET /threads/{threadId}/workspace/checkpoints/{turnEndEntryId}` | 先确认回合结束位置在当前分支历史路径上，再读取同一条检查点的提交或不可用原因 |
+| `POST /threads/{threadId}/workspace/rebuild` | 用户确认后发送 `{"confirm":true}`。Server 复核权限、分支空闲、无待保存版本和操作占用，向原宿主实例请求从当前文件建立新基线 |
+
+`rebuildable` 只表示检查时的文件状态，不是写入许可。重建不恢复已经丢失的历史版本，也不会让旧检查点指向新文件。
 
 ## 远端目录浏览与执行期 `space inspect`
 

@@ -1,6 +1,6 @@
 # Platform 数据模型
 
-按写入职责查找 Platform 管理的 41 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
+按写入职责查找 Platform 管理的 42 张 PostgreSQL 表：先看分层和关键约束，再按表名查字段、类型与默认值。完整约束见 [`V1__schema.sql`](../../../server/schema/src/main/resources/db/migration/V1__schema.sql)。架构检查按表归属限制写入模块，`check.mjs` 核对列清单。
 
 ## 持久化表分层总览
 
@@ -79,7 +79,7 @@ title: 执行表
 block-beta
   columns 1
 
-  block:hcore["L3 · Harness 执行适配（12 表）"]
+  block:hcore["L3 · Harness 执行适配（13 表）"]
     columns 2
     H1["harness_session"]
     H2["harness_entry"]
@@ -93,13 +93,14 @@ block-beta
     H10["harness_shell_job"]
     H11["realtime_subscription"]
     H12["workspace_checkpoint"]
+    H13["harness_control_authorization"]
   end
 
   block:hdrv["L3 · Driver 私有（3 表）"]
     columns 2
     D1["builtin_model_invocation"]
     D2["local_thread_binding"]
-    D3["local_turn_execution"]
+    D3["local_execution"]
   end
 
 ```
@@ -115,11 +116,11 @@ block-beta
 | **L2 存储**（5） | `storage_blob`、`storage_upload`、`storage_image_model_view`、`storage_object_cleanup`、`session_blob_ref` | 正引用 Blob 按 `(sha256, size_bytes)` 部分唯一去重；`storage_upload` 只保存 Blob 上传，清理候选由三个按租约与请求状态拆分的部分索引分别支撑；清理表按 `next_attempt_at` 安排 S3 删除 |
 | **L2 插件**（3） | `plugin_configuration`、`plugin_credential`、`plugin_auth_attempt` | 主键均为 `(owner_user_id, plugin_id)`；配置与凭据各自维护独立乐观锁 `version`；凭据另含 `generation` 与刷新租约列 |
 | **L1 集群**（1） | `cluster_node` | `id` 主键，仅登记合法 `https` 内部 origin 与数据库时钟 `lease_until` |
-| **L3 执行适配**（12） | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_entry` 与 `harness_thread_command` 各以单个回合身份 JSON GIN 部分索引快速定位撤权候选；两张退出表记录不可伪造的退出证据 |
-| **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_turn_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
+| **L3 执行适配**（13） | `harness_session`、`harness_entry`、`harness_thread`、`workspace_checkpoint`、`harness_control_authorization`、`harness_thread_command`、`harness_tool_invocation`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`、`harness_env_operation_exit`、`harness_shell_job`、`realtime_subscription` | `harness_entry` 同 Session 父子复合外键与单 ROOT 唯一索引；`harness_control_authorization` 保存冻结授权，按控制目标 UUID 关联命令和历史；两张退出表记录不可伪造的退出证据 |
+| **L3 Driver 私有**（3） | `builtin_model_invocation`、`local_thread_binding`、`local_execution` | 由 Builtin 与 Local 各自私有存储适配器通过注册工厂隔离表结构访问，并与公共 Harness 共享同一数据库物理事务 |
 | **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；绑定会话的回执随会话级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
-## 逐表字段结构（41 表）
+## 逐表字段结构（42 表）
 
 ### L2 账号认证（2 表）
 
@@ -497,7 +498,7 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间（毫秒精度） |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），注册和心跳时维护 |
 
-### L3 Harness 执行适配（12 表）
+### L3 Harness 执行适配（13 表）
 
 #### `harness_session`
 
@@ -516,7 +517,7 @@ block-beta
 | `session_id` | `uuid` | `NOT NULL`，FK `harness_session` | 所属 Session |
 | `parent_entry_id` | `uuid` | 可空，同会话复合 FK | 父 Entry；ROOT 为 null，其余必须非 null 且不能指向自身 |
 | `kind` | `varchar(32)` | `NOT NULL` | Entry 类型（ROOT/SYSTEM/TURN_START/MESSAGE/MODEL_ATTEMPT_FAILURE/NATIVE_COMPACTION/CUSTOM_MESSAGE/ASSISTANT_ERROR/ASSISTANT_ABORTED/COMPACTION/TURN_END/STOP/NOTIFICATION/SETTINGS） |
-| `payload` | `jsonb` | `NOT NULL` | NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 只保存回合身份、执行设置与压缩事实，不保存提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn |
+| `payload` | `jsonb` | `NOT NULL` | NOTIFICATION 只存结构化结果，JOB_RESULT 含 job 对象，TASK_BUDGET 含 used 和 budget；按 kind 编码的不可变 JSON object；TURN_START 的 identity 只保存 harness_control_authorization.control_id 引用字符串，另保存执行设置与压缩事实，不内嵌平台授权身份、提示词、模型配置或工具定义；MESSAGE 保存文本、思考、工具调用或工具结果；STOP 只保存停止原因与 ownerThreadId，原因限 USER_STOP/ACCESS_REVOKED，不开启或关闭 Turn |
 | `path_turn_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 INPUT 与 CONTINUATION 回合起始数，供有界成本读取 |
 | `path_tool_call_count` | `integer` | `NOT NULL` | 物化路径聚合：从 ROOT 到本 Entry（含本 Entry）的 ASSISTANT 消息工具调用数，供有界成本读取 |
 | `sequence` | `bigint` | `NOT NULL`，自增标识（identity） | 数据库分配的追加序号：同一 Session 内严格递增且父先于子，只用于创建序读取与 keyset 分页 |
@@ -563,6 +564,27 @@ block-beta
 
 同一分支最多有一个待保存的检查点。关闭回合的事务登记检查点并请求 `WS_CHECKPOINT`，宿主机在事务外保存文件。下一回合须等检查点写入版本或失败原因后才能开始。后台工具或子任务仍可能写文件时，直接记录不可用原因，不用稍后的文件冒充回合结束时的版本。
 
+#### `harness_control_authorization`
+
+同一控制目标可以跨多个回合。冻结记录只证明当时的归属，不代表现在仍有权限。接纳后即使已应用命令清空了正文，历史仍可按控制目标核对原操作者。
+
+| 字段 | 类型 | 约束与默认 | 说明 |
+| --- | --- | --- | --- |
+| `control_id` | `uuid` | PK | 无外键：现有控制目标 UUID（Java TurnIdentity.turnId），作为控制授权快照主键一次性创建后不可变 |
+| `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 锚定原 Thread 所属 Session UUID（与 thread_id 组成到 harness_thread(session_id,id) 的延迟外键，ON DELETE CASCADE） |
+| `thread_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread` | 锚定原 Thread UUID；同根压缩子 Thread 可复用该控制授权，跨 Session 或不同执行根不得借用 |
+| `actor_id` | `uuid` | `NOT NULL`，FK `studio_user` | 冻结的发起操作人账号 UUID（外键引用 studio_user），历史归属不随账号状态或 Thread 当前用户改写 |
+| `space_id` | `uuid` | `NOT NULL` | 无外键：冻结的空间 UUID；不随 Thread 当前空间配置改写 |
+| `agent_id` | `uuid` | `NOT NULL` | 无外键：冻结的执行 Agent UUID；资产可物理删除，不以强外键阻塞资产清理 |
+| `agent_owner_id` | `uuid` | `NOT NULL`，FK `studio_user` | 冻结的 Agent 所有者账号 UUID（外键引用 studio_user） |
+| `driver_id` | `text` | `NOT NULL`，非空白 | 无外键：冻结的 Driver 标识，非外部表引用 |
+| `environment_id` | `uuid` | 可空 | 无外键：冻结的有效目标 Environment UUID；环境可删除或软删，由撤销校验而非外键拦截 |
+| `environment_owner_id` | `uuid` | 可空，FK `studio_user` | 冻结的环境所有者账号 UUID（外键引用 studio_user）；与 environment_id 同时为空或同时非空 |
+| `cwd` | `text` | 可空 | 冻结的有效工作目录；placement 三项同时为空或同时非空 |
+| `delegation_path` | `uuid[]` | `NOT NULL` | 从根 Agent 到父 Agent 的不可变委派链 UUID 数组（不含当前执行 Agent） |
+| `authorization_epoch` | `bigint` | `NOT NULL` | 冻结授权时的授权代次，只用于原有时点授权核验 |
+| `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 控制授权快照写入时间（毫秒精度，创建后不可变） |
+
 #### `harness_thread_command`
 
 | 字段 | 类型 | 约束与默认 | 说明 |
@@ -571,7 +593,7 @@ block-beta
 | `sequence` | `bigint` | 复合 PK | Thread 内单调递增序号（与身份一起构成主键） |
 | `kind` | `varchar(32)` | `NOT NULL` | Command payload 类型 |
 | `submitted_by_user_id` | `uuid` | 可空，FK `studio_user` | 用户提交者；纯内部命令可以为空 |
-| `payload` | `jsonb` | 可空 | 排队中或已取消时为 JSON 对象，已应用时必须为空 |
+| `payload` | `jsonb` | 可空 | 排队中或已取消时为 JSON 对象，已应用时必须为空；identity 字段只保存 harness_control_authorization.control_id 引用字符串 |
 | `idempotency_key` | `uuid` | `NOT NULL` | 客户端幂等键（UUID），同一 Thread 内唯一 |
 | `request_hash` | `char(64)` | `NOT NULL` | 客户端 raw 命令（含 ordered contents 与 uploadId）的 canonical SHA-256（64 小写 hex）；同 idempotencyKey 重放必须精确匹配 |
 | `applied_entry_id` | `uuid` | 可空，FK `harness_entry` | APPLIED 时应用的 Entry；与 cancelled_at 互斥 |
@@ -629,7 +651,10 @@ block-beta
 | `stop_request_id` | `uuid` | 复合 PK | 无外键：Stop 请求身份无独立数据表；本次 Stop 在该 Thread 上的请求 ID；目标 Thread 的回执与 root_stop_request_id 相等 |
 | `root_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 本次 Stop 的目标 Thread，即停止子树的根 |
 | `root_stop_request_id` | `uuid` | `NOT NULL` | 无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID |
-| `stopped_turn_end_entry_id` | `uuid` | 可空，FK `harness_entry` | 本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空 |
+| `stop_boundary_entry_id` | `uuid` | 可空，FK `harness_entry`，非空唯一 | 本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空 |
+| `cancel_reason` | `varchar(16)` | `NOT NULL` | 本节点的取消来源：USER、MODEL、OWNER_STOPPED 或 ACCESS_REVOKED |
+| `actor_id` | `uuid` | 可空 | 显式指定停止目标时的请求主体，仅目标 Thread 的回执保存 |
+| `control_id` | `uuid` | 可空 | 与 actor_id 同时存在，用于重放时校验原控制目标 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 回执创建时间（毫秒精度） |
 
 #### `harness_shell_job`
@@ -671,7 +696,7 @@ block-beta
 | `invocation_id` | `uuid` | `NOT NULL` | 无外键：关联多态的逻辑 Driver 或 Tool 调用 |
 | `attempt` | `integer` | `NOT NULL` | 该 invocation 的具体执行代次，从 1 开始 |
 | `owner_lease_token` | `uuid` | `NOT NULL` | 登记时持有的 Work lease token UUID |
-| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 回合受管范围 LOCAL_TURN、后台 shell JOB 或跨环境 REMOTE |
+| `kind` | `varchar(16)` | `NOT NULL` | DRIVER、TOOL、Local 原生执行受管范围 LOCAL_EXECUTION、后台 shell JOB 或跨环境 REMOTE |
 | `parent_execution_id` | `uuid` | 可空，FK `harness_execution_exit` | REMOTE 的父执行代次；调用方验证父范围与来源 |
 | `environment_id` | `uuid` | 可空，FK `environment` | Daemon 受管执行所在 Environment UUID；Studio 本地执行为空 |
 | `capability` | `varchar(128)` | 可空 | REMOTE 或 JOB 调用能力标识；其他执行为空 |
@@ -752,20 +777,20 @@ block-beta
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 
-#### `local_turn_execution`
+#### `local_execution`
 
 `event_cursor` 与 `stream_epoch` 必须同时为空或同时有值，游标非负。
 
-步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目引用写入这些用户消息的 TURN_START。任务回执只写 NOTIFICATION，不创建命令或请求 Work。运行结束或停止且确认退出或未启动后，在同一事务中删除执行记录和对应的 `LOCAL_TURN` 工作。
+步骤动作在调用方事务中追加历史，整批仅更新一次线程 head 与版本。本地追加输入命令的 applied 条目引用写入这些用户消息的 TURN_START。任务回执只写 NOTIFICATION，不创建命令或请求 Work。运行结束或停止且确认退出或未启动后，在同一事务中删除执行记录和对应的 `LOCAL_EXECUTION` 工作。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `id` | `uuid` | PK，`NOT NULL` | Local 原生回合执行唯一标识 |
+| `id` | `uuid` | PK，`NOT NULL` | Local 原生执行（原生进程运行）唯一标识与 runId，不是逻辑 TurnIdentity.turnId |
 | `session_id` | `uuid` | `NOT NULL`，复合 FK `harness_thread`、`harness_entry` | 所属会话 ID |
 | `thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 所属线程 ID |
-| `turn_start_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 所属回合起点节点 ID |
-| `turn_end_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 结算落盘的 TURN_END 节点 ID |
-| `last_step_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 最近一个已关闭步骤的 TURN_END 条目 ID |
+| `launch_entry_id` | `uuid` | `NOT NULL`，复合 FK `harness_entry` | 启动原生执行时的 TURN_START Entry ID |
+| `terminal_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 执行结算落盘的最终事实 Entry ID（通常为 TURN_END，允许非 TURN_END 事实） |
+| `last_turn_end_entry_id` | `uuid` | 可空，复合 FK `harness_entry` | 最近一个已关闭步骤的 TURN_END Entry ID |
 | `environment_id` | `uuid` | `NOT NULL`，FK `environment` | 目标环境 ID |
 | `plan` | `jsonb` | `NOT NULL` | 不可变启动计划快照；接受时由 Server 按文本量预估，协议计划序列化后 256 KiB 上限由 Daemon 校验 |
 | `journal` | `jsonb` | `NOT NULL`，默认空对象 | 可变执行日志：嵌套步骤检查点 checkpoint、交互记录与回执 |
@@ -775,7 +800,7 @@ block-beta
 | `stream_epoch` | `text` | 可空 | 已提交事件流代次 |
 | `event_cursor` | `bigint` | 可空 | 已持久化并 ACK 的最新事件游标 |
 | `start_status` | `varchar(16)` | `NOT NULL`，默认 `'READY'` | 启动对账状态：READY → STARTING → ACCEPTED（终态由 terminal_status 记录） |
-| `terminal_status` | `varchar(16)` | 可空 | 回合终态结论 |
+| `terminal_status` | `varchar(16)` | 可空 | 原生执行终态结论 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最近更新时间 |
 

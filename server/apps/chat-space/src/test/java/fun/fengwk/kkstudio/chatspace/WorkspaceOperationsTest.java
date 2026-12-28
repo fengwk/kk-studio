@@ -135,7 +135,7 @@ class WorkspaceOperationsTest {
     when(workspaces.statusOf(resolved))
         .thenReturn(
             new ChatSpaceThreadWorkspaceDTO(
-                WorkspaceMode.MANAGED, "/managed", null, "ENVIRONMENT_OFFLINE"));
+                WorkspaceMode.MANAGED, "/managed", null, "ENVIRONMENT_OFFLINE", false));
     ExecutionResult inspected =
         inspect.execute(execution, EXECUTION_ID, List.of("--thread", THREAD.toString()), "inv");
     JsonNode node = json.readTree(inspected.getResultJson());

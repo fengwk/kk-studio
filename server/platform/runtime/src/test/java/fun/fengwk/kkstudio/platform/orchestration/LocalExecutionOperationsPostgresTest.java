@@ -56,7 +56,7 @@ class LocalExecutionOperationsPostgresTest {
                 run,
                 1,
                 UUID.randomUUID(),
-                ExecutionExitKind.LOCAL_TURN,
+                ExecutionExitKind.LOCAL_EXECUTION,
                 null,
                 environment,
                 seed.start());

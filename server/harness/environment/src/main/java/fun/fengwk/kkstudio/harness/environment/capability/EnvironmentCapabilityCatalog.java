@@ -55,7 +55,8 @@ public final class EnvironmentCapabilityCatalog {
         descriptor(EnvironmentCapabilityIds.FS_GREP, Duration.ofSeconds(15)),
         descriptor(EnvironmentCapabilityIds.FS_FIND_FILES, Duration.ofSeconds(15)),
         descriptor(EnvironmentCapabilityIds.AGENT_CONTEXT, Duration.ofSeconds(15)),
-        descriptor(EnvironmentCapabilityIds.HOST_DIRECTORIES, Duration.ofSeconds(15)));
+        descriptor(EnvironmentCapabilityIds.HOST_DIRECTORIES, Duration.ofSeconds(15)),
+        descriptor(EnvironmentCapabilityIds.HOST_WORKSPACE, Duration.ofSeconds(25)));
   }
 
   /** 构造单个 capability descriptor：id、从 classpath 加载的 input schema 与默认执行超时。 */

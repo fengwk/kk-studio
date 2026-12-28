@@ -62,7 +62,6 @@ class ExecutionThreadStatusOperationTest {
             new TurnIdentity.AgentRef(UUID.randomUUID(), ACTOR, "builtin"),
             new TurnIdentity.Placement(ENV, ACTOR, "/work"),
             List.of(),
-            HEAD,
             1L);
 
     for (ThreadRuntimeStatus state : ThreadRuntimeStatus.values()) {

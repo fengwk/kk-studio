@@ -27,13 +27,7 @@ func (m *Manager) inspectUnlocked(ctx context.Context, sessionID, threadID strin
 		Directory: m.threadDir(sessionID, threadID),
 	}
 	if err := m.checkBare(ctx, sessionID); err != nil {
-		if _, statErr := os.Lstat(m.repoDir(sessionID)); errors.Is(statErr, os.ErrNotExist) {
-			status.Reason = "NOT_PREPARED"
-		} else if errors.Is(err, ErrUnsafeGitConfig) {
-			status.Reason = "UNSAFE_GIT_CONFIG"
-		} else {
-			status.Reason = "REPOSITORY_UNAVAILABLE"
-		}
+		status.Reason = m.bareFailureReason(ctx, sessionID, threadID, err)
 		return status
 	}
 	head, reason := m.verifyWorktree(ctx, sessionID, threadID)
@@ -41,6 +35,56 @@ func (m *Manager) inspectUnlocked(ctx context.Context, sessionID, threadID strin
 	status.Reason = reason
 	status.Healthy = reason == ""
 	return status
+}
+
+// bareFailureReason reserves REPOSITORY_CORRUPT for confirmed corruption or owned metadata loss.
+// Timeouts, missing Git, permission errors and ordinary Git/IO failures stay REPOSITORY_UNAVAILABLE.
+func (m *Manager) bareFailureReason(ctx context.Context, sessionID, threadID string, checkErr error) string {
+	if ctx.Err() != nil || errors.Is(checkErr, context.Canceled) || errors.Is(checkErr, context.DeadlineExceeded) ||
+		errors.Is(checkErr, ErrGitUnavailable) || isPermissionError(checkErr) {
+		return "REPOSITORY_UNAVAILABLE"
+	}
+	if errors.Is(checkErr, ErrUnsafeGitConfig) {
+		return "UNSAFE_GIT_CONFIG"
+	}
+	if errors.Is(checkErr, ErrRepositoryCorrupt) {
+		return "REPOSITORY_CORRUPT"
+	}
+	if errors.Is(checkErr, ErrUnsafeContent) {
+		if m.requireSessionOwner(sessionID) != nil {
+			return "WORKTREE_OWNERSHIP_UNVERIFIED"
+		}
+		return "UNSAFE_METADATA"
+	}
+	if _, statErr := os.Lstat(m.repoDir(sessionID)); statErr == nil {
+		if errors.Is(checkErr, os.ErrNotExist) {
+			return "WORKTREE_OWNERSHIP_UNVERIFIED"
+		}
+		return "REPOSITORY_UNAVAILABLE"
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return "REPOSITORY_UNAVAILABLE"
+	}
+	// Bare repository directory is confirmed absent: distinguish owned metadata loss from never-prepared.
+	if m.requireSessionOwner(sessionID) == nil {
+		if _, ownerErr := m.readThreadOwner(sessionID, threadID); ownerErr == nil {
+			return "REPOSITORY_CORRUPT"
+		}
+	}
+	if _, sessionErr := os.Lstat(m.sessionDir(sessionID)); errors.Is(sessionErr, os.ErrNotExist) {
+		return "NOT_PREPARED"
+	}
+	return "WORKTREE_OWNERSHIP_UNVERIFIED"
+}
+
+// rebuildableInspectionStatus is the closed set of inspection reasons RebuildBaseline may act on.
+// Healthy, unavailable, never-prepared, mismatched-branch and ownership-unverified states are excluded.
+func rebuildableInspectionStatus(reason string) bool {
+	switch reason {
+	case "REPOSITORY_CORRUPT", "UNSAFE_GIT_CONFIG", "WORKTREE_GIT_FILE_MISSING", "THREAD_BRANCH_MISSING":
+		return true
+	default:
+		return false
+	}
 }
 
 func (m *Manager) Prepare(ctx context.Context, sessionID, threadID string) (Status, error) {
@@ -56,7 +100,7 @@ func (m *Manager) Prepare(ctx context.Context, sessionID, threadID string) (Stat
 			return current, nil
 		}
 		if _, repoErr := os.Lstat(m.repoDir(sessionID)); repoErr == nil {
-			return current, fmt.Errorf("%w: %s; call RebuildBaseline explicitly to create a new baseline", ErrWorkspaceUnhealthy, current.Reason)
+			return current, fmt.Errorf("%w: %s", ErrWorkspaceUnhealthy, current.Reason)
 		}
 		wt := m.threadDir(sessionID, threadID)
 		if _, wtErr := os.Lstat(wt); wtErr == nil {
@@ -213,6 +257,18 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID strin
 	// Prove Git exists and is executable before quarantining anything. Never quarantine on missing Git/timeout.
 	if err := m.probeGit(ctx); err != nil {
 		return SnapshotResult{}, err
+	}
+
+	// Re-evaluate inside the host session lock: only confirmed corruption/metadata loss is rebuildable.
+	inspected := m.inspectUnlocked(ctx, sessionID, threadID)
+	if err := ctx.Err(); err != nil {
+		return SnapshotResult{}, err
+	}
+	if inspected.Healthy || !rebuildableInspectionStatus(inspected.Reason) {
+		if inspected.Reason == "UNSAFE_METADATA" || inspected.Reason == "WORKTREE_GIT_METADATA_UNSAFE" {
+			return SnapshotResult{}, fmt.Errorf("%w: baseline rebuild refused for status %s", ErrUnsafeContent, inspected.Reason)
+		}
+		return SnapshotResult{}, fmt.Errorf("baseline rebuild refused for inspection status %q", inspected.Reason)
 	}
 
 	repo := m.repoDir(sessionID)

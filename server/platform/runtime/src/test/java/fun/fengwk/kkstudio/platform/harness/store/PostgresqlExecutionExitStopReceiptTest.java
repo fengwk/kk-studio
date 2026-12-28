@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
@@ -112,8 +113,8 @@ class PostgresqlExecutionExitStopReceiptTest {
 
     StoppedThreadReceipt firstReceipt = findReceipt(tree.targetThreadId(), FIRST_STOP_REQUEST_ID);
     StoppedThreadReceipt secondReceipt = findReceipt(tree.targetThreadId(), SECOND_STOP_REQUEST_ID);
-    assertEquals(firstBoundary, firstReceipt.stoppedTurnEndEntryId());
-    assertEquals(secondBoundary, secondReceipt.stoppedTurnEndEntryId());
+    assertEquals(firstBoundary, firstReceipt.stopBoundaryEntryId());
+    assertEquals(secondBoundary, secondReceipt.stopBoundaryEntryId());
 
     // 两条回执的真实写入时间可能落在不同毫秒；固定为同一合法时间后，排序只能由 UUID 决定。
     jdbcTemplate.update(
@@ -295,7 +296,7 @@ class PostgresqlExecutionExitStopReceiptTest {
                       stopEntryId,
                       thread.sessionId(),
                       thread.headEntryId(),
-                      new StopPayload(TurnEndReason.USER_STOP),
+                      new StopPayload(TurnEndReason.USER_STOP, threadId),
                       tx.now()));
           tx.threads()
               .update(
@@ -337,7 +338,10 @@ class PostgresqlExecutionExitStopReceiptTest {
                                           command.sequence(),
                                           command.idempotencyKey(),
                                           command.payload()))
-                              .toList())));
+                              .toList(),
+                          JobCancelReason.USER,
+                          null,
+                          null)));
           return stopEntryId;
         });
   }

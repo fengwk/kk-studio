@@ -191,7 +191,6 @@ class HistoryEntryPayloadTest {
             new TurnIdentity.AgentRef(UUID.randomUUID(), UUID.randomUUID(), "builtin"),
             null,
             List.of(),
-            UUID.randomUUID(),
             0);
     assertThrows(
         IllegalArgumentException.class,

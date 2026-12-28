@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TempAttachmentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
@@ -351,7 +352,8 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                   null,
                   sourceCut,
                   agent,
-                  List.of(new TextDTO("branch opening"))));
+                  List.of(new TextDTO("branch opening")),
+                  false));
       assertEquals(
           RUNTIME_VERSION,
           awaitRuntimeEvidence(branch.threadId()),
@@ -493,6 +495,7 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
                   null,
                   environment,
                   "/work",
+                  WorkspaceMode.EXISTING,
                   agent,
                   List.of(new TempAttachmentDTO(receiptId.toString()))));
       awaitRuntimeEvidence(source.threadId());
@@ -508,7 +511,8 @@ class PlatformContextPostgresIntegrationTest extends LocalTurnPostgresTestSuppor
           "{\"sourceSessionId\":\"%s\",\"sourceThreadId\":\"%s\","
                   .formatted(source.sessionId(), source.threadId())
               + "\"turnEndEntryId\":\"%s\",\"title\":\"Temp fork\",".formatted(sourceCut)
-              + "\"environmentId\":\"%s\",\"cwd\":\"/work\"}".formatted(environment);
+              + "\"environmentId\":\"%s\",\"workspaceMode\":\"EXISTING\",\"cwd\":\"/work\"}"
+                  .formatted(environment);
       var forkResponse =
           http.send(
               HttpRequest.newBuilder(URI.create(origin() + "/api/chat-spaces/" + space + "/forks"))

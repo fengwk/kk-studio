@@ -35,7 +35,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.LocalRuntimeIds;
-import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
+import fun.fengwk.kkstudio.harness.local.LocalExecutionStore.Binding;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
@@ -78,7 +78,8 @@ public final class LocalAgentDriver implements AgentDriver {
     if (thread.executionControl().isStopped()) {
       return Optional.empty();
     }
-    return liveFromTurns(storage.privateStorage(LocalTurnStore.class).openTurns(thread.id()));
+    return liveFromExecutions(
+        storage.privateStorage(LocalExecutionStore.class).openExecutions(thread.id()));
   }
 
   @Override
@@ -88,41 +89,42 @@ public final class LocalAgentDriver implements AgentDriver {
     if (ids.isEmpty()) {
       return Map.of();
     }
-    Map<UUID, List<LocalTurnStore.Turn>> byThread = new HashMap<>();
-    for (var turn : storage.privateStorage(LocalTurnStore.class).openTurnsBatch(ids)) {
+    Map<UUID, List<LocalExecutionStore.Execution>> byThread = new HashMap<>();
+    for (var turn : storage.privateStorage(LocalExecutionStore.class).openExecutionsBatch(ids)) {
       byThread.computeIfAbsent(turn.threadId(), key -> new ArrayList<>()).add(turn);
     }
     Map<UUID, DriverExecution> result = new HashMap<>();
     for (ThreadState thread : threads) {
       if (!thread.executionControl().isStopped()) {
-        liveFromTurns(byThread.getOrDefault(thread.id(), List.of()))
+        liveFromExecutions(byThread.getOrDefault(thread.id(), List.of()))
             .ifPresent(execution -> result.put(thread.id(), execution));
       }
     }
     return Map.copyOf(result);
   }
 
-  private static Optional<DriverExecution> liveFromTurns(List<LocalTurnStore.Turn> turns) {
+  private static Optional<DriverExecution> liveFromExecutions(
+      List<LocalExecutionStore.Execution> turns) {
     return turns.stream()
         .filter(turn -> !JSON.readTree(turn.journal()).path("stop").asBoolean(false))
         .findFirst()
         .map(LocalAgentDriver::toDriverExecution);
   }
 
-  private static DriverExecution toDriverExecution(LocalTurnStore.Turn turn) {
+  private static DriverExecution toDriverExecution(LocalExecutionStore.Execution turn) {
     var journal = JSON.readTree(turn.journal());
     var checkpoint = checkpoint(journal, turn.terminalStatus() != null, turn.nativeSessionId());
     return new DriverExecution(
         turn.id(),
-        turn.startEntryId(),
+        turn.launchEntryId(),
         checkpoint.waiting(),
         LocalStepView.jobs(checkpoint, journal));
   }
 
   @Override
   public DriverWorkRequest cancelJob(ThreadState thread, String jobId, DriverCommit commit) {
-    var local = commit.privateStorage(LocalTurnStore.class);
-    var candidate = local.openTurns(thread.id()).stream().findFirst().orElse(null);
+    var local = commit.privateStorage(LocalExecutionStore.class);
+    var candidate = local.openExecutions(thread.id()).stream().findFirst().orElse(null);
     if (candidate == null || thread.executionControl().isStopped()) {
       return null;
     }
@@ -211,7 +213,7 @@ public final class LocalAgentDriver implements AgentDriver {
   public ManualCompactionAvailability nativeCompactionAvailability(
       CompactThreadCommand.Idle target, ThreadState thread, EntryPath path, DriverStorage storage) {
     Binding previous =
-        storage.privateStorage(LocalTurnStore.class).binding(thread.id()).orElse(null);
+        storage.privateStorage(LocalExecutionStore.class).binding(thread.id()).orElse(null);
     if (previous == null
         || previous.nativeSessionId() == null
         || previous.nativeSessionId().isBlank()
@@ -251,12 +253,12 @@ public final class LocalAgentDriver implements AgentDriver {
     return plan(
         thread,
         path,
-        storage == null ? null : storage.privateStorage(LocalTurnStore.class),
+        storage == null ? null : storage.privateStorage(LocalExecutionStore.class),
         preparationJson);
   }
 
   private static TurnResolution plan(
-      ThreadState thread, EntryPath path, LocalTurnStore local, String preparationJson) {
+      ThreadState thread, EntryPath path, LocalExecutionStore local, String preparationJson) {
     var anchor = path.openTurnStart().orElseThrow();
     var start = (TurnStartPayload) anchor.payload();
     var identity = start.identity();
@@ -356,7 +358,7 @@ public final class LocalAgentDriver implements AgentDriver {
       Entry anchor,
       TurnStartPayload start,
       TurnIdentity identity,
-      LocalTurnStore local,
+      LocalExecutionStore local,
       String preparationJson) {
     if (local == null) {
       return rejected("Local compaction requires a stored thread binding.");
@@ -632,7 +634,7 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public Optional<GenerationAttempt> generationAttempt(
       DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
-    var state = storage.privateStorage(LocalTurnStore.class);
+    var state = storage.privateStorage(LocalExecutionStore.class);
     return state
         .activeStepRunId(thread.id())
         .map(id -> new GenerationAttempt(id, 1, GenerationStatus.RUNNING));
@@ -652,19 +654,19 @@ public final class LocalAgentDriver implements AgentDriver {
 
   private static LockedDriverState state(
       DriverStorage storage, ThreadState thread, EntryCurrentState state, boolean lock) {
-    var turns = storage.privateStorage(LocalTurnStore.class);
-    var runs = turns.openTurns(thread.id());
+    var turns = storage.privateStorage(LocalExecutionStore.class);
+    var runs = turns.openExecutions(thread.id());
     List<WorkTarget> retainedTargets = List.of();
     if (lock) {
       // WAITING has no open history step, but Stop still mutates the live native run.
       runs =
           runs.stream()
-              .sorted(Comparator.comparing(LocalTurnStore.Turn::id, UuidOrder.COMPARATOR))
+              .sorted(Comparator.comparing(LocalExecutionStore.Execution::id, UuidOrder.COMPARATOR))
               .map(run -> turns.lock(run.id()).orElseThrow())
               .toList();
       retainedTargets =
           turns.forThread(thread.id()).stream()
-              .map(LocalTurnStore.Turn::id)
+              .map(LocalExecutionStore.Execution::id)
               .sorted(UuidOrder.COMPARATOR)
               .map(id -> new WorkTarget(LocalTurnWorker.TYPE, id))
               .toList();
@@ -736,7 +738,7 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public DriverApplied applyResponse(
       ThreadState thread, EntryPath path, LockedDriverState state, DriverCommit commit) {
-    throw new IllegalStateException("Local responses are committed by LOCAL_TURN Work");
+    throw new IllegalStateException("Local responses are committed by LOCAL_EXECUTION Work");
   }
 
   /** Local 步骤先写 ASSISTANT 再写该步骤的原生工具结果尾部；最终回答始终是带文本的 ASSISTANT 本身。 */
@@ -763,11 +765,11 @@ public final class LocalAgentDriver implements AgentDriver {
       UUID stopRequestId,
       TurnEndReason reason) {
     var tx = DriverCommits.transactionOf(commit);
-    var local = commit.privateStorage(LocalTurnStore.class);
+    var local = commit.privateStorage(LocalExecutionStore.class);
     local.unbind(thread.id());
     var turns =
         local.forThread(thread.id()).stream()
-            .sorted(Comparator.comparing(LocalTurnStore.Turn::id, UuidOrder.COMPARATOR))
+            .sorted(Comparator.comparing(LocalExecutionStore.Execution::id, UuidOrder.COMPARATOR))
             .toList();
     for (var run : turns) {
       WorkTarget workTarget = new WorkTarget(LocalTurnWorker.TYPE, run.id());
@@ -826,7 +828,7 @@ public final class LocalAgentDriver implements AgentDriver {
   /** 仅当执行从未获得路由授权、未登记退出事实且没有任何启动/事件/检查点证据时，才可证明宿主机上不可能存在物理进程。 */
   private static boolean provablyNeverStarted(
       HarnessStore.Transaction tx,
-      LocalTurnStore.Turn run,
+      LocalExecutionStore.Execution run,
       ObjectNode journal,
       LocalStepCheckpoint checkpoint) {
     return run.daemonInstanceId() == null
@@ -835,7 +837,7 @@ public final class LocalAgentDriver implements AgentDriver {
         && run.epoch() == null
         && run.cursor() == 0
         && run.nativeSessionId() == null
-        && run.lastStepEntryId() == null
+        && run.lastTurnEndEntryId() == null
         && !journal.path("offered").asBoolean(false)
         && !journal.has("preparedPlan")
         && checkpoint.lastSeq() == 0
@@ -847,10 +849,10 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<UUID> threadIds) {
-    var turns = storage.privateStorage(LocalTurnStore.class);
+    var turns = storage.privateStorage(LocalExecutionStore.class);
     return threadIds.stream()
         .flatMap(threadId -> turns.forThread(threadId).stream())
-        .map(LocalTurnStore.Turn::id)
+        .map(LocalExecutionStore.Execution::id)
         .sorted(UuidOrder.COMPARATOR)
         .map(turns::lock)
         .map(Optional::orElseThrow)
@@ -861,7 +863,7 @@ public final class LocalAgentDriver implements AgentDriver {
   @Override
   public void deleteLockedThreadState(
       DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
-    threadIds.forEach(storage.privateStorage(LocalTurnStore.class)::deleteThread);
+    threadIds.forEach(storage.privateStorage(LocalExecutionStore.class)::deleteThread);
   }
 
   /** 接受时按文本字节预估大小以给出可读错误；最终计划大小上限由 Daemon 按序列化大小判定。 */
@@ -924,10 +926,10 @@ public final class LocalAgentDriver implements AgentDriver {
         DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
       UUID runId = commit.nextId();
       String frozen = JSON.valueToTree(plan).toString();
-      LocalTurnStore local = commit.privateStorage(LocalTurnStore.class);
+      LocalExecutionStore local = commit.privateStorage(LocalExecutionStore.class);
       local.bind(binding);
       local.insert(
-          new LocalTurnStore.Turn(
+          new LocalExecutionStore.Execution(
               runId,
               sessionId,
               threadId,

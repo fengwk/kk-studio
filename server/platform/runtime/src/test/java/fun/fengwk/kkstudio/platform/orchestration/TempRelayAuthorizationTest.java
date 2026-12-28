@@ -195,10 +195,13 @@ class TempRelayAuthorizationTest {
             SHA256,
             expires);
     when(receipts.register(expected)).thenReturn(entry);
-    when(relations.lockPlacement(space, session))
-        .thenReturn(Optional.of(new Placement(space, environment, "/moved")));
+    when(workspaces.find(root))
+        .thenReturn(
+            Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, "/moved")));
     assertThrows(DomainException.class, () -> authorization.register(daemon, report));
     verifyNoInteractions(receipts);
+    when(workspaces.find(root))
+        .thenReturn(Optional.of(new Directory(session, environment, WorkspaceMode.EXISTING, CWD)));
     when(relations.lockPlacement(space, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
     assertEquals(entry, authorization.register(daemon, report));

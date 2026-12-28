@@ -19,14 +19,17 @@ public class HarnessExecutionLookup implements ExecutionLookup {
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final SpaceAccess access;
   private final HarnessPlacementQuery placements;
+  private final ThreadWorkspaces workspaces;
 
   public HarnessExecutionLookup(
       ObjectProvider<HarnessRuntime> runtimes,
       SpaceAccess access,
-      HarnessPlacementQuery placements) {
+      HarnessPlacementQuery placements,
+      ThreadWorkspaces workspaces) {
     this.runtimes = runtimes;
     this.access = access;
     this.placements = placements;
+    this.workspaces = workspaces;
   }
 
   @Override
@@ -48,14 +51,18 @@ public class HarnessExecutionLookup implements ExecutionLookup {
       authorizationSession = roots.getFirst().sessionId();
     }
     var current = access.visiblePlacement(actor, authorizationSession).orElse(null);
+    var directory = workspaces.find(active.rootThreadId()).orElse(null);
     var frozen = turn.placement();
     UUID environment = active.environmentId().value();
     if (current == null
+        || directory == null
         || frozen == null
         || !turn.spaceId().equals(current.spaceId())
         || !environment.equals(current.environmentId())
         || !environment.equals(frozen.environmentId())
-        || !frozen.cwd().equals(current.cwd())
+        || !environment.equals(directory.environmentId())
+        || !directory.sessionId().equals(authorizationSession)
+        || !frozen.cwd().equals(directory.cwd())
         || access.revoked(turn)) {
       return Optional.empty();
     }
@@ -67,6 +74,6 @@ public class HarnessExecutionLookup implements ExecutionLookup {
             active.rootThreadId(),
             current.spaceId(),
             environment,
-            current.cwd()));
+            directory.cwd()));
   }
 }

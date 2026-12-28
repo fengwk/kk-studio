@@ -340,7 +340,8 @@ public final class ExecutionExitLedger {
             .find(fact.parentExecutionId())
             .filter(
                 parent ->
-                    parent.kind() == ExecutionExitKind.LOCAL_TURN && parent.state().confirmed())
+                    parent.kind() == ExecutionExitKind.LOCAL_EXECUTION
+                        && parent.state().confirmed())
             .isPresent()
         && !hasUnconfirmed(tx, fact.threadId());
   }
@@ -427,15 +428,12 @@ public final class ExecutionExitLedger {
         return;
       }
       StoppedThreadReceipt receipt =
-          tx.stops().loadByThread(thread.id()).stream()
-              .filter(candidate -> terminal.id().equals(candidate.stoppedTurnEndEntryId()))
-              .findFirst()
-              .orElse(null);
+          tx.stops().findByBoundary(thread.id(), terminal.id()).orElse(null);
       if (receipt == null) {
         return;
       }
       ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, thread, receipt.stoppedTurnEndEntryId(), null, tx.now(), true, drivers);
+          tx, thread, receipt.stopBoundaryEntryId(), null, tx.now(), true, drivers);
     }
   }
 }

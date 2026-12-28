@@ -3,14 +3,12 @@ package fun.fengwk.kkstudio.web.events;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFrameReader.readControlFrame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
@@ -35,9 +33,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.RegisterAck;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeBody;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
-import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
-import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
@@ -54,7 +49,6 @@ import java.security.KeyPairGenerator;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -77,7 +71,6 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
   @Autowired private JdbcClient jdbc;
   @Autowired private RelayGrants relayGrants;
   @Autowired private TempRelayAuthorization tempAuthorization;
-  @MockitoBean private ThreadWorkspaces threadWorkspaces;
 
   @Test
   @Timeout(45)
@@ -95,9 +88,9 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
           .update();
       jdbc.sql(
               """
-          insert into chat_space_session(
+          insert into chat_space_session(workspace_mode,
               space_id, position, session_id, environment_id, cwd, created_by_user_id)
-          values (:space, 0, :session, :environment, '/workspace', :actor)
+          values ('EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
           .param("session", sessionId)
@@ -208,9 +201,9 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
           .update();
       jdbc.sql(
               """
-          insert into chat_space_session(
+          insert into chat_space_session(workspace_mode,
               space_id, position, session_id, environment_id, cwd, created_by_user_id)
-          values (:space, 0, :session, :environment, '/workspace', :actor)
+          values ('EXISTING',:space, 0, :session, :environment, '/workspace', :actor)
           """)
           .param("space", space)
           .param("session", sessionId)
@@ -409,10 +402,6 @@ class ClientWebSocketRelayPostgresIntegrationTest extends WebPostgresTestSupport
         .param("head", entryId)
         .param("hash", "a".repeat(64))
         .update();
-    when(threadWorkspaces.find(threadId))
-        .thenReturn(
-            Optional.of(
-                new Directory(sessionId, environmentId, WorkspaceMode.EXISTING, "/workspace")));
     return threadId;
   }
 

@@ -23,9 +23,9 @@ import java.util.Set;
  * track the acknowledged event stream and also advance for non-frame events such as EXIT, so the
  * two lifecycles are deliberately distinct. {@code nativeSession} stores the handshake frame's
  * model, effort and capabilities but not its session ID; the ID is stored once in {@code
- * local_turn_execution.native_session_id} and assembled on load. The journal's {@code
+ * local_execution.native_session_id} and assembled on load. The journal's {@code
  * sessionCapabilities} is the effective capability record that may later be downgraded by a
- * rejected steer. {@code ended} is derived from {@code local_turn_execution.terminal_status} when
+ * rejected steer. {@code ended} is derived from {@code local_execution.terminal_status} when
  * loading and is not stored in the journal; {@code waiting} lives only in the checkpoint and drives
  * waiting-thread detection. {@code question} is the projection-active question, cleared by the next
  * step content or finish; the journal's top-level {@code question} is the interaction record

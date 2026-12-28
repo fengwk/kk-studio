@@ -21,6 +21,9 @@ public interface StopReceiptStore {
   /** 按 {@code (threadId, stopRequestId)} 读取单条回执。 */
   Optional<StoppedThreadReceipt> findReceipt(UUID threadId, UUID stopRequestId);
 
+  /** 按 {@code (threadId, stopBoundaryEntryId)} 精确读取单条回执；同一边界至多绑定一条回执。 */
+  Optional<StoppedThreadReceipt> findByBoundary(UUID threadId, UUID stopBoundaryEntryId);
+
   /** 读取 Thread 自己的全部回执，按创建顺序。 */
   List<StoppedThreadReceipt> loadByThread(UUID threadId);
 

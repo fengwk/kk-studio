@@ -96,9 +96,11 @@ public class TempRelayAuthorization {
       if (threadId == null || creationKeyHash != null) {
         throw new IllegalArgumentException("Existing uploads require sessionId and threadId only");
       }
+      Placement visible = access.visiblePlacement(actor, sessionId).orElse(null);
       if (!access.canUploadTemp(actor, currentTarget.environmentId(), space)
-          || !new Placement(space, currentTarget.environmentId(), cwd)
-              .equals(access.visiblePlacement(actor, sessionId).orElse(null))) {
+          || visible == null
+          || !space.equals(visible.spaceId())
+          || !currentTarget.environmentId().equals(visible.environmentId())) {
         throw denied();
       }
       binding =
@@ -244,11 +246,11 @@ public class TempRelayAuthorization {
                   List.of(new Asset(AssetKind.ENVIRONMENT, binding.environmentId())),
                   false);
               if (binding.targetSessionId() != null
-                  && (!placement(binding)
-                          .equals(
-                              relations
-                                  .lockPlacement(binding.spaceId(), binding.targetSessionId())
-                                  .orElse(null))
+                  && (!matchesSessionPlacement(
+                          relations
+                              .lockPlacement(binding.spaceId(), binding.targetSessionId())
+                              .orElse(null),
+                          binding)
                       || !binding.equals(
                           threadBinding(
                               placements,
@@ -276,8 +278,10 @@ public class TempRelayAuthorization {
         target.environmentId(), target.instanceId(), target.generation(), operationId);
   }
 
-  private static Placement placement(Binding binding) {
-    return new Placement(binding.spaceId(), binding.environmentId(), binding.cwd());
+  private static boolean matchesSessionPlacement(Placement placement, Binding binding) {
+    return placement != null
+        && binding.spaceId().equals(placement.spaceId())
+        && binding.environmentId().equals(placement.environmentId());
   }
 
   private static DomainException denied() {

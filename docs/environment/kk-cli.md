@@ -13,6 +13,15 @@ kk-cli
 ├── 1. Agent 执行期命令簇（仅活跃回合内有效，经本机 Execution IPC 鉴权）
 │   ├── space
 │   │   └── inspect [--cursor <cursor>]                  # 分页查看当前空间的分组、会话与公开分支
+│   ├── agent
+│   │   ├── list [--cursor <cursor>]                     # 查看可用 Agent
+│   │   └── inspect <agent-id>                           # 查看可共享的 Agent 信息
+│   ├── thread
+│   │   └── status [--thread <id>]                       # 查看公开分支当前状态
+│   ├── workspace
+│   │   ├── inspect --thread <uuid>                      # 检查分支目录与文件版本
+│   │   ├── checkpoint --thread <uuid> --entry <uuid>    # 查询回合结束时的文件版本
+│   │   └── diff --thread <uuid> --from <uuid> --to <uuid>
 │   ├── session
 │   │   ├── history [--thread <id>] [--cursor <cursor>]  # 分页读取当前或同空间可见 Thread 的消息历史（JSON）
 │   │   └── export [<session-id>]                        # 将会话全部可见用户分支导出为 Markdown 到受管 Temp
@@ -93,8 +102,8 @@ flowchart TD
 
 Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在拉起子进程前会在内存中签发随机 256 位句柄并注入环境变量，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位：
 
-- **鉴权与作用域**：常规命令向 `KK_IPC_ADDR` 指定的回环地址发送 `POST /v1/call`（`env exec` 走 `POST /v1/exec` 流式通道），以 `KK_EXECUTION_HANDLE` 作为 Bearer。句柄绑定当前执行 ID、回合 ID 与冻结的会话 `cwd`，不限定具体操作：本机操作取决于对应能力是否启用，转发给 Studio 的操作由 Studio 逐次复核。**所属执行结束、取消、超时或本机撤销句柄后，句柄失效**，且不随 Daemon 重启恢复。
-- **二次复核与不重放**：`mcp` 与 `lsp` 由本机 Daemon 执行。`space`、`session`、`env` 与 `plugin` 涉及的 Studio 请求走当前 `READY` 连接的 `capabilities` 流（不转发本机 Bearer）；Studio 独立复核执行状态与当前成员和资产权限。连接中断导致结果未知时绝不自动重放。
+- **鉴权与作用域**：常规命令向 `KK_IPC_ADDR` 指定的回环地址发送 `POST /v1/call`（`env exec` 走 `POST /v1/exec` 流式通道），以 `KK_EXECUTION_HANDLE` 作为 Bearer。句柄绑定当前执行 ID、控制目标 ID 与冻结的分支 `cwd`，不限定具体操作：本机操作取决于对应能力是否启用，转发给 Studio 的操作由 Studio 逐次复核。**所属执行结束、取消、超时或本机撤销句柄后，句柄失效**，且不随 Daemon 重启恢复。
+- **二次复核与不重放**：`mcp` 与 `lsp` 由本机 Daemon 执行。`space`、`agent`、`thread`、`workspace`、`session`、`env` 与 `plugin` 涉及的 Studio 请求走当前 `READY` 连接的 `capabilities` 流（不转发本机 Bearer）；Studio 独立复核执行状态与当前成员和资产权限。连接中断导致结果未知时绝不自动重放。
 
 ### 1.1 `space` — 查看当前协作空间目录
 
@@ -181,6 +190,16 @@ Builtin `shell` 工具与 Local Agent 回合共用这套命令面。Daemon 在�
 - **IPC 与退出**：操作分别为 `lsp.goto-definition`、`lsp.workspace-symbols`、`lsp.java-decompile`；`Request.Args` 仅按顺序携带位置参数，不含组名或子命令；Daemon 校验数量和值。成功向 stdout 输出文本；参数无效、无可用语言服务、授权失效或结果放入 IPC 响应后超过 4 MiB 时，以非零状态退出并给出诊断，不泄漏底层敏感错误，也不静默截断结果。
 
 ---
+
+### 1.7 `workspace` — 核对分支文件版本
+
+指定同空间可见的公开分支，调用者还须有权使用对应环境。以下历史位置均为该分支路径上的 `TURN_END` Entry ID，不是 Git 提交 ID，也不是执行控制标识。
+
+| 命令 | 结果 |
+| --- | --- |
+| `kk-cli workspace inspect --thread <uuid>` | 目录方式、实际工作路径，以及当前提交或不可用原因 |
+| `kk-cli workspace checkpoint --thread <uuid> --entry <uuid>` | 对应的文件提交或缺失原因。已有目录不会产生托管版本 |
+| `kk-cli workspace diff --thread <uuid> --from <uuid> --to <uuid>` | 从起始位置到结束位置的文件变化。任一版本不可用时不以当前文件代替 |
 
 ## 二、宿主机守护与运维命令簇
 

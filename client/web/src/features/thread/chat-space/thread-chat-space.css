@@ -69,3 +69,70 @@
 .thread-draft-notice[role='alert'] {
   color: var(--danger);
 }
+
+.thread-merge-panel {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-4) 0;
+  font-size: var(--font-size-sm);
+  flex-shrink: 0;
+}
+
+.thread-merge-bar,
+.thread-merge-summary,
+.thread-merge-last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.thread-merge-bar {
+  justify-content: space-between;
+}
+
+.thread-merge-summary strong,
+.thread-merge-summary strong svg,
+.thread-merge-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.thread-merge-hint {
+  color: var(--fg-muted);
+  font-size: var(--font-size-xs);
+}
+
+.thread-merge-reason {
+  font-size: var(--font-size-xs);
+}
+
+.thread-merge-cuts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.thread-merge-head {
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-xs);
+}
+
+.thread-merge-target {
+  margin: 0;
+}
+
+.thread-merge-source-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+}
+
+@media (max-width: 640px) {
+  .thread-merge-cuts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

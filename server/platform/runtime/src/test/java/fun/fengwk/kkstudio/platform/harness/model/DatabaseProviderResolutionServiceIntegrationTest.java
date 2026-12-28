@@ -272,7 +272,6 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         new TurnIdentity.AgentRef(UUID.randomUUID(), owner, "builtin"),
         null,
         List.of(),
-        UUID.randomUUID(),
         0L);
   }
 
@@ -329,7 +328,6 @@ class DatabaseProviderResolutionServiceIntegrationTest extends PostgresSpringTes
         new TurnIdentity.AgentRef(UUID.randomUUID(), ownerUserId, "builtin"),
         null,
         List.of(),
-        UUID.randomUUID(),
         0L);
   }
 

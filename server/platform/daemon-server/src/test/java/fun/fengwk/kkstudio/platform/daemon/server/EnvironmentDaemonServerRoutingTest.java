@@ -117,7 +117,7 @@ class EnvironmentDaemonServerRoutingTest {
 
   @Test
   void hostPreparationInvokesReadAndAgentContextOnTheMatchingReadyInstance() {
-    // Both host preparation capabilities must reach the selected daemon unchanged.
+    // Internal host capabilities reach the selected daemon unchanged.
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("host-preparation");
     UUID instance = UUID.fromString(INSTANCE_ID);
@@ -130,8 +130,13 @@ class EnvironmentDaemonServerRoutingTest {
                 "{\"cwd\":\"/srv/repo\",\"skillIds\":[],\"useProjectSkills\":false,"
                     + "\"builtinAgentsMdPaths\":[]}"),
             Duration.ofSeconds(5));
+    var hostWorkspace =
+        new EnvironmentCapabilityExecutionRequest(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.HOST_WORKSPACE),
+            new EnvironmentCapabilityCall(UUID.randomUUID().toString(), "{\"op\":\"AVAILABLE\"}"),
+            Duration.ofSeconds(5));
 
-    for (var request : List.of(read, agentContext)) {
+    for (var request : List.of(read, agentContext, hostWorkspace)) {
       fixture.server.invokeOnReadyInstance(
           ENVIRONMENT_ID, instance, request, new RecordingListener());
 

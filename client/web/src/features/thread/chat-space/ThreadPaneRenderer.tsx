@@ -35,7 +35,7 @@ import { bindTempAttachmentUpload } from '@/platform/app-events/temp-attachments
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/chat-space/pane-target'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
-import { chatSpaceEnvironmentsQuery, chatSpaceKeys } from '@/features/chat-space/queries'
+import { chatSpaceEnvironmentsQuery, chatSpaceKeys, threadMergeQuery, threadWorkspaceQuery } from '@/features/chat-space/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { threadEnvironmentCapabilityState } from '@/features/thread/runtime/thread-environment-capabilities'
@@ -50,6 +50,8 @@ import { hasActiveUiOverlay, usePaneFocusIntentGuard } from './pane-focus-guard'
 import { useComposerModels } from './useComposerModels'
 import { CreateBranchDialog, type BranchCut } from './CreateBranchDialog'
 import { ForkSessionDialog } from './ForkSessionDialog'
+import { ThreadMergePanel } from './ThreadMergePanel'
+import { WorkspacePanel } from './WorkspacePanel'
 import './thread-chat-space.css'
 
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
@@ -103,6 +105,9 @@ function LoadedPane(props: Props) {
     syncOn: name => name === 'changed',
   })
   const placedEnvironment = environments?.find(item => item.id === environmentId)
+  const placedThreadCwd = placement?.threads.find(thread => thread.id === props.target.threadId)?.cwd ?? placement?.cwd ?? undefined
+  const workspaceStatus = useQuery(threadWorkspaceQuery(chatSpaceId, props.target.threadId)).data
+  const branchCwd = workspaceStatus?.cwd ?? placedThreadCwd
   const { user } = useAccount()
   const isEnvironmentOwner = placedEnvironment != null && placedEnvironment.ownerId === user?.id
   const fileCapabilityUnavailable = threadEnvironmentCapabilityState(placedEnvironment, 'file') === 'unavailable'
@@ -119,7 +124,7 @@ function LoadedPane(props: Props) {
     environmentName: placedEnvironment?.name,
     online: placedEnvironment?.status === 'READY',
     capabilityEnvironments,
-    cwd: placement?.cwd ?? undefined,
+    cwd: branchCwd,
   }
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   const editableRoot = projection.isRoot === true && !unavailable
@@ -146,18 +151,21 @@ function LoadedPane(props: Props) {
         fileCapabilityUnavailable={fileCapabilityUnavailable}
         localAgentCapabilityUnavailable={localAgentCapabilityUnavailable}
         isEnvironmentOwner={isEnvironmentOwner} rootRef={rootRef} />
-      : <ReadOnlyPane projection={projection} environment={environment} onUnsentChange={props.onUnsentChange} />}
+      : <ReadOnlyPane projection={projection} environment={environment} spaceId={chatSpaceId} threadId={props.target.threadId} onUnsentChange={props.onUnsentChange} />}
   </TempAttachmentContext.Provider>
 }
 
-function ReadOnlyPane({ projection, environment, onUnsentChange }: {
+function ReadOnlyPane({ projection, environment, spaceId, threadId, onUnsentChange }: {
   projection: ThreadProjection
   environment: ThreadPaneEnvironment
+  spaceId: string
+  threadId: string
   onUnsentChange: Props['onUnsentChange']
 }) {
   useLayoutEffect(() => { onUnsentChange(false) }, [onUnsentChange])
   const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
   return <ThreadPane projection={{ ...projection, unavailable }} environment={environment} activity={{}}
+    heading={<WorkspacePanel spaceId={spaceId} threadId={threadId} fallbackCwd={environment?.cwd} canRebuild={false} />}
     views={{ initialConversationScrollTop: null }} />
 }
 
@@ -192,15 +200,16 @@ function RootPane({
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
   const archived = useContext(ArchivedSpaceContext)
-  const forkPlacement = !archived && placement?.environmentId && placement.cwd
-    ? { environmentId: placement.environmentId, cwd: placement.cwd }
+  const threadCwd = environment?.cwd
+  const forkPlacement = !archived && placement?.environmentId
+    ? { environmentId: placement.environmentId, cwd: threadCwd ?? '' }
     : null
   const tempUpload = useMemo(() => {
-    if (archived || !sessionId || !placement?.environmentId || !placement.cwd || fileCapabilityUnavailable) return null
+    if (archived || !sessionId || !placement?.environmentId || !threadCwd || fileCapabilityUnavailable) return null
     return bindTempAttachmentUpload(applicationEvents, {
-      chatSpaceId: space.id, sessionId, threadId, environmentId: placement.environmentId, cwd: placement.cwd,
+      chatSpaceId: space.id, sessionId, threadId, environmentId: placement.environmentId, cwd: threadCwd,
     })
-  }, [applicationEvents, archived, fileCapabilityUnavailable, placement, sessionId, threadId, space.id])
+  }, [applicationEvents, archived, fileCapabilityUnavailable, placement, sessionId, threadId, threadCwd, space.id])
   const { controller, draft, selectModel, selectLocalModel, clearModelOverride, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection, spaceId: space.id, environmentId: environment?.environmentId ?? placement?.environmentId ?? null })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
@@ -210,6 +219,13 @@ function RootPane({
   const models = useComposerModels()
   const [branchCut, setBranchCut] = useState<BranchCut>()
   const [fork, setFork] = useState<{ endEntryId: string; title: string }>()
+  const mergeQuery = useQuery(threadMergeQuery(space.id, threadId, Boolean(placement) && !archived))
+  const mergeLocked = mergeQuery.data?.active != null
+  useEffect(() => {
+    if (!mergeLocked) return
+    setBranchCut(undefined)
+    setFork(undefined)
+  }, [mergeLocked])
   useEffect(() => {
     if (archived) {
       setBranchCut(undefined)
@@ -221,7 +237,7 @@ function RootPane({
   const inspection = inspections.at(-1)
   const covered = inspection != null
   const debug = views.mode === 'debug'
-  const composerDisabled = controller.disabled || !draft
+  const composerDisabled = controller.disabled || !draft || mergeLocked
   const unsent = hasMessageContent(controller.draft) || controller.pendingMessage != null
   useLayoutEffect(() => { onUnsentChange(unsent) }, [onUnsentChange, unsent])
 
@@ -246,7 +262,7 @@ function RootPane({
   const canAppend = Boolean(activeControlId) && isAcceptingExecutionInput(thread?.status)
     && thread?.executionControl !== 'STOPPED' && !stopInProgress
   const canStart = isExecutionConverged(thread?.status) && !activeControlId && !stopInProgress
-  const canPickAgent = canStart && !composerDisabled && settings.agentOptions.length > 0
+  const canPickAgent = canStart && !mergeLocked && !composerDisabled && settings.agentOptions.length > 0
   const noAgentsAvailable = settings.agentOptionsLoaded && settings.agentOptions.length === 0
   const draftAgentName = selectedAgent?.name
     ?? (draft?.agentId === threadSettings?.agentId ? threadSettings?.agentName ?? null : null)
@@ -257,7 +273,7 @@ function RootPane({
       : t('ai.runtime.draft.selectAgent')
   const agentDisabledReasonKey: ThreadCommand['disabledReasonKey'] = !canStart ? 'ai.runtime.draft.agentWhenIdle'
     : noAgentsAvailable ? 'chatSpace.sessionNoAgent' : undefined
-  const canOverride = canStart && selectedAgent?.owned === true
+  const canOverride = canStart && !mergeLocked && selectedAgent?.owned === true
   const canPickModel = canOverride && selectedAgent?.driver === 'builtin'
   const localAgent = canOverride && selectedAgent?.driver === 'local' ? selectedAgent : null
   const localModels = useThreadLocalModels(threadId, localAgent?.id ?? '', browsingLocalModels && localAgent != null)
@@ -269,7 +285,7 @@ function RootPane({
   const localModelSelection = displayModel.localModelSelection
   // Permission writes use the active turn owner when active, or starter authorization while idle.
   const showPermission = driver === 'builtin'
-  const canChangePermission = canAppend || canStart
+  const canChangePermission = (canAppend || canStart) && !mergeLocked
   const snapshotRevision = projection.thread
     ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`
     : undefined
@@ -280,7 +296,7 @@ function RootPane({
     bound: projection.bound,
     isRoot: projection.isRoot === true,
     boundThreadId: threadId,
-    enabled: !archived && controller.compactionIdle && (threadDriver === 'builtin' || canDiscoverLocalCompact),
+    enabled: !mergeLocked && !archived && controller.compactionIdle && (threadDriver === 'builtin' || canDiscoverLocalCompact),
     snapshotRevision,
   })
   const stopAvailability: StopCommandAvailability = controller.stopPending
@@ -300,9 +316,9 @@ function RootPane({
             disabled: true,
             disabledReasonKey: 'ai.runtime.stop.alreadyStopped',
           }
-        : { disabled: !activeControlId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN') }
+        : { disabled: !activeControlId && !projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_EXECUTION') }
   const commands = buildThreadCommands({
-    includeCompact: projection.isRoot === true && (canDiscoverLocalCompact || (threadDriver === 'builtin' && !(
+    includeCompact: !mergeLocked && projection.isRoot === true && (canDiscoverLocalCompact || (threadDriver === 'builtin' && !(
       compactionState?.status === 'ready' && compactionState.availability.disabledReason === 'EXECUTION_UNSUPPORTED'
     ))),
     compactionState: controller.compactionIdle ? compactionState : { status: 'busy' },
@@ -313,7 +329,7 @@ function RootPane({
     .map(command => command.id === 'agent'
       ? { ...command, disabled: !canPickAgent, disabledReasonKey: agentDisabledReasonKey }
       : command)
-  if (placement && thread && projection.entries.some(entry => entry.entryId === thread.headEntryId && entry.entryType === 'TURN_END')) {
+  if (!mergeLocked && placement && thread && projection.entries.some(entry => entry.entryId === thread.headEntryId && entry.entryType === 'TURN_END')) {
     commands.push({ id: 'branch', label: 'branch', descriptionKey: 'ai.runtime.branch.fromHead', description: '' })
   }
   useEffect(() => {
@@ -345,6 +361,7 @@ function RootPane({
     setFork({ endEntryId, title: t('ai.runtime.branch.suggestedFork', { title: sessionTitle }) })
   }
   function handleCommand({ id }: ThreadCommand) {
+    if (mergeLocked && (id === 'compact' || id === 'branch')) return
     if (id === 'branch' && thread) setBranchCut({ expectedHeadEntryId: thread.headEntryId })
     if (id === 'debug') views.switchMode('debug')
     if (id === 'stop') void controller.stopThread()
@@ -361,7 +378,7 @@ function RootPane({
 
   // 归档只卸载写入口，保留控制器中的草稿、待确认请求与停止回执。
   const ownsExecution = user != null && (currentActorId === user.id || projection.unconfirmedExecutions.some(
-    item => item.kind === 'LOCAL_TURN' && item.actorId === user.id,
+    item => item.kind === 'LOCAL_EXECUTION' && item.actorId === user.id,
   ))
   const showStop = controller.stopReplayPending || controller.stopPending || (ownsExecution && !stopAvailability.disabled)
   const archivedControls = <div className="thread-archived-actions">
@@ -379,7 +396,7 @@ function RootPane({
       }
     }}>
       <RootInteractionsProvider rootThreadId={threadId}>
-        <EntryCutContext.Provider value={forkPlacement ? {
+        <EntryCutContext.Provider value={!mergeLocked && forkPlacement ? {
           branch: turnEndEntryId => setBranchCut({ turnEndEntryId }), fork: startFork,
         } : null}>
             {debug && (
@@ -389,6 +406,22 @@ function RootPane({
               </header>
             )}
             <ThreadPane projection={projection} environment={environment} views={views}
+              heading={<>
+                <WorkspacePanel spaceId={space.id} threadId={threadId} fallbackCwd={threadCwd} canRebuild={!archived && canStart && !mergeLocked} />
+                {archived ? undefined : <ThreadMergePanel
+                spaceId={space.id}
+                targetThreadId={threadId}
+                targetTitle={thread?.name || placement?.title || threadId}
+                targetAgentName={threadSettings?.agentName}
+                targetHeadEntryId={thread?.headEntryId}
+                threads={placement?.threads ?? []}
+                workspaceMode={placement?.workspaceMode}
+                canMerge={!archived && canStart && !mergeLocked}
+                merge={mergeQuery.data}
+                mergeError={mergeQuery.isError && !mergeQuery.data}
+                onRefreshMerge={() => void mergeQuery.refetch()}
+              />}
+              </>}
               permission={!archived && showPermission && draft ? {
                 yoloEnabled: draft.yoloEnabled,
                 disabled: !canChangePermission || settings.yoloPending,
@@ -401,7 +434,7 @@ function RootPane({
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
                 actionError: controller.actionError ?? controller.draftRestoreError,
                 onDismissActionError: controller.dismissActionError,
-                onStop: !archived && (activeControlId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_TURN'))
+                onStop: !archived && (activeControlId || projection.unconfirmedExecutions.some(item => item.kind === 'LOCAL_EXECUTION'))
                   ? () => void controller.stopThread() : undefined,
                 stopPending: controller.stopPending,
                 stopPhase: controller.stopPhase,
@@ -436,15 +469,17 @@ function RootPane({
                   parts: controller.draft,
                   pending: controller.pending,
                   disabled: composerDisabled,
-                  sendDisabled: localAgentSendBlocked || (!canAppend && (!canStart || (!settings.selectedAgent && !controller.pendingMessage?.unknownOutcome))),
+                  sendDisabled: mergeLocked || localAgentSendBlocked || (!canAppend && (!canStart || (!settings.selectedAgent && !controller.pendingMessage?.unknownOutcome))),
                   attachmentsDisabled: fileCapabilityUnavailable,
                   attachmentsUnavailableShared: fileCapabilityUnavailable && !isEnvironmentOwner,
                   focusOnEscape: active,
-                  scope: JSON.stringify([user?.id ?? '', threadId, placement?.environmentId, placement?.cwd]),
+                  scope: JSON.stringify([user?.id ?? '', threadId, placement?.environmentId, threadCwd]),
                   tempUpload,
                   onPartsChange: controller.setDraft,
                   onHistoryPartsChange: (parts) => controller.setDraft(parts, 'history'),
-                  onSubmit: (payload, localDraft) => void controller.submitMessage(payload, localDraft),
+                  onSubmit: (payload, localDraft) => {
+                    if (!mergeLocked) void controller.submitMessage(payload, localDraft)
+                  },
                   commands,
                   onCommand: handleCommand,
                   settings: draft && {
@@ -484,6 +519,7 @@ function RootPane({
     {!archived && branchCut && <CreateBranchDialog cut={branchCut} spaceId={space.id} sourceThreadId={threadId}
       title={t('ai.runtime.branch.suggestedBranch', { title: thread?.name ?? '' })}
       agentOptions={settings.agentOptions} agentId={draft?.agentId ?? settings.selectedAgent?.id}
+      workspaceMode={placement?.workspaceMode} environmentId={placement?.environmentId}
       onClose={() => setBranchCut(undefined)} onCreated={createdThreadId => {
         setBranchCut(undefined)
         openBeside({ kind: 'thread', threadId: createdThreadId })

@@ -38,7 +38,7 @@ class DriverWorkEnvironmentAffinityTest {
                 NODE_ID.equals(nodeId) && ENVIRONMENT_ID.equals(environmentId));
     store.setNow(T5);
     HarnessRuntimeTestSupport.TurnBaseline baseline = seedOpenTurn(store);
-    WorkTargetType writerType = WorkTargetType.driver("LOCAL_TURN", true, 1);
+    WorkTargetType writerType = WorkTargetType.driver("LOCAL_EXECUTION", true, 1);
     WorkTarget target = new WorkTarget(writerType, WORK_ID);
 
     store.transaction(
@@ -51,7 +51,7 @@ class DriverWorkEnvironmentAffinityTest {
         });
 
     // Construct a separate type instance as a different Driver/storage boundary would.
-    WorkTargetType readerType = WorkTargetType.driver("LOCAL_TURN", true, 1);
+    WorkTargetType readerType = WorkTargetType.driver("LOCAL_EXECUTION", true, 1);
     WorkTarget readerTarget = new WorkTarget(readerType, WORK_ID);
     Work persisted = store.transaction(tx -> tx.work().find(readerTarget).orElseThrow());
     assertEquals(readerTarget, persisted.target());

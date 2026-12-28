@@ -50,7 +50,6 @@ class SpaceAccessTest {
             new TurnIdentity.AgentRef(middle, owner, "builtin"),
             null,
             List.of(root),
-            UUID.randomUUID(),
             1);
     var child =
         new TurnIdentity(
@@ -60,7 +59,6 @@ class SpaceAccessTest {
             new TurnIdentity.AgentRef(leaf, owner, "builtin"),
             null,
             List.of(root, middle),
-            UUID.randomUUID(),
             1);
 
     access.executionGrants(

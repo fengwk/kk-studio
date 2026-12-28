@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -38,7 +39,8 @@ public class ChatSpaceDirectory {
       @Nullable UUID groupId,
       int position,
       UUID environmentId,
-      String cwd,
+      WorkspaceMode workspaceMode,
+      @Nullable String cwd,
       UUID createdByUserId) {}
 
   public record Directory(long treeVersion, List<Group> groups, List<Session> sessions) {}
@@ -262,7 +264,7 @@ public class ChatSpaceDirectory {
   private List<Session> sessions(UUID spaceId) {
     return jdbc.sql(
             """
-            select session_id, group_id, position, environment_id, cwd,
+            select session_id, group_id, position, environment_id, workspace_mode, cwd,
                    created_by_user_id
             from chat_space_session where space_id = :space
             order by group_id nulls first, position, session_id
@@ -275,6 +277,7 @@ public class ChatSpaceDirectory {
                     rs.getObject("group_id", UUID.class),
                     rs.getInt("position"),
                     rs.getObject("environment_id", UUID.class),
+                    WorkspaceMode.valueOf(rs.getString("workspace_mode")),
                     rs.getString("cwd"),
                     rs.getObject("created_by_user_id", UUID.class)))
         .list();

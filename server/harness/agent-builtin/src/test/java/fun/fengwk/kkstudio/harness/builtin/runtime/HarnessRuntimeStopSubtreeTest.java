@@ -105,7 +105,7 @@ class HarnessRuntimeStopSubtreeTest {
     assertFalse(result.replayed());
     assertEquals(3, result.stoppedThreads().size());
     assertEquals(ThreadExecutionControl.STOPPED, result.thread().executionControl());
-    assertNotNull(targetReceipt(result).stoppedTurnEndEntryId());
+    assertNotNull(targetReceipt(result).stopBoundaryEntryId());
 
     assertEquals(
         ThreadExecutionControl.STOPPED,
@@ -124,7 +124,7 @@ class HarnessRuntimeStopSubtreeTest {
     assertEquals(1L, version(child));
     assertEquals(1L, version(grandChild));
     for (StoppedThreadReceipt receipt : result.stoppedThreads()) {
-      assertNotNull(receipt.stoppedTurnEndEntryId());
+      assertNotNull(receipt.stopBoundaryEntryId());
     }
     assertEquals(TestIds.id(11), targetReceipt(result).stopRequestId());
     assertEquals(
@@ -388,7 +388,7 @@ class HarnessRuntimeStopSubtreeTest {
 
     ThreadJoin join = findJoin(store, joinId).orElseThrow();
     assertTrue(join.matched());
-    assertEquals(targetReceipt(result).stoppedTurnEndEntryId(), join.terminalEntryId());
+    assertEquals(targetReceipt(result).stopBoundaryEntryId(), join.terminalEntryId());
     assertNotNull(join.deliveryCommandSequence());
 
     // 父仍 RUNNABLE：通知以命令交付并请求父 Thread Work。
@@ -479,7 +479,15 @@ class HarnessRuntimeStopSubtreeTest {
                 NotificationKind.JOB_RESULT,
                 sourceThreadId,
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null)),
         TestIds.id(30));
 

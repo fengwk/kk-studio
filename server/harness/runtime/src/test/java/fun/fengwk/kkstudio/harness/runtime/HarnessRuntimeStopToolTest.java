@@ -293,7 +293,7 @@ class HarnessRuntimeStopToolTest {
                     e.payload() instanceof TurnEndPayload end
                         && end.outcome() == TurnEndOutcome.COMPLETED));
     assertEquals(TurnEndReason.USER_STOP, ((StopPayload) path.head().payload()).reason());
-    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(path.head().id(), targetReceipt(result).stopBoundaryEntryId());
     // 全部 Invocation 行与 Work 删除（没有 Model 父行，也就没有 MODEL 行与 MODEL Work）。
     assertTrue(store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty());
     assertFalse(

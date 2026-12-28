@@ -43,12 +43,12 @@ select pg_temp.assert_true('exact V1 public table inventory',
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
         'chat_space', 'chat_space_agent', 'chat_space_environment', 'chat_space_group',
         'chat_space_member', 'chat_space_schedule', 'chat_space_schedule_creation',
-        'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation',
+        'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation', 'chat_space_thread_workspace',
         'cluster_node', 'durable_work', 'environment',
-        'environment_connection', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
+        'environment_connection', 'harness_control_authorization', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
         'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
         'harness_thread_join', 'harness_thread_stop_receipt', 'harness_tool_invocation',
-        'local_thread_binding', 'local_turn_execution', 'login_session', 'model',
+        'local_execution', 'local_thread_binding', 'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
         'session_blob_ref', 'skill', 'skill_repository', 'storage_blob', 'storage_image_model_view',
@@ -70,24 +70,23 @@ select pg_temp.assert_true('Entry path counters are non-null integers',
      where table_schema = 'public' and table_name = 'harness_entry'
        and column_name in ('path_turn_count', 'path_tool_call_count')));
 
--- Match the leading expression, lookup order and partial predicates used by the Status view.
-select pg_temp.assert_true('actor activity and turn outcome partial indexes',
+-- Match the leading expression, lookup order and partial predicates used by authorization attribution.
+select pg_temp.assert_true('turn authorization reference and turn outcome partial indexes',
     (select count(*) = 3 and bool_and(i.indisvalid and
         pg_get_expr(i.indpred, i.indrelid) = expected.predicate and
         (select array_agg(pg_get_indexdef(i.indexrelid, key_no, true) order by key_no)
          from generate_series(1, i.indnkeyatts) key_no) = expected.keys and
         (i.indnkeyatts <> 3 or (i.indoption[2] & 1) = 1))
      from (values
-        ('idx_harness_entry_turn_actor'::regclass, 'harness_entry'::regclass,
-            '((kind)::text = ''TURN_START''::text)',
-            array['(payload #>> ''{identity,actorId}''::text[])',
-                  '(payload #>> ''{ownerThreadId}''::text[])', 'sequence']),
+        ('idx_harness_entry_control_authorization'::regclass, 'harness_entry'::regclass,
+            '(((kind)::text = ''TURN_START''::text) AND ((payload ->> ''identity''::text) IS NOT NULL))',
+            array['((payload ->> ''identity''::text)::uuid)']),
         ('idx_harness_entry_turn_end_start'::regclass, 'harness_entry'::regclass,
             '((kind)::text = ''TURN_END''::text)',
             array['(payload #>> ''{turnStartEntryId}''::text[])', 'session_id']),
-        ('idx_harness_thread_command_actor'::regclass, 'harness_thread_command'::regclass,
-            '((applied_entry_id IS NULL) AND (cancelled_at IS NULL))',
-            array['(payload #>> ''{identity,actorId}''::text[])'])
+        ('idx_harness_thread_command_control_authorization'::regclass, 'harness_thread_command'::regclass,
+            '((applied_entry_id IS NULL) AND (cancelled_at IS NULL) AND ((payload ->> ''identity''::text) IS NOT NULL))',
+            array['((payload ->> ''identity''::text)::uuid)'])
      ) expected(index_id, table_id, predicate, keys)
      join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
 
@@ -100,7 +99,7 @@ select pg_temp.assert_true('pending parent join and open local turn partial inde
         ('idx_harness_thread_join_parent_pending'::regclass, 'harness_thread_join'::regclass,
             '(terminal_entry_id IS NULL)',
             array['parent_thread_id']),
-        ('idx_local_turn_execution_thread_open'::regclass, 'local_turn_execution'::regclass,
+        ('idx_local_execution_thread_open'::regclass, 'local_execution'::regclass,
             '(terminal_status IS NULL)', array['thread_id'])
      ) expected(index_id, table_id, predicate, keys)
      join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
@@ -116,7 +115,7 @@ from (values
         '(((kind)::text = ''REMOTE''::text) AND ((status)::text = ANY ((ARRAY[''UNCONFIRMED''::character varying, ''ABANDONED''::character varying])::text[])) AND (access_revoked_at IS NULL))',
         array['environment_id']),
     ('idx_harness_execution_exit_unconfirmed_remote', 'harness_execution_exit'::regclass,
-        '(((kind)::text = ANY ((ARRAY[''LOCAL_TURN''::character varying, ''JOB''::character varying, ''REMOTE''::character varying])::text[])) AND ((status)::text = ''UNCONFIRMED''::text))',
+        '(((kind)::text = ANY ((ARRAY[''LOCAL_EXECUTION''::character varying, ''JOB''::character varying, ''REMOTE''::character varying])::text[])) AND ((status)::text = ''UNCONFIRMED''::text))',
         array['environment_id']),
     ('idx_harness_env_operation_exit_due', 'harness_env_operation_exit'::regclass,
         '(outcome IS NULL)',
@@ -422,41 +421,45 @@ insert into harness_session(id,title,created_at) values
     (pg_temp.uid(70),'Session A',now()),(pg_temp.uid(75),'Borrowed environment',now()),
     (pg_temp.uid(72),'Session B',now()),(pg_temp.uid(73),'Root session',now()),
     (pg_temp.uid(74),'Spare session',now()),(pg_temp.uid(76),'Session in second space',now());
-insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,
+insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,
     environment_id,cwd) values
-    (pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(70),pg_temp.uid(1),pg_temp.uid(40),'/work/a'),
-    (pg_temp.uid(50),pg_temp.uid(60),1,pg_temp.uid(72),pg_temp.uid(1),pg_temp.uid(40),'/work/b'),
-    (pg_temp.uid(50),null,0,pg_temp.uid(73),pg_temp.uid(1),pg_temp.uid(40),'/work'),
-    (pg_temp.uid(50),null,1,pg_temp.uid(75),pg_temp.uid(2),pg_temp.uid(40),'/borrowed'),
-    (pg_temp.uid(52),pg_temp.uid(70),0,pg_temp.uid(76),pg_temp.uid(2),pg_temp.uid(41),'/other');
+    ('EXISTING',pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(70),pg_temp.uid(1),pg_temp.uid(40),'/work/a'),
+    ('EXISTING',pg_temp.uid(50),pg_temp.uid(60),1,pg_temp.uid(72),pg_temp.uid(1),pg_temp.uid(40),'/work/b'),
+    ('EXISTING',pg_temp.uid(50),null,0,pg_temp.uid(73),pg_temp.uid(1),pg_temp.uid(40),'/work'),
+    ('EXISTING',pg_temp.uid(50),null,1,pg_temp.uid(75),pg_temp.uid(2),pg_temp.uid(40),'/borrowed'),
+    ('EXISTING',pg_temp.uid(52),pg_temp.uid(70),0,pg_temp.uid(76),pg_temp.uid(2),pg_temp.uid(41),'/other');
 select pg_temp.rejects('deferred session position rejects duplicate',
-    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(50),pg_temp.uid(60),0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23505', 'uk_chat_space_session_position');
 select pg_temp.rejects('placement requires a session',
-    $$insert into chat_space_session(space_id,group_id,position,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(50),null,2,pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(50),null,2,pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23502');
 select pg_temp.rejects('session requires environment',
     $$update chat_space_session set environment_id=null where session_id=pg_temp.uid(70)$$,
     '23502');
-select pg_temp.rejects('session requires cwd',
+select pg_temp.rejects('existing session requires nonblank cwd',
     $$update chat_space_session set cwd=null where session_id=pg_temp.uid(70)$$,
+    '23514', 'ck_chat_space_session_cwd');
+select pg_temp.rejects('session requires workspace mode',
+    $$insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values(pg_temp.uid(52),9,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/other')$$,
     '23502');
 select pg_temp.rejects('session rejects blank cwd',
     $$update chat_space_session set cwd=' ' where session_id=pg_temp.uid(70)$$,
     '23514', 'ck_chat_space_session_cwd');
 select pg_temp.rejects('session can only belong to one space',
-    $$insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(52),0,pg_temp.uid(70),pg_temp.uid(2),pg_temp.uid(41),'/other')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(52),0,pg_temp.uid(70),pg_temp.uid(2),pg_temp.uid(41),'/other')$$,
     '23505', 'pk_chat_space_session');
 select pg_temp.rejects('root session position rejects duplicate',
-    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(50),null,0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(50),null,0,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23505', 'uk_chat_space_session_position');
 select pg_temp.rejects('session group must be in same space',
-    $$insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(pg_temp.uid(50),pg_temp.uid(70),2,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
+    $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
+      values('EXISTING',pg_temp.uid(50),pg_temp.uid(70),2,pg_temp.uid(74),pg_temp.uid(1),pg_temp.uid(40),'/work')$$,
     '23503', 'fk_chat_space_session_group');
 set constraints all deferred;
 update chat_space_session set position = 1 where session_id = pg_temp.uid(70);
@@ -505,6 +508,41 @@ select pg_temp.rejects('thread max output tokens must be positive',
 select pg_temp.rejects('non-compaction thread rejects max output tokens',
     $$update harness_thread set max_output_tokens=128 where id=pg_temp.uid(81)$$,
     '23514', 'ck_harness_thread_max_output_tokens');
+
+insert into harness_session(id,title,created_at) values(pg_temp.uid(901),'Managed session',now());
+insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,
+    environment_id,cwd,workspace_mode)
+    values(pg_temp.uid(50),pg_temp.uid(60),2,pg_temp.uid(901),pg_temp.uid(1),pg_temp.uid(40),null,'MANAGED');
+select pg_temp.rejects('managed session rejects cwd',
+    $$update chat_space_session set cwd='/managed' where session_id=pg_temp.uid(901)$$,
+    '23514', 'ck_chat_space_session_cwd');
+select pg_temp.rejects('existing session rejects managed null cwd combination',
+    $$update chat_space_session set workspace_mode='MANAGED' where session_id=pg_temp.uid(70)$$,
+    '23514', 'ck_chat_space_session_cwd');
+insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
+    path_tool_call_count,created_at) values
+    (pg_temp.uid(902),pg_temp.uid(901),null,'ROOT','{}',0,0,now());
+insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
+    root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
+    values(pg_temp.uid(903),pg_temp.uid(901),null,pg_temp.uid(902),repeat('c',64),'managed-root',
+        pg_temp.uid(903),null,'USER',null,'RUNNABLE',1,0,now(),now());
+insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+    values(pg_temp.uid(901),pg_temp.uid(903),'/managed/thread',repeat('a',40));
+select pg_temp.rejects('thread workspace requires real commit SHA',
+    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+      values(pg_temp.uid(901),pg_temp.uid(903),'/managed/bad','not-a-sha')$$,
+    '23514', 'ck_chat_space_thread_workspace_commit');
+select pg_temp.rejects('thread workspace only belongs to MANAGED session',
+    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+      values(pg_temp.uid(70),pg_temp.uid(81),'/work/a',repeat('b',40))$$,
+    '23514', 'ck_chat_space_thread_workspace_managed');
+select pg_temp.rejects('thread workspace rejects cross-session thread',
+    $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
+      values(pg_temp.uid(901),pg_temp.uid(81),'/managed/other',repeat('c',40))$$,
+    '23503', 'fk_chat_space_thread_workspace_thread');
+delete from harness_thread where id=pg_temp.uid(903);
+select pg_temp.assert_true('thread workspace follows thread deletion',
+    not exists(select 1 from chat_space_thread_workspace where session_id=pg_temp.uid(901)));
 insert into chat_space_schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
     values(pg_temp.uid(90),pg_temp.uid(1),pg_temp.uid(50),pg_temp.uid(91),repeat('d',64)),
           (pg_temp.uid(94),pg_temp.uid(2),pg_temp.uid(50),pg_temp.uid(91),repeat('2',64)),
@@ -674,7 +712,7 @@ select pg_temp.assert_true('deleting a session blob reference cascades only its 
     exists (select from temp_upload_archive where session_id=pg_temp.uid(108)
         and temp_upload_id=pg_temp.uid(100)));
 
--- A completed local turn carries a frozen plan; terminal success requires an end entry.
+-- A completed local execution carries a frozen plan; terminal success requires a terminal entry.
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at)
     values(pg_temp.uid(82),pg_temp.uid(70),pg_temp.uid(80),'TURN_START','{"reason":"INPUT"}',1,0,now()),
@@ -684,47 +722,51 @@ insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_c
           (pg_temp.uid(92),pg_temp.uid(70),pg_temp.uid(83),'TURN_START','{"reason":"INPUT"}',2,0,now()),
           (pg_temp.uid(93),pg_temp.uid(70),pg_temp.uid(92),'TURN_END','{}',2,0,now()),
           (pg_temp.uid(94),pg_temp.uid(70),pg_temp.uid(93),'TURN_START','{"reason":"INPUT"}',3,0,now());
-insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,turn_end_entry_id,
+insert into local_execution(id,session_id,thread_id,launch_entry_id,terminal_entry_id,
     environment_id,plan,terminal_status)
     values(pg_temp.uid(84),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(83),
         pg_temp.uid(40),'{}','SUCCEEDED');
-select pg_temp.rejects('local turn start entry must belong to its session',
-    $$insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,
+select pg_temp.rejects('local launch entry must belong to its session',
+    $$insert into local_execution(id,session_id,thread_id,launch_entry_id,
       environment_id,plan)
       values(pg_temp.uid(90),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(88),pg_temp.uid(40),'{}')$$,
-    '23503', 'fk_local_turn_execution_start');
-insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,environment_id,plan)
+    '23503', 'fk_local_execution_launch');
+insert into local_execution(id,session_id,thread_id,launch_entry_id,environment_id,plan)
     values(pg_temp.uid(91),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(92),pg_temp.uid(40),'{}');
-select pg_temp.rejects('local turn end entry must belong to its session',
-    $$update local_turn_execution set turn_end_entry_id=pg_temp.uid(89),terminal_status='SUCCEEDED'
+select pg_temp.rejects('local terminal entry must belong to its session',
+    $$update local_execution set terminal_entry_id=pg_temp.uid(89),terminal_status='SUCCEEDED'
       where id=pg_temp.uid(91)$$,
-    '23503', 'fk_local_turn_execution_end');
+    '23503', 'fk_local_execution_terminal');
 
-select pg_temp.rejects('local step end entry must belong to its session',
-    $$update local_turn_execution set last_step_entry_id=pg_temp.uid(89)
+select pg_temp.rejects('local last turn end entry must belong to its session',
+    $$update local_execution set last_turn_end_entry_id=pg_temp.uid(89)
       where id=pg_temp.uid(91)$$,
-    '23503', 'fk_local_turn_execution_last_step');
+    '23503', 'fk_local_execution_last_turn_end');
 
-select pg_temp.rejects('terminal local turn requires end entry',
-    $$insert into local_turn_execution(id,session_id,thread_id,turn_start_entry_id,
+select pg_temp.rejects('terminal local execution requires terminal entry',
+    $$insert into local_execution(id,session_id,thread_id,launch_entry_id,
       environment_id,plan,terminal_status)
       values(pg_temp.uid(85),pg_temp.uid(70),pg_temp.uid(81),pg_temp.uid(94),
         pg_temp.uid(40),'{}','SUCCEEDED')$$,
-    '23514', 'ck_local_turn_execution_terminal');
+    '23514', 'ck_local_execution_terminal');
+select pg_temp.rejects('terminal entry must differ from launch entry',
+    $$update local_execution set terminal_entry_id=launch_entry_id,terminal_status='CANCELLED'
+      where id=pg_temp.uid(91)$$,
+    '23514', 'ck_local_execution_terminal');
 select pg_temp.rejects('local turn terminal status rejects UNKNOWN',
-    $$update local_turn_execution set terminal_status='UNKNOWN' where id=pg_temp.uid(84)$$,
-    '23514', 'ck_local_turn_execution_terminal');
+    $$update local_execution set terminal_status='UNKNOWN' where id=pg_temp.uid(84)$$,
+    '23514', 'ck_local_execution_terminal');
 
 -- The mutable journal must retain its object shape.
 select pg_temp.rejects('local journal must be an object',
-    $$update local_turn_execution set journal='[]'::jsonb where id=pg_temp.uid(91)$$,
-    '23514', 'local_turn_execution_journal_check');
+    $$update local_execution set journal='[]'::jsonb where id=pg_temp.uid(91)$$,
+    '23514', 'local_execution_journal_check');
 
 -- A logical turn and each concrete exit are independently recorded.
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
     attempt,owner_lease_token,kind,parent_execution_id,environment_id,status,created_at)
     values(pg_temp.uid(110),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
-        'LOCAL_TURN',null,pg_temp.uid(40),'UNCONFIRMED',now()),
+        'LOCAL_EXECUTION',null,pg_temp.uid(40),'UNCONFIRMED',now()),
           (pg_temp.uid(112),pg_temp.uid(81),pg_temp.uid(82),pg_temp.uid(84),1,pg_temp.uid(109),
         'REMOTE',pg_temp.uid(110),pg_temp.uid(41),'UNCONFIRMED',now());
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
