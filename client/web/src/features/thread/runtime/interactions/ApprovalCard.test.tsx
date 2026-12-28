@@ -286,7 +286,7 @@ it('本机审批按原样展示参数，并把决定写回该次运行', async (
         rootThreadId: 'source-child', spaceId: 'space', controlId: 'control', runId: 'run', approvalId: 'approval-1',
         toolName: 'Edit', argumentsJson: '{"file_path":"/srv/a.txt","old_string":"before","new_string":"after"}',
         action: { kind: 'edit_file', target: '/srv/a.txt' }, truncated: true, reason: 'outside the project',
-        subagent: true, errorCode: 'unsupported', createdAt: '2026-01-01T00:00:00Z',
+        subagent: true, errorCode: 'unsupported', createdAt: 1767225600000,
       }}
     />,
     { wrapper },
