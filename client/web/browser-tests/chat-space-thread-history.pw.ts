@@ -150,7 +150,7 @@ async function mockHistorySpace(context: BrowserContext) {
       return json({ commit: 'checkpoint-commit', unavailableReason: null })
     }
     if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') {
-      return json({ mode: 'MANAGED', cwd: '/work/project', commit: 'current-commit', unavailableReason: null })
+      return json({ mode: 'MANAGED', cwd: '/work/project', commit: 'current-commit', unavailableReason: null, rebuildable: true })
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const environments: ChatSpaceEnvironmentDTO[] = [

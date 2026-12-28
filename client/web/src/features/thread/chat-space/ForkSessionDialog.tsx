@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
-import { WorkspaceDirectoryFields } from '@/features/chat-space/WorkspaceDirectoryFields'
+import { WorkspaceDirectoryFields } from '@/features/chat-space/HostDirectoryField'
 import { chatSpaceEnvironmentsQuery, workspaceCapabilityQuery } from '@/features/chat-space/queries'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
 import { apiErrorDetail, isDefiniteWriteFailure, request } from '@/shared/api/client'

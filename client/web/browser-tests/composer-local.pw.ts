@@ -199,7 +199,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
       return
     }
     if (method === 'GET' && /\/threads\/[^/]+\/workspace$/.test(pathname)) {
-      await route.fulfill({ json: { mode: 'EXISTING', cwd: SOURCE_CWD, commit: null, unavailableReason: null } })
+      await route.fulfill({ json: { mode: 'EXISTING', cwd: SOURCE_CWD, commit: null, unavailableReason: null, rebuildable: false } })
       return
     }
     if (method === 'POST' && pathname === `/api/chat-spaces/${SOURCE_SPACE_ID}/environments/${targetEnvironment.id}/directories`) {

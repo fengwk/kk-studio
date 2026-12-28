@@ -124,31 +124,32 @@ describe('CreateBranchDialog workspace versions', () => {
       () => Response.json({ threadId: 'created' }),
     ]
     const { requests, onCreated } = setup({
-      cut: { expectedHeadEntryId: 'head' }, workspaceMode: 'MANAGED',
+      cut: { turnEndEntryId: 'end' }, workspaceMode: 'MANAGED', checkpoint: { commit: 'precheck-ok', unavailableReason: null },
       post: attempt => outcomes[attempt - 1]!(),
     })
     const user = userEvent.setup()
-    await user.type(screen.getByLabelText('First message'), 'Try current head')
+    await user.type(screen.getByLabelText('First message'), 'Try historical cut')
     await user.click(screen.getByRole('button', { name: 'Create' }))
     expect(await screen.findByText(/This turn has no saved file version/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
-    expect(requests).toHaveLength(1)
-    expect((requests[0]!.body as { useCurrentFiles: boolean }).useCurrentFiles).toBe(false)
-    expect(Object.hasOwn(requests[0]!.body as object, 'useCurrentFiles')).toBe(true)
+    const posts = () => requests.filter(item => item.method === 'POST')
+    expect(posts()).toHaveLength(1)
+    expect((posts()[0]!.body as { useCurrentFiles: boolean }).useCurrentFiles).toBe(false)
+    expect(Object.hasOwn(posts()[0]!.body as object, 'useCurrentFiles')).toBe(true)
 
     await user.click(screen.getByRole('checkbox', { name: 'Use current files for this branch' }))
     await user.click(screen.getByRole('button', { name: 'Create' }))
     const retry = await screen.findByRole('button', { name: 'Retry creation' })
-    expect(requests).toHaveLength(2)
-    expect(requests[1]!.body).toMatchObject({ expectedHeadEntryId: 'head', useCurrentFiles: true })
-    expect(requests[1]!.key).toBeTruthy()
-    expect(requests[1]!.key).not.toBe(requests[0]!.key)
+    expect(posts()).toHaveLength(2)
+    expect(posts()[1]!.body).toMatchObject({ turnEndEntryId: 'end', useCurrentFiles: true })
+    expect(posts()[1]!.key).toBeTruthy()
+    expect(posts()[1]!.key).not.toBe(posts()[0]!.key)
 
     await user.click(retry)
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('created'))
-    expect(requests).toHaveLength(3)
-    expect(requests[2]!.body).toEqual(requests[1]!.body)
-    expect(requests[2]!.key).toBe(requests[1]!.key)
+    expect(posts()).toHaveLength(3)
+    expect(posts()[2]!.body).toEqual(posts()[1]!.body)
+    expect(posts()[2]!.key).toBe(posts()[1]!.key)
   })
 
   it.each(['environment', 'thread', 'cut'] as const)('clears current-files authorization when %s changes', async scope => {
@@ -169,6 +170,66 @@ describe('CreateBranchDialog workspace versions', () => {
     if (scope === 'cut') rerenderWith({ cut: { turnEndEntryId: 'end-2' } })
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Use current files for this branch' })).not.toBeChecked())
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
+
+    // A→B→A must not restore the consumed confirmation from A.
+    if (scope === 'environment') rerenderWith({ environmentId: 'env-1' })
+    if (scope === 'thread') rerenderWith({ sourceThreadId: 'source' })
+    if (scope === 'cut') rerenderWith({ cut: { turnEndEntryId: 'end' } })
+    expect(screen.getByRole('checkbox', { name: 'Use current files for this branch' })).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled()
+  })
+
+  it('clears stale missing-version errors and confirmation when cut type switches with the same entry id', async () => {
+    const outcomes = [
+      () => new Response(JSON.stringify({ title: 'Missing commit', detail: 'No stored version', reason: 'WORKSPACE_COMMIT_UNAVAILABLE' }), {
+        status: 409, headers: { 'Content-Type': 'application/problem+json' },
+      }),
+      () => Response.json({ threadId: 'created-second' }),
+    ]
+    const { requests, onCreated, rerenderWith } = setup({
+      cut: { turnEndEntryId: 'same-id' }, workspaceMode: 'MANAGED', checkpoint: { commit: 'ok', unavailableReason: null },
+      post: attempt => outcomes[attempt - 1]!(),
+    })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('First message'), 'Keep message only')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await user.click(await screen.findByRole('checkbox', { name: 'Use current files for this branch' }))
+    expect(screen.getByRole('button', { name: 'Create' })).toBeEnabled()
+
+    rerenderWith({ cut: { expectedHeadEntryId: 'same-id' } })
+    await waitFor(() => expect(screen.queryByRole('checkbox')).not.toBeInTheDocument())
+    expect(screen.queryByText(/This turn has no saved file version/)).not.toBeInTheDocument()
+    const create = screen.getByRole('button', { name: 'Create' })
+    expect(create).toBeEnabled()
+    await user.click(create)
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('created-second'))
+    expect(requests.filter(item => item.method === 'POST')[1]!.body).toEqual({
+      title: 'Branch title', expectedHeadEntryId: 'same-id', agentId: 'agent',
+      contents: [{ type: 'TEXT', text: 'Keep message only' }], useCurrentFiles: false,
+    })
+  })
+
+  it.each([
+    { label: 'non-history cut', cut: { expectedHeadEntryId: 'head' } as BranchCut, workspaceMode: 'MANAGED' as const },
+    { label: 'EXISTING session historical cut', cut: { turnEndEntryId: 'end' } as BranchCut, workspaceMode: 'EXISTING' as const },
+  ])('never offers or sends useCurrentFiles true for $label even on WORKSPACE_COMMIT_UNAVAILABLE', async ({ cut, workspaceMode }) => {
+    const { requests } = setup({
+      cut, workspaceMode,
+      post: () => new Response(JSON.stringify({ title: 'Missing commit', detail: 'No stored version', reason: 'WORKSPACE_COMMIT_UNAVAILABLE' }), {
+        status: 409, headers: { 'Content-Type': 'application/problem+json' },
+      }),
+    })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('First message'), 'Try rejected mode')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No stored version')
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.queryByText(/This turn has no saved file version/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(requests.filter(item => item.method === 'POST')).toHaveLength(2))
+    for (const item of requests.filter(entry => entry.method === 'POST')) {
+      expect((item.body as { useCurrentFiles: boolean }).useCurrentFiles).toBe(false)
+    }
   })
 
   it('does not assume MANAGED or pre-check checkpoints when workspaceMode is undefined', async () => {

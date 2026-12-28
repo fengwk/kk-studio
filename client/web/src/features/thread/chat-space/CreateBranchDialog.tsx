@@ -23,6 +23,7 @@ type BranchAttempt = {
   retrying: boolean
   body: ChatSpaceBranchCreateDTO
   key: string
+  contextKey: string
 }
 
 export function CreateBranchDialog({
@@ -57,11 +58,18 @@ export function CreateBranchDialog({
   const [confirmedContext, setConfirmedContext] = useState<string>()
   const normalizedTitle = normalizeThreadName(name)
   const turnEndEntryId = 'turnEndEntryId' in cut ? cut.turnEndEntryId : undefined
-  const cutKey = turnEndEntryId ?? ('expectedHeadEntryId' in cut ? cut.expectedHeadEntryId : '')
-  // Never treat an unknown mode as MANAGED; only explicit MANAGED sessions pre-check historical checkpoints.
-  const checksCheckpoint = Boolean(turnEndEntryId && workspaceMode === 'MANAGED')
-  const contextKey = JSON.stringify([spaceId, environmentId ?? '', sourceThreadId, workspaceMode ?? '', cutKey])
+  const cutKind = turnEndEntryId !== undefined ? 'turnEnd' : 'head'
+  const cutValue = turnEndEntryId ?? ('expectedHeadEntryId' in cut ? cut.expectedHeadEntryId : '')
+  // Current-file override is only ever offered for an explicit MANAGED historical cut.
+  const allowCurrentFiles = Boolean(turnEndEntryId && workspaceMode === 'MANAGED')
+  const contextKey = JSON.stringify([spaceId, environmentId ?? '', sourceThreadId, workspaceMode ?? '', cutKind, cutValue])
   const currentFilesConfirmed = confirmedContext === contextKey
+  const [previousContextKey, setPreviousContextKey] = useState(contextKey)
+  if (previousContextKey !== contextKey) {
+    // Synchronous render-time reset: leaving context consumes the grant (A→B→A cannot revive it).
+    setPreviousContextKey(contextKey)
+    setConfirmedContext(undefined)
+  }
 
   useEffect(() => {
     nameRef.current?.select()
@@ -69,7 +77,7 @@ export function CreateBranchDialog({
 
   const checkpoint = useQuery({
     queryKey: chatSpaceKeys.workspaceCheckpoint(spaceId, sourceThreadId, turnEndEntryId ?? ''),
-    enabled: checksCheckpoint,
+    enabled: allowCurrentFiles,
     retry: false,
     queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/checkpoints/{turnEndEntryId}', {
       path: { spaceId, threadId: sourceThreadId, turnEndEntryId: turnEndEntryId! },
@@ -85,11 +93,12 @@ export function CreateBranchDialog({
     retry: false,
     onSuccess: ({ threadId }) => onCreated(threadId),
   })
-
-  const missingVersionError = isConflictReason(create.error, 'WORKSPACE_COMMIT_UNAVAILABLE')
-  const checkpointMissing = Boolean(turnEndEntryId && checkpoint.isSuccess && checkpoint.data.commit == null)
+  const attempt = create.variables
+  const errorMatchesContext = attempt?.contextKey === contextKey
+  const missingVersionError = allowCurrentFiles && errorMatchesContext && isConflictReason(create.error, 'WORKSPACE_COMMIT_UNAVAILABLE')
+  const checkpointMissing = Boolean(allowCurrentFiles && checkpoint.isSuccess && checkpoint.data.commit == null)
   const missingVersion = missingVersionError || checkpointMissing
-  const waitingCheckpoint = checksCheckpoint && checkpoint.isPending
+  const waitingCheckpoint = allowCurrentFiles && checkpoint.isPending
   const canCreate = normalizedTitle != null && selectedAgentId.length > 0 && firstMessage.trim().length > 0
     && !waitingCheckpoint && (!missingVersion || currentFilesConfirmed)
 
@@ -129,9 +138,10 @@ export function CreateBranchDialog({
         ...cut,
         agentId: selectedAgentId,
         contents: [{ type: 'TEXT', text: firstMessage.trim() }],
-        useCurrentFiles: Boolean(missingVersion && currentFilesConfirmed),
+        useCurrentFiles: Boolean(allowCurrentFiles && missingVersion && currentFilesConfirmed),
       },
       key: createUuid(),
+      contextKey,
     })
   }
 

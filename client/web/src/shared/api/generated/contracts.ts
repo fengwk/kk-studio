@@ -189,6 +189,7 @@ export interface ChatSpaceThreadWorkspaceDTO {
   cwd: string
   commit: string | null
   unavailableReason: string | null
+  rebuildable: boolean
 }
 
 export interface ChatSpaceWorkspaceCheckpointDTO {

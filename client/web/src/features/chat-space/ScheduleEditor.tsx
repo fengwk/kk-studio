@@ -12,7 +12,7 @@ import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { PlacementField } from './PlacementField'
 import type { PlacementAgentChoices, PlacementChoices } from './useSpacePlacementOptions'
-import { WorkspaceDirectoryFields } from './WorkspaceDirectoryFields'
+import { WorkspaceDirectoryFields } from './HostDirectoryField'
 import { repeatTrigger, weekdays } from './schedule-trigger'
 
 const today = () => {

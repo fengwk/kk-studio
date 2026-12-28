@@ -117,7 +117,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
       return
     }
     if (/\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') {
-      await route.fulfill({ json: { mode: 'EXISTING', cwd: '/work/research', commit: null, unavailableReason: null } })
+      await route.fulfill({ json: { mode: 'EXISTING', cwd: '/work/research', commit: null, unavailableReason: null, rebuildable: false } })
       return
     }
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') {
