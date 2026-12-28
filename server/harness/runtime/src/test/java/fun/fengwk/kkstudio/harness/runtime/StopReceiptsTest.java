@@ -86,11 +86,14 @@ class StopReceiptsTest {
             command(2L, new CustomMessageCommandPayload(userMessage("custom"))));
 
     StoppedThreadReceipt receipt =
-        StopReceipts.nodeReceipt(stopped, id(22L), id(23L), cancelled, JobCancelReason.USER);
+        StopReceipts.nodeReceipt(
+            stopped, id(22L), id(23L), cancelled, JobCancelReason.USER, id(24L), id(25L));
 
     assertEquals(stopped.id(), receipt.threadId());
     assertEquals(id(22L), receipt.stopRequestId());
-    assertEquals(id(23L), receipt.stoppedTurnEndEntryId());
+    assertEquals(id(23L), receipt.stopBoundaryEntryId());
+    assertEquals(id(24L), receipt.actorId());
+    assertEquals(id(25L), receipt.controlId());
     assertEquals(2, receipt.cancelledCommandCount());
     assertEquals(
         List.of(1L),
@@ -171,7 +174,8 @@ class StopReceiptsTest {
   }
 
   private static StoppedThreadReceipt receipt(UUID threadId) {
-    return new StoppedThreadReceipt(threadId, id(90L), id(91L), 0, List.of(), JobCancelReason.USER);
+    return new StoppedThreadReceipt(
+        threadId, id(90L), id(91L), 0, List.of(), JobCancelReason.USER, null, null);
   }
 
   private static ThreadState stoppedThread(UUID threadId) {

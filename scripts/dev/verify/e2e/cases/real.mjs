@@ -1211,7 +1211,7 @@ registerCase({
   level: 'L2',
   title: '真实流式 /stop 持久化 partial、exact replay 并继续新一轮',
   requires: ['real'],
-  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：创建显式绑定所选模型的无工具 Agent 与空闲 ChatSpace Thread（不调用真实 Provider）；随后经 POST /api/harness/threads/{threadId}/turns 以 Thread head、Agent 和 initialPrompt 启动真实 turn；首个非空 text/thinking delta 后 stop（stopRequestId + version CAS）=> stop status STOPPED、thread.executionControl STOPPED（Thread status 保持活动三态）、version+1、stoppedThreads[] 目标回执 stoppedTurnEndEntryId 非空、durable ASSISTANT_ABORTED 关闭旧 turn；用例等待异步退出确认及两次稳定 IDLE 快照，以 IDLE + STOPPED 建立退出基线（确认可独立推进 version，不改变 barrier head）；再以同 stopRequestId + 原 expectedVersion exact replay => status REPLAYED、同回执 stoppedTurnEndEntryId、相对退出基线 head/version 不变；API 本身允许收敛前重放，但新 USER 续写须等收敛；真实 turn 区间（initialMarker 之后）无 ASSISTANT_ERROR/无 normal assistant；follow-up 位于收敛基线后并仅产生一个新 assistant MESSAGE',
+  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：创建显式绑定所选模型的无工具 Agent 与空闲 ChatSpace Thread（不调用真实 Provider）；随后经 POST /api/harness/threads/{threadId}/turns 以 Thread head、Agent 和 initialPrompt 启动真实 turn；首个非空 text/thinking delta 后 stop（stopRequestId + version CAS）=> stop status STOPPED、thread.executionControl STOPPED（Thread status 保持活动三态）、version+1、stoppedThreads[] 目标回执 stopBoundaryEntryId 非空、durable ASSISTANT_ABORTED 关闭旧 turn；用例等待异步退出确认及两次稳定 IDLE 快照，以 IDLE + STOPPED 建立退出基线（确认可独立推进 version，不改变 barrier head）；再以同 stopRequestId + 原 expectedVersion exact replay => status REPLAYED、同回执 stopBoundaryEntryId、相对退出基线 head/version 不变；API 本身允许收敛前重放，但新 USER 续写须等收敛；真实 turn 区间（initialMarker 之后）无 ASSISTANT_ERROR/无 normal assistant；follow-up 位于收敛基线后并仅产生一个新 assistant MESSAGE',
   async run(ctx) {
     const selectedModel = await requireSharedRealModel(ctx)
 
@@ -1293,7 +1293,7 @@ registerCase({
       assert(stopReceipt, `target stop receipt missing: ${safeDiagnosticJson(stop)}`)
       assert(stopReceipt.stopRequestId === stopRequestId, safeDiagnosticJson(stopReceipt))
       assert(
-        stopReceipt.stoppedTurnEndEntryId != null,
+        stopReceipt.stopBoundaryEntryId != null,
         safeDiagnosticJson(stopReceipt),
       )
       assert(
@@ -1361,7 +1361,7 @@ registerCase({
       const replayReceipt = replay.stoppedThreads.find((receipt) => receipt.threadId === tid)
       assert(replayReceipt, `replay target receipt missing: ${safeDiagnosticJson(replay)}`)
       assert(
-        String(replayReceipt.stoppedTurnEndEntryId) === String(stopReceipt.stoppedTurnEndEntryId),
+        String(replayReceipt.stopBoundaryEntryId) === String(stopReceipt.stopBoundaryEntryId),
         `replay must identify the same stopped TURN_END: ${safeDiagnosticJson({ stop, replay })}`,
       )
       assert(replayReceipt.cancelledCommandCount === 0, safeDiagnosticJson(replayReceipt))

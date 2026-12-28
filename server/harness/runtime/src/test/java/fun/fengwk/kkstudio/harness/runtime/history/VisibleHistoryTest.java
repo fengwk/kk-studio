@@ -344,11 +344,11 @@ class VisibleHistoryTest {
             .path("closeRequestId")
             .isMissingNode());
     assertEquals(
-        "{\"reason\":\"USER_STOP\"}",
-        VisibleHistory.publicPayload(new StopPayload(TurnEndReason.USER_STOP)).toString());
+        "{\"reason\":\"USER_STOP\",\"ownerThreadId\":\"" + uuid(9) + "\"}",
+        VisibleHistory.publicPayload(new StopPayload(TurnEndReason.USER_STOP, uuid(9))).toString());
     assertEquals(
-        new StopPayload(TurnEndReason.ACCESS_REVOKED),
-        VisibleHistory.sharedPayload(new StopPayload(TurnEndReason.ACCESS_REVOKED)));
+        new StopPayload(TurnEndReason.ACCESS_REVOKED, uuid(9)),
+        VisibleHistory.sharedPayload(new StopPayload(TurnEndReason.ACCESS_REVOKED, uuid(9))));
 
     var message =
         new MessagePayload(

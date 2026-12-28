@@ -32,18 +32,22 @@ final class StopReceipts {
   static StoppedThreadReceipt nodeReceipt(
       ThreadState stoppedThread,
       UUID stopRequestId,
-      UUID stoppedTurnEndEntryId,
+      UUID stopBoundaryEntryId,
       List<ThreadCommand> cancelledCommands,
-      JobCancelReason cancelReason) {
+      JobCancelReason cancelReason,
+      UUID actorId,
+      UUID controlId) {
     Objects.requireNonNull(stoppedThread, "stoppedThread");
     Objects.requireNonNull(cancelledCommands, "cancelledCommands");
     return new StoppedThreadReceipt(
         stoppedThread.id(),
         stopRequestId,
-        stoppedTurnEndEntryId,
+        stopBoundaryEntryId,
         cancelledCommands.size(),
         cancelledInputs(cancelledCommands),
-        cancelReason);
+        cancelReason,
+        actorId,
+        controlId);
   }
 
   /** 首次 Stop 必须包含请求目标自身的回执；缺失说明收敛集合不完整。 */

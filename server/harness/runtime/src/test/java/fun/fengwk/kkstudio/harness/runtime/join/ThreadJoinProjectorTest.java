@@ -22,8 +22,13 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationText;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
+import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -1018,6 +1023,101 @@ class ThreadJoinProjectorTest {
           assertNull(receipt.report());
           assertEquals("halfway done", receipt.partialResult());
           assertEquals("Stopped by admin.", receipt.error());
+          return null;
+        });
+  }
+
+  @Test
+  void pureStopBoundaryStillResolvesWhenNotificationsAndSettingsFollowOnThreadHead() {
+    UUID turnStart = id(1800);
+    UUID user = id(1801);
+    UUID assistant = id(1802);
+    UUID cutEnd = id(1803);
+    UUID stopBoundary = id(1804);
+    UUID trailingNotification = id(1805);
+    UUID trailingSettings = id(1806);
+
+    store.transaction(
+        tx -> {
+          var childThread = tx.threads().lock(childThreadId).orElseThrow();
+          tx.entries()
+              .insert(
+                  new Entry(
+                      turnStart,
+                      sessionId,
+                      rootEntryId,
+                      new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, childThreadId),
+                      T0));
+          tx.entries().insert(userEntry(user, sessionId, turnStart, "task stop", T0));
+          tx.entries()
+              .insert(
+                  new Entry(assistant, sessionId, user, assistantPayload("work before stop"), T0));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      cutEnd,
+                      sessionId,
+                      assistant,
+                      new TurnEndPayload(
+                          turnStart, TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
+                      T1));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      stopBoundary,
+                      sessionId,
+                      cutEnd,
+                      new StopPayload(TurnEndReason.USER_STOP, childThreadId),
+                      T1));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      trailingNotification,
+                      sessionId,
+                      stopBoundary,
+                      new NotificationPayload(
+                          id(1807),
+                          NotificationKind.TASK_BUDGET,
+                          childThreadId,
+                          null,
+                          new TaskBudget(1, 5)),
+                      T1));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      trailingSettings,
+                      sessionId,
+                      trailingNotification,
+                      new SettingsPayload(SETTINGS, childThreadId),
+                      T1));
+          tx.threads().update(childThread.advanceHead(trailingSettings, T1));
+          seedAppliedCommand(tx, childThreadId, 1L, "task stop", turnStart);
+          return null;
+        });
+
+    ThreadJoin join =
+        new ThreadJoin(
+            id(61),
+            id(11),
+            childThreadId,
+            1L,
+            10,
+            0L,
+            stopBoundary,
+            null,
+            null,
+            T0,
+            T1,
+            JoinDelivery.NOTIFY_PARENT,
+            "Agent task",
+            null);
+
+    store.transaction(
+        tx -> {
+          ThreadJoinReceipt receipt = ThreadJoinProjector.INSTANCE.project(tx, join).orElseThrow();
+          assertEquals(ThreadJoinOutcome.CANCELLED, receipt.outcome());
+          assertEquals("work before stop", receipt.partialResult());
+          assertEquals("Cancelled by user.", receipt.error());
           return null;
         });
   }

@@ -436,8 +436,8 @@ export async function setThreadYolo(ctx, threadId, { turnId, yoloEnabled }) {
 function assertStoppedThreadReceipt(receipt) {
   canonicalUuid(receipt?.threadId, 'receipt.threadId')
   canonicalUuid(receipt.stopRequestId, 'receipt.stopRequestId')
-  if (receipt.stoppedTurnEndEntryId != null) {
-    canonicalUuid(receipt.stoppedTurnEndEntryId, 'receipt.stoppedTurnEndEntryId')
+  if (receipt.stopBoundaryEntryId != null) {
+    canonicalUuid(receipt.stopBoundaryEntryId, 'receipt.stopBoundaryEntryId')
   }
   assert(
     Number.isSafeInteger(receipt.cancelledCommandCount) && receipt.cancelledCommandCount >= 0,

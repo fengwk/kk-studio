@@ -113,8 +113,8 @@ class PostgresqlExecutionExitStopReceiptTest {
 
     StoppedThreadReceipt firstReceipt = findReceipt(tree.targetThreadId(), FIRST_STOP_REQUEST_ID);
     StoppedThreadReceipt secondReceipt = findReceipt(tree.targetThreadId(), SECOND_STOP_REQUEST_ID);
-    assertEquals(firstBoundary, firstReceipt.stoppedTurnEndEntryId());
-    assertEquals(secondBoundary, secondReceipt.stoppedTurnEndEntryId());
+    assertEquals(firstBoundary, firstReceipt.stopBoundaryEntryId());
+    assertEquals(secondBoundary, secondReceipt.stopBoundaryEntryId());
 
     // 两条回执的真实写入时间可能落在不同毫秒；固定为同一合法时间后，排序只能由 UUID 决定。
     jdbcTemplate.update(
@@ -296,7 +296,7 @@ class PostgresqlExecutionExitStopReceiptTest {
                       stopEntryId,
                       thread.sessionId(),
                       thread.headEntryId(),
-                      new StopPayload(TurnEndReason.USER_STOP),
+                      new StopPayload(TurnEndReason.USER_STOP, threadId),
                       tx.now()));
           tx.threads()
               .update(
@@ -339,7 +339,9 @@ class PostgresqlExecutionExitStopReceiptTest {
                                           command.idempotencyKey(),
                                           command.payload()))
                               .toList(),
-                          JobCancelReason.USER)));
+                          JobCancelReason.USER,
+                          null,
+                          null)));
           return stopEntryId;
         });
   }

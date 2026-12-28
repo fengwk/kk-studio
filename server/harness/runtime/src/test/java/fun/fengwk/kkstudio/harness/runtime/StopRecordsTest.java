@@ -81,7 +81,7 @@ class StopRecordsTest {
             THREAD,
             List.of(
                 new StoppedThreadReceipt(
-                    THREAD.id(), id(4L), id(3L), 0, List.of(), JobCancelReason.USER)));
+                    THREAD.id(), id(4L), id(3L), 0, List.of(), JobCancelReason.USER, null, null)));
     // Commit 同时承载任意数量的 Driver / Tool 本地取消（父与多子混合执行），不做单类型截断。
     StopControl.Commit commit = new StopControl.Commit(result, List.of(id(1L)), List.of(id(2L)));
     assertEquals(List.of(id(1L)), commit.driverExecutionIds());
@@ -106,6 +106,6 @@ class StopRecordsTest {
         path.head().payload().type().name(),
         "无输入的 open INPUT Turn 经 history cut 后以 STOP 控制边界收尾");
     assertEquals(stopRequestId, targetReceipt(result).stopRequestId());
-    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
+    assertEquals(path.head().id(), targetReceipt(result).stopBoundaryEntryId());
   }
 }

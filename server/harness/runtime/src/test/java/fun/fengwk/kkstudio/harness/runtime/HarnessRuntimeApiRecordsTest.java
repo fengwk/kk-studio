@@ -181,7 +181,9 @@ class HarnessRuntimeApiRecordsTest {
             TestIds.id(3),
             1,
             List.of(new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("x"))),
-            JobCancelReason.USER);
+            JobCancelReason.USER,
+            null,
+            null);
     StopResult stopped = new StopResult(false, thread, List.of(receipt));
     assertFalse(stopped.replayed());
     assertEquals(thread.id(), stopped.thread().id());
@@ -196,7 +198,7 @@ class HarnessRuntimeApiRecordsTest {
         IllegalArgumentException.class,
         () ->
             new StoppedThreadReceipt(
-                thread.id(), TestIds.id(2), null, -1, List.of(), JobCancelReason.USER));
+                thread.id(), TestIds.id(2), null, -1, List.of(), JobCancelReason.USER, null, null));
     // cancelledInputs 必须 sequence 严格递增（不变量拒绝乱序/非单调）。
     assertThrows(
         IllegalArgumentException.class,
@@ -209,7 +211,9 @@ class HarnessRuntimeApiRecordsTest {
                 List.of(
                     new CancelledThreadInput(2L, TestIds.id(9), userMessagePayload("a")),
                     new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("b"))),
-                JobCancelReason.USER));
+                JobCancelReason.USER,
+                null,
+                null));
     // 输入数量不得超过 cancelledCommandCount。
     assertThrows(
         IllegalArgumentException.class,
@@ -220,7 +224,9 @@ class HarnessRuntimeApiRecordsTest {
                 null,
                 0,
                 List.of(new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("a"))),
-                JobCancelReason.USER));
+                JobCancelReason.USER,
+                null,
+                null));
   }
 
   /** ThreadState 最终形状：creationRequestHash/sessionId 不可变，任何可见变更 version 严格 +1。 */

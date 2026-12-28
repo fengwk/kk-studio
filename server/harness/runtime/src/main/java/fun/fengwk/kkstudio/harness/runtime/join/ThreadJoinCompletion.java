@@ -96,7 +96,7 @@ public final class ThreadJoinCompletion {
   /** 停止回执以冻结的停止边界 Entry 标识节点：只取与该 Join 终态边界完全对应的取消来源，不用其它轮次或后续 Stop。 */
   private static JobCancelReason stopCancelReason(HarnessStore.Transaction tx, ThreadJoin matched) {
     for (StoppedThreadReceipt receipt : tx.stops().loadByThread(matched.childThreadId())) {
-      if (matched.terminalEntryId().equals(receipt.stoppedTurnEndEntryId())) {
+      if (matched.terminalEntryId().equals(receipt.stopBoundaryEntryId())) {
         return receipt.cancelReason();
       }
     }

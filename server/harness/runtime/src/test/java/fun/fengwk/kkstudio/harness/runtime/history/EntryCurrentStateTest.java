@@ -165,7 +165,7 @@ class EntryCurrentStateTest {
             id(11L),
             SESSION,
             compactionEnd.id(),
-            new StopPayload(TurnEndReason.USER_STOP),
+            new StopPayload(TurnEndReason.USER_STOP, OWNER),
             BASE.plusSeconds(11));
 
     EntryPathMetrics metrics =

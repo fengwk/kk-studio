@@ -636,7 +636,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
                       stopEnd,
                       sessionId,
                       compactionEnd,
-                      new StopPayload(TurnEndReason.USER_STOP),
+                      new StopPayload(TurnEndReason.USER_STOP, threadId),
                       T2));
           tx.entries()
               .insert(

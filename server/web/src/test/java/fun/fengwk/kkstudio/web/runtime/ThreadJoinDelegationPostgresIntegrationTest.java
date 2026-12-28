@@ -603,7 +603,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
                 new StopCommand(
                     parentThreadId, stopRequestId, threadState(parentThreadId).version())));
     assertFalse(stop.replayed());
-    UUID parentStopBoundary = stoppedTurnEndEntryId(stop, parentThreadId);
+    UUID parentStopBoundary = stopBoundaryEntryId(stop, parentThreadId);
     assertNotNull(parentStopBoundary);
     assertStoppedHead(parentThreadId, parentStopBoundary);
 
@@ -637,14 +637,14 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
         derivedChildStopRequestId(stopRequestId, childThreadId),
         childReceipt.stopRequestId(),
         "child receipt carries the deterministic root+child derived stop id");
-    assertEquals(parentStopBoundary, parentReceipt.stoppedTurnEndEntryId());
+    assertEquals(parentStopBoundary, parentReceipt.stopBoundaryEntryId());
     assertEquals(1, parentReceipt.cancelledCommandCount());
     assertEquals(
         "coordinate the work",
         messageText(
             ((UserMessageCommandPayload) parentReceipt.cancelledInputs().getFirst().payload())
                 .message()));
-    assertEquals(threadState(childThreadId).headEntryId(), childReceipt.stoppedTurnEndEntryId());
+    assertEquals(threadState(childThreadId).headEntryId(), childReceipt.stopBoundaryEntryId());
     assertEquals(1, childReceipt.cancelledCommandCount());
     assertEquals(1, childReceipt.cancelledInputs().size());
     assertEquals(
@@ -2285,7 +2285,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
     var request = commandsOf(threadId).getFirst().stopRequestId();
     UUID boundaryId =
         store.readSnapshot(
-            tx -> tx.stops().findReceipt(threadId, request).orElseThrow().stoppedTurnEndEntryId());
+            tx -> tx.stops().findReceipt(threadId, request).orElseThrow().stopBoundaryEntryId());
     assertStoppedHead(threadId, boundaryId);
     var boundary = store.readSnapshot(tx -> tx.entries().find(boundaryId).orElseThrow().payload());
     TurnEndReason reason =
@@ -2546,8 +2546,8 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   /** 从一次 Stop 的完整受影响集合中取出目标 Thread 自己的停止边界。 */
-  private static UUID stoppedTurnEndEntryId(StopResult stop, UUID threadId) {
-    return receipt(stop, threadId).stoppedTurnEndEntryId();
+  private static UUID stopBoundaryEntryId(StopResult stop, UUID threadId) {
+    return receipt(stop, threadId).stopBoundaryEntryId();
   }
 
   /** 取出某个节点的停止回执；缺失即断言失败。 */

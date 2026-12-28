@@ -605,7 +605,11 @@ class EntryPathTest {
     Entry completed = turnEnd(id(5L), id(4L), id(2L), TurnEndOutcome.COMPLETED, null);
     Entry stop =
         new Entry(
-            id(6L), SESSION_ID, id(5L), new StopPayload(TurnEndReason.USER_STOP), time(id(6L)));
+            id(6L),
+            SESSION_ID,
+            id(5L),
+            new StopPayload(TurnEndReason.USER_STOP, id(9L)),
+            time(id(6L)));
 
     EntryPath stoppedPath =
         new EntryPath(List.of(root, inputStart, user, assistant, completed, stop));
@@ -643,11 +647,17 @@ class EntryPathTest {
     Entry user = userMessage(id(3L), id(2L));
     Entry stopInTurn =
         new Entry(
-            id(4L), SESSION_ID, user.id(), new StopPayload(TurnEndReason.USER_STOP), time(id(4L)));
+            id(4L),
+            SESSION_ID,
+            user.id(),
+            new StopPayload(TurnEndReason.USER_STOP, id(9L)),
+            time(id(4L)));
     assertRejectsEntryPath(List.of(root, inputStart, user, stopInTurn));
     assertRejectsEntryPath(List.of(root, stopInTurn));
-    assertThrows(IllegalArgumentException.class, () -> new StopPayload(TurnEndReason.CANCELLED));
-    assertThrows(IllegalArgumentException.class, () -> new StopPayload(TurnEndReason.HISTORY_CUT));
+    assertThrows(
+        IllegalArgumentException.class, () -> new StopPayload(TurnEndReason.CANCELLED, id(9L)));
+    assertThrows(
+        IllegalArgumentException.class, () -> new StopPayload(TurnEndReason.HISTORY_CUT, id(9L)));
   }
 
   private static void assertRejectsEntryPath(List<Entry> entries) {

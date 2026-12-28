@@ -87,7 +87,9 @@ final class StopNodeConverger {
       List<Materialized> committedTerminals,
       Instant now,
       TurnEndReason reason,
-      JobCancelReason cancelReason) {
+      JobCancelReason cancelReason,
+      UUID actorId,
+      UUID controlId) {
     MaterializedNode materialized = materializedFacts(tx, original, committedTerminals);
     NodeFacts facts = materialized.facts();
 
@@ -140,7 +142,9 @@ final class StopNodeConverger {
             original.stopRequestId(),
             node.stopBoundaryEntryId(),
             cancelledCommands,
-            cancelReason),
+            cancelReason,
+            actorId,
+            controlId),
         driverStop.executionIds(),
         toolExecutionIds);
   }

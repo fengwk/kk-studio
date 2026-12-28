@@ -91,7 +91,7 @@ public final class HistoryEntryPayloadJsonCodec {
   private static final Set<String> SETTINGS_FIELDS = orderedSet("settings", "ownerThreadId");
   private static final Set<String> TURN_END_FIELDS =
       orderedSet("turnStartEntryId", "outcome", "continueModel", "reason");
-  private static final Set<String> STOP_FIELDS = orderedSet("reason");
+  private static final Set<String> STOP_FIELDS = orderedSet("reason", "ownerThreadId");
   private static final Set<String> ERROR_FIELDS = orderedSet("code", "message");
   private static final Set<String> ERROR_OPTIONAL_FIELDS = orderedSet("metadata");
   private static final Set<String> FAILURE_METADATA_FIELDS =
@@ -310,6 +310,7 @@ public final class HistoryEntryPayloadJsonCodec {
   private static ObjectNode encodeStop(StopPayload value) {
     ObjectNode node = NODES.objectNode();
     node.put("reason", value.reason().name());
+    node.put("ownerThreadId", value.ownerThreadId().toString());
     return node;
   }
 
@@ -534,7 +535,8 @@ public final class HistoryEntryPayloadJsonCodec {
     ObjectNode node = object(value, "STOP");
     JsonCodecSupport.requireFields(node, STOP_FIELDS, "STOP");
     return new StopPayload(
-        readEnum(TurnEndReason.class, JsonCodecSupport.text(node, "reason"), "STOP.reason"));
+        readEnum(TurnEndReason.class, JsonCodecSupport.text(node, "reason"), "STOP.reason"),
+        HistoryValueCodecs.requiredPositiveId(node, "ownerThreadId", "STOP"));
   }
 
   static NotificationPayload decodeNotification(JsonNode value) {
