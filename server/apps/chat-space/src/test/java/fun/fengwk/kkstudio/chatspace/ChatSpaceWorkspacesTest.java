@@ -51,6 +51,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -113,6 +114,7 @@ class ChatSpaceWorkspacesTest {
           hostWorkspace,
           harness,
           threadOperations,
+          mock(ThreadOperationAdmission.class),
           transactions,
           runtimes);
   private final HostStamp stamp = new HostStamp(EnvironmentId.of(ENV), UUID.randomUUID());

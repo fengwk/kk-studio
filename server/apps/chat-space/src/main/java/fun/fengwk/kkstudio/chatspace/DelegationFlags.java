@@ -54,7 +54,7 @@ final class DelegationFlags {
 
   static long timeoutSeconds(Map<String, String> flags, String name) {
     String raw = flags.get(name);
-    if (raw == null || !raw.matches("0|[1-9][0-9]?")) {
+    if (raw == null || !raw.matches("0|[1-9]|1[0-5]")) {
       throw new IllegalArgumentException(name + " must be an integer from 0 to 15");
     }
     return Long.parseLong(raw);

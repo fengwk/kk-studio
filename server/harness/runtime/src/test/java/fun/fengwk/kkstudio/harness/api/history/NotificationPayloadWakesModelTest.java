@@ -21,15 +21,15 @@ class NotificationPayloadWakesModelTest {
   @Test
   void nonCancelledOutcomesAndBudgetAlwaysWake() {
     for (ThreadKind recipient : ThreadKind.values()) {
-      assertTrue(budget().wakesModel(recipient));
+      assertTrue(recipient.wakesModelFor(budget()));
       for (JobStatus status : JobStatus.values()) {
         if (status.isTerminal() && status != JobStatus.CANCELLED) {
           assertTrue(
-              payload(receipt(status, null)).wakesModel(recipient), status + " on " + recipient);
+              recipient.wakesModelFor(payload(receipt(status, null))), status + " on " + recipient);
         }
       }
       // 未请求取消的 UNKNOWN 照常唤醒。
-      assertTrue(payload(receipt(JobStatus.UNKNOWN, null)).wakesModel(recipient));
+      assertTrue(recipient.wakesModelFor(payload(receipt(JobStatus.UNKNOWN, null))));
     }
   }
 
@@ -38,16 +38,16 @@ class NotificationPayloadWakesModelTest {
     JobReceipt unknownUser = receipt(JobStatus.UNKNOWN, JobCancelReason.USER);
     assertEquals(JobStatus.UNKNOWN, unknownUser.status());
     assertEquals(JobCancelReason.USER, unknownUser.cancelReason());
-    assertTrue(payload(unknownUser).wakesModel(ThreadKind.SUBAGENT));
-    assertFalse(payload(unknownUser).wakesModel(ThreadKind.USER));
-    assertFalse(payload(unknownUser).wakesModel(ThreadKind.COMPACTION));
+    assertTrue(ThreadKind.SUBAGENT.wakesModelFor(payload(unknownUser)));
+    assertFalse(ThreadKind.USER.wakesModelFor(payload(unknownUser)));
+    assertFalse(ThreadKind.COMPACTION.wakesModelFor(payload(unknownUser)));
 
     for (JobCancelReason reason : JobCancelReason.values()) {
       for (JobStatus status : new JobStatus[] {JobStatus.CANCELLED, JobStatus.UNKNOWN}) {
         NotificationPayload notification = payload(receipt(status, reason));
         boolean expected = reason == JobCancelReason.USER;
-        assertEquals(expected, notification.wakesModel(ThreadKind.SUBAGENT));
-        assertFalse(notification.wakesModel(ThreadKind.USER));
+        assertEquals(expected, ThreadKind.SUBAGENT.wakesModelFor(notification));
+        assertFalse(ThreadKind.USER.wakesModelFor(notification));
       }
     }
     assertThrows(
@@ -56,8 +56,8 @@ class NotificationPayloadWakesModelTest {
 
   @Test
   void cancelledWithoutRecordedReasonDoesNotWake() {
-    assertFalse(payload(receipt(JobStatus.CANCELLED, null)).wakesModel(ThreadKind.USER));
-    assertFalse(payload(receipt(JobStatus.CANCELLED, null)).wakesModel(ThreadKind.SUBAGENT));
+    assertFalse(ThreadKind.USER.wakesModelFor(payload(receipt(JobStatus.CANCELLED, null))));
+    assertFalse(ThreadKind.SUBAGENT.wakesModelFor(payload(receipt(JobStatus.CANCELLED, null))));
   }
 
   private static NotificationPayload budget() {

@@ -87,9 +87,13 @@ class ChatSpaceDelegationOperationTest {
     List<String> badMode = new ArrayList<>(sessionArgs(key, id));
     badMode.set(badMode.size() - 1, "UNKNOWN");
     assertInvalid(create, badMode);
-    List<String> badUseCurrent = new ArrayList<>(branchBase(key, id, "--head"));
-    badUseCurrent.set(badUseCurrent.size() - 1, "yes");
-    assertInvalid(branch, badUseCurrent);
+    List<String> badHeadValue = new ArrayList<>(branchBase(key, id, "--head"));
+    badHeadValue.set(badHeadValue.size() - 1, "yes");
+    assertInvalid(branch, badHeadValue);
+    assertInvalid(
+        branch, concat(branchBase(key, id, "--head"), List.of("--use-current-files", "false")));
+    assertInvalid(
+        branch, concat(branchBase(key, id, "--head"), List.of("--use-current-files", "true")));
     assertInvalid(create, concat(sessionArgs(key, id), List.of("--cwd", "/tmp", "--cwd", "/var")));
     assertInvalid(
         branch,
@@ -239,9 +243,7 @@ class ChatSpaceDelegationOperationTest {
             "--message",
             "m",
             cutFlag,
-            UUID.randomUUID().toString(),
-            "--use-current-files",
-            "false"));
+            UUID.randomUUID().toString()));
   }
 
   private static List<String> sendBase(UUID key, UUID thread, List<String> mode) {

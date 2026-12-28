@@ -18,6 +18,7 @@ it.each(['fork', 'branch'])('replays the exact %s until a rejection permits edit
     const path = new URL(String(input), 'http://localhost').pathname
     if (path.endsWith('/tree')) return Response.json({ treeVersion: '1', sessions: [], groups: [] })
     if (path.endsWith('/environments')) return Response.json([{ id: 'env', name: 'Host', status: 'READY' }])
+    if (path.endsWith('/workspace-capability')) return Response.json({ available: true })
     if (init?.method !== 'POST') throw new Error(path)
     attempts.push({ path, key: new Headers(init.headers).get('Idempotency-Key'), body: String(init.body) })
     const status = outcomes.shift()

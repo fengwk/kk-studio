@@ -13,13 +13,25 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.thread.ExecutionActivity;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
+import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.CommandProgress;
@@ -35,10 +47,17 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -70,8 +89,7 @@ public class ChatSpaceDelegationService {
       String title,
       String message,
       @Nullable UUID head,
-      @Nullable UUID entry,
-      boolean useCurrentFiles) {}
+      @Nullable UUID entry) {}
 
   public record Send(
       UUID key,
@@ -93,6 +111,8 @@ public class ChatSpaceDelegationService {
   private final AgentAccessQuery agents;
   private final HarnessPlacementQuery placements;
   private final ChatSpaceDelegationLedger ledger;
+  private final HarnessStore harnessStore;
+  private final ObjectProvider<DriverRegistry> drivers;
   private final JdbcClient jdbc;
   private final TransactionTemplate checks;
 
@@ -106,7 +126,9 @@ public class ChatSpaceDelegationService {
       HarnessPlacementQuery placements,
       ChatSpaceDelegationLedger ledger,
       JdbcClient jdbc,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      HarnessStore harnessStore,
+      ObjectProvider<DriverRegistry> drivers) {
     this.sessionCreation = Objects.requireNonNull(sessionCreation);
     this.turnSubmissions = Objects.requireNonNull(turnSubmissions);
     this.threads = Objects.requireNonNull(threads);
@@ -115,6 +137,8 @@ public class ChatSpaceDelegationService {
     this.agents = Objects.requireNonNull(agents);
     this.placements = Objects.requireNonNull(placements);
     this.ledger = Objects.requireNonNull(ledger);
+    this.harnessStore = Objects.requireNonNull(harnessStore);
+    this.drivers = Objects.requireNonNull(drivers);
     this.jdbc = Objects.requireNonNull(jdbc);
     this.checks = new TransactionTemplate(transactions);
     this.checks.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -124,6 +148,7 @@ public class ChatSpaceDelegationService {
     if (request.workspaceMode() == null) {
       throw DomainException.validation("workspaceMode", "Explicit workspaceMode is required");
     }
+    validateSessionCwd(request.workspaceMode(), request.cwd());
     String hash =
         requestHash(
             "session.create",
@@ -158,10 +183,6 @@ public class ChatSpaceDelegationService {
   }
 
   public Map<String, Object> threadBranch(Execution execution, Branch request) {
-    if (request.useCurrentFiles()) {
-      throw DomainException.validation(
-          "useCurrentFiles", "Delegated branches cannot fall back to current files");
-    }
     String hash =
         requestHash(
             "thread.branch",
@@ -171,8 +192,7 @@ public class ChatSpaceDelegationService {
             request.title(),
             request.head() == null ? "-" : request.head(),
             request.entry() == null ? "-" : request.entry(),
-            request.message(),
-            request.useCurrentFiles());
+            request.message());
     UUID targetThread =
         ChatSpaceSessionCreation.id(
             "branch-thread",
@@ -190,7 +210,7 @@ public class ChatSpaceDelegationService {
                     request.entry(),
                     request.agentId(),
                     textContents(request.message()),
-                    request.useCurrentFiles()),
+                    false),
                 before,
                 after);
     return runDispatch(
@@ -291,7 +311,10 @@ public class ChatSpaceDelegationService {
             .filter(entry -> entry.spaceId().equals(execution.space()))
             .orElseThrow(
                 () -> DomainException.forbidden("DISPATCH_NOT_OWNED", "Not a dispatched command"));
-    long timeoutSeconds = Math.min(MAX_WAIT_SECONDS, Math.max(0L, request.timeoutSeconds()));
+    if (request.timeoutSeconds() < 0 || request.timeoutSeconds() > MAX_WAIT_SECONDS) {
+      throw DomainException.validation("timeout", "timeoutSeconds must be between 0 and 15");
+    }
+    long timeoutSeconds = request.timeoutSeconds();
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
     while (true) {
       checkWaitAccess(execution, owned, authorized);
@@ -411,8 +434,7 @@ public class ChatSpaceDelegationService {
       throw DomainException.conflict(
           "DELEGATION_LIMIT_EXCEEDED", "Each source control may dispatch at most 8 items");
     }
-    long busyControls =
-        existing.stream().filter(this::running).map(Entry::targetControlId).distinct().count();
+    long busyControls = busyControlCount(existing);
     if (busyControls >= MAX_CONCURRENT_CONTROLS) {
       throw DomainException.conflict(
           "DELEGATION_CONCURRENCY_EXCEEDED", "At most 4 target controls may run concurrently");
@@ -501,21 +523,98 @@ public class ChatSpaceDelegationService {
     }
   }
 
-  private boolean running(Entry entry) {
-    ThreadControlRow target = placements.threadControlRow(entry.targetThreadId()).orElse(null);
-    boolean controlActive =
-        target != null
-            && !"STOPPED".equals(target.executionControl())
-            && placements
-                .openTurnRow(entry.targetThreadId())
-                .map(turn -> turn.controlId().equals(entry.targetControlId()))
-                .orElse(false);
-    boolean commandQueued =
-        placements
-            .commandBySequence(entry.targetThreadId(), entry.targetSequence())
-            .map(progress -> "QUEUED".equals(progress.state()))
-            .orElse(false);
-    return controlActive || commandQueued;
+  private record ThreadActivityFact(
+      ThreadRuntimeStatus status, @Nullable UUID controlId, Set<Long> queuedSequences) {}
+
+  private long busyControlCount(List<Entry> entries) {
+    List<UUID> threadIds = entries.stream().map(Entry::targetThreadId).distinct().toList();
+    if (threadIds.isEmpty()) {
+      return 0;
+    }
+    DriverRegistry driverRegistry = drivers.getIfAvailable();
+    if (driverRegistry == null) {
+      throw DomainException.unavailable(
+          "DRIVER_REGISTRY_UNAVAILABLE", "Driver registry unavailable");
+    }
+    Map<UUID, ThreadActivityFact> facts =
+        harnessStore.transaction(
+            tx -> {
+              Map<UUID, ThreadState> byId = new HashMap<>();
+              for (UUID id : threadIds) {
+                tx.threads().find(id).ifPresent(t -> byId.put(id, t));
+              }
+              List<ThreadState> present =
+                  threadIds.stream().map(byId::get).filter(Objects::nonNull).toList();
+              if (present.isEmpty()) {
+                return Map.<UUID, ThreadActivityFact>of();
+              }
+              List<ThreadRuntimeStatus> statuses =
+                  ExecutionActivity.readStatuses(tx, present, driverRegistry);
+              Map<UUID, EntryCurrentState> byHead =
+                  tx.entries()
+                      .loadCurrentBatch(
+                          present.stream().map(ThreadState::headEntryId).distinct().toList());
+              Map<UUID, List<ThreadCommand>> queuedByThread = new HashMap<>();
+              for (ThreadCommand command : tx.commands().listQueuedBatch(threadIds)) {
+                queuedByThread
+                    .computeIfAbsent(command.threadId(), k -> new ArrayList<>())
+                    .add(command);
+              }
+              Map<UUID, ThreadActivityFact> result = new HashMap<>();
+              for (int i = 0; i < present.size(); i++) {
+                ThreadState thread = present.get(i);
+                UUID id = thread.id();
+                EntryCurrentState state = byHead.get(thread.headEntryId());
+                List<ThreadCommand> queued = queuedByThread.getOrDefault(id, List.of());
+                UUID controlId =
+                    state == null
+                        ? null
+                        : turnControl(
+                            state.openTurnStartEntry() == null
+                                ? null
+                                : state.openTurnStartEntry().payload(),
+                            id);
+                if (controlId == null
+                    && state != null
+                    && state.referencedTurnStartEntry() != null) {
+                  controlId = turnControl(state.referencedTurnStartEntry().payload(), id);
+                }
+                Set<Long> sequences = new HashSet<>();
+                for (ThreadCommand command : queued) {
+                  sequences.add(command.sequence());
+                  if (controlId == null
+                      && command.payload() instanceof UserMessageCommandPayload user
+                      && user.identity() != null) {
+                    controlId = user.identity().turnId();
+                  }
+                }
+                result.put(
+                    id, new ThreadActivityFact(statuses.get(i), controlId, Set.copyOf(sequences)));
+              }
+              return Map.copyOf(result);
+            });
+    Set<UUID> busy = new HashSet<>();
+    for (Entry entry : entries) {
+      ThreadActivityFact fact = facts.get(entry.targetThreadId());
+      if (fact == null) {
+        continue;
+      }
+      boolean controlActive =
+          fact.status() != ThreadRuntimeStatus.IDLE
+              && (fact.controlId() == null || fact.controlId().equals(entry.targetControlId()));
+      if (controlActive || fact.queuedSequences().contains(entry.targetSequence())) {
+        busy.add(entry.targetControlId());
+      }
+    }
+    return busy.size();
+  }
+
+  private static @Nullable UUID turnControl(@Nullable Object payload, UUID threadId) {
+    return payload instanceof TurnStartPayload start
+            && threadId.equals(start.ownerThreadId())
+            && start.identity() != null
+        ? start.identity().turnId()
+        : null;
   }
 
   private void lockSourceControl(UUID sourceControlId) {
@@ -552,12 +651,36 @@ public class ChatSpaceDelegationService {
     return result;
   }
 
-  private static String requestHash(String operation, Object... fields) {
-    StringBuilder text = new StringBuilder(operation);
-    for (Object field : fields) {
-      text.append('\n').append(field);
+  private static void validateSessionCwd(WorkspaceMode mode, @Nullable String cwd) {
+    if (mode == WorkspaceMode.MANAGED) {
+      if (cwd != null) {
+        throw DomainException.validation("cwd", "MANAGED sessions must not pass --cwd");
+      }
+      return;
     }
-    return Sha256.hex(text.toString().getBytes(StandardCharsets.UTF_8));
+    boolean absolute = false;
+    if (cwd != null && !cwd.isBlank()) {
+      try {
+        absolute =
+            Path.of(cwd).isAbsolute()
+                || DaemonWorkdirSyntax.isAbsolutePath(cwd, DaemonOperatingSystem.WINDOWS);
+      } catch (InvalidPathException invalid) {
+        absolute = false;
+      }
+    }
+    if (!absolute) {
+      throw DomainException.validation("cwd", "EXISTING sessions require an absolute --cwd");
+    }
+  }
+
+  private static String requestHash(String operation, Object... fields) {
+    List<Object> ordered = new ArrayList<>(fields.length + 1);
+    ordered.add(operation);
+    ordered.addAll(Arrays.asList(fields));
+    return Sha256.hex(
+        StrictJson.standard()
+            .write(ordered, "delegation request")
+            .getBytes(StandardCharsets.UTF_8));
   }
 
   private static List<HarnessUserMessageContentDTO> textContents(String text) {

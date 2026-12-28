@@ -1,4 +1,6 @@
 .host-folder-field { min-width: 0; }
+.workspace-directory-fields { display: grid; gap: var(--space-4); }
+.workspace-directory-field { display: grid; align-content: start; gap: var(--space-2); min-width: 0; }
 .host-folder-input { position: relative; display: flex; align-items: center; }
 .host-folder-input > svg { position: absolute; inset-inline-start: var(--space-3); pointer-events: none; color: var(--fg-muted); }
 .host-folder-field svg { width: 1rem; height: 1rem; flex: none; }

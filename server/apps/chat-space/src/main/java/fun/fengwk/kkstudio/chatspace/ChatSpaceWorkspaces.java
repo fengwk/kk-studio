@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
@@ -50,6 +51,7 @@ public class ChatSpaceWorkspaces {
   private final EnvironmentHostQueries hosts;
   private final HostWorkspace hostWorkspace;
   private final HarnessPlacementQuery harness;
+  private final ThreadOperationAdmission admission;
   private final ChatSpaceThreadOperations threadOperations;
   private final TransactionTemplate transactions;
   // HarnessRuntime 依赖会话查询与 Shell 通道，延迟获取避免装配环。
@@ -63,6 +65,7 @@ public class ChatSpaceWorkspaces {
       HostWorkspace hostWorkspace,
       HarnessPlacementQuery harness,
       ChatSpaceThreadOperations threadOperations,
+      ThreadOperationAdmission admission,
       TransactionTemplate transactions,
       ObjectProvider<HarnessRuntime> runtimes) {
     this.access = access;
@@ -71,6 +74,7 @@ public class ChatSpaceWorkspaces {
     this.hosts = hosts;
     this.hostWorkspace = hostWorkspace;
     this.harness = harness;
+    this.admission = admission;
     this.threadOperations = threadOperations;
     this.transactions = transactions;
     this.runtimes = runtimes;
@@ -134,6 +138,7 @@ public class ChatSpaceWorkspaces {
             throw DomainException.conflict(
                 "WORKSPACE_PLACEMENT_CHANGED", "Workspace placement changed; retry the request");
           }
+          admission.requireFree(target.threadId());
           if (versions.isPending(target.threadId())
               || !runtimes.getObject().isTreeConverged(target.threadId())) {
             throw DomainException.conflict("WORKSPACE_THREAD_BUSY", "Thread is not idle");

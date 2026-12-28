@@ -111,7 +111,7 @@ final class InMemoryCommandStore implements CommandStore {
           && command.type().isNotification()) {
         Entry applied = tx.requireExistingEntry(command.appliedEntryId());
         if (applied.payload() instanceof NotificationPayload notification
-            && notification.wakesModel(thread.kind())) {
+            && thread.kind().wakesModelFor(notification)) {
           return true;
         }
       }

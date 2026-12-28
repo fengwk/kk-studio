@@ -32,9 +32,6 @@ public class ExecutionThreadWaitOperation extends ChatSpaceDelegationOperation {
         flags.containsKey("--timeout")
             ? DelegationFlags.timeoutSeconds(flags, "--timeout")
             : DEFAULT_TIMEOUT_SECONDS;
-    if (timeout > ChatSpaceDelegationService.MAX_WAIT_SECONDS) {
-      throw new IllegalArgumentException("--timeout must be between 0 and 15 seconds");
-    }
     return delegations.threadWait(
         execution,
         new ChatSpaceDelegationService.Wait(

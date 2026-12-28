@@ -100,7 +100,7 @@ async function mockHistorySpace(context: BrowserContext) {
     treeVersion: '1',
     groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
     sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session',
-      threads: [{ id: THREAD_ID, title: 'Main' }], workspaceMode: 'MANAGED', environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
+      workspaceMode: 'MANAGED', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }], environmentId: ENVIRONMENT_ID, cwd: null, createdByUserId: USER_ID }],
   }
   const snapshots = new Map([[THREAD_ID, snapshot(THREAD_ID, SESSION_ID)]])
   const branchRequests: Array<{ spaceId: string; sourceId: string; body: ChatSpaceBranchCreateDTO }> = []
@@ -146,6 +146,13 @@ async function mockHistorySpace(context: BrowserContext) {
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/tree` && method === 'GET') return json(tree)
     if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/merge$/.test(path) && method === 'GET') return json({ active: null, last: null })
+    if (path.endsWith('/workspace-capability') && method === 'GET') return json({ available: true })
+    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace\/checkpoints\/[^/]+$/.test(path) && method === 'GET') {
+      return json({ commit: 'checkpoint-commit', unavailableReason: null })
+    }
+    if (/^\/api\/chat-spaces\/[^/]+\/threads\/[^/]+\/workspace$/.test(path) && method === 'GET') {
+      return json({ mode: 'MANAGED', cwd: '/work/project', commit: 'current-commit', unavailableReason: null, rebuildable: true })
+    }
     if (path === `/api/chat-spaces/${SPACE_ID}/environments` && method === 'GET') {
       const environments: ChatSpaceEnvironmentDTO[] = [
         testChatSpaceEnvironment({ id: ENVIRONMENT_ID, name: 'Test environment', ownerId: USER_ID }),
@@ -183,7 +190,7 @@ async function mockHistorySpace(context: BrowserContext) {
       const sourceSettings = snapshots.get(THREAD_ID)!.thread.branchSettings
       snapshots.set(FORKED_THREAD_ID, snapshot(FORKED_THREAD_ID, FORKED_SESSION_ID, HISTORY_MESSAGE, sourceSettings))
       const sourceSession = tree.sessions[0]!
-      const forkedSession = { ...sourceSession, id: FORKED_SESSION_ID, position: 1, title: body.title, threads: [{ id: FORKED_THREAD_ID, title: 'Main' }] }
+      const forkedSession = { ...sourceSession, id: FORKED_SESSION_ID, position: 1, title: body.title, threads: [{ id: FORKED_THREAD_ID, title: 'Main', cwd: '/work/fork' }] }
       tree = { ...tree, treeVersion: '2', sessions: [...tree.sessions, forkedSession] }
       push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
         data: { fromCursor: '1', groups: [], sessions: [forkedSession], removedGroupIds: [], removedSessionIds: [] } })
@@ -255,7 +262,7 @@ test('forks a historical turn and restores its model settings', async ({ page, c
       turnEndEntryId: TURN_END_ENTRY_ID,
       title: 'Project session · Fork',
       environmentId: ENVIRONMENT_ID,
-      cwd: '/work/project',
+      workspaceMode: 'MANAGED',
       groupId: GROUP_ID,
     },
   }])
@@ -286,6 +293,7 @@ test('branches from a historical turn using the source thread and turn-end cut',
       turnEndEntryId: TURN_END_ENTRY_ID,
       agentId: AGENT_ID,
       contents: [{ type: 'TEXT', text: 'Continue from this cut' }],
+      useCurrentFiles: false,
     },
   }])
   await expect(dialog).toHaveCount(0)

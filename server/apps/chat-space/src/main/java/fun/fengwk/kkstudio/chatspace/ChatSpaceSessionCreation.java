@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
@@ -69,6 +70,7 @@ public class ChatSpaceSessionCreation {
   private final HarnessRuntime harness;
   private final ModelImageCountLimitResolver limits;
   private final JdbcClient jdbc;
+  private final ThreadOperationAdmission threadOperations;
   private final TransactionTemplate writes;
   private final EnvironmentHostQueries hostQueries;
   private final ObjectProvider<HostWorkspace> hostWorkspaces;
@@ -90,7 +92,8 @@ public class ChatSpaceSessionCreation {
       EnvironmentHostQueries hostQueries,
       ObjectProvider<HostWorkspace> hostWorkspaces,
       WorkspaceVersions workspaceVersions,
-      ThreadWorkspaces workspaces) {
+      ThreadWorkspaces workspaces,
+      ThreadOperationAdmission threadOperations) {
     this.spaces = spaces;
     this.probe = probe;
     this.access = access;
@@ -107,6 +110,7 @@ public class ChatSpaceSessionCreation {
     this.hostWorkspaces = hostWorkspaces;
     this.workspaceVersions = workspaceVersions;
     this.workspaces = workspaces;
+    this.threadOperations = threadOperations;
   }
 
   private record InitialAccess(UUID environmentOwnerId, AgentRuntime agent) {}
@@ -401,6 +405,7 @@ public class ChatSpaceSessionCreation {
                     throw conflict(
                         HarnessConflictReason.TURN_HEAD_CHANGED, "Source Thread head changed");
                   }
+                  threadOperations.requireFree(source);
                   boolean validCut = harness.isTurnEndOnPath(source, selectedCut);
                   if (!validCut) {
                     throw conflict(
@@ -508,6 +513,10 @@ public class ChatSpaceSessionCreation {
                       branchPlacement,
                       currentAgent);
               var preparation = turnPreparation.freeze(prepared, currentSelection);
+              boolean replay = harness.findThreadState(branchThread).isPresent();
+              if (!replay) {
+                threadOperations.requireFreeForBranch(source);
+              }
               var opening =
                   new OpeningTurn(
                       actor,
@@ -518,7 +527,6 @@ public class ChatSpaceSessionCreation {
                       branchPlacement,
                       grant.spaceId(),
                       preparation);
-              boolean replay = harness.findThreadState(branchThread).isPresent();
               if (beforeAccept != null) {
                 beforeAccept.run();
               }

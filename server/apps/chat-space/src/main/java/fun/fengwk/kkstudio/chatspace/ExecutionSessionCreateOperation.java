@@ -30,7 +30,7 @@ public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperatio
   @Override
   protected Object invoke(Execution execution, List<String> args, BooleanSupplier authorized) {
     Map<String, String> flags = DelegationFlags.parse(args, REQUIRED, OPTIONAL);
-    String cwd = flags.containsKey("--cwd") ? flags.get("--cwd") : null;
+    String cwd = flags.get("--cwd");
     WorkspaceMode mode = WorkspaceMode.valueOf(flags.get("--workspace-mode"));
     return delegations.sessionCreate(
         execution,
@@ -41,6 +41,6 @@ public class ExecutionSessionCreateOperation extends ChatSpaceDelegationOperatio
             DelegationFlags.text(flags, "--title"),
             DelegationFlags.text(flags, "--message"),
             mode,
-            cwd == null || cwd.isEmpty() ? null : cwd));
+            cwd));
   }
 }

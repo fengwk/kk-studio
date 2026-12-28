@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Checkout;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDirectoryProbe;
@@ -37,6 +38,7 @@ public class ChatSpaceForks {
   private final ChatSpaceService spaces;
   private final SessionDirectoryProbe directories;
   private final HarnessCommandAcceptanceOrchestrator acceptance;
+  private final ThreadOperationAdmission threadOperations;
   private final JdbcClient jdbc;
   private final TransactionTemplate write;
   private final EnvironmentHostQueries hostQueries;
@@ -52,11 +54,13 @@ public class ChatSpaceForks {
       PlatformTransactionManager transactions,
       EnvironmentHostQueries hostQueries,
       ObjectProvider<HostWorkspace> hostWorkspaces,
-      HarnessRuntime harness) {
+      HarnessRuntime harness,
+      ThreadOperationAdmission threadOperations) {
     this.access = access;
     this.spaces = spaces;
     this.directories = directories;
     this.acceptance = acceptance;
+    this.threadOperations = threadOperations;
     this.jdbc = jdbc;
     this.write = new TransactionTemplate(transactions);
     this.write.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -157,6 +161,7 @@ public class ChatSpaceForks {
                     new Created(session, thread, Long.toString(replay.get().createdTreeVersion())));
               }
               requireValidSourceCut(request);
+              threadOperations.requireFree(request.sourceThreadId());
               requireGroup(target, request.groupId());
               return Optional.<Created>empty();
             });
@@ -179,6 +184,7 @@ public class ChatSpaceForks {
                 return new Created(
                     session, thread, Long.toString(replay.get().createdTreeVersion()));
               }
+              threadOperations.requireFreeForBranch(request.sourceThreadId());
               if (prepared.stamp() == null) {
                 throw DomainException.notFound("session");
               }

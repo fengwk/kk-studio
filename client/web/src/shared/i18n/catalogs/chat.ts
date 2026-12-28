@@ -111,7 +111,6 @@ export const chatCatalog = {
   'ai.runtime.branch.branchName': { 'en-US': 'Thread name', 'zh-CN': '分支名称' },
   'ai.runtime.branch.firstMessage': { 'en-US': 'First message', 'zh-CN': '首条消息' },
   'ai.runtime.branch.forkEnvironment': { 'en-US': 'Environment', 'zh-CN': '环境' },
-  'ai.runtime.branch.forkCwd': { 'en-US': 'Working directory', 'zh-CN': '工作目录' },
   'ai.runtime.branch.yoloStartsOff': { 'en-US': 'YOLO starts off initially.', 'zh-CN': 'YOLO 初始关闭。' },
   'ai.runtime.branch.suggestedFork': { 'en-US': '{{title}} · Fork', 'zh-CN': '{{title}} · 副本' },
   'ai.chat.branch.forkSession': {

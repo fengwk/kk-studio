@@ -34,7 +34,7 @@ public final class ThreadInputDemand {
     for (ThreadCommand command : queued) {
       if (command.type().isMessage()
           || (command.payload() instanceof NotificationCommandPayload notification
-              && notification.notification().wakesModel(recipientKind))) {
+              && recipientKind.wakesModelFor(notification.notification()))) {
         return true;
       }
     }

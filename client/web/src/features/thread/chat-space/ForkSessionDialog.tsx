@@ -1,11 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
-import { HostDirectoryField } from '@/features/chat-space/HostDirectoryField'
-import { chatSpaceEnvironmentsQuery } from '@/features/chat-space/queries'
+import { WorkspaceDirectoryFields } from '@/features/chat-space/HostDirectoryField'
+import { chatSpaceEnvironmentsQuery, workspaceCapabilityQuery } from '@/features/chat-space/queries'
 import { chatSpaceTreeQuery } from '@/features/chat-space/chat-space-tree-query'
 import { apiErrorDetail, isDefiniteWriteFailure, request } from '@/shared/api/client'
-import type { ChatSpaceDTO, ChatSpaceForksRequest, ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO, ChatSpaceForksRequest, ChatSpaceTreeDTO, WorkspaceMode } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
@@ -61,6 +61,7 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const [groupSelection, setGroupSelection] = useState<string>()
   const [environmentId, setEnvironmentId] = useState(placement.environmentId)
   const [cwd, setCwd] = useState(placement.cwd)
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('MANAGED')
   const [continueWithoutDraft, setContinueWithoutDraft] = useState(false)
   const [frozen, setFrozen] = useState<ForkAttempt>()
   const normalizedTitle = normalizeThreadName(name)
@@ -76,6 +77,11 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   )
   const environments = useQuery(chatSpaceEnvironmentsQuery(space.id))
   const readyEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.status === 'READY'), [environments.data])
+  const readyEnvironment = readyEnvironments.find(item => item.id === environmentId)
+  const capability = useQuery(workspaceCapabilityQuery(space.id, readyEnvironment ? environmentId : ''))
+  const directoryReady = workspaceMode === 'MANAGED'
+    ? capability.data?.available === true
+    : /^(\/|[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(cwd.trim())
   const inheritedEnvironmentOffline = environmentId === placement.environmentId
     && environments.data?.some(item => item.id === placement.environmentId && item.status !== 'READY') === true
   const mutation = useMutation({
@@ -89,9 +95,8 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
   const error = frozen && !mutation.isPending ? t('chatSpace.createOutcomeUnknown')
     : mutation.error ? apiErrorDetail(mutation.error) ?? mutation.error.message
       : null
-  const absoluteCwd = /^(\/|[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(cwd.trim())
   const canCreate = normalizedTitle != null && (!hasUnsent || continueWithoutDraft)
-    && !environments.isError && !environments.isPending && absoluteCwd && readyEnvironments.some(item => item.id === environmentId)
+    && !environments.isError && !environments.isPending && directoryReady && Boolean(readyEnvironment)
   const disabled = mutation.isPending || frozen != null
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -101,7 +106,8 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
       spaceId: space.id,
       body: {
         sourceSessionId, sourceThreadId, turnEndEntryId, title: normalizedTitle,
-        environmentId, cwd,
+        environmentId, workspaceMode,
+        ...(workspaceMode === 'EXISTING' ? { cwd } : {}),
         ...(selectedGroupId ? { groupId: selectedGroupId } : {}),
       },
       key: createUuid(),
@@ -144,10 +150,13 @@ export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turn
         </FieldError>}
       </div>
       <div className="turn-cut-field">
-        <FieldLabel required htmlFor={`${inputId}-cwd`}>{t('ai.runtime.branch.forkCwd')}</FieldLabel>
-        <HostDirectoryField key={environmentId} id={`${inputId}-cwd`} label={t('ai.runtime.branch.forkCwd')}
-          spaceId={space.id} environmentId={readyEnvironments.find(item => item.id === environmentId)?.id}
-          value={cwd} disabled={disabled || environments.isError} onChange={setCwd} />
+        <WorkspaceDirectoryFields spaceId={space.id} environmentId={environmentId}
+          directoryEnvironmentId={readyEnvironment?.id ?? ''} workspaceMode={workspaceMode} cwd={cwd}
+          disabled={disabled || environments.isError} onChange={next => {
+            setWorkspaceMode(next.workspaceMode)
+            setCwd(next.cwd)
+          }} />
+        {workspaceMode === 'EXISTING' && <p className="chat-space-space-hint">{t('chatSpace.forkExistingHint')}</p>}
       </div>
       <p className="chat-space-space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
       {hasUnsent && <Checkbox checked={continueWithoutDraft} onChange={setContinueWithoutDraft}

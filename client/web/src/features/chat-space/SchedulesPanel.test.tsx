@@ -24,7 +24,7 @@ const emptyTree = { treeVersion: '0', groups: [], sessions: [] }
 const dailySchedule = {
   id: id(20), chatSpaceId: spaceId, title: 'Daily', message: 'Check', enabled: true,
   trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
-  ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, cwd: '/' }, version: '1',
+  ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '1',
 }
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const problem = (status: number, reason: string) => new Response(JSON.stringify({ title: 'Rejected', reason }), {
@@ -43,6 +43,7 @@ function stubScheduleRequests(postPath: string, schedules: unknown[], rejection?
     if (pathname === postPath && init?.method === 'POST') return post(init)
     if (pathname === schedulesPath) return json(schedules)
     if (pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+    if (pathname.endsWith('/workspace-capability')) return json({ available: true })
     if (pathname === `/api/chat-spaces/${spaceId}/environments` || pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
     if (pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
     throw new Error('Unexpected request: ' + pathname)
@@ -160,8 +161,10 @@ describe('SchedulesPanel', () => {
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments/${environmentId}/directories`) return json({ path: '/project', parent: '/', roots: ['/'], directories: [], hasMore: false })
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') return json({})
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
@@ -181,6 +184,8 @@ describe('SchedulesPanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Environment' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Environment' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Local (Yours)' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Directory type' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Use existing directory' }))
     fireEvent.change(within(dialog).getByRole('combobox', { name: 'Working directory' }), { target: { value: '/project/' } })
     await screen.findByText('No subfolders')
     fireEvent.click(screen.getByRole('button', { name: 'Folder' }))
@@ -192,7 +197,7 @@ describe('SchedulesPanel', () => {
     expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({
       title: 'Morning check', message: 'Review updates', agentId,
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' },
-      target: { type: 'NEW_SESSION', environmentId, cwd: '/project', groupId },
+      target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/project', groupId },
     })
     expect(new Headers(call?.[1]?.headers).get('Idempotency-Key')).toBeTruthy()
   })
@@ -202,7 +207,7 @@ describe('SchedulesPanel', () => {
     const rejected = outcome === 'rejection'
     const post = stubScheduleRequests(`/api/chat-spaces/${spaceId}/schedules`, [],
       rejected ? () => problem(409, 'IDEMPOTENCY_KEY_REUSED') : undefined)
-    renderPanel({ ...emptyTree, sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }] })
+    renderPanel({ ...emptyTree, sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Create schedule' }))
@@ -278,7 +283,7 @@ describe('SchedulesPanel', () => {
 
   const threadTree: ChatSpaceTreeDTO = {
     treeVersion: '0', groups: [],
-    sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }],
+    sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }],
   }
 
   function stubCreate(rejection?: Response) {
@@ -368,8 +373,10 @@ describe('SchedulesPanel', () => {
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments/${environmentId}/directories`) return json({ path: '/project', parent: '/', roots: ['/'], directories: [], hasMore: false })
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') return json({})
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
       if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
@@ -389,6 +396,8 @@ describe('SchedulesPanel', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Environment' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Environment' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Local (Yours)' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Directory type' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Use existing directory' }))
     fireEvent.change(within(dialog).getByRole('combobox', { name: 'Working directory' }), { target: { value: '/project/' } })
     await screen.findByText('No subfolders')
     fireEvent.click(screen.getByRole('button', { name: 'Trigger' }))
@@ -410,13 +419,14 @@ describe('SchedulesPanel', () => {
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), 'http://localhost')
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments` || url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
       if (url.pathname === '/api/platform/agents') return json([])
       return json({}, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderPanel({ treeVersion: '0', groups: [], sessions: [{ id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main' }], workspaceMode: 'EXISTING' }] })
+    renderPanel({ treeVersion: '0', groups: [], sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: id(15), title: 'main', cwd: '/work' }] }] })
 
     fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })
@@ -533,7 +543,7 @@ describe('SchedulesPanel', () => {
     const schedule = {
       id: id(30), chatSpaceId: spaceId, title: 'Morning', message: 'Check', enabled: true,
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00' }, timeZone: 'UTC',
-      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, cwd: '/' }, version: '1',
+      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '1',
     }
     let scheduleReads = 0
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -542,6 +552,7 @@ describe('SchedulesPanel', () => {
         if (reason === 'transport') throw new TypeError('offline')
         return new Response(JSON.stringify({ title: 'Conflict', reason }), { status, headers: { 'Content-Type': 'application/problem+json' } })
       }
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([])
@@ -561,7 +572,7 @@ describe('SchedulesPanel', () => {
     const schedule = {
       id: id(31), chatSpaceId: spaceId, title: 'Morning', message: 'Check', enabled: true,
       trigger: { type: 'REPEAT', frequency: 'DAILY', time: '09:00', catchUpMinutes: 10 }, timeZone: 'UTC',
-      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, cwd: '/' }, version: '2',
+      ownerUserId: userId, agentId, target: { type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/' }, version: '2',
     }
     let scheduleReads = 0
     const fetchMock = vi.fn<typeof fetch>(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -569,6 +580,7 @@ describe('SchedulesPanel', () => {
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
         return new Response(JSON.stringify({ title: 'Conflict', reason: 'STALE_VERSION' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
       }
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
       if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) { scheduleReads += 1; return json([schedule]) }
       if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
       if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
@@ -592,5 +604,118 @@ describe('SchedulesPanel', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1)
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('My unsaved edit')
     await waitFor(() => expect(scheduleReads).toBeGreaterThan(1))
+  })
+
+  it('sends workspaceMode without cwd for managed NEW_SESSION schedules', async () => {
+    const bodies: unknown[] = []
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && init?.method === 'POST') {
+        bodies.push(JSON.parse(String(init.body)))
+        return json({})
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
+      return json({}, 404)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { query } = renderPanel({ treeVersion: '0', groups: [], sessions: [] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create schedule' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create schedule' })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Title' }), { target: { value: 'Managed run' } })
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Message' }), { target: { value: 'Run in managed workspace' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Agent' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Assistant' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Environment' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Environment' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Local (Yours)' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Directory type' })).toHaveAttribute('data-value', 'MANAGED'))
+    await waitFor(() => expect(query.getQueryData(chatSpaceKeys.workspaceCapability(spaceId, environmentId))).toEqual({ available: true }))
+    expect(within(dialog).queryByRole('combobox', { name: 'Working directory' })).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create schedule' }))
+
+    await waitFor(() => expect(bodies).toHaveLength(1))
+    expect((bodies[0] as { target: unknown }).target).toEqual({
+      type: 'NEW_SESSION', environmentId, workspaceMode: 'MANAGED',
+    })
+  })
+
+  it.each(['CONTINUE', 'BRANCH'] as const)('never sends directory mode or cwd for %s schedule targets', async type => {
+    const branchId = id(15)
+    const schedule = {
+      ...dailySchedule, title: 'Continue run',
+      target: { type, threadId: branchId, workspaceMode: 'EXISTING', cwd: '/stale-path' },
+    }
+    const patches: { target?: unknown }[] = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { target: unknown }
+        patches.push(body)
+        return json({ ...schedule, ...body })
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([schedule])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments` || url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
+      return json({}, 404)
+    }))
+    renderPanel({ ...emptyTree, sessions: [{ workspaceMode: 'EXISTING', id: id(14), position: 0, environmentId: id(90), cwd: '/work', createdByUserId: userId, title: 'Source', threads: [{ id: branchId, title: 'main', cwd: '/work' }] }] })
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
+    const save = await screen.findByRole('button', { name: 'Save' })
+    await waitFor(() => expect(save).toBeEnabled())
+    fireEvent.click(save)
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]?.target).toEqual({ type, threadId: branchId })
+  })
+
+  it('does not assume MANAGED or overwrite the old cwd when editing a NEW_SESSION target without workspaceMode', async () => {
+    const schedule = {
+      ...dailySchedule,
+      target: { type: 'NEW_SESSION', environmentId, cwd: '/existing-kept' },
+    }
+    const patches: Array<{ target?: unknown }> = []
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname.endsWith('/workspace-capability')) return json({ available: true })
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule.id}` && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { target: unknown }
+        patches.push(body)
+        return json({ ...schedule, ...body })
+      }
+      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) return json([schedule])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/members`) return json([{ userId, username: 'Alex', role: 'OWNER' }])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: userId })])
+      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) return json([])
+      if (url.pathname === '/api/platform/agents') return json([{ id: agentId, name: 'Assistant' }])
+      return json({}, 404)
+    }))
+    renderPanel(emptyTree)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit schedule' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled())
+    const modeButton = screen.getByRole('button', { name: 'Directory type' })
+    expect(modeButton).toHaveAttribute('data-value', '')
+    expect(modeButton).toHaveTextContent('Choose directory type')
+    expect(screen.queryByRole('combobox', { name: 'Working directory' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(patches).toHaveLength(0)
+
+    fireEvent.click(modeButton)
+    fireEvent.click(await screen.findByRole('option', { name: 'Use existing directory' }))
+    expect(screen.getByRole('combobox', { name: 'Working directory' })).toHaveValue('/existing-kept')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]?.target).toEqual({
+      type: 'NEW_SESSION', environmentId, workspaceMode: 'EXISTING', cwd: '/existing-kept',
+    })
   })
 })

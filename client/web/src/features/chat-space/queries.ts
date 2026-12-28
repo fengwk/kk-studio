@@ -1,6 +1,7 @@
 import { mutationOptions, queryOptions, type QueryClient } from '@tanstack/react-query'
 import type { ChatSpaceMergeCreateDTO, ChatSpaceMergeDTO, ChatSpaceMergeStateDTO } from '@/shared/api/generated/contracts'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { request } from '@/shared/api/client'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
 import { getThreadMerge, listChatSpaceAgents, listChatSpaceEnvironments, listChatSpaceMembers, listChatSpaces, startThreadMerge } from './chat-space-api'
 
@@ -16,6 +17,31 @@ export const chatSpaceKeys = {
   threadMerges: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'thread-merges'] as const,
   threadMerge: (spaceId: string, threadId: string) => [...chatSpaceKeys.threadMerges(spaceId), threadId] as const,
   threadMergeDraft: (spaceId: string, targetThreadId: string) => [...chatSpaceKeys.space(spaceId), 'thread-merge-drafts', targetThreadId] as const,
+  workspaceCapability: (spaceId: string, environmentId: string) => [...chatSpaceKeys.space(spaceId), 'environments', environmentId, 'workspace-capability'] as const,
+  threadWorkspace: (spaceId: string, threadId: string) => [...chatSpaceKeys.space(spaceId), 'threads', threadId, 'workspace'] as const,
+  workspaceCheckpoint: (spaceId: string, threadId: string, turnEndEntryId: string) => [...chatSpaceKeys.threadWorkspace(spaceId, threadId), 'checkpoints', turnEndEntryId] as const,
+}
+
+export function workspaceCapabilityQuery(spaceId: string, environmentId: string) {
+  return queryOptions({
+    queryKey: chatSpaceKeys.workspaceCapability(spaceId, environmentId),
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/environments/{environmentId}/workspace-capability', {
+      path: { spaceId, environmentId },
+    }, { signal }),
+    enabled: Boolean(environmentId),
+    retry: false,
+  })
+}
+
+export function threadWorkspaceQuery(spaceId: string, threadId: string) {
+  return queryOptions({
+    queryKey: chatSpaceKeys.threadWorkspace(spaceId, threadId),
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace', {
+      path: { spaceId, threadId },
+    }, { signal }),
+    enabled: Boolean(threadId),
+    retry: false,
+  })
 }
 
 /** Spaces the user currently belongs to, including archived ones. */

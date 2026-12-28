@@ -652,9 +652,9 @@ block-beta
 | `root_thread_id` | `uuid` | `NOT NULL`，FK `harness_thread` | 本次 Stop 的目标 Thread，即停止子树的根 |
 | `root_stop_request_id` | `uuid` | `NOT NULL` | 无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID |
 | `stop_boundary_entry_id` | `uuid` | 可空，FK `harness_entry`，非空唯一 | 本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空 |
-| `cancel_reason` | `varchar(16)` | `NOT NULL` | 本节点的取消来源：USER、MODEL、OWNER_STOPPED 或 ACCESS_REVOKED |
-| `actor_id` | `uuid` | 可空 | 显式指定停止目标时的请求主体，仅目标 Thread 的回执保存 |
-| `control_id` | `uuid` | 可空 | 与 actor_id 同时存在，用于重放时校验原控制目标 |
+| `cancel_reason` | `varchar(16)` | `NOT NULL` | 该节点停止请求来源：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED；级联与撤权结果不唤醒 |
+| `actor_id` | `uuid` | 可空 | 无外键：由调用方提供的停止主体，仅用于显式停止请求的重放校验 |
+| `control_id` | `uuid` | 可空 | 无外键：停止目标可在控制授权持久化前取消；与 actor_id 成对保存原控制 ID |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 回执创建时间（毫秒精度） |
 
 #### `harness_shell_job`
