@@ -35,7 +35,7 @@ message Invoke {
 // Studio vouches for this identity on INVOKE; local IPC bearers never cross control.
 message ExecutionIdentity {
   string execution_id = 1;
-  string turn_id = 2;
+  string control_id = 2;
   string cwd = 3;
 }
 
@@ -218,7 +218,7 @@ message EnvOperationKey {
   Kind kind = 1;
   string operation_id = 2;
   string source_execution_id = 3;
-  string turn_id = 4;
+  string control_id = 4;
 }
 
 message EnvOperationReceiptResult {

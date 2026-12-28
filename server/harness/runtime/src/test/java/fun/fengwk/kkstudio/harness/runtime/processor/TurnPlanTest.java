@@ -194,7 +194,7 @@ class TurnPlanTest {
                 store,
                 baseline.threadId(),
                 new UserMessageCommandPayload(
-                    AgentMessage.user("switch model"), null, null, override, null)));
+                    AgentMessage.user("switch model"), null, override, null)));
     ThreadCommand plain =
         command(
             store,
@@ -405,7 +405,7 @@ class TurnPlanTest {
                 store,
                 baseline.threadId(),
                 new UserMessageCommandPayload(
-                    AgentMessage.user("new execution"), newIdentity, null, null, null)));
+                    AgentMessage.user("new execution"), newIdentity, null, null)));
 
     var plan =
         new TurnPlanBuilder()

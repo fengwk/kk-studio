@@ -503,7 +503,7 @@ class ExecutionActivityTest {
                             thread.id(),
                             thread.nextCommandSequence(),
                             new UserMessageCommandPayload(
-                                userMessagePayload("append").message(), identity, null, null, null),
+                                userMessagePayload("append").message(), identity, null, null),
                             tx.nextId(),
                             CREATION_REQUEST_HASH,
                             null,

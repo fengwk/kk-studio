@@ -28,8 +28,8 @@ import java.util.stream.Collectors;
  * REQUIRES_NEW}，也绝不吞掉底层 JDBC 异常。
  *
  * <p>时间域：due、lease 签发与有效性一律使用数据库 {@code statement_timestamp()} 截断到毫秒；调用方只提供相对 {@link
- * Duration}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。环境路由只影响 claim：{@code required_environment_id}
- * 非空时，要求事务内提供的环境集合包含所需环境。
+ * Duration}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。路由只影响 claim：{@code route_key} 是不透明 UUID
+ * 路由键，非空时要求事务内提供的可服务路由键集合包含该值；其业务含义完全由平台适配器决定。
  */
 public final class DurableWorkStore {
 
@@ -39,7 +39,7 @@ public final class DurableWorkStore {
   private static final String NOW = "date_trunc('milliseconds', statement_timestamp())";
 
   private static final String COLUMNS =
-      "target_id, available_at, wake_version, lease_token, lease_until, required_environment_id";
+      "target_id, available_at, wake_version, lease_token, lease_until, route_key";
 
   private static final RowMapper<DurableWork> WORK_MAPPER =
       (resultSet, rowNumber) ->
@@ -50,7 +50,7 @@ public final class DurableWorkStore {
                   resultSet.getLong("wake_version"),
                   resultSet.getObject("lease_token", UUID.class),
                   instant(resultSet.getTimestamp("lease_until")),
-                  resultSet.getObject("required_environment_id", UUID.class)));
+                  resultSet.getObject("route_key", UUID.class)));
 
   private static final RowMapper<Row> ROW_MAPPER =
       (resultSet, rowNumber) ->
@@ -68,7 +68,7 @@ public final class DurableWorkStore {
 
   private static final String INSERT_WORK =
       "insert into durable_work (target_kind, target_id, available_at, wake_version,"
-          + " lease_token, lease_until, required_environment_id)"
+          + " lease_token, lease_until, route_key)"
           + " values (?, ?, ?, ?, null, null, ?)"
           + " on conflict (target_kind, target_id) do nothing"
           + " returning "
@@ -82,14 +82,14 @@ public final class DurableWorkStore {
       "delete from durable_work where target_kind = ? and target_id = ?";
 
   /**
-   * claim 候选：目标类型、到期、无有效租约；环境亲和性通过平台在同一事务内提供的集合过滤。
+   * claim 候选：目标类型、到期、无有效租约；路由过滤只比较可服务路由键集合。
    *
-   * <p>无环境及各可服务环境分别按索引取首条，只对全局最早者尝试加锁。遇锁或行已变化时，在同一语句快照内从该排序键之后继续，避免锁住其他队首或遗漏同一路由后续行。
+   * <p>无路由键及各可服务路由键分别按索引取首条，只对全局最早者尝试加锁。遇锁或行已变化时，在同一语句快照内从该排序键之后继续，避免锁住其他队首或遗漏同一路由后续行。
    */
   private static final String CLAIM_NEXT =
       """
       with recursive due as not materialized (
-          select target_kind, target_id, available_at, required_environment_id
+          select target_kind, target_id, available_at, route_key
           from durable_work
           where target_kind = ? and available_at <= statement_timestamp()
             and (lease_until is null or lease_until <= statement_timestamp())
@@ -100,14 +100,14 @@ public final class DurableWorkStore {
           from attempts a
           cross join lateral (
               (select * from due
-               where required_environment_id is null
+               where route_key is null
                  and (available_at, target_id) > (a.last_due, a.last_id)
                order by available_at, target_id limit 1)
               union all
-              select routed.* from unnest(cast(? as uuid[])) env(id)
+              select routed.* from unnest(cast(? as uuid[])) route(key)
               cross join lateral (
                   select * from due
-                  where required_environment_id = env.id
+                  where route_key = route.key
                     and (available_at, target_id) > (a.last_due, a.last_id)
                   order by available_at, target_id limit 1
               ) routed
@@ -117,7 +117,7 @@ public final class DurableWorkStore {
               select w as work from durable_work w
               where w.target_kind = head.target_kind and w.target_id = head.target_id
                 and w.available_at = head.available_at
-                and w.required_environment_id is not distinct from head.required_environment_id
+                and w.route_key is not distinct from head.route_key
                 and (w.lease_until is null or w.lease_until <= statement_timestamp())
               for update skip locked
           ) taken on true
@@ -165,31 +165,30 @@ public final class DurableWorkStore {
     return request(targetId, Duration.ZERO, null);
   }
 
-  /** 请求一次立即 wake，并可选携带环境亲和性；已冻结的亲和性只允许传 null（不改变）或相同值。 */
-  public DurableWork request(UUID targetId, UUID requiredEnvironmentId) {
-    return request(targetId, Duration.ZERO, requiredEnvironmentId);
+  /** 请求一次立即 wake，并可选携带不透明路由键；已冻结的路由键只允许传 null（不改变）或相同值。 */
+  public DurableWork request(UUID targetId, UUID routeKey) {
+    return request(targetId, Duration.ZERO, routeKey);
   }
 
   /**
-   * 请求一次可延迟的 wake，并可选携带环境亲和性。
+   * 请求一次可延迟的 wake，并可选携带不透明路由键。
    *
    * <p>插入使用 {@code on conflict do nothing}，冲突后的更新在行锁下由 {@link WorkState#request} 计算，避免在 SQL 中复制跃迁。
    * {@code delay} 只作用于本次请求的 due，不改变已有更早的 due。
    */
-  public DurableWork request(UUID targetId, Duration delay, UUID requiredEnvironmentId) {
+  public DurableWork request(UUID targetId, Duration delay, UUID routeKey) {
     Duration delayValue =
         MillisecondTime.requireNonNegativeWholeMillisecondDuration(delay, "delay");
-    return request(targetId, () -> databaseNow().plus(delayValue), requiredEnvironmentId);
+    return request(targetId, () -> databaseNow().plus(delayValue), routeKey);
   }
 
-  private DurableWork request(
-      UUID targetId, Supplier<Instant> resolveDue, UUID requiredEnvironmentId) {
+  private DurableWork request(UUID targetId, Supplier<Instant> resolveDue, UUID routeKey) {
     Objects.requireNonNull(targetId, "targetId");
     return jdbc.inTransaction(
         () -> {
           while (true) {
             Instant due = resolveDue.get();
-            WorkState initial = WorkState.initial(due, requiredEnvironmentId);
+            WorkState initial = WorkState.initial(due, routeKey);
             Optional<DurableWork> inserted =
                 jdbc.queryOne(
                     INSERT_WORK,
@@ -198,7 +197,7 @@ public final class DurableWorkStore {
                     targetId,
                     Timestamp.from(initial.availableAt()),
                     initial.wakeVersion(),
-                    requiredEnvironmentId);
+                    routeKey);
             if (inserted.isPresent()) {
               notifyIfClaimable(targetId);
               return inserted.get();
@@ -209,7 +208,7 @@ public final class DurableWorkStore {
               // 竞争事务在 insert 冲突与 select 之间删除了行：按新建重试。
               continue;
             }
-            WorkState requested = existing.get().state().request(due, requiredEnvironmentId);
+            WorkState requested = existing.get().state().request(due, routeKey);
             update(targetId, requested);
             notifyIfClaimable(targetId);
             return new DurableWork(targetId, requested);
@@ -251,14 +250,14 @@ public final class DurableWorkStore {
     return locked.filter(row -> row.work().state().hasActiveLeaseAt(row.now())).map(Row::work);
   }
 
-  /** 领取下一条到期且无有效租约的 Work（无节点路由围栏）。 */
+  /** 领取下一条无路由键、到期且无有效租约的 Work（不做节点路由匹配）。 */
   public Optional<WorkClaim> claimNext(UUID leaseToken, Duration leaseDuration) {
     return claimNext(leaseToken, leaseDuration, () -> new UUID[0]);
   }
 
-  /** 领取下一条到期且无有效租约的 Work；带环境亲和性的行只在事务内查询的可服务集合内可见。 */
+  /** 领取下一条到期且无有效租约的 Work；带路由键的行只在事务内查询的可服务路由键集合内可见。 */
   public Optional<WorkClaim> claimNext(
-      UUID leaseToken, Duration leaseDuration, ServiceableEnvironments environments) {
+      UUID leaseToken, Duration leaseDuration, ServiceableRoutes routes) {
     UUID token = WorkState.requireLeaseToken(leaseToken);
     Duration lease =
         MillisecondTime.requireWholeMillisecondDuration(leaseDuration, "leaseDuration");
@@ -270,7 +269,7 @@ public final class DurableWorkStore {
                   ROW_MAPPER,
                   targetType,
                   "{"
-                      + Arrays.stream(environments.find())
+                      + Arrays.stream(routes.find())
                           .map(UUID::toString)
                           .collect(Collectors.joining(","))
                       + "}");
@@ -286,7 +285,7 @@ public final class DurableWorkStore {
                   claimed.wakeVersion(),
                   claimed.leaseToken(),
                   claimed.leaseUntil(),
-                  claimed.requiredEnvironmentId()));
+                  claimed.routeKey()));
         });
   }
 

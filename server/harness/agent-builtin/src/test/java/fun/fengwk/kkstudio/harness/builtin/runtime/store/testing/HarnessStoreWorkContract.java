@@ -1099,7 +1099,7 @@ public abstract class HarnessStoreWorkContract {
     forceWorkAvailable(dueTarget);
     assertEquals(1, environmentWaits(Instant.EPOCH, CURSOR_ZERO).size());
 
-    // server-side TOOL：没有冻结 required_environment_id，不进入环境等待。
+    // server-side TOOL：没有冻结环境 route_key，不进入环境等待。
     SeededTools serverSide = seedTools(store, 1);
     requestWork(new WorkTarget(WorkTargetType.TOOL, serverSide.toolIds().get(0)));
     List<PendingEnvironmentWait> waits = environmentWaits(Instant.EPOCH, CURSOR_ZERO);

@@ -14,7 +14,7 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentWorkRoutes;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
 import fun.fengwk.kkstudio.work.DurableWork;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
-import fun.fengwk.kkstudio.work.ServiceableEnvironments;
+import fun.fengwk.kkstudio.work.ServiceableRoutes;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
 import java.time.Duration;
@@ -152,7 +152,7 @@ final class PostgresqlWorkStore implements WorkStore {
     MillisecondTime.requireWholeMillisecondDuration(leaseDuration, "leaseDuration");
     tx.requireCanClaimWork();
     DurableWorkStore workStore = store(targetType);
-    ServiceableEnvironments routes = cachedRoutes(nodeInstanceId);
+    ServiceableRoutes routes = cachedRoutes(nodeInstanceId);
     for (int cleaned = 0; ; ) {
       Optional<WorkClaim> claimed = workStore.claimNext(leaseToken, leaseDuration, routes);
       if (claimed.isEmpty()) {
@@ -163,10 +163,10 @@ final class PostgresqlWorkStore implements WorkStore {
       if (!targetExists(target)) {
         workStore.delete(claim.targetId());
         log.warn(
-            "Deleted orphaned durable_work row while claiming: targetType={}, targetId={}, requiredEnvironmentId={}",
+            "Deleted orphaned durable_work row while claiming: targetType={}, targetId={}, routeKey={}",
             targetType,
             claim.targetId(),
-            claim.requiredEnvironmentId());
+            claim.routeKey());
         cleaned++;
         if (cleaned >= MAX_ORPHAN_CLEANUPS_PER_CLAIM) {
           tx.notifyChannel(DurableWorkStore.CHANNEL, targetType.value());
@@ -176,10 +176,7 @@ final class PostgresqlWorkStore implements WorkStore {
       }
       tx.recordWorkLock(target);
       tx.notifyWorkChanged(
-          target,
-          claim.requiredEnvironmentId() == null
-              ? null
-              : EnvironmentId.of(claim.requiredEnvironmentId()));
+          target, claim.routeKey() == null ? null : EnvironmentId.of(claim.routeKey()));
       return Optional.of(toClaimedWork(target, claim));
     }
   }
@@ -285,9 +282,9 @@ final class PostgresqlWorkStore implements WorkStore {
     tx.requireLocked(LockKey.thread(threadId));
   }
 
-  private ServiceableEnvironments cachedRoutes(UUID nodeInstanceId) {
+  private ServiceableRoutes cachedRoutes(UUID nodeInstanceId) {
     EnvironmentWorkRoutes delegate = new EnvironmentWorkRoutes(jdbc, nodeInstanceId);
-    return new ServiceableEnvironments() {
+    return new ServiceableRoutes() {
       private UUID[] cached;
 
       @Override
@@ -326,9 +323,7 @@ final class PostgresqlWorkStore implements WorkStore {
         claim.claimedWakeVersion(),
         claim.leaseToken(),
         claim.leaseUntil(),
-        claim.requiredEnvironmentId() == null
-            ? null
-            : EnvironmentId.of(claim.requiredEnvironmentId()));
+        claim.routeKey() == null ? null : EnvironmentId.of(claim.routeKey()));
   }
 
   private static WorkClaim toClaim(ClaimedWork claim) {

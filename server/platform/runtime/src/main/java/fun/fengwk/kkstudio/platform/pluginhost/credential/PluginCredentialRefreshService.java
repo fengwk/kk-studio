@@ -4,6 +4,8 @@ import lombok.extern.slf4j.Slf4j;
 
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthRejectedException;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialRefresher;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
@@ -100,12 +102,18 @@ public final class PluginCredentialRefreshService {
 
   private List<String> refreshablePluginIds() {
     return registry.plugins().stream()
-        .filter(plugin -> plugin.refresher().isPresent())
+        .filter(
+            plugin ->
+                plugin.authenticationSpec() instanceof PluginAuthSpec.DeepLink
+                    && plugin.refresher().isPresent())
         .map(plugin -> plugin.descriptor().pluginId())
         .toList();
   }
 
   private boolean refreshClaimed(PluginCredentialRow row) {
+    if (row.authKind() != PluginCredentialKind.DEEP_LINK) {
+      return false;
+    }
     Plugin plugin = registry.find(row.pluginId()).orElseThrow();
     PluginCredentialRefresher refresher = plugin.refresher().orElseThrow();
     if (!repository.ownsUnexpiredLease(row)) {
@@ -115,6 +123,7 @@ public final class PluginCredentialRefreshService {
         new PluginCredentialSnapshot(
             row.generation(),
             row.pluginId(),
+            row.authKind(),
             row.region(),
             row.expiresAt(),
             row.version(),

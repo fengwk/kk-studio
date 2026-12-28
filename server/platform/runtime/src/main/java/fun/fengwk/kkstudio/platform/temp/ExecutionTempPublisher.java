@@ -1,10 +1,9 @@
 package fun.fengwk.kkstudio.platform.temp;
 
+import fun.fengwk.kkstudio.common.hash.Sha256;
+
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -33,16 +32,8 @@ public interface ExecutionTempPublisher {
         filename,
         new ByteArrayInputStream(content),
         content.length,
-        sha256(content),
+        Sha256.hex(content),
         "application/octet-stream");
-  }
-
-  private static String sha256(byte[] content) {
-    try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new AssertionError(impossible);
-    }
   }
 
   /** Host-managed identity and absolute path of a published Temp file. */

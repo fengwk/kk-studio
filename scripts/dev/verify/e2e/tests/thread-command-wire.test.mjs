@@ -26,7 +26,7 @@ const threadDto = (threadId, { status = 'IDLE', executionControl = 'RUNNABLE', h
 const turnReceipt = (threadId, overrides = {}) => ({
   sessionId: cid(),
   threadId,
-  turnId: cid(),
+  controlId: cid(),
   commandSequence: 12,
   ...overrides,
 })
@@ -58,27 +58,27 @@ test('Start submits the exact head-bound turn request and validates its receipt'
   ]])
 })
 
-test('Append submits only its explicit turn identity and contents', async () => {
-  // 测试意图：Append 只指向回执给出的 active turn，不携带 Start 字段或 body 幂等键。
+test('Append submits only its explicit controlId and contents', async () => {
+  // 测试意图：Append 只指向回执给出的 controlId，不携带 Start 字段或 body 幂等键。
   const threadId = cid()
-  const turnId = cid()
+  const controlId = cid()
   const idempotencyKey = cid()
   const contents = [{ type: 'TEXT', text: 'append' }]
-  const receipt = turnReceipt(threadId, { turnId, commandSequence: 13 })
+  const receipt = turnReceipt(threadId, { controlId, commandSequence: 13 })
   let request
   await submitTurn({
     async request(path, options) {
       request = { path, options }
       return { status: 200, json: receipt }
     },
-  }, threadId, { idempotencyKey, turnId, contents })
+  }, threadId, { idempotencyKey, controlId, contents })
 
   assert.deepEqual(request, {
     path: `/api/harness/threads/${threadId}/turns`,
     options: {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
-      body: { turnId, contents },
+      body: { controlId, contents },
     },
   })
 })
@@ -89,14 +89,19 @@ test('submitTurn rejects malformed request/receipt and unexpected success status
   let called = false
   const ctx = { async request() { called = true; return { status: 200, json: turnReceipt(threadId) } } }
   await assert.rejects(submitTurn(ctx, threadId, { ...valid, unexpected: true }), /Start request fields/)
-  await assert.rejects(submitTurn(ctx, threadId, { ...valid, turnId: cid() }), /Append request fields/)
+  await assert.rejects(submitTurn(ctx, threadId, { ...valid, controlId: cid() }), /Append request fields/)
+  await assert.rejects(
+    submitTurn(ctx, threadId, { idempotencyKey: cid(), turnId: cid(), contents: valid.contents }),
+    /Legacy turnId append target/,
+  )
   assert.equal(called, false)
 
   for (const json of [
     { ...turnReceipt(threadId), threadId: cid() },
     { ...turnReceipt(threadId), commandSequence: 0 },
     { ...turnReceipt(threadId), unexpected: true },
-    { sessionId: cid(), threadId, turnId: cid() },
+    { ...turnReceipt(threadId), turnId: turnReceipt(threadId).controlId },
+    { sessionId: cid(), threadId, turnId: cid(), commandSequence: 12 },
   ]) {
     await assert.rejects(
       submitTurn({ request: async () => ({ status: 200, json }) }, threadId, valid),
@@ -113,7 +118,7 @@ test('submitTurn propagates HTTP errors without converting them to success', asy
   const error = new HttpError(409, '{"code":"TURN_TARGET_INACTIVE"}', `/api/harness/threads/${threadId}/turns`)
   await assert.rejects(
     submitTurn({ request: async () => { throw error } }, threadId, {
-      idempotencyKey: cid(), turnId: cid(), contents: [{ type: 'TEXT', text: 'append' }],
+      idempotencyKey: cid(), controlId: cid(), contents: [{ type: 'TEXT', text: 'append' }],
     }),
     (actual) => actual === error,
   )
@@ -122,7 +127,7 @@ test('submitTurn propagates HTTP errors without converting them to success', asy
 test('tool approval sends the exact authenticated, turn-bound PUT', async () => {
   // 走矩阵的真实 HTTP 传输，锁定审批的目标回合与 body 幂等键，避免仅在付费路径发现漂移。
   const threadId = cid()
-  const turnId = cid()
+  const controlId = cid()
   const decisionId = cid()
   const invocation = { id: cid(), status: 'READY' }
   const cookie = 'studio_session=wire-fixture'
@@ -139,7 +144,7 @@ test('tool approval sends the exact authenticated, turn-bound PUT', async () => 
     setStudioCookie(baseUrl, cookie)
     const ctx = { call: (...args) => httpJson(baseUrl, ...args) }
     assert.deepEqual(
-      await approveToolInvocation(ctx, threadId, invocation.id, { turnId, decision: 'ALLOW', decisionId }),
+      await approveToolInvocation(ctx, threadId, invocation.id, { controlId, decision: 'ALLOW', decisionId }),
       invocation,
     )
     assert.equal(requests.length, 1)
@@ -150,7 +155,7 @@ test('tool approval sends the exact authenticated, turn-bound PUT', async () => 
     assert.equal(request.headers.cookie, cookie)
     assert.equal(request.headers.origin, baseUrl)
     assert.equal(request.headers['idempotency-key'], undefined)
-    assert.deepEqual(JSON.parse(request.body), { turnId, decision: 'ALLOW', decisionId, reason: null })
+    assert.deepEqual(JSON.parse(request.body), { controlId, decision: 'ALLOW', decisionId, reason: null })
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
   }
@@ -160,10 +165,10 @@ test('tool approval rejects missing and non-canonical turn IDs before sending', 
   // 不允许把未观测到的活动回合或非 canonical 标识发给后端。
   const ctx = { call: () => assert.fail('invalid approval must not reach HTTP') }
   const options = { decision: 'ALLOW', decisionId: cid() }
-  for (const target of [{}, { turnId: null }, { turnId: 'not-a-uuid' }, { turnId: 'ABCDEF00-0000-4000-8000-000000000000' }]) {
+  for (const target of [{}, { controlId: null }, { controlId: 'not-a-uuid' }, { controlId: 'ABCDEF00-0000-4000-8000-000000000000' }]) {
     await assert.rejects(
       approveToolInvocation(ctx, cid(), cid(), { ...options, ...target }),
-      /expected canonical UUID turnId/,
+      /expected canonical UUID controlId/,
     )
   }
 })
@@ -193,7 +198,7 @@ test('cleanup reconciles a returned STALE_VERSION with a fresh snapshot and reje
   // UI HTTP calls return the problem response rather than throwing; the next snapshot decides whether to stop.
   for (const next of ['idle', 'active', 'other-conflict']) {
     const threadId = cid()
-    const turnId = cid()
+    const controlId = cid()
     let stopRequestId
     const calls = []
     const cleanup = stopThreadForCleanup({
@@ -204,11 +209,11 @@ test('cleanup reconciles a returned STALE_VERSION with a fresh snapshot and reje
           const idle = fresh && next === 'idle'
           return { status: 200, json: {
             thread: { ...threadDto(threadId, { status: idle ? 'IDLE' : 'RUNNING' }), version: fresh ? '7' : '6' },
-            activeTurnId: idle ? null : turnId,
+            activeControlId: idle ? null : controlId,
           } }
         }
         assert.equal(path, `/api/harness/threads/${threadId}/stop`)
-        assert.equal(body.turnId, turnId)
+        assert.equal(body.controlId, controlId)
         if (calls.length === 2) {
           stopRequestId = body.stopRequestId
           return { status: 409, json: { code: 'conflict', reason: next === 'other-conflict' ? 'TURN_TARGET_INACTIVE' : 'STALE_VERSION' } }
@@ -236,7 +241,7 @@ test('stopThread validates per-thread receipts', async () => {
   // 测试意图：Stop 结果的权威形状是每个受影响 Thread 一条回执。
   const threadId = cid()
   const stopRequestId = cid()
-  const turnId = cid()
+  const controlId = cid()
   const stoppedTurnEndEntryId = cid()
   const receipt = {
     threadId,
@@ -254,7 +259,7 @@ test('stopThread validates per-thread receipts', async () => {
     async call(method, path, body) {
       assert.equal(method, 'POST')
       assert.equal(path, `/api/harness/threads/${threadId}/stop`)
-      assert.deepEqual(body, { turnId, stopRequestId, expectedVersion: '1' })
+      assert.deepEqual(body, { controlId, stopRequestId, expectedVersion: '1' })
       return {
         status: 202,
         json: {
@@ -269,7 +274,7 @@ test('stopThread validates per-thread receipts', async () => {
       }
     },
   }
-  const stop = await stopThread(stopCtx, threadId, { turnId, stopRequestId, expectedVersion: '1' })
+  const stop = await stopThread(stopCtx, threadId, { controlId, stopRequestId, expectedVersion: '1' })
   assert.equal(stop.status, 'STOPPED')
   assert.equal(stop.thread.executionControl, 'STOPPED')
   assert.equal(stop.stoppedThreads[0].cancelledInputs[0].type, 'USER_MESSAGE')
@@ -287,7 +292,7 @@ test('stopThread validates per-thread receipts', async () => {
       stopThread(
         { call: async () => ({ status: 202, json: malformed }) },
         threadId,
-        { turnId, stopRequestId, expectedVersion: '1' },
+        { controlId, stopRequestId, expectedVersion: '1' },
       ),
     )
   }

@@ -292,10 +292,10 @@ class PostgresqlHarnessSchemaTest {
         agentExecutionId,
         envId);
 
-    // 3. durable_work 接受由模块定义的 target 与 required_environment_id。
+    // 3. durable_work 接受由模块定义的 target 与 route_key。
     jdbc.update(
         "insert into durable_work (target_kind, target_id, available_at, wake_version,"
-            + " required_environment_id) values ('CUSTOM_DRIVER', ?, now(), 1, ?)",
+            + " route_key) values ('CUSTOM_DRIVER', ?, now(), 1, ?)",
         threadId,
         envId);
 
@@ -306,7 +306,7 @@ class PostgresqlHarnessSchemaTest {
             () ->
                 jdbc.update(
                     "insert into durable_work (target_kind, target_id, available_at, wake_version,"
-                        + " required_environment_id) values ('custom', ?, now(), 1, ?)",
+                        + " route_key) values ('custom', ?, now(), 1, ?)",
                     UUID.randomUUID(),
                     envId));
     assertTrue(invalidType.getMessage().contains("ck_durable_work_target_kind"));
@@ -520,7 +520,7 @@ class PostgresqlHarnessSchemaTest {
         List.of(
             "builtin_model_invocation.error",
             "builtin_model_invocation.failed_attempts",
-            "builtin_model_invocation.group_execution",
+            "builtin_model_invocation.group_progress",
             "builtin_model_invocation.request_spec",
             "builtin_model_invocation.result",
             "builtin_model_invocation.stream_checkpoint",
@@ -631,12 +631,10 @@ class PostgresqlHarnessSchemaTest {
     // 索引必须保持既定形状；Work 的 claim 与过期扫描索引覆盖全部 target type。
     assertTrue(modelResult.contains("WHERE (result_entry_id IS NOT NULL)"));
     assertTrue(workAvailable.contains("(target_kind, available_at, target_id)"));
-    assertTrue(workAvailable.contains("WHERE (required_environment_id IS NULL)"));
-    String workEnvironment = indexDefinition("idx_durable_work_environment_available");
-    assertTrue(
-        workEnvironment.contains(
-            "(required_environment_id, target_kind, available_at, target_id)"));
-    assertTrue(workEnvironment.contains("WHERE (required_environment_id IS NOT NULL)"));
+    assertTrue(workAvailable.contains("WHERE (route_key IS NULL)"));
+    String workRoute = indexDefinition("idx_durable_work_route_available");
+    assertTrue(workRoute.contains("(route_key, target_kind, available_at, target_id)"));
+    assertTrue(workRoute.contains("WHERE (route_key IS NOT NULL)"));
     assertTrue(workLease.contains("(lease_until, target_kind, target_id)"));
     assertTrue(workLease.contains("WHERE (lease_until IS NOT NULL)"));
     assertTrue(threadParent.contains("(parent_thread_id)"));

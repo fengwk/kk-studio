@@ -56,7 +56,7 @@ it('maps Local Agents to their pinned Environment and Builtin Agents to null', a
     { id: 'env-b', name: 'B', ownerId: 'other', sharedInSpace: true, status: 'READY', capabilities: [] },
     { id: 'env-offline', name: 'Offline', ownerId: 'me', sharedInSpace: false, status: 'OFFLINE', capabilities: [] },
   ])
-  const base = { sharedSpaceCount: 0, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
+  const base = { sharedSpaceCount: 0, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([
     { ...base, id: 'builtin', name: 'Builtin', driver: 'builtin', environmentId: null },
     { ...base, id: 'local', name: 'Local', driver: 'local', environmentId: 'env-a', runtime: 'claude' },
@@ -90,7 +90,7 @@ it('keeps loaded placement choices when a background refetch fails', async () =>
   vi.spyOn(api, 'listChatSpaceAgents').mockResolvedValue([
     { id: 'shared', name: 'Shared', driver: 'builtin', ownerId: 'other', sharedInSpace: true },
   ])
-  const base = { sharedSpaceCount: 0, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
+  const base = { sharedSpaceCount: 0, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], version: '1', createdAt: 0, updatedAt: 0 }
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([
     { ...base, id: 'personal', name: 'Personal', driver: 'builtin', environmentId: null },
   ])

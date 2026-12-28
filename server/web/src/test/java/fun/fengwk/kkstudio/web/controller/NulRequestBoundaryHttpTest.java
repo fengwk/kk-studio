@@ -21,7 +21,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
 import fun.fengwk.kkstudio.platform.harness.local.LocalAnswerReceiptDTO;

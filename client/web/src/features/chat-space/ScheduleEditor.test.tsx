@@ -39,7 +39,7 @@ it('pins a Local Agent to its bound Environment for new sessions and disables cr
   expect(screen.getByRole('combobox', { name: 'Working directory' })).toHaveValue('')
 
   await choose('Target', 'Branch thread')
-  await choose('Source branch', 'Thread A')
+  await choose('Source thread', 'Thread A')
   await choose('Agent', 'Builtin Agent')
   fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
   expect(screen.getByRole('option', { name: 'Local Agent' })).toBeDisabled()
@@ -73,7 +73,7 @@ it('drops the old placement and timing fields when changing the target and trigg
   expect(directory).toHaveValue('/work')
   await choose('Target', 'Branch thread')
   expect(screen.queryByRole('combobox', { name: 'Working directory' })).not.toBeInTheDocument()
-  await choose('Source branch', 'Thread A')
+  await choose('Source thread', 'Thread A')
   await choose('Frequency', 'Hourly')
   fireEvent.change(screen.getByLabelText('Minute (0–59)'), { target: { value: '27' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))

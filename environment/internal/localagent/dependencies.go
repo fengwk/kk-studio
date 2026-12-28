@@ -132,27 +132,27 @@ func releaseAll(releases []func()) {
 	}
 }
 
-func (s *Service) installHolds(turnID, owner string, releases []func()) {
+func (s *Service) installHolds(nativeExecutionID, owner string, releases []func()) {
 	if len(releases) == 0 {
 		return
 	}
-	if s.tempHolds[turnID] == nil {
-		s.tempHolds[turnID] = make(map[string][]func())
+	if s.tempHolds[nativeExecutionID] == nil {
+		s.tempHolds[nativeExecutionID] = make(map[string][]func())
 	}
-	s.tempHolds[turnID][owner] = releases
+	s.tempHolds[nativeExecutionID][owner] = releases
 }
 
-func (s *Service) releaseOwnerLocked(turnID, owner string) {
-	releaseAll(s.tempHolds[turnID][owner])
-	delete(s.tempHolds[turnID], owner)
-	if len(s.tempHolds[turnID]) == 0 {
-		delete(s.tempHolds, turnID)
+func (s *Service) releaseOwnerLocked(nativeExecutionID, owner string) {
+	releaseAll(s.tempHolds[nativeExecutionID][owner])
+	delete(s.tempHolds[nativeExecutionID], owner)
+	if len(s.tempHolds[nativeExecutionID]) == 0 {
+		delete(s.tempHolds, nativeExecutionID)
 	}
 }
 
-func (s *Service) releaseHoldsLocked(turnID string) {
-	for owner := range s.tempHolds[turnID] {
-		s.releaseOwnerLocked(turnID, owner)
+func (s *Service) releaseHoldsLocked(nativeExecutionID string) {
+	for owner := range s.tempHolds[nativeExecutionID] {
+		s.releaseOwnerLocked(nativeExecutionID, owner)
 	}
 }
 
@@ -173,7 +173,7 @@ func (s *Service) recoverHolds() (err error) {
 				release, ok := s.temp.RestoreExecutionHold(key)
 				if !ok {
 					changed = true
-					slog.Warn("Local Temp hold not restorable from manifest; dropped", "turnId", id, "owner", owner, "entryId", key.EntryID)
+					slog.Warn("Local Temp hold not restorable from manifest; dropped", "nativeExecutionId", id, "owner", owner, "entryId", key.EntryID)
 					continue
 				}
 				keep = append(keep, key)

@@ -47,7 +47,7 @@ function snapshot(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    activeTurnId: null,
+    activeControlId: null,
     currentActorId: null,
     thread: {
       threadId,
@@ -100,7 +100,7 @@ async function mockHistorySpace(context: BrowserContext) {
     treeVersion: '1',
     groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
     sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session',
-      workspaceMode: 'MANAGED', branches: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }], environmentId: ENVIRONMENT_ID, cwd: null, createdByUserId: USER_ID }],
+      workspaceMode: 'MANAGED', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }], environmentId: ENVIRONMENT_ID, cwd: null, createdByUserId: USER_ID }],
   }
   const snapshots = new Map([[THREAD_ID, snapshot(THREAD_ID, SESSION_ID)]])
   const branchRequests: Array<{ spaceId: string; sourceId: string; body: ChatSpaceBranchCreateDTO }> = []
@@ -176,7 +176,7 @@ async function mockHistorySpace(context: BrowserContext) {
     ])
     if (path === '/api/harness/interactions' && method === 'GET') return json({ items: [], nextCursor: null, freshnessAt: null })
     if (path === '/api/platform/agents' && method === 'GET') return json([
-      { id: AGENT_ID, name: 'assistant', driver: 'builtin', environmentId: null, runtime: null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [],
+      { id: AGENT_ID, name: 'assistant', driver: 'builtin', environmentId: null, runtime: null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [],
         launchArgs: [], archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 },
     ])
     if (path === `/api/chat-spaces/${SPACE_ID}/environments/${ENVIRONMENT_ID}/directories` && method === 'POST') {
@@ -189,7 +189,7 @@ async function mockHistorySpace(context: BrowserContext) {
       const sourceSettings = snapshots.get(THREAD_ID)!.thread.branchSettings
       snapshots.set(FORKED_THREAD_ID, snapshot(FORKED_THREAD_ID, FORKED_SESSION_ID, HISTORY_MESSAGE, sourceSettings))
       const sourceSession = tree.sessions[0]!
-      const forkedSession = { ...sourceSession, id: FORKED_SESSION_ID, position: 1, title: body.title, branches: [{ id: FORKED_THREAD_ID, title: 'Main', cwd: '/work/fork' }] }
+      const forkedSession = { ...sourceSession, id: FORKED_SESSION_ID, position: 1, title: body.title, threads: [{ id: FORKED_THREAD_ID, title: 'Main', cwd: '/work/fork' }] }
       tree = { ...tree, treeVersion: '2', sessions: [...tree.sessions, forkedSession] }
       push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
         data: { fromCursor: '1', groups: [], sessions: [forkedSession], removedGroupIds: [], removedSessionIds: [] } })
@@ -199,7 +199,7 @@ async function mockHistorySpace(context: BrowserContext) {
     if (branchMatch && method === 'POST') {
       branchRequests.push({ spaceId: branchMatch[1]!, sourceId: branchMatch[2]!, body: request.postDataJSON() as ChatSpaceBranchCreateDTO })
       snapshots.set(BRANCHED_THREAD_ID, snapshot(BRANCHED_THREAD_ID, SESSION_ID))
-      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', turnId: 'f9000000-0000-4000-8000-000000000001' })
+      return json({ sessionId: SESSION_ID, threadId: BRANCHED_THREAD_ID, commandSequence: '1', controlId: 'f9000000-0000-4000-8000-000000000001' })
     }
     const threadMatch = path.match(/^\/api\/harness\/threads\/([^/]+)(?:\/(tree|compaction-availability))?$/)
     if (threadMatch) {
@@ -218,7 +218,7 @@ async function mockHistorySpace(context: BrowserContext) {
   return { branchRequests, forkRequests, unhandledApiRequests }
 }
 
-async function openMainBranch(page: Page) {
+async function openInitialThread(page: Page) {
   await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
   await page.getByRole('treeitem', { name: 'Main', exact: true }).click()
 }
@@ -227,7 +227,7 @@ test('composer history replays durable messages and restores the unsent scratch 
   const mock = await mockHistorySpace(context)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
 
   const pane = page.locator('.chat-space-thread-view')
   const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
@@ -244,12 +244,12 @@ test('forks a historical turn and restores its model settings', async ({ page, c
   const mock = await mockHistorySpace(context)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
 
   const turnEnd = page.locator(`[data-turn-end="${TURN_END_ENTRY_ID}"]`)
   await expect(turnEnd).toBeVisible()
-  await turnEnd.getByRole('button', { name: 'Fork to new session' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Fork to new session' })
+  await turnEnd.getByRole('button', { name: 'Fork session' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Fork session' })
   await expect(dialog.getByRole('textbox', { name: 'Session name' })).toHaveValue('Project session · Fork')
   await dialog.getByRole('button', { name: 'Create' }).click()
 
@@ -276,11 +276,11 @@ test('branches from a historical turn using the source thread and turn-end cut',
   const mock = await mockHistorySpace(context)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
 
   const turnEnd = page.locator(`[data-turn-end="${TURN_END_ENTRY_ID}"]`)
   await turnEnd.getByRole('button', { name: 'Branch from this turn' }).click()
-  const dialog = page.getByRole('dialog', { name: 'New execution branch' })
+  const dialog = page.getByRole('dialog', { name: 'New thread' })
   await dialog.getByRole('textbox', { name: 'First message' }).fill('Continue from this cut')
   await dialog.getByRole('button', { name: 'Create' }).click()
 
@@ -288,7 +288,7 @@ test('branches from a historical turn using the source thread and turn-end cut',
     spaceId: SPACE_ID,
     sourceId: THREAD_ID,
     body: {
-      title: 'assistant · Branch',
+      title: 'assistant · Thread',
       turnEndEntryId: TURN_END_ENTRY_ID,
       agentId: AGENT_ID,
       contents: [{ type: 'TEXT', text: 'Continue from this cut' }],

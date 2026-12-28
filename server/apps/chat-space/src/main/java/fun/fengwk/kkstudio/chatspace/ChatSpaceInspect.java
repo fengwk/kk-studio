@@ -29,7 +29,7 @@ class ChatSpaceInspect implements Operation {
   private enum Kind {
     GROUP,
     SESSION,
-    BRANCH
+    THREAD
   }
 
   private record Cursor(
@@ -111,8 +111,8 @@ class ChatSpaceInspect implements Operation {
         return forbidden();
       }
       entries =
-          harness.publicBranchPage(cursor.parentId(), cursor.afterId(), PAGE_SIZE + 1).stream()
-              .map(branch -> new Entry(Kind.BRANCH, branch.id(), branch.title(), null, null))
+          harness.publicThreadPage(cursor.parentId(), cursor.afterId(), PAGE_SIZE + 1).stream()
+              .map(thread -> new Entry(Kind.THREAD, thread.id(), thread.title(), null, null))
               .toList();
     } else {
       entries = directoryPage(cursor);
@@ -176,7 +176,7 @@ class ChatSpaceInspect implements Operation {
                       cursor.space(),
                       kind,
                       row.id(),
-                      kind == Kind.GROUP ? Kind.GROUP : Kind.BRANCH,
+                      kind == Kind.GROUP ? Kind.GROUP : Kind.THREAD,
                       null);
               return new Entry(
                   kind,
@@ -192,7 +192,7 @@ class ChatSpaceInspect implements Operation {
     return switch (kind) {
       case GROUP -> 0;
       case SESSION -> 1;
-      case BRANCH -> throw new IllegalArgumentException("branch is not a directory rank");
+      case THREAD -> throw new IllegalArgumentException("thread is not a directory rank");
     };
   }
 
@@ -211,8 +211,8 @@ class ChatSpaceInspect implements Operation {
     Kind scope = Kind.valueOf(fields[1]);
     Kind afterKind = Kind.valueOf(fields[3]);
     var cursor = new Cursor(space, scope, cursorId(fields[2]), afterKind, cursorId(fields[4]));
-    if (scope == Kind.BRANCH
-        || (scope == Kind.SESSION) != (afterKind == Kind.BRANCH)
+    if (scope == Kind.THREAD
+        || (scope == Kind.SESSION) != (afterKind == Kind.THREAD)
         || (scope == Kind.SESSION && cursor.parentId() == null)
         || !cursor.encode().equals(input)) {
       throw new IllegalArgumentException("invalid cursor fields");

@@ -57,6 +57,18 @@ public final class ModelGroupConfigCodec {
     }
   }
 
+  /** 把持久化成员读投影映射为展示 DTO，成员顺序保持输入顺序。 */
+  public static List<ModelGroupMemberDTO> toMemberDtos(List<ModelGroupMember> members) {
+    List<ModelGroupMemberDTO> result = new ArrayList<>(members.size());
+    for (ModelGroupMember member : members) {
+      ModelGroupMemberDTO dto = new ModelGroupMemberDTO();
+      dto.setModelName(member.modelName());
+      dto.setVariant(member.variant());
+      result.add(dto);
+    }
+    return List.copyOf(result);
+  }
+
   public String encode(ModelGroupConfigDTO group) {
     validateShape(group);
     try {

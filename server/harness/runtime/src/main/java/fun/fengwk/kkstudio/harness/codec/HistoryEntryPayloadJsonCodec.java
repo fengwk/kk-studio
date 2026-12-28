@@ -222,7 +222,7 @@ public final class HistoryEntryPayloadJsonCodec {
     attemptNode.put("thinking", attempt.thinking());
     node.set("attempt", attemptNode);
     ObjectNode modelNode = NODES.objectNode();
-    modelNode.put("modelName", value.model().modelName());
+    modelNode.put("modelRef", value.model().modelRef());
     if (value.model().variant() == null) {
       modelNode.putNull("variant");
     } else {
@@ -433,10 +433,10 @@ public final class HistoryEntryPayloadJsonCodec {
             JsonCodecSupport.text(attemptNode, "thinking"));
     ObjectNode modelNode = object(node.get("model"), "MODEL_ATTEMPT_FAILURE.model");
     JsonCodecSupport.requireFields(
-        modelNode, orderedSet("modelName", "variant"), "MODEL_ATTEMPT_FAILURE.model");
+        modelNode, orderedSet("modelRef", "variant"), "MODEL_ATTEMPT_FAILURE.model");
     ModelSelection model =
         ModelSelection.model(
-            JsonCodecSupport.text(modelNode, "modelName"),
+            JsonCodecSupport.text(modelNode, "modelRef"),
             modelNode.get("variant").isNull() ? null : JsonCodecSupport.text(modelNode, "variant"));
     Instant requestedAt =
         node.get("requestedAt").isNull()

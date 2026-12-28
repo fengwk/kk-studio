@@ -329,7 +329,7 @@ class HarnessExecutionEligibilityPostgresTest {
                             child,
                             sequence,
                             new UserMessageCommandPayload(
-                                AgentMessage.user("input"), identity, null, null, null),
+                                AgentMessage.user("input"), identity, null, null),
                             tx.nextId(),
                             "0".repeat(64),
                             null,
@@ -481,7 +481,7 @@ class HarnessExecutionEligibilityPostgresTest {
                               childId,
                               1,
                               new UserMessageCommandPayload(
-                                  AgentMessage.user("child"), identity, null, null, null),
+                                  AgentMessage.user("child"), identity, null, null),
                               tx.nextId(),
                               "0".repeat(64),
                               null,
@@ -782,7 +782,7 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         """
         insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
-            turn_id, copy_from_environment_id, receipt_environment_id,
+            control_id, copy_from_environment_id, receipt_environment_id,
             receipt_daemon_instance_id, probe_until, next_probe_at)
         values (?, 'COPY', ?, ?, ?, ?, ?, now(), now())
         """,

@@ -33,6 +33,8 @@ import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -228,7 +230,7 @@ class HarnessResponseCatalogTest {
 
   /** 历史只写入可解码的模型身份，解码失败说明数据已损坏，不能当作没有模型。 */
   @Test
-  void rejectsHistoryWhoseModelIsNotAFrozenIdentity() {
+  void rejectsHistoryWhoseModelRefIsNotCanonicalUuid() {
     AgentAccessQuery agents = mock(AgentAccessQuery.class);
     ModelRepository models = mock(ModelRepository.class);
     Entry failure =
@@ -243,7 +245,7 @@ class HarnessResponseCatalogTest {
                 Instant.EPOCH));
 
     assertEquals(
-        "invalid frozen model identity",
+        "modelRef must be a canonical UUID: model-a",
         assertThrows(
                 IllegalArgumentException.class,
                 () -> catalog(agents, models).lookup(List.of(), List.of(failure), List.of()))
@@ -365,7 +367,11 @@ class HarnessResponseCatalogTest {
                     MODEL_CONFIG)));
     HarnessResponseCatalog catalog =
         new HarnessResponseCatalog(
-            agents, models, treeActors, new ModelRuntimeConfigParser(JsonMapper.builder().build()));
+            agents,
+            models,
+            treeActors,
+            new ModelRuntimeConfigParser(JsonMapper.builder().build()),
+            driverRegistry());
     BranchSettings shared = new BranchSettings(sharedAgent, null);
 
     HarnessResponseCatalog.Lookup lookup =
@@ -390,7 +396,8 @@ class HarnessResponseCatalogTest {
             agents,
             mock(ModelRepository.class),
             actors,
-            new ModelRuntimeConfigParser(JsonMapper.builder().build()));
+            new ModelRuntimeConfigParser(JsonMapper.builder().build()),
+            driverRegistry());
     var receipt =
         new JobReceipt(
             "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "Review", "call", child, "done", null);
@@ -450,6 +457,17 @@ class HarnessResponseCatalogTest {
         agents,
         models,
         mock(HarnessThreadTreeActorQuery.class),
-        new ModelRuntimeConfigParser(JsonMapper.builder().build()));
+        new ModelRuntimeConfigParser(JsonMapper.builder().build()),
+        driverRegistry());
+  }
+
+  private static DriverRegistry driverRegistry() {
+    AgentDriver builtin = mock(AgentDriver.class);
+    when(builtin.id()).thenReturn("builtin");
+    when(builtin.publicSettingFields()).thenReturn(Set.of("modelId", "variant"));
+    AgentDriver local = mock(AgentDriver.class);
+    when(local.id()).thenReturn("local");
+    when(local.publicSettingFields()).thenReturn(Set.of("model", "effort"));
+    return new DriverRegistry(builtin, local);
   }
 }

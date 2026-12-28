@@ -56,7 +56,7 @@ function treeSnapshot(state: CollaborationState) {
   return {
     treeVersion: state.movedSession ? '2' : '1',
     groups: state.emptyDirectory ? [] : [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', workspaceMode: 'EXISTING', branches: [],
+    sessions: state.emptyDirectory ? [] : [{ id: SESSION_ID, groupId: state.movedSession ? null : GROUP_ID, position: 0, title: '', workspaceMode: 'EXISTING', threads: [],
       environmentId: OWNER_ENVIRONMENT_ID, cwd: '/work/research', createdByUserId: OWNER_ID }],
   }
 }
@@ -187,7 +187,7 @@ async function mockAccount(context: BrowserContext, account: Account, state: Col
     }
     if (path === '/api/platform/agents' && method === 'GET') {
       const agents = account.id === MEMBER_ID
-        ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [],
+        ? [{ id: MEMBER_AGENT_ID, name: MEMBER_AGENT, driver: 'builtin', tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [],
           archived: false, sharedSpaceCount: state.agentShared ? 1 : 0, version: '1', createdAt: 1, updatedAt: 1 }]
         : []
       await route.fulfill({ json: agents })
@@ -670,7 +670,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
     await mockAccount(context, { id: OWNER_ID, username: OWNER_USERNAME }, { invited: false, shared: false, agentShared: false,
       agentRequests: [], movedSession: false, emptyDirectory: false, emptyEnvironments: false, snapshotReadFailures: 0, shareFailures: 0, subscribers: [] })
     await context.route('**/api/platform/agents', route => route.fulfill({ json: [{ id: OWNER_AGENT_ID, name: OWNER_AGENT,
-      driver: 'builtin', tools: [], skillIds: ['skill'], useProjectSkills: false, subagentIds: [], launchArgs: [],
+      driver: 'builtin', tools: [], skillIds: ['skill'], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [],
       sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }] }))
     await page.setViewportSize({ width, height: 844 })
     await page.goto(`${HARNESS}?space=${SPACE_ID}&locale=${locale}`)

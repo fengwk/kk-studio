@@ -75,7 +75,7 @@ export function useThreadPresentation({
   return useMemo<ThreadPresentation>(() => ({
     viewKey: threadId,
     threadId: thread?.threadId ?? null,
-    name: thread?.parentThreadId && thread.name === 'main' ? null : thread?.name ?? null,
+    name: thread?.name ?? null,
     parentThreadId: thread?.parentThreadId ?? null,
     identity,
     act,

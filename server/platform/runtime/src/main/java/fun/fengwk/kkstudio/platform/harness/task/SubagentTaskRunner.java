@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentConfigProvider;
 import fun.fengwk.kkstudio.harness.tool.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
+import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -153,12 +154,11 @@ public class SubagentTaskRunner implements SubagentRunner {
                 turnId(request.invocationId()),
                 parentIdentity.actorId(),
                 parentIdentity.spaceId(),
-                snapshot.ref(),
+                AgentRuntimeAdapter.ref(snapshot),
                 parentIdentity.placement(),
                 delegationPath,
                 thread.headEntryId(),
                 authorizationEpoch),
-            null,
             new BranchSettings(snapshot.agentId(), null),
             preparationJson);
   }

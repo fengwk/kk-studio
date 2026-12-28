@@ -172,6 +172,7 @@ async function createMockCatalog(apiCtx, mock, state, suffix) {
     tools: [],
     skillIds: [],
     useProjectSkills: false,
+    allowDelegation: false,
     subagentIds: [],
     launchArgs: [],
   })

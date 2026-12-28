@@ -73,6 +73,7 @@ export async function provisionMockCatalog(
       tools,
       skillIds: [],
       useProjectSkills: false,
+      allowDelegation: false,
       subagentIds: [],
       launchArgs: [],
     })
@@ -85,7 +86,7 @@ export async function provisionMockCatalog(
 }
 
 /** 停止仍活动的 Thread，删除 Session 与目录资源；每步独立执行，有失败时写入产物并返回汇总错误，否则返回 null。 */
-export async function cleanupMockCatalog(ctx, catalog, { spaceId, sessionId, threadId, turnId }) {
+export async function cleanupMockCatalog(ctx, catalog, { spaceId, sessionId, threadId }) {
   const errors = []
   const step = async (label, action) => {
     try {
@@ -104,11 +105,11 @@ export async function cleanupMockCatalog(ctx, catalog, { spaceId, sessionId, thr
     ) {
       return
     }
-    assert(turnId, 'active turn ID required to stop the thread')
+    assert(snapshot.activeControlId, 'active controlId required to stop the thread')
     const { status, json } = await ctx.call(
       'POST',
       `/api/harness/threads/${encodeURIComponent(threadId)}/stop`,
-      { turnId, stopRequestId: cid(), expectedVersion: snapshot.thread.version },
+      { controlId: snapshot.activeControlId, stopRequestId: cid(), expectedVersion: snapshot.thread.version },
     )
     assert(status === 202, `stop status ${status}: ${JSON.stringify(json)}`)
     await waitForQuiescentThread(ctx, threadId, { timeoutMs: 60_000, intervalMs: 100 })

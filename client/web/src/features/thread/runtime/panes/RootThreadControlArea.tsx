@@ -33,7 +33,7 @@ export function RootThreadControlArea({
   hidden = false,
   interactionsEnabled = true,
   localInteractionsOnly = false,
-  nativeQuestionTurnId,
+  nativeQuestionControlId,
 }: {
   /** 执行根；null 表示尚未绑定根面板（新建草稿），不查询也不渲染交互卡片。 */
   rootThreadId: string | null
@@ -49,7 +49,7 @@ export function RootThreadControlArea({
   hidden?: boolean
   interactionsEnabled?: boolean
   localInteractionsOnly?: boolean
-  nativeQuestionTurnId?: string
+  nativeQuestionControlId?: string
 }) {
   const {
     composerRef,
@@ -97,7 +97,7 @@ export function RootThreadControlArea({
     >
       {rootThreadId == null || !interactionsEnabled
         ? null
-        : <RootInteractionList rootThreadId={rootThreadId} localOnly={localInteractionsOnly} nativeQuestionTurnId={nativeQuestionTurnId} />}
+        : <RootInteractionList rootThreadId={rootThreadId} localOnly={localInteractionsOnly} nativeQuestionControlId={nativeQuestionControlId} />}
       {notice}
       <ThreadComposer
         ref={composerRef}
@@ -155,10 +155,10 @@ function composerParts(contents: DialogueContent[]) {
  * 只在全局待处理页与工具状态行呈现。过滤后仍保留 `loadMore`，避免首页只有环境等待时
  * 把后续页的人工等待一并藏起来。
  */
-function RootInteractionList({ rootThreadId, localOnly, nativeQuestionTurnId }: {
+function RootInteractionList({ rootThreadId, localOnly, nativeQuestionControlId }: {
   rootThreadId: string
   localOnly: boolean
-  nativeQuestionTurnId?: string
+  nativeQuestionControlId?: string
 }) {
   const { t } = useI18n()
   const interactions = useRootInteractions()
@@ -179,7 +179,7 @@ function RootInteractionList({ rootThreadId, localOnly, nativeQuestionTurnId }: 
   const manualItems = manualInteractions(items).filter(item => {
     if (item.type !== 'LOCAL_QUESTION') return !localOnly
     // The pane's capabilities describe its root turn, not a delegated Local turn.
-    return item.threadId !== rootThreadId || item.turnId === nativeQuestionTurnId
+    return item.threadId !== rootThreadId || item.controlId === nativeQuestionControlId
   })
   if (manualItems.length === 0 && !isError && !hasMore) {
     return null

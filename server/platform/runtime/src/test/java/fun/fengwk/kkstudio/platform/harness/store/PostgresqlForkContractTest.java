@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseli
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.Set;
 import java.util.UUID;
 
 /** 真实 PostgreSQL 验证 fork 的历史持久化及创建重放。 */
@@ -37,7 +38,12 @@ class PostgresqlForkContractTest {
   void idleForkCopiesHistoryAndReplaysIdempotently() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     HarnessRuntime runtime =
-        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(
+                new FakeAgentDriver("builtin")
+                    .withPublicSettingFields(Set.of("modelId", "variant"))),
+            () -> null);
     Baseline baseline = seedThreadBaseline(store);
     UUID cut = stopAtVisibleTurn(runtime, baseline);
     var sourcePath = store.transaction(tx -> tx.entries().loadPath(cut));
@@ -92,7 +98,12 @@ class PostgresqlForkContractTest {
   void idleForkAccumulatesMetricsForCopiedInputTurn() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     HarnessRuntime runtime =
-        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(
+                new FakeAgentDriver("builtin")
+                    .withPublicSettingFields(Set.of("modelId", "variant"))),
+            () -> null);
     Baseline baseline = seedThreadBaseline(store);
     UUID cut = appendClosedInputTurn(store, baseline);
     var fork =

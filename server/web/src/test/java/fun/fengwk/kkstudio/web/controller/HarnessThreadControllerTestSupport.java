@@ -18,7 +18,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -80,7 +81,13 @@ abstract class HarnessThreadControllerTestSupport {
     hostQueries = mock(EnvironmentHostQueries.class);
     responseCatalog = mock(HarnessResponseCatalog.class);
     when(responseCatalog.lookup(any(), any(), any()))
-        .thenReturn(HarnessResponseCatalog.Lookup.empty());
+        .thenReturn(
+            new HarnessResponseCatalog.Lookup(
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                driver -> Set.of("modelId", "variant", "model", "effort")));
     activeTurn = mock(TurnIdentity.class);
     when(activeTurn.turnId()).thenReturn(id(500));
     when(runtime.findActiveTurn(any(UUID.class))).thenReturn(Optional.of(activeTurn));

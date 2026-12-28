@@ -173,7 +173,6 @@ class LocalAppendPostgresqlTest {
                                   AgentMessageRole.USER,
                                   List.of(new TextMessageContent("append-" + number))),
                               identity,
-                              identity.turnId(),
                               null,
                               null),
                           UUID.randomUUID(),
@@ -427,13 +426,20 @@ class LocalAppendPostgresqlTest {
   }
 
   @Test
-  void uncertainDeliveryIsMaterializedOnceAtEndAndNeverResent() {
+  void uncertainDeliveryIsReconciledByReceiptOnlyAndMaterializedOnceAtEnd() {
     frames("\"type\":\"text\",\"step\":1,\"text\":\"before\"");
     append(1);
     var steer = journal.reserveSteer(claim, route, snapshot(""));
     assertNotNull(steer);
     assertFalse(journal.recordSteer(claim, route, steer, snapshot("")));
-    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    for (int i = 0; i < 3; i++) {
+      var reconcile = journal.reserveSteer(claim, route, snapshot(""));
+      assertNotNull(reconcile);
+      assertTrue(reconcile.offered());
+      assertEquals(steer.requestId(), reconcile.requestId());
+      assertEquals(steer.input(), reconcile.input());
+      assertFalse(journal.recordSteer(claim, route, reconcile, snapshot("")));
+    }
     frames(
         "\"type\":\"step\",\"step\":1,\"continues\":false",
         "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
@@ -447,6 +453,311 @@ class LocalAppendPostgresqlTest {
                         && error.error().code().equals("LOCAL_INPUT_UNCERTAIN"))
             .count());
     assertNull(journal.reserveSteer(claim, route, snapshot("")));
+  }
+
+  private Snapshot errorSnapshot(String code) {
+    return new Snapshot(
+        State.RUNNING,
+        History.COMPLETE,
+        "append",
+        0,
+        sequence,
+        code,
+        "",
+        "",
+        null,
+        false,
+        NoStart.UNSPECIFIED);
+  }
+
+  private JsonNode turnJournal() {
+    return store.readSnapshot(
+        tx ->
+            HarnessJson.STRICT_DECIMAL.readTree(
+                privateStore(tx).find(run).orElseThrow().journal()));
+  }
+
+  private List<String> appliedTexts() {
+    return history().stream()
+        .map(Entry::payload)
+        .filter(MessagePayload.class::isInstance)
+        .map(MessagePayload.class::cast)
+        .filter(message -> message.message().role() == AgentMessageRole.USER)
+        .flatMap(message -> message.message().contents().stream())
+        .filter(TextMessageContent.class::isInstance)
+        .map(TextMessageContent.class::cast)
+        .map(TextMessageContent::text)
+        .filter(text -> text.startsWith("append-"))
+        .toList();
+  }
+
+  @Test
+  void queuedSteerBlocksLaterSteerUntilNextTurnBoundary() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    append(2);
+    var steer = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(steer);
+    assertTrue(journal.recordSteer(claim, route, steer, errorSnapshot("INVALID_INPUT")));
+    assertEquals("QUEUED", turnJournal().path("steerReceipts").path("steer:1").asString());
+    for (int i = 0; i < 3; i++) {
+      assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    }
+    verify(preparation, times(1)).input(any(), any());
+    assertFalse(turnJournal().path("steerReceipts").has("steer:2"));
+
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    exit();
+    assertEquals(List.of(), appliedTexts());
+    var next = advanceThread();
+    assertEquals(
+        List.of("append-1", "append-2"),
+        LocalAgentDriver.decodePlan(next.plan()).inputs().stream()
+            .filter(input -> input.type() == LocalTurnPlan.InputType.TEXT)
+            .map(LocalTurnPlan.Input::value)
+            .toList());
+    assertEquals(List.of("append-1", "append-2"), appliedTexts());
+    store.readSnapshot(
+        tx -> {
+          for (int i = 1; i <= 2; i++) {
+            assertEquals(
+                next.startEntryId(),
+                tx.commands().find(seed.threadId(), i).orElseThrow().appliedEntryId());
+          }
+          return null;
+        });
+  }
+
+  @Test
+  void oversizedPreparedSteerQueuesLocallyAndBlocksLaterSteer() {
+    doAnswer(
+            call ->
+                new PostgresqlLocalTurnJournal.Prepared<>(
+                    new Input("x".repeat(16 * 1024 + 1), List.of()), List.of()))
+        .when(preparation)
+        .input(any(), any());
+    append(1);
+    append(2);
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    verify(preparation, times(1)).input(any(), any());
+    assertEquals("QUEUED", turnJournal().path("steerReceipts").path("steer:1").asString());
+    assertFalse(turnJournal().path("steerReceipts").has("steer:2"));
+  }
+
+  @Test
+  void deliveredSteerIsFollowedWithoutWaitingForAnswerAndAppliedInOrder() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    append(2);
+    deliver(1);
+    var second = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(second);
+    assertFalse(second.offered());
+    assertEquals("steer:2", second.requestId());
+    assertTrue(journal.recordSteer(claim, route, second, snapshot("{\"kind\":\"accepted\"}")));
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:1\"",
+        "\"type\":\"text\",\"step\":2,\"text\":\"second\"",
+        "\"type\":\"step\",\"step\":2,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:2\"",
+        "\"type\":\"text\",\"step\":3,\"text\":\"third\"",
+        "\"type\":\"step\",\"step\":3,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    applied(1, 2);
+    applied(2, 3);
+    assertEquals(List.of("append-1", "append-2"), appliedTexts());
+  }
+
+  @Test
+  void lostSteerReplyBlocksLaterCommandsAndReconcilesByReceiptOnlyUntilConfirmed() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    append(2);
+    var original = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(original);
+
+    var reconcile = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(reconcile);
+    assertTrue(reconcile.offered());
+    assertEquals(original.requestId(), reconcile.requestId());
+    assertEquals(original.input(), reconcile.input());
+    assertFalse(journal.recordSteer(claim, route, reconcile, errorSnapshot("DELIVERY_UNKNOWN")));
+    assertEquals(
+        "DELIVERY_UNKNOWN", turnJournal().path("steerReceipts").path("steer:1").asString());
+
+    var again = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(again);
+    assertTrue(again.offered());
+    assertEquals(original.requestId(), again.requestId());
+    assertEquals(original.input(), again.input());
+    verify(preparation, times(1)).input(any(), any());
+
+    assertTrue(journal.recordSteer(claim, route, again, snapshot("{\"kind\":\"accepted\"}")));
+    assertTrue(turnJournal().path("pendingSteer").isMissingNode());
+    deliver(2);
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:1\"",
+        "\"type\":\"text\",\"step\":2,\"text\":\"second\"",
+        "\"type\":\"step\",\"step\":2,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:2\"",
+        "\"type\":\"text\",\"step\":3,\"text\":\"third\"",
+        "\"type\":\"step\",\"step\":3,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    applied(1, 2);
+    applied(2, 3);
+    assertEquals(List.of("append-1", "append-2"), appliedTexts());
+  }
+
+  @Test
+  void receiptOnlyRejectionSettlesOriginalAsQueuedWithoutRedelivery() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    append(2);
+    var original = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(original);
+    assertFalse(journal.recordSteer(claim, route, original, snapshot("")));
+
+    var reconcile = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(reconcile);
+    assertTrue(reconcile.offered());
+    assertFalse(journal.recordSteer(claim, route, reconcile, errorSnapshot("NOT_ACTIVE")));
+    var retry = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(retry);
+    assertTrue(retry.offered());
+    assertTrue(
+        journal.recordSteer(
+            claim, route, retry, snapshot("{\"kind\":\"rejected\",\"code\":\"not_active\"}")));
+    assertEquals("QUEUED", turnJournal().path("steerReceipts").path("steer:1").asString());
+    assertTrue(turnJournal().path("pendingSteer").isMissingNode());
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    assertEquals(List.of(), appliedTexts());
+    exit();
+    var next = advanceThread();
+    assertEquals(List.of("append-1", "append-2"), appliedTexts());
+    assertEquals(
+        next.startEntryId(),
+        store.readSnapshot(
+            tx -> tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId()));
+  }
+
+  @Test
+  void inputEventBeforeReceiptConfirmsPendingSteerWithoutHostQuery() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    append(2);
+    var original = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(original);
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:1\"");
+
+    var next = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(next);
+    assertFalse(next.offered());
+    assertEquals("steer:2", next.requestId());
+    assertEquals("DELIVERED", turnJournal().path("steerReceipts").path("steer:1").asString());
+    assertFalse(journal.recordSteer(claim, route, original, snapshot("{\"kind\":\"accepted\"}")));
+    assertTrue(journal.recordSteer(claim, route, next, snapshot("{\"kind\":\"accepted\"}")));
+
+    frames(
+        "\"type\":\"text\",\"step\":2,\"text\":\"second\"",
+        "\"type\":\"step\",\"step\":2,\"continues\":true",
+        "\"type\":\"input\",\"requestId\":\"steer:2\"",
+        "\"type\":\"text\",\"step\":3,\"text\":\"third\"",
+        "\"type\":\"step\",\"step\":3,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    applied(1, 2);
+    applied(2, 3);
+    assertEquals(List.of("append-1", "append-2"), appliedTexts());
+  }
+
+  @Test
+  void stopWithPendingSteerPreservesOnceAndIgnoresLateReceiptAndFrames() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"before\"");
+    append(1);
+    var original = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(original);
+    var runtime = localRuntime();
+    long version =
+        store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().version());
+    runtime.stopTurn(
+        new TurnStopCommand(
+            seed.threadId(), seed.actor(), identity().turnId(), UUID.randomUUID(), version));
+
+    assertEquals(List.of("append-1"), appliedTexts());
+    assertTrue(turnJournal().path("pendingSteer").isMissingNode());
+    assertNotNull(
+        store.readSnapshot(
+            tx -> tx.commands().find(seed.threadId(), 1).orElseThrow().appliedEntryId()));
+    assertEquals(
+        "CANCELLED",
+        store.readSnapshot(tx -> privateStore(tx).find(run).orElseThrow().terminalStatus()));
+    var stopped = history();
+    var stoppedJournal = turnJournal();
+
+    assertFalse(journal.recordSteer(claim, route, original, snapshot("{\"kind\":\"accepted\"}")));
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    assertEquals(stoppedJournal, turnJournal());
+    sequence++;
+    journal.commitEvents(
+        claim,
+        route,
+        List.of(
+            new Event(
+                run,
+                "append",
+                sequence,
+                EventKind.RECORD,
+                "{\"type\":\"input\",\"streamEpoch\":\"append\",\"seq\":"
+                    + sequence
+                    + ",\"requestId\":\"steer:1\"}",
+                false)));
+    sequence++;
+    journal.commitEvents(
+        claim, route, List.of(new Event(run, "append", sequence, EventKind.EXIT, null, true)));
+    assertEquals(stopped, history());
+    assertEquals(List.of("append-1"), appliedTexts());
+  }
+
+  @Test
+  void pendingOnlySteerWithoutReceiptMaterializesOnceAtTurnEnd() {
+    frames("\"type\":\"text\",\"step\":1,\"text\":\"first\"");
+    append(1);
+    assertNotNull(journal.reserveSteer(claim, route, snapshot("")));
+    assertTrue(turnJournal().path("steerReceipts").isMissingNode());
+
+    frames(
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    applied(1, 2);
+    assertEquals(List.of("append-1"), appliedTexts());
+    assertEquals(
+        1,
+        history().stream()
+            .filter(
+                e ->
+                    e.payload() instanceof AssistantErrorPayload error
+                        && error.error().code().equals("LOCAL_INPUT_UNCERTAIN"))
+            .count());
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    assertEquals(
+        0L,
+        jdbc()
+            .queryForObject(
+                "select count(*) from harness_thread_command where thread_id = ? and applied_entry_id is null and cancelled_at is null",
+                Long.class,
+                seed.threadId()));
   }
 
   @Test
@@ -1025,7 +1336,6 @@ class LocalAppendPostgresqlTest {
                                   AgentMessageRole.USER,
                                   List.of(new TextMessageContent("append-" + number))),
                               start.identity(),
-                              null,
                               start.settings(),
                               canonical),
                           UUID.randomUUID(),

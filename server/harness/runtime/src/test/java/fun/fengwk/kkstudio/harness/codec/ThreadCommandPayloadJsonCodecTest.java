@@ -71,7 +71,7 @@ class ThreadCommandPayloadJsonCodecTest {
   void rejectsUnknownOrWrongTypedIdentityFields() {
     List<ThreadCommandPayload> payloads =
         List.of(
-            new UserMessageCommandPayload(user("user"), identity(), null, null, null),
+            new UserMessageCommandPayload(user("user"), identity(), null, null),
             new CustomMessageCommandPayload(user("custom"), identity()));
     for (ThreadCommandPayload payload : payloads) {
       ObjectNode encoded = codec.encodeNode(payload);
@@ -101,7 +101,7 @@ class ThreadCommandPayloadJsonCodecTest {
   void rejectsIncompleteIdentityFields() {
     List<ThreadCommandPayload> payloads =
         List.of(
-            new UserMessageCommandPayload(user("user"), identity(), null, null, null),
+            new UserMessageCommandPayload(user("user"), identity(), null, null),
             new CustomMessageCommandPayload(user("custom"), identity()));
     for (ThreadCommandPayload payload : payloads) {
       ObjectNode encoded = codec.encodeNode(payload);

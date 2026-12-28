@@ -39,7 +39,7 @@ const MESSAGE = 'Route-level thread renderer check'
 const CREATED_MESSAGE = 'Created session thread is active'
 const LOCAL_TOOL_ENTRY_ID = 'fa000000-0000-4000-8000-0000000000a1'
 const LOCAL_EXECUTION_ID = 'fa000000-0000-4000-8000-000000000001'
-const LOCAL_TURN_ID = 'fa000000-0000-4000-8000-000000000002'
+const LOCAL_CONTROL_ID = 'fa000000-0000-4000-8000-000000000002'
 const LOCAL_USER_ENTRY_ID = 'fa000000-0000-4000-8000-000000000003'
 const LOCAL_ASSISTANT_ENTRY_ID = 'fa000000-0000-4000-8000-000000000004'
 const LOCAL_TURN_END_ENTRY_ID = 'fa000000-0000-4000-8000-000000000005'
@@ -69,13 +69,13 @@ function entrySettings(settings: HarnessBranchSettingsDTO) {
 const tree = {
   treeVersion: '1',
   groups: [{ id: GROUP_ID, parentId: null, name: 'Projects', position: 0 }],
-  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', workspaceMode: 'EXISTING', branches: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }, { id: REVIEW_THREAD_ID, title: 'Review', cwd: '/work/project' }],
+  sessions: [{ id: SESSION_ID, groupId: GROUP_ID, position: 0, title: 'Project session', workspaceMode: 'EXISTING', threads: [{ id: THREAD_ID, title: 'Main', cwd: '/work/project' }, { id: REVIEW_THREAD_ID, title: 'Review', cwd: '/work/project' }],
     environmentId: ENVIRONMENT_ID, cwd: '/work/project', createdByUserId: USER_ID }],
 }
 const otherTree = {
   treeVersion: '1', groups: [], sessions: [{ id: OTHER_SESSION_ID, groupId: null, position: 0,
     title: 'B session',
-    workspaceMode: 'EXISTING', branches: [{ id: OTHER_THREAD_ID, title: 'B main', cwd: '/work/space-b' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
+    workspaceMode: 'EXISTING', threads: [{ id: OTHER_THREAD_ID, title: 'B main', cwd: '/work/space-b' }], environmentId: OTHER_ENVIRONMENT_ID, cwd: '/work/space-b', createdByUserId: USER_ID }],
 }
 
 function completedHead(turnCount: number) {
@@ -129,7 +129,7 @@ function mockThreadSnapshot(
   ] : []
   return {
     jobs: [],
-    activeTurnId: null,
+    activeControlId: null,
     currentActorId: null,
     thread: {
       threadId, name: 'assistant', sessionId,
@@ -145,7 +145,7 @@ function mockThreadSnapshot(
       payload: { settings: entrySettings(branchSettings) }, createdAt: 0, usageCost: null },
     ...(localTurn ? localEntries : tempAttachment ? tempEntries : messageEntries)],
     queuedCommands: [], activeAssistantOutput: null, generationFailures: [], toolInvocations: [], stopReceipts: [],
-    unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, turnId: LOCAL_TURN_ID, actorId,
+    unconfirmedExecutions: localTurn && !abandoned ? [{ executionId: LOCAL_EXECUTION_ID, controlId: LOCAL_CONTROL_ID, actorId,
       expectedVersion: '7', kind: 'LOCAL_TURN', registeredAt: 1 }] : [],
   }
 }
@@ -178,7 +178,7 @@ async function mockChatSpace(
     const withQueue = threadId === THREAD_ID && queuedCommands.length > 0
       ? {
           ...snapshot,
-          activeTurnId: 'f9000000-0000-4000-8000-000000000099',
+          activeControlId: 'f9000000-0000-4000-8000-000000000099',
           thread: { ...snapshot.thread, status: 'RUNNING' as const },
           queuedCommands,
         }
@@ -387,7 +387,7 @@ async function mockChatSpace(
       if (sharedLocalSnapshot) return json([])
       return json([{ id: AGENT_ID, name: 'assistant', driver: localTurn ? 'local' : 'builtin',
         environmentId: localTurn ? ENVIRONMENT_ID : null,
-        runtime: localTurn ? 'claude' : null, tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [],
+        runtime: localTurn ? 'claude' : null, tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [],
         archived: false, sharedSpaceCount: 0, version: '1', createdAt: 1, updatedAt: 1 }, ...(overrideAgents ? [
         { id: LOCAL_AGENT_ID, name: 'local owner', driver: 'local', environmentId: ENVIRONMENT_ID, runtime: 'claude', model: 'sonnet', effort: 'high', archived: false },
       ] : [])])
@@ -423,7 +423,7 @@ async function mockChatSpace(
       expect(body).toEqual({ title: 'Created from space', environmentId: ENVIRONMENT_ID, agentId: AGENT_ID, workspaceMode: 'EXISTING', cwd: '/work/project' })
       created = { threadId: NEW_THREAD_ID, sessionId: NEW_SESSION_ID }
       snapshots.set(NEW_THREAD_ID, { sessionId: NEW_SESSION_ID })
-      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, position: 1, title: String(body.title), workspaceMode: 'EXISTING', branches: [{ id: NEW_THREAD_ID, title: 'Main', cwd: '/work/project' }] }
+      const item = { ...tree.sessions[0]!, id: NEW_SESSION_ID, position: 1, title: String(body.title), workspaceMode: 'EXISTING', threads: [{ id: NEW_THREAD_ID, title: 'Main', cwd: '/work/project' }] }
       push?.({ type: 'event', resource: { kind: 'chat-space-tree', id: SPACE_ID }, name: 'delta', cursor: '2',
         data: { fromCursor: '1', groups: [], sessions: [item], removedGroupIds: [], removedSessionIds: [] } })
       return json({ ...created, treeVersion: '2' })
@@ -440,7 +440,7 @@ async function mockChatSpace(
     const yoloMatch = path.match(/^\/api\/harness\/threads\/([0-9a-f-]+)\/yolo$/)
     if (method === 'PUT' && yoloMatch) {
       const body = request.postDataJSON() as Record<string, unknown>
-      expect(body.turnId).toBeNull()
+      expect(body.controlId).toBeNull()
       yoloWrites.push(body)
       yoloEnabled = body.yoloEnabled === true
       return json(snapshotFor(yoloMatch[1]!, snapshots.get(yoloMatch[1]!)!.sessionId).thread)
@@ -500,7 +500,7 @@ async function mockChatSpace(
           data: snapshotFor(threadId, current.sessionId, text) }
         expect(decodeServerMessage(JSON.stringify(updated))).toMatchObject({ type: 'event' })
         push?.(updated)
-        return json({ sessionId: current.sessionId, threadId, commandSequence: '1', turnId: 'f9000000-0000-4000-8000-000000000001' })
+        return json({ sessionId: current.sessionId, threadId, commandSequence: '1', controlId: 'f9000000-0000-4000-8000-000000000001' })
       }
     }
 
@@ -528,7 +528,7 @@ async function mockChatSpace(
     deleteReview: () => {
       snapshots.delete(REVIEW_THREAD_ID)
       directory = { ...tree, treeVersion: '2', sessions: tree.sessions.map(item => ({
-        ...item, branches: item.branches.filter(branch => branch.id !== REVIEW_THREAD_ID),
+        ...item, threads: item.threads.filter(thread => thread.id !== REVIEW_THREAD_ID),
       })) }
     },
   }
@@ -610,8 +610,8 @@ test('Status navigation cannot consume a stale cross-space target after access i
   expect(mock.unhandledApiRequests).toEqual([])
 })
 
-// A session row expands the directory; a branch row opens the corresponding Thread.
-async function openMainBranch(page: Page) {
+// A session row expands the directory; a Thread row opens the corresponding Thread.
+async function openInitialThread(page: Page) {
   await page.getByRole('treeitem', { name: 'Project session', exact: true }).click()
   await page.getByRole('treeitem', { name: 'Main', exact: true }).click()
 }
@@ -625,7 +625,7 @@ test('production ChatSpace opens and sends to a directory thread, then creates a
   const mock = await mockChatSpace(context)
   await page.goto(`/spaces/${SPACE_ID}`)
 
-  await openMainBranch(page)
+  await openInitialThread(page)
     const threadPane = page.locator('.chat-space-thread-view')
     await expect(threadPane).toBeVisible()
     await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
@@ -675,7 +675,7 @@ test('production composer and permission footer fit desktop and mobile layouts',
   await page.setViewportSize({ width: 1440, height: 900 })
   const mock = await mockChatSpace(context)
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
 
   const pane = page.locator('.chat-space-thread-view')
   const composer = pane.locator('.thread-composer')
@@ -740,7 +740,7 @@ test('production composer and permission footer fit desktop and mobile layouts',
   await yolo.hover()
   await page.screenshot({ path: testInfo.outputPath('composer-footer-permission-mobile-390x844.png'), animations: 'disabled' })
   await yolo.click()
-  await expect.poll(() => mock.yoloWrites).toEqual([{ turnId: null, yoloEnabled: true }])
+  await expect.poll(() => mock.yoloWrites).toEqual([{ controlId: null, yoloEnabled: true }])
   await expect(permission).toContainText('YOLO')
 })
 
@@ -753,7 +753,7 @@ test('production Thread sends builtin and Local model-effort overrides only on t
     if (path.startsWith('/api/') && request.method() !== 'GET') writes.push(path)
   })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const pane = page.locator('.chat-space-thread-view')
   const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
   const model = pane.getByRole('button', { name: /^Model and (?:Variant|Effort):/ })
@@ -883,7 +883,7 @@ test('production Local Agent shows runtime catalog status inline', async ({ page
   mock.setLocalModelsKind('UNSUPPORTED')
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const pane = page.locator('.chat-space-thread-view')
   await expect(pane.locator('.thread-composer-agent-control')).toBeEnabled()
   await pane.locator('.thread-composer-agent-control').click()
@@ -912,12 +912,12 @@ test('production Thread compacts an idle shared Local root by head, not as a mes
     compactions.push(route.request().postDataJSON())
     await route.fulfill({ json: {
       thread: sharedLocalThread(mockThreadSnapshot(THREAD_ID, SESSION_ID), true).thread,
-      turnId: LOCAL_TURN_ID, turnStartEntryId: LOCAL_TURN_END_ENTRY_ID, childThreadId: null,
+      controlId: LOCAL_CONTROL_ID, turnStartEntryId: LOCAL_TURN_END_ENTRY_ID, childThreadId: null,
     } })
   })
   await page.setViewportSize({ width: 1440, height: 960 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const pane = page.locator('.chat-space-thread-view')
   await expect(pane.locator('.thread-dock-controls').getByRole('button', { name: 'assistant', exact: true })).toBeVisible()
   await expect(pane.getByText('Conversation started · Agent: assistant · Model: Agent default', { exact: true })).toBeVisible()
@@ -936,7 +936,7 @@ for (const reason of ['missing capability', 'false capability', 'access revoked'
     const mock = await mockChatSpace(context, { sharedLocalSnapshot: snapshot => {
       const local = sharedLocalThread(snapshot, reason === 'missing capability' ? undefined : reason !== 'false capability')
       return reason === 'busy' ? {
-        ...local, activeTurnId: LOCAL_TURN_ID, thread: { ...local.thread, status: 'RUNNING' },
+        ...local, activeControlId: LOCAL_CONTROL_ID, thread: { ...local.thread, status: 'RUNNING' },
       } : local
     } })
     const disabledReason = reason === 'access revoked' ? 'EXECUTION_FORBIDDEN'
@@ -958,7 +958,7 @@ for (const reason of ['missing capability', 'false capability', 'access revoked'
       await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Open commands' })).toHaveCount(0)
     } else {
-      await openMainBranch(page)
+      await openInitialThread(page)
       const pane = page.locator('.chat-space-thread-view')
       const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
       await editor.fill('/compact')
@@ -984,7 +984,7 @@ test('production Thread footer follows the placed shared environment', async ({ 
   const mock = await mockChatSpace(context, { sharedEnvironment: true })
   await page.setViewportSize({ width: 1440, height: 960 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const footer = page.locator('.chat-space-thread-view .thread-status-footer')
   await expect(footer.getByText(ENVIRONMENT_NAME, { exact: true })).toBeVisible()
 
@@ -1008,7 +1008,7 @@ test('production shared Environment capability gates attachments and Local Agent
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     if (viewport.width === 1440) {
       await page.goto(`/spaces/${SPACE_ID}`)
-      await openMainBranch(page)
+      await openInitialThread(page)
     }
     const pane = page.locator('.chat-space-thread-view')
     const editor = pane.getByRole('textbox', { name: 'Send a message to AI' })
@@ -1043,7 +1043,7 @@ test('production ChatSpace renders Local history and actor-owned exit confirmati
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
     if (viewport.width === 1440) {
       await page.goto(`/spaces/${SPACE_ID}`)
-      await openMainBranch(page)
+      await openInitialThread(page)
     }
 
     const threadPane = page.locator('.chat-space-thread-view')
@@ -1085,7 +1085,7 @@ test('production ChatSpace renders Local history and actor-owned exit confirmati
   expect(mock.unhandledApiRequests).toEqual([])
 })
 
-test('restores both Thread panes and reopens the second branch from its session', async ({ page, context }, testInfo) => {
+test('restores both Thread panes and reopens the second Thread from its session', async ({ page, context }, testInfo) => {
   const viewport = { width: 1440, height: 960 }
   await page.setViewportSize(viewport)
   const mock = await mockChatSpace(context)
@@ -1095,7 +1095,7 @@ test('restores both Thread panes and reopens the second branch from its session'
   const main = paneHeader(page, 'Main')
   const review = paneHeader(page, 'Review')
   const reviewRow = page.getByRole('treeitem', { name: 'Review', exact: true })
-  await openMainBranch(page)
+  await openInitialThread(page)
   await main.getByRole('button', { name: 'Split right' }).click()
   await reviewRow.click()
   await expect(review).toBeVisible()
@@ -1159,7 +1159,7 @@ test('production Thread renders queued temp attachments with download and save a
   })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
 
   const pane = page.locator('.chat-space-thread-view')
   const queuedItem = pane.locator('.thread-input-queue-item')
@@ -1188,7 +1188,7 @@ test('archived space shows Local history without input or exit abandonment', asy
   const mock = await mockChatSpace(context, { localTurn: true, archivedAt: 1 })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   const pane = page.locator('.chat-space-thread-view')
   await expect(pane.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
   await expect(pane.locator('.thread-unconfirmed-executions')).toBeVisible()
@@ -1207,7 +1207,7 @@ test('production ChatSpace hides Local abandon action from a different Actor', a
   const mock = await mockChatSpace(context, { localTurn: true, actorId: OTHER_ACTOR_ID })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(`/spaces/${SPACE_ID}`)
-  await openMainBranch(page)
+  await openInitialThread(page)
   await expect.poll(() => mock.threadSubscriptions.has(THREAD_ID)).toBe(true)
   await expect(page.locator('.thread-unconfirmed-executions[data-execution-control="STOPPED"]')).toBeVisible()
   await expect(page.getByText(LOCAL_ASSISTANT_TEXT, { exact: true })).toBeVisible()
@@ -1225,7 +1225,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
     await page.addInitScript(value => localStorage.setItem('kk-studio.locale', value), locale)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`/spaces/${SPACE_ID}`)
-    await openMainBranch(page)
+    await openInitialThread(page)
     await page.setViewportSize({ width, height: 900 })
     return page.locator('.chat-space-thread-view')
   }

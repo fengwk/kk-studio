@@ -58,7 +58,7 @@ function hasDtoFields<T>(value: unknown, fields: DtoFields<T>): boolean {
 
 export function isThreadSnapshot(value: unknown, threadId: string): value is HarnessThreadSnapshotDTO {
   if (!isRecord(value) || !hasDtoFields<HarnessThreadSnapshotDTO>(value, {
-    thread: 'required', activeTurnId: 'optional', currentActorId: 'optional',
+    thread: 'required', activeControlId: 'optional', currentActorId: 'optional',
     localRuntimeCapabilities: 'optional', baseEntryId: 'required', entries: 'required',
     queuedCommands: 'required', activeAssistantOutput: 'required', generationFailures: 'required',
     toolInvocations: 'required', jobs: 'required', stopReceipts: 'required',
@@ -68,7 +68,7 @@ export function isThreadSnapshot(value: unknown, threadId: string): value is Har
   }
   const snapshot = value as unknown as HarnessThreadSnapshotDTO
   return isThreadDTO(snapshot.thread, threadId)
-    && (snapshot.activeTurnId == null || isCanonicalUuid(snapshot.activeTurnId))
+    && (snapshot.activeControlId == null || isCanonicalUuid(snapshot.activeControlId))
     && (snapshot.currentActorId == null || isCanonicalUuid(snapshot.currentActorId))
     && (snapshot.localRuntimeCapabilities == null || isLocalRuntimeCapabilities(snapshot.localRuntimeCapabilities))
     && (snapshot.baseEntryId === null || isCanonicalUuid(snapshot.baseEntryId))
@@ -265,11 +265,11 @@ function isCancelledInput(value: unknown): boolean {
 
 function isExecutionExit(value: unknown): boolean {
   return hasDtoFields<HarnessExecutionExitDTO>(value, {
-    executionId: 'required', kind: 'required', registeredAt: 'required', turnId: 'required',
+    executionId: 'required', kind: 'required', registeredAt: 'required', controlId: 'required',
     actorId: 'required', expectedVersion: 'required',
   })
     && isRecord(value) && isCanonicalUuid(value.executionId)
-    && (value.turnId === null || isCanonicalUuid(value.turnId))
+    && (value.controlId === null || isCanonicalUuid(value.controlId))
     && (value.actorId === null || isCanonicalUuid(value.actorId))
     && typeof value.expectedVersion === 'string' && CANONICAL_DECIMAL.test(value.expectedVersion)
     && EXECUTION_EXIT_KIND_VALUES.includes(value.kind as (typeof EXECUTION_EXIT_KIND_VALUES)[number])

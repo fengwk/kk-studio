@@ -26,8 +26,6 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
@@ -351,10 +349,10 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
 
     var sharedProblems = registry2.find(DEV).orElseThrow().configurationProblems();
     assertEquals(1, sharedProblems.size());
-    assertEquals("lsp", sharedProblems.get(0).getCapability());
-    assertEquals(8L, sharedProblems.get(0).getVersion());
-    assertEquals("INVALID_COMMAND", sharedProblems.get(0).getCode());
-    assertEquals("lsp.command", sharedProblems.get(0).getField());
+    assertEquals("lsp", sharedProblems.get(0).capability());
+    assertEquals(8L, sharedProblems.get(0).version());
+    assertEquals("INVALID_COMMAND", sharedProblems.get(0).code());
+    assertEquals("lsp.command", sharedProblems.get(0).field());
 
     jdbcTemplate.update(
         "update environment_connection set last_seen_at = statement_timestamp() - interval '100 seconds', lease_until = statement_timestamp() - interval '1 second' where environment_id = ?",

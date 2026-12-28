@@ -169,19 +169,19 @@ class AssistantHistoryFallbackWireTest {
   }
 
   private static ProviderDescriptor chatDescriptor() {
-    return descriptor(ProviderType.OPENAI, chatModel().providerName());
+    return descriptor(ProviderType.OPENAI, chatModel().providerRef());
   }
 
   private static ProviderDescriptor responsesDescriptor() {
-    return descriptor(ProviderType.OPENAI_RESPONSES, responsesModel().providerName());
+    return descriptor(ProviderType.OPENAI_RESPONSES, responsesModel().providerRef());
   }
 
   private static ProviderDescriptor anthropicDescriptor() {
-    return descriptor(ProviderType.ANTHROPIC, anthropicModel().providerName());
+    return descriptor(ProviderType.ANTHROPIC, anthropicModel().providerRef());
   }
 
   private static ProviderDescriptor geminiDescriptor() {
-    return descriptor(ProviderType.GOOGLE, geminiModel().providerName());
+    return descriptor(ProviderType.GOOGLE, geminiModel().providerRef());
   }
 
   private static ProviderRequest assistantRequest(

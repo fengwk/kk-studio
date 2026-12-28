@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -61,6 +62,12 @@ public final class DriverRegistry implements DriverThreadDeletion {
   public void validate(ExecutionSelection selection) {
     Objects.requireNonNull(selection, "selection");
     of(selection.driver()).validateSettings(selection.settingsJson());
+  }
+
+  /** 已注册 Driver 的公开设置字段白名单；未注册的 Driver 不公开任何字段。 */
+  public Set<String> publicSettingFields(String driverId) {
+    AgentDriver driver = drivers.get(Objects.requireNonNull(driverId, "driverId"));
+    return driver == null ? Set.of() : Set.copyOf(driver.publicSettingFields());
   }
 
   /** 汇总全部 Driver 注册的 Work 处理器；内核 THREAD / TOOL 由组合根另行装配。 */

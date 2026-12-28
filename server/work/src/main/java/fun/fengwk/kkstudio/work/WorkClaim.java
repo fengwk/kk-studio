@@ -8,11 +8,7 @@ import java.util.UUID;
 
 /** 一次成功 claim 的围栏凭据：后续续租、完成与重排都必须原样回传。 */
 public record WorkClaim(
-    UUID targetId,
-    long claimedWakeVersion,
-    UUID leaseToken,
-    Instant leaseUntil,
-    UUID requiredEnvironmentId) {
+    UUID targetId, long claimedWakeVersion, UUID leaseToken, Instant leaseUntil, UUID routeKey) {
 
   public WorkClaim {
     targetId = Objects.requireNonNull(targetId, "targetId");
@@ -23,7 +19,7 @@ public record WorkClaim(
     leaseUntil = Objects.requireNonNull(leaseUntil, "leaseUntil");
   }
 
-  /** 无环境亲和性的 claim。 */
+  /** 无路由键的 claim。 */
   public WorkClaim(UUID targetId, long claimedWakeVersion, UUID leaseToken, Instant leaseUntil) {
     this(targetId, claimedWakeVersion, leaseToken, leaseUntil, null);
   }

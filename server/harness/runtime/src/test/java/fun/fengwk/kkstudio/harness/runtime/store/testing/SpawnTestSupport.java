@@ -118,7 +118,6 @@ public final class SpawnTestSupport {
               return new UserMessageCommandPayload(
                   message.message(),
                   identity,
-                  null,
                   message.settings() != null ? message.settings() : settings,
                   message.preparationJson());
             });

@@ -178,8 +178,8 @@ func validateExecutionIdentity(v *ExecutionIdentity, path string) error {
 	if v == nil {
 		return invalid(path + " is required")
 	}
-	if !canonicalUUID.MatchString(v.ExecutionId) || !canonicalUUID.MatchString(v.TurnId) {
-		return invalid(path + " requires canonical executionId and turnId UUIDs")
+	if !canonicalUUID.MatchString(v.ExecutionId) || !canonicalUUID.MatchString(v.ControlId) {
+		return invalid(path + " requires canonical executionId and controlId UUIDs")
 	}
 	if !absolutePath(v.GetCwd()) || strings.IndexByte(v.GetCwd(), 0) >= 0 {
 		return invalid(path + ".cwd must be an absolute path without NUL")
@@ -262,7 +262,7 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		if utf16Length(arg) > 4096 {
 			return invalid("executionCall.args exceeds its limit")
 		}
-		multiline := operation == "plugin.call" && i > 0
+		multiline := (operation == "plugin.call" && i > 0) || (i%2 == 1 && delegateMultilineValue(operation, args[i-1]))
 		for _, c := range arg {
 			if unicode.IsControl(c) && !(multiline && (c == '\r' || c == '\n' || c == '\t')) {
 				return invalid("executionCall.args contains an invalid argument")
@@ -302,6 +302,9 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		default:
 			return invalid("env.cp command is not allowed")
 		}
+	case "workspace.inspect", "workspace.checkpoint", "workspace.diff", "session.create",
+		"thread.branch", "thread.send", "thread.stop", "thread.wait":
+		return validateDelegateExecutionArguments(operation, args)
 	}
 	return nil
 }

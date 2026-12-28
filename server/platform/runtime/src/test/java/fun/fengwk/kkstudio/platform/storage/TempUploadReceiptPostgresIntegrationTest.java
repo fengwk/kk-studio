@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
@@ -44,6 +45,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   private static final String CWD = "/work/chat";
 
   @Autowired private TempUploadReceiptService service;
+  @Autowired private TempRelayAuthorization authorization;
   @Autowired private TempUploadReceiptRepository receipts;
   @Autowired private StorageUploadRepository blobUploads;
   @Autowired private JdbcTemplate jdbc;
@@ -176,23 +178,51 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     assertEquals(
         "TEMP_RECEIPT_READ_FORBIDDEN",
         assertThrows(
-                DomainException.class, () -> service.authorizeRead(reader, UUID.randomUUID(), id))
+                DomainException.class,
+                () -> authorization.authorizeRead(reader, UUID.randomUUID(), id))
             .reason());
     verifyNoInteractions(access);
-    when(access.canUseEnvironment(reader, env, space)).thenReturn(true, false);
-    assertEquals(consume(id, existingSession()), service.authorizeRead(reader, space, id));
+    when(access.canUseEnv(reader, env, space)).thenReturn(true, false);
+    assertEquals(consume(id, existingSession()), authorization.authorizeRead(reader, space, id));
     assertEquals(
         "TEMP_RECEIPT_READ_FORBIDDEN",
-        assertThrows(DomainException.class, () -> service.authorizeRead(reader, space, id))
+        assertThrows(DomainException.class, () -> authorization.authorizeRead(reader, space, id))
             .reason());
     expire(id);
-    when(access.canUseEnvironment(reader, env, space)).thenReturn(true);
+    when(access.canUseEnv(reader, env, space)).thenReturn(true);
     assertEquals(
         "TEMP_RECEIPT_EXPIRED",
-        assertThrows(DomainException.class, () -> service.authorizeRead(reader, space, id))
+        assertThrows(DomainException.class, () -> authorization.authorizeRead(reader, space, id))
             .reason());
     assertEquals(1, receipts.deleteExpiredBatch());
     assertUnavailableForRead(reader, id);
+  }
+
+  @Test
+  void archiveRequiresActiveReceiptAcceptedByTheSameSession() {
+    UUID id = service.register(publication(existingSession()));
+    when(access.canUseEnv(owner, env, space)).thenReturn(true);
+    assertEquals(
+        "TEMP_ARCHIVE_SCOPE",
+        assertThrows(
+                DomainException.class,
+                () -> authorization.authorizeArchive(owner, space, session, id))
+            .reason());
+    Reference consumed = consume(id, existingSession());
+    assertEquals(consumed, authorization.authorizeArchive(owner, space, session, id));
+    assertEquals(
+        "TEMP_ARCHIVE_SCOPE",
+        assertThrows(
+                DomainException.class,
+                () -> authorization.authorizeArchive(owner, space, UUID.randomUUID(), id))
+            .reason());
+    expire(id);
+    assertEquals(
+        "TEMP_RECEIPT_EXPIRED",
+        assertThrows(
+                DomainException.class,
+                () -> authorization.authorizeArchive(owner, space, session, id))
+            .reason());
   }
 
   @Test
@@ -275,7 +305,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   private void assertUnavailableForRead(UUID reader, UUID id) {
     assertEquals(
         "TEMP_RECEIPT_UNAVAILABLE",
-        assertThrows(DomainException.class, () -> service.authorizeRead(reader, space, id))
+        assertThrows(DomainException.class, () -> authorization.authorizeRead(reader, space, id))
             .reason());
   }
 

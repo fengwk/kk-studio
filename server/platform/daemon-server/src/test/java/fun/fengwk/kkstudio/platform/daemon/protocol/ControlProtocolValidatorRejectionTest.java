@@ -40,7 +40,7 @@ class ControlProtocolValidatorRejectionTest {
                     .setKind(EnvOperationKey.Kind.EXEC)
                     .setOperationId(id)
                     .setSourceExecutionId(id)
-                    .setTurnId(id));
+                    .setControlId(id));
     var envelope = envelope(MessageType.ENV_OPERATION_RECEIPT_QUERY);
     assertDoesNotThrow(
         () ->
@@ -219,7 +219,7 @@ class ControlProtocolValidatorRejectionTest {
 
     LocalLaunchAuthorization invalidTimestamp =
         LocalLaunchAuthorization.newBuilder()
-            .setTurnId("66666666-6666-4666-8666-666666666666")
+            .setControlId("66666666-6666-4666-8666-666666666666")
             .setExecutionId("55555555-5555-4555-8555-555555555555")
             .setDaemonInstanceId("33333333-3333-4333-8333-333333333333")
             .setRouteGeneration("44444444-4444-4444-8444-444444444444")
@@ -227,14 +227,16 @@ class ControlProtocolValidatorRejectionTest {
             .build();
     for (String turnId : List.of("", "not-a-uuid", "66666666-6666-4666-8666-66666666666A")) {
       assertRejected(
-          "localTurnControl.start.authorization.turnId must be a canonical lowercase UUID",
+          "localTurnControl.start.authorization.controlId must be a canonical lowercase UUID",
           localTurnControl(
               localAction()
                   .setStart(
                       LocalTurnStart.newBuilder()
                           .setPlan(LocalTurnPlan.getDefaultInstance())
                           .setAuthorization(
-                              invalidTimestamp.toBuilder().setIssuedAtMillis(1).setTurnId(turnId)))
+                              invalidTimestamp.toBuilder()
+                                  .setIssuedAtMillis(1)
+                                  .setControlId(turnId)))
                   .build()));
     }
     assertRejected(
@@ -258,7 +260,7 @@ class ControlProtocolValidatorRejectionTest {
             .setExecution(
                 ExecutionIdentity.newBuilder()
                     .setExecutionId(ControlProtocolFixtures.EXECUTION_ID)
-                    .setTurnId(ControlProtocolFixtures.TURN_ID)
+                    .setControlId(ControlProtocolFixtures.CONTROL_ID)
                     .setCwd("relative/project"))
             .build();
 
@@ -327,7 +329,7 @@ class ControlProtocolValidatorRejectionTest {
             .setExecution(
                 ExecutionIdentity.newBuilder()
                     .setExecutionId(ControlProtocolFixtures.EXECUTION_ID)
-                    .setTurnId(ControlProtocolFixtures.TURN_ID)
+                    .setControlId(ControlProtocolFixtures.CONTROL_ID)
                     .setCwd(ControlProtocolFixtures.CWD))
             .build();
     assertRejected(

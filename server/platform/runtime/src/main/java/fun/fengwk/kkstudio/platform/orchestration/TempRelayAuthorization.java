@@ -4,9 +4,12 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
@@ -16,15 +19,14 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Snapshot;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,7 +34,7 @@ import java.util.regex.Pattern;
 
 /** Studio's product authorization and Storage port for managed Temp relay grants. */
 @Component
-public final class TempRelayAuthorization {
+public class TempRelayAuthorization {
   private static final Pattern WINDOWS_ABSOLUTE =
       Pattern.compile("(?:[A-Za-z]:[/\\\\]|\\\\\\\\).*", Pattern.DOTALL);
   private final SpaceAccess access;
@@ -87,8 +89,42 @@ public final class TempRelayAuthorization {
     return new UploadGrant(binding, currentTarget, operationId);
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Reference authorizeRead(UUID actor, UUID space, UUID receiptId) {
-    return receipts.authorizeRead(actor, space, receiptId);
+    Snapshot snapshot = authorizeSnapshot(actor, space, receiptId);
+    return receipts.activeReference(snapshot);
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Reference authorizeArchive(UUID actor, UUID space, UUID sessionId, UUID receiptId) {
+    Snapshot snapshot = authorizeSnapshot(actor, space, receiptId);
+    return receipts.archiveReference(snapshot, sessionId);
+  }
+
+  private Snapshot authorizeSnapshot(UUID actor, UUID space, UUID receiptId) {
+    Snapshot snapshot = receipts.requireSnapshot(receiptId);
+    Binding binding = snapshot.receipt().registration().binding();
+    if (!binding.spaceId().equals(space)
+        || !access.canUseEnv(actor, binding.environmentId(), space)) {
+      throw DomainException.forbidden(
+          "TEMP_RECEIPT_READ_FORBIDDEN", "Temp entry is not accessible in this space");
+    }
+    return snapshot;
+  }
+
+  /** Canonical pre-session creation binding digest. */
+  public static String creationKeyHash(UUID actorId, UUID spaceId, UUID createKey) {
+    byte[] key = createKey.toString().getBytes(StandardCharsets.UTF_8);
+    ByteBuffer input = ByteBuffer.allocate(32 + key.length);
+    putUuid(input, actorId);
+    putUuid(input, spaceId);
+    input.put(key);
+    return Sha256.hex(input.array());
+  }
+
+  private static void putUuid(ByteBuffer buffer, UUID value) {
+    buffer.putLong(value.getMostSignificantBits());
+    buffer.putLong(value.getLeastSignificantBits());
   }
 
   /** Retain an authorized upload until publication registration or the grant lease expiry. */
@@ -209,14 +245,7 @@ public final class TempRelayAuthorization {
                   ? binding.creationKeyHash()
                   : binding.sessionId().toString(),
               operationId.toString());
-      try {
-        return HexFormat.of()
-            .formatHex(
-                MessageDigest.getInstance("SHA-256")
-                    .digest(scope.getBytes(StandardCharsets.UTF_8)));
-      } catch (NoSuchAlgorithmException impossible) {
-        throw new AssertionError(impossible);
-      }
+      return Sha256.hex(scope);
     }
   }
 }

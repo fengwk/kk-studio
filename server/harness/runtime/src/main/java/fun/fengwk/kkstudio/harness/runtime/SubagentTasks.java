@@ -156,8 +156,7 @@ final class SubagentTasks {
     }
 
     UserMessageCommandPayload payload =
-        new UserMessageCommandPayload(
-            AgentMessage.user(request.prompt()), active, active.turnId(), null, null);
+        new UserMessageCommandPayload(AgentMessage.user(request.prompt()), active, null, null);
     String commandHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
     Instant now = tx.now();
     ThreadInputs.accept(tx, child, payload, request.invocationId(), commandHash, null, false, now);

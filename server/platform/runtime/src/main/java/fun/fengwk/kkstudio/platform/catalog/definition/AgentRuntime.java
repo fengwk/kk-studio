@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.catalog.definition;
 import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 
 import java.util.List;
@@ -35,10 +34,6 @@ public record AgentRuntime(
 
   public String driverId() {
     return agent.driver();
-  }
-
-  public TurnIdentity.AgentRef ref() {
-    return new TurnIdentity.AgentRef(agent.id(), ownerId(), agent.driver());
   }
 
   public record SubagentRuntime(

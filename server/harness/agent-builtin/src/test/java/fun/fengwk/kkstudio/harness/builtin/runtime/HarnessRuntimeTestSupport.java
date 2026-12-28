@@ -999,7 +999,6 @@ public final class HarnessRuntimeTestSupport {
                       TurnControlCommands.identity(
                           idempotencyKey, threadId, thread.headEntryId(), settings()),
                       null,
-                      null,
                       null)
                   : payload;
           tx.commands()
@@ -1454,9 +1453,9 @@ public final class HarnessRuntimeTestSupport {
 
   private static ModelSelection actualSelection(ModelRequestSpec requestSpec) {
     if (requestSpec.groupExecution() == null) {
-      return ModelSelection.model(requestSpec.model().modelName(), requestSpec.variant().id());
+      return ModelSelection.model(requestSpec.model().modelRef(), requestSpec.variant().id());
     }
     var member = requestSpec.groupExecution().members().getFirst();
-    return ModelSelection.model(member.model().modelName(), member.variant().id());
+    return ModelSelection.model(member.model().modelRef(), member.variant().id());
   }
 }

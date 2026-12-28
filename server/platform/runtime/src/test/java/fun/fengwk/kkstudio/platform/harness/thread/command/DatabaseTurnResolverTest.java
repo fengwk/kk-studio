@@ -53,7 +53,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -80,6 +79,7 @@ import fun.fengwk.kkstudio.harness.tool.builtin.BuiltinToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.GroupMemberReference;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime.SubagentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
@@ -477,8 +477,8 @@ class DatabaseTurnResolverTest {
     ModelRequestSpec spec = fixture.resolved(fixture.path());
 
     assertEquals(ProviderType.OPENAI, spec.providerType());
-    assertEquals(OWNER_ID + ":" + MODEL_ID, spec.model().modelName());
-    assertEquals(OWNER_ID + ":" + PROVIDER_ID, spec.model().providerName());
+    assertEquals(MODEL_ID.toString(), spec.model().modelRef());
+    assertEquals(PROVIDER_ID.toString(), spec.model().providerRef());
     assertEquals("wire-model", spec.model().modelId());
     assertEquals("custom", spec.variant().id());
     assertEquals(1024, spec.outputTokens());
@@ -543,7 +543,7 @@ class DatabaseTurnResolverTest {
 
     ModelRequestSpec spec = fixture.resolved(fixture.path(new BranchSettings(AGENT_ID, override)));
 
-    assertEquals(OWNER_ID + ":" + SECOND_MODEL_ID, spec.model().modelName());
+    assertEquals(SECOND_MODEL_ID.toString(), spec.model().modelRef());
     assertEquals("wire-second", spec.model().modelId());
     assertEquals(2048, spec.outputTokens());
   }
@@ -666,7 +666,7 @@ class DatabaseTurnResolverTest {
         fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
     ModelRequestSpec first = assertInstanceOf(TurnResolver.Resolved.class, firstResult).spec();
     assertTrue(first.systemInstruction().contains("first prompt"));
-    assertEquals(OWNER_ID + ":" + MODEL_ID, first.model().modelName());
+    assertEquals(MODEL_ID.toString(), first.model().modelRef());
     assertEquals(
         List.of("read"),
         first.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
@@ -688,13 +688,13 @@ class DatabaseTurnResolverTest {
         fixture.resolver.resolve(THREAD_ID, SESSION_ID, fixture.path(), null, null);
     ModelRequestSpec second = assertInstanceOf(TurnResolver.Resolved.class, secondResult).spec();
     assertTrue(second.systemInstruction().contains("second prompt"));
-    assertEquals(OWNER_ID + ":" + SECOND_MODEL_ID, second.model().modelName());
+    assertEquals(SECOND_MODEL_ID.toString(), second.model().modelRef());
     assertEquals("wire-second", second.model().modelId());
     assertEquals(
         List.of("shell", "job_list", "job_cancel"),
         second.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
     assertTrue(first.systemInstruction().contains("first prompt"));
-    assertEquals(OWNER_ID + ":" + MODEL_ID, first.model().modelName());
+    assertEquals(MODEL_ID.toString(), first.model().modelRef());
   }
 
   @Test
@@ -848,8 +848,7 @@ class DatabaseTurnResolverTest {
             false,
             PromptCacheRetention.NONE));
     fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
-    ModelSelection previous =
-        ModelSelection.model(new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), "default");
+    ModelSelection previous = ModelSelection.model(MODEL_ID.toString(), "default");
     EntryPath path = compactionPath("word ".repeat(200), previous);
 
     ModelRequestSpec spec =
@@ -858,7 +857,7 @@ class DatabaseTurnResolverTest {
                 fixture.resolver.resolveCompactionBranch(THREAD_ID, SESSION_ID, path))
             .spec();
 
-    assertEquals(OWNER_ID + ":" + MODEL_ID, spec.model().modelName());
+    assertEquals(MODEL_ID.toString(), spec.model().modelRef());
     assertEquals("wire-large", spec.model().modelId());
     assertEquals("default", spec.variant().id());
     assertTrue(spec.outputTokens() > 0);
@@ -896,8 +895,7 @@ class DatabaseTurnResolverTest {
             PromptCacheRetention.NONE));
     fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
     fixture.removeModel(MODEL_ID);
-    ModelSelection previous =
-        ModelSelection.model(new FrozenModelIdentity(OWNER_ID, MODEL_ID).encode(), "default");
+    ModelSelection previous = ModelSelection.model(MODEL_ID.toString(), "default");
     EntryPath path = compactionPath("word ".repeat(200), previous);
 
     TurnResolver.Rejected rejected =
@@ -941,7 +939,7 @@ class DatabaseTurnResolverTest {
     fixture.setModel(SECOND_MODEL_ID, SECOND_PROVIDER_ID, "wire-small", "small-config");
     ModelSelection previous =
         ModelSelection.model(
-            new FrozenModelIdentity(UUID.randomUUID(), MODEL_ID).encode(), "default");
+            UUID.fromString("00000000-0000-0000-0000-000000000099").toString(), "default");
     EntryPath path = compactionPath("word ".repeat(200), previous);
 
     TurnResolver.Rejected rejected =
@@ -1067,12 +1065,12 @@ class DatabaseTurnResolverTest {
 
     ModelRequestSpec spec = fixture.resolved(fixture.path());
 
-    assertEquals(OWNER_ID + ":" + GROUP_ID, spec.model().modelName());
+    assertEquals(GROUP_ID.toString(), spec.model().modelRef());
     assertEquals("wire-model", spec.model().modelId());
     assertEquals(Set.of(ModelInputModality.TEXT), spec.model().inputModalities());
     assertEquals(256, spec.outputTokens());
     assertNotNull(spec.groupExecution());
-    assertEquals(OWNER_ID + ":" + GROUP_ID, spec.groupExecution().groupName());
+    assertEquals(GROUP_ID.toString(), spec.groupExecution().groupRef());
     assertEquals(2, spec.groupExecution().members().size());
     assertEquals(List.of(429, 503), List.copyOf(spec.groupExecution().fallbackStatusCodes()));
     assertEquals(31, spec.groupExecution().cooldownSeconds());
@@ -2050,9 +2048,10 @@ class DatabaseTurnResolverTest {
           .id(AGENT_ID)
           .ownerUserId(OWNER_ID)
           .name("assistant")
-          .driver(driver)
-          .systemPrompt(systemPrompt)
-          .tools(List.copyOf(tools))
+          .config(
+              driver.equals(BuiltinExecution.DRIVER)
+                  ? new AgentConfig.Builtin(null, systemPrompt, null, List.copyOf(tools))
+                  : new AgentConfig.Local(null, "claude", null, null, null, List.of()))
           .version(1L)
           .build();
     }

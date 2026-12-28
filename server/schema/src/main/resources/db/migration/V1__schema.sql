@@ -377,7 +377,6 @@ comment on column cluster_node.updated_at is '最后更新时间（毫秒精度�
 create table system_setting (
     id              bigint          primary key,
     config          jsonb           not null,
-    mux_static_key  bytea           check (octet_length(mux_static_key) = 32),
     version         bigint          not null default 0,
     created_at      timestamptz(3)  not null default current_timestamp,
     updated_at      timestamptz(3)  not null default current_timestamp,
@@ -389,10 +388,22 @@ create table system_setting (
 comment on table system_setting is '全局 system settings 单行聚合（id=1）：config 为强类型 canonical JSON，version 为 CAS 乐观锁版本';
 comment on column system_setting.id is '单行固定主键（`1`）';
 comment on column system_setting.config is '全局设置载荷（网络出站白名单、图片档位、STUN 配置等）';
-comment on column system_setting.mux_static_key is 'Server 32 字节 X25519 静态私钥（仅内部读写）';
 comment on column system_setting.version is '乐观锁版本号（CAS）';
 comment on column system_setting.created_at is '创建时间';
 comment on column system_setting.updated_at is '最近修改时间';
+
+create table system_identity (
+    id              bigint          primary key,
+    mux_static_key  bytea           not null,
+    created_at      timestamptz(3)  not null default current_timestamp,
+    constraint ck_system_identity_id check (id = 1),
+    constraint ck_system_identity_key_bytes check (octet_length(mux_static_key) = 32)
+);
+
+comment on table system_identity is 'Studio 长期传输身份（单行 id=1）：独立初始化并持久持有，不受设置版本、设置重置或配置同步影响，绝不外泄';
+comment on column system_identity.id is '单行固定主键（`1`）';
+comment on column system_identity.mux_static_key is 'Server 32 字节 X25519 静态私钥（仅内部读写）';
+comment on column system_identity.created_at is '身份首次写入时间（初始化后不再原地更新）';
 
 insert into system_setting (id, config) values (
     1,
@@ -804,7 +815,7 @@ create table durable_work (
     wake_version             bigint          not null check (wake_version > 0),
     lease_token              uuid,
     lease_until              timestamptz(3),
-    required_environment_id  uuid,
+    route_key                uuid,
     created_at               timestamptz(3)  not null default current_timestamp,
     updated_at               timestamptz(3)  not null default current_timestamp,
     primary key (target_kind, target_id),
@@ -818,10 +829,10 @@ create table durable_work (
 
 create index idx_durable_work_available
     on durable_work (target_kind, available_at, target_id)
-    where required_environment_id is null;
-create index idx_durable_work_environment_available
-    on durable_work (required_environment_id, target_kind, available_at, target_id)
-    where required_environment_id is not null;
+    where route_key is null;
+create index idx_durable_work_route_available
+    on durable_work (route_key, target_kind, available_at, target_id)
+    where route_key is not null;
 create index idx_durable_work_lease_until
     on durable_work (lease_until, target_kind, target_id)
     where lease_until is not null;
@@ -833,11 +844,11 @@ comment on column durable_work.available_at is '最早可被 claim 的时间（�
 comment on column durable_work.wake_version is 'wake 计数（从 1 递增）';
 comment on column durable_work.lease_token is '当前 lease token UUID（与 lease_until 同时存在或同时缺失）';
 comment on column durable_work.lease_until is '当前 lease 到期时间（毫秒精度）';
-comment on column durable_work.required_environment_id is '无外键：Work 不依赖 Platform；任务所需环境 ID，非空时仅持有其有效 READY 路由的节点可认领';
+comment on column durable_work.route_key is '无外键：可选不透明 UUID 路由键，含义由平台适配器决定；非空时仅可服务集合包含该路由键的节点可认领';
 comment on column durable_work.created_at is '创建时间（毫秒精度）';
 comment on column durable_work.updated_at is '最后更新时间（毫秒精度），应用侧维护';
-comment on index idx_durable_work_available is '无环境任务按类型和 (available_at, target_id) 选取认领候选';
-comment on index idx_durable_work_environment_available is '按环境、类型和 (available_at, target_id) 选取认领候选，兼查环境是否关联任务';
+comment on index idx_durable_work_available is '无路由键任务按类型和 (available_at, target_id) 选取认领候选';
+comment on index idx_durable_work_route_available is '按路由键、类型和 (available_at, target_id) 选取认领候选，route_key 左前缀兼查路由键是否关联任务';
 comment on index idx_durable_work_lease_until is '过期 lease 扫描索引';
 
 create table harness_thread_join (
@@ -1134,7 +1145,7 @@ create table harness_env_operation_exit (
     execution_id                uuid            not null,
     kind                        varchar(8)      not null,
     source_execution_id         uuid            not null,
-    turn_id                     uuid            not null,
+    control_id                     uuid            not null,
     copy_from_environment_id    uuid,
     receipt_environment_id      uuid            not null,
     receipt_daemon_instance_id  uuid            not null,
@@ -1188,7 +1199,7 @@ comment on table harness_env_operation_exit is '跨环境操作的冻结身份�
 comment on column harness_env_operation_exit.execution_id is '稳定操作 UUID，与通用 REMOTE 退出事实共用主键';
 comment on column harness_env_operation_exit.kind is '受管命令 EXEC 或文件发布 COPY';
 comment on column harness_env_operation_exit.source_execution_id is '发起操作的原受管执行 UUID，不从父退出事实推断';
-comment on column harness_env_operation_exit.turn_id is '无外键：回合身份无独立数据表；发起时冻结的回合 UUID';
+comment on column harness_env_operation_exit.control_id is '无外键：源执行的控制目标 UUID，跨回合保持不变，不是历史条目 ID';
 comment on column harness_env_operation_exit.copy_from_environment_id is 'COPY 的文件来源 Environment；EXEC 为空';
 comment on column harness_env_operation_exit.receipt_environment_id is '实际执行命令或发布文件的证据宿主 Environment';
 comment on column harness_env_operation_exit.receipt_daemon_instance_id is '无外键：Daemon 实例不存储于 PostgreSQL；受理时所绑定的 Daemon 进程实例 UUID，连接代次变化不改写';
@@ -1446,6 +1457,7 @@ create table agent (
     variant           text,
     tools             text[]          not null default '{}',
     use_project_skills boolean        not null default false,
+    allow_delegation  boolean        not null default false,
     runtime           text            constraint ck_agent_runtime check (runtime in ('claude', 'codex', 'opencode', 'pi', 'antigravity', 'bottega', 'codebuddy', 'devin', 'dsh', 'factory', 'grok', 'kimi', 'muse', 'qwen', 'qoder')),
     runtime_model     text,
     effort            text,
@@ -1512,6 +1524,7 @@ comment on column agent.system_prompt is 'Builtin 系统提示词（Local 必空
 comment on column agent.variant is 'Builtin 模型变体名（Local 必空）';
 comment on column agent.tools is 'Builtin 可选工具名列表（Local 必空，元素不含空值）';
 comment on column agent.use_project_skills is '项目技能开关';
+comment on column agent.allow_delegation is '是否允许所有者本人跨会话写委派（默认关闭，与内部 subagent 委派许可无关）';
 comment on column agent.runtime is 'Local 执行运行时（Builtin 必空，Local 必填）';
 comment on column agent.runtime_model is 'Local 模型名（Builtin 必空）';
 comment on column agent.effort is 'Local 思考强度（Builtin 必空）';
@@ -1695,6 +1708,7 @@ create table plugin_credential (
     owner_user_id        uuid            not null references studio_user (id) on delete restrict,
     plugin_id            varchar(64)     not null,
     payload              jsonb           not null,
+    auth_kind            varchar(16)     not null,
     region               varchar(64),
     expires_at           timestamptz(3),
     next_refresh_at      timestamptz(3),
@@ -1717,9 +1731,24 @@ create table plugin_credential (
     constraint ck_plugin_credential_payload_budget check (
         octet_length(payload::text) <= 65536
     ),
-    constraint ck_plugin_credential_route_metadata check (
-        (region is null) = (expires_at is null)
-        and (region is null) = (next_refresh_at is null)
+    constraint ck_plugin_credential_auth_kind check (
+        auth_kind in ('STATIC_KEY', 'DEEP_LINK')
+    ),
+    constraint ck_plugin_credential_auth_shape check (
+        (
+            auth_kind = 'DEEP_LINK'
+            and region is not null
+            and char_length(region) between 1 and 64
+            and btrim(region, E' \t\n\r') = region
+            and char_length(btrim(region, E' \t\n\r')) > 0
+            and expires_at is not null
+            and next_refresh_at is not null
+        ) or (
+            auth_kind = 'STATIC_KEY'
+            and region is null
+            and expires_at is null
+            and next_refresh_at is null
+        )
     ),
     constraint ck_plugin_credential_status check (
         status in ('CONNECTED', 'REFRESH_FAILED', 'REFRESH_UNCERTAIN', 'REAUTH_REQUIRED')
@@ -1735,15 +1764,16 @@ create table plugin_credential (
 );
 
 create index idx_plugin_credential_refresh_due
-    on plugin_credential (next_refresh_at);
+    on plugin_credential (next_refresh_at) where auth_kind = 'DEEP_LINK';
 
 comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除；交互凭据与静态密钥共用本表';
 comment on column plugin_credential.owner_user_id is '凭据所属用户 ID';
 comment on column plugin_credential.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
 comment on column plugin_credential.payload is '凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显';
-comment on column plugin_credential.region is '外部授权区域（如 CN / EN）';
-comment on column plugin_credential.expires_at is '访问令牌过期时刻';
-comment on column plugin_credential.next_refresh_at is '下一次后台自动续期时刻';
+comment on column plugin_credential.auth_kind is '凭据认证策略种类：STATIC_KEY 静态密钥不刷新，DEEP_LINK 交互凭据按策略刷新';
+comment on column plugin_credential.region is '外部路由区域（如 CN / EN），仅作路由不作凭据种类判定';
+comment on column plugin_credential.expires_at is '访问令牌过期时刻（仅 DEEP_LINK）';
+comment on column plugin_credential.next_refresh_at is '下一次后台自动续期时刻（仅 DEEP_LINK）';
 comment on column plugin_credential.status is '凭据状态：CONNECTED、REFRESH_FAILED、REFRESH_UNCERTAIN 或 REAUTH_REQUIRED';
 comment on column plugin_credential.last_refreshed_at is '最近成功刷新时刻';
 comment on column plugin_credential.last_refresh_error is '最近一次刷新失败诊断（已脱敏）';
@@ -1757,7 +1787,8 @@ comment on column plugin_credential.updated_at is '最近更新时间';
 create table plugin_auth_attempt (
     owner_user_id   uuid            not null references studio_user (id) on delete restrict,
     plugin_id       varchar(64)     not null,
-    nonce_hash      char(64)        not null,
+    nonce_hash      char(64),
+    claim_hash      char(64),
     config_version  bigint          not null,
     region          varchar(64)     not null,
     expires_at      timestamptz(3)  not null,
@@ -1767,17 +1798,26 @@ create table plugin_auth_attempt (
     constraint ck_plugin_auth_attempt_plugin_id check (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
     ),
-    constraint ck_plugin_auth_attempt_nonce_hash check (nonce_hash ~ '^[0-9a-f]{64}$'),
+    constraint ck_plugin_auth_attempt_nonce_hash check (
+        nonce_hash is null or nonce_hash ~ '^[0-9a-f]{64}$'
+    ),
+    constraint ck_plugin_auth_attempt_claim_hash check (
+        claim_hash is null or claim_hash ~ '^[0-9a-f]{64}$'
+    ),
+    constraint ck_plugin_auth_attempt_hash_exclusive check (
+        num_nonnulls(nonce_hash, claim_hash) = 1
+    ),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64),
     constraint ck_plugin_auth_attempt_expiry_order check (expires_at > created_at),
     constraint ck_plugin_auth_attempt_time_order check (updated_at >= created_at)
 );
 
-comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，过期不可认领，完成或断连时删除';
+comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，认领后清空挑战摘要并互斥保存认领摘要，过期不可认领，完成或断连时删除';
 comment on column plugin_auth_attempt.owner_user_id is '发起授权的用户 ID';
 comment on column plugin_auth_attempt.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
-comment on column plugin_auth_attempt.nonce_hash is '回调防重放 nonce 的 SHA-256 摘要';
+comment on column plugin_auth_attempt.nonce_hash is '公开挑战句柄 SHA-256 摘要（与 claim_hash 恰一项非空，认领后清空）';
+comment on column plugin_auth_attempt.claim_hash is '内部认领句柄 SHA-256 摘要（与 nonce_hash 恰一项非空，仅认领后可消费，覆盖或消费即失效）';
 comment on column plugin_auth_attempt.config_version is '发起授权时的配置版本号';
 comment on column plugin_auth_attempt.region is '授权目标区域';
 comment on column plugin_auth_attempt.expires_at is '授权尝试过期时刻';
@@ -1801,8 +1841,8 @@ create table builtin_model_invocation (
     error                  jsonb           check (error is null or jsonb_typeof(error) = 'object'),
     result_entry_id        uuid,
     failed_attempts        jsonb           not null check (jsonb_typeof(failed_attempts) = 'array'),
-    group_execution        jsonb           check (
-        group_execution is null or jsonb_typeof(group_execution) = 'object'
+    group_progress         jsonb           check (
+        group_progress is null or jsonb_typeof(group_progress) = 'object'
     ),
     requested_at           timestamptz(3),
     created_at             timestamptz(3)  not null default current_timestamp,
@@ -1855,7 +1895,7 @@ comment on column builtin_model_invocation.result is 'terminal 成功结果（Pr
 comment on column builtin_model_invocation.error is 'terminal 失败错误（JSON object，与 result 互斥）';
 comment on column builtin_model_invocation.result_entry_id is '结果 Entry（Assistant/AssistantError/AssistantAborted/COMPACTION），全局唯一';
 comment on column builtin_model_invocation.failed_attempts is '由 retry policy 驱动的 append-only TRANSIENT 失败 attempt 历史（JSON array）';
-comment on column builtin_model_invocation.group_execution is 'Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null）';
+comment on column builtin_model_invocation.group_progress is 'Model Group 当前成员游标与该成员普通重试计数（JSON object，仅 memberIndex 与 memberAttempts，单 Model 为 null）';
 comment on column builtin_model_invocation.requested_at is '当前已确认 Provider 调用的发起时间；成功历史 metadata 记录实际请求时刻';
 comment on column builtin_model_invocation.created_at is '创建时间（毫秒精度）';
 comment on column builtin_model_invocation.updated_at is '最后更新时间（毫秒精度）';

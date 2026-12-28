@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { ChevronRight, Folder, FolderOpen, FolderPlus, GitBranch, MessageCircle, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, Folder, FolderOpen, FolderPlus, MessageCircle, MessageSquare, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import '@/shared/ui/layout/list-row.css'
@@ -12,7 +12,7 @@ import { bindTreeDrag } from './tree-drag'
 function RowIcon({ row, expanded }: { row: TreeRow; expanded?: boolean }) {
   if (row.kind === 'folder') return expanded ? <FolderOpen aria-hidden="true" /> : <Folder aria-hidden="true" />
   if (row.kind === 'session') return <MessageCircle aria-hidden="true" />
-  return <GitBranch aria-hidden="true" />
+  return <MessageSquare aria-hidden="true" />
 }
 
 export function ChatSpaceTree({

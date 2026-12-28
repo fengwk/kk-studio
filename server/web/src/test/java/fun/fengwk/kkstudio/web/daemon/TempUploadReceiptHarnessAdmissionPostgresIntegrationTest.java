@@ -33,7 +33,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
-import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
+import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
@@ -346,7 +346,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         actor,
         space,
         null,
-        TempCreationBindingHash.sha256(actor, space, createKey),
+        TempRelayAuthorization.creationKeyHash(actor, space, createKey),
         environment,
         CWD);
   }

@@ -13,7 +13,7 @@ test('seed case reads the flat Agent contract and checks its UUID-based Model re
   const agent = {
     id: id(10), name: 'default-assistant', description: 'fixture', systemPrompt: 'prompt',
     driver: 'builtin', defaultModelId: id(12), variant: 'high',
-    tools: [], skillIds: [], useProjectSkills: false, subagentIds: [], launchArgs: [], sharedSpaceCount: 0,
+    tools: [], skillIds: [], useProjectSkills: false, allowDelegation: false, subagentIds: [], launchArgs: [], sharedSpaceCount: 0,
     version: '0', createdAt: 0, updatedAt: 0,
   }
   const providers = Object.entries({
@@ -182,6 +182,7 @@ function requestSummaryFixture() {
           },
           entries: [],
           queuedCommands: [],
+          activeControlId: active ? id(55) : null,
           activeAssistantOutput: active
             ? { generationId: id(50), turnId: id(55), assistantOutputId: id(51), status: 'RUNNING' }
             : null,
@@ -214,13 +215,13 @@ function requestSummaryFixture() {
         json: {
           sessionId: session.sessionId,
           threadId: thread.threadId,
-          turnId: id(55),
+          controlId: id(55),
           commandSequence: '1',
         },
       }
     }
     if (method === 'POST' && pathname === `/api/harness/threads/${thread?.threadId}/stop`) {
-      assert.equal(body.turnId, id(55))
+      assert.equal(body.controlId, id(55))
       assert.equal(body.expectedVersion, '2')
       active = false
       stopped = true

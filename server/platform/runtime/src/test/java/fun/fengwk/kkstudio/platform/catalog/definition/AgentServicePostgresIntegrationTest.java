@@ -153,8 +153,9 @@ class AgentServicePostgresIntegrationTest {
     var snapshot = service.resolveRuntime(edited.getId(), owner, edited.getVersion(), null);
     assertThat(snapshot.ownerId()).isEqualTo(owner);
     assertThat(snapshot.agent().version()).isEqualTo(edited.getVersion());
-    assertThat(snapshot.agent().environmentId()).isEqualTo(ownerEnvironment);
-    assertThat(snapshot.agent().runtime()).isEqualTo("claude");
+    assertThat(((AgentConfig.Local) snapshot.agent().config()).environmentId())
+        .isEqualTo(ownerEnvironment);
+    assertThat(((AgentConfig.Local) snapshot.agent().config()).runtime()).isEqualTo("claude");
     var keys = List.of(new AgentSharedProjection.Key(owner, edited.getId()));
     assertThat(service.sharedProjections(keys))
         .extracting(AgentSharedProjection::runtime)
@@ -174,8 +175,9 @@ class AgentServicePostgresIntegrationTest {
     assertThat(frozen.ownerId()).isEqualTo(owner);
     assertThat(frozen.agent().version()).isEqualTo(edited.getVersion());
     assertThat(frozen.driverId()).isEqualTo("local");
-    assertThat(frozen.agent().runtime()).isEqualTo("claude");
-    assertThat(frozen.agent().environmentId()).isEqualTo(ownerEnvironment);
+    assertThat(((AgentConfig.Local) frozen.agent().config()).runtime()).isEqualTo("claude");
+    assertThat(((AgentConfig.Local) frozen.agent().config()).environmentId())
+        .isEqualTo(ownerEnvironment);
     assertThat(frozen.subagents()).isEmpty();
 
     tx.executeWithoutResult(
@@ -236,8 +238,9 @@ class AgentServicePostgresIntegrationTest {
       ExecutionSelection override = new ExecutionSelection("local", settings);
       var resolved = reader.resolve(created.getId(), owner, created.getVersion(), override);
       assertThat(resolved.agent()).isEqualTo(withoutOverride.agent());
-      assertThat(resolved.agent().model()).isEqualTo("default-model");
-      assertThat(resolved.agent().effort()).isEqualTo("medium");
+      assertThat(((AgentConfig.Local) resolved.agent().config()).model())
+          .isEqualTo("default-model");
+      assertThat(((AgentConfig.Local) resolved.agent().config()).effort()).isEqualTo("medium");
       assertThat(resolved.executionOverride()).isEqualTo(override);
     }
     for (String invalid : List.of("{}", "{\"model\":\" \"}", "{\"runtime\":\"codex\"}")) {
@@ -251,8 +254,10 @@ class AgentServicePostgresIntegrationTest {
                   new ExecutionSelection("local", invalid)));
     }
 
-    assertThat(repository.getById(owner, created.getId()).model()).isEqualTo("default-model");
-    assertThat(repository.getById(owner, created.getId()).effort()).isEqualTo("medium");
+    assertThat(((AgentConfig.Local) repository.getById(owner, created.getId()).config()).model())
+        .isEqualTo("default-model");
+    assertThat(((AgentConfig.Local) repository.getById(owner, created.getId()).config()).effort())
+        .isEqualTo("medium");
     assertThrows(
         DomainException.class,
         () ->
@@ -363,7 +368,7 @@ class AgentServicePostgresIntegrationTest {
     Agent deletedRow = repository.getById(owner, parent.getId());
     assertThat(deletedRow).isNotNull();
     assertThat(deletedRow.deleted()).isTrue();
-    assertThat(deletedRow.defaultModelId()).isNull();
+    assertThat(((AgentConfig.Builtin) deletedRow.config()).defaultModelId()).isNull();
     // Outgoing subagent edge was cleared so child can now be deleted too.
     tx.executeWithoutResult(
         status -> service.deleteAgent(owner, child.getId(), child.getVersion()));
@@ -668,9 +673,11 @@ class AgentServicePostgresIntegrationTest {
     assertThat(retained.getEnvironmentId()).isEqualTo(ownerEnvironment);
     assertThat(retained.getDescription()).isEqualTo("edit after environment removal");
     assertThat(
-            service
-                .resolveRuntime(retained.getId(), owner, retained.getVersion(), null)
-                .agent()
+            ((AgentConfig.Local)
+                    service
+                        .resolveRuntime(retained.getId(), owner, retained.getVersion(), null)
+                        .agent()
+                        .config())
                 .environmentId())
         .isEqualTo(ownerEnvironment);
 
@@ -951,7 +958,8 @@ class AgentServicePostgresIntegrationTest {
     var local = service.createAgent(owner, local("runtime-env", "claude", null, List.of()));
     var reader = new AgentRuntimeReader(service, repository, new AgentAccessQuery(jdbcClient));
     var localRuntime = reader.resolve(local.getId(), null);
-    assertThat(localRuntime.agent().environmentId()).isEqualTo(ownerEnvironment);
+    assertThat(((AgentConfig.Local) localRuntime.agent().config()).environmentId())
+        .isEqualTo(ownerEnvironment);
 
     UUID modelId = insertBuiltinModel();
     AgentCreateDTO builtinInput = new AgentCreateDTO();
@@ -968,7 +976,7 @@ class AgentServicePostgresIntegrationTest {
     var builtin = service.createAgent(owner, builtinInput);
     assertThat(builtin.getEnvironmentId()).isNull();
     var builtinRuntime = reader.resolve(builtin.getId(), null);
-    assertThat(builtinRuntime.agent().environmentId()).isNull();
+    assertThat(builtinRuntime.agent().config()).isInstanceOf(AgentConfig.Builtin.class);
   }
 
   private void assertImportAndApplicationReject(AgentCreateDTO dto) {
@@ -993,6 +1001,148 @@ class AgentServicePostgresIntegrationTest {
     AgentCreateDTO withNullSubagent = local("null-subagent", "claude", null, List.of());
     withNullSubagent.setSubagentIds(Arrays.asList((UUID) null));
     assertThrows(DomainException.class, () -> service.createAgent(owner, withNullSubagent));
+  }
+
+  @Test
+  void mutualExclusionIsSharedByImportCreateAndUpdateAndStoredExecutionReads() {
+    var modelId = insertBuiltinModel();
+    UUID updateTarget =
+        service.createAgent(owner, local("update-target", "claude", null, List.of())).getId();
+    AgentCreateDTO builtinForeign = local("builtin-with-runtime", "claude", null, List.of());
+    builtinForeign.setDriver("builtin");
+    builtinForeign.setDefaultModelId(modelId);
+    assertSharedConfigRejection(builtinForeign, updateTarget);
+
+    AgentCreateDTO localForeign = local("local-with-model", "claude", null, List.of());
+    localForeign.setDefaultModelId(modelId);
+    assertSharedConfigRejection(localForeign, updateTarget);
+
+    AgentCreateDTO localTools = local("local-with-tools", "claude", null, List.of());
+    localTools.setTools(List.of("read"));
+    assertSharedConfigRejection(localTools, updateTarget);
+
+    AgentCreateDTO unknownDriver = local("unknown-driver", "claude", null, List.of());
+    unknownDriver.setDriver("other");
+    assertSharedConfigRejection(unknownDriver, updateTarget);
+
+    var created =
+        service.createAgent(
+            owner, local("stored-invalid-runtime", "claude", "general-purpose", List.of()));
+    jdbcClient
+        .sql("update agent set runtime='codex' where id=:id")
+        .param("id", created.getId())
+        .update();
+    var reader = new AgentRuntimeReader(service, repository, new AgentAccessQuery(jdbcClient));
+    assertThatThrownBy(
+            () ->
+                tx.executeWithoutResult(status -> reader.readCurrentAgent(created.getId(), owner)))
+        .isInstanceOf(DomainException.class)
+        .hasMessageContaining("nativeAgent is supported only by claude");
+    assertThatThrownBy(
+            () ->
+                tx.executeWithoutResult(status -> reader.readCurrent(created.getId(), owner, null)))
+        .isInstanceOf(DomainException.class)
+        .hasMessageContaining("nativeAgent is supported only by claude");
+  }
+
+  private void assertSharedConfigRejection(AgentCreateDTO dto, UUID updateTarget) {
+    DomainException importError =
+        assertThrows(
+            DomainException.class, () -> service.validateImport(dto.getName(), dto, List.of()));
+    DomainException createError =
+        assertThrows(DomainException.class, () -> service.createAgent(owner, dto));
+    var update = new AgentUpdateDTO();
+    update.setExpectedVersion(0L);
+    update.setDriver(dto.getDriver());
+    update.setEnvironmentId(dto.getEnvironmentId());
+    update.setRuntime(dto.getRuntime());
+    update.setDefaultModelId(dto.getDefaultModelId());
+    update.setTools(dto.getTools());
+    DomainException updateError =
+        assertThrows(DomainException.class, () -> service.updateAgent(owner, updateTarget, update));
+    assertThat(createError.getMessage())
+        .isEqualTo(importError.getMessage())
+        .isEqualTo(updateError.getMessage());
+  }
+
+  @Test
+  void crossSessionDelegationDefaultsOffAndIsLimitedToEnabledOwnerAndLiveAgent() {
+    var access = new AgentAccessQuery(jdbcClient);
+    AgentCreateDTO input = local("cross-session", "claude", null, List.of());
+    var created = service.createAgent(owner, input);
+    assertThat(created.isAllowDelegation()).isFalse();
+    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
+
+    // A database insert omitting the column receives the default-off value.
+    UUID rawId = UUID.randomUUID();
+    jdbcClient
+        .sql(
+            "insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values(:id,:owner,'raw-default','local',:env,'claude')")
+        .param("id", rawId)
+        .param("owner", owner)
+        .param("env", ownerEnvironment)
+        .update();
+    assertThat(
+            jdbcClient
+                .sql("select allow_delegation from agent where id=:id")
+                .param("id", rawId)
+                .query(Boolean.class)
+                .single())
+        .isFalse();
+    assertThat(access.allowsDelegation(owner, rawId)).isFalse();
+
+    AgentUpdateDTO enable = new AgentUpdateDTO();
+    enable.setExpectedVersion(created.getVersion());
+    enable.setDriver("local");
+    enable.setEnvironmentId(ownerEnvironment);
+    enable.setRuntime("claude");
+    enable.setAllowDelegation(true);
+    var enabled = service.updateAgent(owner, created.getId(), enable);
+    assertThat(enabled.isAllowDelegation()).isTrue();
+    assertThat(repository.getById(owner, created.getId()).allowDelegation()).isTrue();
+    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
+    assertThat(access.allowsDelegation(otherOwner, created.getId())).isFalse();
+
+    // Non-owners cannot enable or alter the flag through the owner-scoped catalog writer.
+    AgentUpdateDTO foreignUpdate = new AgentUpdateDTO();
+    foreignUpdate.setExpectedVersion(enabled.getVersion());
+    foreignUpdate.setDriver("local");
+    foreignUpdate.setEnvironmentId(ownerEnvironment);
+    foreignUpdate.setRuntime("claude");
+    foreignUpdate.setAllowDelegation(false);
+    assertThrows(
+        DomainException.class,
+        () -> service.updateAgent(otherOwner, created.getId(), foreignUpdate));
+    assertThat(repository.getById(owner, created.getId()).allowDelegation()).isTrue();
+
+    // Internal subagent edges neither enable nor inherit the cross-session switch.
+    UUID modelId = insertBuiltinModel();
+    AgentCreateDTO parentInput = new AgentCreateDTO();
+    parentInput.setName("subagent-parent");
+    parentInput.setDriver("builtin");
+    parentInput.setDefaultModelId(modelId);
+    parentInput.setSubagentIds(List.of(created.getId()));
+    var parent = service.createAgent(owner, parentInput);
+    assertThat(parent.isAllowDelegation()).isFalse();
+    assertThat(access.allowsDelegation(owner, parent.getId())).isFalse();
+    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
+
+    jdbcClient
+        .sql("update studio_user set disabled_at=statement_timestamp() where id=:id")
+        .param("id", owner)
+        .update();
+    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
+    jdbcClient
+        .sql("update studio_user set disabled_at=null where id=:id")
+        .param("id", owner)
+        .update();
+    assertThat(access.allowsDelegation(owner, created.getId())).isTrue();
+
+    jdbcClient
+        .sql("update agent set deleted_at=statement_timestamp(),version=version+1 where id=:id")
+        .param("id", created.getId())
+        .update();
+    assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
   }
 
   private UUID insertBuiltinModel() {

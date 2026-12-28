@@ -7,7 +7,6 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.ski
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.validateEntry;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
@@ -23,6 +22,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
+import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.BuiltinModelSpec;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.ModelSpec;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.ProviderSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
@@ -148,7 +148,7 @@ final class ConfigSyncCatalogEntries {
     AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
     properties.setDescription(description);
     properties.setDriver(driver);
-    ModelSelection modelSelection = null;
+    BuiltinModelSpec modelSelection = null;
     String variant = entry.optString("variant");
     String systemPrompt = entry.optString("systemPrompt");
     List<String> tools = optStringList(entry, "tools");
@@ -158,6 +158,7 @@ final class ConfigSyncCatalogEntries {
     properties.setVariant(variant);
     properties.setTools(tools);
     properties.setUseProjectSkills(entry.optBoolean("useProjectSkills"));
+    properties.setAllowDelegation(entry.optBoolean("allowDelegation"));
     properties.setRuntime(entry.contains("runtime") ? entry.reqString("runtime") : null);
     properties.setModel(entry.optString("model"));
     properties.setEffort(entry.optString("effort"));
@@ -171,7 +172,7 @@ final class ConfigSyncCatalogEntries {
             RESOURCE, entry.path() + ".environmentName is only valid for local agents");
       }
       try {
-        modelSelection = new ModelSelection(modelName, variant);
+        modelSelection = new BuiltinModelSpec(modelName, variant);
       } catch (IllegalArgumentException error) {
         throw DomainException.validation(
             RESOURCE, entry.path() + ".defaultModelName or variant is invalid");

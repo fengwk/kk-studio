@@ -292,8 +292,8 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 	operations := map[string][]string{
 		"exec":         {"env.list", "env.exec"},
 		"file":         {"env.cp"},
-		"local-agent":  {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
-		"process.exec": {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
+		"local-agent":  {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
+		"process.exec": {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
 	}
 	for _, test := range []struct {
 		operation  string
@@ -311,6 +311,14 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		{operation: "space.inspect", capability: "process.exec", want: true},
 		{operation: "session.history", capability: "process.exec", want: true},
 		{operation: "session.export", capability: "process.exec", want: true},
+		{operation: "agent.list", capability: "local-agent", want: true},
+		{operation: "agent.inspect", capability: "local-agent", want: true},
+		{operation: "thread.status", capability: "local-agent", want: true},
+		{operation: "agent.list", capability: "process.exec", want: true},
+		{operation: "agent.inspect", capability: "process.exec", want: true},
+		{operation: "thread.status", capability: "process.exec", want: true},
+		{operation: "agent.list", capability: "exec", want: false},
+		{operation: "thread.status", capability: "exec", want: false},
 		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}},
 		{operation: "env.cp", capability: "exec", args: []string{"status", "11111111-1111-4111-8111-111111111111"}},
 		{operation: "session.export", capability: "custom-tool"},
@@ -336,7 +344,7 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 				MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
 				InvocationId: proto.String("77777777-7777-4777-8777-777777777777"),
 				Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
-					Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", TurnId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
+					Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", ControlId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
 					Operation: test.operation, Args: test.args,
 				}},
 			}
@@ -443,7 +451,7 @@ func TestRegistrationRoutesStreamsMessagesAndOperationsAcrossOwners(t *testing.T
 			MessageType: p.MessageType_EXECUTION_CALL, EnvironmentId: proto.String(productionEnvironmentID),
 			InvocationId: proto.String(invocationID),
 			Payload: &p.Envelope_ExecutionCall{ExecutionCall: &p.ExecutionCall{
-				Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", TurnId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
+				Execution: &p.ExecutionIdentity{ExecutionId: "11111111-1111-4111-8111-111111111111", ControlId: "22222222-2222-4222-8222-222222222222", Cwd: "/tmp"},
 				Operation: operation, Args: args,
 			}},
 		}

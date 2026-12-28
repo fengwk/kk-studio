@@ -78,14 +78,14 @@ function isChatSpaceTree(value: unknown): value is ChatSpaceTreeDTO {
     && typeof group.name === 'string'
     && Number.isSafeInteger(group.position))
     && value.sessions.every(item => isRecord(item)
-      && hasOnlyFields(item, ['id', 'groupId', 'position', 'title', 'branches', 'environmentId', 'workspaceMode', 'cwd', 'createdByUserId'])
+      && hasOnlyFields(item, ['id', 'groupId', 'position', 'title', 'threads', 'environmentId', 'workspaceMode', 'cwd', 'createdByUserId'])
       && isCanonicalUuid(item.id)
       && (item.groupId == null || isCanonicalUuid(item.groupId))
       && Number.isSafeInteger(item.position)
       && typeof item.title === 'string'
-      && (Array.isArray(item.branches) && item.branches.every(branch =>
-        isRecord(branch) && hasExactFields(branch, ['id', 'title', 'cwd'])
-          && isCanonicalUuid(branch.id) && typeof branch.title === 'string' && typeof branch.cwd === 'string'))
+      && (Array.isArray(item.threads) && item.threads.every(thread =>
+        isRecord(thread) && hasExactFields(thread, ['id', 'title', 'cwd'])
+          && isCanonicalUuid(thread.id) && typeof thread.title === 'string' && typeof thread.cwd === 'string'))
       && isCanonicalUuid(item.environmentId)
       && (item.workspaceMode === 'MANAGED' || item.workspaceMode === 'EXISTING')
       && (item.cwd == null || typeof item.cwd === 'string')

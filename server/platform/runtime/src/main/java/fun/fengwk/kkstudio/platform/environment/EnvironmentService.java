@@ -12,11 +12,12 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityRegistry;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
+import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindResponseDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCapabilityDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentConfigurationProblemDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
@@ -24,6 +25,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentSummaryStatus;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConfigurationProblem;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentReadyRoute;
@@ -37,6 +39,7 @@ import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -76,7 +79,8 @@ public class EnvironmentService {
     env.setOwnerUserId(owner);
     env.setName(validateName(request.getName()));
     env.setNote(validateNote(request.getNote()));
-    env.setDaemonConfig(applyConfig(request.getDaemonConfig(), null, request.getMcpSecretPatch()));
+    env.setConfigJson(
+        applyConfigJson(request.getDaemonConfig(), null, request.getMcpSecretPatch()));
     try {
       repository.create(env);
     } catch (DuplicateKeyException error) {
@@ -160,8 +164,11 @@ public class EnvironmentService {
     Environment env = lockVersion(owner, id, version);
     env.setNote(validateNote(request.getNote()));
     env.setRelayOnly(request.isRelayOnly());
-    env.setDaemonConfig(
-        applyConfig(request.getDaemonConfig(), env.getDaemonConfig(), request.getMcpSecretPatch()));
+    env.setConfigJson(
+        applyConfigJson(
+            request.getDaemonConfig(),
+            DaemonConfigCodec.read(env.getConfigJson()),
+            request.getMcpSecretPatch()));
     repository.updateById(env, version);
     return get(owner, id);
   }
@@ -286,13 +293,50 @@ public class EnvironmentService {
     }
   }
 
-  private static DaemonConfigDTO applyConfig(
+  private static String applyConfigJson(
       DaemonConfigDTO config, DaemonConfigDTO current, Map<String, McpSecretUpdateDTO> patch) {
     try {
-      return validateDaemonConfig(DaemonConfigCodec.applySecretUpdates(config, current, patch));
+      return DaemonConfigCodec.write(DaemonConfigCodec.applySecretUpdates(config, current, patch));
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(RESOURCE, error.getMessage());
     }
+  }
+
+  /** 完整存储值只在展示边界转换为管理面去敏视图，不反向写回 repository。 */
+  private static DaemonConfigDTO redactedConfig(DaemonConfigDTO config) {
+    DaemonConfigDTO view = DaemonConfigCodec.validate(config);
+    if (view.getMcpServers() != null) {
+      view.getMcpServers()
+          .values()
+          .forEach(
+              server -> {
+                Map<String, Boolean> secretConfigured = new LinkedHashMap<>();
+                addSecretStatus(secretConfigured, "env", server.getEnv());
+                addSecretStatus(secretConfigured, "headers", server.getHeaders());
+                server.setSecretConfigured(secretConfigured);
+                server.setEnv(null);
+                server.setHeaders(null);
+              });
+    }
+    return view;
+  }
+
+  private static void addSecretStatus(
+      Map<String, Boolean> status, String kind, Map<String, String> secrets) {
+    if (secrets != null) {
+      secrets.forEach(
+          (name, value) -> status.put(kind + "." + name, value != null && !value.isBlank()));
+    }
+  }
+
+  private static EnvironmentConfigurationProblemDTO toProblemDto(
+      EnvironmentConfigurationProblem problem) {
+    EnvironmentConfigurationProblemDTO dto = new EnvironmentConfigurationProblemDTO();
+    dto.setCapability(problem.capability());
+    dto.setVersion(problem.version());
+    dto.setCode(problem.code());
+    dto.setField(problem.field());
+    return dto;
   }
 
   private EnvironmentDTO toDto(Environment env) {
@@ -301,7 +345,7 @@ public class EnvironmentService {
     dto.setName(env.getName());
     dto.setNote(env.getNote());
     dto.setRelayOnly(env.isRelayOnly());
-    dto.setDaemonConfig(DaemonConfigCodec.redactForOwner(env.getDaemonConfig()));
+    dto.setDaemonConfig(redactedConfig(DaemonConfigCodec.read(env.getConfigJson())));
     dto.setVersion(env.getVersion());
     dto.setCreatedAt(env.getCreatedAt());
     dto.setUpdatedAt(env.getUpdatedAt());
@@ -327,7 +371,9 @@ public class EnvironmentService {
     dto.setHomeDirectory(host == null ? null : host.homeDirectory());
     dto.setDaemonVersion(ready == null ? null : ready.daemonVersion());
     dto.setConfigurationProblems(
-        status.status() == EnvironmentStatus.READY ? conn.configurationProblems() : List.of());
+        status.status() == EnvironmentStatus.READY
+            ? conn.configurationProblems().stream().map(EnvironmentService::toProblemDto).toList()
+            : List.of());
     dto.setCapabilities(summary.capabilities());
     return dto;
   }

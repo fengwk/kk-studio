@@ -97,7 +97,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         if (!(requestCount === 2 && fault === 'missingEnd')) entries.push(entry('TURN_END', end))
         thread = { ...thread, headEntryId: entries.at(-1).entryId, version: String(requestCount) }
         return response({ sessionId: thread.sessionId, threadId: thread.threadId,
-          turnId: randomUUID(), commandSequence: sequence })
+          controlId: randomUUID(), commandSequence: sequence })
       }
       throw new Error(`Unexpected mock request: ${method} ${url}`)
     },

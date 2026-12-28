@@ -14,7 +14,7 @@ const cancel = vi.fn<(jobId: string) => Promise<void>>()
 const call: ToolDialogueMessage = { id: 'call', subjectEntryId: 'entry', callIdentity: 'entry:0', createdAt: 100, role: 'tool', phase: 'call', toolCallId: 'tool', toolName: 'task', rendererKey: 'task', arguments: '{"prompt":"Inspect workspace"}', contents: [] }
 const job: JobCardView = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, deadlineAt: null, endedAt: null, report: null, error: null, stoppable: true }
 function mount(view = job) {
-  return render(<JobViewsContext.Provider value={{ byToolCall: new Map(), anchoredReceipts: new Set(), receiptTargets: new Map(), jobs: [], threadId: 'thread', turnId: 'turn', onCancelJob: cancel }}><JobCard job={view} call={call} identity="entry:0" /></JobViewsContext.Provider>)
+  return render(<JobViewsContext.Provider value={{ byToolCall: new Map(), anchoredReceipts: new Set(), receiptTargets: new Map(), jobs: [], threadId: 'thread', controlId: 'turn', onCancelJob: cancel }}><JobCard job={view} call={call} identity="entry:0" /></JobViewsContext.Provider>)
 }
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks() })
 describe('JobCard', () => {
@@ -95,7 +95,7 @@ describe('JobCard', () => {
     const started: ToolDialogueMessage = { ...call, id: 'result', phase: 'result', details: { kind: 'job.started', jobId: 'job', jobKind: 'SUBAGENT', title: 'Inspect' } }
     const live: HarnessJobDTO = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, deadlineAt: null, stoppable: true }
     const running = resolveJobViews([call, started], [live]).byToolCall.get('entry:0')!
-    const runtime = { jobs: [], threadId: 'thread', turnId: 'turn', onCancelJob: cancel }
+    const runtime = { jobs: [], threadId: 'thread', controlId: 'turn', onCancelJob: cancel }
     const { rerender } = render(<JobViewsContext.Provider value={{ ...resolveJobViews([call, started], [live]), ...runtime }}><JobCard job={running} call={call} identity="entry:0" /></JobViewsContext.Provider>)
     expect(screen.getByText('Coder')).toBeVisible()
     expect(screen.getByText('Inspect')).toBeVisible()

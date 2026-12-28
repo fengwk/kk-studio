@@ -129,13 +129,13 @@ export function useBoundBranchPanel({
   const authoritativeThreadRef = useRef<HarnessThreadDTO | null>(null)
   // 串行并合并快速连点：yoloPendingRef 只保留最新用户意图；每个写请求开始时读取
   // 最新权威 version，上一次响应返回后再发下一次，latest wins。
-  const yoloPendingRef = useRef<{ enabled: boolean; turnId: string | null } | null>(null)
+  const yoloPendingRef = useRef<{ enabled: boolean; controlId: string | null } | null>(null)
   const yoloDrainingRef = useRef(false)
   // YOLO 更新 generation：每次重新绑定到另一个 Thread 时递增，使旧 Thread 的迟到
   // 成功/失败都无法污染新面板（不改 draft、不设 yoloError）。
   const yoloGenerationRef = useRef(0)
-  const activeTurnIdRef = useRef<string | null>(null)
-  activeTurnIdRef.current = projection.snapshotQuery.data?.activeTurnId ?? null
+  const activeControlIdRef = useRef<string | null>(null)
+  activeControlIdRef.current = projection.snapshotQuery.data?.activeControlId ?? null
   // 每次 render 同步当前 Thread 与 draft，供事件处理读取最新值。
   const draftRef = useRef<BranchDraft | null>(null)
 
@@ -232,9 +232,9 @@ export function useBoundBranchPanel({
       if (boundThread == null || boundBranchState == null) {
         return null
       }
-      const activeTurnId = activeTurnIdRef.current
-      if (boundThread.status !== 'IDLE' && (!activeTurnId || boundThread.executionControl === 'STOPPED' || boundThread.status === 'EXIT_PENDING')) return null
-      if (!selectedAgent && !activeTurnId) return null
+      const activeControlId = activeControlIdRef.current
+      if (boundThread.status !== 'IDLE' && (!activeControlId || boundThread.executionControl === 'STOPPED' || boundThread.status === 'EXIT_PENDING')) return null
+      if (!selectedAgent && !activeControlId) return null
       const draft = selectedAgent?.owned === false
         ? { ...boundBranchState.draft, execution: null }
         : boundBranchState.draft
@@ -242,7 +242,7 @@ export function useBoundBranchPanel({
         thread: boundThread,
         draft,
         parts,
-        activeTurnId,
+        activeControlId,
       })
     },
     [selectedAgent, boundBranchState, boundThread],
@@ -302,13 +302,13 @@ export function useBoundBranchPanel({
     if (boundBranchState == null || boundThread == null) {
       return
     }
-    const turnId = activeTurnIdRef.current
-    if (!turnId && boundThread.status !== 'IDLE') {
+    const controlId = activeControlIdRef.current
+    if (!controlId && boundThread.status !== 'IDLE') {
       return
     }
     setYoloError(null)
     editDraft({ yoloEnabled: enabled })
-    yoloPendingRef.current = { enabled, turnId }
+    yoloPendingRef.current = { enabled, controlId }
     setYoloPending(true)
     void drainYolo()
   }
@@ -330,7 +330,7 @@ export function useBoundBranchPanel({
           // setYoloEnabled 会以新 generation 重新入队。
           continue
         }
-        await writeYolo(generation, authoritative, target.enabled, target.turnId)
+        await writeYolo(generation, authoritative, target.enabled, target.controlId)
       }
     } finally {
       yoloDrainingRef.current = false
@@ -343,12 +343,12 @@ export function useBoundBranchPanel({
     generation: number,
     authoritative: HarnessThreadDTO,
     enabled: boolean,
-    turnId: string | null,
+    controlId: string | null,
   ) {
     try {
       const updated = await harnessService.setThreadYolo(authoritative.threadId, {
         yoloEnabled: enabled,
-        turnId,
+        controlId,
       })
       if (
         generation !== yoloGenerationRef.current

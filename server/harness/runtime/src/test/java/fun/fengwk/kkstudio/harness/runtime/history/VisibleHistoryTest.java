@@ -50,7 +50,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 class VisibleHistoryTest {
   private static final BranchSettings BUILTIN =
@@ -206,19 +208,19 @@ class VisibleHistoryTest {
       append(entries, baseline("current instruction"));
       append(entries, start(next));
       var branch = new EntryPath(entries);
-      var projected = VisibleHistory.forExecution(branch, false);
+      var projected = VisibleHistory.forExecution(branch, true);
       assertEquals(
           "current instruction", projected.systemContext().orElseThrow().systemInstruction());
       assertEquals(
           List.of(new TextMessageContent("shared answer")),
           message(projected, assistant).message().contents());
-      assertTrue(VisibleHistory.ownsOpenTurnConfiguration(branch, next.agent().ownerId()));
-      assertFalse(VisibleHistory.ownsOpenTurnConfiguration(branch, uuid(99)));
+      assertTrue(VisibleHistory.requestSummary(branch, next::equals).isPresent());
+      assertTrue(VisibleHistory.requestSummary(branch, original::equals).isEmpty());
     }
     append(prefix, start(original));
     var same = new EntryPath(prefix);
-    assertSame(same, VisibleHistory.forExecution(same, false));
-    assertTrue(VisibleHistory.forExecution(same, true).systemContext().isEmpty());
+    assertSame(same, VisibleHistory.forExecution(same, true));
+    assertTrue(VisibleHistory.forExecution(same, false).systemContext().isEmpty());
   }
 
   @Test
@@ -243,12 +245,16 @@ class VisibleHistoryTest {
     append(
         entries, new TurnEndPayload(firstStart.id(), TurnEndOutcome.COMPLETED, false, null, null));
     append(entries, start(delegatedIdentity(uuid(3), uuid(4))));
-    var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
+    var projected = VisibleHistory.forExecution(new EntryPath(entries), true);
     assertEquals(
         List.of(
             new TextMessageContent("shared answer"),
             new ThinkingMessageContent("private reasoning")),
         message(projected, assistant).message().contents());
+    var noPrivateReplay = VisibleHistory.forExecution(new EntryPath(entries), false);
+    assertEquals(
+        List.of(new TextMessageContent("shared answer")),
+        message(noPrivateReplay, assistant).message().contents());
   }
 
   @Test
@@ -269,7 +275,7 @@ class VisibleHistoryTest {
                 null));
     append(entries, new TurnEndPayload(turn.id(), TurnEndOutcome.COMPLETED, false, null, null));
     append(entries, start(identity(1, 1, 3, BUILTIN)));
-    var projected = VisibleHistory.forExecution(new EntryPath(entries), false);
+    var projected = VisibleHistory.forExecution(new EntryPath(entries), true);
     assertEquals(
         new MessagePayload(AgentMessage.user("question"), null, null), message(projected, user));
     var projectedAnswer = message(projected, answer);
@@ -312,32 +318,41 @@ class VisibleHistoryTest {
 
   @Test
   void projectsPublicSettingsFailuresAndEmptySharedMessages() {
+    var builtinWhitelist = Set.of("modelId", "variant");
+    var localWhitelist = Set.of("model", "effort");
     var builtin =
         VisibleHistory.publicSelection(
             new ExecutionSelection(
-                "builtin", "{\"modelId\":\"m\",\"variant\":null,\"apiKey\":\"secret\"}"));
+                "builtin", "{\"modelId\":\"m\",\"variant\":null,\"apiKey\":\"secret\"}"),
+            builtinWhitelist);
     assertEquals("{\"modelId\":\"m\",\"variant\":null}", builtin.settingsJson());
     var local =
         VisibleHistory.publicSelection(
             new ExecutionSelection(
-                "local", "{\"model\":\"lm\",\"effort\":\"high\",\"secret\":\"x\"}"));
+                "local", "{\"model\":\"lm\",\"effort\":\"high\",\"secret\":\"x\"}"),
+            localWhitelist);
     assertEquals("{\"effort\":\"high\",\"model\":\"lm\"}", local.settingsJson());
     assertEquals(
         "{}",
-        VisibleHistory.publicSelection(new ExecutionSelection("other", "{\"secret\":1}"))
+        VisibleHistory.publicSelection(new ExecutionSelection("other", "{\"secret\":1}"), Set.of())
             .settingsJson());
     assertEquals(
         "{\"modelId\":\"m\"}",
         VisibleHistory.publicSelection(
-                new ExecutionSelection("builtin", "{\"modelId\":\"m\",\"variant\":3}"))
+                new ExecutionSelection("builtin", "{\"modelId\":\"m\",\"variant\":3}"),
+                builtinWhitelist)
             .settingsJson());
+    Function<String, Set<String>> whitelists =
+        driver -> driver.equals("builtin") ? builtinWhitelist : Set.of();
     assertEquals(
         "Execution cancelled", VisibleHistory.publicErrorMessage(AssistantError.CANCELLED_CODE));
     assertEquals("Execution failed", VisibleHistory.publicErrorMessage("OTHER"));
     assertTrue(VisibleHistory.sharedPayload(baseline("private system")) == null);
     assertEquals(
-        new RootPayload(VisibleHistory.sharedSettings(BUILTIN)),
-        VisibleHistory.sharedPayload(new RootPayload(BUILTIN)));
+        new RootPayload(VisibleHistory.sharedSettings(BUILTIN, whitelists)),
+        VisibleHistory.sharedPayload(new RootPayload(BUILTIN), whitelists));
+    var defaultSharedRoot = (RootPayload) VisibleHistory.sharedPayload(new RootPayload(BUILTIN));
+    assertEquals("{}", defaultSharedRoot.settings().execution().settingsJson());
     assertTrue(
         VisibleHistory.publicPayload(
                 new TurnEndPayload(
@@ -419,8 +434,8 @@ class VisibleHistoryTest {
         List.of(
             new RequestSummaryMessage(AgentMessageRole.USER, 1),
             new RequestSummaryMessage(AgentMessageRole.ASSISTANT, 2)),
-        VisibleHistory.requestSummary(new EntryPath(entries), uuid(2)).orElseThrow());
-    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), uuid(99)).isEmpty());
+        VisibleHistory.requestSummary(new EntryPath(entries), context -> true).orElseThrow());
+    assertTrue(VisibleHistory.requestSummary(new EntryPath(entries), context -> false).isEmpty());
   }
 
   private static MessagePayload message(EntryPath path, Entry source) {

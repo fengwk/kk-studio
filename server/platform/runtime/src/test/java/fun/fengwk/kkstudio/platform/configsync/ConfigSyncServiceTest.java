@@ -23,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckRequestDTO;
@@ -108,9 +109,7 @@ class ConfigSyncServiceTest {
         Agent.builder()
             .id(UUID.randomUUID())
             .name("a")
-            .driver("local")
-            .environmentId(env.getId())
-            .runtime("pi")
+            .config(new AgentConfig.Local(env.getId(), "pi", null, null, null, List.of()))
             .build();
     var builtin = agent("a", "m", List.of(), List.of());
     var parent =
@@ -171,15 +170,12 @@ class ConfigSyncServiceTest {
         Agent.builder()
             .id(UUID.randomUUID())
             .name("a")
-            .driver("local")
-            .environmentId(oldEnv.getId())
-            .runtime("pi")
+            .config(new AgentConfig.Local(oldEnv.getId(), "pi", null, null, null, List.of()))
             .build();
     var newAgent =
         oldAgent.toBuilder()
             .id(UUID.randomUUID())
-            .environmentId(newEnv.getId())
-            .runtime("claude")
+            .config(new AgentConfig.Local(newEnv.getId(), "claude", null, null, null, List.of()))
             .build();
     var parent =
         agent("root", "m", List.of(), List.of()).toBuilder()

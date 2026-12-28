@@ -135,6 +135,49 @@ function checkScriptJarVersions(sources) {
   return mismatches
 }
 
+/** `directory` 下全部 `pom.xml`（递归，跳过 target 等构建输出目录）。 */
+function modulePoms(directory, prefix = 'server') {
+  if (!existsSync(directory)) {
+    return []
+  }
+  const files = []
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isDirectory() && (entry.name === 'target' || entry.name === 'build')) {
+      continue
+    }
+    const relative = `${prefix}/${entry.name}`
+    const absolute = path.join(directory, entry.name)
+    if (entry.isDirectory()) {
+      files.push(...modulePoms(absolute, relative))
+    } else if (entry.isFile() && entry.name === 'pom.xml' && relative !== 'server/pom.xml') {
+      files.push({ path: relative, xml: readFileSync(absolute, 'utf8') })
+    }
+  }
+  return files
+}
+
+/** 受管模块本项目 parent 的版本必须存在且与 server/pom.xml 项目版本一致；外部 parent 跳过。 */
+function checkModuleParentVersions(files, projectGroupId, expected) {
+  const mismatches = []
+  for (const { path: file, xml } of files) {
+    const clean = xml.replace(/<!--[\s\S]*?-->/g, '')
+    const parent = /<parent>([\s\S]*?)<\/parent>/.exec(clean)?.[1]
+    if (!parent) {
+      mismatches.push(`${file} is missing a project <parent>`)
+      continue
+    }
+    const parentGroupId = /<groupId>([^<]*)<\/groupId>/.exec(parent)?.[1].trim()
+    if (parentGroupId !== projectGroupId) {
+      continue
+    }
+    const parentVersion = /<version>([^<]*)<\/version>/.exec(parent)?.[1].trim()
+    if (parentVersion !== expected) {
+      mismatches.push(`${file} parent version is ${JSON.stringify(parentVersion ?? null)}, expected ${JSON.stringify(expected)}`)
+    }
+  }
+  return mismatches
+}
+
 /** `directory` 下全部 `*.sh` 源文件（递归）。 */
 function shellSources(directory, prefix = 'scripts') {
   if (!existsSync(directory)) {
@@ -176,8 +219,9 @@ export function main(root = repositoryRoot(), tag = process.env.RELEASE_TAG) {
     frontendLockChecked = frontendChecked && frontendPackageLockJson !== undefined
     const daemonVersionPath = path.join(root, 'environment/internal/config/version.go')
     const daemonConfig = readFileSync(daemonVersionPath, 'utf8')
+    const pomXml = readFileSync(path.join(root, 'server/pom.xml'), 'utf8')
     result = checkAlignment({
-      pomXml: readFileSync(path.join(root, 'server/pom.xml'), 'utf8'),
+      pomXml,
       ideExtensionPackageJson,
       frontendPackageJson,
       frontendPackageLockJson,
@@ -185,6 +229,13 @@ export function main(root = repositoryRoot(), tag = process.env.RELEASE_TAG) {
       tag,
     })
     result.mismatches.push(...checkScriptJarVersions(shellSources(path.join(root, 'scripts'))))
+    const rootPom = pomXml
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<parent>[\s\S]*?<\/parent>/, '')
+    const projectGroupId = requiredText(rootPom, 'groupId', 'the root <groupId>')
+    result.mismatches.push(
+      ...checkModuleParentVersions(modulePoms(path.join(root, 'server')), projectGroupId, result.expected),
+    )
   } catch (error) {
     process.stderr.write(`${error.message}\n`)
     return 1

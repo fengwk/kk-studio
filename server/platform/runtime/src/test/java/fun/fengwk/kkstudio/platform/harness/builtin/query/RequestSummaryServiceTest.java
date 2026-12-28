@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,6 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -227,8 +227,7 @@ class RequestSummaryServiceTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
                     null,
-                    new ModelSelection(
-                        new FrozenModelIdentity(compactionOwner, modelId).encode(), null),
+                    new ModelSelection(modelId.toString(), null),
                     null,
                     null)),
             root.createdAt());
@@ -253,6 +252,7 @@ class RequestSummaryServiceTest {
             DomainException.class,
             () -> service.previewHistorical(owner, root.sessionId(), compressed.id()));
     assertEquals("REQUEST_PREVIEW_PRIVATE", denied.reason());
+    verifyNoInteractions(modelRepository);
     var preview = service.previewHistorical(compactionOwner, root.sessionId(), compressed.id());
 
     assertEquals("summary-model", preview.getModelName());
@@ -362,8 +362,7 @@ class RequestSummaryServiceTest {
                     GenerationStopReason.COMPLETE,
                     new ModelUsage(1, 2, 3, 4, Map.of(), null, null),
                     null,
-                    ModelSelection.model(
-                        new FrozenModelIdentity(owner, modelId).encode(), "default"),
+                    ModelSelection.model(modelId.toString(), "default"),
                     null,
                     null),
                 null),

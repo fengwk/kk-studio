@@ -89,13 +89,13 @@ export function SchedulesPanel({ writable, spaceId, userId, tree, collapsed, dra
   const isSpaceOwner = members.data?.some((member: ChatSpaceMemberDTO) => member.userId === userId && member.role === 'OWNER') ?? false
   const resourcesLoading = placement.pending || members.isPending
   const resourcesError = placement.failed || members.isError
-  const threads = tree.sessions.flatMap(item => item.branches.map(branch => ({
-    value: branch.id, label: `${item.title || item.cwd || t('chatSpace.session')} / ${branch.title}`,
+  const threads = tree.sessions.flatMap(item => item.threads.map(thread => ({
+    value: thread.id, label: `${item.title || item.cwd || t('chatSpace.session')} / ${thread.title}`,
   })))
   const threadEnvironments = new Map<string, string>()
   for (const item of tree.sessions) {
-    for (const branch of item.branches) {
-      threadEnvironments.set(branch.id, item.environmentId)
+    for (const thread of item.threads) {
+      threadEnvironments.set(thread.id, item.environmentId)
     }
   }
   const groups = tree.groups.map(group => ({ value: group.id, label: group.name }))

@@ -149,7 +149,7 @@ export function useCompactionBranch(threadId: string, afterEntryId: string): Com
     userId,
     threadId,
     thread: query.data?.thread ?? null,
-    activeTurnId: query.data?.activeTurnId ?? null,
+    activeControlId: query.data?.activeControlId ?? null,
     snapshotSyncError: query.error ?? snapshotSync.error,
     bindingEpochRef,
     isStillBound,

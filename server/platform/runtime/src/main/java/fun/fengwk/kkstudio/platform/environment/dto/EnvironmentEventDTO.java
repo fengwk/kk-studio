@@ -2,6 +2,9 @@ package fun.fengwk.kkstudio.platform.environment.dto;
 
 import lombok.Data;
 
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventLevel;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEventType;
+
 import java.time.Instant;
 
 /**

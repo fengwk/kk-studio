@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthRejectedException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialException;
+import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginRenewalNotSentException;
@@ -51,6 +52,7 @@ class MiniMaxMavisCredentialRefresherTest {
         new PluginCredentialSnapshot(
             UUID.randomUUID(),
             MiniMaxMavisPlugin.PLUGIN_ID,
+            PluginCredentialKind.DEEP_LINK,
             "CN",
             FIXED_NOW.plusSeconds(3600),
             0L,
@@ -177,6 +179,7 @@ class MiniMaxMavisCredentialRefresherTest {
         new PluginCredentialSnapshot(
             UUID.randomUUID(),
             MiniMaxMavisPlugin.PLUGIN_ID,
+            PluginCredentialKind.DEEP_LINK,
             "UNKNOWN_REGION",
             FIXED_NOW.plusSeconds(3600),
             0L,

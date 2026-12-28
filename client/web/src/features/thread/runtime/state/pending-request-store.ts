@@ -32,8 +32,8 @@ function isStoredWrite(value: unknown): value is StoredWrite {
 
 function isThreadTurnRequest(value: unknown): value is HarnessThreadTurnRequest {
   if (!isRecord(value) || !Array.isArray(value.contents) || value.contents.length === 0) return false
-  if (Object.hasOwn(value, 'turnId')) {
-    return hasExactKeys(value, ['turnId', 'contents']) && nonBlank(value.turnId)
+  if (Object.hasOwn(value, 'controlId')) {
+    return hasExactKeys(value, ['controlId', 'contents']) && nonBlank(value.controlId)
   }
   return (hasExactKeys(value, ['expectedHeadEntryId', 'agentId', 'contents'])
     || (hasExactKeys(value, ['expectedHeadEntryId', 'agentId', 'modelOverride', 'contents'])

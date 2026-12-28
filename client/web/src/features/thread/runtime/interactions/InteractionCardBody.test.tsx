@@ -40,7 +40,7 @@ it('renders and submits a long questionnaire without truncating questions, optio
     actor: 'local-user', acceptedAt: 1790467200000, materialized: false,
   })
   vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue({
-    activeTurnId: 'turn-th-1',
+    activeControlId: 'turn-th-1',
   } as never)
   const item: InteractionDTO = {
     type: 'INPUT', rootThreadId: 'root',
@@ -92,7 +92,7 @@ it('renders and submits a long questionnaire without truncating questions, optio
   expect(threadId).toBe('th-1')
   expect(toolInvocationId).toBe('int-long')
   expect(body).toMatchObject({
-    type: 'ANSWER', questionId: 'int-long', turnId: 'turn-th-1',
+    type: 'ANSWER', questionId: 'int-long', controlId: 'turn-th-1',
   })
   const answers = body.type === 'ANSWER' ? body.answers : []
   expect(answers).toHaveLength(LONG_QUESTION_COUNT)

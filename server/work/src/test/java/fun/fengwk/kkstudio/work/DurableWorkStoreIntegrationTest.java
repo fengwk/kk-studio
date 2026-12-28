@@ -468,7 +468,7 @@ class DurableWorkStoreIntegrationTest {
   void claimSkipsLockedPrefixAndLocksOnlyTheGlobalWinner() {
     UUID first = UUID.randomUUID();
     UUID second = UUID.randomUUID();
-    ServiceableEnvironments routes = () -> new UUID[] {second, first};
+    ServiceableRoutes routes = () -> new UUID[] {second, first};
     UUID blocked = new UUID(0, 1);
     UUID blockedAgain = new UUID(0, 2);
     UUID winner = new UUID(0, 3);
@@ -515,12 +515,12 @@ class DurableWorkStoreIntegrationTest {
         blocked, jobs.claimNext(UUID.randomUUID(), LEASE, routes).orElseThrow().targetId());
   }
 
-  /** 环境亲和性仅按事务内回调返回的可服务集合过滤，不读取平台表。 */
+  /** 路由只按事务内回调返回的可服务路由键集合过滤，不解释路由键含义也不读取平台表。 */
   @Test
-  void claimUsesServiceableEnvironmentsInTransaction() {
-    UUID environmentId = UUID.randomUUID();
+  void claimUsesServiceableRoutesInTransaction() {
+    UUID routeKey = UUID.randomUUID();
     UUID targetId = UUID.randomUUID();
-    tools.request(targetId, environmentId);
+    tools.request(targetId, routeKey);
     assertTrue(tools.claimNext(UUID.randomUUID(), LEASE).isEmpty());
     assertTrue(
         tools.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {UUID.randomUUID()}).isEmpty());
@@ -531,11 +531,67 @@ class DurableWorkStoreIntegrationTest {
                 LEASE,
                 () -> {
                   assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-                  return new UUID[] {environmentId};
+                  return new UUID[] {routeKey};
                 })
             .orElseThrow();
     assertEquals(targetId, claimed.targetId());
-    assertEquals(environmentId, claimed.requiredEnvironmentId());
+    assertEquals(routeKey, claimed.routeKey());
+  }
+
+  /** 路由断线后旧租约过期不被无路由节点错领；工作中再次 wake 与路由键均保留，无路由排期不受影响。 */
+  @Test
+  void routeLossDuringLeaseDoesNotMisclaimOrSwallowWake() {
+    UUID routeKey = UUID.randomUUID();
+    UUID targetId = UUID.randomUUID();
+    UUID scheduleId = UUID.randomUUID();
+    tools.request(targetId, routeKey);
+    schedules.request(scheduleId);
+
+    WorkClaim first =
+        tools.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {routeKey}).orElseThrow();
+    assertEquals(routeKey, first.routeKey());
+    // 工作期间再次 wake，同时尝试改路由键被拒绝。
+    tools.request(targetId);
+    assertThrows(IllegalArgumentException.class, () -> tools.request(targetId, UUID.randomUUID()));
+
+    // 路由断线（可服务集合变空）：即使租约过期，无该路由的节点也不能领取带路由键任务；无路由排期仍可认领。
+    jdbc.sql(
+            "update durable_work set lease_until = statement_timestamp() - interval '1 second'"
+                + " where target_kind = 'TOOL' and target_id = :id")
+        .param("id", targetId)
+        .update();
+    ServiceableRoutes disconnected = () -> new UUID[0];
+    assertTrue(tools.claimNext(UUID.randomUUID(), LEASE, disconnected).isEmpty());
+    WorkClaim scheduleClaim =
+        schedules.claimNext(UUID.randomUUID(), LEASE, disconnected).orElseThrow();
+    assertNull(scheduleClaim.routeKey());
+    assertTrue(schedules.complete(scheduleClaim).isEmpty());
+
+    // 路由恢复后新节点领到最新 wake（未吞唤醒）且路由键不变；旧持有者已失去租约所有权。
+    WorkClaim reclaimed =
+        tools.claimNext(UUID.randomUUID(), LEASE, () -> new UUID[] {routeKey}).orElseThrow();
+    assertEquals(first.targetId(), reclaimed.targetId());
+    assertEquals(2L, reclaimed.claimedWakeVersion());
+    assertEquals(routeKey, reclaimed.routeKey());
+    assertThrows(IllegalArgumentException.class, () -> tools.complete(first));
+  }
+
+  /** 集中只读契约：跨 target type 判断路由键关联是否存在。 */
+  @Test
+  void queriesCheckRouteAssociationAcrossTargetTypes() {
+    DurableWorkQueries queries = new DurableWorkQueries(jdbc);
+    UUID routeKey = UUID.randomUUID();
+    UUID issueId = UUID.randomUUID();
+    UUID toolId = UUID.randomUUID();
+    issues.request(issueId, routeKey);
+    tools.request(toolId, routeKey);
+
+    assertTrue(queries.existsByRouteKey(routeKey));
+    assertFalse(queries.existsByRouteKey(UUID.randomUUID()));
+    issues.delete(issueId);
+    assertTrue(queries.existsByRouteKey(routeKey));
+    tools.delete(toolId);
+    assertFalse(queries.existsByRouteKey(routeKey));
   }
 
   /** 请求、完成与重排都在同一事务内发送 payload 为 target type 的提示；完成删除不发送。 */

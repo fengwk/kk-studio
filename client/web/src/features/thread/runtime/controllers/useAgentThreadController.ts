@@ -399,8 +399,8 @@ export function useAgentThreadController(
     userId,
     threadId,
     thread: thread ?? null,
-    activeTurnId: projection.snapshotQuery.data?.activeTurnId ?? (thread?.status === 'EXIT_PENDING'
-      ? projection.unconfirmedExecutions.find(({ kind }) => kind === 'LOCAL_TURN')?.turnId ?? undefined
+    activeControlId: projection.snapshotQuery.data?.activeControlId ?? (thread?.status === 'EXIT_PENDING'
+      ? projection.unconfirmedExecutions.find(({ kind }) => kind === 'LOCAL_TURN')?.controlId ?? undefined
       : undefined),
     snapshotSyncError: snapshotQuery.error ?? projection.messagesError,
     bindingEpochRef,
@@ -415,7 +415,7 @@ export function useAgentThreadController(
       : undefined,
   })
 
-  const compactionIdle = thread?.status === 'IDLE' && !snapshotQuery.data?.activeTurnId
+  const compactionIdle = thread?.status === 'IDLE' && !snapshotQuery.data?.activeControlId
     && projection.unconfirmedExecutions.length === 0 && !stopBlocksInput
     && inFlightSubmissions === 0 && pendingMessage == null
 

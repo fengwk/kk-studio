@@ -545,7 +545,7 @@ func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testin
 			Kind:              protocol.EnvOperationKey_EXEC,
 			OperationId:       uuid.New(),
 			SourceExecutionId: uuid.New(),
-			TurnId:            uuid.New(),
+			ControlId:         uuid.New(),
 		}},
 	}
 	encodedQuery, err := protocol.MarshalEnvelope(&protocol.Envelope{
@@ -584,7 +584,7 @@ func TestOperationReceiptReplyLocalTimeoutKeepsCapabilitiesStreamAlive(t *testin
 			Kind:              protocol.EnvOperationKey_EXEC,
 			OperationId:       uuid.New(),
 			SourceExecutionId: uuid.New(),
-			TurnId:            uuid.New(),
+			ControlId:         uuid.New(),
 		}},
 	}
 	encodedQuery2, err := protocol.MarshalEnvelope(&protocol.Envelope{

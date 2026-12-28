@@ -26,16 +26,19 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleDraftDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSchedulePatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunDTO.Result;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleRunPageDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceScheduleTargetDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.chatspace.http.ChatSpaceScheduleController;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleRunOutcome;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTargetType;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerFrequency;
+import fun.fengwk.kkstudio.chatspace.schedule.ScheduleTriggerType;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
-import fun.fengwk.kkstudio.platform.account.dto.StudioRole;
+import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.HttpBoundaryConfiguration;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
@@ -70,11 +73,7 @@ class ChatSpaceScheduleControllerTest {
           ACTOR_ID,
           AGENT_ID,
           new ChatSpaceScheduleTargetDTO(
-              ChatSpaceScheduleTargetDTO.Type.NEW_SESSION,
-              null,
-              null,
-              ENVIRONMENT_ID,
-              "/schedule-work"),
+              ScheduleTargetType.NEW_SESSION, null, null, ENVIRONMENT_ID, "/schedule-work"),
           DUE,
           7);
   private MockMvc mvc;
@@ -228,19 +227,24 @@ class ChatSpaceScheduleControllerTest {
   }
 
   private static ChatSpaceScheduleDraftDTO draft() {
+    // HTTP 绑定层不应用默认值：缺省的 catchUpMinutes 以 null 交给服务在接纳时处理。
     return new ChatSpaceScheduleDraftDTO(
         "Morning",
         "Check in",
         true,
-        dailyTrigger(),
+        new ScheduleTriggerDTO(
+            ScheduleTriggerType.REPEAT,
+            ScheduleTriggerFrequency.DAILY,
+            null,
+            "09:00",
+            null,
+            null,
+            null,
+            null),
         "UTC",
         AGENT_ID,
         new ChatSpaceScheduleTargetDTO(
-            ChatSpaceScheduleTargetDTO.Type.NEW_SESSION,
-            null,
-            null,
-            ENVIRONMENT_ID,
-            "/schedule-work"));
+            ScheduleTargetType.NEW_SESSION, null, null, ENVIRONMENT_ID, "/schedule-work"));
   }
 
   private static String createBody() {
@@ -268,8 +272,8 @@ class ChatSpaceScheduleControllerTest {
 
   private static ScheduleTriggerDTO dailyTrigger() {
     return new ScheduleTriggerDTO(
-        ScheduleTriggerDTO.Type.REPEAT,
-        ScheduleTriggerDTO.Frequency.DAILY,
+        ScheduleTriggerType.REPEAT,
+        ScheduleTriggerFrequency.DAILY,
         null,
         "09:00",
         null,
@@ -284,7 +288,7 @@ class ChatSpaceScheduleControllerTest {
         DUE,
         DUE,
         ACTOR_ID,
-        Result.SUBMITTED,
+        ScheduleRunOutcome.SUBMITTED,
         null,
         null);
   }

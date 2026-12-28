@@ -111,7 +111,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
         sessionId,
         childThreadId,
         parentThreadId,
-        new UserMessageCommandPayload(AgentMessage.user(prompt), identity, null, null, null));
+        new UserMessageCommandPayload(AgentMessage.user(prompt), identity, null, null));
   }
 
   private static Ticket joinRequest(

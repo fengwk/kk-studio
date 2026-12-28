@@ -368,7 +368,7 @@ public abstract class WebPostgresTestSupport {
 
   private static byte[] studioKey(Connection conn) throws SQLException {
     try (Statement st = conn.createStatement();
-        ResultSet rs = st.executeQuery("select mux_static_key from system_setting where id = 1")) {
+        ResultSet rs = st.executeQuery("select mux_static_key from system_identity where id = 1")) {
       rs.next();
       return rs.getBytes(1);
     }
@@ -377,7 +377,9 @@ public abstract class WebPostgresTestSupport {
   /** 本 Context 启动时已读入 Studio 密钥；重建后写回同一份，测试中再启动的节点才与它共用密钥。 */
   private static void restoreStudioKey(Connection conn, byte[] key) throws SQLException {
     try (PreparedStatement st =
-        conn.prepareStatement("update system_setting set mux_static_key = ? where id = 1")) {
+        conn.prepareStatement(
+            "insert into system_identity (id, mux_static_key) values (1, ?)"
+                + " on conflict (id) do update set mux_static_key = excluded.mux_static_key")) {
       st.setBytes(1, key);
       st.executeUpdate();
     }

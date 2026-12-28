@@ -49,7 +49,7 @@ class ControlProtocolGrantChecksTest {
                 .setCopy(
                     FileCopyGrant.newBuilder()
                         .setExecutionId(executionId)
-                        .setTurnId(turnId)
+                        .setControlId(turnId)
                         .setReadPath("/from")
                         .setWritePath("/to"))
                 .build()
@@ -70,7 +70,7 @@ class ControlProtocolGrantChecksTest {
             0,
             ExecStreamGrant.newBuilder()
                 .setExecutionId(executionId)
-                .setTurnId(turnId)
+                .setControlId(turnId)
                 .setWorkdir("/work")
                 .build()
                 .toByteString());
@@ -231,7 +231,7 @@ class ControlProtocolGrantChecksTest {
                 .setCopy(
                     FileCopyGrant.newBuilder()
                         .setExecutionId(UUID.randomUUID().toString())
-                        .setTurnId(UUID.randomUUID().toString())
+                        .setControlId(UUID.randomUUID().toString())
                         .setReadPath(path)
                         .setWritePath(path))
                 .build()

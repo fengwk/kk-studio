@@ -14,6 +14,7 @@ import {
 } from './rules/docs.mjs'
 import { checkEnvironmentLayering } from './rules/environment.mjs'
 import {
+  checkDriverHistoryOwnership,
   checkExecutionAdmissionBoundary,
   checkHarnessPackageAccess,
   checkHarnessPlatformLayering,
@@ -82,6 +83,7 @@ checkModuleBoundaries(context)
 checkWebArchitecture(context)
 checkHarnessPackageAccess(context)
 checkHarnessPlatformLayering(context)
+checkDriverHistoryOwnership(context)
 checkTableOwnership(context)
 checkSchemaDocumentColumns(context)
 checkSchemaConventions(context)

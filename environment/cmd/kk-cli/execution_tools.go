@@ -33,6 +33,13 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 				return nil, executionipc.ErrInvalidArguments
 			}
 			result, err = pluginCallWithTransfers(ctx, identity, request, forward, transfer, networks)
+		case executionipc.WorkspaceInspect, executionipc.WorkspaceCheckpoint, executionipc.WorkspaceDiff,
+			executionipc.SessionCreate, executionipc.ThreadBranch, executionipc.ThreadSend,
+			executionipc.ThreadStop, executionipc.ThreadWait:
+			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
+				return nil, executionipc.ErrInvalidArguments
+			}
+			result, err = forward(ctx, identity, request)
 		case executionipc.PluginList:
 			if protocol.ValidateExecutionArguments(string(request.Operation), request.Args) != nil {
 				return nil, executionipc.ErrInvalidArguments

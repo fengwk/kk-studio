@@ -60,7 +60,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
-import fun.fengwk.kkstudio.harness.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
@@ -78,6 +77,7 @@ import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 class HarnessRuntimeResponseMapperSnapshotTest {
@@ -145,7 +145,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
                 Map.of(
                     new BranchSettings(childAgent, null),
                     new HarnessResponseCatalog.BranchView(
-                        "builtin", "Current Model", "default", null, 128000))));
+                        "builtin", "Current Model", "default", null, 128000)),
+                driver -> Set.of()));
     assertEquals(ThreadRuntimeStatus.WAITING, dto.getThread().getStatus());
     var mapped = dto.getJobs().getFirst();
     assertEquals(job.jobId(), mapped.getJobId());
@@ -209,7 +210,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
   void publicPayloadReplacesFrozenModelIdentitiesWithCurrentNames() {
     UUID owner = id(90);
     UUID modelId = id(91);
-    String frozen = new FrozenModelIdentity(owner, modelId).encode();
+    String frozen = modelId.toString();
     Entry assistant =
         new Entry(
             id(82),
@@ -241,7 +242,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             NOW);
     HarnessResponseCatalog.Lookup lookup =
         new HarnessResponseCatalog.Lookup(
-            Map.of(), Map.of(frozen, "Current Model"), Map.of(), Map.of());
+            Map.of(), Map.of(frozen, "Current Model"), Map.of(), Map.of(), driver -> Set.of());
 
     var assistantPayload =
         HarnessRuntimeResponseMapper.toEntryDto(assistant, null, lookup).getPayload();
@@ -335,7 +336,8 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             Map.of(
                 settings,
                 new HarnessResponseCatalog.BranchView(
-                    "builtin", "Current Model", "default", "Current Model", 128000)));
+                    "builtin", "Current Model", "default", "Current Model", 128000)),
+            driver -> Set.of("modelId", "variant"));
     ThreadSnapshot snapshot =
         snapshot(
             HarnessRuntimeTestFixtures.thread(id(1), start.id()),

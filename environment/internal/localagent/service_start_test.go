@@ -155,7 +155,7 @@ func startRequest(turn, cwd string, route Route, issued time.Time, nativeAgent b
 	if nativeAgent {
 		plan.NativeAgent = "agent"
 	}
-	return &p.LocalTurnControl{RunId: turn, RequestId: uuid.New(), Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: issued.UnixMilli()}}}}
+	return &p.LocalTurnControl{RunId: turn, RequestId: uuid.New(), Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: issued.UnixMilli()}}}}
 }
 
 func awaitStartProbe(t *testing.T, host *startTestHost, result <-chan *p.LocalTurnResult) {
@@ -216,7 +216,7 @@ func TestStartProbeDoesNotBlockOtherTurns(t *testing.T) {
 	}
 }
 
-func TestListModelsWithoutTurnID(t *testing.T) {
+func TestListModelsWithoutControlID(t *testing.T) {
 	host := &startTestHost{}
 	service := startTestService(t, host, 1)
 	request := &p.LocalTurnControl{RequestId: "models-request", Action: &p.LocalTurnControl_ListModels{ListModels: &p.LocalModelQuery{Runtime: "claude", Cwd: t.TempDir()}}}
@@ -400,7 +400,7 @@ func TestSealExpiredOfferWithFullJournalRejectsLateStartAfterClockRollback(t *te
 		if i == 0 {
 			expires = issued.Add(2 * launchWindow)
 		}
-		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: "66666666-6666-4666-8666-666666666666", ExecutionId: id}, State: exited,
+		r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: "66666666-6666-4666-8666-666666666666", ExecutionId: id}, State: exited,
 			Exit: &p.LocalTurnExit{Confirmed: true}, Requests: make(map[string]requestReceipt), Expires: expires}
 		if !s.save(id, r) {
 			s.mu.Unlock()
@@ -484,7 +484,7 @@ func TestCrashedRunReleasesConcurrencySlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := uuid.New()
-	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{TurnId: uuid.New(), ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: uuid.New(), ExecutionId: uuid.New()}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(journalWindow)}
 	s.mu.Lock()
 	s.records[id] = r
 	if !s.save(id, r) {

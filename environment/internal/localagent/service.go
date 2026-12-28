@@ -216,7 +216,7 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 }
 
 func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) {
-	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetTurnId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
+	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetControlId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
 		return
 	}
@@ -257,7 +257,7 @@ func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchA
 }
 
 func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *journalRecord {
-	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetTurnId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
+	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetControlId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
 		return nil
 	}

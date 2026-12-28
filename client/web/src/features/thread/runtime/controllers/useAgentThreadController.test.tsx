@@ -29,6 +29,7 @@ import {
 import { loadPendingStop, pendingStopStorageKey } from '@/features/thread/runtime/state/pending-stop-sidecar'
 import { canSubmitParts } from '@/features/thread/composer/attachment-uploads'
 import { loadBoundPendingMessage, saveBoundPendingMessage } from '@/features/thread/runtime/state/pending-request-store'
+import { openThreadDatabase, PENDING_STORE } from '@/features/thread/runtime/state/thread-database'
 import { setLocale, translate as t } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { draftText } from '@/test-support/composer-fixtures'
@@ -68,7 +69,7 @@ import type {
 const THREAD_ID = '11111111-2222-4333-8444-555555555555'
 const THREAD_ID_2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 const WIRE_HEAD_ID = '11111111-2222-4333-8444-555555555556'
-const WIRE_ACTIVE_TURN_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const WIRE_ACTIVE_CONTROL_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const ASSISTANT_AGENT_ID = '11111111-2222-4333-8444-555555555558'
 const MODEL_ID = '11111111-2222-4333-8444-555555555559'
 
@@ -153,7 +154,7 @@ function snapshotOf(
 ): HarnessThreadSnapshotDTO {
   return {
     jobs: [],
-    activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    activeControlId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     thread: currentThread,
     baseEntryId: null,
     entries: [],
@@ -197,7 +198,7 @@ function acceptedResponse(currentThread = threadFixture()): HarnessTurnReceiptDT
     sessionId: currentThread.sessionId,
     threadId: currentThread.threadId,
     commandSequence: '1',
-    turnId: 'turn-1',
+    controlId: 'turn-1',
   }
 }
 
@@ -236,7 +237,7 @@ const assistantAgentEntry: AgentDTO = {
   defaultModelId: 'minimax-model-id',
   variant: 'default',
   tools: [],
-  skillIds: [], useProjectSkills: false,
+  skillIds: [], useProjectSkills: false, allowDelegation: false,
   subagentIds: [],
   launchArgs: [],
   sharedSpaceCount: 0,
@@ -427,7 +428,7 @@ async function resetControllerTestEnvironment() {
   )
   vi.mocked(harnessService.compactThread).mockResolvedValue({
     thread: threadFixture({ version: '1' }),
-    turnId: 'manual-compact-turn',
+    controlId: 'manual-compact-turn',
     turnStartEntryId: 't1',
     childThreadId: null,
   })
@@ -1260,7 +1261,7 @@ describe('useAgentThreadController', () => {
     // 已前进的 Turn 2 snapshot（说明那次含糊的 Stop 实际上已经在服务端落地）。
     vi.mocked(harnessService.getThreadSnapshot)
       .mockResolvedValueOnce(wireSnapshotOf(turn1))
-      .mockResolvedValue(wireSnapshotOf(turn2, { activeTurnId: WIRE_ACTIVE_TURN_ID }))
+      .mockResolvedValue(wireSnapshotOf(turn2, { activeControlId: WIRE_ACTIVE_CONTROL_ID }))
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
@@ -1356,7 +1357,7 @@ describe('useAgentThreadController', () => {
     const pending = {
       stopRequestId: 's-1',
       expectedVersion: '0',
-      turnId: 'turn-1',
+      controlId: 'turn-1',
       requestHeadEntryId: 'h1',
       basisVersion: '0',
     }
@@ -1385,7 +1386,7 @@ describe('useAgentThreadController', () => {
     const turn2 = threadFixture({ headEntryId: 'e-turn1-end', version: '2' })
     vi.mocked(harnessService.getThreadSnapshot)
       .mockResolvedValueOnce(wireSnapshotOf(turn1))
-      .mockResolvedValue(wireSnapshotOf(turn2, { activeTurnId: WIRE_ACTIVE_TURN_ID }))
+      .mockResolvedValue(wireSnapshotOf(turn2, { activeControlId: WIRE_ACTIVE_CONTROL_ID }))
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
@@ -1463,7 +1464,7 @@ describe('useAgentThreadController', () => {
         defaultModelId: 'minimax-model-id',
         variant: 'default',
         tools: [],
-        skillIds: [], useProjectSkills: false,
+        skillIds: [], useProjectSkills: false, allowDelegation: false,
         subagentIds: [],
         launchArgs: [],
         sharedSpaceCount: 0,
@@ -1635,7 +1636,7 @@ describe('useAgentThreadController', () => {
 
   it('targets the active execution while WAITING and disallows compaction', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(
-      threadFixture({ status: 'WAITING' }), { activeTurnId: 'waiting-turn' },
+      threadFixture({ status: 'WAITING' }), { activeControlId: 'waiting-turn' },
     ))
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
@@ -1643,7 +1644,7 @@ describe('useAgentThreadController', () => {
     expect(harnessService.compactThread).not.toHaveBeenCalled()
     await act(async () => { await result.current.stopThread() })
     expect(harnessService.stopThread).toHaveBeenCalledWith(THREAD_ID,
-      expect.objectContaining({ turnId: 'waiting-turn' }))
+      expect.objectContaining({ controlId: 'waiting-turn' }))
   })
 
   it('keeps stopPending in accepted phase until the authoritative snapshot catches up', async () => {
@@ -1673,7 +1674,7 @@ describe('useAgentThreadController', () => {
     expect(result.current.stopPending).toBe(true)
 
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValueOnce(
-      wireSnapshotOf(acceptedThread, { activeTurnId: null }),
+      wireSnapshotOf(acceptedThread, { activeControlId: null }),
     )
     realtimeSockets.openLatest()
     act(() => realtimeSockets.latest?.emitServer({
@@ -1902,6 +1903,85 @@ describe('useAgentThreadController', () => {
     })
   })
 
+  it('never replays or converts a legacy turnId pending record into a Start and keeps its independent draft', async () => {
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const contents = [{ type: 'TEXT' as const, text: 'legacy append' }]
+    await saveBoundPendingMessage(TEST_USER_ID, THREAD_ID, {
+      threadId: THREAD_ID,
+      turnRequest: { controlId: 'control-legacy', contents },
+      idempotencyKey: 'legacy-key',
+      localDraft: [createTextPart('legacy append')],
+    })
+    const db = await openThreadDatabase(indexedDB, TEST_USER_ID)
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PENDING_STORE, 'readwrite')
+      tx.objectStore(PENDING_STORE).put({
+        threadId: THREAD_ID,
+        turnRequest: { turnId: 'control-legacy', contents },
+        idempotencyKey: 'legacy-key',
+        localDraft: [createTextPart('legacy append')],
+        attempt: 1,
+      })
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('put failed'))
+    })
+    await saveThreadDraftParts(TEST_USER_ID, THREAD_ID, [createTextPart('independent draft')], [])
+
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.actionError).not.toBeNull())
+    await waitFor(() => expect(draftText(result.current.draft)).toBe('independent draft'))
+    await act(async () => result.current.submitMessage())
+
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+    expect(result.current.replayPending).toBe(false)
+    expect(draftText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('independent draft')
+    await expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).rejects.toThrow(/Invalid/)
+  })
+
+  it('retries a controlId append verbatim when activeControlId is gone and never converts its rejection to a Start', async () => {
+    const currentThread = threadFixture({ status: 'IDLE' })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(currentThread, { activeControlId: null }),
+    )
+    const appendRequest = {
+      controlId: 'control-1',
+      contents: [{ type: 'TEXT' as const, text: 'pending append' }],
+    }
+    await saveBoundPendingMessage(TEST_USER_ID, THREAD_ID, {
+      threadId: THREAD_ID,
+      turnRequest: appendRequest,
+      idempotencyKey: 'append-key',
+      localDraft: [createTextPart('pending append')],
+    })
+
+    const base = branchDraftFromThread(currentThread)
+    const { result } = renderHook(
+      () => useTestController(THREAD_ID, [], buildBatchFor(currentThread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.replayPending).toBe(true))
+
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(new Error('offline again'))
+    await act(async () => result.current.retryPendingMessage())
+    expect(harnessService.sendThreadTurn).toHaveBeenNthCalledWith(1, THREAD_ID, appendRequest, 'append-key')
+    expect(result.current.replayPending).toBe(true)
+
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
+      new ApiError('control inactive', 409, 'conflict', undefined, 'TURN_TARGET_INACTIVE'),
+    )
+    await act(async () => result.current.retryPendingMessage())
+    expect(harnessService.sendThreadTurn).toHaveBeenNthCalledWith(2, THREAD_ID, appendRequest, 'append-key')
+    expect(result.current.replayPending).toBe(false)
+    expect(await loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
+  })
+
   it('persists edit drafts to the thread record and skips persistence for history sources', async () => {
     const currentThread = threadFixture()
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(currentThread))
@@ -1943,7 +2023,7 @@ describe('useAgentThreadController', () => {
 
   it('runs manual compaction with the bound Thread head, blocks busy, non-root and concurrent calls, and surfaces localized 409 conflict', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture({ version: '7' }), { activeTurnId: null }),
+      snapshotOf(threadFixture({ version: '7' }), { activeControlId: null }),
     )
     let resolveCompact!: (value: HarnessThreadCompactResultDTO) => void
     vi.mocked(harnessService.compactThread).mockImplementationOnce(
@@ -1977,7 +2057,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       resolveCompact({
         thread: threadFixture({ version: '8' }),
-        turnId: 'turn-id-8',
+        controlId: 'turn-id-8',
         turnStartEntryId: 'turn-8',
         childThreadId: null,
       })
@@ -2027,7 +2107,7 @@ describe('useAgentThreadController', () => {
 
     // 非执行根 Thread 不允许触发压缩。
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-      snapshotOf(threadFixture({ threadId: THREAD_ID_2, parentThreadId: THREAD_ID }), { activeTurnId: null }),
+      snapshotOf(threadFixture({ threadId: THREAD_ID_2, parentThreadId: THREAD_ID }), { activeControlId: null }),
     )
     const child = renderHook(() => useTestController(THREAD_ID_2), {
       wrapper: clientWrapper(client),
@@ -2626,7 +2706,7 @@ describe('useAgentThreadController', () => {
     const threadB = threadFixture({ threadId: THREAD_ID_2 })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) => {
-      return snapshotOf(tid === THREAD_ID ? threadA : threadB, { activeTurnId: null })
+      return snapshotOf(tid === THREAD_ID ? threadA : threadB, { activeControlId: null })
     })
 
     let resolveCompactEpoch0!: (res: HarnessThreadCompactResultDTO) => void
@@ -2661,7 +2741,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       resolveCompactEpoch0({
         thread: threadFixture({ threadId: THREAD_ID, version: '1' }),
-        turnId: 'manual-compact-turn',
+        controlId: 'manual-compact-turn',
         turnStartEntryId: 't1',
         childThreadId: null,
       })

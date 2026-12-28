@@ -102,7 +102,7 @@ public final class ModelExecution
       boolean compactionThread,
       List<ToolBinding> bindings,
       ModelProcessorConfig config,
-      String providerName,
+      String providerRef,
       boolean groupInvocation,
       Clock clock,
       ScheduledExecutorService scheduler,
@@ -130,7 +130,7 @@ public final class ModelExecution
             scheduler,
             flushExecutor);
     this.terminal =
-        createTerminal(config, compactionThread, bindings, providerName, groupInvocation);
+        createTerminal(config, compactionThread, bindings, providerRef, groupInvocation);
   }
 
   /** lease heartbeat 在每次 tick 时读取部署配置；停止或丢失 lease 即 abandon。 */
@@ -171,7 +171,7 @@ public final class ModelExecution
       ModelProcessorConfig config,
       boolean compactionThread,
       List<ToolBinding> bindings,
-      String providerName,
+      String providerRef,
       boolean groupInvocation) {
     return new ModelTerminalCommitter(
         commits,
@@ -182,7 +182,7 @@ public final class ModelExecution
         attempt,
         compactionThread,
         Objects.requireNonNull(bindings, "bindings"),
-        Objects.requireNonNull(providerName, "providerName"),
+        Objects.requireNonNull(providerRef, "providerRef"),
         groupInvocation,
         stream);
   }

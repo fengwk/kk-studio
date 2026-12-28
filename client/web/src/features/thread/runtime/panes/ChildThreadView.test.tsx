@@ -209,7 +209,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       executionId: EXECUTION_ID,
       kind: 'LOCAL_TURN' as const,
       registeredAt: 1774958460,
-      turnId: 'turn-1',
+      controlId: 'turn-1',
       actorId: ACTOR_ID,
       expectedVersion: '9',
     }
@@ -252,7 +252,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
         executionId: EXECUTION_ID,
         kind: 'LOCAL_TURN',
         registeredAt: 1774958460,
-        turnId: 'turn-1',
+        controlId: 'turn-1',
         actorId: ACTOR_ID,
         expectedVersion: '9',
       }],
@@ -316,7 +316,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
         executionId: EXECUTION_ID,
         kind: 'LOCAL_TURN',
         registeredAt: 1774958460,
-        turnId: 'turn-1',
+        controlId: 'turn-1',
         actorId: ACTOR_ID,
         expectedVersion: '9',
       }],
@@ -443,7 +443,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
     const base = mockChildSnapshot()
     const stopped: HarnessThreadSnapshotDTO = {
       ...base,
-      activeTurnId: 'turn-child',
+      activeControlId: 'turn-child',
       thread: {
         ...base.thread,
         version: '7',
@@ -452,7 +452,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
       },
       unconfirmedExecutions: [{
         executionId: 'execution-child',
-        turnId: 'turn-child',
+        controlId: 'turn-child',
         actorId: 'actor-child',
         expectedVersion: '7',
         kind: 'LOCAL_TURN',

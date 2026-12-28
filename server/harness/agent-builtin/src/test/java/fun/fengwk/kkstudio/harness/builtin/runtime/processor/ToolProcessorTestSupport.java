@@ -461,7 +461,7 @@ public final class ToolProcessorTestSupport {
                       userMessagePayload(),
                       now.plusMillis(2)));
           ModelSelection actualSelection =
-              ModelSelection.model(modelRequest.model().modelName(), modelRequest.variant().id());
+              ModelSelection.model(modelRequest.model().modelRef(), modelRequest.variant().id());
           tx.entries()
               .insert(
                   new Entry(
@@ -556,7 +556,7 @@ public final class ToolProcessorTestSupport {
           if (request != null) {
             ProviderResponse response = successResponse(scenario, request.call().id());
             ModelSelection actualSelection =
-                ModelSelection.model(modelRequest.model().modelName(), modelRequest.variant().id());
+                ModelSelection.model(modelRequest.model().modelRef(), modelRequest.variant().id());
             tx.entries()
                 .insert(
                     new Entry(

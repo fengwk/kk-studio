@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Snapshot;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -21,7 +22,8 @@ public class TempUploadReceiptRepository {
       """
       select id, owner_user_id, space_id, session_id, creation_key_hash, environment_id,
              cwd, filename, declared_media_type, size_bytes, sha256,
-             expires_at, consumed_at is not null as consumed
+             expires_at, consumed_at is not null as consumed,
+             expires_at > statement_timestamp() as active
       from temp_upload where id = :id
       """;
   private static final String ACTIVE = " and expires_at > statement_timestamp()";
@@ -63,6 +65,13 @@ public class TempUploadReceiptRepository {
 
   public Optional<TempUploadReceipt> find(UUID id) {
     return find(SELECT_SQL, id);
+  }
+
+  public Optional<Snapshot> findSnapshot(UUID id) {
+    return jdbc.sql(SELECT_SQL)
+        .param("id", id)
+        .query((rs, rowNum) -> new Snapshot(mapRow(rs, rowNum), rs.getBoolean("active")))
+        .optional();
   }
 
   public Optional<TempUploadReceipt> findActive(UUID id) {
