@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -134,7 +135,6 @@ class HarnessRuntimeStopToolTest {
     TurnEndPayload end = (TurnEndPayload) turnEnd.payload();
     assertEquals(TurnEndOutcome.STOPPED, end.outcome());
     assertEquals(TurnEndReason.USER_STOP, end.reason());
-    assertEquals(TestIds.id(1), end.closeRequestId());
     assertEquals(baseline.turnStartEntryId(), end.turnStartEntryId());
     assertEquals(turnEnd.id(), stored.headEntryId());
 
@@ -293,7 +293,8 @@ class HarnessRuntimeStopToolTest {
                 e ->
                     e.payload() instanceof TurnEndPayload end
                         && end.outcome() == TurnEndOutcome.COMPLETED));
-    assertEquals(TurnEndOutcome.STOPPED, ((TurnEndPayload) path.head().payload()).outcome());
+    assertEquals(TurnEndReason.USER_STOP, ((StopPayload) path.head().payload()).reason());
+    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
     // 全部 Invocation 行与 Work 删除（没有 Model 父行，也就没有 MODEL 行与 MODEL Work）。
     assertTrue(store.transaction(tx -> tx.tools().find(baseline.toolId())).isEmpty());
     assertFalse(

@@ -130,7 +130,7 @@ final class PostgresqlThreadProcessorTestSupport {
                       admitted.sessionId(),
                       assistantId,
                       new TurnEndPayload(
-                          admitted.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                          admitted.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null),
                       now));
           tx.threads().update(thread.advanceHead(endId, now));
           return null;

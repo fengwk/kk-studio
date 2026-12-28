@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.CREATION_REQUEST_HASH;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.assertStopped;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.targetReceipt;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -87,9 +87,9 @@ class StopRecordsTest {
     assertThrows(NullPointerException.class, () -> new StopControl.Commit(result, null, null));
   }
 
-  /** stopRequestId 作为 closeRequestId 原样持久化到 STOPPED TURN_END，并端到端贯穿一次真实 Stop 事务。 */
+  /** stopRequestId 只由持久停止回执表达，关闭在途 Turn 的 TURN_END 不重复携带。 */
   @Test
-  void stopRequestIdIsPersistedAsTheTurnEndCloseRequestId() {
+  void stopRequestIdIsPersistedOnlyOnTheStopReceipt() {
     var baseline = HarnessRuntimeTestSupport.seedOpenTurn(store);
     UUID stopRequestId = id(8L);
     StopResult result =
@@ -98,7 +98,11 @@ class StopRecordsTest {
                 runtime, new StopCommand(baseline.threadId(), stopRequestId, 0)));
     assertStopped(result);
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(result.thread().headEntryId()));
-    TurnEndPayload end = (TurnEndPayload) path.head().payload();
-    assertEquals(stopRequestId, end.closeRequestId());
+    assertEquals(
+        "STOP",
+        path.head().payload().type().name(),
+        "无输入的 open INPUT Turn 经 history cut 后以 STOP 控制边界收尾");
+    assertEquals(stopRequestId, targetReceipt(result).stopRequestId());
+    assertEquals(path.head().id(), targetReceipt(result).stoppedTurnEndEntryId());
   }
 }

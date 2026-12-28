@@ -207,11 +207,7 @@ public final class VisibleHistory {
     if (shared == null) {
       return JsonNodeFactory.instance.objectNode();
     }
-    ObjectNode result = CODEC.encodeNode(shared);
-    if (shared instanceof TurnEndPayload) {
-      result.remove("closeRequestId");
-    }
-    return result;
+    return CODEC.encodeNode(shared);
   }
 
   /**

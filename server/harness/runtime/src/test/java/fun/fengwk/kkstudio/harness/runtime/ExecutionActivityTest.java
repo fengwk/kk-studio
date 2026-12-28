@@ -480,8 +480,7 @@ class ExecutionActivityTest {
                     tx.nextId(),
                     thread.sessionId(),
                     assistant.id(),
-                    new TurnEndPayload(
-                        start.id(), TurnEndOutcome.COMPLETED, continuation, null, null),
+                    new TurnEndPayload(start.id(), TurnEndOutcome.COMPLETED, continuation, null),
                     T1);
             tx.entries().insert(end);
             tx.threads().update(thread.advanceHead(end.id(), T1));

@@ -154,7 +154,7 @@ class RequestSummaryServiceTest {
             id(150),
             root.sessionId(),
             answer.id(),
-            new TurnEndPayload(start.id(), TurnEndOutcome.COMPLETED, false, null, null),
+            new TurnEndPayload(start.id(), TurnEndOutcome.COMPLETED, false, null),
             root.createdAt());
     var retainedStart =
         new Entry(
@@ -182,7 +182,7 @@ class RequestSummaryServiceTest {
             id(155),
             root.sessionId(),
             retainedAnswer.id(),
-            new TurnEndPayload(retainedStart.id(), TurnEndOutcome.COMPLETED, false, null, null),
+            new TurnEndPayload(retainedStart.id(), TurnEndOutcome.COMPLETED, false, null),
             root.createdAt());
     var compactionOwner = id(156);
     var compactionIdentity =

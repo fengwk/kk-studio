@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
@@ -188,7 +189,8 @@ class HistoryEntryPayloadJsonCodecTest {
             new AgentMessage(
                 AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("partial"))));
     EntryPayload turnEnd =
-        new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, id(1L));
+        new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP);
+    EntryPayload stop = new StopPayload(TurnEndReason.USER_STOP);
 
     for (EntryPayload payload :
         List.of(
@@ -202,7 +204,8 @@ class HistoryEntryPayloadJsonCodecTest {
             attemptFailure,
             error,
             aborted,
-            turnEnd)) {
+            turnEnd,
+            stop)) {
       assertEquals(payload, CODEC.decode(payload.type(), CODEC.encode(payload)));
       assertEquals(payload, CODEC.decodeNode(payload.type(), CODEC.encodeNode(payload)));
     }
@@ -245,8 +248,7 @@ class HistoryEntryPayloadJsonCodecTest {
             new ToolResultMetadata(
                 null, id(2L), 1, ToolResultStatus.UNKNOWN, ToolResultReason.HISTORY_CUT, null));
     EntryPayload root = new RootPayload(settings());
-    EntryPayload completedEnd =
-        new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, null, null);
+    EntryPayload completedEnd = new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, false, null);
 
     assertEquals(tool, CODEC.decode(EntryType.MESSAGE, CODEC.encode(tool)));
     assertEquals(root, CODEC.decode(EntryType.ROOT, CODEC.encode(root)));
@@ -523,8 +525,17 @@ class HistoryEntryPayloadJsonCodecTest {
         "{\"turnStartEntryId\":\""
             + UUID_7
             + "\",\"outcome\":\"COMPLETED\",\"continueModel\":true,"
-            + "\"reason\":null,\"closeRequestId\":null}",
-        CODEC.encode(new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, true, null, null)));
+            + "\"reason\":null}",
+        CODEC.encode(new TurnEndPayload(id(7L), TurnEndOutcome.COMPLETED, true, null)));
+    assertEquals(
+        "{\"reason\":\"USER_STOP\"}", CODEC.encode(new StopPayload(TurnEndReason.USER_STOP)));
+    assertEquals(EntryType.STOP, new StopPayload(TurnEndReason.ACCESS_REVOKED).type());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(EntryType.STOP, "{\"reason\":\"HISTORY_CUT\"}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode(EntryType.STOP, "{\"reason\":\"USER_STOP\",\"closeRequestId\":null}"));
     assertEquals(
         "{\"message\":{\"role\":\"USER\",\"contents\":[{\"type\":\"text\",\"text\":\"hi\"}]},"
             + "\"assistantMetadata\":null,\"toolResultMetadata\":null}",
@@ -1325,7 +1336,7 @@ class HistoryEntryPayloadJsonCodecTest {
   }
 
   private static String turnEndWith(String prefix) {
-    return prefix + "\"continueModel\":true,\"reason\":null,\"closeRequestId\":null}";
+    return prefix + "\"continueModel\":true,\"reason\":null}";
   }
 
   private static AgentMessage user(String text) {

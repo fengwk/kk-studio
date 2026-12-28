@@ -2601,7 +2601,7 @@ public abstract class HarnessStoreJoinContract {
                       turnEndId,
                       sessionId,
                       assistantId,
-                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null),
                       T1));
           return new ChildTurn(turnStartId, assistantId, turnEndId);
         });

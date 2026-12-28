@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime.store.testing;
 import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
@@ -61,7 +62,7 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
         }
       }
       if (receipt.stoppedTurnEndEntryId() != null) {
-        requireStoppedTurnEnd(receipt.threadId(), receipt.stoppedTurnEndEntryId());
+        requireStopBoundary(receipt.threadId(), receipt.stoppedTurnEndEntryId());
       }
       keys.add(key);
     }
@@ -84,27 +85,29 @@ final class InMemoryStopReceiptStore implements StopReceiptStore {
     }
   }
 
-  /** 停止边界必须是该 Thread 自己 Session 内、由其自有 Turn 关闭的 STOPPED TurnEnd。 */
-  private void requireStoppedTurnEnd(UUID threadId, UUID stoppedTurnEndEntryId) {
+  /** 停止边界必须是该 Thread Session 内的 STOP 控制 Entry，或由其自有 Turn 关闭的 STOPPED TURN_END。 */
+  private void requireStopBoundary(UUID threadId, UUID stopBoundaryEntryId) {
     ThreadState thread = state.threads.get(threadId);
     if (thread == null) {
       throw new IllegalArgumentException("thread " + threadId + " does not exist");
     }
-    Entry turnEnd = tx.requireExistingEntry(stoppedTurnEndEntryId);
-    if (!turnEnd.sessionId().equals(thread.sessionId())) {
-      throw new IllegalArgumentException(
-          "stopped turn end must be in the receipt thread's session");
+    Entry boundary = tx.requireExistingEntry(stopBoundaryEntryId);
+    if (!boundary.sessionId().equals(thread.sessionId())) {
+      throw new IllegalArgumentException("stop boundary must be in the receipt thread's session");
     }
-    if (!(turnEnd.payload() instanceof TurnEndPayload end)
+    if (boundary.payload() instanceof StopPayload) {
+      return;
+    }
+    if (!(boundary.payload() instanceof TurnEndPayload end)
         || end.outcome() != TurnEndOutcome.STOPPED) {
       throw new IllegalArgumentException(
-          "stopped turn end must be a STOPPED TurnEnd entry: " + stoppedTurnEndEntryId);
+          "stop boundary must be a STOP control or STOPPED TurnEnd entry: " + stopBoundaryEntryId);
     }
     Entry turnStart = tx.requireExistingEntry(end.turnStartEntryId());
     if (!(turnStart.payload() instanceof TurnStartPayload start)
         || !threadId.equals(start.ownerThreadId())) {
       throw new IllegalArgumentException(
-          "stopped turn end must close a turn owned by thread " + threadId);
+          "stop boundary must close a turn owned by thread " + threadId);
     }
   }
 

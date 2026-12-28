@@ -7,7 +7,9 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
@@ -64,6 +66,9 @@ public final class ThreadJoinProjector {
       return Optional.of(cancelledBeforeExecution(join, sourceCommand));
     }
     EntryPath path = requireTerminalPath(tx, join, appliedStart);
+    if (path.head().payload() instanceof StopPayload stop) {
+      return Optional.of(toStopReceipt(join, path, appliedStart, stop));
+    }
     TurnEndPayload end = requireTurnEnd(join, path);
     return Optional.of(toReceipt(join, path, appliedStart, end));
   }
@@ -126,6 +131,22 @@ public final class ThreadJoinProjector {
   }
 
   /** 按已冻结的 TURN_END outcome 投影固定结果：COMPLETED 只取最终回答，其余带部分结果与错误说明。 */
+  /** 纯控制停止边界没有 TURN_END：按 CANCELLED 投影边界前的部分结果与停止原因。 */
+  private static ThreadJoinReceipt toStopReceipt(
+      ThreadJoin join, EntryPath path, UUID appliedStart, StopPayload stop) {
+    int startIndex = indexOf(path, appliedStart);
+    String lastErrorText = extractLastErrorText(path, startIndex);
+    String fallback =
+        stop.reason() == TurnEndReason.ACCESS_REVOKED ? "Access revoked." : "Cancelled by user.";
+    return new ThreadJoinReceipt(
+        join.invocationId(),
+        join.childThreadId(),
+        ThreadJoinOutcome.CANCELLED,
+        null,
+        extractLastAssistantText(path, startIndex),
+        lastErrorText != null ? lastErrorText : fallback);
+  }
+
   private static ThreadJoinReceipt toReceipt(
       ThreadJoin join, EntryPath path, UUID appliedStart, TurnEndPayload end) {
     int startIndex = indexOf(path, appliedStart);

@@ -2510,7 +2510,7 @@ public abstract class HarnessStoreInvocationContract {
                       baseline.sessionId(),
                       assistantEntryId,
                       new TurnEndPayload(
-                          baseline.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                          baseline.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null),
                       T1));
           UUID start = tx.nextId();
           CompactionStart compaction =
@@ -2590,7 +2590,7 @@ public abstract class HarnessStoreInvocationContract {
                       baseline.sessionId(),
                       assistantEntryId,
                       new TurnEndPayload(
-                          baseline.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                          baseline.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null),
                       T1));
           UUID start = tx.nextId();
           UUID cutEntryId = endEntryId;
@@ -2626,7 +2626,7 @@ public abstract class HarnessStoreInvocationContract {
                       turnEndId,
                       baseline.sessionId(),
                       resultEntryId,
-                      new TurnEndPayload(start, TurnEndOutcome.COMPLETED, true, null, null),
+                      new TurnEndPayload(start, TurnEndOutcome.COMPLETED, true, null),
                       T2));
           tx.threads()
               .update(

@@ -678,7 +678,7 @@ class HarnessRuntimeTreeLockTest {
                       firstEndId,
                       sessionId,
                       firstAssistantId,
-                      new TurnEndPayload(firstStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(firstStartId, TurnEndOutcome.COMPLETED, false, null),
                       now));
           tx.entries()
               .insert(
@@ -721,8 +721,7 @@ class HarnessRuntimeTreeLockTest {
                       secondEndId,
                       sessionId,
                       secondAssistantId,
-                      new TurnEndPayload(
-                          secondStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(secondStartId, TurnEndOutcome.COMPLETED, false, null),
                       now));
           tx.threads()
               .insert(

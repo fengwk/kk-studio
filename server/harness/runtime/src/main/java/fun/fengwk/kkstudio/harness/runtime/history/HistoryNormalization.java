@@ -71,7 +71,7 @@ public final class HistoryNormalization {
             sessionId,
             parentId,
             new TurnEndPayload(
-                turn.id(), TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT, null),
+                turn.id(), TurnEndOutcome.CANCELLED, false, TurnEndReason.HISTORY_CUT),
             now));
     return suffix;
   }

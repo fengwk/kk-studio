@@ -149,7 +149,7 @@ final class PostgresqlJoinStore implements JoinStore {
         )
         select j.child_thread_id, j.execution_control = 'STOPPED' as stopped,
           (select count(*)::int from history h where h.child_thread_id = j.child_thread_id
-             and h.kind = 'TURN_START' and h.payload ->> 'reason' not in ('COMPACTION','STOP')) as turns,
+             and h.kind = 'TURN_START' and h.payload ->> 'reason' in ('INPUT','CONTINUATION')) as turns,
           ((select count(*) from history h where h.child_thread_id = j.child_thread_id
              and h.kind = 'MESSAGE' and h.payload #>> '{message,role}' = 'TOOL')
            + (select count(*) from harness_tool_invocation t where t.thread_id = j.child_thread_id))::int as tool_calls,
@@ -230,8 +230,8 @@ final class PostgresqlJoinStore implements JoinStore {
 
   /**
    * 已冻结的 Join 回执必须与子 Thread 历史一致：terminal 与子 Thread 当前 head 必须在同一 branch（互为祖先）； terminal 是 TurnEnd
-   * 时其 Turn 必须由子 Thread 拥有；final answer 是 ASSISTANT MESSAGE 时必须位于源命令应用 Entry 之后、terminal 路径上。共享
-   * store 契约允许 opaque 占位 Entry，因此非 TurnEnd/非 ASSISTANT 的占位仅做同 Session 校验。
+   * 时其 Turn 必须由子 Thread 拥有（纯停止控制边界 STOP Entry 或占位 Entry 只须满足同 Session 与分支一致）；final answer 是
+   * ASSISTANT MESSAGE 时必须位于源命令应用 Entry 之后、terminal 路径上。
    */
   private void requireValidJoinReceipt(ThreadJoin join) {
     if (join.terminalEntryId() == null) {

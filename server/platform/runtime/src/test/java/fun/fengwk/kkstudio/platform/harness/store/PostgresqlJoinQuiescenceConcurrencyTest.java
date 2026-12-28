@@ -160,7 +160,7 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                         bEnd,
                         sessionId,
                         bAssistant,
-                        new TurnEndPayload(bStart, TurnEndOutcome.COMPLETED, false, null, null),
+                        new TurnEndPayload(bStart, TurnEndOutcome.COMPLETED, false, null),
                         now));
           }
 

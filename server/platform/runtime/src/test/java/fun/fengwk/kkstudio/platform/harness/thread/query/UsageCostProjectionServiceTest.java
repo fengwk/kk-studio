@@ -758,7 +758,7 @@ class UsageCostProjectionServiceTest {
         id,
         SESSION_ID,
         parentEntryId,
-        new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+        new TurnEndPayload(turnStartId, TurnEndOutcome.COMPLETED, false, null),
         NOW);
   }
 

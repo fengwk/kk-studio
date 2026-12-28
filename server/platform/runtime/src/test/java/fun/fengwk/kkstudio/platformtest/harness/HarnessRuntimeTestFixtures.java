@@ -336,7 +336,7 @@ public final class HarnessRuntimeTestFixtures {
             id(5),
             id(1),
             id(4),
-            new TurnEndPayload(id(2), TurnEndOutcome.COMPLETED, true, null, null),
+            new TurnEndPayload(id(2), TurnEndOutcome.COMPLETED, true, null),
             NOW);
     EntryPath path =
         new EntryPath(
@@ -367,7 +367,7 @@ public final class HarnessRuntimeTestFixtures {
             id(5),
             id(1),
             id(4),
-            new TurnEndPayload(id(2), TurnEndOutcome.COMPLETED, false, null, null),
+            new TurnEndPayload(id(2), TurnEndOutcome.COMPLETED, false, null),
             NOW);
     EntryPath path =
         new EntryPath(

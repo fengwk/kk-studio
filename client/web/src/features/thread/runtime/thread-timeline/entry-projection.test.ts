@@ -209,7 +209,7 @@ describe('authoritative EntryType coverage', () => {
     }, messages, new Map(), projectionContext())
 
     expect(messages.some((message) => message.role === 'entry' && message.kind === 'unknown_entry')).toBe(false)
-    if (entryType === 'NATIVE_COMPACTION') {
+    if (entryType === 'NATIVE_COMPACTION' || entryType === 'STOP') {
       expect(messages).toEqual([])
     }
   })

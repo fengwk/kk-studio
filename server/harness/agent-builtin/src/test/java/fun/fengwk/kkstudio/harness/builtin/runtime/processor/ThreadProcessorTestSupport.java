@@ -359,11 +359,7 @@ public final class ThreadProcessorTestSupport {
                       open.sessionId(),
                       assistantEntryId,
                       new TurnEndPayload(
-                          open.turnStartEntryId(),
-                          TurnEndOutcome.COMPLETED,
-                          continueModel,
-                          null,
-                          null),
+                          open.turnStartEntryId(), TurnEndOutcome.COMPLETED, continueModel, null),
                       NOW));
           tx.threads()
               .update(
@@ -1180,7 +1176,7 @@ public final class ThreadProcessorTestSupport {
                       baseline.sessionId(),
                       assistantId,
                       new TurnEndPayload(
-                          first.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null, null),
+                          first.turnStartEntryId(), TurnEndOutcome.COMPLETED, false, null),
                       NOW));
           tx.threads()
               .update(
@@ -1221,11 +1217,7 @@ public final class ThreadProcessorTestSupport {
                       baseline.sessionId(),
                       assistantId,
                       new TurnEndPayload(
-                          second.turnStartEntryId(),
-                          TurnEndOutcome.COMPLETED,
-                          continueModel,
-                          null,
-                          null),
+                          second.turnStartEntryId(), TurnEndOutcome.COMPLETED, continueModel, null),
                       NOW));
           tx.threads()
               .update(

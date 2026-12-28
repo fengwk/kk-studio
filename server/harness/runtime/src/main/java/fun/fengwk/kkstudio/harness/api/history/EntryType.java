@@ -27,14 +27,16 @@ public enum EntryType {
   /** 系统通知 Entry：可位于回合之间或 INPUT 输入段，对模型是上下文，不提升权限。 */
   NOTIFICATION,
   /** 安全边界上 append 的 branch settings 应用快照：不参与 turn grammar，不调度模型。 */
-  SETTINGS;
+  SETTINGS,
+  /** 无模型停止边界：仅位于回合之间，作为停止回执锚点并终止续写义务，不是 Turn 边界。 */
+  STOP;
 
   /** 是否为 Session Tree 的语义根。 */
   public boolean isRoot() {
     return this == ROOT;
   }
 
-  /** 是否为控制节点：可追加在回合之间，不改变当前所处的回合。 */
+  /** 是否为可透明越过的回合间控制节点：解析回合锚点（headIgnoringTrailingControlEntries）时跳过。 STOP 本身是停止边界锚点，不在此列。 */
   public boolean isControl() {
     return this == NOTIFICATION || this == SETTINGS || this == NATIVE_COMPACTION;
   }

@@ -1015,8 +1015,7 @@ class HarnessRuntimeToolInputTest {
                       turnEndId,
                       path.root().sessionId(),
                       locked.headEntryId(),
-                      new TurnEndPayload(
-                          openTurnStartId, TurnEndOutcome.COMPLETED, false, null, null),
+                      new TurnEndPayload(openTurnStartId, TurnEndOutcome.COMPLETED, false, null),
                       clock.instant()));
           tx.threads().update(locked.advanceHead(turnEndId, clock.instant()));
           return null;
@@ -1381,8 +1380,7 @@ class HarnessRuntimeToolInputTest {
                           stale.turnStartEntryId(),
                           TurnEndOutcome.CANCELLED,
                           false,
-                          TurnEndReason.HISTORY_CUT,
-                          null),
+                          TurnEndReason.HISTORY_CUT),
                       T3));
           ThreadState closed = thread.advanceHead(turnEndId, T3);
           tx.threads().update(closed);

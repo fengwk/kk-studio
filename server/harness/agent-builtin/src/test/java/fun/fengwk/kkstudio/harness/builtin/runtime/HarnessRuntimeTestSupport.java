@@ -1173,7 +1173,7 @@ public final class HarnessRuntimeTestSupport {
         id,
         sessionId,
         parentId,
-        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, continueModel, null, null),
+        new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, continueModel, null),
         createdAt);
   }
 

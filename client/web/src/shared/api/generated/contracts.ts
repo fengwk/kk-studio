@@ -557,6 +557,7 @@ export type EntryType =
   | 'TURN_END'
   | 'NOTIFICATION'
   | 'SETTINGS'
+  | 'STOP'
 
 export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'ROOT',
@@ -572,6 +573,7 @@ export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'TURN_END',
   'NOTIFICATION',
   'SETTINGS',
+  'STOP',
 ]
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO */

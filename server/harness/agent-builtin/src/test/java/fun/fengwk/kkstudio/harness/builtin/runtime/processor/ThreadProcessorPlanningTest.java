@@ -800,8 +800,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                           endEntryId,
                           sessionId,
                           assistantEntryId,
-                          new TurnEndPayload(
-                              startEntryId, TurnEndOutcome.COMPLETED, false, null, null),
+                          new TurnEndPayload(startEntryId, TurnEndOutcome.COMPLETED, false, null),
                           NOW));
               tx.threads().insert(threadState(threadId, sessionId, endEntryId, NOW));
               ownerIdentity.set(identity);
