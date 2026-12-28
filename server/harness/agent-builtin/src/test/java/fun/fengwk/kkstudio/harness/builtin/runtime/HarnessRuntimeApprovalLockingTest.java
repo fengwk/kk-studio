@@ -59,7 +59,7 @@ class HarnessRuntimeApprovalLockingTest {
 
   private ToolApprovalCommand allow(UUID threadId, UUID toolId) {
     return new ToolApprovalCommand(
-        threadId, toolId, ToolApprovalDecision.ALLOWED, TestIds.id(1), "alice", null);
+        threadId, toolId, ToolApprovalDecision.ALLOWED, TestIds.id(1), null);
   }
 
   /**
@@ -184,7 +184,7 @@ class HarnessRuntimeApprovalLockingTest {
                 true,
                 ToolApprovalDecision.ALLOWED,
                 TestIds.id(1),
-                "alice",
+                TestIds.id(1),
                 null,
                 current.approval().requestedAt(),
                 T5),
@@ -395,7 +395,6 @@ class HarnessRuntimeApprovalLockingTest {
             baseline.toolId(),
             ToolApprovalDecision.ALLOWED,
             TestIds.id(999),
-            "alice",
             null);
 
     DomainException error =
@@ -419,7 +418,6 @@ class HarnessRuntimeApprovalLockingTest {
             baseline.toolId(),
             ToolApprovalDecision.DENIED,
             TestIds.id(2),
-            "alice",
             "not permitted");
 
     ToolInvocation denied =

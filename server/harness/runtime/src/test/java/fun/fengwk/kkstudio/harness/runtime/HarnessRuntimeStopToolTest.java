@@ -220,7 +220,6 @@ class HarnessRuntimeStopToolTest {
                     baseline.toolId(),
                     ToolApprovalDecision.ALLOWED,
                     TestIds.id(1),
-                    "alice",
                     null)));
     assertEquals(ToolInvocationStatus.READY, approved.status());
     assertEquals(ToolApprovalDecision.ALLOWED, approved.approval().decision());

@@ -252,7 +252,6 @@ class HarnessRuntimeTreeLockTest {
             baseline.toolId(),
             ToolApprovalDecision.ALLOWED,
             TestIds.id(1),
-            "alice",
             null);
     ToolInvocation decided =
         recordingRuntime.decideTurnToolApproval(

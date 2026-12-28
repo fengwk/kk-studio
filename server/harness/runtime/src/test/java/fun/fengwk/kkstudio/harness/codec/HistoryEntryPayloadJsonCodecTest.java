@@ -349,7 +349,7 @@ class HistoryEntryPayloadJsonCodecTest {
             ToolResultStatus.SUCCEEDED,
             null,
             new ToolInputReceipt(
-                new UUID(0L, 21L), "alice", Instant.parse("2026-09-27T00:00:00Z")));
+                new UUID(0L, 21L), new UUID(0L, 77L), Instant.parse("2026-09-27T00:00:00Z")));
     MessagePayload payload =
         new MessagePayload(
             new AgentMessage(
@@ -369,7 +369,7 @@ class HistoryEntryPayloadJsonCodecTest {
 
     assertTrue(
         encoded.contains(
-            "\"inputReceipt\":{\"submissionId\":\"00000000-0000-0000-0000-000000000015\""));
+            "\"inputReceipt\":{\"submissionId\":\"00000000-0000-0000-0000-000000000015\",\"actorId\":\"00000000-0000-0000-0000-00000000004d\""));
     assertTrue(encoded.contains("\"invocationId\":\"00000000-0000-0000-0000-00000000001f\""));
     assertEquals(payload, CODEC.decode(EntryType.MESSAGE, encoded));
     // 没有回执的元数据仍然编码为显式 null，并保持往返。
@@ -1105,7 +1105,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 "\"inputReceipt\":null",
                 "\"inputReceipt\":{\"submissionId\":\""
                     + UUID_7
-                    + "\",\"actor\":\"alice\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
+                    + "\",\"actorId\":\"00000000-0000-0000-0000-00000000004d\",\"acceptedAt\":\"2026-09-27T00:00:00Z\"}")
             + "}",
         "synthetic tool results must not carry an input receipt");
     assertToolResultRejected(

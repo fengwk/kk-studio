@@ -252,7 +252,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                   tool.decideApproval(
                       ToolApprovalDecision.DENIED,
                       UUID.randomUUID(),
-                      "tester",
+                      UUID.randomUUID(),
                       "rejected",
                       NOW,
                       NOW));
@@ -415,7 +415,7 @@ class ThreadProcessorToolBatchTest extends ThreadProcessorTestBase {
                       approved.decideApproval(
                           ToolApprovalDecision.ALLOWED,
                           UUID.randomUUID(),
-                          "tester",
+                          UUID.randomUUID(),
                           null,
                           NOW,
                           NOW)));

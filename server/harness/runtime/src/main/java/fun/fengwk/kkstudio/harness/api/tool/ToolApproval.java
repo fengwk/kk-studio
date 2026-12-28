@@ -14,7 +14,7 @@ import java.util.UUID;
  * <ul>
  *   <li>{@code required=false}：所有其他字段都为 null。
  *   <li>{@code required=true} 且 undecided：{@code requestedAt} 存在，{@code reason} 可选， 决策相关事实缺失。
- *   <li>{@code required=true} 且 decided：decision、{@code decisionId}、{@code actor}、 {@code
+ *   <li>{@code required=true} 且 decided：decision、{@code decisionId}、{@code actorId}、 {@code
  *       requestedAt} 与 {@code decidedAt} 均存在，{@code reason} 可选。
  * </ul>
  */
@@ -22,7 +22,7 @@ public record ToolApproval(
     boolean required,
     ToolApprovalDecision decision,
     UUID decisionId,
-    String actor,
+    UUID actorId,
     String reason,
     Instant requestedAt,
     Instant decidedAt,
@@ -36,18 +36,18 @@ public record ToolApproval(
       boolean required,
       ToolApprovalDecision decision,
       UUID decisionId,
-      String actor,
+      UUID actorId,
       String reason,
       Instant requestedAt,
       Instant decidedAt) {
-    this(required, decision, decisionId, actor, reason, requestedAt, decidedAt, null);
+    this(required, decision, decisionId, actorId, reason, requestedAt, decidedAt, null);
   }
 
   public ToolApproval {
     if (!required) {
       if (decision != null
           || decisionId != null
-          || actor != null
+          || actorId != null
           || reason != null
           || requestedAt != null
           || decidedAt != null
@@ -55,14 +55,14 @@ public record ToolApproval(
         throw new IllegalArgumentException("non-required approval must not carry decision facts");
       }
     } else if (decision == null) {
-      if (decisionId != null || actor != null || decidedAt != null) {
+      if (decisionId != null || actorId != null || decidedAt != null) {
         throw new IllegalArgumentException(
-            "undecided approval must not carry decisionId, actor or decidedAt");
+            "undecided approval must not carry decisionId, actorId or decidedAt");
       }
       requestedAt = Objects.requireNonNull(requestedAt, "requestedAt");
     } else {
       Objects.requireNonNull(decisionId, "decisionId");
-      actor = CanonicalNames.requireName(actor, "actor");
+      Objects.requireNonNull(actorId, "actorId");
       requestedAt = Objects.requireNonNull(requestedAt, "requestedAt");
       decidedAt = Objects.requireNonNull(decidedAt, "decidedAt");
     }
@@ -90,14 +90,14 @@ public record ToolApproval(
    * 对该 approval 应用一个决策（保留 request time）。
    *
    * <p>undecided approval 会变为由给定 {@code decidedAt} 决定的已决状态。已决定的 approval 接受 幂等 replay：若 {@code
-   * decisionId}、{@code decision}、{@code actor} 与 {@code reason} 完全相同， 则原样返回 stored approval ——客户端
+   * decisionId}、{@code decision}、{@code actorId} 与 {@code reason} 完全相同， 则原样返回 stored approval ——客户端
    * retry 不携带 {@code decidedAt}，因此服务端现场生成的 {@code decidedAt} 应当被忽略。相同的 {@code decisionId} 携带不同
-   * payload，或任何不同的 {@code decisionId}，都视为冲突。
+   * payload（含不同决定人 UUID），或任何不同的 {@code decisionId}，都视为冲突。
    */
   public ToolApproval decide(
       ToolApprovalDecision decision,
       UUID decisionId,
-      String actor,
+      UUID actorId,
       String reason,
       Instant decidedAt) {
     Objects.requireNonNull(decision, "decision");
@@ -106,11 +106,11 @@ public record ToolApproval(
     }
     if (this.decision == null) {
       return new ToolApproval(
-          true, decision, decisionId, actor, reason, requestedAt, decidedAt, editReview);
+          true, decision, decisionId, actorId, reason, requestedAt, decidedAt, editReview);
     }
     if (this.decision == decision
         && Objects.equals(this.decisionId, decisionId)
-        && Objects.equals(this.actor, actor)
+        && Objects.equals(this.actorId, actorId)
         && Objects.equals(this.reason, reason)) {
       return this;
     }

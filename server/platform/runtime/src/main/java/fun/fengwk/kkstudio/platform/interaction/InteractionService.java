@@ -65,7 +65,6 @@ public class InteractionService {
                   command.turnId(),
                   command.questionId(),
                   command.submissionId(),
-                  principal.userId().toString(),
                   command.declined(),
                   command.answers());
           return runtime.submitTurnToolInput(authenticatedCommand);
@@ -92,7 +91,6 @@ public class InteractionService {
                   approval.toolInvocationId(),
                   approval.decision(),
                   approval.decisionId(),
-                  principal.userId().toString(),
                   approval.reason());
           return runtime.decideTurnToolApproval(
               new TurnToolApprovalCommand(

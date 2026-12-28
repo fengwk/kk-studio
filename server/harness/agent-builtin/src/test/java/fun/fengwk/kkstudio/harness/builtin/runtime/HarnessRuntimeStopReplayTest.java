@@ -384,7 +384,6 @@ class HarnessRuntimeStopReplayTest {
                 baseline.toolId(),
                 ToolApprovalDecision.ALLOWED,
                 TestIds.id(3),
-                "tester",
                 "approve")));
     DomainException error =
         assertThrows(

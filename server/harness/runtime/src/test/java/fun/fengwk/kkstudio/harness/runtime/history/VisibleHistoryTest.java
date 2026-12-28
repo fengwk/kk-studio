@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.runtime.history;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -306,12 +307,18 @@ class VisibleHistoryTest {
                 0,
                 ToolResultStatus.SUCCEEDED,
                 null,
-                new ToolInputReceipt(uuid(2), "operator", Instant.EPOCH)));
+                new ToolInputReceipt(uuid(2), uuid(99), Instant.EPOCH)));
     var publicPayload = VisibleHistory.publicPayload(source);
     var projected = publicPayload.toString();
     assertTrue(projected.contains("shared result"));
     assertFalse(projected.contains("private reasoning"));
     assertFalse(projected.contains("operator"));
+    assertFalse(projected.contains(uuid(99).toString()));
+    assertTrue(publicPayload.path("toolResultMetadata").path("inputReceipt").isNull());
+    assertNull(
+        ((MessagePayload) VisibleHistory.sharedPayload(source))
+            .toolResultMetadata()
+            .inputReceipt());
     assertFalse(publicPayload.path("toolResultMetadata").has("toolCallId"));
     assertFalse(publicPayload.path("toolResultMetadata").has("synthetic"));
   }

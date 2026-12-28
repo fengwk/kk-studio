@@ -156,7 +156,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
                     .decideApproval(
                         ToolApprovalDecision.ALLOWED,
                         id(300),
-                        "test",
+                        id(301),
                         null,
                         Instant.parse("2026-10-08T10:00:00Z"),
                         Instant.parse("2026-10-08T10:00:00Z"))),
