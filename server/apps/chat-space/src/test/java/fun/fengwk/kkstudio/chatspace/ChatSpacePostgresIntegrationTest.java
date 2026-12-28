@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -750,9 +751,25 @@ class ChatSpacePostgresIntegrationTest {
     var fixture = managedFixture("precond");
     String currentCommit = "e".repeat(40);
     when(hostWorkspace.snapshot(any(), any())).thenReturn(currentCommit);
+    UUID initialRootHead =
+        harness().findThreadState(fixture.threadId()).orElseThrow().headEntryId();
+    List<HarnessUserMessageContentDTO> contents = List.of(new TextDTO("files"));
+    DomainException nonTurnEndHead =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "NonTurnEnd", initialRootHead, null, fixture.agent(), contents, false)));
+    assertEquals("INVALID_TURN_END", nonTurnEndHead.reason());
+    verify(hostWorkspace, never()).fork(any(), any());
+
     UUID cut = appendClosedTurn(fixture.sessionId(), fixture.threadId());
     when(workspaceVersions.findCommit(fixture.sessionId(), cut)).thenReturn(Optional.empty());
-    List<HarnessUserMessageContentDTO> contents = List.of(new TextDTO("files"));
     UUID outsider = user("branch-outsider", false);
 
     DomainException denied =
@@ -877,6 +894,151 @@ class ChatSpacePostgresIntegrationTest {
     assertTrue(harness().findTurnReceipt(branchThread, key).isEmpty());
   }
 
+  @Test
+  void forkFirstRequestValidatesPublicSourceCutAndGroupBeforeHostPreparation() {
+    var fixture = managedFixture("fork-precheck");
+    UUID initialEntry = harness().findThreadState(fixture.threadId()).orElseThrow().headEntryId();
+    UUID cut = appendClosedTurn(fixture.sessionId(), fixture.threadId());
+    var secondSession =
+        sessionCreation.create(
+            fixture.actor(),
+            fixture.space(),
+            UUID.randomUUID(),
+            new ChatSpaceSessionCreateDTO(
+                "Other source session",
+                null,
+                fixture.environment(),
+                null,
+                WorkspaceMode.MANAGED,
+                fixture.agent(),
+                null));
+    UUID childThread = UUID.randomUUID();
+    harnessStore()
+        .transaction(
+            tx -> {
+              var now = tx.now();
+              tx.threads()
+                  .insert(
+                      new ThreadState(
+                          childThread,
+                          fixture.sessionId(),
+                          fixture.threadId(),
+                          cut,
+                          null,
+                          "internal-child",
+                          fixture.threadId(),
+                          null,
+                          ThreadKind.SUBAGENT,
+                          null,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          now,
+                          now));
+              return null;
+            });
+
+    var base =
+        new ChatSpaceForks.Request(
+            fixture.sessionId(),
+            fixture.threadId(),
+            cut,
+            "Prechecked fork",
+            fixture.environment(),
+            null,
+            WorkspaceMode.MANAGED,
+            null);
+    var invalidRequests =
+        List.of(
+            new ChatSpaceForks.Request(
+                secondSession.sessionId(),
+                fixture.threadId(),
+                cut,
+                base.title(),
+                base.environmentId(),
+                null,
+                WorkspaceMode.MANAGED,
+                null),
+            new ChatSpaceForks.Request(
+                fixture.sessionId(),
+                childThread,
+                cut,
+                base.title(),
+                base.environmentId(),
+                null,
+                WorkspaceMode.MANAGED,
+                null),
+            new ChatSpaceForks.Request(
+                fixture.sessionId(),
+                fixture.threadId(),
+                initialEntry,
+                base.title(),
+                base.environmentId(),
+                null,
+                WorkspaceMode.MANAGED,
+                null),
+            new ChatSpaceForks.Request(
+                fixture.sessionId(),
+                fixture.threadId(),
+                cut,
+                base.title(),
+                base.environmentId(),
+                null,
+                WorkspaceMode.MANAGED,
+                UUID.randomUUID()));
+
+    clearInvocations(hostWorkspace);
+    for (var invalid : invalidRequests) {
+      assertThrows(
+          DomainException.class,
+          () ->
+              context
+                  .getBean(ChatSpaceForks.class)
+                  .create(fixture.actor(), fixture.space(), UUID.randomUUID(), invalid));
+    }
+    verify(hostWorkspace, never()).prepare(any());
+
+    var group =
+        directory.createGroup(
+            fixture.actor(),
+            fixture.space(),
+            new ChatSpaceDirectory.CreateGroup(
+                null,
+                "Forks",
+                spaces.requireMember(fixture.actor(), fixture.space()).treeVersion()));
+    var valid =
+        new ChatSpaceForks.Request(
+            fixture.sessionId(),
+            fixture.threadId(),
+            cut,
+            base.title(),
+            base.environmentId(),
+            null,
+            WorkspaceMode.MANAGED,
+            group.group().id());
+    when(acceptance.createForkedSession(any(), any(), any(), any(), any(), any(), any()))
+        .thenAnswer(
+            call ->
+                harness()
+                    .createForkedSession(
+                        call.getArgument(0),
+                        call.getArgument(1),
+                        call.getArgument(2),
+                        call.getArgument(4),
+                        call.getArgument(5),
+                        call.getArgument(6),
+                        (target, entries) -> {}));
+    UUID key = UUID.randomUUID();
+    var created =
+        context.getBean(ChatSpaceForks.class).create(fixture.actor(), fixture.space(), key, valid);
+    verify(hostWorkspace, times(1)).prepare(any());
+    assertEquals(
+        created,
+        context.getBean(ChatSpaceForks.class).create(fixture.actor(), fixture.space(), key, valid));
+    verify(hostWorkspace, times(1)).prepare(any());
+  }
+
   private record ManagedFixture(
       UUID actor, UUID space, UUID environment, UUID agent, UUID sessionId, UUID threadId) {}
 
@@ -917,8 +1079,7 @@ class ChatSpacePostgresIntegrationTest {
   }
 
   private void stubBranchAcceptance() {
-    when(acceptance.createExecutionBranch(any(), any(), any(), any(), any(), any(), any(), any()))
-        .thenAnswer(
+    doAnswer(
             call ->
                 harness()
                     .createExecutionBranch(
@@ -929,7 +1090,9 @@ class ChatSpacePostgresIntegrationTest {
                         call.getArgument(4),
                         call.getArgument(5),
                         AcceptancePreflight.IDENTITY,
-                        call.getArgument(7)));
+                        call.getArgument(7)))
+        .when(acceptance)
+        .createExecutionBranch(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -992,9 +1155,110 @@ class ChatSpacePostgresIntegrationTest {
     verify(hostWorkspace, never()).fork(any(), any());
   }
 
+  @Test
+  void existingBranchRejectsUseCurrentFilesAndCurrentSnapshotRejectsPendingCheckpoint() {
+    UUID actor = user("existing-mode-owner", false);
+    UUID space = spaces.create(actor, "Existing mode").id();
+    UUID environment = environment(actor, "existing-mode-env");
+    UUID agent = agent(actor, "existing-mode-agent");
+    mockCwdResponse(true, true);
+    stubSessionAcceptance();
+    var existing =
+        sessionCreation.create(
+            actor,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceSessionCreateDTO(
+                "Existing source",
+                null,
+                environment,
+                "/work",
+                WorkspaceMode.EXISTING,
+                agent,
+                null));
+    DomainException existingFlag =
+        assertDomainFailure(
+            DomainErrorCode.VALIDATION,
+            "useCurrentFiles",
+            () ->
+                sessionCreation.branch(
+                    actor,
+                    space,
+                    existing.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "Existing flag",
+                        null,
+                        UUID.randomUUID(),
+                        agent,
+                        List.of(new TextDTO("x")),
+                        true)));
+    verify(hostWorkspace, never()).fork(any(), any());
+
+    var fixture = managedFixture("pending-guard");
+    UUID cut = appendClosedTurn(fixture.sessionId(), fixture.threadId());
+    List<HarnessUserMessageContentDTO> contents = List.of(new TextDTO("pending"));
+    when(workspaceVersions.isPending(fixture.threadId())).thenReturn(true);
+    DomainException currentPending =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "Current", cut, null, fixture.agent(), contents, false)));
+    assertEquals("TURN_BUSY", currentPending.reason());
+    verify(hostWorkspace, never()).snapshot(any(), any());
+
+    DomainException fallbackPending =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    UUID.randomUUID(),
+                    new ChatSpaceBranchCreateDTO(
+                        "Fallback", null, cut, fixture.agent(), contents, true)));
+    assertEquals("TURN_BUSY", fallbackPending.reason());
+    verify(hostWorkspace, never()).snapshot(any(), any());
+
+    when(workspaceVersions.isPending(fixture.threadId())).thenReturn(false);
+    when(hostWorkspace.snapshot(any(), any())).thenReturn("e".repeat(40));
+    doAnswer(
+            call -> {
+              when(workspaceVersions.isPending(fixture.threadId())).thenReturn(true);
+              HostWorkspace.Target target = call.getArgument(0);
+              return new HostWorkspace.Checkout(
+                  "/managed/" + target.sessionId() + "/" + target.threadId(), "e".repeat(40));
+            })
+        .when(hostWorkspace)
+        .fork(any(), any());
+    UUID racedKey = UUID.randomUUID();
+    UUID racedBranch =
+        ChatSpaceSessionCreation.id(
+            "branch-thread", fixture.actor().toString() + fixture.threadId() + racedKey);
+    DomainException racedPending =
+        assertThrows(
+            DomainException.class,
+            () ->
+                sessionCreation.branch(
+                    fixture.actor(),
+                    fixture.space(),
+                    fixture.threadId(),
+                    racedKey,
+                    new ChatSpaceBranchCreateDTO(
+                        "RacedPending", null, cut, fixture.agent(), contents, true)));
+    assertEquals("TURN_BUSY", racedPending.reason());
+    assertTrue(harness().findThreadState(racedBranch).isEmpty());
+  }
+
   private void stubSessionAcceptance() {
-    when(acceptance.createSession(any(), any(), any(), any(), any(), any(), any(), any()))
-        .thenAnswer(
+    doAnswer(
             invocation ->
                 harness()
                     .createSession(
@@ -1004,7 +1268,9 @@ class ChatSpacePostgresIntegrationTest {
                         invocation.getArgument(3),
                         invocation.getArgument(4),
                         invocation.getArgument(5),
-                        AcceptancePreflight.IDENTITY));
+                        AcceptancePreflight.IDENTITY))
+        .when(acceptance)
+        .createSession(any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   private void stubBranchPreparation() {

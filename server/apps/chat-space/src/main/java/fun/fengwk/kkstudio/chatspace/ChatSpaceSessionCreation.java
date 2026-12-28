@@ -72,7 +72,7 @@ public class ChatSpaceSessionCreation {
   private final TransactionTemplate writes;
   private final EnvironmentHostQueries hostQueries;
   private final ObjectProvider<HostWorkspace> hostWorkspaces;
-  private final ObjectProvider<WorkspaceVersions> workspaceVersions;
+  private final WorkspaceVersions workspaceVersions;
   private final ThreadWorkspaces workspaces;
 
   public ChatSpaceSessionCreation(
@@ -89,7 +89,7 @@ public class ChatSpaceSessionCreation {
       PlatformTransactionManager transactions,
       EnvironmentHostQueries hostQueries,
       ObjectProvider<HostWorkspace> hostWorkspaces,
-      ObjectProvider<WorkspaceVersions> workspaceVersions,
+      WorkspaceVersions workspaceVersions,
       ThreadWorkspaces workspaces) {
     this.spaces = spaces;
     this.probe = probe;
@@ -332,6 +332,10 @@ public class ChatSpaceSessionCreation {
                     throw DomainException.conflict(
                         "TURN_PLACEMENT_CHANGED", "Source environment changed");
                   }
+                  if (directory.mode() == WorkspaceMode.EXISTING && request.useCurrentFiles()) {
+                    throw DomainException.validation(
+                        "useCurrentFiles", "EXISTING workspaces do not select file versions");
+                  }
                   var existing = harness.findThreadState(branchThread).orElse(null);
                   if (existing != null) {
                     if (!directory.sessionId().equals(existing.sessionId())
@@ -376,7 +380,7 @@ public class ChatSpaceSessionCreation {
                   }
                   if (directory.mode() == WorkspaceMode.MANAGED
                       && request.expectedHeadEntryId() != null
-                      && !harness.isTreeConverged(source)) {
+                      && !isSourceIdleAndSettled(source)) {
                     throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution");
                   }
                   var agent = resolveAgent(request.agentId(), grant.agentOwnerId());
@@ -399,11 +403,8 @@ public class ChatSpaceSessionCreation {
       var target = new HostWorkspace.Target(stamp, sessionId, branchThread);
       HostWorkspace.Checkout checkout = null;
       if (request.turnEndEntryId() != null) {
-        var versions = workspaceVersions.getIfAvailable();
         String historical =
-            versions == null
-                ? null
-                : versions.findCommit(sessionId, request.turnEndEntryId()).orElse(null);
+            workspaceVersions.findCommit(sessionId, request.turnEndEntryId()).orElse(null);
         if (historical != null) {
           try {
             checkout = hostWorkspace.fork(target, historical);
@@ -525,9 +526,13 @@ public class ChatSpaceSessionCreation {
     if (!baselineHead.equals(current.headEntryId())) {
       throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "Source Thread head changed");
     }
-    if (!harness.isTreeConverged(source)) {
-      throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution");
+    if (!isSourceIdleAndSettled(source)) {
+      throw conflict(HarnessConflictReason.TURN_BUSY, "Source has active execution or checkpoint");
     }
+  }
+
+  private boolean isSourceIdleAndSettled(UUID source) {
+    return harness.isTreeConverged(source) && !workspaceVersions.isPending(source);
   }
 
   private static DomainException conflict(HarnessConflictReason reason, String detail) {

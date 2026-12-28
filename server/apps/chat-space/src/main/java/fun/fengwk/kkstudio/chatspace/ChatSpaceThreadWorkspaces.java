@@ -64,11 +64,17 @@ public class ChatSpaceThreadWorkspaces implements ThreadWorkspaces {
         .optional();
   }
 
-  /** One bounded session-scoped read for tree projection; never collects an unbounded IN list. */
-  public Map<UUID, String> findManagedCwds(UUID sessionId) {
+  /** One bounded space-scoped read for tree projection; never collects an unbounded IN list. */
+  public Map<UUID, String> findManagedCwds(UUID spaceId) {
     return jdbc
-        .sql("select thread_id, cwd from chat_space_thread_workspace where session_id = :session")
-        .param("session", sessionId)
+        .sql(
+            """
+        select w.thread_id, w.cwd
+        from chat_space_thread_workspace w
+        join chat_space_session s on s.session_id = w.session_id
+        where s.space_id = :space
+        """)
+        .param("space", spaceId)
         .query((rs, row) -> Map.entry(rs.getObject("thread_id", UUID.class), rs.getString("cwd")))
         .list()
         .stream()
