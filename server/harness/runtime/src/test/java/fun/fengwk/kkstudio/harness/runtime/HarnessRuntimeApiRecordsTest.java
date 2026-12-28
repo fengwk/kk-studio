@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
@@ -179,7 +180,8 @@ class HarnessRuntimeApiRecordsTest {
             TestIds.id(2),
             TestIds.id(3),
             1,
-            List.of(new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("x"))));
+            List.of(new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("x"))),
+            JobCancelReason.USER);
     StopResult stopped = new StopResult(false, thread, List.of(receipt));
     assertFalse(stopped.replayed());
     assertEquals(thread.id(), stopped.thread().id());
@@ -192,7 +194,9 @@ class HarnessRuntimeApiRecordsTest {
     // cancelledCommandCount 必须非负。
     assertThrows(
         IllegalArgumentException.class,
-        () -> new StoppedThreadReceipt(thread.id(), TestIds.id(2), null, -1, List.of()));
+        () ->
+            new StoppedThreadReceipt(
+                thread.id(), TestIds.id(2), null, -1, List.of(), JobCancelReason.USER));
     // cancelledInputs 必须 sequence 严格递增（不变量拒绝乱序/非单调）。
     assertThrows(
         IllegalArgumentException.class,
@@ -204,7 +208,8 @@ class HarnessRuntimeApiRecordsTest {
                 2,
                 List.of(
                     new CancelledThreadInput(2L, TestIds.id(9), userMessagePayload("a")),
-                    new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("b")))));
+                    new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("b"))),
+                JobCancelReason.USER));
     // 输入数量不得超过 cancelledCommandCount。
     assertThrows(
         IllegalArgumentException.class,
@@ -214,7 +219,8 @@ class HarnessRuntimeApiRecordsTest {
                 TestIds.id(2),
                 null,
                 0,
-                List.of(new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("a")))));
+                List.of(new CancelledThreadInput(1L, TestIds.id(9), userMessagePayload("a"))),
+                JobCancelReason.USER));
   }
 
   /** ThreadState 最终形状：creationRequestHash/sessionId 不可变，任何可见变更 version 严格 +1。 */

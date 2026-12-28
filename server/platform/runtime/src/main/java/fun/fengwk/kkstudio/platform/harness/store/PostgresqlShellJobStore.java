@@ -3,8 +3,8 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import org.springframework.jdbc.core.RowMapper;
 
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
-import fun.fengwk.kkstudio.harness.api.job.ShellJobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits.Admission;
 import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
@@ -35,7 +35,7 @@ final class PostgresqlShellJobStore implements ShellJobStore {
               ShellJobStatus.valueOf(rs.getString("status")),
               rs.getString("cancel_reason") == null
                   ? null
-                  : ShellJobCancelReason.valueOf(rs.getString("cancel_reason")),
+                  : JobCancelReason.valueOf(rs.getString("cancel_reason")),
               rs.getString("result"),
               rs.getObject("delivery_command_sequence", Long.class),
               time(rs, "created_at"),

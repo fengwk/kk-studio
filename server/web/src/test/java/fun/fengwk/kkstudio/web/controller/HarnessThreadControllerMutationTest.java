@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
@@ -310,7 +311,8 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
                             new CancelledThreadInput(
                                 1L,
                                 id(50),
-                                new UserMessageCommandPayload(AgentMessage.user("hello"))))))));
+                                new UserMessageCommandPayload(AgentMessage.user("hello")))),
+                        JobCancelReason.USER))));
     when(runtime.getCurrentThreadSnapshot(id(1)))
         .thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
     mockMvc

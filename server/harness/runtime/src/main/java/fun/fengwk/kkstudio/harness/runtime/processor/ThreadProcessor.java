@@ -335,7 +335,7 @@ public final class ThreadProcessor {
             .filter(
                 command ->
                     command.payload() instanceof NotificationCommandPayload notification
-                        && !notification.notification().wakesModel())
+                        && !notification.notification().wakesModel(thread.kind()))
             .toList();
     if (receipts.isEmpty()) {
       return false;

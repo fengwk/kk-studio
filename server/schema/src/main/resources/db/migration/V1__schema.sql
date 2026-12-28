@@ -930,12 +930,14 @@ create table harness_thread_stop_receipt (
     root_thread_id             uuid            not null,
     root_stop_request_id       uuid            not null,
     stopped_turn_end_entry_id  uuid,
+    cancel_reason              varchar(16)     not null,
     created_at                 timestamptz(3)  not null default current_timestamp,
     constraint pk_harness_thread_stop_receipt primary key (thread_id, stop_request_id),
     constraint fk_harness_thread_stop_receipt_thread foreign key (thread_id)
         references harness_thread (id) on delete restrict,
     constraint fk_harness_thread_stop_receipt_turn_end foreign key (stopped_turn_end_entry_id)
         references harness_entry (id) on delete restrict,
+    constraint ck_harness_thread_stop_receipt_cancel_reason check (cancel_reason in ('USER', 'MODEL', 'OWNER_STOPPED', 'ACCESS_REVOKED')),
     constraint fk_harness_thread_stop_receipt_root_thread foreign key (root_thread_id)
         references harness_thread (id) on delete restrict
 );
@@ -952,6 +954,7 @@ comment on column harness_thread_stop_receipt.stop_request_id is '无外键：St
 comment on column harness_thread_stop_receipt.root_thread_id is '本次 Stop 的目标 Thread，即停止子树的根';
 comment on column harness_thread_stop_receipt.root_stop_request_id is '无外键：Stop 请求身份无独立数据表；本次 Stop 在目标 Thread 上收到的请求 ID';
 comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本次 Stop 的停止边界 Entry：纯控制停止为 STOP Entry，在途 Turn 收尾为 STOPPED TURN_END；无自有边界时可空';
+comment on column harness_thread_stop_receipt.cancel_reason is '该节点停止请求来源：USER/MODEL/OWNER_STOPPED/ACCESS_REVOKED；级联与撤权结果不唤醒';
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
 comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
 comment on index idx_harness_thread_stop_receipt_turn_end is '删除历史 Entry 时检查 Stop 边界 Entry 的外键引用';

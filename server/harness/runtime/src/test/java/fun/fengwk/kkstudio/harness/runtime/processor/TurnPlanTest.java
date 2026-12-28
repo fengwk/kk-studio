@@ -407,7 +407,15 @@ class TurnPlanTest {
                 NotificationKind.JOB_RESULT,
                 TestIds.id(111),
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null));
     return command(store, threadId, seedCommand(store, threadId, payload));
   }

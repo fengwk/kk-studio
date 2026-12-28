@@ -450,7 +450,8 @@ class ThreadJoinProjectorTest {
                       join.toolCallId(),
                       receipt.childThreadId(),
                       receipt.report(),
-                      receipt.error()));
+                      receipt.error(),
+                      null));
           assertTrue(xml.contains("status=\"COMPLETED\""), xml);
           assertTrue(xml.contains("<result>\nfinal solution\n</result>"), xml);
           return null;
@@ -771,7 +772,8 @@ class ThreadJoinProjectorTest {
                       join.toolCallId(),
                       receipt.childThreadId(),
                       receipt.partialResult(),
-                      receipt.error()));
+                      receipt.error(),
+                      null));
           assertFalse(xml.contains(longError), "model-visible error must be bounded");
           assertTrue(xml.contains("错".repeat(988) + NotificationText.TRUNCATION_MARKER), xml);
           return null;

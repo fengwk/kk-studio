@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
@@ -337,7 +338,8 @@ class PostgresqlExecutionExitStopReceiptTest {
                                           command.sequence(),
                                           command.idempotencyKey(),
                                           command.payload()))
-                              .toList())));
+                              .toList(),
+                          JobCancelReason.USER)));
           return stopEntryId;
         });
   }

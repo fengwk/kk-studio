@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
@@ -156,7 +157,9 @@ class HarnessRuntimeStopReplayTest {
               .insertReceipts(
                   threadId,
                   key,
-                  List.of(new StoppedThreadReceipt(threadId, key, turnEnd1, 0, List.of())));
+                  List.of(
+                      new StoppedThreadReceipt(
+                          threadId, key, turnEnd1, 0, List.of(), JobCancelReason.USER)));
           return null;
         });
     seedThreadWork(store, threadId);
@@ -347,7 +350,7 @@ class HarnessRuntimeStopReplayTest {
           tx.threads().insert(thread(threadId, sessionId, rootId));
         });
     StoppedThreadReceipt receipt =
-        new StoppedThreadReceipt(threadId, stopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(threadId, stopRequestId, null, 0, List.of(), JobCancelReason.USER);
     store.transaction(
         tx -> {
           tx.threads().lock(threadId);

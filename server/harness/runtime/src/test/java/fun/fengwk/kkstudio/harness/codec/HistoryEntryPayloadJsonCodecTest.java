@@ -1223,7 +1223,15 @@ class HistoryEntryPayloadJsonCodecTest {
             NotificationKind.JOB_RESULT,
             new UUID(0L, 7L),
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null),
             null);
     String json = CODEC.encode(payload);
     assertEquals(

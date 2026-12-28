@@ -330,6 +330,7 @@ class HostContentPerUserTurnPostgresIntegrationTest extends WebPostgresTestSuppo
                   "call-job-list",
                   null,
                   text,
+                  null,
                   null);
           NotificationCommandPayload payload =
               new NotificationCommandPayload(

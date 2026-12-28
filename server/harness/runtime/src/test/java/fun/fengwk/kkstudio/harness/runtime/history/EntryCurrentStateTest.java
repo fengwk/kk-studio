@@ -276,7 +276,15 @@ class EntryCurrentStateTest {
             NotificationKind.JOB_RESULT,
             OWNER,
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null),
             null),
         BASE.plusSeconds(entryId.getLeastSignificantBits()));
   }

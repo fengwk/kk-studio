@@ -1236,7 +1236,15 @@ class EntryPathTest {
             NotificationKind.JOB_RESULT,
             id(901L),
             new JobReceipt(
-                "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                "job",
+                JobKind.SUBAGENT,
+                JobStatus.COMPLETED,
+                "agent",
+                null,
+                null,
+                null,
+                null,
+                null),
             null),
         time(id));
   }

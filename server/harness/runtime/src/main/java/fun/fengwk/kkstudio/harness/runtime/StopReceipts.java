@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -32,7 +33,8 @@ final class StopReceipts {
       ThreadState stoppedThread,
       UUID stopRequestId,
       UUID stoppedTurnEndEntryId,
-      List<ThreadCommand> cancelledCommands) {
+      List<ThreadCommand> cancelledCommands,
+      JobCancelReason cancelReason) {
     Objects.requireNonNull(stoppedThread, "stoppedThread");
     Objects.requireNonNull(cancelledCommands, "cancelledCommands");
     return new StoppedThreadReceipt(
@@ -40,7 +42,8 @@ final class StopReceipts {
         stopRequestId,
         stoppedTurnEndEntryId,
         cancelledCommands.size(),
-        cancelledInputs(cancelledCommands));
+        cancelledInputs(cancelledCommands),
+        cancelReason);
   }
 
   /** 首次 Stop 必须包含请求目标自身的回执；缺失说明收敛集合不完整。 */

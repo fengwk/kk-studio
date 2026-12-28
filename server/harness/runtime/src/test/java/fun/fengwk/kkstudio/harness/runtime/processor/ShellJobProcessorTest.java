@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.*;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.*;
@@ -297,7 +298,7 @@ public abstract class ShellJobProcessorTest {
         tx -> {
           ThreadTreeLocks.lockForThread(tx, threadId);
           tx.threads().lock(threadId).orElseThrow();
-          ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.USER);
+          ShellJobs.requestCancel(tx, jobId, JobCancelReason.USER);
           return null;
         });
     processor.cancel(jobId);
@@ -352,7 +353,7 @@ public abstract class ShellJobProcessorTest {
     assertEquals(ShellJobStatus.RUNNING, job().status());
     remote.result(0, "EXITED");
     ShellJob finished = deliveredJob(ShellJobStatus.CANCELLED);
-    assertEquals(ShellJobCancelReason.USER, finished.cancelReason());
+    assertEquals(JobCancelReason.USER, finished.cancelReason());
     assertTrue(finished.result().contains("exitCode"));
     assertEquals(JobStatus.CANCELLED, receipt().status());
   }
@@ -519,12 +520,12 @@ public abstract class ShellJobProcessorTest {
     processor.process(claim());
     authorized = false;
     processor.cancel(jobId);
-    assertEquals(ShellJobCancelReason.ACCESS_REVOKED, job().cancelReason());
+    assertEquals(JobCancelReason.ACCESS_REVOKED, job().cancelReason());
     assertEquals(ShellJobStatus.RUNNING, job().status());
     assertTrue(remote.handle.cancelled);
     remote.result(0, "EXITED");
     assertEquals(
-        ShellJobCancelReason.ACCESS_REVOKED, deliveredJob(ShellJobStatus.CANCELLED).cancelReason());
+        JobCancelReason.ACCESS_REVOKED, deliveredJob(ShellJobStatus.CANCELLED).cancelReason());
   }
 
   @Test
@@ -602,7 +603,7 @@ public abstract class ShellJobProcessorTest {
         tx -> {
           ThreadTreeLocks.lockForThread(tx, threadId);
           tx.threads().lock(threadId).orElseThrow();
-          ShellJobs.requestCancel(tx, jobId, ShellJobCancelReason.MODEL);
+          ShellJobs.requestCancel(tx, jobId, JobCancelReason.MODEL);
           return null;
         });
     assertFalse(remote.handle.cancelled);
@@ -621,10 +622,10 @@ public abstract class ShellJobProcessorTest {
     authorized = false;
     heartbeatTick.run();
     assertTrue(remote.handle.cancelled);
-    assertEquals(ShellJobCancelReason.ACCESS_REVOKED, job().cancelReason());
+    assertEquals(JobCancelReason.ACCESS_REVOKED, job().cancelReason());
     remote.listener.onError(new EnvironmentCapabilityCancelledException("cancelled"));
     assertEquals(
-        ShellJobCancelReason.ACCESS_REVOKED, deliveredJob(ShellJobStatus.CANCELLED).cancelReason());
+        JobCancelReason.ACCESS_REVOKED, deliveredJob(ShellJobStatus.CANCELLED).cancelReason());
   }
 
   @Test

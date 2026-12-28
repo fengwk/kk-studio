@@ -25,6 +25,7 @@ import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
@@ -226,7 +227,8 @@ class PostgresqlStopReceiptTest {
     UUID userMessageIdempotencyKey = UUID.randomUUID();
 
     StoppedThreadReceipt rootReceipt =
-        new StoppedThreadReceipt(tree.rootThreadId(), rootStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.rootThreadId(), rootStopRequestId, null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt childReceipt =
         new StoppedThreadReceipt(
             tree.childThreadId(),
@@ -237,9 +239,16 @@ class PostgresqlStopReceiptTest {
                 new CancelledThreadInput(
                     1,
                     userMessageIdempotencyKey,
-                    new UserMessageCommandPayload(AgentMessage.user("draft one")))));
+                    new UserMessageCommandPayload(AgentMessage.user("draft one")))),
+            JobCancelReason.USER);
     StoppedThreadReceipt grandReceipt =
-        new StoppedThreadReceipt(tree.grandChildThreadId(), grandStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.grandChildThreadId(),
+            grandStopRequestId,
+            null,
+            0,
+            List.of(),
+            JobCancelReason.USER);
 
     insertReceipts(
         tree.rootThreadId(), rootStopRequestId, List.of(grandReceipt, rootReceipt, childReceipt));
@@ -279,16 +288,37 @@ class PostgresqlStopReceiptTest {
     UUID sharedChildStopRequestId = UUID.randomUUID();
 
     StoppedThreadReceipt firstRoot =
-        new StoppedThreadReceipt(first.rootThreadId(), sharedRootStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            first.rootThreadId(),
+            sharedRootStopRequestId,
+            null,
+            0,
+            List.of(),
+            JobCancelReason.USER);
     StoppedThreadReceipt firstChild =
         new StoppedThreadReceipt(
-            first.childThreadId(), sharedChildStopRequestId, null, 0, List.of());
+            first.childThreadId(),
+            sharedChildStopRequestId,
+            null,
+            0,
+            List.of(),
+            JobCancelReason.USER);
     StoppedThreadReceipt secondRoot =
         new StoppedThreadReceipt(
-            second.rootThreadId(), sharedRootStopRequestId, null, 0, List.of());
+            second.rootThreadId(),
+            sharedRootStopRequestId,
+            null,
+            0,
+            List.of(),
+            JobCancelReason.USER);
     StoppedThreadReceipt secondChild =
         new StoppedThreadReceipt(
-            second.childThreadId(), sharedChildStopRequestId, null, 0, List.of());
+            second.childThreadId(),
+            sharedChildStopRequestId,
+            null,
+            0,
+            List.of(),
+            JobCancelReason.USER);
 
     insertReceipts(first.rootThreadId(), sharedRootStopRequestId, List.of(firstRoot, firstChild));
     insertReceipts(
@@ -347,15 +377,20 @@ class PostgresqlStopReceiptTest {
     UUID secondRootRequestId = UUID.randomUUID();
 
     StoppedThreadReceipt firstRoot =
-        new StoppedThreadReceipt(tree.rootThreadId(), firstRootRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.rootThreadId(), firstRootRequestId, null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt firstChild =
-        new StoppedThreadReceipt(tree.childThreadId(), UUID.randomUUID(), null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.childThreadId(), UUID.randomUUID(), null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt secondRoot =
-        new StoppedThreadReceipt(tree.rootThreadId(), secondRootRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.rootThreadId(), secondRootRequestId, null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt secondChild =
-        new StoppedThreadReceipt(tree.childThreadId(), UUID.randomUUID(), null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.childThreadId(), UUID.randomUUID(), null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt secondGrand =
-        new StoppedThreadReceipt(tree.grandChildThreadId(), UUID.randomUUID(), null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.grandChildThreadId(), UUID.randomUUID(), null, 0, List.of(), JobCancelReason.USER);
 
     insertReceipts(tree.rootThreadId(), firstRootRequestId, List.of(firstRoot, firstChild));
     insertReceipts(
@@ -390,17 +425,37 @@ class PostgresqlStopReceiptTest {
         ancestorStopRequestId,
         List.of(
             new StoppedThreadReceipt(
-                tree.rootThreadId(), ancestorStopRequestId, null, 0, List.of()),
+                tree.rootThreadId(),
+                ancestorStopRequestId,
+                null,
+                0,
+                List.of(),
+                JobCancelReason.USER),
             new StoppedThreadReceipt(
-                tree.childThreadId(), derivedChildStopRequestId, null, 0, List.of())));
+                tree.childThreadId(),
+                derivedChildStopRequestId,
+                null,
+                0,
+                List.of(),
+                JobCancelReason.USER)));
     insertReceipts(
         tree.childThreadId(),
         descendantStopRequestId,
         List.of(
             new StoppedThreadReceipt(
-                tree.childThreadId(), descendantStopRequestId, null, 0, List.of()),
+                tree.childThreadId(),
+                descendantStopRequestId,
+                null,
+                0,
+                List.of(),
+                JobCancelReason.USER),
             new StoppedThreadReceipt(
-                tree.grandChildThreadId(), UUID.randomUUID(), null, 0, List.of())));
+                tree.grandChildThreadId(),
+                UUID.randomUUID(),
+                null,
+                0,
+                List.of(),
+                JobCancelReason.USER)));
 
     // 祖先复用后代的根 stopRequestId：祖先自身从未以该请求作为根执行 Stop，必须返回空集合。
     assertEquals(
@@ -428,11 +483,14 @@ class PostgresqlStopReceiptTest {
     Tree unrelated = seedTree("unrelated");
     UUID rootStopRequestId = UUID.randomUUID();
     StoppedThreadReceipt rootReceipt =
-        new StoppedThreadReceipt(tree.rootThreadId(), rootStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.rootThreadId(), rootStopRequestId, null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt childReceipt =
-        new StoppedThreadReceipt(tree.childThreadId(), UUID.randomUUID(), null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.childThreadId(), UUID.randomUUID(), null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt foreignReceipt =
-        new StoppedThreadReceipt(unrelated.rootThreadId(), UUID.randomUUID(), null, 0, List.of());
+        new StoppedThreadReceipt(
+            unrelated.rootThreadId(), UUID.randomUUID(), null, 0, List.of(), JobCancelReason.USER);
 
     // 缺少根 Thread 自身回执。
     IllegalArgumentException missingRoot =
@@ -470,10 +528,12 @@ class PostgresqlStopReceiptTest {
     Tree tree = seedTree("identity");
     UUID rootStopRequestId = UUID.randomUUID();
     StoppedThreadReceipt rootReceipt =
-        new StoppedThreadReceipt(tree.rootThreadId(), rootStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.rootThreadId(), rootStopRequestId, null, 0, List.of(), JobCancelReason.USER);
     UUID childStopRequestId = UUID.randomUUID();
     StoppedThreadReceipt childReceipt =
-        new StoppedThreadReceipt(tree.childThreadId(), childStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.childThreadId(), childStopRequestId, null, 0, List.of(), JobCancelReason.USER);
 
     // 集合内重复 (threadId, stopRequestId)。
     assertThrows(
@@ -498,7 +558,8 @@ class PostgresqlStopReceiptTest {
                         UUID.randomUUID(),
                         UUID.randomUUID(),
                         0,
-                        List.of()))));
+                        List.of(),
+                        JobCancelReason.USER))));
 
     // 合法写入后重放同一身份被拒绝（身份不可重用）。
     insertReceipts(tree.rootThreadId(), rootStopRequestId, List.of(rootReceipt, childReceipt));
@@ -529,11 +590,14 @@ class PostgresqlStopReceiptTest {
     Tree tree = seedTree("delete");
     UUID rootStopRequestId = UUID.randomUUID();
     StoppedThreadReceipt rootReceipt =
-        new StoppedThreadReceipt(tree.rootThreadId(), rootStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.rootThreadId(), rootStopRequestId, null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt childReceipt =
-        new StoppedThreadReceipt(tree.childThreadId(), UUID.randomUUID(), null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.childThreadId(), UUID.randomUUID(), null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt grandReceipt =
-        new StoppedThreadReceipt(tree.grandChildThreadId(), UUID.randomUUID(), null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.grandChildThreadId(), UUID.randomUUID(), null, 0, List.of(), JobCancelReason.USER);
     insertReceipts(
         tree.rootThreadId(), rootStopRequestId, List.of(rootReceipt, childReceipt, grandReceipt));
 
@@ -591,9 +655,16 @@ class PostgresqlStopReceiptTest {
     UUID subtreeStopRequestId = UUID.randomUUID();
     UUID grandStopRequestId = UUID.randomUUID();
     StoppedThreadReceipt childReceipt =
-        new StoppedThreadReceipt(tree.childThreadId(), subtreeStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.childThreadId(), subtreeStopRequestId, null, 0, List.of(), JobCancelReason.USER);
     StoppedThreadReceipt grandReceipt =
-        new StoppedThreadReceipt(tree.grandChildThreadId(), grandStopRequestId, null, 0, List.of());
+        new StoppedThreadReceipt(
+            tree.grandChildThreadId(),
+            grandStopRequestId,
+            null,
+            0,
+            List.of(),
+            JobCancelReason.USER);
 
     // 目标为中间节点 child：自身与后代各一条回执。
     insertReceipts(tree.childThreadId(), subtreeStopRequestId, List.of(childReceipt, grandReceipt));
@@ -626,13 +697,24 @@ class PostgresqlStopReceiptTest {
                 ancestorMixRootRequestId,
                 List.of(
                     new StoppedThreadReceipt(
-                        tree.childThreadId(), ancestorMixRootRequestId, null, 0, List.of()),
+                        tree.childThreadId(),
+                        ancestorMixRootRequestId,
+                        null,
+                        0,
+                        List.of(),
+                        JobCancelReason.USER),
                     new StoppedThreadReceipt(
-                        tree.rootThreadId(), UUID.randomUUID(), null, 0, List.of()))));
+                        tree.rootThreadId(),
+                        UUID.randomUUID(),
+                        null,
+                        0,
+                        List.of(),
+                        JobCancelReason.USER))));
 
     // 集合混入兄弟回执：兄弟不在目标子树内，拒绝。
     StoppedThreadReceipt siblingReceipt =
-        new StoppedThreadReceipt(siblingThreadId, UUID.randomUUID(), null, 0, List.of());
+        new StoppedThreadReceipt(
+            siblingThreadId, UUID.randomUUID(), null, 0, List.of(), JobCancelReason.USER);
     UUID rejectedRootRequestId = UUID.randomUUID();
     assertThrows(
         IllegalArgumentException.class,
@@ -642,7 +724,12 @@ class PostgresqlStopReceiptTest {
                 rejectedRootRequestId,
                 List.of(
                     new StoppedThreadReceipt(
-                        tree.childThreadId(), rejectedRootRequestId, null, 0, List.of()),
+                        tree.childThreadId(),
+                        rejectedRootRequestId,
+                        null,
+                        0,
+                        List.of(),
+                        JobCancelReason.USER),
                     siblingReceipt)));
   }
 
@@ -661,7 +748,12 @@ class PostgresqlStopReceiptTest {
                     rootStopRequestId,
                     List.of(
                         new StoppedThreadReceipt(
-                            tree.rootThreadId(), mismatchedStopRequestId, null, 0, List.of()))));
+                            tree.rootThreadId(),
+                            mismatchedStopRequestId,
+                            null,
+                            0,
+                            List.of(),
+                            JobCancelReason.USER))));
     assertTrue(error.getMessage().contains("root stop request id"));
   }
 
@@ -682,9 +774,15 @@ class PostgresqlStopReceiptTest {
         tree.rootThreadId(),
         rootStopRequestId,
         List.of(
-            new StoppedThreadReceipt(tree.rootThreadId(), rootStopRequestId, null, 0, List.of()),
             new StoppedThreadReceipt(
-                tree.childThreadId(), UUID.randomUUID(), ownedStoppedEnd, 0, List.of())));
+                tree.rootThreadId(), rootStopRequestId, null, 0, List.of(), JobCancelReason.USER),
+            new StoppedThreadReceipt(
+                tree.childThreadId(),
+                UUID.randomUUID(),
+                ownedStoppedEnd,
+                0,
+                List.of(),
+                JobCancelReason.USER)));
 
     // 纯停止 STOP 控制 Entry 也是合法的停止边界。
     UUID controlStopBoundary =
@@ -694,9 +792,20 @@ class PostgresqlStopReceiptTest {
         tree.rootThreadId(),
         controlStopRequestId,
         List.of(
-            new StoppedThreadReceipt(tree.rootThreadId(), controlStopRequestId, null, 0, List.of()),
             new StoppedThreadReceipt(
-                tree.childThreadId(), UUID.randomUUID(), controlStopBoundary, 0, List.of())));
+                tree.rootThreadId(),
+                controlStopRequestId,
+                null,
+                0,
+                List.of(),
+                JobCancelReason.USER),
+            new StoppedThreadReceipt(
+                tree.childThreadId(),
+                UUID.randomUUID(),
+                controlStopBoundary,
+                0,
+                List.of(),
+                JobCancelReason.USER)));
 
     // 非 STOPPED TurnEnd 被拒绝。
     UUID completedRootRequestId = UUID.randomUUID();
@@ -708,13 +817,19 @@ class PostgresqlStopReceiptTest {
                 completedRootRequestId,
                 List.of(
                     new StoppedThreadReceipt(
-                        tree.rootThreadId(), completedRootRequestId, null, 0, List.of()),
+                        tree.rootThreadId(),
+                        completedRootRequestId,
+                        null,
+                        0,
+                        List.of(),
+                        JobCancelReason.USER),
                     new StoppedThreadReceipt(
                         tree.childThreadId(),
                         UUID.randomUUID(),
                         ownedCompletedEnd,
                         0,
-                        List.of()))));
+                        List.of(),
+                        JobCancelReason.USER))));
 
     // 属于其它 Thread 的 STOPPED TurnEnd 被拒绝。
     UUID foreignRootRequestId = UUID.randomUUID();
@@ -726,13 +841,19 @@ class PostgresqlStopReceiptTest {
                 foreignRootRequestId,
                 List.of(
                     new StoppedThreadReceipt(
-                        tree.rootThreadId(), foreignRootRequestId, null, 0, List.of()),
+                        tree.rootThreadId(),
+                        foreignRootRequestId,
+                        null,
+                        0,
+                        List.of(),
+                        JobCancelReason.USER),
                     new StoppedThreadReceipt(
                         tree.childThreadId(),
                         UUID.randomUUID(),
                         foreignOwnedStoppedEnd,
                         0,
-                        List.of()))));
+                        List.of(),
+                        JobCancelReason.USER))));
 
     // 非 TurnEnd 的任意 Entry 被拒绝。
     UUID nonTurnEndRootRequestId = UUID.randomUUID();
@@ -744,13 +865,19 @@ class PostgresqlStopReceiptTest {
                 nonTurnEndRootRequestId,
                 List.of(
                     new StoppedThreadReceipt(
-                        tree.rootThreadId(), nonTurnEndRootRequestId, null, 0, List.of()),
+                        tree.rootThreadId(),
+                        nonTurnEndRootRequestId,
+                        null,
+                        0,
+                        List.of(),
+                        JobCancelReason.USER),
                     new StoppedThreadReceipt(
                         tree.childThreadId(),
                         UUID.randomUUID(),
                         tree.rootEntryId(),
                         0,
-                        List.of()))));
+                        List.of(),
+                        JobCancelReason.USER))));
   }
 
   private UUID txStopBoundary(UUID sessionId, UUID ownerThreadId, UUID parentId) {

@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.thread.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.thread.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -30,14 +31,18 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
           new StopReceiptIdentity(
               PostgresqlHarnessRows.uuid(resultSet, "thread_id"),
               PostgresqlHarnessRows.uuid(resultSet, "stop_request_id"),
-              PostgresqlHarnessRows.nullableUuid(resultSet, "stopped_turn_end_entry_id"));
+              PostgresqlHarnessRows.nullableUuid(resultSet, "stopped_turn_end_entry_id"),
+              JobCancelReason.valueOf(resultSet.getString("cancel_reason")));
 
   private final PostgresqlHarnessTransaction tx;
 
   private record StopReceiptKey(UUID threadId, UUID stopRequestId) {}
 
   private record StopReceiptIdentity(
-      UUID threadId, UUID stopRequestId, UUID stoppedTurnEndEntryId) {}
+      UUID threadId,
+      UUID stopRequestId,
+      UUID stoppedTurnEndEntryId,
+      JobCancelReason cancelReason) {}
 
   PostgresqlStopReceiptStore(PostgresqlHarnessTransaction tx) {
     this.tx = tx;
@@ -84,14 +89,15 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
           """
           insert into harness_thread_stop_receipt (
               thread_id, stop_request_id, root_thread_id, root_stop_request_id,
-              stopped_turn_end_entry_id, created_at
-          ) values (?, ?, ?, ?, ?, date_trunc('milliseconds', statement_timestamp()))
+              stopped_turn_end_entry_id, cancel_reason, created_at
+          ) values (?, ?, ?, ?, ?, ?, date_trunc('milliseconds', statement_timestamp()))
           """,
           receipt.threadId(),
           receipt.stopRequestId(),
           rootThreadId,
           rootStopRequestId,
-          receipt.stoppedTurnEndEntryId());
+          receipt.stoppedTurnEndEntryId(),
+          receipt.cancelReason().name());
     }
   }
 
@@ -187,7 +193,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     Objects.requireNonNull(stopRequestId, "stopRequestId");
     return tx.queryOne(
             """
-            select thread_id, stop_request_id, stopped_turn_end_entry_id
+            select thread_id, stop_request_id, stopped_turn_end_entry_id, cancel_reason
             from harness_thread_stop_receipt
             where thread_id = ? and stop_request_id = ?
             """,
@@ -204,7 +210,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     return tx
         .queryList(
             """
-            select thread_id, stop_request_id, stopped_turn_end_entry_id
+            select thread_id, stop_request_id, stopped_turn_end_entry_id, cancel_reason
             from harness_thread_stop_receipt
             where thread_id = ?
             order by created_at, stop_request_id
@@ -224,7 +230,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     return tx
         .queryList(
             """
-            select thread_id, stop_request_id, stopped_turn_end_entry_id
+            select thread_id, stop_request_id, stopped_turn_end_entry_id, cancel_reason
             from harness_thread_stop_receipt
             where root_thread_id = ? and root_stop_request_id = ?
             order by thread_id
@@ -245,6 +251,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
         identity.stopRequestId(),
         identity.stoppedTurnEndEntryId(),
         cancelled.size(),
-        cancelledInputs(cancelled));
+        cancelledInputs(cancelled),
+        identity.cancelReason());
   }
 }

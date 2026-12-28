@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
@@ -59,6 +60,7 @@ class StopReceiptsTest {
                         null,
                         null,
                         null,
+                        null,
                         null),
                     null)));
     ThreadCommand budgetNotification =
@@ -83,7 +85,8 @@ class StopReceiptsTest {
             command(1L, userMessagePayload("first")),
             command(2L, new CustomMessageCommandPayload(userMessage("custom"))));
 
-    StoppedThreadReceipt receipt = StopReceipts.nodeReceipt(stopped, id(22L), id(23L), cancelled);
+    StoppedThreadReceipt receipt =
+        StopReceipts.nodeReceipt(stopped, id(22L), id(23L), cancelled, JobCancelReason.USER);
 
     assertEquals(stopped.id(), receipt.threadId());
     assertEquals(id(22L), receipt.stopRequestId());
@@ -168,7 +171,7 @@ class StopReceiptsTest {
   }
 
   private static StoppedThreadReceipt receipt(UUID threadId) {
-    return new StoppedThreadReceipt(threadId, id(90L), id(91L), 0, List.of());
+    return new StoppedThreadReceipt(threadId, id(90L), id(91L), 0, List.of(), JobCancelReason.USER);
   }
 
   private static ThreadState stoppedThread(UUID threadId) {

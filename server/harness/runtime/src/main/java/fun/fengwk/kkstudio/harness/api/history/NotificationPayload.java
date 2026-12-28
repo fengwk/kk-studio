@@ -2,8 +2,10 @@ package fun.fengwk.kkstudio.harness.api.history;
 
 import org.jspecify.annotations.Nullable;
 
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -34,9 +36,20 @@ public record NotificationPayload(
     }
   }
 
-  /** 取消回执只记录事实，不构成模型输入需求。 */
-  public boolean wakesModel() {
-    return job == null || job.status() != JobStatus.CANCELLED;
+  /**
+   * 该通知是否构成模型输入需求：未请求取消的结果与预算提醒照常唤醒；请求过取消的结果（含 UNKNOWN）只在取消原因为 USER
+   * 且接收方仍是内部子任务时继续，其余取消（模型取消、撤权、向下级联及发给主 Agent 的用户取消）只写历史事实。
+   */
+  public boolean wakesModel(ThreadKind recipientKind) {
+    Objects.requireNonNull(recipientKind, "recipientKind");
+    if (job == null) {
+      return true;
+    }
+    boolean cancelled = job.status() == JobStatus.CANCELLED || job.cancelReason() != null;
+    if (!cancelled) {
+      return true;
+    }
+    return job.cancelReason() == JobCancelReason.USER && recipientKind == ThreadKind.SUBAGENT;
   }
 
   @Override

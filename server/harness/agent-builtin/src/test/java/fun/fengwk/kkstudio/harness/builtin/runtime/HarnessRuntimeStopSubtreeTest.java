@@ -479,7 +479,15 @@ class HarnessRuntimeStopSubtreeTest {
                 NotificationKind.JOB_RESULT,
                 sourceThreadId,
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null)),
         TestIds.id(30));
 

@@ -28,7 +28,10 @@ public interface CommandStore {
   /** 读取 sequence 大于给定值的 APPLIED NOTIFICATION Command，按 sequence 升序。 */
   List<ThreadCommand> loadAppliedNotificationsAfter(UUID threadId, long afterSequence);
 
-  /** 判断是否存在 sequence 大于给定值的 APPLIED NOTIFICATION Command。 */
+  /**
+   * 判断是否存在 sequence 大于给定值、且会唤醒该 Thread 的 APPLIED NOTIFICATION Command（与
+   * NotificationPayload.wakesModel 同一判据）。
+   */
   boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence);
 
   /** 读取指定 stopRequestId 取消的全部 Command，按 sequence 升序。 */

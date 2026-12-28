@@ -115,7 +115,15 @@ class PostgresqlEntryCurrentQueryTest {
                 NotificationKind.JOB_RESULT,
                 baseline.threadId(),
                 new JobReceipt(
-                    "job", JobKind.SUBAGENT, JobStatus.COMPLETED, "agent", null, null, null, null),
+                    "job",
+                    JobKind.SUBAGENT,
+                    JobStatus.COMPLETED,
+                    "agent",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null),
                 null),
             5);
     fullPathCounter.set(0);

@@ -104,9 +104,17 @@ final class PostgresqlCommandStore implements CommandStore {
               select 1
               from harness_thread_command c
               join harness_entry e on e.id = c.applied_entry_id
+              join harness_thread t on t.id = c.thread_id
               where c.thread_id = ? and c.sequence > ?
                 and c.kind = 'NOTIFICATION' and c.applied_entry_id is not null
-                and e.payload #>> '{job,status}' is distinct from 'CANCELLED'
+                and (
+                  e.payload ->> 'kind' = 'TASK_BUDGET'
+                  or (
+                    e.payload #>> '{job,status}' is distinct from 'CANCELLED'
+                    and e.payload -> 'job' ->> 'cancelReason' is null
+                  )
+                  or (e.payload -> 'job' ->> 'cancelReason' = 'USER' and t.kind = 'SUBAGENT')
+                )
             )
             """,
             Boolean.class,

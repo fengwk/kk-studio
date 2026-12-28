@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.api.thread;
 
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
+
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -16,7 +18,8 @@ public record StoppedThreadReceipt(
     UUID stopRequestId,
     UUID stoppedTurnEndEntryId,
     int cancelledCommandCount,
-    List<CancelledThreadInput> cancelledInputs) {
+    List<CancelledThreadInput> cancelledInputs,
+    JobCancelReason cancelReason) {
 
   public StoppedThreadReceipt {
     threadId = Objects.requireNonNull(threadId, "threadId");
@@ -25,6 +28,7 @@ public record StoppedThreadReceipt(
       throw new IllegalArgumentException("cancelledCommandCount must not be negative");
     }
     cancelledInputs = List.copyOf(Objects.requireNonNull(cancelledInputs, "cancelledInputs"));
+    Objects.requireNonNull(cancelReason, "cancelReason");
     long previous = 0L;
     for (CancelledThreadInput input : cancelledInputs) {
       if (input.sequence() <= previous) {

@@ -32,6 +32,8 @@ final class ShellJobDelivery {
 
   private static final int MAX_TEXT_BYTES = 16 * 1024;
   private static final String TRUNCATED = "[truncated]\n";
+  private static final String UNCONFIRMED_CANCEL_NOTE =
+      "Cancellation was requested, but stop could not be confirmed (outcome remains UNKNOWN).";
 
   private ShellJobDelivery() {}
 
@@ -74,6 +76,9 @@ final class ShellJobDelivery {
           job.status() == ShellJobStatus.UNKNOWN
               ? "The command started, but its outcome is unknown."
               : "The command did not start.";
+      if (job.status() == ShellJobStatus.UNKNOWN && job.cancelReason() != null) {
+        error = error + " " + UNCONFIRMED_CANCEL_NOTE;
+      }
     } else {
       ToolResult result = ToolResultJsonCodec.decode(job.result());
       String text =
@@ -89,6 +94,12 @@ final class ShellJobDelivery {
         error = reason(job.status(), process.path("exitCode").asInt(0));
       }
     }
+    if (job.status() == ShellJobStatus.UNKNOWN && job.cancelReason() != null && error != null) {
+      // 若 result 分支只产出了退出码描述，补充未确认取消停止的明确说明。
+      if (!error.contains(UNCONFIRMED_CANCEL_NOTE)) {
+        error = error + "\n" + UNCONFIRMED_CANCEL_NOTE;
+      }
+    }
     return new JobReceipt(
         job.id().toString(),
         JobKind.SHELL,
@@ -97,7 +108,8 @@ final class ShellJobDelivery {
         job.toolCallId(),
         null,
         tail(report),
-        job.status() == ShellJobStatus.SUCCEEDED ? null : tail(error));
+        job.status() == ShellJobStatus.SUCCEEDED ? null : tail(error),
+        job.cancelReason());
   }
 
   /** 退出说明与完整输出位置都在末尾，因此超长时保留尾部。 */
@@ -120,6 +132,7 @@ final class ShellJobDelivery {
     return switch (status) {
       case TIMED_OUT -> "The command timed out and was terminated.";
       case CANCELLED -> "The command was cancelled.";
+      case UNKNOWN -> "The command outcome is unknown.";
       default -> exitCode == 0
           ? "The command did not complete normally."
           : "The command exited with code " + exitCode + ".";
