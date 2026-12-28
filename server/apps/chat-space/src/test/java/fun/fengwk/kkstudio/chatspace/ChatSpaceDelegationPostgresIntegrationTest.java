@@ -269,7 +269,15 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         root.threadId(),
         root.control(),
         root.head(),
-        new Execution(root.control(), actor, root.session(), root.threadId(), space, env, CWD));
+        new Execution(
+            root.control(),
+            actor,
+            root.session(),
+            root.session(),
+            root.threadId(),
+            space,
+            env,
+            CWD));
   }
 
   @Test
@@ -711,7 +719,15 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     // A new control on the SAME source Thread has a fresh quota (not permanently capped by Thread).
     UUID newControl = switchOpenTurnControl(s2.thread(), s2.thread());
     Execution newExecution =
-        new Execution(newControl, s2.actor(), s2.session(), s2.thread(), s2.space(), s2.env(), CWD);
+        new Execution(
+            newControl,
+            s2.actor(),
+            s2.session(),
+            s2.session(),
+            s2.thread(),
+            s2.space(),
+            s2.env(),
+            CWD);
     RootFixture freshTarget = targetRoot(s2.space(), s2.actor(), s2.env());
     assertSuccess(send.execute(newExecution, sendArgsFor(newExecution, freshTarget.threadId())));
   }
@@ -827,7 +843,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             true));
 
     Execution delegatedControlExecution =
-        new Execution(oldControl, s.actor(), t.session(), t.threadId(), s.space(), s.env(), CWD);
+        new Execution(
+            oldControl, s.actor(), t.session(), t.session(), t.threadId(), s.space(), s.env(), CWD);
     RootFixture victim = targetRoot(s.space(), s.actor(), s.env());
     assertForbidden(
         send.execute(
@@ -838,7 +855,15 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     // restored.
     UUID freshControl = switchOpenTurnControl(t.threadId(), t.threadId());
     Execution userExecution =
-        new Execution(freshControl, s.actor(), t.session(), t.threadId(), s.space(), s.env(), CWD);
+        new Execution(
+            freshControl,
+            s.actor(),
+            t.session(),
+            t.session(),
+            t.threadId(),
+            s.space(),
+            s.env(),
+            CWD);
     assertSuccess(send.execute(userExecution, sendArgsFor(userExecution, victim.threadId())));
     assertEquals(1, ledger.listBySourceControl(freshControl).size());
   }
@@ -939,7 +964,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
 
     UUID otherControl = switchOpenTurnControl(s.thread(), s.thread());
     Execution otherExecution =
-        new Execution(otherControl, s.actor(), s.session(), s.thread(), s.space(), s.env(), CWD);
+        new Execution(
+            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD);
     RootFixture target2 = targetRoot(s.space(), s.actor(), s.env());
     assertSuccess(send.execute(otherExecution, sendArgsWithKey(s, target2.threadId(), key)));
     assertEquals(1, ledger.listBySourceControl(s.control()).size());
@@ -976,7 +1002,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     // Different source_control_id on the same thread cannot track this command.
     UUID otherControl = switchOpenTurnControl(s.thread(), s.thread());
     Execution otherExec =
-        new Execution(otherControl, s.actor(), s.session(), s.thread(), s.space(), s.env(), CWD);
+        new Execution(
+            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD);
     assertForbidden(wait.execute(otherExec, waitArgs));
 
     // Removing membership blocks wait even when authorized() is true.
@@ -1109,7 +1136,8 @@ class ChatSpaceDelegationPostgresIntegrationTest {
             s.execution(), stopArgs(UUID.randomUUID(), target.threadId(), UUID.randomUUID())));
     UUID otherControl = switchOpenTurnControl(s.thread(), s.thread());
     Execution otherSource =
-        new Execution(otherControl, s.actor(), s.session(), s.thread(), s.space(), s.env(), CWD);
+        new Execution(
+            otherControl, s.actor(), s.session(), s.session(), s.thread(), s.space(), s.env(), CWD);
     assertForbidden(
         stop.execute(otherSource, stopArgs(UUID.randomUUID(), target.threadId(), targetControl)));
 
@@ -1154,6 +1182,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
         new Execution(
             deepRoot.control(),
             deepSource.actor(),
+            deepRoot.session(),
             deepRoot.session(),
             deepRoot.threadId(),
             deepSource.space(),
