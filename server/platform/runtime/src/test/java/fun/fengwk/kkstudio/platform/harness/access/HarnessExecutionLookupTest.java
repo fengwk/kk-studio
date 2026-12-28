@@ -148,6 +148,19 @@ class HarnessExecutionLookupTest {
     assertTrue(lookup.authorize(active).isEmpty());
   }
 
+  @Test
+  void undelegatedRootRejectsSessionMismatch() {
+    var turn = turn(List.of());
+    when(placements.threadRoots(List.of(ROOT_THREAD)))
+        .thenReturn(
+            List.of(new ThreadRoot(ROOT_THREAD, ROOT_THREAD, ROOT_SESSION, ThreadKind.USER)));
+    when(access.visiblePlacement(ACTOR, ROOT_SESSION))
+        .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, "/work")));
+    var active =
+        new ActiveExecution(turn, CHILD_SESSION, ROOT_THREAD, EnvironmentId.of(ENVIRONMENT));
+    assertTrue(lookup.authorize(active).isEmpty());
+  }
+
   private static TurnIdentity turn(List<UUID> delegationPath) {
     return new TurnIdentity(
         new UUID(0, 12),

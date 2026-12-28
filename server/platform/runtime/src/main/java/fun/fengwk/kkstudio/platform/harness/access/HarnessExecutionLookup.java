@@ -61,6 +61,7 @@ public class HarnessExecutionLookup implements ExecutionLookup {
     UUID environment = active.environmentId().value();
     if (current == null
         || frozen == null
+        || (turn.delegationPath().isEmpty() && !active.sessionId().equals(rootSession))
         || !rootSession.equals(root.sessionId())
         || !turn.spaceId().equals(current.spaceId())
         || !environment.equals(current.environmentId())

@@ -5,12 +5,16 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.BuiltinTools;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -37,16 +41,19 @@ public final class ActiveExecutionQuery {
     }
     var root = tx.threads().find(thread.rootThreadId()).orElse(null);
     if (root == null
+        || root.kind() != ThreadKind.USER
+        || root.parentThreadId() != null
         || !root.id().equals(root.rootThreadId())
-        || !root.sessionId().equals(thread.sessionId())
         || root.executionControl().isStopped()) {
       return Optional.empty();
     }
     var startEntry = tx.entries().find(startId).orElse(null);
     if (startEntry == null
+        || !startEntry.sessionId().equals(thread.sessionId())
         || !(startEntry.payload() instanceof TurnStartPayload start)
         || !start.ownerThreadId().equals(thread.id())
-        || start.identity() == null) {
+        || start.identity() == null
+        || !belongsToRoot(tx, thread, root)) {
       return Optional.empty();
     }
     if (local) {
@@ -78,6 +85,40 @@ public final class ActiveExecutionQuery {
                     thread.sessionId(),
                     root.id(),
                     source.environmentId()));
+  }
+
+  private static boolean belongsToRoot(
+      HarnessStore.Transaction tx, ThreadState thread, ThreadState root) {
+    if (thread.id().equals(root.id())) {
+      return thread.sessionId().equals(root.sessionId());
+    }
+    List<UUID> ids = tx.threads().findAncestorChain(thread.id());
+    if (ids.size() < 2 || !ids.getFirst().equals(thread.id()) || !ids.getLast().equals(root.id())) {
+      return false;
+    }
+    List<ThreadState> chain = new ArrayList<>(ids.size());
+    chain.add(thread);
+    for (int i = 1; i < ids.size(); i++) {
+      ThreadState node =
+          ids.get(i).equals(root.id()) ? root : tx.threads().find(ids.get(i)).orElse(null);
+      if (node == null) {
+        return false;
+      }
+      chain.add(node);
+    }
+    for (int i = 0; i < chain.size() - 1; i++) {
+      ThreadState node = chain.get(i);
+      ThreadState parent = chain.get(i + 1);
+      if (node.kind() == ThreadKind.USER
+          || !root.id().equals(node.rootThreadId())
+          || !parent.id().equals(node.parentThreadId())) {
+        return false;
+      }
+      if (!node.sessionId().equals(parent.sessionId()) && node.kind() != ThreadKind.SUBAGENT) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static UUID jobStart(HarnessStore.Transaction tx, ExecutionExitFact source) {
