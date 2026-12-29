@@ -8,7 +8,6 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 
 import java.util.List;
-import java.util.UUID;
 
 /** History operations only; IDs and persistence are owned by the caller. */
 public sealed interface LocalStepAction {
@@ -35,7 +34,10 @@ public sealed interface LocalStepAction {
   record OpenStep(Opening opening) implements LocalStepAction {}
 
   record ToolOutcome(
-      UUID invocationId, ToolResultStatus status, ToolResultMessageContent content) {}
+      String streamEpoch,
+      long sequence,
+      ToolResultStatus status,
+      ToolResultMessageContent content) {}
 
   record CloseStep(
       List<AgentMessageContent> contents,

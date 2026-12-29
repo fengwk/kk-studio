@@ -19,7 +19,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * terminal ModelInvocation 的历史结果物化器。
@@ -92,8 +91,8 @@ public final class ModelOutcomeAppender {
   /** 先物化失败 attempt 前缀与本次结果 Entry；resultEntryId 仍是 invocation 上未链接的状态。 */
   private Entry appendResultEntry(
       DriverCommit commit, EntryPath path, ModelInvocation model, Instant mutationNow) {
-    UUID sessionId = path.root().sessionId();
-    UUID parentId = ModelAttemptFailureAppender.append(commit, sessionId, path.head().id(), model);
+    Long sessionId = path.root().sessionId();
+    Long parentId = ModelAttemptFailureAppender.append(commit, sessionId, path.head().id(), model);
     Entry resultEntry =
         new Entry(commit.nextId(), sessionId, parentId, resultPayload(model), mutationNow);
     commit.insertEntry(resultEntry);
@@ -120,8 +119,8 @@ public final class ModelOutcomeAppender {
       Entry resultEntry,
       Closing closing,
       Instant mutationNow) {
-    UUID resultEntryId = resultEntry.id();
-    UUID turnEndId =
+    Long resultEntryId = resultEntry.id();
+    Long turnEndId =
         appendTurnEnd(
             commit,
             resultEntry.sessionId(),
@@ -163,7 +162,7 @@ public final class ModelOutcomeAppender {
   private List<ToolInvocation> materializeSiblings(
       DriverCommit commit,
       ModelInvocation model,
-      UUID resultEntryId,
+      Long resultEntryId,
       ModelResponsePlan.ToolBatch batch,
       Instant mutationNow) {
     List<ToolInvocation> materialized = new ArrayList<>(batch.tools().size());
@@ -190,16 +189,16 @@ public final class ModelOutcomeAppender {
     return materialized;
   }
 
-  private static UUID appendTurnEnd(
+  private static Long appendTurnEnd(
       DriverCommit commit,
-      UUID sessionId,
-      UUID parentId,
-      UUID turnStartEntryId,
+      Long sessionId,
+      Long parentId,
+      Long turnStartEntryId,
       TurnEndOutcome outcome,
       boolean continueModel,
       TurnEndReason reason,
       Instant now) {
-    UUID turnEndId = commit.nextId();
+    Long turnEndId = commit.nextId();
     commit.insertEntry(
         new Entry(
             turnEndId,

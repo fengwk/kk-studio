@@ -85,17 +85,17 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   @Override
-  public Map<UUID, DriverExecution> liveExecutions(
+  public Map<Long, DriverExecution> liveExecutions(
       DriverStorage storage, List<ThreadState> threads) {
-    List<UUID> ids = threads.stream().map(ThreadState::id).toList();
+    List<Long> ids = threads.stream().map(ThreadState::id).toList();
     if (ids.isEmpty()) {
       return Map.of();
     }
-    Map<UUID, List<LocalExecutionStore.Execution>> byThread = new HashMap<>();
+    Map<Long, List<LocalExecutionStore.Execution>> byThread = new HashMap<>();
     for (var turn : storage.privateStorage(LocalExecutionStore.class).openExecutionsBatch(ids)) {
       byThread.computeIfAbsent(turn.threadId(), key -> new ArrayList<>()).add(turn);
     }
-    Map<UUID, DriverExecution> result = new HashMap<>();
+    Map<Long, DriverExecution> result = new HashMap<>();
     for (ThreadState thread : threads) {
       if (!thread.executionControl().isStopped()) {
         liveFromExecutions(byThread.getOrDefault(thread.id(), List.of()))
@@ -241,13 +241,13 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public TurnResolution resolveTurn(
-      UUID rootSessionId, ThreadState thread, EntryPath path, String preparationJson) {
+      Long rootSessionId, ThreadState thread, EntryPath path, String preparationJson) {
     return plan(thread, path, null, preparationJson);
   }
 
   @Override
   public TurnResolution resolveTurn(
-      UUID rootSessionId,
+      Long rootSessionId,
       ThreadState thread,
       EntryPath path,
       String preparationJson,
@@ -261,7 +261,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public TurnResolution resolveCompaction(
-      UUID rootSessionId,
+      Long rootSessionId,
       ThreadState thread,
       EntryPath path,
       String preparationJson,
@@ -336,7 +336,7 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("A Local turn requires an input message.");
     }
     String reminder = preparedTurn.reminder();
-    UUID head = runInputHead(path, anchor.id());
+    Long head = runInputHead(path, anchor.id());
     String configHash = configHash(preparationJson, start.settings().execution());
     Binding candidate = binding(thread, identity, preparationJson, configHash, head, null);
     boolean reuse = canResume(previous, candidate);
@@ -520,7 +520,7 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   /** Head preceding this run's first step, excluding trailing control entries. */
-  public static UUID runInputHead(EntryPath path, UUID startEntryId) {
+  public static Long runInputHead(EntryPath path, Long startEntryId) {
     for (int index = 1; index < path.entries().size(); index++) {
       if (path.entries().get(index).id().equals(startEntryId)) {
         int end = index;
@@ -579,7 +579,7 @@ public final class LocalAgentDriver implements AgentDriver {
       TurnIdentity identity,
       String preparationJson,
       String configHash,
-      UUID head,
+      Long head,
       String nativeId) {
     var agent = identity.agent();
     var placement = identity.placement();
@@ -656,7 +656,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public Optional<GenerationAttempt> generationAttempt(
-      DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
+      DriverStorage storage, ThreadState thread, Long turnStartEntryId) {
     var state = storage.privateStorage(LocalExecutionStore.class);
     return state
         .activeStepRunId(thread.id())
@@ -766,7 +766,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
   /** Local 步骤先写 ASSISTANT 再写该步骤的原生工具结果尾部；最终回答始终是带文本的 ASSISTANT 本身。 */
   @Override
-  public UUID finalAnswerEntry(
+  public Long finalAnswerEntry(
       TurnEndOutcome outcome, boolean continueModel, List<Entry> turnEntries) {
     return FinalAnswerEntry.resolveWithToolTail(outcome, continueModel, turnEntries);
   }
@@ -805,7 +805,7 @@ public final class LocalAgentDriver implements AgentDriver {
       }
       var checkpoint = checkpoint(journal, false, run.nativeSessionId());
       boolean unstarted = provablyNeverStarted(tx, run, journal, checkpoint);
-      var projector = new LocalStepProjector(run.id(), decodePlan(run.plan()).runtime());
+      var projector = new LocalStepProjector(decodePlan(run.plan()).runtime());
       var queued = tx.commands().listQueued(thread.id());
       checkpoint =
           projector.includePendingInputs(
@@ -825,7 +825,8 @@ public final class LocalAgentDriver implements AgentDriver {
                       .findFirst()
                       .orElseThrow(),
               stopRequestId,
-              reason);
+              reason,
+              journal);
       if (unstarted) {
         tx.work().delete(workTarget);
         local.delete(run.id());
@@ -845,7 +846,7 @@ public final class LocalAgentDriver implements AgentDriver {
     return new DriverStopResult(null, List.of());
   }
 
-  private static boolean hasUnconfirmedExit(HarnessStore.Transaction tx, UUID runId) {
+  private static boolean hasUnconfirmedExit(HarnessStore.Transaction tx, Long runId) {
     return tx.exits().find(runId).filter(fact -> !fact.state().confirmed()).isPresent();
   }
 
@@ -872,7 +873,7 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   @Override
-  public List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<UUID> threadIds) {
+  public List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<Long> threadIds) {
     var turns = storage.privateStorage(LocalExecutionStore.class);
     return threadIds.stream()
         .flatMap(threadId -> turns.forThread(threadId).stream())
@@ -886,7 +887,7 @@ public final class LocalAgentDriver implements AgentDriver {
 
   @Override
   public void deleteLockedThreadState(
-      DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
+      DriverStorage storage, List<Long> threadIds, List<WorkTarget> lockedWorkTargets) {
     threadIds.forEach(storage.privateStorage(LocalExecutionStore.class)::deleteThread);
   }
 
@@ -918,17 +919,17 @@ public final class LocalAgentDriver implements AgentDriver {
     }
 
     @Override
-    public UUID generationId() {
+    public Long generationId() {
       return projection == null ? null : projection.generationId();
     }
 
     @Override
-    public UUID requestHeadEntryId() {
+    public Long requestHeadEntryId() {
       return projection == null ? null : projection.requestHeadEntryId();
     }
 
     @Override
-    public UUID resultEntryId() {
+    public Long resultEntryId() {
       return null;
     }
 
@@ -939,16 +940,16 @@ public final class LocalAgentDriver implements AgentDriver {
   }
 
   private record Accepted(
-      UUID sessionId,
-      UUID environmentId,
+      Long sessionId,
+      Long environmentId,
       LocalTurnPlan plan,
       SystemPayload systemChange,
       Binding binding)
       implements TurnResolution.Accepted {
     @Override
     public List<DriverWorkRequest> install(
-        DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
-      UUID runId = commit.nextId();
+        DriverCommit commit, Long threadId, Long turnStartEntryId, Long requestHeadEntryId) {
+      Long runId = commit.nextId();
       String frozen = JSON.valueToTree(plan).toString();
       LocalExecutionStore local = commit.privateStorage(LocalExecutionStore.class);
       local.bind(binding);
