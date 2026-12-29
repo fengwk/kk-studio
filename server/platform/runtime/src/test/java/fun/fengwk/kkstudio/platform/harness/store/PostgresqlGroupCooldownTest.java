@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -265,7 +266,7 @@ class PostgresqlGroupCooldownTest {
   void swallowedCooldownDatabaseFailurePoisonsTransaction() {
     var turn = seedTurnBaseline(store);
     var target = new WorkTarget(WorkTargetType.THREAD, turn.threadId());
-    installCooldownFailureTrigger();
+    execute("alter table model_group_cooldown rename to model_group_cooldown_unavailable");
     try {
       var swallowed = new AtomicReference<DataAccessException>();
       var rejected =
@@ -289,8 +290,11 @@ class PostgresqlGroupCooldownTest {
                       }));
       assertSame(
           swallowed.get(), rejected, "the transaction must rethrow the swallowed SQL failure");
+      assertEquals(
+          "42P01",
+          assertInstanceOf(SQLException.class, rejected.getMostSpecificCause()).getSQLState());
     } finally {
-      removeCooldownFailureTrigger();
+      execute("alter table model_group_cooldown_unavailable rename to model_group_cooldown");
     }
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
     assertEquals(0, cooldownRows());
@@ -317,20 +321,6 @@ class PostgresqlGroupCooldownTest {
 
   private static ModelGroupCooldowns cooldowns(HarnessStore.Transaction tx) {
     return tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
-  }
-
-  private static void installCooldownFailureTrigger() {
-    execute(
-        "create function fail_test_group_cooldown() returns trigger language plpgsql as $$"
-            + " begin raise exception 'injected cooldown failure'; end $$",
-        "create trigger fail_test_group_cooldown before insert or update on model_group_cooldown"
-            + " for each row execute function fail_test_group_cooldown()");
-  }
-
-  private static void removeCooldownFailureTrigger() {
-    execute(
-        "drop trigger fail_test_group_cooldown on model_group_cooldown",
-        "drop function fail_test_group_cooldown()");
   }
 
   private static String groupIdentity() {

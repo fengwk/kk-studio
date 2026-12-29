@@ -51,11 +51,11 @@ block-beta
 | `chat_space_environment` | `(space_id, environment_id)` | 复合外键同时校验分享人是空间成员且为环境所有者；环境物理删时级联清理 |
 | `chat_space_agent` | `(space_id, agent_id)` | 同上，校验分享人既是空间成员又是 Agent 所有者 |
 | `chat_space_group` | `id`；`(space_id, id)` 唯一；同父分组归一化名唯一；同级 `position` 延迟唯一 | 复合外键保证父子同空间；根目录 `parent_group_id` 为空；数据库禁止以自身为父，应用持空间锁沿父链排除间接环 |
-| `chat_space_thread_workspace` | `thread_id` 主键；与 `session_id` 组成复合外键 | 记录托管分支的实际工作目录和初始提交 |
+| `chat_space_thread_workspace` | `thread_id` 主键；`(session_id, thread_id)` 引用同会话分支，`(session_id, workspace_mode)` 引用托管会话 | 记录托管分支的实际工作目录和初始提交；删除分支或会话放置时级联删除 |
 | `chat_space_delegation` | `(source_control_id, command_key)` 主键，目标命令唯一 | 只记录公开分支间已接纳的委派；来源删除不解除目标的递归限制 |
 | `chat_space_merge` | `id` 主键，`(space_id, idempotency_key)` 唯一 | 同一托管会话的两个不同公开根，目标指令通过控制标识跟踪 |
 | `chat_space_thread_operation` | `thread_id` 主键；按 `operation_id` 释放 | 重建占用会话全部公开分支，合并同时占用来源与目标 |
-| `chat_space_session` | `session_id` 主键；`uk_chat_space_session_space` 保证 `(space_id, session_id)` 唯一，供排期复合外键引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `workspace_mode`，仅已有目录填写 `cwd`；可选保存创建幂等摘要 |
+| `chat_space_session` | `session_id` 主键；`(space_id, session_id)` 和 `(session_id, workspace_mode)` 分别唯一，供排期和托管工作区引用；同级 `position` 延迟唯一 | 必填 `environment_id`（`ON DELETE RESTRICT`）与 `workspace_mode`，仅已有目录填写 `cwd`；可选保存创建幂等摘要 |
 | `chat_space_schedule` | `id` | `owner_user_id` 引用 `studio_user`。账号停用不改 `enabled`，创建者退出空间则关闭排期并保留历史；按 `target_kind` 校验 `NEW_SESSION` / `CONTINUE` / `BRANCH` 必填列；`id` 为创建时分配的随机 UUID，不保存创建请求摘要 |
 | `chat_space_schedule_creation` | `schedule_id`；`uk_chat_space_schedule_creation_request (actor_user_id, space_id, request_key)` 唯一 | 保存创建草稿摘要、结果排期 ID 与可选 `deleted_at`；不引用 `chat_space_schedule`，排期删除后仍保留；`actor_user_id` 与 `space_id` 外键均为 `ON DELETE RESTRICT`，`space_id` 有索引 `idx_chat_space_schedule_creation_space`；`request_hash` 限 64 位小写十六进制 |
 | `chat_space_schedule_run` | `id`；`(schedule_id, occurrence_key)` 唯一 | 记录 `actor_user_id`、`scheduled_at`、提交结果和可选的产出分支；保留本次写入及其余按 `(created_at, id)` 降序的前 99 条；查询则按 `(scheduled_at, id)` 降序。因归档或账号停用跳过的触发点不写行 |
@@ -147,11 +147,12 @@ block-beta
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
-| `session_id` | `uuid` | `NOT NULL`，FK `chat_space_session`，复合 FK `harness_thread` | 所属 Session UUID；与 Thread 复合外键强制同 Session |
+| `session_id` | `uuid` | `NOT NULL`，复合 FK `chat_space_session`、`harness_thread` | 所属 Session UUID；与 Thread 复合外键强制同 Session |
 | `thread_id` | `uuid` | PK，复合 FK `harness_thread` | 公开根 Thread UUID；每个 Thread 一棵托管工作树 |
 | `cwd` | `text` | `NOT NULL`，非空白 | Daemon 返回并冻结的实际绝对工作目录 |
 | `initial_commit` | `text` | `NOT NULL`，40 或 64 位小写十六进制 | 该公开 Thread 工作树准备完成时的初始 Git 提交 ID |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 创建时间 |
+| `workspace_mode` | `varchar(16)` | 生成列，复合 FK `chat_space_session`，有工作区时禁止把会话改为 `EXISTING` | 固定为 MANAGED，复合外键只允许引用托管会话 |
 
 ### `chat_space_delegation`
 
