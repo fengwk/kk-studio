@@ -21,7 +21,7 @@ public class TempUploadReceiptRepository {
   private static final String SELECT_SQL =
       """
       select id, owner_user_id, space_id, target_session_id, target_thread_id, creation_key_hash,
-             consumed_session_id, environment_id,
+             consumed_session_id, consumed_thread_id, environment_id,
              cwd, filename, declared_media_type, size_bytes, sha256,
              expires_at, consumed_at is not null as consumed,
              expires_at > statement_timestamp() as active
@@ -85,16 +85,17 @@ public class TempUploadReceiptRepository {
   }
 
   /** Call with the receipt row locked; sample the deadline after any wait for that lock. */
-  public boolean markConsumed(UUID id, UUID sessionId) {
+  public boolean markConsumed(UUID id, UUID sessionId, UUID rootThreadId) {
     return jdbc.sql(
                 """
-        update temp_upload set consumed_session_id = :sessionId,
+        update temp_upload set consumed_session_id = :sessionId, consumed_thread_id = :threadId,
             updated_at = current_timestamp, consumed_at = date_trunc('milliseconds', statement_timestamp())
         where id = :id and consumed_at is null and consumed_session_id is null
         """
                     + ACTIVE)
             .param("id", id)
             .param("sessionId", sessionId)
+            .param("threadId", rootThreadId)
             .update()
         == 1;
   }
@@ -139,6 +140,7 @@ public class TempUploadReceiptRepository {
             rs.getLong("size_bytes"),
             rs.getString("sha256"),
             rs.getObject("expires_at", OffsetDateTime.class).toInstant()),
-        rs.getObject("consumed_session_id", UUID.class));
+        rs.getObject("consumed_session_id", UUID.class),
+        rs.getObject("consumed_thread_id", UUID.class));
   }
 }

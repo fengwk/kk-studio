@@ -8,7 +8,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** Immutable publication facts and the Session that accepted the receipt, if consumed. */
-public record TempUploadReceipt(Registration registration, UUID consumedBySessionId) {
+public record TempUploadReceipt(
+    Registration registration, UUID consumedBySessionId, UUID consumedByThreadId) {
   private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
 
   public boolean consumed() {
@@ -97,6 +98,8 @@ public record TempUploadReceipt(Registration registration, UUID consumedBySessio
 
   /** One database read paired with its SQL-sampled validity marker. */
   public record Snapshot(TempUploadReceipt receipt, boolean active) {}
+
+  public record ArchiveSource(Reference reference, UUID rootThreadId) {}
 
   private static void requireHash(String value) {
     if (value == null || !SHA256.matcher(value).matches()) {

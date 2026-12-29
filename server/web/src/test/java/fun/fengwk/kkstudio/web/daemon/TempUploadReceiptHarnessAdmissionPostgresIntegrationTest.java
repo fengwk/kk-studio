@@ -9,14 +9,21 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
@@ -40,14 +47,19 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.TempAttachmentArchiveService;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization;
+import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.platform.temp.TempArchiveStager;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,9 +72,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /** Real PostgreSQL coverage for Temp receipt consumption inside Harness session-send admission. */
+@Import(WebStorageS3TestConfiguration.class)
 class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final String AGENT = "default-assistant";
-  private static final String SHA256 = "a".repeat(64);
+  private static final byte[] TEMP_BYTES = "notes for chat".getBytes(StandardCharsets.UTF_8);
   private static final UUID CREATE_KEY = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
   private static final UUID OTHER_CREATE_KEY =
       UUID.fromString("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
@@ -82,6 +95,9 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
   @Autowired private TempUploadReceiptRepository receiptRepository;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private TempAttachmentArchiveService archives;
+  @Autowired private StorageUploadService uploads;
+  @MockitoBean private TempArchiveStager stager;
 
   @Test
   void openingTurnCreationConsumesCreationBoundTempReceipt() {
@@ -161,7 +177,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     assertFalse(receiptRepository.find(receiptId).orElseThrow().consumed());
     TurnReceipt accepted = writes.execute(status -> admit.get());
     assertEquals(session, accepted.sessionId());
-    assertTrue(receiptRepository.find(receiptId).orElseThrow().consumed());
+    assertEquals(thread, receiptRepository.find(receiptId).orElseThrow().consumedByThreadId());
     var queued = store.transaction(tx -> tx.commands().listQueued(thread));
     assertEquals(1, queued.size());
     List<AgentMessageContent> durableContents =
@@ -355,7 +371,17 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     UUID branchReceipt =
         register(creationReceiptBinding(actor, scope.space(), branchKey, scope.environment()));
     var branchSource = seedThreadBaseline(store);
-    insertPlacement(scope, branchSource.sessionId());
+    UUID managedSession = branchSource.sessionId();
+    jdbc.update(
+        """
+        insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id)
+        values ('MANAGED',?,1,?,?,?)
+        """,
+        scope.space(),
+        managedSession,
+        actor,
+        scope.environment());
+    insertManagedWorkspace(managedSession, branchSource.threadId(), CWD);
     UUID branchTurnEnd = UUID.randomUUID();
     seedClosedTurn(
         scope,
@@ -389,9 +415,59 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     assertTrue(consumed.consumed());
     assertEquals(branchSource.sessionId(), consumed.consumedBySessionId());
     assertEquals(branchReceipt, consumed.registration().managedEntryId());
+    assertEquals(createdThread, consumed.consumedByThreadId());
     assertEquals(
         createdThread,
         store.transaction(tx -> tx.threads().find(createdThread)).orElseThrow().id());
+
+    // A sibling root at the receipt cwd cannot substitute for the actual consuming root.
+    assertArchiveDirectoryDenied(scope, managedSession, branchReceipt);
+    insertManagedWorkspace(managedSession, createdThread, "/work/other-branch");
+    assertArchiveDirectoryDenied(scope, managedSession, branchReceipt);
+    verifyNoInteractions(stager);
+
+    jdbc.update(
+        "update chat_space_thread_workspace set cwd=? where thread_id=?", CWD, createdThread);
+    assertArchiveAndReplay(scope, managedSession, branchReceipt);
+    assertArchiveAndReplay(scope, root.sessionId(), receiptA);
+  }
+
+  private void assertArchiveDirectoryDenied(Scope scope, UUID session, UUID receipt) {
+    assertEquals(
+        DomainErrorCode.NOT_FOUND,
+        assertThrows(
+                DomainException.class,
+                () -> archives.archive(scope.actor(), scope.space(), session, receipt))
+            .code());
+    assertNull(archives.find(scope.actor(), scope.space(), session, receipt));
+  }
+
+  private void assertArchiveAndReplay(Scope scope, UUID session, UUID receipt) {
+    var source = receiptRepository.find(receipt).orElseThrow().registration().reference();
+    when(stager.stage(scope.actor(), scope.space(), receipt, source))
+        .thenAnswer(
+            ignored ->
+                uploads.stageTemp(
+                    source.filename(),
+                    source.mediaType(),
+                    source.sizeBytes(),
+                    source.sha256(),
+                    new ByteArrayInputStream(TEMP_BYTES)));
+    UUID blob = archives.archive(scope.actor(), scope.space(), session, receipt);
+    assertNotNull(blob);
+    jdbc.update("delete from temp_upload where id=?", receipt);
+    assertEquals(blob, archives.find(scope.actor(), scope.space(), session, receipt));
+    assertEquals(blob, archives.archive(scope.actor(), scope.space(), session, receipt));
+    verify(stager).stage(scope.actor(), scope.space(), receipt, source);
+  }
+
+  private void insertManagedWorkspace(UUID session, UUID thread, String cwd) {
+    jdbc.update(
+        "insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit) values (?,?,?,?)",
+        session,
+        thread,
+        cwd,
+        "a".repeat(40));
   }
 
   private void seedClosedTurn(
@@ -532,8 +608,8 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             UUID.randomUUID(),
             "notes.txt",
             "text/plain",
-            14,
-            SHA256,
+            TEMP_BYTES.length,
+            Sha256.hex(TEMP_BYTES),
             Instant.now().plus(Duration.ofHours(1))));
   }
 

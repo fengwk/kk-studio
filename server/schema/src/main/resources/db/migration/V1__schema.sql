@@ -1361,7 +1361,8 @@ create table temp_upload (
     target_session_id    uuid,
     target_thread_id     uuid,
     creation_key_hash    char(64),
-    consumed_session_id  uuid            references harness_session (id) on delete cascade,
+    consumed_session_id  uuid,
+    consumed_thread_id   uuid,
     environment_id       uuid            not null references environment (id) on delete restrict,
     cwd                  text            not null check (btrim(cwd) <> ''),
     filename             varchar(512)    not null check (btrim(filename) <> ''),
@@ -1374,20 +1375,24 @@ create table temp_upload (
     updated_at           timestamptz(3)  not null default current_timestamp,
     constraint fk_temp_upload_target_thread foreign key (target_session_id, target_thread_id)
         references harness_thread (session_id, id) on delete cascade,
+    constraint fk_temp_upload_consumed_thread foreign key (consumed_session_id, consumed_thread_id)
+        references harness_thread (session_id, id) on delete cascade deferrable initially deferred,
     constraint ck_temp_upload_binding check (
         expires_at > created_at
         and ((target_session_id is not null and target_thread_id is not null and creation_key_hash is null)
             or (target_session_id is null and target_thread_id is null and creation_key_hash is not null))
         and (consumed_at is null) = (consumed_session_id is null)
+        and (consumed_at is null) = (consumed_thread_id is null)
         and (creation_key_hash is null or creation_key_hash ~ '^[0-9a-f]{64}$')
         and (consumed_at is null or (consumed_at >= created_at and consumed_at < expires_at
-            and (target_session_id is null or consumed_session_id = target_session_id)))
+            and (target_session_id is null or (consumed_session_id = target_session_id
+                and consumed_thread_id = target_thread_id))))
     )
 );
 
 create index idx_temp_upload_expiry on temp_upload (expires_at, id);
 create index idx_temp_upload_target_thread on temp_upload (target_session_id, target_thread_id);
-create index idx_temp_upload_consumed_session on temp_upload (consumed_session_id);
+create index idx_temp_upload_consumed_thread on temp_upload (consumed_session_id, consumed_thread_id);
 create index idx_temp_upload_environment on temp_upload (environment_id);
 
 comment on table temp_upload is '宿主临时上传回执：原目标与消费后归属分离';
@@ -1398,6 +1403,7 @@ comment on column temp_upload.target_session_id is '原始目标公开根 Thread
 comment on column temp_upload.target_thread_id is '原始目标公开根 Thread ID（应用经 ThreadWorkspaces 核对），目标移除时级联清理回执但不动已归档引用';
 comment on column temp_upload.creation_key_hash is '新建或分支创建幂等键与账号及空间绑定的 SHA-256 摘要；既有目标上传时为空';
 comment on column temp_upload.consumed_session_id is '消费该回执的 Harness 会话归属 ID，未消费时为空，不反推原始上传目标';
+comment on column temp_upload.consumed_thread_id is '接受该回执的实际公开根 Thread ID，用于核对首次归档的冻结目录；未消费时为空';
 comment on column temp_upload.environment_id is '宿主文件所在环境 ID';
 comment on column temp_upload.cwd is '上传时的工作目录';
 comment on column temp_upload.filename is '宿主文件名';

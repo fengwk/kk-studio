@@ -126,7 +126,8 @@ public class HarnessCommandAcceptanceOrchestrator {
         insertPlacement,
         firstTurn == null
             ? AcceptancePreflight.IDENTITY
-            : preflight(firstTurn.actorId(), ignored -> openingBinding, protocolMaxImages));
+            : preflight(
+                firstTurn.actorId(), threadId, ignored -> openingBinding, protocolMaxImages));
   }
 
   /** Joins the product transaction and copies only visible history into the new session. */
@@ -194,7 +195,11 @@ public class HarnessCommandAcceptanceOrchestrator {
         threadId,
         name,
         firstTurn,
-        preflight(firstTurn.actorId(), ignored -> creationBinding(firstTurn), protocolMaxImages),
+        preflight(
+            firstTurn.actorId(),
+            threadId,
+            ignored -> creationBinding(firstTurn),
+            protocolMaxImages),
         creationRequestHash);
   }
 
@@ -208,15 +213,21 @@ public class HarnessCommandAcceptanceOrchestrator {
     return runtime.submitTurn(
         command,
         preflight(
-            command.actorId(), sid -> turnBinding(command, sid, appendTarget), protocolMaxImages));
+            command.actorId(),
+            command.threadId(),
+            sid -> turnBinding(command, sid, appendTarget),
+            protocolMaxImages));
   }
 
   private AcceptancePreflight preflight(
-      UUID actorId, Function<UUID, Binding> bindingBySession, Integer protocolMaxImages) {
+      UUID actorId,
+      UUID threadId,
+      Function<UUID, Binding> bindingBySession,
+      Integer protocolMaxImages) {
     return (sessionId, message) -> {
       AgentMessage resolved =
           TempMessageAttachments.consume(
-              tempReceipts, message, sessionId, () -> bindingBySession.apply(sessionId));
+              tempReceipts, message, sessionId, threadId, () -> bindingBySession.apply(sessionId));
       return contentPreparer.prepare(actorId, sessionId, resolved, protocolMaxImages);
     };
   }

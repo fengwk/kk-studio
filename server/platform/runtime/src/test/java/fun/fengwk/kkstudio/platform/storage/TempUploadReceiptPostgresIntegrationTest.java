@@ -153,10 +153,11 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
         id,
         new Binding(owner, space, null, null, SHA256, env, CWD));
     assertThrows(
-        IllegalTransactionStateException.class, () -> service.consume(id, target, session));
+        IllegalTransactionStateException.class,
+        () -> service.consume(id, target, session, threadA));
     tx.executeWithoutResult(
         status -> {
-          assertEquals(id, service.consume(id, target, session).managedEntryId());
+          assertEquals(id, service.consume(id, target, session, threadA).managedEntryId());
           status.setRollbackOnly();
         });
     assertNull(receipts.find(id).orElseThrow().consumedBySessionId());
@@ -179,7 +180,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     UUID id = service.register(publication(target));
     String rivalReason =
         whileWinnerUncommitted(
-            () -> assertEquals(id, service.consume(id, target, session).managedEntryId()),
+            () -> assertEquals(id, service.consume(id, target, session, threadA).managedEntryId()),
             () -> assertThrows(DomainException.class, () -> consume(id, target)).reason());
     assertEquals("TEMP_RECEIPT_CONSUMED", rivalReason);
     assertTrue(receipts.find(id).orElseThrow().consumed());
@@ -226,7 +227,9 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
                 () -> authorization.authorizeArchive(owner, space, session, id))
             .reason());
     Reference consumed = consume(id, existingSession());
-    assertEquals(consumed, authorization.authorizeArchive(owner, space, session, id));
+    var source = authorization.authorizeArchive(owner, space, session, id);
+    assertEquals(consumed, source.reference());
+    assertEquals(threadA, source.rootThreadId());
     assertEquals(
         "TEMP_ARCHIVE_SCOPE",
         assertThrows(
@@ -378,7 +381,8 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
 
   private Reference consume(UUID id, Binding target) {
     UUID destination = target.targetSessionId() == null ? session : target.targetSessionId();
-    return tx.execute(status -> service.consume(id, target, destination));
+    UUID root = target.targetThreadId() == null ? threadA : target.targetThreadId();
+    return tx.execute(status -> service.consume(id, target, destination, root));
   }
 
   private void expire(UUID id) {
