@@ -194,25 +194,29 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                     List.of(new HarnessUserMessageContentDTO.TextDTO("start real child task"))))
             .threadId();
 
-    startDispatcher();
     UUID childThreadId = null;
     UUID parentId = parent.getId();
     long deadlocksBefore = deadlockCount();
-    long edgeLockToken = UUID.randomUUID().getMostSignificantBits();
-    String triggerFunction = "ab_ba_gate_fn";
-    String triggerName = "ab_ba_gate";
     ExecutorService actors = Executors.newFixedThreadPool(1);
     executors.add(actors);
     Future<?> revoke = null;
     try (Connection gate = connection()) {
-      gate.setAutoCommit(true);
-      try (PreparedStatement lock = gate.prepareStatement("select pg_advisory_lock(?)")) {
-        lock.setLong(1, edgeLockToken);
-        lock.execute();
-      }
+      gate.setAutoCommit(false);
       int gatePid = backendPid(gate);
-      installEdgeGate(triggerName, triggerFunction, parentId, child.getId(), edgeLockToken);
+      // FOR SHARE permits the Task delegation check's FOR SHARE but blocks revocation's DELETE.
+      try (PreparedStatement lock =
+          gate.prepareStatement(
+              "select 1 from agent_subagent where owner_user_id = ? and agent_id = ?"
+                  + " and subagent_id = ? for share")) {
+        lock.setObject(1, ownerId);
+        lock.setObject(2, parentId);
+        lock.setObject(3, child.getId());
+        try (ResultSet rows = lock.executeQuery()) {
+          assertTrue(rows.next(), "the exact delegation edge must exist before revocation");
+        }
+      }
 
+      startDispatcher();
       assertTrue(
           gateway.parentStarted.await(WAIT_SECONDS, TimeUnit.SECONDS),
           () -> "parent Provider call did not start; pipeline=" + pipelineState(parentThreadId));
@@ -243,14 +247,14 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
                       ownerId,
                       parent.getId(),
                       builtinAgentUpdate(parent.getVersion(), group.getId())));
-      int agentPid = awaitBlockedBy(gatePid);
+      int agentPid = awaitBlockedQuery("delete from agent_subagent", gatePid);
 
       gateway.releaseFailure();
       int groupWaiterPid = awaitBlockedQuery("select version from model", agentPid);
       assertTrue(groupWaiterPid > 0, "group failure must wait on the revocation's GROUP row lock");
       boolean childThreadLockWasFree = probeChildThreadLock(childThreadId);
 
-      unlock(gate, edgeLockToken);
+      gate.rollback();
       Exception revocationFailure = null;
       try {
         revoke.get(WAIT_SECONDS, TimeUnit.SECONDS);
@@ -271,7 +275,7 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
           () ->
               "PostgreSQL deadlock detected; observed graph: revocation A pid="
                   + agentPid
-                  + " waits at the gate held by pid="
+                  + " waits at DELETE on the delegation edge held by pid="
                   + gatePid
                   + ", failure B pid="
                   + groupWaiterPid
@@ -336,11 +340,6 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
       if (revoke != null && !revoke.isDone()) {
         revoke.cancel(true);
       }
-      try (Connection cleanup = connection();
-          Statement statement = cleanup.createStatement()) {
-        statement.execute("drop trigger if exists " + triggerName + " on agent_subagent");
-        statement.execute("drop function if exists " + triggerFunction + "()");
-      }
       resetVerbosePostgresErrors();
     }
   }
@@ -392,51 +391,6 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
     dispatchers.add(dispatcher);
     dispatcher.start();
     return dispatcher;
-  }
-
-  private void installEdgeGate(
-      String triggerName, String functionName, UUID parentId, UUID childId, long key)
-      throws SQLException {
-    try (Connection connection = connection();
-        Statement statement = connection.createStatement()) {
-      statement.execute(
-          "create function "
-              + functionName
-              + "() returns trigger language plpgsql as $$ begin "
-              + "if old.agent_id = '"
-              + parentId
-              + "'::uuid and old.subagent_id = '"
-              + childId
-              + "'::uuid then perform pg_advisory_xact_lock("
-              + key
-              + "); end if; return old; end $$");
-      statement.execute(
-          "create trigger "
-              + triggerName
-              + " after delete on agent_subagent for each row execute function "
-              + functionName
-              + "()");
-    }
-  }
-
-  private int awaitBlockedBy(int blockerPid) throws Exception {
-    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
-    while (System.nanoTime() < deadline) {
-      try (Connection connection = connection();
-          PreparedStatement query =
-              connection.prepareStatement(
-                  "select pid from pg_stat_activity where datname = current_database() and state = 'active' "
-                      + "and wait_event_type = 'Lock' and ? = any(pg_blocking_pids(pid))")) {
-        query.setInt(1, blockerPid);
-        try (ResultSet rows = query.executeQuery()) {
-          if (rows.next()) {
-            return rows.getInt(1);
-          }
-        }
-      }
-      Thread.onSpinWait();
-    }
-    throw new AssertionError("revocation did not block on the advisory gate");
   }
 
   private int awaitBlockedQuery(String fragment, int blockerPid) throws Exception {
@@ -568,13 +522,6 @@ class GroupCooldownRevocationDeadlockPostgresIntegrationTest extends WebPostgres
         .filter(line -> line.contains("40P01") || line.toLowerCase().contains("deadlock detected"))
         .reduce((left, right) -> left + System.lineSeparator() + right)
         .orElse("no verbose PostgreSQL deadlock log entry found");
-  }
-
-  private void unlock(Connection gate, long key) throws SQLException {
-    try (PreparedStatement unlock = gate.prepareStatement("select pg_advisory_unlock(?)")) {
-      unlock.setLong(1, key);
-      unlock.execute();
-    }
   }
 
   private int backendPid(Connection connection) throws SQLException {

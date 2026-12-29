@@ -6,13 +6,14 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -265,12 +266,14 @@ class PostgresqlGroupCooldownTest {
   void swallowedCooldownDatabaseFailurePoisonsTransaction() {
     var turn = seedTurnBaseline(store);
     var target = new WorkTarget(WorkTargetType.THREAD, turn.threadId());
-    installCooldownFailureTrigger();
+    execute(
+        "alter table model_group_cooldown add constraint fail_test_group_cooldown"
+            + " check (false) not valid");
     try {
-      var swallowed = new AtomicReference<DataAccessException>();
+      var swallowed = new AtomicReference<IllegalArgumentException>();
       var rejected =
           assertThrows(
-              DataAccessException.class,
+              IllegalArgumentException.class,
               () ->
                   store.transaction(
                       tx -> {
@@ -282,15 +285,19 @@ class PostgresqlGroupCooldownTest {
                         tx.work().request(target);
                         try {
                           guard.freeze(tx.now().plusSeconds(30));
-                        } catch (DataAccessException failure) {
+                        } catch (IllegalArgumentException failure) {
                           swallowed.set(failure);
                         }
                         return null;
                       }));
       assertSame(
           swallowed.get(), rejected, "the transaction must rethrow the swallowed SQL failure");
+      var violation = assertInstanceOf(DataIntegrityViolationException.class, rejected.getCause());
+      assertEquals(
+          "23514",
+          assertInstanceOf(SQLException.class, violation.getMostSpecificCause()).getSQLState());
     } finally {
-      removeCooldownFailureTrigger();
+      execute("alter table model_group_cooldown drop constraint fail_test_group_cooldown");
     }
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
     assertEquals(0, cooldownRows());
@@ -317,20 +324,6 @@ class PostgresqlGroupCooldownTest {
 
   private static ModelGroupCooldowns cooldowns(HarnessStore.Transaction tx) {
     return tx.driverStorage(BuiltinExecution.DRIVER, ModelGroupCooldowns.class);
-  }
-
-  private static void installCooldownFailureTrigger() {
-    execute(
-        "create function fail_test_group_cooldown() returns trigger language plpgsql as $$"
-            + " begin raise exception 'injected cooldown failure'; end $$",
-        "create trigger fail_test_group_cooldown before insert or update on model_group_cooldown"
-            + " for each row execute function fail_test_group_cooldown()");
-  }
-
-  private static void removeCooldownFailureTrigger() {
-    execute(
-        "drop trigger fail_test_group_cooldown on model_group_cooldown",
-        "drop function fail_test_group_cooldown()");
   }
 
   private static String groupIdentity() {
