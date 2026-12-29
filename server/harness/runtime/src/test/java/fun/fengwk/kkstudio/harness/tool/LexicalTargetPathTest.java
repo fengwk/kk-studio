@@ -95,6 +95,13 @@ class LexicalTargetPathTest {
   }
 
   @Test
+  void keepsUnixLiteralCharactersAcrossResolutionAndPermissionCoordinates() {
+    String path = LexicalTargetPath.resolve("/demo", "draft\\notes/./title\\");
+    assertEquals("/demo/draft\\notes/title\\", path);
+    assertEquals("demo/draft\\notes/title\\", LexicalTargetPath.permissionCoordinate(path));
+  }
+
+  @Test
   void rejectsNonAbsoluteCoordinates() {
     assertThrows(
         IllegalArgumentException.class, () -> LexicalTargetPath.permissionCoordinate("src/a.txt"));
