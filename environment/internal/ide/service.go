@@ -400,68 +400,14 @@ func (s *Service) Close(ctx context.Context) error {
 }
 
 func (s *Service) processExited(generation uint64) {
-	s.mu.Lock()
-	if s.closed || s.staleExitGenerationLocked(generation) {
-		s.mu.Unlock()
-		return
-	}
-	if generation > s.lastExitedGeneration {
-		s.lastExitedGeneration = generation
-	}
-	s.crashEpoch++
-	epoch := s.crashEpoch
-	views := make([]*viewRecord, 0, len(s.views))
-	for _, view := range s.views {
-		views = append(views, view)
-	}
-	if len(views) > 0 {
-		_, _ = s.commitRevisionLocked()
-	}
-	for _, view := range views {
-		view.state, view.cleanupFailed = viewClosing, true
-		view.releaseDeferred = false
-		s.clearExpiryLocked(view)
-	}
-	if s.crashRecovery != nil {
-		s.mu.Unlock()
-		return
-	}
-	done := make(chan struct{})
-	s.crashRecovery = done
-	s.mu.Unlock()
-	for _, view := range views {
-		s.abortViewStreams(view)
-		s.bridge.Revoke(view.viewID, view.bindingEpoch)
-		s.resolver.UnbindView(view.viewID, view.bindingEpoch)
-	}
-	s.emit(IdeServiceEvent{Kind: "process-exit", Message: "code-server exited; IDE views were invalidated"})
-	go func() {
-		stopCtx, cancel := context.WithTimeout(s.lifetime, closeOperationTimeout)
-		err := s.manager.Stop(stopCtx)
-		cancel()
-		if err != nil {
-			s.mu.Lock()
-			s.crashUnconverged = true
-			s.crashRecoveryErr = err
-			s.mu.Unlock()
-			s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process scope did not converge after exit"})
-		} else {
-			s.mu.Lock()
-			s.crashUnconverged = false
-			s.crashRecoveryErr = nil
-			s.mu.Unlock()
-			s.releaseInvalidatedViews(views)
-		}
-		s.mu.Lock()
-		if s.crashEpoch == epoch {
-			s.crashRecovery = nil
-		}
-		close(done)
-		s.mu.Unlock()
-	}()
+	s.handleProcessExit(generation, nil)
 }
 
 func (s *Service) processExitFailed(generation uint64, waitErr error) {
+	s.handleProcessExit(generation, waitErr)
+}
+
+func (s *Service) handleProcessExit(generation uint64, waitErr error) {
 	s.mu.Lock()
 	if s.closed || s.staleExitGenerationLocked(generation) {
 		s.mu.Unlock()
@@ -471,7 +417,6 @@ func (s *Service) processExitFailed(generation uint64, waitErr error) {
 		s.lastExitedGeneration = generation
 	}
 	s.crashEpoch++
-	epoch := s.crashEpoch
 	s.crashUnconverged = true
 	s.crashRecoveryErr = waitErr
 	views := make([]*viewRecord, 0, len(s.views))
@@ -492,69 +437,71 @@ func (s *Service) processExitFailed(generation uint64, waitErr error) {
 		done = make(chan struct{})
 		s.crashRecovery = done
 	}
+	s.fenceExitedViewsLocked(views)
 	s.mu.Unlock()
-	for _, view := range views {
-		s.abortViewStreams(view)
-		s.bridge.Revoke(view.viewID, view.bindingEpoch)
-		s.resolver.UnbindView(view.viewID, view.bindingEpoch)
-	}
 	if scopeUnconverged {
 		s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process scope did not converge"})
 		return
 	}
-	s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process status could not be verified"})
+	if waitErr == nil {
+		s.emit(IdeServiceEvent{Kind: "process-exit", Message: "code-server exited; IDE views were invalidated"})
+	} else {
+		s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process status could not be verified"})
+	}
 	if done == nil {
 		return
 	}
-	go func() {
-		stopCtx, cancel := context.WithTimeout(s.lifetime, closeOperationTimeout)
-		err := s.manager.Stop(stopCtx)
-		cancel()
-		if err != nil {
-			s.mu.Lock()
-			s.crashUnconverged = true
-			s.crashRecoveryErr = err
-			s.mu.Unlock()
-			s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process scope did not converge after exit"})
-		} else {
-			s.mu.Lock()
-			s.crashUnconverged = false
-			s.crashRecoveryErr = nil
-			s.mu.Unlock()
-			s.releaseInvalidatedViews(views)
-		}
-		s.mu.Lock()
-		if s.crashEpoch == epoch {
-			s.crashRecovery = nil
-		}
-		close(done)
-		s.mu.Unlock()
-	}()
+	go s.recoverExitedProcess(done)
 }
 
-func (s *Service) releaseInvalidatedViews(views []*viewRecord) {
+func (s *Service) fenceExitedViewsLocked(views []*viewRecord) {
+	for _, view := range views {
+		for stream := range view.streams {
+			stream.cancel()
+		}
+		s.bridge.Revoke(view.viewID, view.bindingEpoch)
+		s.resolver.UnbindView(view.viewID, view.bindingEpoch)
+	}
+}
+
+func (s *Service) recoverExitedProcess(done chan struct{}) {
 	s.mu.Lock()
-	seen := make(map[*viewRecord]struct{}, len(views))
-	for _, view := range views {
-		seen[view] = struct{}{}
-	}
-	for _, view := range s.views {
-		if view.state == viewClosing {
-			if _, ok := seen[view]; !ok {
-				views = append(views, view)
-			}
+	for !s.closed && !errors.Is(s.crashRecoveryErr, native.ErrScopeNotConverged) {
+		epoch := s.crashEpoch
+		s.mu.Unlock()
+		ctx, cancel := context.WithTimeout(s.lifetime, closeOperationTimeout)
+		err := s.manager.Stop(ctx)
+		cancel()
+		s.mu.Lock()
+		if s.crashEpoch != epoch {
+			// Only a new exit notification justifies another automatic attempt.
+			continue
 		}
-	}
-	// Process convergence frees capacity, but does not prove the editor saved its drafts.
-	// Preserve the workspace descriptors that the editor's recovery may still refer to.
-	for _, view := range views {
-		if s.views[view.viewID] == view {
-			_, _ = s.commitRevisionLocked()
-			delete(s.views, view.viewID)
+		s.crashUnconverged = err != nil
+		s.crashRecoveryErr = err
+		if err == nil {
+			s.releaseInvalidatedViewsLocked()
 		}
+		break
 	}
+	failed := s.crashUnconverged
+	s.crashRecovery = nil
+	close(done)
 	s.mu.Unlock()
-	s.scheduleIdleStop()
+	if failed {
+		s.emit(IdeServiceEvent{Kind: "cleanup-failed", Message: "code-server process scope did not converge after exit"})
+	}
+}
+
+func (s *Service) releaseInvalidatedViewsLocked() {
+	// Process convergence frees capacity, but does not prove the editor saved its drafts.
+	// Preserve workspace descriptors that editor recovery may still refer to.
+	for id, view := range s.views {
+		if view.state == viewClosing {
+			_, _ = s.commitRevisionLocked()
+			delete(s.views, id)
+		}
+	}
 }
 
 func (s *Service) awaitReady(ctx context.Context) error {
@@ -589,19 +536,34 @@ func (s *Service) convergeAfterCrash(ctx context.Context) error {
 		s.mu.Unlock()
 		return nil
 	}
-	views := make([]*viewRecord, 0, len(s.views))
-	for _, view := range s.views {
-		views = append(views, view)
+	if s.crashRecovery != nil {
+		s.mu.Unlock()
+		return NewError("code-server crash cleanup is running", "BUSY")
 	}
+	done := make(chan struct{})
+	s.crashRecovery = done
+	epoch := s.crashEpoch
 	s.mu.Unlock()
-	if err := s.manager.Stop(ctx); err != nil {
+	err := s.manager.Stop(ctx)
+	s.mu.Lock()
+	current := s.crashEpoch == epoch
+	if current {
+		s.crashUnconverged = err != nil
+		s.crashRecoveryErr = err
+		if err == nil {
+			s.releaseInvalidatedViewsLocked()
+		}
+	} else if !s.closed && !errors.Is(s.crashRecoveryErr, native.ErrScopeNotConverged) {
+		s.mu.Unlock()
+		go s.recoverExitedProcess(done)
+		return NewError("code-server crash cleanup is running", "BUSY")
+	}
+	s.crashRecovery = nil
+	close(done)
+	s.mu.Unlock()
+	if !current || err != nil {
 		return NewError("code-server cleanup did not converge after exit", "CLEANUP_FAILED")
 	}
-	s.mu.Lock()
-	s.crashUnconverged = false
-	s.crashRecoveryErr = nil
-	s.mu.Unlock()
-	s.releaseInvalidatedViews(views)
 	return nil
 }
 
