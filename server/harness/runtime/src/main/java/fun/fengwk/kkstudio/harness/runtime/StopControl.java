@@ -572,7 +572,8 @@ final class StopControl {
   /**
    * 按规范锁序取得 Commands → Driver 私有行 → Tool siblings → Work 的锁与只读事实。
    *
-   * <p>遍历中只做只读读取，terminal 结果物化与收敛统一留到全锁完成后再做；Work 锁覆盖 TerminalPending 节点仍持有的 MODEL/TOOL Work，并先锁后删。
+   * <p>锁定全树现有行后再物化 terminal 结果。新生成且不可能再调度的 Tool 直接写历史，不获取新的 Tool 行锁；TerminalPending 节点原有的
+   * MODEL/TOOL Work 仍先锁后删。
    */
   private List<ThreadStopContext> lockStopRows(
       HarnessStore.Transaction tx, List<StopTreeCollector.Candidate> toStop) {

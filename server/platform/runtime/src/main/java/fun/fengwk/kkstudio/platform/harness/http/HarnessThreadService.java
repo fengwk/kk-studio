@@ -452,7 +452,11 @@ public class HarnessThreadService {
     StopResult result =
         lockingTransactions.execute(
             status -> {
-              turnAuthorization.lockActiveForStop(actor.userId(), command.threadId(), target);
+              UUID rootThreadId =
+                  runtime
+                      .findRootThreadId(command.threadId())
+                      .orElseThrow(HarnessVisibility::notFound);
+              turnAuthorization.lockActiveForStop(actor.userId(), rootThreadId, target);
               return runtime.stopTurn(command);
             });
     ThreadSnapshot postStop = readCurrent(actor, result.thread().id());
