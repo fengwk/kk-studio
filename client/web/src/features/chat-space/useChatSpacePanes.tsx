@@ -5,12 +5,17 @@ import { useI18n } from '@/shared/i18n'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import type { TreeRow } from './resource-tree'
 import { bindBeside, bindPane, canOpenDirectly, newEmpty, reconcileBindings, sameTarget } from './pane-bindings'
-import { isPaneTarget, type PaneFocusIntent, type PaneOpenTarget, type PaneRendererProps, type PaneRenderers, type PaneTarget } from './pane-target'
+import { isPaneTarget, type OpenTarget, type PaneFocusIntent, type PaneOpenTarget, type PaneRendererProps, type PaneRenderers, type PaneTarget } from './pane-target'
 import { closePane, paneIds, usePaneState, type PaneState, type Rect } from './panes'
 
-export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null) => void
-
 type Bindings = PaneState<PaneTarget>
+
+function closeBinding(state: Bindings, id: string): Bindings {
+  const closed = closePane(state, id)
+  return closed === state && state.bindings[id]?.kind === 'vscode'
+    ? { ...state, bindings: { ...state.bindings, [id]: newEmpty() } }
+    : closed
+}
 
 function targetKey(target: PaneTarget) {
   switch (target.kind) {
@@ -28,6 +33,7 @@ export function useChatSpacePanes({
   closeView,
   report,
   focusTree,
+  initialIdePane,
 }: {
   userId: string
   space: ChatSpaceDTO
@@ -36,9 +42,10 @@ export function useChatSpacePanes({
   closeView: (viewId: string) => Promise<boolean>
   report: (message: string) => void
   focusTree?: () => void
+  initialIdePane?: { target: Extract<PaneTarget, { kind: 'vscode' }>; consume: () => void }
 }) {
   const { t } = useI18n()
-  const [stored, store] = usePaneState(userId, space.id, isPaneTarget)
+  const [stored, store] = usePaneState(userId, space.id, isPaneTarget, initialIdePane)
   const createImplicitEmpty = useCallback(() => newEmpty(), [])
   const createImplicitEmptyRef = useRef(createImplicitEmpty)
   useLayoutEffect(() => {
@@ -117,14 +124,23 @@ export function useChatSpacePanes({
     return paneIds(state.layout).find(id => sameTarget(state.bindings[id], { kind: 'vscode', environmentId, viewId }))
   }
 
-  const open: OpenTarget = (target, anchor) => {
+  function openBeside(id: string, target: PaneOpenTarget) {
+    if (locking.current) return
+    const placed = bindBeside(state, id, target, hasUnsent, bounds.current, fullscreen, () => createImplicitEmptyRef.current())
+    if (placed) setState(placed)
+    else report(t('pane.closeBeforeOpening'))
+  }
+
+  const open: OpenTarget = (target, anchor, placement) => {
     if (locking.current) return
     const existing = target.kind === 'vscode' && idePane(target.environmentId, target.viewId)
     if (existing) {
       setState(previous => ({ ...previous, focusedPaneId: existing }))
       return
     }
-    if (canOpenDirectly(state, state.focusedPaneId, hasUnsent)) {
+    if (placement === 'beside') {
+      openBeside(state.focusedPaneId, target)
+    } else if (canOpenDirectly(state, state.focusedPaneId, hasUnsent)) {
       const paneId = state.focusedPaneId
       setState(previous => bindPane(previous, paneId, target, () => createImplicitEmptyRef.current()))
       if (target.kind === 'thread') {
@@ -149,12 +165,7 @@ export function useChatSpacePanes({
       // Resource replacement is authorized before this callback is invoked.
       replace: next => transition(id, previous => bindPane(previous, id, next, () => createImplicitEmptyRef.current()), next, true),
       open,
-      openBeside: next => {
-        if (locking.current) return
-        const placed = bindBeside(state, id, next, hasUnsent, bounds.current, fullscreen, () => createImplicitEmptyRef.current())
-        if (placed) setState(placed)
-        else report(t('pane.closeBeforeOpening'))
-      },
+      openBeside: next => openBeside(id, next),
       focusTree,
       focusIntent: focusIntent?.paneId === id ? { token: focusIntent.token } : undefined,
       onConsumeFocusIntent: consumeFocusIntent,
@@ -200,10 +211,6 @@ export function useChatSpacePanes({
   return {
     open,
     exitFullscreen,
-    idePaneLocation: (environmentId: string, viewId: string) => {
-      const id = idePane(environmentId, viewId)
-      if (id) return id === state.focusedPaneId ? 'current' as const : 'other' as const
-    },
     focusedBinding: state.bindings[state.focusedPaneId],
     hasUnsentContent: paneIds(state.layout).some(hasUnsent),
     removeView: (viewId: string) => store(previous => {
@@ -212,16 +219,13 @@ export function useChatSpacePanes({
         return target?.kind === 'vscode' && target.viewId === viewId
       })
       if (!id) return previous
-      const closed = closePane(previous, id)
-      return closed === previous
-        ? { ...previous, bindings: { ...previous.bindings, [id]: createImplicitEmptyRef.current() } }
-        : closed
+      return closeBinding(previous, id)
     }),
     layoutProps: {
       state, setState, createSplitBinding: () => createImplicitEmptyRef.current(),
       fullscreen, onFullscreenChange: setFullscreen, onSizeChange, describePane,
       suppressContentFocusPaneId: focusIntent?.paneId,
-      onClosePane: (id: string) => transition(id, previous => closePane(previous, id)),
+      onClosePane: (id: string) => transition(id, previous => closeBinding(previous, id)),
       picker: pick && {
         returnFocusTo: pick.anchor,
         onCancel: () => setPick(undefined),

@@ -101,7 +101,8 @@ export function PaneHeader({ pane, choices, active, narrow, fullscreen, splitBlo
       }))}
       <IconButton className={narrow ? 'ws-pane-touch' : undefined} size="compact" label={fullscreenLabel} title={fullscreenLabel}
         onClick={() => onFullscreenChange(!fullscreen)}><FullscreenIcon aria-hidden="true" /></IconButton>
-      {multiple && !narrow && <IconButton size="compact" label={t('pane.close')} title={t('pane.close')} onClick={onClose}>
+      {((multiple && !narrow) || (!multiple && pane.connectionEnvironmentId)) && <IconButton
+        className={narrow ? 'ws-pane-touch' : undefined} size="compact" label={t('pane.close')} title={t('pane.close')} onClick={onClose}>
         <X aria-hidden="true" />
       </IconButton>}
     </div>

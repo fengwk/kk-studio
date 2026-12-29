@@ -7,11 +7,15 @@ import { SpaceEnvironments } from '@/features/environment/SpaceEnvironments'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
 import { IdeBrowserSessionProvider } from '@/features/environment/ide/IdeBrowserSessionProvider'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
+import { parseIdeTabIntent } from '@/features/environment/ide/ide-tab-link'
+import type { VsCodeTarget } from '@/features/environment/ide/ide-workspace-context'
+import { createUuid } from '@/shared/lib/uuid'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { ThreadPaneRenderer } from '@/features/thread/chat-space'
 import { StatusPanel } from '@/features/thread/chat-space/StatusPanel'
 import { ChatSpaceShell, type ChatSpaceShellProps } from '@/features/chat-space/ChatSpaceShell'
 import type { PaneRenderers } from '@/features/chat-space/pane-target'
+import { discardClonedPaneLayouts } from '@/features/chat-space/panes/usePaneState'
 import { SpaceNameDialog } from '@/features/chat-space/SpaceNameDialog'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { chatSpaceKeys, chatSpacesQuery } from '@/features/chat-space/queries'
@@ -35,7 +39,19 @@ function IdePaneScope({ children, guards, remove }: { children: ReactNode; guard
   return <IdePaneCloseContext.Provider value={{ register, remove }}>{children}</IdePaneCloseContext.Provider>
 }
 
-function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' | 'status' | 'environments' | 'closeView' | 'wrapPanes'>) {
+function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' | 'status' | 'environments' | 'closeView' | 'wrapPanes' | 'initialIdePane'>) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [initialTab] = useState(() => {
+    const intent = parseIdeTabIntent(location.hash)
+    if (!intent) return undefined
+    const target: VsCodeTarget = { kind: 'vscode', environmentId: intent.environmentId, viewId: createUuid() }
+    return { target, directory: intent.directory, hash: location.hash }
+  })
+  const consume = useCallback(() => {
+    void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: location.state })
+  }, [location.pathname, location.search, location.state, navigate])
+  const initialIdePane = initialTab && initialTab.hash === location.hash ? { target: initialTab.target, consume } : undefined
   const parent = useQueryClient()
   // All pane queries (including domain-scoped snapshots and signed URLs) share this lifetime.
   // A late result can never populate the next account/ChatSpace's client.
@@ -44,8 +60,8 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
   const [guards] = useState(() => new Map<string, () => Promise<boolean>>())
   const closeView = (id: string) => guards.get(id)?.() ?? Promise.resolve(false)
   return <QueryClientProvider client={client}>
-    <IdeWorkspaceProvider userId={props.userId} chatSpaceId={props.space.id} verifyingAccess={props.verifyingAccess}>
-      <ChatSpaceShell {...props} renderers={renderers} account={account} status={StatusPanel} environments={SpaceEnvironments} closeView={closeView}
+    <IdeWorkspaceProvider userId={props.userId} chatSpaceId={props.space.id} verifyingAccess={props.verifyingAccess} initialTab={initialTab}>
+      <ChatSpaceShell {...props} initialIdePane={initialIdePane} renderers={renderers} account={account} status={StatusPanel} environments={SpaceEnvironments} closeView={closeView}
         wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
     </IdeWorkspaceProvider>
   </QueryClientProvider>
@@ -53,7 +69,7 @@ function ChatSpacePage(props: Omit<ChatSpaceShellProps, 'renderers' | 'account' 
 
 export function ChatSpaceRoute() {
   const { user, expired } = useAccount()
-  return user && <IdeBrowserSessionProvider key={user.id} userId={user.id}>
+  return user && <IdeBrowserSessionProvider key={user.id} userId={user.id} onClone={() => discardClonedPaneLayouts(user.id)}>
     <ChatSpaceAccess userId={user.id} expired={Boolean(expired)} />
   </IdeBrowserSessionProvider>
 }

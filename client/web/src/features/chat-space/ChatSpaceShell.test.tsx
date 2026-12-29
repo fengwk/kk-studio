@@ -59,11 +59,10 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
   const shell = (current: ChatSpaceDTO) => <QueryClientProvider client={query}><ApplicationEventProvider channelFactory={sockets.factory}><MemoryRouter>
     <ChatSpaceShell userId={id(1)} space={current} spaces={spaces} selectSpace={selectSpace}
       goToSettings={vi.fn()} renderers={renderers} account={() => null} status={() => null} closeView={async () => true}
-      environments={({ open, paneLocation }) => <>
+      environments={({ open }) => <>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(41) })}>Open VS Code</button>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open another VS Code</button>
         <button type="button" onClick={() => open({ kind: 'vscode', environmentId: id(40), viewId: id(42) })}>Open existing VS Code</button>
-        <output aria-label="Existing VS Code location">{paneLocation(id(40), id(42)) ?? 'none'}</output>
       </>}
       wrapPanes={content => content} link={{ search, consume }} />
   </MemoryRouter></ApplicationEventProvider></QueryClientProvider>
@@ -84,7 +83,7 @@ function setup(fetchImpl: typeof fetch = vi.fn(async () => json(tree)), search =
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
-beforeEach(() => { localStorage.clear(); setLocale('en-US') })
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); setLocale('en-US') })
 
 describe('ChatSpaceShell with ChatSpace data', () => {
   it.each(['F2', 'Delete', 'ContextMenu'])('revokes open directory actions on archive (%s) without blocking navigation', async key => {
@@ -321,11 +320,8 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.pointerDown(threadPane)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Environments' }))
-    const location = await screen.findByRole('status', { name: 'Existing VS Code location' })
-    expect(location).toHaveTextContent('other')
 
     fireEvent.click(screen.getByRole('button', { name: 'Open existing VS Code' }))
-    expect(location).toHaveTextContent('current')
     expect(document.querySelector('dialog.ws-pane-picker')).toBeNull()
     expect(screen.getAllByTestId(`vscode-${id(42)}`)).toHaveLength(1)
     expect(screen.getByTestId(`thread-${architectureThreadId}`)).toBeInTheDocument()
@@ -359,7 +355,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   // Exercise restoration via the shell's storage boundary, not just the pane target decoder.
   it('restores a saved Thread pane and resolves its title by Thread ID', async () => {
     const paneId = id(34)
-    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
       version: 1, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
@@ -368,10 +364,23 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(screen.getByRole('banner', { name: 'Review' })).toBeVisible()
   })
 
+  it('restores one IDE renderer for a duplicated view ID and retains the focused slot', async () => {
+    const first = id(34)
+    const focused = id(35)
+    const target = { kind: 'vscode', environmentId: id(40), viewId: id(41) }
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+      version: 1, layout: { splitId: id(36), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: focused } },
+      focusedPaneId: focused, bindings: { [first]: target, [focused]: target },
+    }))
+    setup()
+    expect((await screen.findByTestId(`vscode-${id(41)}`)).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', focused)
+    expect(screen.getAllByTestId(`vscode-${id(41)}`)).toHaveLength(1)
+  })
+
   // A stale binding keeps its slot and uses an unavailable header instead of a generic title.
   it('renders an unavailable pane for a saved Thread absent from this space', async () => {
     const paneId = id(34)
-    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
       version: 1, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
@@ -793,7 +802,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   // 意图：验证空窗格不渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
   it('hides Browse directory on empty panes and allows opening the same Thread in two panes', async () => {
     const first = id(71), second = id(72)
-    localStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
       version: 1,
       layout: { splitId: id(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
       focusedPaneId: second,
