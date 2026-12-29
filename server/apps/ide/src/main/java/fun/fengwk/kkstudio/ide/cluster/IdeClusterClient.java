@@ -79,7 +79,7 @@ public class IdeClusterClient {
             owner,
             IdeNodeRpc.LIST_WINDOWS,
             new ListWindows(environmentId.value(), principal.userId()),
-            true);
+            false);
     if (result == null
         || result.windows() == null
         || result.windows().stream().anyMatch(Objects::isNull)) {
@@ -112,7 +112,7 @@ public class IdeClusterClient {
         owner,
         IdeNodeRpc.CLOSE_VIEW,
         new CloseView(environmentId.value(), viewId, request, principal),
-        request.isDiscard());
+        true);
   }
 
   private <Q, R> R call(
@@ -156,15 +156,18 @@ public class IdeClusterClient {
     String[] parts = failure.code().split(":", -1);
     if (parts.length == 4 && "domain".equals(parts[0])) {
       String code = parts[1];
-      String reason = parts[2].matches("[A-Z][A-Z0-9_]*") ? parts[2] : "";
+      String reason = parts[2].matches("[A-Z0-9]+(_[A-Z0-9]+)*") ? parts[2] : "";
       String resource = parts[3];
       String message = failure.getMessage();
       return switch (code) {
         case "VALIDATION" -> reason.isEmpty()
             ? DomainException.validation(resource.isEmpty() ? "environment" : resource, message)
             : DomainException.validationReason(reason, message);
-        case "NOT_FOUND" -> DomainException.notFound(
-            resource.isEmpty() ? "environment" : resource, message);
+        case "NOT_FOUND" -> reason.isEmpty()
+            ? DomainException.notFound(resource.isEmpty() ? "environment" : resource, message)
+            : resource.isEmpty()
+                ? DomainException.notFoundReason(reason, message)
+                : DomainException.notFound(resource, reason, message);
         case "CONFLICT" -> DomainException.conflict(
             reason.isEmpty() ? "IDE_CONFLICT" : reason, message);
         case "UNAVAILABLE" -> DomainException.unavailable(
