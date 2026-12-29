@@ -10,7 +10,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-const ControlProtocolVersion = 1
+const ControlProtocolVersion = 2
 
 // DecodeCapabilitySelection rejects unexpected handshake variants and unknown fields.
 func DecodeCapabilitySelection(body []byte) (*CapabilitySelection, error) {

@@ -13,7 +13,8 @@ message LocalAgentConfiguration {
 // Local control is environment scoped. request_id identifies one interaction;
 // execution_id and the original authorization identify the execution, not the Worker.
 message LocalTurnControl {
-  string run_id = 1;
+  // Absent on probe, list_models and inventory; those are correlated only by request_id.
+  optional int64 run_id = 85;
   string request_id = 2;
   bool receipt_only = 3;
   oneof action {
@@ -29,7 +30,7 @@ message LocalTurnControl {
     LocalModelQuery list_models = 78;
     LocalInventoryQuery inventory = 82;
   }
-  reserved 77;
+  reserved 1, 77;
 }
 
 // Lists the models one Local runtime accepts now, for the session's working directory. Like a
@@ -134,11 +135,12 @@ message LocalTempReference {
   string filename = 2;
 }
 message LocalLaunchAuthorization {
-  string control_id = 5;
-  string execution_id = 1;
+  int64 control_id = 7;
+  int64 execution_id = 6;
   string daemon_instance_id = 2;
   string route_generation = 3;
   int64 issued_at_millis = 4;
+  reserved 1, 5;
 }
 message LocalTurnStart {
   LocalTurnPlan plan = 1;
@@ -151,14 +153,19 @@ message LocalTurnAttach {
   bool seal_if_unstarted = 4;
 }
 message LocalTurnStopJob {
-  string execution_id = 1;
+  int64 execution_id = 3;
   string job_id = 2;
+  reserved 1;
 }
-message LocalTurnAbort { string execution_id = 1; }
+message LocalTurnAbort {
+  int64 execution_id = 2;
+  reserved 1;
+}
 message LocalTurnAnswer {
-  string execution_id = 1;
+  int64 execution_id = 4;
   string question_id = 2;
   string answer_json = 3;
+  reserved 1;
 }
 // Decides one approval event of this run. approval_id is unique within the run, so repeating
 // the decision after an unknown delivery cannot reach another request.
@@ -168,15 +175,17 @@ message LocalTurnApprove {
     ALLOW = 1;
     DENY = 2;
   }
-  string execution_id = 1;
+  int64 execution_id = 5;
   string approval_id = 2;
   Decision decision = 3;
   string reason = 4;
+  reserved 1;
 }
 message LocalTurnSteer {
-  string execution_id = 1;
+  int64 execution_id = 4;
   string input = 2;
   repeated LocalTempReference temp_entries = 3;
+  reserved 1;
 }
 enum LocalNoStartEvidence {
   LOCAL_NO_START_UNSPECIFIED = 0;
@@ -200,9 +209,11 @@ enum LocalTurnHistory {
   LOCAL_HISTORY_EPOCH_MISMATCH = 4;
 }
 message LocalTurnResult {
-  string run_id = 1;
+  // Absent on probe, list_models and inventory results.
+  optional int64 run_id = 83;
   string request_id = 2;
-  string execution_id = 3;
+  // Absent when the result has no associated execution.
+  optional int64 execution_id = 84;
   LocalTurnState state = 4;
   LocalTurnHistory history = 5;
   string stream_epoch = 6;
@@ -219,23 +230,26 @@ message LocalTurnResult {
   LocalModelList models = 16;
   // Answers inventory.
   LocalInventoryResult inventory = 82;
+  reserved 1, 3;
 }
 
 // agent-turn OPEN parameters and length-prefixed DATA. A cursor only advances
 // on an explicit ACK from the consuming Worker after committing its transaction.
 message AgentTurnOpen {
-  string run_id = 1;
-  string execution_id = 2;
+  int64 run_id = 5;
+  int64 execution_id = 6;
   string stream_epoch = 3;
   uint64 committed_cursor = 4;
+  reserved 1, 2;
 }
 message AgentTurnAck {
-  string run_id = 1;
+  int64 run_id = 4;
   string stream_epoch = 2;
   uint64 committed_cursor = 3;
+  reserved 1;
 }
 message AgentTurnEvent {
-  string run_id = 1;
+  int64 run_id = 73;
   string stream_epoch = 2;
   uint64 cursor = 3;
   oneof body {
@@ -244,6 +258,7 @@ message AgentTurnEvent {
     LocalTurnTerminal terminal = 71;
     LocalTurnExit exit = 72;
   }
+  reserved 1;
 }
 message LocalTurnTerminal { string event_json = 1; }
 message LocalTurnExit {

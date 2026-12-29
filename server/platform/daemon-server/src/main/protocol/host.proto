@@ -34,9 +34,10 @@ message Invoke {
 
 // Studio vouches for this identity on INVOKE; local IPC bearers never cross control.
 message ExecutionIdentity {
-  string execution_id = 1;
-  string control_id = 2;
+  int64 execution_id = 4;
+  int64 control_id = 5;
   string cwd = 3;
+  reserved 1, 2;
 }
 
 // Envelope invocation_id correlates calls and results, independently of the execution ID.
@@ -117,12 +118,13 @@ message JsonContent {
 }
 
 message ResourceContent {
-  optional string upload_id = 1;
+  optional int64 upload_id = 7;
   optional string media_type = 2;
   optional string name = 3;
   optional int64 size = 4;
   optional string sha256 = 5;
   optional string preview = 6;
+  reserved 1;
 }
 
 message Failed {
@@ -155,9 +157,10 @@ message ResourceUploadRequest {
 message ResourceUploadTicket {
   optional string transfer_id = 1;
   TicketState state = 2;
-  optional string upload_id = 3;
+  optional int64 upload_id = 6;
   PresignedPut presigned_put = 4;
   optional string message = 5;
+  reserved 3;
 }
 
 message PresignedPut {
@@ -169,7 +172,8 @@ message PresignedPut {
 
 message ResourceUploadCommit {
   optional string transfer_id = 1;
-  optional string upload_id = 2;
+  optional int64 upload_id = 3;
+  reserved 2;
 }
 
 // First messages on the Studio-opened capabilities stream. A valid empty list still has a body.
@@ -205,8 +209,9 @@ message CapabilitySelectionApplied {}
 message EnvOperationReceiptQuery {
   string request_id = 1;
   repeated EnvOperationKey operations = 2;
-  // Unique canonical UUIDs naming operations in this query.
-  repeated string settle_operation_ids = 3;
+  // Unique positive KK operation IDs naming operations in this query.
+  repeated int64 settle_operation_ids = 4;
+  reserved 3;
 }
 
 message EnvOperationKey {
@@ -216,9 +221,10 @@ message EnvOperationKey {
     COPY = 2;
   }
   Kind kind = 1;
-  string operation_id = 2;
-  string source_execution_id = 3;
-  string control_id = 4;
+  int64 operation_id = 5;
+  int64 source_execution_id = 6;
+  int64 control_id = 7;
+  reserved 2, 3, 4;
 }
 
 message EnvOperationReceiptResult {
