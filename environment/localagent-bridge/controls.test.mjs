@@ -8,7 +8,7 @@ function setup(session, waiting = true) {
   const emit = (type, fields) => frames.push({ type, ...fields });
   const jobs = new Jobs(emit, { stoppable: Boolean(session.stopTask) });
   const steps = new Steps(emit, 'claude');
-  const convergence = { waiting, check() {} };
+  const convergence = { running: !waiting, check() {}, touch() {} };
   const ctx = { session, jobs, steps, convergence, finish: outcome => emit('ended', { outcome }), stopJobs: async status => {
     for (const job of jobs.live) { if (session.stopTask) await session.stopTask(job.jobId); jobs.update(job.jobId, { status }, false); }
   } };
@@ -34,6 +34,33 @@ test('waiting abort stops native tasks individually before ending and never call
   assert.equal(ctx.frames.at(-1).outcome.kind, 'aborted');
   assert.equal(ctx.jobs.live.length, 0);
 });
+test('abort takes effect if the main turn ends while native tasks are being stopped', async () => {
+  const ctx = setup({ abort: () => assert.fail('root turn already ended') }, false);
+  const stop = Promise.withResolvers();
+  ctx.stopJobs = () => stop.promise;
+  const aborting = control({ type: 'abort' }, ctx);
+  ctx.convergence.running = false;
+  stop.resolve();
+  assert.equal((await aborting).kind, 'accepted');
+  assert.deepEqual(ctx.frames, [{ type: 'ended', outcome: { kind: 'aborted' } }]);
+});
+
+test('no_active_turn during an abort is accepted only after observing the root stop', async () => {
+  const response = { kind: 'rejected', code: 'no_active_turn' };
+  const native = Promise.withResolvers();
+  const invoked = Promise.withResolvers();
+  const ctx = setup({ abort() { invoked.resolve(); return native.promise; } }, false);
+  const aborting = control({ type: 'abort' }, ctx);
+  await invoked.promise;
+  ctx.convergence.running = false;
+  native.resolve(response);
+  assert.equal((await aborting).kind, 'accepted');
+  assert.equal(ctx.frames.at(-1).outcome.kind, 'aborted');
+  const active = setup({ abort: async () => response }, false);
+  assert.partialDeepStrictEqual(await control({ type: 'abort' }, active), response);
+  assert.deepEqual(active.frames, []);
+});
+
 test('stopping an evicted terminal job does not resend a native stop', async () => {
   const calls = [];
   const ctx = setup({ stopTask: async id => { calls.push(id); return { kind: 'accepted' }; } });

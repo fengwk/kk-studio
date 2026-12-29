@@ -161,6 +161,16 @@ test('inventory reads native catalogs with explicit cwd and projects only safe l
   assert.deepEqual(await inventory('stub', cwd, 'skills', registry), { status: 'unsupported', partial: false, items: [] });
 });
 
+test('inventory trims a label cut at a word separator and keeps the batch', async () => {
+  const runtime = {
+    installation: async () => ({ kind: 'available', version: '1.0.0' }),
+    tools: async () => ({ kind: 'ok', items: [{ name: 'tool', description: `${'x'.repeat(511)} next` }, { name: 'other' }] }),
+  };
+  assert.deepEqual(await inventory('stub', process.cwd(), 'tools', new Map([['stub', { runtime }]])), {
+    status: 'ok', partial: true, items: [{ name: 'tool', description: 'x'.repeat(511) }, { name: 'other' }],
+  });
+});
+
 test('inventory bounds item count, marks partial results and rejects missing readers', async () => {
   const runtime = {
     installation: async () => ({ kind: 'available', version: '1.0.0' }),
@@ -288,6 +298,15 @@ test('a long native execution streams all steps beyond the former record budget'
   // Wait for bridge close and independently verify that its fake CLI is gone.
   const pid = Number(await readFile(join(cli.cwd, 'fixture-pressure-pid'), 'utf8'));
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+});
+
+test('failed native manual compaction does not report a history compaction', { timeout: 10000 }, async t => {
+  const cli = await fakeCLI(t, 'claude');
+  const frames = await run(t, undefined, {
+    ...cli, env: { ...cli.env, KK_FIXTURE_COMPACT_FAIL: '1' }, nativeSessionId: 'saved-session', runtime: 'claude', type: 'compact',
+  });
+  assert.deepEqual(frames.map(f => f.type), ['session', 'ended']);
+  assert.equal(frames.at(-1).outcome.kind, 'failed');
 });
 
 test('probe and native open agree on questions at and above the stable floor', { timeout: 20000 }, async t => {

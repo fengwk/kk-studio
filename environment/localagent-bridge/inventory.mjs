@@ -13,7 +13,7 @@ function safeLabel(value, max) {
   let text = '';
   let count = 0;
   for (const character of cleaned) {
-    if (count === max) return { text, truncated: true };
+    if (count === max) return { text: text.trimEnd(), truncated: true };
     text += character;
     count++;
   }
