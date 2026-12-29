@@ -10,6 +10,8 @@ import (
 	goruntime "runtime"
 	"strings"
 	"testing"
+
+	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
 
 // writeReviewJSON decodes the review an approval carries.
@@ -212,35 +214,52 @@ func TestWriteDisclosesLossyDecode(t *testing.T) {
 	}
 }
 
-// Content identical to the decoded file changes nothing, so the write is refused before it runs.
-// A lossy file makes this reachable: its decoded text round-trips to different bytes.
-func TestWriteRejectsContentIdenticalToDecodedFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "lossy.txt")
-	if err := os.WriteFile(path, []byte("bad: \xff\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	before := mustRead(t, path)
-	result := invokeCoding(t, Provider{}, "fs.write", map[string]any{"path": path, "content": "bad: \ufffd\n"}, nil)
-	if !result.Error || !strings.Contains(result.Contents[0].Text, "identical to the current file") || !strings.Contains(result.Contents[0].Text, "nothing was written") {
-		t.Fatalf("write=%#v", result)
-	}
-	if !strings.Contains(result.Contents[0].Text, "The tool was not executed.") || !strings.Contains(string(result.Details), `"code":"INVALID_ARGUMENT"`) || strings.Contains(result.Contents[0].Text, "cannot be confirmed") {
-		t.Fatalf("write result=%#v", result)
-	}
-	if after := mustRead(t, path); string(after) != string(before) {
-		t.Fatalf("refused write changed the file: %x", after)
-	}
-	preview := invokeCoding(t, Provider{}, "fs.write.preview", map[string]any{"path": path, "content": "bad: \ufffd\n"}, nil)
-	if !preview.Error || !strings.Contains(string(preview.Details), `"code":"INVALID_ARGUMENT"`) {
-		t.Fatalf("preview=%#v", preview)
-	}
-	clean := filepath.Join(filepath.Dir(path), "clean.txt")
-	if err := os.WriteFile(clean, []byte("same\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	result = invokeCoding(t, Provider{}, "fs.write", map[string]any{"path": clean, "content": "same\n"}, nil)
-	if !result.Error || !strings.Contains(result.Contents[0].Text, "The tool was not executed.") {
-		t.Fatalf("clean=%#v", result)
+func TestWriteReviewsExistenceAndRawBytes(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, content, after, diff string
+		exists, lossy                      bool
+	}{
+		{name: "empty", diff: "Create an empty file"},
+		{name: "BOM only file", content: "\ufeff", after: "\ufeff", diff: "only a byte order mark"},
+		{name: "add BOM", before: "same\n", content: "\ufeffsame\n", after: "\ufeffsame\n", diff: "Add a byte order mark", exists: true},
+		{name: "lossy bytes", before: "bad: \xff\n", content: "bad: \ufffd\n", after: "bad: \ufffd\n", diff: "decoded text is unchanged", exists: true, lossy: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "file.txt")
+			if tc.exists {
+				if err := os.WriteFile(path, []byte(tc.before), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			args := map[string]any{"path": path, "content": tc.content}
+			preview := invokeCoding(t, Provider{}, "fs.write.preview", args, nil)
+			if preview.Error {
+				t.Fatalf("preview=%#v", preview)
+			}
+			review := writeReviewJSON(t, preview.Contents[0].JSON)
+			if !strings.Contains(review.Diff, tc.diff) || (review.LossyDecode != nil) != tc.lossy {
+				t.Fatalf("review=%+v", review)
+			}
+			var expected *runtime.ExpectedFile
+			if tc.exists {
+				if review.SHA256 == nil || *review.SHA256 != sha256Hex([]byte(tc.before)) || string(mustRead(t, path)) != tc.before {
+					t.Fatalf("preview did not retain the original bytes and hash: %+v", review)
+				}
+				expected = &runtime.ExpectedFile{Path: review.Path, SHA256: *review.SHA256}
+			} else if _, err := os.Stat(path); review.SHA256 != nil || !os.IsNotExist(err) {
+				t.Fatalf("preview must not create the file: review=%+v stat=%v", review, err)
+			}
+			result := invokeCoding(t, Provider{}, "fs.write", args, expected)
+			if result.Error || string(mustRead(t, path)) != tc.after {
+				t.Fatalf("write=%#v, want bytes %x", result, tc.after)
+			}
+			for _, capability := range []string{"fs.write.preview", "fs.write"} {
+				result = invokeCoding(t, Provider{}, capability, args, nil)
+				if !result.Error || !strings.Contains(result.Contents[0].Text, unchangedFileMessage) || !strings.Contains(result.Contents[0].Text, "The tool was not executed.") || !strings.Contains(string(result.Details), `"code":"INVALID_ARGUMENT"`) {
+					t.Fatalf("%s accepted identical bytes: %#v", capability, result)
+				}
+			}
+		})
 	}
 }
 
