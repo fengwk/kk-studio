@@ -1,25 +1,30 @@
 package fun.fengwk.kkstudio.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.Container.ExecResult;
+import org.postgresql.util.PSQLException;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
-import org.testcontainers.utility.MountableFile;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * 全新安装 Schema 契约：在测试自己拥有的临时 PostgreSQL 里经 Flyway（生产建库的同一条路径）执行全部版本迁移，再用 SQL 探针（{@code
@@ -31,18 +36,13 @@ class FreshInstallSchemaContractTest {
   private static final String DATABASE = "kkstudio_schema_fresh_install";
   private static final String USERNAME = "kkstudio_schema";
   private static final String MIGRATION_LOCATION = "classpath:db/migration";
-  private static final String PROBE_RESOURCE =
-      "fun/fengwk/kkstudio/schema/fresh-install-probes.sql";
-  private static final String PROBE_CONTAINER_PATH = "/tmp/fresh-install-probes.sql";
 
   @SuppressWarnings("resource")
   private static final PostgreSQLContainer POSTGRES =
       new PostgreSQLContainer(DockerImageName.parse(POSTGRES_IMAGE))
           .withDatabaseName(DATABASE)
           .withUsername(USERNAME)
-          .withPassword(USERNAME)
-          .withCopyFileToContainer(
-              MountableFile.forClasspathResource(PROBE_RESOURCE, 0644), PROBE_CONTAINER_PATH);
+          .withPassword(USERNAME);
 
   @BeforeAll
   static void applyFreshInstallBaseline() {
@@ -142,27 +142,69 @@ class FreshInstallSchemaContractTest {
 
   @Test
   void postgresRejectsInvalidWritesThroughTheContractProbes() throws Exception {
-    ExecResult result =
-        POSTGRES.execInContainer(
-            "psql",
-            "-X",
-            "-q",
-            "-A",
-            "-t",
-            "-v",
-            "ON_ERROR_STOP=1",
-            "-U",
-            USERNAME,
-            "-d",
-            DATABASE,
-            "-f",
-            PROBE_CONTAINER_PATH);
-    assertEquals(
-        0,
-        result.getExitCode(),
-        () -> "probe run failed:\n" + result.getStdout() + result.getStderr());
-    assertTrue(
-        result.getStdout().contains("PASS target V1 database contract probes"),
-        () -> "probe run reported no V1 contract PASS marker:\n" + result.getStdout());
+    try (var input = getClass().getResourceAsStream("fresh-install-probes.sql");
+        Connection connection =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        Statement statement = connection.createStatement()) {
+      assertNotNull(input);
+      String script =
+          Pattern.compile(":uid\\(([0-9]+)\\)")
+              .matcher(new String(input.readAllBytes(), StandardCharsets.UTF_8))
+              .replaceAll(match -> "'" + new UUID(0, Long.parseLong(match.group(1))) + "'::uuid");
+      connection.setAutoCommit(false);
+      try {
+        int checked = 0;
+        for (String sql : script.strip().split("(?m);\\h*$")) {
+          if (statement.execute(sql)) {
+            try (ResultSet rows = statement.getResultSet()) {
+              assertTrue(rows.next(), () -> "empty probe: " + sql);
+              do {
+                checkProbe(connection, rows);
+                checked++;
+              } while (rows.next());
+            }
+          }
+          assertTrue(
+              !statement.getMoreResults() && statement.getUpdateCount() == -1,
+              () -> "expected one statement per probe: " + sql);
+        }
+        assertTrue(checked > 0, "no V1 contract probes ran");
+      } finally {
+        connection.rollback();
+      }
+    }
+  }
+
+  private static void checkProbe(Connection connection, ResultSet row) throws SQLException {
+    String label = row.getString(1);
+    int columns = row.getMetaData().getColumnCount();
+    if (columns == 2) {
+      assertEquals(Boolean.TRUE, row.getObject(2), label);
+      return;
+    }
+    assertTrue(columns == 3 || columns == 4, label);
+    String sql = row.getString(2);
+    Savepoint before = connection.setSavepoint();
+    try (Statement write = connection.createStatement()) {
+      PSQLException failure =
+          assertThrows(
+              PSQLException.class,
+              () -> {
+                write.execute(sql);
+                // 在本次探针内检查延迟约束，避免污染后续用例。
+                write.execute("set constraints all immediate");
+              },
+              label);
+      assertEquals(row.getString(3), failure.getSQLState(), label);
+      if (columns == 4) {
+        var details = failure.getServerErrorMessage();
+        assertNotNull(details, label);
+        assertEquals(row.getString(4), details.getConstraint(), label);
+      }
+    } finally {
+      connection.rollback(before);
+      connection.releaseSavepoint(before);
+    }
   }
 }
