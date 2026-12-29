@@ -578,17 +578,16 @@ class ChatSpaceOperationAdmissionPostgresTest {
 
     Fixture other = fixture("delete");
     guard.occupied.add(other.threadId());
-    long version = spaces.requireMember(other.actor(), other.spaceId()).treeVersion();
     var sessions = context.getBean(ChatSpaceSessions.class);
     DomainException deleteConflict =
         assertThrows(
             DomainException.class,
-            () -> sessions.delete(other.actor(), other.spaceId(), other.sessionId(), version));
+            () -> sessions.delete(other.actor(), other.spaceId(), other.sessionId(), null));
     assertEquals(OCCUPANCY_REASON, deleteConflict.reason());
     assertTrue(placementExists(other.sessionId()));
 
     guard.occupied.remove(other.threadId());
-    assertEquals(1, sessions.delete(other.actor(), other.spaceId(), other.sessionId(), version));
+    sessions.delete(other.actor(), other.spaceId(), other.sessionId(), null);
     assertTrue(!placementExists(other.sessionId()));
   }
 

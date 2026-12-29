@@ -79,9 +79,9 @@ public class ChatSpaceForks {
       WorkspaceMode workspaceMode,
       @Nullable UUID groupId) {}
 
-  public record Created(UUID sessionId, UUID threadId, String treeVersion) {}
+  public record Created(UUID sessionId, UUID threadId) {}
 
-  private record Receipt(String requestHash, long createdTreeVersion) {}
+  private record Receipt(String requestHash) {}
 
   private record Prepared(@Nullable HostStamp stamp, @Nullable Checkout checkout) {}
 
@@ -157,8 +157,7 @@ public class ChatSpaceForks {
                       "IDEMPOTENCY_KEY_REUSED",
                       "Creation key already used for a different request");
                 }
-                return Optional.of(
-                    new Created(session, thread, Long.toString(replay.get().createdTreeVersion())));
+                return Optional.of(new Created(session, thread));
               }
               requireValidSourceCut(request);
               threadOperations.requireFree(request.sourceThreadId());
@@ -181,8 +180,7 @@ public class ChatSpaceForks {
                       "IDEMPOTENCY_KEY_REUSED",
                       "Creation key already used for a different request");
                 }
-                return new Created(
-                    session, thread, Long.toString(replay.get().createdTreeVersion()));
+                return new Created(session, thread);
               }
               threadOperations.requireFreeForBranch(request.sourceThreadId());
               if (prepared.stamp() == null) {
@@ -190,7 +188,7 @@ public class ChatSpaceForks {
               }
               UUID group = ChatSpaceGroups.resolve(jdbc, target, request.groupId());
               directories.requireCurrent(prepared.stamp());
-              long version = spaces.advanceTree(target);
+              spaces.directoryChanged(target);
               acceptance.createForkedSession(
                   session,
                   thread,
@@ -202,9 +200,9 @@ public class ChatSpaceForks {
                       jdbc.sql(
                               """
               insert into chat_space_session (space_id, group_id, position, session_id,
-                  environment_id, cwd, workspace_mode, created_by_user_id, request_hash, created_tree_version)
+                  environment_id, cwd, workspace_mode, created_by_user_id, request_hash)
               select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
-                  :cwd, :mode, :actor, :hash, :version
+                  :cwd, :mode, :actor, :hash
               from chat_space_session where space_id = :space and group_id = :group
               """)
                           .param("space", target)
@@ -215,7 +213,6 @@ public class ChatSpaceForks {
                           .param("mode", request.workspaceMode().name())
                           .param("actor", actor)
                           .param("hash", hash)
-                          .param("version", version)
                           .update());
               if (request.workspaceMode() == WorkspaceMode.MANAGED) {
                 HostWorkspace.Checkout checkout =
@@ -223,7 +220,7 @@ public class ChatSpaceForks {
                 ChatSpaceSessionCreation.insertManagedThreadWorkspace(
                     jdbc, session, thread, checkout.directory(), checkout.commit());
               }
-              return new Created(session, thread, Long.toString(version));
+              return new Created(session, thread);
             }));
   }
 

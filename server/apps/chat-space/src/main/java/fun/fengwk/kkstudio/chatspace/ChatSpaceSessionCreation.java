@@ -545,7 +545,7 @@ public class ChatSpaceSessionCreation {
                     jdbc, sessionId, branchThread, files.cwd(), files.initialCommit());
               }
               if (!replay) {
-                spaces.advanceTree(space);
+                spaces.directoryChanged(space);
               }
               if (afterAccept != null) {
                 afterAccept.run();
@@ -677,7 +677,7 @@ public class ChatSpaceSessionCreation {
             .param("group", targetGroup)
             .query(Integer.class)
             .single();
-    long version = spaces.advanceTree(space);
+    spaces.directoryChanged(space);
     UUID commandId = opening == null ? null : opening.idempotencyKey();
     acceptance.createSession(
         sessionId,
@@ -689,9 +689,8 @@ public class ChatSpaceSessionCreation {
             jdbc.sql(
                     """
             insert into chat_space_session (space_id, group_id, position, session_id,
-              environment_id, cwd, workspace_mode, created_by_user_id, request_hash,
-              created_tree_version)
-            values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor,:hash,:version)
+              environment_id, cwd, workspace_mode, created_by_user_id, request_hash)
+            values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor,:hash)
             """)
                 .param("space", space)
                 .param("group", targetGroup)
@@ -702,14 +701,13 @@ public class ChatSpaceSessionCreation {
                 .param("mode", mode.name())
                 .param("actor", actor)
                 .param("hash", hash)
-                .param("version", version)
                 .update(),
         imageLimit,
         space);
     if (mode == WorkspaceMode.MANAGED) {
       insertManagedThreadWorkspace(jdbc, sessionId, threadId, placement.cwd(), initialCommit);
     }
-    return new ChatSpaceSessionCreatedDTO(sessionId, threadId, Long.toString(version), commandId);
+    return new ChatSpaceSessionCreatedDTO(sessionId, threadId, commandId);
   }
 
   static void insertManagedThreadWorkspace(
@@ -740,14 +738,13 @@ public class ChatSpaceSessionCreation {
       throw DomainException.conflict(
           "IDEMPOTENCY_KEY_REUSED", "Creation key already used for a different request");
     }
-    return new ChatSpaceSessionCreatedDTO(
-        session, thread, Long.toString(original.createdTreeVersion()), commandId);
+    return new ChatSpaceSessionCreatedDTO(session, thread, commandId);
   }
 
   private Optional<Receipt> receipt(UUID space, UUID session) {
     return jdbc.sql(
             """
-        select request_hash, created_tree_version
+        select request_hash
         from chat_space_session where space_id = :space and session_id = :session
         """)
         .param("space", space)
@@ -781,5 +778,5 @@ public class ChatSpaceSessionCreation {
     return agent;
   }
 
-  private record Receipt(String requestHash, long createdTreeVersion) {}
+  private record Receipt(String requestHash) {}
 }

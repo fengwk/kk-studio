@@ -24,16 +24,14 @@ import java.util.stream.Stream;
 @Service
 public class ChatSpaceService {
   static final String CHANGED_TOPIC = "chat_space_changed";
-  private static final String COLUMNS =
-      "id, title, default_for_user_id, archived_at, version, tree_version";
+  private static final String COLUMNS = "id, title, default_for_user_id, archived_at, version";
 
   public record Space(
       UUID id,
       String title,
       @Nullable UUID defaultForUserId,
       @Nullable Instant archivedAt,
-      long version,
-      long treeVersion) {}
+      long version) {}
 
   public record Member(UUID userId, Role role) {}
 
@@ -197,15 +195,8 @@ public class ChatSpaceService {
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
-  public long advanceTree(UUID spaceId) {
-    long version =
-        jdbc.sql(
-                "update chat_space set updated_at = current_timestamp, tree_version = tree_version + 1 where id = :space returning tree_version")
-            .param("space", spaceId)
-            .query(Long.class)
-            .single();
+  public void directoryChanged(UUID spaceId) {
     changed(spaceId);
-    return version;
   }
 
   private boolean hasDefault(UUID actor) {
@@ -288,9 +279,18 @@ public class ChatSpaceService {
     return enabled;
   }
 
+  void lockDirectoryMember(UUID actor, UUID spaceId) {
+    lockEnabled(actor);
+    lockRole(actor, spaceId, false);
+  }
+
   private Role lockRole(UUID actor, UUID spaceId) {
+    return lockRole(actor, spaceId, true);
+  }
+
+  private Role lockRole(UUID actor, UUID spaceId, boolean exclusive) {
     var membership =
-        relations.lockMembership(spaceId, actor, true).orElseThrow(ChatSpaceService::notFound);
+        relations.lockMembership(spaceId, actor, exclusive).orElseThrow(ChatSpaceService::notFound);
     if (membership.archived()) {
       throw SpaceAccess.spaceArchived();
     }

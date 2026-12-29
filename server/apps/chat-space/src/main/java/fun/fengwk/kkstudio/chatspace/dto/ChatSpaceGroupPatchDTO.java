@@ -1,3 +1,3 @@
 package fun.fengwk.kkstudio.chatspace.dto;
 
-public record ChatSpaceGroupPatchDTO(String name, String expectedTreeVersion) {}
+public record ChatSpaceGroupPatchDTO(String name, String expectedName) {}

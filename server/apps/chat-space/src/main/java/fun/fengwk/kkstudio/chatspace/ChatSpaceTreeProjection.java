@@ -48,7 +48,6 @@ public class ChatSpaceTreeProjection {
             .anyMatch(session -> session.workspaceMode() == WorkspaceMode.MANAGED);
     Map<UUID, String> managedCwds = hasManaged ? workspaces.findManagedCwds(spaceId) : Map.of();
     return new ChatSpaceTreeDTO(
-        Long.toString(raw.treeVersion()),
         raw.groups().stream()
             .map(
                 group ->

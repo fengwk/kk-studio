@@ -40,25 +40,39 @@ public class ChatSpaceSessions {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public long rename(UUID actor, UUID space, UUID session, String title, long expectedTreeVersion) {
-    requireVersion(spaces.lockMember(actor, space), expectedTreeVersion);
+  public void rename(UUID actor, UUID space, ChatSpaceDirectory.Rename command) {
+    spaces.lockDirectoryMember(actor, space);
+    UUID session = command.id();
+    if (command.expectedValue() == null) {
+      throw DomainException.validation("expectedTitle", "Original title is required");
+    }
     jdbc.sql(
             """
-        select session_id from chat_space_session where space_id = :space
-          and session_id = :session for update
+        select i.session_id from chat_space_session i join chat_space_group g on g.id = i.group_id
+          where i.space_id = :space and i.session_id = :session and g.kind <> 'TRASH' for update of i
         """)
         .param("space", space)
         .param("session", session)
         .query(UUID.class)
         .optional()
         .orElseThrow(ChatSpaceService::notFound);
-    harness.renameSession(new RenameSessionCommand(session, title));
-    return spaces.advanceTree(space);
+    String current =
+        jdbc.sql("select title from harness_session where id = :id for update")
+            .param("id", session)
+            .query(String.class)
+            .single();
+    var rename = new RenameSessionCommand(session, command.value());
+    if (current.equals(rename.name())) {
+      return;
+    }
+    ChatSpaceDirectory.requireOriginal(current, command.expectedValue());
+    harness.renameSession(rename);
+    spaces.directoryChanged(space);
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public long delete(UUID actor, UUID space, UUID session, long expectedTreeVersion) {
-    requireVersion(spaces.lockMember(actor, space), expectedTreeVersion);
+  public void delete(UUID actor, UUID space, UUID session, @Nullable UUID expectedGroupId) {
+    spaces.lockMember(actor, space);
     var placement =
         jdbc.sql(
                 """
@@ -70,6 +84,8 @@ public class ChatSpaceSessions {
             .query(Placement.class)
             .optional()
             .orElseThrow(ChatSpaceService::notFound);
+    ChatSpaceDirectory.requireOriginal(
+        placement.groupId(), ChatSpaceGroups.resolve(jdbc, space, expectedGroupId));
     jdbc.sql(
             """
         select session_id from chat_space_session where space_id = :space
@@ -96,7 +112,7 @@ public class ChatSpaceSessions {
     }
     threadOperations.requireFreeSession(session);
     deletion.deleteSession(session, ids -> deletePlacements(space, ids));
-    return spaces.advanceTree(space);
+    spaces.directoryChanged(space);
   }
 
   private void deletePlacements(UUID space, List<UUID> sessionIds) {
@@ -131,12 +147,6 @@ public class ChatSpaceSessions {
           .param("group", removed.groupId())
           .param("position", removed.position())
           .update();
-    }
-  }
-
-  private static void requireVersion(ChatSpaceService.Space space, long expected) {
-    if (space.treeVersion() != expected) {
-      throw DomainException.versionConflict("chat-space-tree", expected, space.treeVersion());
     }
   }
 }

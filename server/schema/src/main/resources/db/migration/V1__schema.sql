@@ -2232,7 +2232,6 @@ create table chat_space (
     archived_at          timestamptz(3),
     unarchived_at        timestamptz(3),
     version              bigint          not null default 0,
-    tree_version         bigint          not null default 0,
     created_at           timestamptz(3)  not null default current_timestamp,
     updated_at           timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space primary key (id),
@@ -2240,7 +2239,7 @@ create table chat_space (
     constraint fk_chat_space_default_user foreign key (default_for_user_id)
         references studio_user (id) on delete restrict,
     constraint ck_chat_space_title check (btrim(title) <> ''),
-    constraint ck_chat_space_versions check (version >= 0 and tree_version >= 0),
+    constraint ck_chat_space_version check (version >= 0),
     constraint ck_chat_space_default_active check (default_for_user_id is null or archived_at is null)
 );
 
@@ -2251,7 +2250,6 @@ comment on column chat_space.default_for_user_id is '该用户唯一的默认空
 comment on column chat_space.archived_at is '归档时间；为空表示活跃';
 comment on column chat_space.unarchived_at is '最近一次取消归档时间；从未取消归档时为空';
 comment on column chat_space.version is '空间配置版本，不因目录结构变化递增';
-comment on column chat_space.tree_version is '目录结构版本，结构写在空间行锁内递增';
 comment on column chat_space.created_at is '创建时间';
 comment on column chat_space.updated_at is '更新时间';
 
@@ -2421,7 +2419,6 @@ create table chat_space_session (
     workspace_mode        varchar(16)     not null,
     created_by_user_id    uuid            not null,
     request_hash          char(64),
-    created_tree_version  bigint,
     created_at            timestamptz(3)  not null default current_timestamp,
     updated_at            timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_session primary key (session_id),
@@ -2445,11 +2442,6 @@ create table chat_space_session (
     ),
     constraint ck_chat_space_session_workspace_mode check (workspace_mode in ('MANAGED', 'EXISTING')),
     constraint ck_chat_space_session_position check (position >= 0),
-    constraint ck_chat_space_session_create check (
-        (request_hash is null and created_tree_version is null) or
-        (request_hash is not null and created_tree_version is not null
-            and created_tree_version > 0)
-    ),
     constraint ck_chat_space_session_request_hash check (
         request_hash is null or request_hash ~ '^[0-9a-f]{64}$'
     )
@@ -2467,8 +2459,7 @@ comment on column chat_space_session.environment_id is 'Session 创建时绑定�
 comment on column chat_space_session.cwd is 'EXISTING 绑定的共享工作目录；MANAGED 恒为 NULL，实际目录按公开 Thread 记录';
 comment on column chat_space_session.workspace_mode is '目录模式：MANAGED 托管分支目录，EXISTING 共享已有目录';
 comment on column chat_space_session.created_by_user_id is '创建该放置的账号';
-comment on column chat_space_session.request_hash is '可选创建请求摘要，与 created_tree_version 成对保存';
-comment on column chat_space_session.created_tree_version is '创建请求首次提交后的树版本';
+comment on column chat_space_session.request_hash is '可选创建请求摘要';
 comment on column chat_space_session.created_at is '创建时间';
 comment on column chat_space_session.updated_at is '更新时间';
 
