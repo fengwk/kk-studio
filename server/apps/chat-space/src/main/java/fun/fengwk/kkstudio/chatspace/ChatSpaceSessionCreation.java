@@ -666,15 +666,15 @@ public class ChatSpaceSessionCreation {
       BranchSettings settings,
       @Nullable OpeningTurn opening,
       @Nullable Integer imageLimit) {
-    requireGroup(space, group);
+    UUID targetGroup = ChatSpaceGroups.resolve(jdbc, space, group);
     int position =
         jdbc.sql(
                 """
         select coalesce(max(position) + 1, 0) from chat_space_session
-        where space_id = :space and group_id is not distinct from :group
+        where space_id = :space and group_id = :group
         """)
             .param("space", space)
-            .param("group", group)
+            .param("group", targetGroup)
             .query(Integer.class)
             .single();
     long version = spaces.advanceTree(space);
@@ -694,7 +694,7 @@ public class ChatSpaceSessionCreation {
             values (:space,:group,:position,:session,:environment,:cwd,:mode,:actor,:hash,:version)
             """)
                 .param("space", space)
-                .param("group", group)
+                .param("group", targetGroup)
                 .param("position", position)
                 .param("session", id)
                 .param("environment", placement.environmentId())
@@ -727,15 +727,7 @@ public class ChatSpaceSessionCreation {
   }
 
   void requireGroup(UUID space, @Nullable UUID group) {
-    if (group != null
-        && jdbc.sql("select id from chat_space_group where space_id = :space and id = :group")
-            .param("space", space)
-            .param("group", group)
-            .query(UUID.class)
-            .optional()
-            .isEmpty()) {
-      throw DomainException.notFound("chat-space-group", "Group does not exist");
-    }
+    ChatSpaceGroups.resolve(jdbc, space, group);
   }
 
   private @Nullable ChatSpaceSessionCreatedDTO replay(

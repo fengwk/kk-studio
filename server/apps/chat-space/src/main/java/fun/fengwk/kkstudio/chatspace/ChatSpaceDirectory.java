@@ -52,7 +52,30 @@ public class ChatSpaceDirectory {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Directory list(UUID actor, UUID spaceId) {
     var space = spaces.requireMember(actor, spaceId);
-    return new Directory(space.treeVersion(), groups(spaceId), sessions(spaceId));
+    UUID root = ChatSpaceGroups.root(jdbc, spaceId);
+    return new Directory(
+        space.treeVersion(),
+        groups(spaceId).stream()
+            .map(
+                group ->
+                    root.equals(group.parentId())
+                        ? new Group(group.id(), null, group.name(), group.position())
+                        : group)
+            .toList(),
+        sessions(spaceId).stream()
+            .map(
+                session ->
+                    root.equals(session.groupId())
+                        ? new Session(
+                            session.id(),
+                            null,
+                            session.position(),
+                            session.environmentId(),
+                            session.workspaceMode(),
+                            session.cwd(),
+                            session.createdByUserId())
+                        : session)
+            .toList());
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -61,10 +84,10 @@ public class ChatSpaceDirectory {
     requireRequest(request);
     requireTreeVersion(space, request.expectedTreeVersion());
     var allGroups = groups(spaceId);
-    requireParent(allGroups, request.parentId());
+    UUID parent = ChatSpaceGroups.resolve(jdbc, spaceId, request.parentId());
     String name = validName(request.name());
     UUID id = UUID.randomUUID();
-    int position = siblingGroups(allGroups, request.parentId()).size();
+    int position = siblingGroups(allGroups, parent).size();
     try {
       jdbc.sql(
               """
@@ -73,7 +96,7 @@ public class ChatSpaceDirectory {
               """)
           .param("id", id)
           .param("space", spaceId)
-          .param("parent", request.parentId())
+          .param("parent", parent)
           .param("name", name)
           .param("position", position)
           .update();
@@ -113,14 +136,14 @@ public class ChatSpaceDirectory {
       UUID actor,
       UUID spaceId,
       UUID groupId,
-      @Nullable UUID parentId,
+      @Nullable UUID requestedParent,
       int position,
       long expectedTreeVersion) {
     var space = spaces.lockMember(actor, spaceId);
     requireTreeVersion(space, expectedTreeVersion);
     var allGroups = groups(spaceId);
     Group source = requireGroup(allGroups, groupId);
-    requireParent(allGroups, parentId);
+    UUID parentId = ChatSpaceGroups.resolve(jdbc, spaceId, requestedParent);
     requireAcyclic(allGroups, groupId, parentId);
 
     boolean sameParent = Objects.equals(source.parentId(), parentId);
@@ -201,13 +224,12 @@ public class ChatSpaceDirectory {
       UUID actor,
       UUID spaceId,
       UUID sessionId,
-      @Nullable UUID groupId,
+      @Nullable UUID requestedGroup,
       int position,
       long expectedTreeVersion) {
     var space = spaces.lockMember(actor, spaceId);
     requireTreeVersion(space, expectedTreeVersion);
-    var allGroups = groups(spaceId);
-    requireParent(allGroups, groupId);
+    UUID groupId = ChatSpaceGroups.resolve(jdbc, spaceId, requestedGroup);
     var allSessions = sessions(spaceId);
     Session source = requireSession(allSessions, sessionId);
     boolean sameGroup = Objects.equals(source.groupId(), groupId);
@@ -249,7 +271,7 @@ public class ChatSpaceDirectory {
 
   private List<Group> groups(UUID spaceId) {
     return jdbc.sql(
-            "select id, parent_group_id, name, position from chat_space_group where space_id = :space order by parent_group_id nulls first, position, id")
+            "select id, parent_group_id, name, position from chat_space_group where space_id = :space and kind = 'NORMAL' order by parent_group_id, position, id")
         .param("space", spaceId)
         .query(
             (rs, row) ->
@@ -266,9 +288,10 @@ public class ChatSpaceDirectory {
             """
             select session_id, group_id, position, environment_id, workspace_mode, cwd,
                    created_by_user_id
-            from chat_space_session where space_id = :space
-            order by group_id nulls first, position, session_id
+            from chat_space_session where space_id = :space and group_id <> :trash
+            order by group_id, position, session_id
             """)
+        .param("trash", ChatSpaceGroups.trash(jdbc, spaceId))
         .param("space", spaceId)
         .query(
             (rs, row) ->
@@ -295,12 +318,6 @@ public class ChatSpaceDirectory {
         .filter(session -> session.id().equals(id))
         .findFirst()
         .orElseThrow(() -> notFound(SESSION_RESOURCE));
-  }
-
-  private static void requireParent(List<Group> groups, @Nullable UUID parentId) {
-    if (parentId != null && groups.stream().noneMatch(group -> group.id().equals(parentId))) {
-      throw notFound(GROUP_RESOURCE);
-    }
   }
 
   private static void requireAcyclic(List<Group> groups, UUID groupId, @Nullable UUID parentId) {

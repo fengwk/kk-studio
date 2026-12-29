@@ -1408,6 +1408,12 @@ class ChatSpacePostgresIntegrationTest {
       assertEquals(a.getFirst().id(), b.getFirst().id());
       assertEquals(actor, a.getFirst().defaultForUserId());
       assertEquals(
+          List.of("ROOT", "TRASH"),
+          jdbc.sql("select kind from chat_space_group where space_id=:space order by kind")
+              .param("space", a.getFirst().id())
+              .query(String.class)
+              .list());
+      assertEquals(
           "DEFAULT_SPACE",
           assertThrows(
                   DomainException.class,

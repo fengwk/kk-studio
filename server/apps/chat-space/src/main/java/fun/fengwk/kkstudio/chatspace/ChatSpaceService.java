@@ -235,6 +235,15 @@ public class ChatSpaceService {
           .param("space", id)
           .param("actor", actor)
           .update();
+      jdbc.sql(
+              """
+          insert into chat_space_group (id, space_id, kind, name)
+          values (:root, :space, 'ROOT', 'ROOT'), (:trash, :space, 'TRASH', 'TRASH')
+          """)
+          .param("root", UUID.randomUUID())
+          .param("trash", UUID.randomUUID())
+          .param("space", id)
+          .update();
       changed(id);
     }
     return result;

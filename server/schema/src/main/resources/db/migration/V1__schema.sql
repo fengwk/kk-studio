@@ -2376,9 +2376,10 @@ create table chat_space_group (
     id               uuid            not null,
     space_id         uuid            not null,
     parent_group_id  uuid,
+    kind             varchar(16)     not null default 'NORMAL',
     name             varchar(256)    not null,
     name_key         text            generated always as (lower(btrim(normalize(name, NFKC)))) stored,
-    position         integer         not null,
+    position         integer,
     created_at       timestamptz(3)  not null default current_timestamp,
     updated_at       timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_group primary key (id),
@@ -2388,18 +2389,22 @@ create table chat_space_group (
     constraint fk_chat_space_group_parent foreign key (space_id, parent_group_id)
         references chat_space_group (space_id, id) on delete restrict,
     constraint uk_chat_space_group_name unique nulls not distinct
-        (space_id, parent_group_id, name_key),
+        (space_id, parent_group_id, kind, name_key),
     constraint uk_chat_space_group_position unique nulls not distinct
-        (space_id, parent_group_id, position) deferrable initially deferred,
+        (space_id, parent_group_id, kind, position) deferrable initially deferred,
     constraint ck_chat_space_group_parent check (parent_group_id is distinct from id),
     constraint ck_chat_space_group_name check (btrim(name) <> '' and name_key <> ''),
-    constraint ck_chat_space_group_position check (position >= 0)
+    constraint ck_chat_space_group_kind check (
+        (kind = 'NORMAL' and parent_group_id is not null and position is not null and position >= 0) or
+        (kind in ('ROOT', 'TRASH') and parent_group_id is null and position is null)
+    )
 );
 
 comment on table chat_space_group is '空间目录分组；跨空间父关系由复合外键禁止，事务持空间锁校验无环';
 comment on column chat_space_group.id is '分组 ID';
 comment on column chat_space_group.space_id is '所属 ChatSpace';
-comment on column chat_space_group.parent_group_id is '同一空间的父分组；为空表示顶层';
+comment on column chat_space_group.parent_group_id is '同一空间的父分组；仅 ROOT 和 TRASH 无父级';
+comment on column chat_space_group.kind is 'ROOT 普通目录根；TRASH 垃圾箱；NORMAL 普通分组';
 comment on column chat_space_group.name is '分组名称';
 comment on column chat_space_group.name_key is '同级名称键：lower(btrim(normalize(name, NFKC)))';
 comment on column chat_space_group.position is '同级分组中从零开始的顺序';
@@ -2409,7 +2414,7 @@ comment on column chat_space_group.updated_at is '更新时间';
 create table chat_space_session (
     session_id            uuid            not null,
     space_id              uuid            not null,
-    group_id              uuid,
+    group_id              uuid            not null,
     position              integer         not null,
     environment_id        uuid            not null,
     cwd                   text,
@@ -2456,7 +2461,7 @@ create index idx_chat_space_session_environment
 comment on table chat_space_session is 'Session 在空间中的唯一放置；标题保留在 Session';
 comment on column chat_space_session.session_id is '所属 Session UUID';
 comment on column chat_space_session.space_id is '所属 ChatSpace';
-comment on column chat_space_session.group_id is '同一空间内的分组；为空表示根级';
+comment on column chat_space_session.group_id is '同一空间内的实际分组，根级指向 ROOT';
 comment on column chat_space_session.position is '分组内 Session 序列中从零开始的顺序';
 comment on column chat_space_session.environment_id is 'Session 创建时绑定的环境；删除被引用的环境受限';
 comment on column chat_space_session.cwd is 'EXISTING 绑定的共享工作目录；MANAGED 恒为 NULL，实际目录按公开 Thread 记录';

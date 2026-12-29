@@ -162,7 +162,7 @@ public class ChatSpaceForks {
               }
               requireValidSourceCut(request);
               threadOperations.requireFree(request.sourceThreadId());
-              requireGroup(target, request.groupId());
+              ChatSpaceGroups.resolve(jdbc, target, request.groupId());
               return Optional.<Created>empty();
             });
     if (early.isPresent()) {
@@ -188,7 +188,7 @@ public class ChatSpaceForks {
               if (prepared.stamp() == null) {
                 throw DomainException.notFound("session");
               }
-              requireGroup(target, request.groupId());
+              UUID group = ChatSpaceGroups.resolve(jdbc, target, request.groupId());
               directories.requireCurrent(prepared.stamp());
               long version = spaces.advanceTree(target);
               acceptance.createForkedSession(
@@ -205,10 +205,10 @@ public class ChatSpaceForks {
                   environment_id, cwd, workspace_mode, created_by_user_id, request_hash, created_tree_version)
               select :space, :group, coalesce(max(position) + 1, 0), :session, :environment,
                   :cwd, :mode, :actor, :hash, :version
-              from chat_space_session where space_id = :space and group_id is not distinct from :group
+              from chat_space_session where space_id = :space and group_id = :group
               """)
                           .param("space", target)
-                          .param("group", request.groupId())
+                          .param("group", group)
                           .param("session", id)
                           .param("environment", request.environmentId())
                           .param("cwd", request.cwd())
@@ -271,20 +271,6 @@ public class ChatSpaceForks {
       throw EnvironmentHostQueries.unavailable("Workspace preparation was incomplete");
     }
     return new Prepared(stamp, checkout);
-  }
-
-  private void requireGroup(UUID space, @Nullable UUID groupId) {
-    if (groupId == null) {
-      return;
-    }
-    if (jdbc.sql("select id from chat_space_group where space_id = :space and id = :group")
-        .param("space", space)
-        .param("group", groupId)
-        .query(UUID.class)
-        .optional()
-        .isEmpty()) {
-      throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Target group was not found");
-    }
   }
 
   private Optional<Receipt> receipt(UUID space, UUID session) {
