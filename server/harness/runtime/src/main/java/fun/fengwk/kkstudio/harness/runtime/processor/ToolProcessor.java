@@ -136,7 +136,7 @@ public final class ToolProcessor implements AutoCloseable {
         case ToolPrepare.Step.Preflight preflight -> preflight(claim, preflight, ticket);
         case ToolPrepare.Step.Allowed allowed -> applyPreflightAllow(
             claim, allowed.scope(), allowed.attempt(), allowed.request(), null, ticket);
-        case ToolPrepare.Step.Dispatched dispatched -> launch(claim, dispatched, ticket);
+        case ToolPrepare.Step.Dispatched dispatched -> launch(claim, dispatched, null, ticket);
         case ToolPrepare.Step.Reattach reattach -> launchReattach(claim, reattach, ticket);
       };
     } catch (ClaimLostSignal ignored) {
@@ -211,14 +211,7 @@ public final class ToolProcessor implements AutoCloseable {
     }
     ToolPrepare.Step.Dispatched dispatched =
         new ToolPrepare.Step.Dispatched(scope, attempt, request, ToolApproval.notRequired());
-    if (execution != null) {
-      if (executions.isClosed() || execution.abandoned() || ticket.isSuperseded()) {
-        // Allow 意图提交后 close / cancel 获胜：不 admit，保持 READY 并重排。
-        return rescheduleResult(claim, dispatched, config.admitFailureDelayProvider().get());
-      }
-      return admitAndRun(claim, dispatched, execution, ticket);
-    }
-    return launch(claim, dispatched, ticket);
+    return launch(claim, dispatched, execution, ticket);
   }
 
   /** 内部人工输入工具的冻结结果：READY -&gt; WAITING_INPUT，或契约破坏时确定性失败。 */
@@ -353,11 +346,22 @@ public final class ToolProcessor implements AutoCloseable {
   private ProcessResult launch(
       ClaimedWork claim,
       ToolPrepare.Step.Dispatched dispatched,
+      ToolExecution preflightExecution,
       ClaimAdmissionGuard.Ticket<ToolExecution> ticket) {
-    if (BackgroundShell.matches(dispatched.request())) {
+    boolean background = BackgroundShell.matches(dispatched.request());
+    if ((preflightExecution != null || background)
+        && (executions.isClosed()
+            || ticket.isSuperseded()
+            || (preflightExecution != null && preflightExecution.abandoned()))) {
+      return rescheduleResult(claim, dispatched, config.admitFailureDelayProvider().get());
+    }
+    if (background) {
       return decision(
           workWrites.registerBackgroundShell(
               claim, dispatched.scope().threadId(), dispatched.attempt(), dispatched.request()));
+    }
+    if (preflightExecution != null) {
+      return admitAndRun(claim, dispatched, preflightExecution, ticket);
     }
     ToolExecution execution =
         newExecution(
