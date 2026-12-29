@@ -169,6 +169,24 @@ class BashSurfaceAnalyzerTest {
             settings(List.of(new PermissionRule("*", PermissionAction.DENY)))));
   }
 
+  @Test
+  void distinguishesBracketWordsFromConditionalMarkersAndPreservesDeny() {
+    ToolSettings allow = settings(List.of(new PermissionRule("*", PermissionAction.ALLOW)));
+    ToolSettings deny =
+        new ToolSettings(
+            Map.of(
+                "*",
+                List.of(new PermissionRule("printf done", PermissionAction.DENY)),
+                SHELL,
+                List.of(new PermissionRule("*", PermissionAction.ALLOW))));
+
+    assertEquals(PermissionAction.ALLOW, evaluate("echo tag[[blue; printf done", allow));
+    assertEquals(PermissionAction.DENY, evaluate("echo tag[[blue; printf done", deny));
+    assertEquals(PermissionAction.ASK, evaluate("[[ blue == blue ]]; printf done", allow));
+    assertEquals(PermissionAction.DENY, evaluate("[[ blue == blue ]]; printf done", deny));
+    assertEquals(PermissionAction.DENY, evaluate("printf done; [[ blue == blue", deny));
+  }
+
   private PermissionAction evaluate(String command, ToolSettings settings) {
     String arguments = "{\"command\":" + quote(command) + ",\"workdir\":\"/tmp/environment\"}";
     return evaluator.evaluate(new PermissionEvaluationContext(SHELL, arguments, settings));

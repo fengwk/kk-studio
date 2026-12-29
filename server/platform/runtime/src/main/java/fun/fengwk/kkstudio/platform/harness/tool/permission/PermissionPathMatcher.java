@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.permission;
 
+import fun.fengwk.kkstudio.harness.tool.LexicalTargetPath.PermissionTarget;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionPathPattern;
 
 import java.util.Locale;
@@ -15,11 +16,11 @@ final class PermissionPathMatcher {
 
   private final Map<String, PermissionPathPattern> compiledPatterns = new ConcurrentHashMap<>();
 
-  boolean matches(String pattern, PermissionEvaluator.PathTarget target) {
+  boolean matches(String pattern, PermissionTarget target) {
     Objects.requireNonNull(pattern, "pattern");
     Objects.requireNonNull(target, "target");
-    String path = target.posixPath();
-    if (path.startsWith("//") || path.matches("^[A-Za-z]:/.*")) {
+    String path = target.coordinate();
+    if (target.windows()) {
       pattern = pattern.toLowerCase(Locale.ROOT);
       path = path.toLowerCase(Locale.ROOT);
     }

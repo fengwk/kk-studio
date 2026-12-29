@@ -13,7 +13,10 @@ final class BashSafeRedirections {
       char ch = segment.charAt(i);
       if (quote != 0) {
         text.append(ch);
-        if (ch == '\\' && quote == '"' && i + 1 < segment.length()) {
+        if (ch == '\\'
+            && quote == '"'
+            && i + 1 < segment.length()
+            && BashExecutableToken.isDoubleQuoteEscape(segment.charAt(i + 1))) {
           text.append(segment.charAt(++i));
         } else if (ch == quote) {
           quote = 0;
