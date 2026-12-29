@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { ChevronRight, Folder, FolderOpen, FolderPlus, MessageCircle, MessageSquare, MessageSquarePlus, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useI18n } from '@/shared/i18n'
 import { IconButton } from '@/shared/ui/controls/IconButton'
@@ -74,14 +74,20 @@ export function ChatSpaceTree({
   const handledFocusRequestRef = useRef(0)
   const rows = visibleRows(roots, expanded, filter)
   const selected = rows.find(row => row.id === selection) ?? rows[0]
+  const resolveDrop = useEffectEvent((source: string, target: string | null, y: number) => resolveTreeDrop(roots, index, source, target, y))
+  const moveRow = useEffectEvent((id: string, drop: TreeDrop) => {
+    const row = index.get(id)
+    if (row) { select(id, true); move(row, drop) }
+  })
+  const dragEnabled = writable && !filter.trim()
   useLayoutEffect(() => {
     const element = list.current
-    if (!writable || !element || filter.trim()) return
+    if (!dragEnabled || !element) return
     return bindTreeDrag(element, {
-      resolve: (source, target, y) => resolveTreeDrop(roots, index, source, target, y),
-      move: (id, drop) => { const row = index.get(id); if (row) { select(id, true); move(row, drop) } },
+      resolve: (source, target, y) => resolveDrop(source, target, y),
+      move: (id, drop) => moveRow(id, drop),
     })
-  }, [filter, index, move, roots, select, writable])
+  }, [dragEnabled])
   useEffect(() => {
     if (!menu) return
     const dismiss = (event: PointerEvent) => {

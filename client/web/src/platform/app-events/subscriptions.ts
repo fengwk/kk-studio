@@ -172,8 +172,9 @@ export class SubscriptionRegistry {
     if (entry == null || !startTreeRestart(entry.tree)) {
       return
     }
-    this.send({ type: 'unsubscribe', resource })
-    this.sendSubscribe(entry)
+    if (!this.send({ type: 'unsubscribe', resource }) || !this.sendSubscribe(entry)) {
+      entry.tree.recovering = false
+    }
   }
 
   /** 连接代次切换：作废游标、在途树恢复与自动重订尝试；open 时立即重订全部未暂停资源。 */

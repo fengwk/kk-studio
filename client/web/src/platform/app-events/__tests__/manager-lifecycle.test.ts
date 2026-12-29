@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { relayPublicKey } from '@/platform/mux'
 import { ApplicationEventManager } from '@/platform/app-events/manager'
+import { SubscriptionRegistry } from '@/platform/app-events/subscriptions'
 import {
   PendingRequestLifecycle,
 } from '@/platform/app-events/request-lifecycle'
@@ -136,6 +137,21 @@ describe('tree-recovery state transitions', () => {
     expect(reduceTreeMessage(state, ref, () => true)).toEqual({ type: 'forward' })
     expect(state.projection).toBeNull()
     expect(state.recovering).toBe(false)
+  })
+
+  it('can restart the same tree after a failed subscribe or server resync', () => {
+    const send = vi.fn().mockReturnValue(true)
+    const registry = new SubscriptionRegistry(send, () => true)
+    registry.subscribe(CHAT_SPACE_TREE_A, { getAfterTreeVersion: () => '12' })
+    send.mockClear().mockReturnValueOnce(true).mockReturnValueOnce(false)
+    registry.restartResource(CHAT_SPACE_TREE_A)
+    registry.restartResource(CHAT_SPACE_TREE_A)
+    expect(send.mock.calls.map(([message]) => message.type)).toEqual(['unsubscribe', 'subscribe', 'unsubscribe', 'subscribe'])
+    registry.handleMessage({ type: 'resync', resource: CHAT_SPACE_TREE_A })
+    registry.restartResource(CHAT_SPACE_TREE_A)
+    expect(send).toHaveBeenCalledTimes(6)
+    expect(send.mock.calls[5]?.[0]).toMatchObject({ type: 'subscribe', resource: CHAT_SPACE_TREE_A })
+    expect(send.mock.calls[5]?.[0].afterTreeVersion).toBeUndefined()
   })
 
   it('deduplicates chat-space restarts and drops stale or non-canonical resume versions while recovering', () => {

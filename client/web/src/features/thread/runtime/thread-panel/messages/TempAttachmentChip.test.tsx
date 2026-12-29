@@ -36,6 +36,7 @@ function renderChip(overrides: { archived?: boolean; readArchive?: () => Promise
 describe('TempAttachmentChip', () => {
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it.each([true, false])('allows download but not save in archived spaces (saved: %s)', async saved => {
@@ -46,6 +47,16 @@ describe('TempAttachmentChip', () => {
     fireEvent.click(screen.getByRole('button', { name: '下载 draft.txt' }))
     await waitFor(() => expect(click).toHaveBeenCalledOnce())
     expect(read).toHaveBeenCalledTimes(saved ? 0 : 1)
+  })
+
+  it('downloads through the relay without secure-context randomUUID', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const read = vi.spyOn(tempFileApi, 'readTempFile').mockResolvedValue('Relay')
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    renderChip()
+    fireEvent.click(screen.getByRole('button', { name: '下载 draft.txt' }))
+    await waitFor(() => expect(click).toHaveBeenCalledOnce())
+    expect(read).toHaveBeenCalledOnce()
   })
 
   it('shows a failure for digest mismatch and allows retrying the download', async () => {

@@ -86,18 +86,19 @@ function useRetryCountdown(retryAt: number | null): { remainingSeconds: number }
   const remainingSeconds = retryCountdownSeconds(retryAt, now)
 
   useEffect(() => {
-    if (remainingSeconds === 0) {
-      return undefined
+    if (retryAt == null) return
+    let timer: number | undefined
+    function tick(deadline: number) {
+      const current = Date.now()
+      setNow(current)
+      const remaining = retryCountdownSeconds(deadline, current)
+      if (remaining > 0) {
+        timer = window.setTimeout(() => tick(deadline), deadline - current - (remaining - 1) * 1000)
+      }
     }
-    const current = Date.now()
-    setNow(current)
-    const timer = window.setTimeout(() => {
-      setNow(Date.now())
-    }, Math.max(1, Math.min(1000, 1000 - (current % 1000))))
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [remainingSeconds, retryAt])
+    tick(retryAt)
+    return () => window.clearTimeout(timer)
+  }, [retryAt])
 
   return { remainingSeconds }
 }

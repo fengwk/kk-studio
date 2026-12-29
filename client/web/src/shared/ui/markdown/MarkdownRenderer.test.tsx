@@ -61,6 +61,12 @@ describe('MarkdownRenderer', () => {
     expect(view.container.querySelector('.md-code-shell')).toBeNull()
   })
 
+  it('keeps a single unlabelled fenced line in a block with a copy button', () => {
+    const { container } = render(<MarkdownRenderer content={'```\nhello\n```'} />)
+    expect(container.querySelector('pre code')).toHaveTextContent('hello')
+    expect(container.querySelector('.md-code-copy')).toBeInTheDocument()
+  })
+
   it('renders TS fenced code as a highlighted block', () => {
     const view = render(
       <MarkdownRenderer

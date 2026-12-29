@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { Activity, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import { useAgentThreadController } from '@/features/thread/runtime/controllers/useAgentThreadController'
@@ -3059,6 +3059,58 @@ describe('useAgentThreadController draft restore', () => {
     await waitFor(async () => {
       expect(await readDraftText(THREAD_ID)).toBe('cancelled\n\nnewer user edit')
     })
+  })
+
+  it('merges concurrent HTTP and snapshot deliveries once when the editor has newer input', async () => {
+    const gate = deferred<StopReceiptMergeResult>()
+    const receipt = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [cancelledUserMessage(1, 'cancelled')])
+    applyStopReceiptMock.mockReturnValue(gate.promise)
+    vi.mocked(harnessService.stopThread).mockResolvedValue({
+      status: 'STOPPED', thread: threadFixture(), stoppedThreads: [receipt],
+    } as HarnessThreadStopResultDTO)
+    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    let stopping: Promise<void> | undefined
+    act(() => { stopping = result.current.stopThread() })
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(1))
+    await deliverReceipt(receipt, THREAD_ID)
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(2))
+    act(() => result.current.setDraft([createTextPart('new edit')]))
+    await act(async () => {
+      gate.resolve(recordOf(THREAD_ID, [createTextPart('cancelled')], [receipt.stopRequestId]))
+      await stopping
+    })
+    expect(draftText(result.current.draft)).toBe('cancelled\n\nnew edit')
+  })
+
+  it('settles an in-flight Stop after its Activity hides during receipt application', async () => {
+    const gate = deferred<StopReceiptMergeResult>()
+    const receipt = stopReceipt(THREAD_ID, WIRE_STOP_REQUEST_ID, [])
+    applyStopReceiptMock.mockReturnValue(gate.promise)
+    vi.mocked(harnessService.stopThread).mockResolvedValue({
+      status: 'STOPPED', thread: threadFixture(), stoppedThreads: [receipt],
+    } as HarnessThreadStopResultDTO)
+    let mode: 'visible' | 'hidden' = 'visible'
+    const { result, rerender } = renderHook(() => useTestController(THREAD_ID), {
+      wrapper: ({ children }) => wrapper({ children: <Activity mode={mode}>{children}</Activity> }),
+    })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    let stopping: Promise<void> | undefined
+    act(() => { stopping = result.current.stopThread() })
+    await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(1))
+    expect(result.current.stopPhase).toBe('requesting')
+    mode = 'hidden'
+    rerender()
+    await act(async () => {
+      gate.resolve(recordOf(THREAD_ID, [], [receipt.stopRequestId]))
+      await stopping
+    })
+    mode = 'visible'
+    rerender()
+    await waitFor(() => expect(result.current.stopPhase).toBe('idle'))
+    expect(result.current.stopPending).toBe(false)
   })
 
   it('aligns the editor with the record of a receipt already merged by another tab', async () => {
