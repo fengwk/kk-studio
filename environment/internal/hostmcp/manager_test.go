@@ -303,6 +303,45 @@ func firstText(t *testing.T, result json.RawMessage) string {
 	return envelope.Contents[0].Text
 }
 
+func TestManagerRediscoversExpiredHTTPSession(t *testing.T) {
+	backend := mcp.NewServer(&mcp.Implementation{Name: "expiry", Version: "1"}, nil)
+	var expired atomic.Bool
+	var rejected atomic.Int32
+	var initialized atomic.Int32
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return backend }, nil)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if r.Header.Get("Mcp-Session-Id") != "" && expired.CompareAndSwap(true, false) {
+				rejected.Add(1)
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+		}
+		handler.ServeHTTP(w, r)
+		if r.Method == http.MethodPost && r.Header.Get("Mcp-Session-Id") == "" && w.Header().Get("Mcp-Session-Id") != "" {
+			initialized.Add(1)
+		}
+	}))
+	t.Cleanup(server.Close)
+	manager := newTestManager(t)
+	manager.SetAuthority(newTestAuthority(true).get)
+	t.Cleanup(manager.Close)
+	manager.Publish([]*protocol.McpServer{{Id: "srv", Transport: &protocol.McpServer_Http{Http: &protocol.McpHttp{Url: server.URL}}}})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	request := executionipc.Request{Operation: executionipc.MCPList, Args: []string{"srv"}}
+	if _, err := manager.Handle(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	expired.Store(true)
+	if _, err := manager.Handle(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if initialized.Load() != 2 || rejected.Load() != 1 {
+		t.Fatalf("initialized=%d, rejected=%d; want 2, 1", initialized.Load(), rejected.Load())
+	}
+}
+
 func TestManagerDoesNotReplayProtocolErrorFromToolCall(t *testing.T) {
 	var calls atomic.Int32
 	server := newMCPHTTPServer(t, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {

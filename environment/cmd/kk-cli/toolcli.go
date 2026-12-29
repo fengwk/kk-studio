@@ -88,7 +88,7 @@ func runToolCall(ctx context.Context, group string, op executionipc.Operation, o
 }
 
 func readToolArgumentFile(path string) ([]byte, error) {
-	file, err := os.Open(path)
+	file, _, err := openToolFile(path)
 	if err != nil {
 		return nil, err
 	}

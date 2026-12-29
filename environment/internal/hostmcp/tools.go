@@ -96,7 +96,7 @@ func (s *server) discoverTools(ctx context.Context) (*mcp.ClientSession, []*mcp.
 		return nil, nil, err
 	}
 	tools, err := collectTools(ctx, session)
-	if err != nil && reused && errors.Is(err, mcp.ErrConnectionClosed) {
+	if err != nil && reused && (errors.Is(err, mcp.ErrConnectionClosed) || errors.Is(err, mcp.ErrSessionMissing)) {
 		// Reconnect once when a cached session died (for example after Suspend/Resume)
 		// before any side-effecting tool invocation occurs.
 		session, err = s.reconnect(ctx, session)

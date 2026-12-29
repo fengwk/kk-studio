@@ -220,8 +220,31 @@ func pluginTransferArguments(args []string, files map[string]string, schema json
 	return result, fileKeys, nil
 }
 
+func openToolFile(path string) (*os.File, os.FileInfo, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, errors.New("tool input must be a regular file")
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|toolFileOpenFlags, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err = file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = file.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("tool input must be a regular file")
+	}
+	return file, info, nil
+}
+
 func readPluginText(path string) (string, error) {
-	file, err := os.Open(path)
+	file, _, err := openToolFile(path)
 	if err != nil {
 		return "", err
 	}
@@ -289,13 +312,12 @@ func openPluginFiles(files map[string]string) ([]pluginFile, error) {
 	sort.Strings(keys)
 	for _, key := range keys {
 		path := files[key]
-		file, err := os.Open(path)
+		file, info, err := openToolFile(path)
 		if err != nil {
 			closePluginFiles(opened)
 			return nil, err
 		}
-		info, err := file.Stat()
-		if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > maxPluginTransferSize-total || len(filepath.Base(path)) > 240 {
+		if info.Size() < 0 || info.Size() > maxPluginTransferSize-total || len(filepath.Base(path)) > 240 {
 			_ = file.Close()
 			closePluginFiles(opened)
 			return nil, errors.New("invalid plugin file")
