@@ -1,3 +1,4 @@
+-- Fixed test IDs use the reserved elapsed-millisecond-zero range (1–131071).
 -- PostgreSQL test fixture seed: a deterministic stub provider, model and agent
 -- for automated tests. No runtime profile applies it; a real installation starts
 -- from an empty catalog and the first-run guide.
@@ -7,7 +8,7 @@
 -- Ensure this profile can run independently, before inserting account-owned rows.
 insert into studio_user (id, username, password_hash, role)
 values (
-    '00000000-0000-0000-0000-000000000001',
+    1,
     'kkstudio',
     '{pbkdf2}473d0449576a25f739f57765f5b5d4ddd346ec503ad602aeab8da49810d4c61f460d54a08e070b1552a60ccab0285830',
     'ADMIN'
@@ -19,8 +20,8 @@ insert into provider (
     model_call_timeout_millis, model_call_idle_timeout_millis, http_retry_status_codes,
     created_at, updated_at, version
 ) values (
-    md5('kkstudio:fixture:provider:stub')::uuid,
-    '00000000-0000-0000-0000-000000000001',
+    10,
+    1,
     'stub', 'Deterministic stub provider for offline dev profile.',
     'openai', 'http://stub.local:8080/v1', 'stub-key',
     1800000, 120000, null,
@@ -42,9 +43,9 @@ insert into model (
     id, owner_user_id, name, kind, provider_id, upstream_model_id, description, config,
     created_at, updated_at, version
 ) values (
-    md5('kkstudio:fixture:model:acceptance-stub')::uuid,
-    '00000000-0000-0000-0000-000000000001',
-    'acceptance-stub', 'MODEL', md5('kkstudio:fixture:provider:stub')::uuid,
+    11,
+    1,
+    'acceptance-stub', 'MODEL', 10,
     'acceptance-stub',
     'Local deterministic model for development and acceptance tests.',
     '{"limit":{"context":32768,"output":4096},"abilities":{"tools":true,"reasoning":false,"inputModalities":["TEXT"]},"pricing":{"base":{"input":"0","output":"0","cacheRead":"0","cacheWrite":"0","cacheWriteByTtl":{},"reasoning":"0"},"rules":[],"changes":[]},"defaultVariant":"default","variants":[{"id":"default","promptCacheRetention":"NONE"}]}',
@@ -64,10 +65,10 @@ insert into agent (
     id, owner_user_id, name, description, driver, default_model_id, system_prompt, variant,
     tools, use_project_skills, created_at, updated_at, version
 ) values (
-    md5('kkstudio:agent:default-assistant')::uuid,
-    '00000000-0000-0000-0000-000000000001',
+    2,
+    1,
     'default-assistant', 'Acceptance stub agent for local studio pages.',
-    'builtin', md5('kkstudio:fixture:model:acceptance-stub')::uuid,
+    'builtin', 11,
     'You are the local acceptance stub assistant for kk-studio.',
     'default', '{}', false,
     current_timestamp, current_timestamp, 0
