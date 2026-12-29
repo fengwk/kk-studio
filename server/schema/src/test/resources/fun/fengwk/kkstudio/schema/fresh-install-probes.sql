@@ -1,6 +1,6 @@
 -- PostgreSQL 17 contract probes for the fresh-install V1 target.
 -- Run only in the isolated database owned by FreshInstallSchemaContractTest.
--- End each statement with a semicolon at the end of a line. :uid(n) is a fixture UUID.
+-- End each statement with a semicolon at the end of a line. :uuid(n) is a fixture UUID.
 -- Return (label, boolean) for assertions or (label, SQL, SQLSTATE [, constraint]) for rejections.
 
 values ('no application routines or user-defined triggers',
@@ -23,7 +23,7 @@ values ('exact V1 public table inventory',
         'login_session', 'model',
         'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
-        'session_blob_ref', 'skill', 'skill_repository', 'storage_blob', 'storage_image_model_view',
+        'session_blob_ref', 'skill', 'skill_repository', 'snowflake_id_worker', 'storage_blob', 'storage_image_model_view',
         'storage_object_cleanup', 'storage_upload', 'studio_user', 'system_identity', 'system_setting', 'temp_upload', 'temp_upload_archive',
         'workspace_checkpoint'
     ]::text[] from pg_tables where schemaname = 'public'
@@ -42,6 +42,34 @@ values ('Entry path counters are non-null integers',
      where table_schema = 'public' and table_name = 'harness_entry'
        and column_name in ('path_turn_count', 'path_tool_call_count')));
 
+values ('worker table starts with all 256 unclaimed slots',
+    (select count(*) = 256 and min(worker_id) = 0 and max(worker_id) = 255
+         and bool_and(owner_token is null and until_ms = 0) from snowflake_id_worker));
+values ('worker slot lower bound', $$insert into snowflake_id_worker(worker_id) values(-1)$$, '23514');
+values ('worker slot upper bound', $$insert into snowflake_id_worker(worker_id) values(256)$$, '23514');
+values ('worker window cannot be negative', $$update snowflake_id_worker set until_ms=-1 where worker_id=0$$, '23514');
+values ('worker slot is unique', $$insert into snowflake_id_worker(worker_id) values(0)$$, '23505');
+
+values ('only non-business references and the worker token retain UUID types',
+    (select array_agg(table_name || '.' || column_name order by table_name collate "C", column_name collate "C") = array[
+        'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key',
+        'chat_space_schedule_creation.request_key', 'cluster_node.id', 'durable_work.lease_token',
+        'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
+        'environment_connection.lease_token', 'environment_connection.route_generation',
+        'harness_env_operation_exit.receipt_daemon_instance_id', 'harness_execution_exit.owner_lease_token',
+        'harness_thread_command.idempotency_key', 'harness_thread_command.stop_request_id',
+        'harness_thread_stop_receipt.root_stop_request_id', 'harness_thread_stop_receipt.stop_request_id',
+        'local_execution.daemon_instance_id', 'local_execution.route_generation',
+        'plugin_credential.generation', 'plugin_credential.refresh_lease_token', 'realtime_subscription.cluster_node_id',
+        'snowflake_id_worker.owner_token', 'storage_upload.cleanup_lease_token', 'workspace_checkpoint.daemon_instance_id'
+    ] from information_schema.columns where table_schema = 'public' and udt_name in ('uuid', '_uuid')));
+
+select 'matching FK column types: ' || fk.conname, src.atttypid = dst.atttypid
+from pg_constraint fk cross join lateral unnest(fk.conkey, fk.confkey) cols(src_num, dst_num)
+join pg_attribute src on src.attrelid = fk.conrelid and src.attnum = cols.src_num
+join pg_attribute dst on dst.attrelid = fk.confrelid and dst.attnum = cols.dst_num
+where fk.contype = 'f' and fk.connamespace = 'public'::regnamespace;
+
 -- Match the leading expression, lookup order and partial predicates used by authorization attribution.
 values ('turn authorization reference and turn outcome partial indexes',
     (select count(*) = 4 and bool_and(i.indisvalid and
@@ -52,7 +80,7 @@ values ('turn authorization reference and turn outcome partial indexes',
      from (values
         ('idx_harness_entry_control_authorization'::regclass, 'harness_entry'::regclass,
             '(((kind)::text = ANY ((ARRAY[''TURN_START''::character varying, ''COMPACTION_START''::character varying, ''NATIVE_LAUNCH''::character varying, ''NATIVE_TERMINAL''::character varying])::text[])) AND ((payload ->> ''identity''::text) IS NOT NULL))',
-            array['((payload ->> ''identity''::text)::uuid)']),
+            array['((payload ->> ''identity''::text)::bigint)']),
         ('idx_harness_entry_turn_end_start'::regclass, 'harness_entry'::regclass,
             '((kind)::text = ''TURN_END''::text)',
             array['(payload #>> ''{turnStartEntryId}''::text[])', 'session_id']),
@@ -61,7 +89,7 @@ values ('turn authorization reference and turn outcome partial indexes',
             array['(payload #>> ''{compactionStartEntryId}''::text[])', 'session_id']),
         ('idx_harness_thread_command_control_authorization'::regclass, 'harness_thread_command'::regclass,
             '((applied_entry_id IS NULL) AND (cancelled_at IS NULL) AND ((payload ->> ''identity''::text) IS NOT NULL))',
-            array['((payload ->> ''identity''::text)::uuid)'])
+            array['((payload ->> ''identity''::text)::bigint)'])
      ) expected(index_id, table_id, predicate, keys)
      join pg_index i on i.indexrelid = expected.index_id and i.indrelid = expected.table_id));
 
@@ -107,209 +135,211 @@ values ('authorization epochs are issued in order without cycling',
      from pg_sequence where seqrelid = 'studio_authorization_epoch'::regclass));
 
 insert into studio_user (id, username, password_hash, role) values
-    (:uid(1), 'probe-owner', 'not-a-real-hash', 'USER'),
-    (:uid(2), 'probe-other', 'not-a-real-hash', 'USER');
+    (1, 'probe-owner', 'not-a-real-hash', 'USER'),
+    (2, 'probe-other', 'not-a-real-hash', 'USER');
 insert into provider (id, owner_user_id, name, kind, base_url) values
-    (:uid(10), :uid(1), 'primary', 'openai', 'https://provider.invalid'),
-    (:uid(11), :uid(2), 'primary', 'openai', 'https://provider.invalid');
+    (10, 1, 'primary', 'openai', 'https://provider.invalid'),
+    (11, 2, 'primary', 'openai', 'https://provider.invalid');
+values ('primary ID must be positive', $$update studio_user set id=0 where id=1$$, '23514');
+values ('foreign ID must be positive', $$update provider set owner_user_id=-1 where id=10$$, '23514');
 values ('provider generated normalized name key',
-    (select name_key = 'primary' from provider where id = :uid(10)));
+    (select name_key = 'primary' from provider where id = 10));
 values ('provider name is unique within owner',
     $$insert into provider(id,owner_user_id,name,kind)
-      values(:uid(12),:uid(1),'PRIMARY','openai')$$,
+      values(12,1,'PRIMARY','openai')$$,
     '23505');
 values ('provider timeouts must be positive',
-    $$update provider set model_call_timeout_millis=0 where id=:uid(10)$$,
+    $$update provider set model_call_timeout_millis=0 where id=10$$,
     '23514','ck_provider_timeouts');
 values ('provider idle timeout must be positive',
-    $$update provider set model_call_idle_timeout_millis=-1 where id=:uid(10)$$,
+    $$update provider set model_call_idle_timeout_millis=-1 where id=10$$,
     '23514','ck_provider_timeouts');
 values ('provider retry status codes must not contain null',
-    $$update provider set http_retry_status_codes=array[429,null] where id=:uid(10)$$,
+    $$update provider set http_retry_status_codes=array[429,null] where id=10$$,
     '23514','ck_provider_http_retry_status_codes');
-update provider set http_retry_status_codes=array[]::integer[] where id=:uid(10);
+update provider set http_retry_status_codes=array[]::integer[] where id=10;
 values ('provider empty retry status array stays distinct from null',
-    (select http_retry_status_codes = array[]::integer[] from provider where id=:uid(10)));
-update provider set http_retry_status_codes=null where id=:uid(10);
+    (select http_retry_status_codes = array[]::integer[] from provider where id=10));
+update provider set http_retry_status_codes=null where id=10;
 insert into model (id, owner_user_id, name, kind, provider_id, upstream_model_id, config) values
-    (:uid(20), :uid(1), 'text', 'MODEL', :uid(10), 'wire:model / opaque', '{}'),
-    (:uid(21), :uid(2), 'text', 'MODEL', :uid(11), 'other-wire', '{}');
+    (20, 1, 'text', 'MODEL', 10, 'wire:model / opaque', '{}'),
+    (21, 2, 'text', 'MODEL', 11, 'other-wire', '{}');
 insert into model (id, owner_user_id, name, kind, config) values
-    (:uid(22), :uid(1), 'fallback', 'GROUP', '{}'),
-    (:uid(27), :uid(1), 'another-group', 'GROUP', '{}');
+    (22, 1, 'fallback', 'GROUP', '{}'),
+    (27, 1, 'another-group', 'GROUP', '{}');
 values ('MODEL requires provider and model config',
     $$insert into model(id,owner_user_id,name,kind,upstream_model_id,config)
-      values(:uid(23),:uid(1),'bad','MODEL','wire','{}')$$,
+      values(23,1,'bad','MODEL','wire','{}')$$,
     '23514', 'ck_model_shape');
 values ('GROUP disallows model fields and requires object config',
     $$insert into model(id,owner_user_id,name,kind,provider_id,config)
-      values(:uid(24),:uid(1),'bad-group','GROUP',:uid(10),'[]')$$,
+      values(24,1,'bad-group','GROUP',10,'[]')$$,
     '23514');
 values ('model provider must have same owner',
     $$insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config)
-      values(:uid(25),:uid(1),'foreign-provider','MODEL',:uid(11),'wire','{}')$$,
+      values(25,1,'foreign-provider','MODEL',11,'wire','{}')$$,
     '23503');
 values ('model names share owner namespace across kinds',
     $$insert into model(id,owner_user_id,name,kind,config)
-      values(:uid(26),:uid(1),'TEXT','GROUP','{}')$$,
+      values(26,1,'TEXT','GROUP','{}')$$,
     '23505');
 
 insert into model_group_member(group_model_id, position, owner_user_id, member_model_id, variant) values
-    (:uid(22), 0, :uid(1), :uid(20), 'default'),
-    (:uid(22), 1, :uid(1), :uid(20), 'reasoning');
+    (22, 0, 1, 20, 'default'),
+    (22, 1, 1, 20, 'reasoning');
 insert into model_group_cooldown(group_model_id, member_model_id, variant, group_version, cooldown_until)
-    values(:uid(22), :uid(20), 'default', 0, now() + interval '1 minute');
+    values(22, 20, 'default', 0, now() + interval '1 minute');
 values ('group endpoint must have GROUP kind',
     $$insert into model_group_member(group_model_id,position,owner_user_id,member_model_id,variant)
-      values(:uid(20),2,:uid(1),:uid(20),'default')$$,
+      values(20,2,1,20,'default')$$,
     '23503');
 values ('group member cannot reference another owner or wrong kind',
     $$insert into model_group_member(group_model_id,position,owner_user_id,member_model_id,variant)
-      values(:uid(22),2,:uid(1),:uid(21),'default')$$,
+      values(22,2,1,21,'default')$$,
     '23503');
 values ('group member cannot reference GROUP kind as member',
     $$insert into model_group_member(group_model_id,position,owner_user_id,member_model_id,variant)
-      values(:uid(22),2,:uid(1),:uid(27),'group-member')$$,
+      values(22,2,1,27,'group-member')$$,
     '23503', 'fk_model_group_member_model');
 values ('cooldown requires an existing group-member variant',
     $$insert into model_group_cooldown(group_model_id,member_model_id,variant,group_version,cooldown_until)
-      values(:uid(22),:uid(20),'missing',0,now()+interval '1 minute')$$,
+      values(22,20,'missing',0,now()+interval '1 minute')$$,
     '23503', 'fk_model_group_cooldown_member');
 values ('group member variant is unique per model',
     $$insert into model_group_member(group_model_id,position,owner_user_id,member_model_id,variant)
-      values(:uid(22),2,:uid(1),:uid(20),'default')$$,
+      values(22,2,1,20,'default')$$,
     '23505');
 values ('same model accepts distinct group-member variants',
     (select count(distinct variant) = 2
-       from model_group_member where group_model_id = :uid(22)));
+       from model_group_member where group_model_id = 22));
 delete from model_group_member
-    where group_model_id=:uid(22) and member_model_id=:uid(20) and variant='default';
+    where group_model_id=22 and member_model_id=20 and variant='default';
 values ('deleting a group member cascades its cooldown',
     not exists (select 1 from model_group_cooldown
-      where group_model_id=:uid(22) and member_model_id=:uid(20) and variant='default'));
+      where group_model_id=22 and member_model_id=20 and variant='default'));
 
 insert into model_group_member(group_model_id,position,owner_user_id,member_model_id,variant)
-    values(:uid(27),0,:uid(1),:uid(20),'default');
+    values(27,0,1,20,'default');
 insert into model_group_cooldown(group_model_id,member_model_id,variant,group_version,cooldown_until)
-    values(:uid(27),:uid(20),'default',0,now()+interval '1 minute');
-delete from model where id=:uid(27);
+    values(27,20,'default',0,now()+interval '1 minute');
+delete from model where id=27;
 values ('group deletion cascades members and cooldowns in one statement',
-    not exists(select 1 from model_group_member where group_model_id=:uid(27))
-    and not exists(select 1 from model_group_cooldown where group_model_id=:uid(27)));
+    not exists(select 1 from model_group_member where group_model_id=27)
+    and not exists(select 1 from model_group_cooldown where group_model_id=27));
 
 insert into environment(id,owner_user_id,name,registration_token_hash,config) values
-    (:uid(40),:uid(1),'dev',null,'{}'),
-    (:uid(41),:uid(2),'other',null,'{}'),
-    (:uid(43),:uid(1),'agent-local',null,'{}'),
-    (:uid(44),:uid(2),'agent-foreign',null,'{}');
+    (40,1,'dev',null,'{}'),
+    (41,2,'other',null,'{}'),
+    (43,1,'agent-local',null,'{}'),
+    (44,2,'agent-foreign',null,'{}');
 
 insert into agent(id, owner_user_id, name, driver, default_model_id, system_prompt, environment_id, runtime) values
-    (:uid(30), :uid(1), 'builtin', 'builtin', :uid(20), 'system', null, null),
-    (:uid(31), :uid(1), 'local', 'local', null, null, :uid(43), 'pi'),
-    (:uid(32), :uid(2), 'foreign', 'local', null, null, :uid(44), 'pi');
+    (30, 1, 'builtin', 'builtin', 20, 'system', null, null),
+    (31, 1, 'local', 'local', null, null, 43, 'pi'),
+    (32, 2, 'foreign', 'local', null, null, 44, 'pi');
 values ('Local requires an environment',
-    $$insert into agent(id,owner_user_id,name,driver,runtime) values(:uid(33),:uid(1),'missing-env','local','pi')$$,
+    $$insert into agent(id,owner_user_id,name,driver,runtime) values(33,1,'missing-env','local','pi')$$,
     '23514','ck_agent_environment_shape');
 values ('Local environment must have the same owner',
-    $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values(:uid(33),:uid(1),'foreign-env','local',:uid(44),'pi')$$,
+    $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values(33,1,'foreign-env','local',44,'pi')$$,
     '23503','fk_agent_environment');
 values ('bound environment cannot be physically deleted',
-    $$delete from environment where id=:uid(43)$$, '23503','fk_agent_environment');
+    $$delete from environment where id=43$$, '23503','fk_agent_environment');
 insert into agent_subagent(agent_id, subagent_id, owner_user_id)
-    values(:uid(30), :uid(31), :uid(1));
+    values(30, 31, 1);
 values ('agent driver requires valid shape',
     $$insert into agent(id,owner_user_id,name,driver)
-      values(:uid(33),:uid(1),'bad','builtin')$$,
+      values(33,1,'bad','builtin')$$,
     '23514');
 values ('Builtin Agent cannot define local runtime fields',
     $$insert into agent(id,owner_user_id,name,driver,default_model_id,runtime)
-      values(:uid(33),:uid(1),'builtin-local-field','builtin',:uid(20),'pi')$$,
+      values(33,1,'builtin-local-field','builtin',20,'pi')$$,
     '23514','ck_agent_config_shape');
 values ('Local Agent cannot define builtin fields',
     $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime,variant)
-      values(:uid(33),:uid(1),'local-builtin-field','local',:uid(43),'pi','default')$$,
+      values(33,1,'local-builtin-field','local',43,'pi','default')$$,
     '23514','ck_agent_config_shape');
 values ('Local Agent requires a runtime',
     $$insert into agent(id,owner_user_id,name,driver,environment_id)
-      values(:uid(33),:uid(1),'local-no-runtime','local',:uid(43))$$,
+      values(33,1,'local-no-runtime','local',43)$$,
     '23514','ck_agent_config_shape');
 values ('Agent tools cannot contain null elements',
     $$insert into agent(id,owner_user_id,name,driver,default_model_id,tools)
-      values(:uid(33),:uid(1),'null-tool','builtin',:uid(20),array['read',null])$$,
+      values(33,1,'null-tool','builtin',20,array['read',null])$$,
     '23514','ck_agent_tools_no_null');
 values ('Agent launch arguments cannot contain null elements',
     $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime,launch_args)
-      values(:uid(33),:uid(1),'null-arg','local',:uid(43),'claude',array[null])$$,
+      values(33,1,'null-arg','local',43,'claude',array[null])$$,
     '23514','ck_agent_launch_args_no_null');
 values ('Agent runtime uses only reviewed runtime IDs',
     $$insert into agent(id,owner_user_id,name,driver,environment_id,runtime)
-      values(:uid(33),:uid(1),'bad-runtime','local',:uid(43),'unknown')$$,
+      values(33,1,'bad-runtime','local',43,'unknown')$$,
     '23514','ck_agent_runtime');
 insert into agent(id, owner_user_id, name, driver, default_model_id, variant, tools, deleted_at) values
-    (:uid(35), :uid(1), 'deleted-builtin', 'builtin', null, 'default', array['read'], current_timestamp);
+    (35, 1, 'deleted-builtin', 'builtin', null, 'default', array['read'], current_timestamp);
 insert into agent(id, owner_user_id, name, driver, environment_id, runtime, launch_args, deleted_at) values
-    (:uid(36), :uid(1), 'deleted-local', 'local', :uid(43), 'claude', array['--verbose'], current_timestamp);
+    (36, 1, 'deleted-local', 'local', 43, 'claude', array['--verbose'], current_timestamp);
 values ('agent default model must have same owner',
     $$insert into agent(id,owner_user_id,name,driver,default_model_id)
-      values(:uid(34),:uid(2),'foreign-model','builtin',:uid(20))$$,
+      values(34,2,'foreign-model','builtin',20)$$,
     '23503');
 values ('subagent references stay within owner and cannot self-reference',
     $$insert into agent_subagent(agent_id,subagent_id,owner_user_id)
-      values(:uid(30),:uid(32),:uid(1))$$,
+      values(30,32,1)$$,
     '23503');
 values ('agent cannot reference itself as subagent',
     $$insert into agent_subagent(agent_id,subagent_id,owner_user_id)
-      values(:uid(30),:uid(30),:uid(1))$$,
+      values(30,30,1)$$,
     '23514');
 
 -- Skills belong to one owner; names are exact and only checked when the whole update is complete.
 insert into storage_blob(id,sha256,size_bytes,media_type,ref_count)
-    values(:uid(700),repeat('7',64),1,'application/zip',1);
+    values(700,repeat('7',64),1,'application/zip',1);
 insert into skill_repository(id,owner_user_id,repository,branch,commit_id) values
-    (:uid(701),:uid(1),'https://git.invalid/a','main',repeat('a',40)),
-    (:uid(702),:uid(2),'https://git.invalid/a','main',repeat('a',40));
+    (701,1,'https://git.invalid/a','main',repeat('a',40)),
+    (702,2,'https://git.invalid/a','main',repeat('a',40));
 insert into skill(id,owner_user_id,repository_id,path,name,description,blob_id) values
-    (:uid(710),:uid(1),:uid(701),'a','review','a',:uid(700)),
-    (:uid(711),:uid(1),:uid(701),'b','Review','b',:uid(700)),
-    (:uid(712),:uid(2),:uid(702),'a','review','a',:uid(700));
+    (710,1,701,'a','review','a',700),
+    (711,1,701,'b','Review','b',700),
+    (712,2,702,'a','review','a',700);
 values ('a repository is added once per owner',
     $$insert into skill_repository(id,owner_user_id,repository,branch,commit_id)
-      values(:uid(703),:uid(1),'https://git.invalid/a','dev',repeat('b',40))$$,
+      values(703,1,'https://git.invalid/a','dev',repeat('b',40))$$,
     '23505','uk_skill_repository_owner_repository');
 values ('a skill repository must have the same owner',
     $$insert into skill(id,owner_user_id,repository_id,path,name,description,blob_id)
-      values(:uid(713),:uid(1),:uid(702),'c','c','c',:uid(700))$$,
+      values(713,1,702,'c','c','c',700)$$,
     '23503','fk_skill_repository');
 values ('a skill name is unique within its owner',
-    $$update skill set name='review' where id=:uid(711)$$,
+    $$update skill set name='review' where id=711$$,
     '23505','uk_skill_owner_name');
-update skill set name='Review' where id=:uid(710);
-update skill set name='review' where id=:uid(711);
+update skill set name='Review' where id=710;
+update skill set name='review' where id=711;
 set constraints all immediate;
 set constraints all deferred;
 values ('a skill keeps its blob',
-    $$delete from storage_blob where id=:uid(700)$$,'23503','fk_skill_blob');
+    $$delete from storage_blob where id=700$$,'23503','fk_skill_blob');
 insert into agent(id,owner_user_id,name,driver,default_model_id)
-    values(:uid(714),:uid(1),'skill-user','builtin',:uid(20));
+    values(714,1,'skill-user','builtin',20);
 insert into agent_skill(agent_id,skill_id,owner_user_id,position)
-    values(:uid(714),:uid(710),:uid(1),0);
+    values(714,710,1,0);
 values ('an Agent cannot use a skill of another owner',
     $$insert into agent_skill(agent_id,skill_id,owner_user_id,position)
-      values(:uid(714),:uid(712),:uid(1),1)$$,
+      values(714,712,1,1)$$,
     '23503','fk_agent_skill_skill');
 values ('Agent skill positions are distinct',
     $$insert into agent_skill(agent_id,skill_id,owner_user_id,position)
-      values(:uid(714),:uid(711),:uid(1),0)$$,
+      values(714,711,1,0)$$,
     '23505','uk_agent_skill_position');
 values ('a referenced skill cannot be deleted',
-    $$delete from skill where id=:uid(710)$$,'23503','fk_agent_skill_skill');
-delete from agent where id=:uid(714);
+    $$delete from skill where id=710$$,'23503','fk_agent_skill_skill');
+delete from agent where id=714;
 values ('deleting an Agent clears its skills',
-    not exists(select from agent_skill where agent_id=:uid(714)));
+    not exists(select from agent_skill where agent_id=714));
 
 values ('environment daemon config must be object',
     $$insert into environment(id,owner_user_id,name,config)
-      values(:uid(42),:uid(1),'array-config','[]')$$,
+      values(42,1,'array-config','[]')$$,
     '23514');
 
 values ('system defaults use the Cloudflare public STUN server',
@@ -325,608 +355,645 @@ values ('system_setting has no mux_static_key column',
 values ('system_identity initialization time is independent of settings',
     exists(select 1 from system_identity where id=1 and created_at >= (select created_at from system_setting where id=1)));
 insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
-    values(:uid(1),'probe.plugin',repeat('a',64),1,'CN',now()+interval '10 minutes');
+    values(1,'probe.plugin',repeat('a',64),1,'CN',now()+interval '10 minutes');
 values ('plugin auth attempt plugin id uses plugin format',
     $$insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,expires_at)
-      values(:uid(2),'Bad_Plugin',repeat('b',64),1,'CN',now()+interval '10 minutes')$$,
+      values(2,'Bad_Plugin',repeat('b',64),1,'CN',now()+interval '10 minutes')$$,
     '23514','ck_plugin_auth_attempt_plugin_id');
 values ('plugin auth attempt expires after creation',
     $$insert into plugin_auth_attempt(owner_user_id,plugin_id,nonce_hash,config_version,region,created_at,expires_at)
-      values(:uid(2),'probe.plugin.two',repeat('c',64),1,'CN',now(),now())$$,
+      values(2,'probe.plugin.two',repeat('c',64),1,'CN',now(),now())$$,
     '23514','ck_plugin_auth_attempt_expiry_order');
 
 -- A shared asset is valid only when its owner is the member recorded as sharer.
-insert into chat_space(id,title,default_for_user_id) values(:uid(50),'Probe space',:uid(1));
-insert into chat_space(id,title) values(:uid(52),'Second space');
+insert into chat_space(id,title,default_for_user_id) values(50,'Probe space',1);
+insert into chat_space(id,title) values(52,'Second space');
 insert into chat_space_member(space_id,user_id,role) values
-    (:uid(50),:uid(1),'OWNER'), (:uid(50),:uid(2),'MEMBER'),
-    (:uid(52),:uid(2),'OWNER');
+    (50,1,'OWNER'), (50,2,'MEMBER'),
+    (52,2,'OWNER');
 insert into chat_space_group(id,space_id,parent_group_id,name,position)
-    values(:uid(70),:uid(52),null,'space-two-root',0);
+    values(70,52,null,'space-two-root',0);
 values ('default space cannot be archived',
-    $$update chat_space set archived_at=now() where id=:uid(50)$$,
+    $$update chat_space set archived_at=now() where id=50$$,
     '23514', 'ck_chat_space_default_active');
 values ('user can have only one default space',
     $$insert into chat_space(id,title,default_for_user_id)
-      values(:uid(51),'Duplicate default',:uid(1))$$,
+      values(51,'Duplicate default',1)$$,
     '23505', 'uk_chat_space_default_user');
 insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
-    values(:uid(50),:uid(40),:uid(1));
+    values(50,40,1);
 insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
-    values(:uid(50),:uid(30),:uid(1));
+    values(50,30,1);
 values ('environment share must be by asset owner',
     $$insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
-      values(:uid(50),:uid(41),:uid(1))$$,
+      values(50,41,1)$$,
     '23503', 'fk_chat_space_environment_owner_asset');
 values ('agent share must be by asset owner',
     $$insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
-      values(:uid(50),:uid(32),:uid(1))$$,
+      values(50,32,1)$$,
     '23503', 'fk_chat_space_agent_owner_asset');
 values ('nonmember cannot share asset in another space',
     $$insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
-      values(:uid(52),:uid(40),:uid(1))$$,
+      values(52,40,1)$$,
     '23503', 'fk_chat_space_environment_member');
 insert into chat_space_environment(space_id,environment_id,shared_by_user_id)
-    values(:uid(50),:uid(41),:uid(2));
+    values(50,41,2);
 insert into chat_space_agent(space_id,agent_id,shared_by_user_id)
-    values(:uid(50),:uid(32),:uid(2));
+    values(50,32,2);
 
 insert into chat_space_group(id,space_id,parent_group_id,name,position) values
-    (:uid(60),:uid(50),null,'root-a',0),
-    (:uid(61),:uid(50),null,'root-b',1),
-    (:uid(62),:uid(50),:uid(60),'child',0);
+    (60,50,null,'root-a',0),
+    (61,50,null,'root-b',1),
+    (62,50,60,'child',0);
 values ('deferred group sibling position rejects duplicate',
     $$insert into chat_space_group(id,space_id,parent_group_id,name,position)
-      values(:uid(64),:uid(50),null,'duplicate-position',0)$$,
+      values(64,50,null,'duplicate-position',0)$$,
     '23505', 'uk_chat_space_group_position');
 values ('group parent must be in same space',
     $$insert into chat_space_group(id,space_id,parent_group_id,name,position)
-      values(:uid(63),:uid(50),:uid(70),'orphan',0)$$,
+      values(63,50,70,'orphan',0)$$,
     '23503', 'fk_chat_space_group_parent');
 set constraints all deferred;
-update chat_space_group set position = 1 where id = :uid(60);
-update chat_space_group set position = 0 where id = :uid(61);
+update chat_space_group set position = 1 where id = 60;
+update chat_space_group set position = 0 where id = 61;
 set constraints all immediate;
 values ('group sibling positions swap and root parent is NULL',
     (select count(*) = 2 and count(*) filter(where parent_group_id is null) = 2
-        and bool_and(position = case when id=:uid(60) then 1 else 0 end)
-     from chat_space_group where space_id=:uid(50) and parent_group_id is null));
+        and bool_and(position = case when id=60 then 1 else 0 end)
+     from chat_space_group where space_id=50 and parent_group_id is null));
 
 insert into harness_session(id,title,created_at) values
-    (:uid(70),'Session A',now()),(:uid(75),'Borrowed environment',now()),
-    (:uid(72),'Session B',now()),(:uid(73),'Root session',now()),
-    (:uid(74),'Spare session',now()),(:uid(76),'Session in second space',now());
+    (70,'Session A',now()),(75,'Borrowed environment',now()),
+    (72,'Session B',now()),(73,'Root session',now()),
+    (74,'Spare session',now()),(76,'Session in second space',now());
 insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,
     environment_id,cwd) values
-    ('EXISTING',:uid(50),:uid(60),0,:uid(70),:uid(1),:uid(40),'/work/a'),
-    ('EXISTING',:uid(50),:uid(60),1,:uid(72),:uid(1),:uid(40),'/work/b'),
-    ('EXISTING',:uid(50),null,0,:uid(73),:uid(1),:uid(40),'/work'),
-    ('EXISTING',:uid(50),null,1,:uid(75),:uid(2),:uid(40),'/borrowed'),
-    ('EXISTING',:uid(52),:uid(70),0,:uid(76),:uid(2),:uid(41),'/other');
+    ('EXISTING',50,60,0,70,1,40,'/work/a'),
+    ('EXISTING',50,60,1,72,1,40,'/work/b'),
+    ('EXISTING',50,null,0,73,1,40,'/work'),
+    ('EXISTING',50,null,1,75,2,40,'/borrowed'),
+    ('EXISTING',52,70,0,76,2,41,'/other');
 values ('deferred session position rejects duplicate',
     $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values('EXISTING',:uid(50),:uid(60),0,:uid(74),:uid(1),:uid(40),'/work')$$,
+      values('EXISTING',50,60,0,74,1,40,'/work')$$,
     '23505', 'uk_chat_space_session_position');
 values ('placement requires a session',
     $$insert into chat_space_session(workspace_mode, space_id,group_id,position,created_by_user_id,environment_id,cwd)
-      values('EXISTING',:uid(50),null,2,:uid(1),:uid(40),'/work')$$,
+      values('EXISTING',50,null,2,1,40,'/work')$$,
     '23502');
 values ('session requires environment',
-    $$update chat_space_session set environment_id=null where session_id=:uid(70)$$,
+    $$update chat_space_session set environment_id=null where session_id=70$$,
     '23502');
 values ('existing session requires nonblank cwd',
-    $$update chat_space_session set cwd=null where session_id=:uid(70)$$,
+    $$update chat_space_session set cwd=null where session_id=70$$,
     '23514', 'ck_chat_space_session_cwd');
 values ('session requires workspace mode',
     $$insert into chat_space_session(space_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values(:uid(52),9,:uid(74),:uid(1),:uid(40),'/other')$$,
+      values(52,9,74,1,40,'/other')$$,
     '23502');
 values ('session rejects blank cwd',
-    $$update chat_space_session set cwd=' ' where session_id=:uid(70)$$,
+    $$update chat_space_session set cwd=' ' where session_id=70$$,
     '23514', 'ck_chat_space_session_cwd');
 values ('session can only belong to one space',
     $$insert into chat_space_session(workspace_mode, space_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values('EXISTING',:uid(52),0,:uid(70),:uid(2),:uid(41),'/other')$$,
+      values('EXISTING',52,0,70,2,41,'/other')$$,
     '23505', 'pk_chat_space_session');
 values ('root session position rejects duplicate',
     $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values('EXISTING',:uid(50),null,0,:uid(74),:uid(1),:uid(40),'/work')$$,
+      values('EXISTING',50,null,0,74,1,40,'/work')$$,
     '23505', 'uk_chat_space_session_position');
 values ('session group must be in same space',
     $$insert into chat_space_session(workspace_mode, space_id,group_id,position,session_id,created_by_user_id,environment_id,cwd)
-      values('EXISTING',:uid(50),:uid(70),2,:uid(74),:uid(1),:uid(40),'/work')$$,
+      values('EXISTING',50,70,2,74,1,40,'/work')$$,
     '23503', 'fk_chat_space_session_group');
 set constraints all deferred;
-update chat_space_session set position = 1 where session_id = :uid(70);
-update chat_space_session set position = 0 where session_id = :uid(72);
-update chat_space_session set position = 1 where session_id = :uid(73);
-update chat_space_session set position = 0 where session_id = :uid(75);
+update chat_space_session set position = 1 where session_id = 70;
+update chat_space_session set position = 0 where session_id = 72;
+update chat_space_session set position = 1 where session_id = 73;
+update chat_space_session set position = 0 where session_id = 75;
 set constraints all immediate;
 values ('group session positions swap together',
-    (select count(*) = 2 and bool_and(position = case when session_id = :uid(70) then 1 else 0 end)
-     from chat_space_session where space_id=:uid(50) and group_id=:uid(60)));
+    (select count(*) = 2 and bool_and(position = case when session_id = 70 then 1 else 0 end)
+     from chat_space_session where space_id=50 and group_id=60));
 values ('root session positions swap',
-    (select count(*) = 2 and bool_and(position = case when session_id = :uid(75) then 0 else 1 end)
-     from chat_space_session where space_id=:uid(50) and group_id is null));
+    (select count(*) = 2 and bool_and(position = case when session_id = 75 then 0 else 1 end)
+     from chat_space_session where space_id=50 and group_id is null));
 values ('root session uses NULL group',
     (select count(*) = 1 and bool_and(group_id is null)
-     from chat_space_session where space_id=:uid(50) and session_id=:uid(73)));
+     from chat_space_session where space_id=50 and session_id=73));
 values ('space member can borrow a shared owner environment',
     exists (select from chat_space_session i
       join chat_space_member m on (m.space_id,m.user_id) = (i.space_id,i.created_by_user_id)
       join chat_space_environment s on (s.space_id,s.environment_id) = (i.space_id,i.environment_id)
-      where i.session_id=:uid(75) and m.user_id=:uid(2)
-        and s.shared_by_user_id=:uid(1)));
+      where i.session_id=75 and m.user_id=2
+        and s.shared_by_user_id=1));
 values ('referenced environment cannot be deleted',
-    $$delete from environment where id=:uid(40)$$,
+    $$delete from environment where id=40$$,
     '23503', 'fk_chat_space_session_environment');
 
 -- Both NEW_SESSION (explicit environment/cwd) and continuation (source session/thread)
 -- are constrained at the relational layer; agent is mandatory in either case.
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at) values
-    (:uid(80),:uid(70),null,'ROOT','{}',0,0,now());
+    (80,70,null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
     root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
-    values(:uid(81),:uid(70),null,:uid(80),repeat('a',64),'thread',
-        :uid(81),null,'USER',null,'RUNNABLE',1,0,now(),now());
+    values(81,70,null,80,repeat('a',64),'thread',
+        81,null,'USER',null,'RUNNABLE',1,0,now(),now());
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at)
-    values(:uid(86),:uid(76),null,'ROOT','{}',0,0,now());
+    values(86,76,null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
     root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
-    values(:uid(87),:uid(76),null,:uid(86),repeat('b',64),'other-space-thread',
-        :uid(87),null,'USER',null,'RUNNABLE',1,0,now(),now());
+    values(87,76,null,86,repeat('b',64),'other-space-thread',
+        87,null,'USER',null,'RUNNABLE',1,0,now(),now());
 values ('thread max output tokens must be positive',
-    $$update harness_thread set max_output_tokens=0 where id=:uid(81)$$,
+    $$update harness_thread set max_output_tokens=0 where id=81$$,
     '23514', 'ck_harness_thread_max_output_tokens');
 values ('non-compaction thread rejects max output tokens',
-    $$update harness_thread set max_output_tokens=128 where id=:uid(81)$$,
+    $$update harness_thread set max_output_tokens=128 where id=81$$,
     '23514', 'ck_harness_thread_max_output_tokens');
 
-insert into harness_session(id,title,created_at) values(:uid(901),'Managed session',now());
+insert into harness_session(id,title,created_at) values(901,'Managed session',now());
 insert into chat_space_session(space_id,group_id,position,session_id,created_by_user_id,
     environment_id,cwd,workspace_mode)
-    values(:uid(50),:uid(60),2,:uid(901),:uid(1),:uid(40),null,'MANAGED');
+    values(50,60,2,901,1,40,null,'MANAGED');
 values ('managed session rejects cwd',
-    $$update chat_space_session set cwd='/managed' where session_id=:uid(901)$$,
+    $$update chat_space_session set cwd='/managed' where session_id=901$$,
     '23514', 'ck_chat_space_session_cwd');
 values ('existing session rejects managed null cwd combination',
-    $$update chat_space_session set workspace_mode='MANAGED' where session_id=:uid(70)$$,
+    $$update chat_space_session set workspace_mode='MANAGED' where session_id=70$$,
     '23514', 'ck_chat_space_session_cwd');
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at) values
-    (:uid(902),:uid(901),null,'ROOT','{}',0,0,now());
+    (902,901,null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
     root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
-    values(:uid(903),:uid(901),null,:uid(902),repeat('c',64),'managed-root',
-        :uid(903),null,'USER',null,'RUNNABLE',1,0,now(),now());
+    values(903,901,null,902,repeat('c',64),'managed-root',
+        903,null,'USER',null,'RUNNABLE',1,0,now(),now());
 insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
-    values(:uid(901),:uid(903),'/managed/thread',repeat('a',40));
+    values(901,903,'/managed/thread',repeat('a',40));
 values ('thread workspace requires real commit SHA',
     $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
-      values(:uid(901),:uid(903),'/managed/bad','not-a-sha')$$,
+      values(901,903,'/managed/bad','not-a-sha')$$,
     '23514', 'ck_chat_space_thread_workspace_commit');
 values ('thread workspace only belongs to MANAGED session',
     $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
-      values(:uid(70),:uid(81),'/work/a',repeat('b',40))$$,
+      values(70,81,'/work/a',repeat('b',40))$$,
     '23503', 'fk_chat_space_thread_workspace_session');
 values ('a session with a managed workspace cannot change mode',
-    $$update chat_space_session set workspace_mode='EXISTING',cwd='/existing' where session_id=:uid(901)$$,
+    $$update chat_space_session set workspace_mode='EXISTING',cwd='/existing' where session_id=901$$,
     '23503', 'fk_chat_space_thread_workspace_session');
 values ('a caller cannot override the managed mode on a workspace',
-    $$update chat_space_thread_workspace set workspace_mode='EXISTING' where thread_id=:uid(903)$$,
+    $$update chat_space_thread_workspace set workspace_mode='EXISTING' where thread_id=903$$,
     '428C9');
 values ('thread workspace rejects cross-session thread',
     $$insert into chat_space_thread_workspace(session_id,thread_id,cwd,initial_commit)
-      values(:uid(901),:uid(81),'/managed/other',repeat('c',40))$$,
+      values(901,81,'/managed/other',repeat('c',40))$$,
     '23503', 'fk_chat_space_thread_workspace_thread');
-delete from harness_thread where id=:uid(903);
+delete from harness_thread where id=903;
 values ('thread workspace follows thread deletion',
-    not exists(select 1 from chat_space_thread_workspace where session_id=:uid(901)));
+    not exists(select 1 from chat_space_thread_workspace where session_id=901));
 insert into chat_space_schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
-    values(:uid(90),:uid(1),:uid(50),:uid(91),repeat('d',64)),
-          (:uid(94),:uid(2),:uid(50),:uid(91),repeat('2',64)),
-          (:uid(95),:uid(1),:uid(50),:uid(92),repeat('3',64));
+    values(90,1,50,:uuid(91),repeat('d',64)),
+          (94,2,50,:uuid(91),repeat('2',64)),
+          (95,1,50,:uuid(92),repeat('3',64));
 values ('schedule creation keys are unique per actor and space',
     $$insert into chat_space_schedule_creation(schedule_id,actor_user_id,space_id,request_key,request_hash)
-      values(:uid(96),:uid(1),:uid(50),:uid(91),repeat('4',64))$$,
+      values(96,1,50,:uuid(91),repeat('4',64))$$,
     '23505', 'uk_chat_space_schedule_creation_request');
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
     target_kind,group_id,agent_id,environment_id,workspace_mode,cwd)
-    values(:uid(50),:uid(90),'new session','hello',true,'{}','UTC',
-        :uid(1),'NEW_SESSION',:uid(60),:uid(30),:uid(40),'EXISTING','/work');
+    values(50,90,'new session','hello',true,'{}','UTC',
+        1,'NEW_SESSION',60,30,40,'EXISTING','/work');
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,owner_user_id,
     target_kind,agent_id,session_id,thread_id)
-    values(:uid(50),:uid(94),'continue session','continue',true,'{}','UTC',
-        :uid(2),'CONTINUE',:uid(30),:uid(70),:uid(81));
+    values(50,94,'continue session','continue',true,'{}','UTC',
+        2,'CONTINUE',30,70,81);
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
     owner_user_id,target_kind,agent_id,session_id,thread_id)
-    values(:uid(50),:uid(95),'branch session','branch',true,'{}','UTC',
-        :uid(1),'BRANCH',:uid(30),:uid(70),:uid(81));
-update chat_space_schedule set group_id = null where id = :uid(90);
+    values(50,95,'branch session','branch',true,'{}','UTC',
+        1,'BRANCH',30,70,81);
+update chat_space_schedule set group_id = null where id = 90;
 values ('NEW_SESSION excludes source session and thread',
-    $$update chat_space_schedule set session_id=:uid(70), thread_id=:uid(81)
-      where id=:uid(90)$$, '23514', 'ck_chat_space_schedule_target');
+    $$update chat_space_schedule set session_id=70, thread_id=81
+      where id=90$$, '23514', 'ck_chat_space_schedule_target');
 values ('CONTINUE requires a source thread',
-    $$update chat_space_schedule set thread_id=null where id=:uid(94)$$,
+    $$update chat_space_schedule set thread_id=null where id=94$$,
     '23514', 'ck_chat_space_schedule_target');
 values ('CONTINUE cannot override session binding',
-    $$update chat_space_schedule set environment_id=:uid(40), cwd='/work/a'
-      where id=:uid(94)$$, '23514', 'ck_chat_space_schedule_target');
+    $$update chat_space_schedule set environment_id=40, cwd='/work/a'
+      where id=94$$, '23514', 'ck_chat_space_schedule_target');
 values ('BRANCH requires a source session',
-    $$update chat_space_schedule set session_id=null where id=:uid(95)$$,
+    $$update chat_space_schedule set session_id=null where id=95$$,
     '23514', 'ck_chat_space_schedule_target');
 values ('schedule trigger must be an object',
-    $$update chat_space_schedule set trigger='[]'::jsonb where id=:uid(90)$$,
+    $$update chat_space_schedule set trigger='[]'::jsonb where id=90$$,
     '23514', 'ck_chat_space_schedule_trigger_object');
 values ('schedule time zone must not be blank',
-    $$update chat_space_schedule set time_zone='   ' where id=:uid(90)$$,
+    $$update chat_space_schedule set time_zone='   ' where id=90$$,
     '23514', 'ck_chat_space_schedule_time_zone_nonblank');
 values ('schedule requires an agent',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,environment_id,cwd)
-      values(:uid(50),:uid(91),'bad','hello',true,'{}','UTC',
-        :uid(1),'NEW_SESSION',:uid(40),'/work')$$,
+      values(50,91,'bad','hello',true,'{}','UTC',
+        1,'NEW_SESSION',40,'/work')$$,
     '23502');
 values ('NEW_SESSION target requires environment and cwd',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id)
-      values(:uid(50),:uid(92),'bad','hello',true,'{}','UTC',
-        :uid(1),'NEW_SESSION',:uid(30))$$,
+      values(50,92,'bad','hello',true,'{}','UTC',
+        1,'NEW_SESSION',30)$$,
     '23514', 'ck_chat_space_schedule_target');
 values ('NEW_SESSION requires explicit workspace mode',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id,environment_id,cwd)
-      values(:uid(50),:uid(92),'bad','hello',true,'{}','UTC',
-        :uid(1),'NEW_SESSION',:uid(30),:uid(40),'/work')$$,
+      values(50,92,'bad','hello',true,'{}','UTC',
+        1,'NEW_SESSION',30,40,'/work')$$,
     '23514', 'ck_chat_space_schedule_target');
 values ('MANAGED NEW_SESSION rejects a user directory',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id,environment_id,workspace_mode,cwd)
-      values(:uid(50),:uid(92),'bad','hello',true,'{}','UTC',
-        :uid(1),'NEW_SESSION',:uid(30),:uid(40),'MANAGED','/work')$$,
+      values(50,92,'bad','hello',true,'{}','UTC',
+        1,'NEW_SESSION',30,40,'MANAGED','/work')$$,
     '23514', 'ck_chat_space_schedule_target');
 insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
     owner_user_id,target_kind,agent_id,environment_id,workspace_mode,cwd)
-    values(:uid(50),:uid(92),'managed new session','hello',true,'{}','UTC',
-        :uid(1),'NEW_SESSION',:uid(30),:uid(40),'MANAGED',null);
+    values(50,92,'managed new session','hello',true,'{}','UTC',
+        1,'NEW_SESSION',30,40,'MANAGED',null);
 values ('CONTINUE rejects an explicit workspace mode',
-    $$update chat_space_schedule set workspace_mode='EXISTING' where id=:uid(94)$$,
+    $$update chat_space_schedule set workspace_mode='EXISTING' where id=94$$,
     '23514', 'ck_chat_space_schedule_target');
 values ('BRANCH rejects a workspace mode and directory',
     $$update chat_space_schedule set workspace_mode='MANAGED', cwd=null
-      where id=:uid(95)$$, '23514', 'ck_chat_space_schedule_target');
-delete from chat_space_schedule where id=:uid(92);
+      where id=95$$, '23514', 'ck_chat_space_schedule_target');
+delete from chat_space_schedule where id=92;
 values ('schedule group must be in same space',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,group_id,agent_id,environment_id,workspace_mode,cwd)
-      values(:uid(50),:uid(93),'bad','hello',true,'{}','UTC',
-        :uid(1),'NEW_SESSION',:uid(70),:uid(30),:uid(40),'EXISTING','/work')$$,
+      values(50,93,'bad','hello',true,'{}','UTC',
+        1,'NEW_SESSION',70,30,40,'EXISTING','/work')$$,
     '23503', 'fk_chat_space_schedule_group');
 values ('BRANCH excludes environment, cwd, mode, and group',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,group_id,agent_id,environment_id,workspace_mode,cwd,
       session_id,thread_id)
-      values(:uid(50),:uid(96),'bad branch','branch',true,'{}','UTC',
-        :uid(1),'BRANCH',:uid(60),:uid(30),:uid(40),
-        'MANAGED','/work',:uid(70),:uid(81))$$,
+      values(50,96,'bad branch','branch',true,'{}','UTC',
+        1,'BRANCH',60,30,40,
+        'MANAGED','/work',70,81)$$,
     '23514', 'ck_chat_space_schedule_target');
 values ('schedule session must be placed in the same space',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id,session_id,thread_id)
-      values(:uid(50),:uid(97),'wrong space','continue',true,'{}','UTC',
-        :uid(1),'CONTINUE',:uid(30),:uid(76),:uid(87))$$,
+      values(50,97,'wrong space','continue',true,'{}','UTC',
+        1,'CONTINUE',30,76,87)$$,
     '23503', 'fk_chat_space_schedule_session_placement');
 values ('Entry turn path count must be nonnegative',
-    $$update harness_entry set path_turn_count = -1 where id = :uid(80)$$,
+    $$update harness_entry set path_turn_count = -1 where id = 80$$,
     '23514', 'ck_harness_entry_path_counts_nonnegative');
 values ('Entry tool path count must be nonnegative',
-    $$update harness_entry set path_tool_call_count = -1 where id = :uid(80)$$,
+    $$update harness_entry set path_tool_call_count = -1 where id = 80$$,
     '23514', 'ck_harness_entry_path_counts_nonnegative');
 values ('schedule thread must belong to its target session',
     $$insert into chat_space_schedule(space_id,id,title,message,enabled,trigger,time_zone,
       owner_user_id,target_kind,agent_id,session_id,thread_id)
-      values(:uid(50),:uid(98),'wrong session','continue',true,'{}','UTC',
-        :uid(1),'CONTINUE',:uid(30),:uid(70),:uid(87))$$,
+      values(50,98,'wrong session','continue',true,'{}','UTC',
+        1,'CONTINUE',30,70,87)$$,
     '23503', 'fk_chat_space_schedule_thread');
 
-update chat_space_schedule set enabled=false where id=:uid(94);
-delete from chat_space_member where space_id=:uid(50) and user_id=:uid(2);
+update chat_space_schedule set enabled=false where id=94;
+delete from chat_space_member where space_id=50 and user_id=2;
 values ('removing sharer cascades only their shares',
-    (select array_agg(environment_id) = array[:uid(40)]
-     from chat_space_environment where space_id=:uid(50)) and
-    (select array_agg(agent_id) = array[:uid(30)]
-     from chat_space_agent where space_id=:uid(50)));
+    (select array_agg(environment_id) = array[40]::bigint[]
+     from chat_space_environment where space_id=50) and
+    (select array_agg(agent_id) = array[30]::bigint[]
+     from chat_space_agent where space_id=50));
 values ('paused schedule retains creator after membership removal',
-    (select owner_user_id=:uid(2) and not enabled from chat_space_schedule where id=:uid(94)));
+    (select owner_user_id=2 and not enabled from chat_space_schedule where id=94));
 
 -- BLOB uploads and independently expiring host receipts.
 insert into storage_upload(id,candidate_blob_id,filename,declared_media_type,declared_size_bytes,declared_sha256)
-values(:uid(99),:uid(98),'blob.bin','application/octet-stream',1,repeat('9',64));
+values(99,98,'blob.bin','application/octet-stream',1,repeat('9',64));
 insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(:uid(100),:uid(1),:uid(50),:uid(70),:uid(81),:uid(40),'/work/a','image.png','image/png',4,repeat('a',64),now()+interval '1 hour');
-update temp_upload set consumed_at=now(), consumed_session_id=target_session_id, updated_at=current_timestamp where id=:uid(100);
+values(100,1,50,70,81,40,'/work/a','image.png','image/png',4,repeat('a',64),now()+interval '1 hour');
+update temp_upload set consumed_at=now(), consumed_session_id=target_session_id, updated_at=current_timestamp where id=100;
 values ('TEMP is expired at expires_at',
-    $$update temp_upload set consumed_at=expires_at where id=:uid(100)$$,
+    $$update temp_upload set consumed_at=expires_at where id=100$$,
     '23514','ck_temp_upload_binding');
 values ('TEMP target thread must belong to target session',
     $$insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-      values(:uid(102),:uid(1),:uid(50),:uid(70),:uid(87),:uid(40),'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
+      values(102,1,50,70,87,40,'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
     '23503','fk_temp_upload_target_thread');
 values ('TEMP target session and thread must be supplied together',
     $$insert into temp_upload(id,owner_user_id,space_id,target_session_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-      values(:uid(103),:uid(1),:uid(50),:uid(70),:uid(40),'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
+      values(103,1,50,70,40,'/work/a','x','text/plain',0,repeat('a',64),now()+interval '1 hour')$$,
     '23514','ck_temp_upload_binding');
 insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-    values(:uid(104),:uid(1),:uid(50),repeat('b',64),:uid(40),'/new','file','text/plain',4,repeat('a',64),now()+interval '1 hour');
+    values(104,1,50,repeat('b',64),40,'/new','file','text/plain',4,repeat('a',64),now()+interval '1 hour');
 values ('TEMP consumption timestamp requires consumed session ownership',
-    $$update temp_upload set consumed_at=now() where id=:uid(104)$$,
+    $$update temp_upload set consumed_at=now() where id=104$$,
     '23514','ck_temp_upload_binding');
 
 -- Target removal and consumed Session deletion cascade receipts independently of placement.
-insert into harness_session(id,title,created_at) values(:uid(109),'Temp receipt session',now());
+insert into harness_session(id,title,created_at) values(109,'Temp receipt session',now());
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count,created_at)
-values(:uid(112),:uid(109),null,'ROOT','{}',0,0,now());
+values(112,109,null,'ROOT','{}',0,0,now());
 insert into harness_thread(id,session_id,parent_thread_id,head_entry_id,request_hash,name,
     root_thread_id,yolo_enabled_by_user_id,kind,max_output_tokens,execution_control,next_command_sequence,version,created_at,updated_at)
-values(:uid(113),:uid(109),null,:uid(112),repeat('c',64),'temp-target',
-    :uid(113),null,'USER',null,'RUNNABLE',1,0,now(),now());
+values(113,109,null,112,repeat('c',64),'temp-target',
+    113,null,'USER',null,'RUNNABLE',1,0,now(),now());
 insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(:uid(110),:uid(1),:uid(50),:uid(109),:uid(113),:uid(40),'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
+values(110,1,50,109,113,40,'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
 insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,consumed_session_id,consumed_at,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(:uid(114),:uid(1),:uid(50),repeat('e',64),:uid(109),now(),:uid(40),'/new','y','text/plain',0,repeat('d',64),now()+interval '1 hour');
-delete from harness_thread where id=:uid(113);
-delete from harness_entry where id=:uid(112);
-delete from harness_session where id=:uid(109);
+values(114,1,50,repeat('e',64),109,now(),40,'/new','y','text/plain',0,repeat('d',64),now()+interval '1 hour');
+delete from harness_thread where id=113;
+delete from harness_entry where id=112;
+delete from harness_session where id=109;
 values ('target removal and consumed session deletion cascade receipts',
-    not exists(select from temp_upload where id in (:uid(110),:uid(114))));
+    not exists(select from temp_upload where id in (110,114)));
 
 -- Temp archives are owned by the exact Session/Blob reference, not the Temp receipt.
 insert into storage_blob(id,sha256,size_bytes,media_type,ref_count) values
-    (:uid(106),repeat('a',64),4,'image/png',2),
-    (:uid(107),repeat('b',64),4,'image/png',1);
+    (106,repeat('a',64),4,'image/png',2),
+    (107,repeat('b',64),4,'image/png',1);
 insert into session_blob_ref(session_id,blob_id) values
-    (:uid(70),:uid(106)),(:uid(70),:uid(107));
+    (70,106),(70,107);
 insert into temp_upload_archive(session_id,temp_upload_id,blob_id)
-    values(:uid(70),:uid(100),:uid(106));
+    values(70,100,106);
 values ('a session may archive each receipt only once, even to another blob',
     $$insert into temp_upload_archive(session_id,temp_upload_id,blob_id)
-      values(:uid(70),:uid(100),:uid(107))$$,
+      values(70,100,107)$$,
     '23505', 'pk_temp_upload_archive');
 values ('an archive requires a blob reference in its own session',
     $$insert into temp_upload_archive(session_id,temp_upload_id,blob_id)
-      values(:uid(75),:uid(100),:uid(106))$$,
+      values(75,100,106)$$,
     '23503', 'fk_temp_upload_archive_ref');
 values ('a blob is restricted while its session reference exists',
-    $$delete from storage_blob where id=:uid(106)$$,
+    $$delete from storage_blob where id=106$$,
     '23503', 'fk_session_blob_ref_blob');
 -- A standalone Session isolates this FK from other Session dependents.
-insert into harness_session(id,title,created_at) values(:uid(108),'Archive session',now());
-insert into session_blob_ref(session_id,blob_id) values(:uid(108),:uid(106));
+insert into harness_session(id,title,created_at) values(108,'Archive session',now());
+insert into session_blob_ref(session_id,blob_id) values(108,106);
 values ('a session is restricted while its blob reference exists',
-    $$delete from harness_session where id=:uid(108)$$,
+    $$delete from harness_session where id=108$$,
     '23503', 'fk_session_blob_ref_session');
 insert into temp_upload_archive(session_id,temp_upload_id,blob_id)
-    values(:uid(108),:uid(100),:uid(106));
-delete from session_blob_ref where session_id=:uid(70) and blob_id=:uid(106);
+    values(108,100,106);
+delete from session_blob_ref where session_id=70 and blob_id=106;
 values ('deleting a session blob reference cascades only its own archive',
-    not exists (select from temp_upload_archive where session_id=:uid(70)
-        and temp_upload_id=:uid(100)) and
-    exists (select from temp_upload_archive where session_id=:uid(108)
-        and temp_upload_id=:uid(100)));
+    not exists (select from temp_upload_archive where session_id=70
+        and temp_upload_id=100) and
+    exists (select from temp_upload_archive where session_id=108
+        and temp_upload_id=100));
 
 -- A completed local execution carries a frozen plan; terminal success requires a terminal entry.
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,
     path_tool_call_count,created_at)
-    values(:uid(82),:uid(70),:uid(80),'TURN_START','{"reason":"INPUT"}',1,0,now()),
-          (:uid(83),:uid(70),:uid(82),'TURN_END','{}',1,0,now()),
-          (:uid(88),:uid(76),:uid(86),'TURN_START','{"reason":"INPUT"}',1,0,now()),
-          (:uid(89),:uid(76),:uid(88),'TURN_END','{}',1,0,now()),
-          (:uid(92),:uid(70),:uid(83),'TURN_START','{"reason":"INPUT"}',2,0,now()),
-          (:uid(93),:uid(70),:uid(92),'TURN_END','{}',2,0,now()),
-          (:uid(94),:uid(70),:uid(93),'TURN_START','{"reason":"INPUT"}',3,0,now());
+    values(82,70,80,'TURN_START','{"reason":"INPUT"}',1,0,now()),
+          (83,70,82,'TURN_END','{}',1,0,now()),
+          (88,76,86,'TURN_START','{"reason":"INPUT"}',1,0,now()),
+          (89,76,88,'TURN_END','{}',1,0,now()),
+          (92,70,83,'TURN_START','{"reason":"INPUT"}',2,0,now()),
+          (93,70,92,'TURN_END','{}',2,0,now()),
+          (94,70,93,'TURN_START','{"reason":"INPUT"}',3,0,now());
+insert into harness_control_authorization(control_id,session_id,thread_id,actor_id,space_id,agent_id,
+    agent_owner_id,driver_id,delegation_path,authorization_epoch)
+values (9007199254740993,70,81,1,50,30,1,'builtin',array[9007199254740992,9223372036854775807],0),
+       (9007199254740992,70,81,1,50,30,1,'builtin',array[]::bigint[],0);
+values ('delegation path preserves exact IDs and ordering',
+    (select delegation_path = array[9007199254740992,9223372036854775807]
+        from harness_control_authorization where control_id=9007199254740993));
+values ('delegation path rejects null elements',
+    $$update harness_control_authorization set delegation_path=array[1,null]$$,
+    '23514','ck_harness_control_authorization_delegation_path'),
+       ('delegation path rejects zero',
+    $$update harness_control_authorization set delegation_path=array[0]$$,
+    '23514','ck_harness_control_authorization_delegation_path');
+values ('nullable historical reference must be positive when present',
+    $$update harness_control_authorization set environment_id=-1,environment_owner_id=1,cwd='/work'
+      where control_id=9007199254740993$$, '23514','harness_control_authorization_environment_id_check');
+update harness_entry set payload=payload || '{"identity":"9007199254740993"}' where id=82;
+insert into harness_thread_command(thread_id,sequence,kind,payload,idempotency_key,request_hash)
+    values(81,1,'USER_MESSAGE','{"identity":"9007199254740993"}',:uuid(1001),repeat('a',64));
+values ('JSON string identity joins the exact bigint authorization in Entries and pending Commands',
+    (select array_agg(a.control_id) = array[9007199254740993]
+        from harness_entry e join harness_control_authorization a on a.control_id=(e.payload->>'identity')::bigint
+        where e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH','NATIVE_TERMINAL'))
+    and (select array_agg(a.control_id) = array[9007199254740993]
+        from harness_thread_command c join harness_control_authorization a on a.control_id=(c.payload->>'identity')::bigint
+        where c.applied_entry_id is null and c.cancelled_at is null));
+values ('Entry identity rejects JSON number tokens',
+    $$update harness_entry set payload='{"identity":9007199254740993}' where id=82$$,
+    '23514','ck_harness_entry_control_identity'),
+       ('Command identity rejects noncanonical text',
+    $$update harness_thread_command set payload='{"identity":"01"}' where thread_id=81$$,
+    '23514','ck_harness_thread_command_control_identity'),
+       ('Command identity rejects text outside bigint range',
+    $$update harness_thread_command set payload='{"identity":"9223372036854775808"}' where thread_id=81$$,
+    '23514','ck_harness_thread_command_control_identity');
+delete from harness_thread_command where thread_id=81 and sequence=1;
+
 insert into local_execution(id,session_id,thread_id,launch_entry_id,terminal_entry_id,
     environment_id,plan,terminal_status)
-    values(:uid(84),:uid(70),:uid(81),:uid(82),:uid(83),
-        :uid(40),'{}','SUCCEEDED');
+    values(84,70,81,82,83,
+        40,'{}','SUCCEEDED');
 values ('local launch entry must belong to its session',
     $$insert into local_execution(id,session_id,thread_id,launch_entry_id,
       environment_id,plan)
-      values(:uid(90),:uid(70),:uid(81),:uid(88),:uid(40),'{}')$$,
+      values(90,70,81,88,40,'{}')$$,
     '23503', 'fk_local_execution_launch');
 insert into local_execution(id,session_id,thread_id,launch_entry_id,environment_id,plan)
-    values(:uid(91),:uid(70),:uid(81),:uid(92),:uid(40),'{}');
+    values(91,70,81,92,40,'{}');
 values ('local terminal entry must belong to its session',
-    $$update local_execution set terminal_entry_id=:uid(89),terminal_status='SUCCEEDED'
-      where id=:uid(91)$$,
+    $$update local_execution set terminal_entry_id=89,terminal_status='SUCCEEDED'
+      where id=91$$,
     '23503', 'fk_local_execution_terminal');
 
 values ('local last turn end entry must belong to its session',
-    $$update local_execution set last_turn_end_entry_id=:uid(89)
-      where id=:uid(91)$$,
+    $$update local_execution set last_turn_end_entry_id=89
+      where id=91$$,
     '23503', 'fk_local_execution_last_turn_end');
 
 values ('terminal local execution requires terminal entry',
     $$insert into local_execution(id,session_id,thread_id,launch_entry_id,
       environment_id,plan,terminal_status)
-      values(:uid(85),:uid(70),:uid(81),:uid(94),
-        :uid(40),'{}','SUCCEEDED')$$,
+      values(85,70,81,94,
+        40,'{}','SUCCEEDED')$$,
     '23514', 'ck_local_execution_terminal');
 values ('terminal entry must differ from launch entry',
     $$update local_execution set terminal_entry_id=launch_entry_id,terminal_status='CANCELLED'
-      where id=:uid(91)$$,
+      where id=91$$,
     '23514', 'ck_local_execution_terminal');
 values ('local turn terminal status rejects UNKNOWN',
-    $$update local_execution set terminal_status='UNKNOWN' where id=:uid(84)$$,
+    $$update local_execution set terminal_status='UNKNOWN' where id=84$$,
     '23514', 'ck_local_execution_terminal');
 
 -- The mutable journal must retain its object shape.
 values ('local journal must be an object',
-    $$update local_execution set journal='[]'::jsonb where id=:uid(91)$$,
+    $$update local_execution set journal='[]'::jsonb where id=91$$,
     '23514', 'local_execution_journal_check');
 
 -- A logical turn and each concrete exit are independently recorded.
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
     attempt,owner_lease_token,kind,parent_execution_id,environment_id,status,created_at)
-    values(:uid(110),:uid(81),:uid(82),:uid(84),1,:uid(109),
-        'LOCAL_EXECUTION',null,:uid(40),'UNCONFIRMED',now()),
-          (:uid(112),:uid(81),:uid(82),:uid(84),1,:uid(109),
-        'REMOTE',:uid(110),:uid(41),'UNCONFIRMED',now());
+    values(110,81,82,84,1,:uuid(109),
+        'LOCAL_EXECUTION',null,40,'UNCONFIRMED',now()),
+          (112,81,82,84,1,:uuid(109),
+        'REMOTE',110,41,'UNCONFIRMED',now());
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
     attempt,owner_lease_token,kind,parent_execution_id,environment_id,capability,status,created_at)
-    values(:uid(113),:uid(81),:uid(82),:uid(113),1,:uid(109),
-        'JOB',null,:uid(40),'process.exec','UNCONFIRMED',now());
+    values(113,81,82,113,1,:uuid(109),
+        'JOB',null,40,'process.exec','UNCONFIRMED',now());
 values ('job must not have a parent',
-    $$update harness_execution_exit set parent_execution_id=:uid(110)
-      where execution_id=:uid(113)$$,
+    $$update harness_execution_exit set parent_execution_id=110
+      where execution_id=113$$,
     '23514', 'ck_harness_execution_exit_scope');
 values ('job must have an environment',
-    $$update harness_execution_exit set environment_id=null where execution_id=:uid(113)$$,
+    $$update harness_execution_exit set environment_id=null where execution_id=113$$,
     '23514', 'ck_harness_execution_exit_scope');
 values ('job cannot claim a Studio exit',
     $$update harness_execution_exit set status='OWNER_EXITED',confirmed_at=now()
-      where execution_id=:uid(113)$$,
+      where execution_id=113$$,
     '23514', 'ck_harness_execution_exit_evidence');
 update harness_execution_exit set access_revoked_at=now(),
-    status='ABANDONED',abandoned_at=now() where execution_id=:uid(113);
+    status='ABANDONED',abandoned_at=now() where execution_id=113;
 update harness_execution_exit set status='REMOTE_ACKNOWLEDGED',confirmed_at=now()
-    where execution_id=:uid(113);
+    where execution_id=113;
 values ('job confirmation preserves abandonment and revocation',
     (select abandoned_at is not null and access_revoked_at is not null
-        from harness_execution_exit where execution_id=:uid(113)));
-delete from harness_execution_exit where execution_id=:uid(113);
+        from harness_execution_exit where execution_id=113));
+delete from harness_execution_exit where execution_id=113;
 values ('execution turn association must reference an entry',
-    $$update harness_execution_exit set turn_start_entry_id=:uid(999)
-      where execution_id=:uid(110)$$,
+    $$update harness_execution_exit set turn_start_entry_id=999
+      where execution_id=110$$,
     '23503', 'fk_harness_execution_exit_turn_start');
 values ('an operation must retain its parent execution',
-    $$update harness_execution_exit set parent_execution_id=null where execution_id=:uid(112)$$,
+    $$update harness_execution_exit set parent_execution_id=null where execution_id=112$$,
     '23514', 'ck_harness_execution_exit_scope');
 values ('logical terminal does not establish exit evidence',
-    $$update harness_execution_exit set status='REMOTE_ACKNOWLEDGED' where execution_id=:uid(110)$$,
+    $$update harness_execution_exit set status='REMOTE_ACKNOWLEDGED' where execution_id=110$$,
     '23514', 'ck_harness_execution_exit_evidence');
 update harness_execution_exit set access_revoked_at=now()
-    where execution_id=:uid(110);
+    where execution_id=110;
 values ('access revocation leaves exit unconfirmed',
     (select status='UNCONFIRMED' and confirmed_at is null from harness_execution_exit
-      where execution_id=:uid(110)));
-update harness_execution_exit set status='ABANDONED', abandoned_at=now() where execution_id=:uid(110);
-update harness_execution_exit set status='REMOTE_ACKNOWLEDGED', confirmed_at=now() where execution_id=:uid(110);
+      where execution_id=110));
+update harness_execution_exit set status='ABANDONED', abandoned_at=now() where execution_id=110;
+update harness_execution_exit set status='REMOTE_ACKNOWLEDGED', confirmed_at=now() where execution_id=110;
 values ('a confirmed exit preserves abandonment and does not settle children',
     (select status='REMOTE_ACKNOWLEDGED' and abandoned_at is not null from harness_execution_exit
-      where execution_id=:uid(110)) and
-    (select count(*)=1 from harness_execution_exit where parent_execution_id=:uid(110)
+      where execution_id=110) and
+    (select count(*)=1 from harness_execution_exit where parent_execution_id=110
       and status='UNCONFIRMED'));
 
 -- Both operation shapes extend a REMOTE exit fact. A COPY may publish on the initiating host.
 insert into harness_execution_exit(execution_id,thread_id,turn_start_entry_id,invocation_id,
     attempt,owner_lease_token,kind,parent_execution_id,environment_id,status,created_at)
-    values(:uid(113),:uid(81),:uid(82),:uid(84),1,:uid(109),
-        'REMOTE',:uid(110),:uid(40),'UNCONFIRMED',now());
+    values(113,81,82,84,1,:uuid(109),
+        'REMOTE',110,40,'UNCONFIRMED',now());
 insert into harness_env_operation_exit(execution_id,kind,source_execution_id,
     control_id,copy_from_environment_id,receipt_environment_id,receipt_daemon_instance_id,probe_until,next_probe_at)
-    values(:uid(112),'EXEC',:uid(110),:uid(82),
-        null,:uid(41),:uid(114),now()+interval '1 hour',now()),
-          (:uid(113),'COPY',:uid(110),:uid(82),
-        :uid(41),:uid(40),:uid(115),now()+interval '1 hour',now());
+    values(112,'EXEC',110,82,
+        null,41,:uuid(114),now()+interval '1 hour',now()),
+          (113,'COPY',110,82,
+        41,40,:uuid(115),now()+interval '1 hour',now());
 values ('operation kind must be EXEC or COPY',
-    $$update harness_env_operation_exit set kind='OTHER' where execution_id=:uid(112)$$,
+    $$update harness_env_operation_exit set kind='OTHER' where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_kind');
 values ('EXEC forbids a copy source',
     $$update harness_env_operation_exit set copy_from_environment_id=receipt_environment_id
-      where execution_id=:uid(112)$$,
+      where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_kind');
 values ('COPY requires a copy source',
     $$update harness_env_operation_exit set copy_from_environment_id=null
-      where execution_id=:uid(113)$$,
+      where execution_id=113$$,
     '23514', 'ck_harness_env_operation_exit_kind');
 values ('COPY source and receipt environments must differ',
     $$update harness_env_operation_exit set copy_from_environment_id=receipt_environment_id
-      where execution_id=:uid(113)$$,
+      where execution_id=113$$,
     '23514', 'ck_harness_env_operation_exit_kind');
 values ('EXEC rejects COPY outcomes',
-    $$update harness_env_operation_exit set outcome='COMPLETE' where execution_id=:uid(112)$$,
+    $$update harness_env_operation_exit set outcome='COMPLETE' where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_outcome');
 values ('COPY rejects EXEC outcomes',
-    $$update harness_env_operation_exit set outcome='EXITED' where execution_id=:uid(113)$$,
+    $$update harness_env_operation_exit set outcome='EXITED' where execution_id=113$$,
     '23514', 'ck_harness_env_operation_exit_outcome');
 values ('pending EXEC forbids an exit code',
-    $$update harness_env_operation_exit set exit_code=0 where execution_id=:uid(112)$$,
+    $$update harness_env_operation_exit set exit_code=0 where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_code');
 update harness_env_operation_exit set outcome='NOT_STARTED'
-    where execution_id in (:uid(112),:uid(113));
+    where execution_id in (112,113);
 values ('NOT_STARTED EXEC forbids an exit code',
-    $$update harness_env_operation_exit set exit_code=0 where execution_id=:uid(112)$$,
+    $$update harness_env_operation_exit set exit_code=0 where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_code');
-update harness_env_operation_exit set outcome='COMPLETE' where execution_id=:uid(113);
+update harness_env_operation_exit set outcome='COMPLETE' where execution_id=113;
 values ('COPY forbids an exit code even with a terminal outcome',
-    $$update harness_env_operation_exit set exit_code=0 where execution_id=:uid(113)$$,
+    $$update harness_env_operation_exit set exit_code=0 where execution_id=113$$,
     '23514', 'ck_harness_env_operation_exit_code');
-update harness_env_operation_exit set outcome='EXITED', exit_code=0 where execution_id=:uid(112);
+update harness_env_operation_exit set outcome='EXITED', exit_code=0 where execution_id=112;
 update harness_env_operation_exit set outcome='TERMINATED', exit_code=4294967295
-    where execution_id=:uid(112);
+    where execution_id=112;
 values ('exit code cannot be negative',
-    $$update harness_env_operation_exit set exit_code=-1 where execution_id=:uid(112)$$,
+    $$update harness_env_operation_exit set exit_code=-1 where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_code');
 values ('exit code cannot exceed uint32',
-    $$update harness_env_operation_exit set exit_code=4294967296 where execution_id=:uid(112)$$,
+    $$update harness_env_operation_exit set exit_code=4294967296 where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_code');
-update harness_env_operation_exit set probe_attempt=4 where execution_id=:uid(112);
+update harness_env_operation_exit set probe_attempt=4 where execution_id=112;
 values ('probe attempt cannot be negative',
-    $$update harness_env_operation_exit set probe_attempt=-1 where execution_id=:uid(112)$$,
+    $$update harness_env_operation_exit set probe_attempt=-1 where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_probe');
 values ('probe attempt cannot exceed four',
-    $$update harness_env_operation_exit set probe_attempt=5 where execution_id=:uid(112)$$,
+    $$update harness_env_operation_exit set probe_attempt=5 where execution_id=112$$,
     '23514', 'ck_harness_env_operation_exit_probe');
-delete from harness_execution_exit where execution_id=:uid(112);
+delete from harness_execution_exit where execution_id=112;
 values ('deleting the exit fact cascades its operation exit',
-    not exists (select from harness_env_operation_exit where execution_id=:uid(112)) and
-    exists (select from harness_env_operation_exit where execution_id=:uid(113)));
+    not exists (select from harness_env_operation_exit where execution_id=112) and
+    exists (select from harness_env_operation_exit where execution_id=113));
 
 values ('plugin auth attempt requires nonce or claim hash',
     $$update plugin_auth_attempt set nonce_hash=null, claim_hash=null
-      where owner_user_id=:uid(1) and plugin_id='probe.plugin'$$,
+      where owner_user_id=1 and plugin_id='probe.plugin'$$,
     '23514', 'ck_plugin_auth_attempt_hash_exclusive');
 values ('plugin auth attempt cannot hold both hashes',
     $$update plugin_auth_attempt set claim_hash=repeat('d',64)
-      where owner_user_id=:uid(1) and plugin_id='probe.plugin'$$,
+      where owner_user_id=1 and plugin_id='probe.plugin'$$,
     '23514', 'ck_plugin_auth_attempt_hash_exclusive');
 update plugin_auth_attempt set nonce_hash=null, claim_hash=repeat('d',64)
-    where owner_user_id=:uid(1) and plugin_id='probe.plugin';
+    where owner_user_id=1 and plugin_id='probe.plugin';
 values ('claimed attempt clears challenge hash',
-    exists(select 1 from plugin_auth_attempt where owner_user_id=:uid(1) and plugin_id='probe.plugin'
+    exists(select 1 from plugin_auth_attempt where owner_user_id=1 and plugin_id='probe.plugin'
       and nonce_hash is null and claim_hash is not null));
 
 insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,status)
-    values(:uid(1),'opencli','{}','STATIC_KEY','CONNECTED');
+    values(1,'opencli','{}','STATIC_KEY','CONNECTED');
 values ('static key credential cannot carry route region or refresh times',
-    $$update plugin_credential set region='CN' where owner_user_id=:uid(1) and plugin_id='opencli'$$,
+    $$update plugin_credential set region='CN' where owner_user_id=1 and plugin_id='opencli'$$,
     '23514', 'ck_plugin_credential_auth_shape');
 values ('deep link credential requires region and refresh times',
     $$insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,region,status)
-      values(:uid(1),'probe.deep','{}','DEEP_LINK','CN','CONNECTED')$$,
+      values(1,'probe.deep','{}','DEEP_LINK','CN','CONNECTED')$$,
     '23514', 'ck_plugin_credential_auth_shape');
 insert into plugin_credential(owner_user_id,plugin_id,payload,auth_kind,region,expires_at,next_refresh_at,status)
-    values(:uid(1),'probe.deep','{}','DEEP_LINK','CN',now()+interval '1 hour',now()+interval '10 minutes','CONNECTED');
+    values(1,'probe.deep','{}','DEEP_LINK','CN',now()+interval '1 hour',now()+interval '10 minutes','CONNECTED');
 values ('deep link credential rejects null region despite non-null expiry',
-    $$update plugin_credential set region=null where owner_user_id=:uid(1) and plugin_id='probe.deep'$$,
+    $$update plugin_credential set region=null where owner_user_id=1 and plugin_id='probe.deep'$$,
     '23514', 'ck_plugin_credential_auth_shape');
 values ('deep link credential rejects empty region',
-    $$update plugin_credential set region='' where owner_user_id=:uid(1) and plugin_id='probe.deep'$$,
+    $$update plugin_credential set region='' where owner_user_id=1 and plugin_id='probe.deep'$$,
     '23514', 'ck_plugin_credential_auth_shape');
 values ('deep link credential rejects whitespace-only region',
-    $$update plugin_credential set region='   ' where owner_user_id=:uid(1) and plugin_id='probe.deep'$$,
+    $$update plugin_credential set region='   ' where owner_user_id=1 and plugin_id='probe.deep'$$,
     '23514', 'ck_plugin_credential_auth_shape');
 values ('deep link credential rejects padded region',
-    $$update plugin_credential set region=' CN ' where owner_user_id=:uid(1) and plugin_id='probe.deep'$$,
+    $$update plugin_credential set region=' CN ' where owner_user_id=1 and plugin_id='probe.deep'$$,
     '23514', 'ck_plugin_credential_auth_shape');
 values ('plugin credential auth kind is closed to existing policies',
-    $$update plugin_credential set auth_kind='OAUTH2' where owner_user_id=:uid(1) and plugin_id='probe.deep'$$,
+    $$update plugin_credential set auth_kind='OAUTH2' where owner_user_id=1 and plugin_id='probe.deep'$$,
     '23514', 'ck_plugin_credential_auth_kind');
 values ('join requires a parent thread',
     $$insert into harness_thread_join(invocation_id,child_thread_id,source_command_sequence,title,delivery)
-      values(:uid(900),:uid(901),1,'Child','NOTIFY_PARENT')$$,
+      values(900,901,1,'Child','NOTIFY_PARENT')$$,
     '23502');
 values ('media processing timeout defaults to 30 seconds',
     (select config #> '{storageMedia,mediaProcessTimeoutMillis}' = '30000'::jsonb

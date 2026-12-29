@@ -141,6 +141,46 @@ class FreshInstallSchemaContractTest {
   }
 
   @Test
+  void controlIdentityLookupsCanUseTheirPartialIndexes() throws SQLException {
+    try (Connection connection =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        Statement statement = connection.createStatement()) {
+      // On an empty database, check eligibility rather than PostgreSQL's cost preference.
+      statement.execute("set enable_seqscan = off");
+      assertIndexUsed(
+          statement,
+          "idx_harness_entry_control_authorization",
+          """
+          explain select id from harness_entry
+          where kind in ('TURN_START', 'COMPACTION_START', 'NATIVE_LAUNCH', 'NATIVE_TERMINAL')
+            and payload ->> 'identity' is not null
+            and (payload ->> 'identity')::bigint = 9007199254740993
+          """);
+      assertIndexUsed(
+          statement,
+          "idx_harness_thread_command_control_authorization",
+          """
+          explain select thread_id from harness_thread_command
+          where applied_entry_id is null and cancelled_at is null
+            and payload ->> 'identity' is not null
+            and (payload ->> 'identity')::bigint = 9007199254740993
+          """);
+    }
+  }
+
+  private static void assertIndexUsed(Statement statement, String index, String sql)
+      throws SQLException {
+    List<String> plan = new ArrayList<>();
+    try (ResultSet rows = statement.executeQuery(sql)) {
+      while (rows.next()) {
+        plan.add(rows.getString(1));
+      }
+    }
+    assertTrue(plan.stream().anyMatch(line -> line.contains(index)), () -> index + ": " + plan);
+  }
+
+  @Test
   void postgresRejectsInvalidWritesThroughTheContractProbes() throws Exception {
     try (var input = getClass().getResourceAsStream("fresh-install-probes.sql");
         Connection connection =
@@ -149,7 +189,7 @@ class FreshInstallSchemaContractTest {
         Statement statement = connection.createStatement()) {
       assertNotNull(input);
       String script =
-          Pattern.compile(":uid\\(([0-9]+)\\)")
+          Pattern.compile(":uuid\\(([0-9]+)\\)")
               .matcher(new String(input.readAllBytes(), StandardCharsets.UTF_8))
               .replaceAll(match -> "'" + new UUID(0, Long.parseLong(match.group(1))) + "'::uuid");
       connection.setAutoCommit(false);
