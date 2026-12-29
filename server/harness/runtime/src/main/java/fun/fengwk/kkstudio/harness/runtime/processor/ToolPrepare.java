@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.spi.ToolGateway.ExecutionScope;
 import fun.fengwk.kkstudio.harness.spi.ToolInvocationRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
+import fun.fengwk.kkstudio.harness.spi.driver.ToolDeclarationPlanner;
 import fun.fengwk.kkstudio.harness.spi.store.ClaimedExecutionSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -119,7 +120,16 @@ final class ToolPrepare {
       return new Step.Lost();
     }
     // READY 边界临时构造 transient executable request（不持久化）。
-    ToolInvocationRequest request = new ToolInvocationRequest(tool.call(), tool.binding());
+    ToolInvocationRequest request;
+    try {
+      request = new ToolInvocationRequest(tool.call(), tool.binding());
+    } catch (IllegalArgumentException invalid) {
+      if (!BuiltinTools.SHELL.equals(tool.call().toolName())) {
+        throw invalid;
+      }
+      return new Step.Denied(
+          thread.id(), tool.attempt(), ToolDeclarationPlanner.invalidArguments(invalid));
+    }
     TurnStartPayload start = turnStart(tx, thread, tool);
     TurnIdentity identity = start.identity();
     if (identity == null) {
