@@ -13,7 +13,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
@@ -26,8 +25,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigProtocolMapper;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
@@ -143,27 +140,6 @@ class DaemonConfigCodecTest {
     assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(config));
   }
 
-  @Test
-  void normalizesWithoutMutatingInputAndPreservesOrder() throws Exception {
-    ObjectNode json = MAPPER.createObjectNode();
-    json.put("bashExecutable", "/opt/custom bash").put("proxyUrl", "http://127.0.0.1:7890");
-    ObjectNode servers = json.putObject("lsp").putObject("servers");
-    for (String id : List.of("z", "a")) {
-      ObjectNode server = servers.putObject(id);
-      server.putArray("command").add("~/bin/server").add(" argument with spaces ");
-      server.putArray("extensions").add(".JAVA");
-      server.putArray("rootMarkers").add("build/pom.xml");
-      server.putArray("firstMatchMarkers").add(".git");
-    }
-    DaemonConfigDTO parsed = DaemonConfigCodec.parse(json);
-    assertEquals("http://127.0.0.1:7890", parsed.getProxyUrl());
-    assertEquals(List.of("z", "a"), List.copyOf(parsed.getLsp().getServers().keySet()));
-    assertEquals(List.of(".java"), parsed.getLsp().getServers().get("z").getExtensions());
-    assertEquals(
-        " argument with spaces ", parsed.getLsp().getServers().get("z").getCommand().get(1));
-    assertEquals(parsed, DaemonConfigCodec.validate(parsed));
-  }
-
   @ParameterizedTest
   @ValueSource(
       strings = {"http://127.0.0.1:7890", "HTTP://proxy.internal:3128/", "http://[::1]:8080"})
@@ -199,18 +175,13 @@ class DaemonConfigCodecTest {
   }
 
   @Test
-  void parsesAndWritesStudioLspAndMcpFieldsWithDefaults() throws Exception {
+  void parsesAndWritesStudioMcpFieldsWithDefaults() throws Exception {
     DaemonConfigDTO parsed =
         DaemonConfigCodec.read(
-            "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],"
-                + "\"extensions\":[\".java\"],\"env\":{\"JAVA_HOME\":\"/jdk\"}}}},"
-                + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
+            "{\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\","
                 + "\"description\":\"  Local tools  \",\"timeoutSeconds\":60,\"cwd\":\"~/work\","
                 + "\"includeTools\":[\"search\"],\"excludeTools\":[\"write\"]}}}");
 
-    var lspServer = parsed.getLsp().getServers().get("java");
-    assertTrue(lspServer.isEnabled());
-    assertEquals(Map.of("JAVA_HOME", "/jdk"), lspServer.getEnv());
     var mcp = parsed.getMcpServers().get("tools");
     assertTrue(mcp.isEnabled());
     assertEquals("Local tools", mcp.getDescription());
@@ -224,10 +195,7 @@ class DaemonConfigCodecTest {
     assertTrue(canonical.contains("\"excludeTools\":[\"write\"]"));
     DaemonConfigDTO defaults =
         DaemonConfigCodec.read(
-            "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"]}}},"
-                + "\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\"}}}");
-    assertTrue(defaults.getLsp().getServers().get("java").isEnabled());
-    assertEquals(Map.of(), defaults.getLsp().getServers().get("java").getEnv());
+            "{\"mcpServers\":{\"tools\":{\"type\":\"stdio\",\"command\":\"mcp\"}}}");
     assertEquals(List.of(), defaults.getMcpServers().get("tools").getIncludeTools());
     assertEquals(List.of(), defaults.getMcpServers().get("tools").getExcludeTools());
   }
@@ -245,10 +213,6 @@ class DaemonConfigCodecTest {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"enabled\":1}}}}",
-        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"env\":{\"9BAD\":\"x\"}}}}}",
-        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"env\":{\"OK\":\"x\\n\"}}}}}",
-        "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"],\"unexpected\":null}}}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"timeoutSeconds\":1.5}}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"timeoutSeconds\":3601}}}",
         "{\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"cwd\":\"relative\"}}}",
@@ -273,14 +237,6 @@ class DaemonConfigCodecTest {
         () -> DaemonConfigCodec.validate(config), "daemonConfig.mcpServers.x.includeTools[0]");
   }
 
-  @Test
-  void rejectsOversizedLspEnvironmentValues() {
-    DaemonConfigDTO config = basic();
-    config.setLsp(lsp());
-    config.getLsp().getServers().get("java").setEnv(Map.of("VALUE", "x".repeat(4097)));
-    assertSafe(() -> DaemonConfigCodec.validate(config), "daemonConfig.lsp.servers.java.env");
-  }
-
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -290,10 +246,6 @@ class DaemonConfigCodecTest {
         "{\"proxyUrl\":1}",
         "{\"bashExecutable\":[]}",
         "{\"SECRET\":\"SECRET\"}",
-        "{\"lsp\":[]}",
-        "{\"lsp\":{}}",
-        "{\"lsp\":{\"servers\":{}}}",
-        "{\"lsp\":{\"servers\":[]}}"
       })
   void rejectsWrongStructure(String json) throws Exception {
     var node = MAPPER.readTree(json);
@@ -303,47 +255,23 @@ class DaemonConfigCodecTest {
     assertNull(error.getCause());
   }
 
-  @Test
-  void optionalNullsAndOmittedMarkersAreAccepted() throws Exception {
-    DaemonConfigDTO config =
-        DaemonConfigCodec.parse(
-            MAPPER.readTree("{\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}"));
-    assertNull(config.getProxyUrl());
-    assertNull(config.getLsp());
-    DaemonConfigDTO configWithLsp =
-        DaemonConfigCodec.parse(
-            MAPPER.readTree(
-                "{\"lsp\":{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\" .JAVA \"]}}}}"));
-    var lsp = configWithLsp.getLsp();
-    assertEquals(List.of(".java"), lsp.getServers().get("java").getExtensions());
-    assertEquals(List.of(), lsp.getServers().get("java").getRootMarkers());
-    assertEquals(List.of(), lsp.getServers().get("java").getFirstMatchMarkers());
-    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(null));
-  }
-
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "{\"command\":[\"jdtls\"]}",
-        "{\"command\":[\"jdtls\"],\"extensions\":null}",
-        "{\"command\":[\"jdtls\"],\"extensions\":[]}"
+        "null",
+        "{\"servers\":{\"java\":{\"command\":[\"jdtls\"],\"extensions\":[\".java\"]}}}"
       })
-  void rejectsMissingEmptyOrNullExtensions(String server) throws Exception {
-    var node = MAPPER.readTree("{\"lsp\":{\"servers\":{\"java\":" + server + "}}}");
-    assertSafe(() -> DaemonConfigCodec.parse(node), "daemonConfig.lsp.servers.java.extensions");
+  void rejectsRetiredPlatformLspConfiguration(String value) {
+    assertSafe(
+        () -> DaemonConfigCodec.read("{\"lsp\":" + value + "}"), "daemonConfig.lsp: unknown field");
   }
 
   @Test
-  void rejectsDirectlyConstructedEmptyExtensions() {
-    DaemonConfigDTO omitted = basic();
-    omitted.setLsp(lsp());
-    omitted.getLsp().getServers().get("java").setExtensions(null);
-    assertSafe(
-        () -> DaemonConfigCodec.validate(omitted), "daemonConfig.lsp.servers.java.extensions");
-    DaemonConfigDTO empty = basic();
-    empty.setLsp(lsp());
-    empty.getLsp().getServers().get("java").setExtensions(List.of());
-    assertSafe(() -> DaemonConfigCodec.validate(empty), "daemonConfig.lsp.servers.java.extensions");
+  void optionalNullsAreAccepted() throws Exception {
+    DaemonConfigDTO config =
+        DaemonConfigCodec.parse(MAPPER.readTree("{\"bashExecutable\":null,\"proxyUrl\":null}"));
+    assertNull(config.getProxyUrl());
+    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(null));
   }
 
   @ParameterizedTest
@@ -363,73 +291,6 @@ class DaemonConfigCodecTest {
     DaemonConfigDTO config = basic();
     config.setBashExecutable(text);
     assertSafe(() -> DaemonConfigCodec.validate(config), "daemonConfig.bashExecutable");
-    config.setBashExecutable(null);
-    config.setLsp(lsp());
-    config.getLsp().getServers().get("java").setCommand(List.of(text));
-    assertSafe(() -> DaemonConfigCodec.validate(config), "command[0]");
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "..",
-        ".",
-        "../SECRET",
-        "dir/../SECRET",
-        "dir\\..\\SECRET",
-        "/SECRET",
-        "\\SECRET",
-        "C:\\SECRET",
-        "dir//SECRET",
-        "SECRET\n"
-      })
-  void rejectsUnsafeMarkers(String marker) {
-    DaemonConfigDTO config = basic();
-    config.setLsp(lsp());
-    var server = config.getLsp().getServers().get("java");
-    server.setRootMarkers(List.of(marker));
-    assertSafe(() -> DaemonConfigCodec.validate(config), "rootMarkers[0]");
-    server.setRootMarkers(null);
-    server.setFirstMatchMarkers(List.of(marker));
-    assertSafe(() -> DaemonConfigCodec.validate(config), "firstMatchMarkers[0]");
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"java", ".", ".dir/SECRET", ".dir\\SECRET", ".SECRET\n"})
-  void rejectsUnsafeExtensions(String extension) {
-    DaemonConfigDTO config = basic();
-    config.setLsp(lsp());
-    config.getLsp().getServers().get("java").setExtensions(List.of(extension));
-    assertSafe(() -> DaemonConfigCodec.validate(config), "extensions[0]");
-  }
-
-  @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "{\"servers\":{\"bad/SECRET\":{}}}",
-        "{\"servers\":{\"java\":null}}",
-        "{\"SECRET\":true,\"servers\":{}}",
-        "{\"servers\":{\"java\":{\"command\":\"SECRET\"}}}",
-        "{\"servers\":{\"java\":{\"command\":[1]}}}",
-        "{\"servers\":{\"java\":{\"command\":[null]}}}",
-        "{\"servers\":{\"java\":{\"command\":[]}}}"
-      })
-  void rejectsInvalidServers(String json) throws Exception {
-    var node = MAPPER.readTree("{\"lsp\":" + json + "}");
-    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.parse(node));
-  }
-
-  @Test
-  void directModelValidationRejectsMissingServersAndEntries() {
-    DaemonConfigDTO config = basic();
-    config.setLsp(new DaemonLspConfiguration());
-    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(config));
-    config.getLsp().setServers(new LinkedHashMap<>());
-    config.getLsp().getServers().put("java", null);
-    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(config));
-    config.getLsp().getServers().clear();
-    config.getLsp().getServers().put("bad\nSECRET", new DaemonLspServerConfiguration());
-    assertSafe(() -> DaemonConfigCodec.validate(config), "daemonConfig.lsp.servers");
   }
 
   @Test
@@ -437,7 +298,7 @@ class DaemonConfigCodecTest {
     for (String json :
         List.of(
             "{\"proxyUrl\":\"http://host:8080\",\"proxyUrl\":\"SECRET\"}",
-            "{\"lsp\":{\"servers\":{\"java\":{},\"java\":{\"SECRET\":true}}}}",
+            "{\"mcpServers\":{\"java\":{},\"java\":{\"SECRET\":true}}}",
             "{} {\"SECRET\":true}",
             "{\"proxyUrl\":\"SECRET")) {
       assertSafe(() -> DaemonConfigCodec.read(json), "daemonConfig");
@@ -454,16 +315,8 @@ class DaemonConfigCodecTest {
     assertTrue(node.get("proxyUrl").isNull());
     assertTrue(node.has("bashExecutable"));
     assertTrue(node.get("bashExecutable").isNull());
-    assertTrue(node.has("lsp"));
-    assertTrue(node.get("lsp").isNull());
     assertEquals(
-        Set.of(
-            "bashExecutable",
-            "lsp",
-            "proxyUrl",
-            "mcpServers",
-            "builtinAgentsMdPaths",
-            "localAgent"),
+        Set.of("bashExecutable", "proxyUrl", "mcpServers", "builtinAgentsMdPaths", "localAgent"),
         Set.copyOf(node.propertyNames()));
   }
 
@@ -686,11 +539,6 @@ class DaemonConfigCodecTest {
     DaemonConfigDTO bash = basic();
     bash.setBashExecutable("/bin/\ud800bash");
     assertSafe(() -> DaemonConfigCodec.validate(bash), "daemonConfig.bashExecutable");
-
-    DaemonConfigDTO command = basic();
-    command.setLsp(lsp());
-    command.getLsp().getServers().get("java").setCommand(List.of("jdtls\udc00"));
-    assertSafe(() -> DaemonConfigCodec.validate(command), "command[0]");
   }
 
   @Test
@@ -705,135 +553,54 @@ class DaemonConfigCodecTest {
   }
 
   @Test
-  void boundsLspEntriesByTheProtocolLimits() {
-    DaemonConfigDTO command = basic();
-    command.setLsp(lsp());
-    command.getLsp().getServers().get("java").setCommand(List.of("j".repeat(4097)));
-    assertSafe(() -> DaemonConfigCodec.validate(command), "command[0]");
-
-    DaemonConfigDTO marker = basic();
-    marker.setLsp(lsp());
-    marker.getLsp().getServers().get("java").setRootMarkers(List.of("m".repeat(4097)));
-    assertSafe(() -> DaemonConfigCodec.validate(marker), "rootMarkers[0]");
-
-    DaemonConfigDTO firstMatch = basic();
-    firstMatch.setLsp(lsp());
-    firstMatch.getLsp().getServers().get("java").setFirstMatchMarkers(List.of("m".repeat(4097)));
-    assertSafe(() -> DaemonConfigCodec.validate(firstMatch), "firstMatchMarkers[0]");
-
-    DaemonConfigDTO longest = basic();
-    longest.setLsp(lsp());
-    longest.getLsp().getServers().get("java").setRootMarkers(List.of("m".repeat(4096)));
-    assertEquals(
-        List.of("m".repeat(4096)),
-        DaemonConfigCodec.validate(longest).getLsp().getServers().get("java").getRootMarkers());
-
-    DaemonConfigDTO longId = basic();
-    longId.setLsp(lsp());
-    longId.getLsp().getServers().put("a".repeat(257), lsp().getServers().get("java"));
-    assertSafe(() -> DaemonConfigCodec.validate(longId), "daemonConfig.lsp.servers");
-  }
-
-  /**
-   * 卡片校验与出站协议校验必须同样严格：保存成功的配置一定能下发，否则环境会停留在 CONNECTING。
-   *
-   * <p>每个样本同时跑两处校验，只允许“两侧都接受”或“两侧都拒绝”。
-   */
-  @Test
   void cardValidationIsAsStrictAsOutboundProtocolValidation() {
     assertSameAcceptance(config -> config.setBashExecutable("/bin/bash"));
     assertSameAcceptance(config -> config.setBashExecutable(" /bin/bash "));
     assertSameAcceptance(config -> config.setBashExecutable("/" + "a".repeat(4095)));
     assertSameAcceptance(config -> config.setBashExecutable("/" + "a".repeat(4096)));
-    assertSameAcceptance(
-        config -> config.getLsp().getServers().get("java").setCommand(List.of("j".repeat(4096))));
-    assertSameAcceptance(
-        config -> config.getLsp().getServers().get("java").setCommand(List.of("j".repeat(4097))));
-    assertSameAcceptance(
-        config ->
-            config
-                .getLsp()
-                .getServers()
-                .get("java")
-                .setFirstMatchMarkers(List.of("m".repeat(4096))));
-    assertSameAcceptance(
-        config ->
-            config
-                .getLsp()
-                .getServers()
-                .get("java")
-                .setFirstMatchMarkers(List.of("m".repeat(4097))));
-    assertSameAcceptance(
-        config ->
-            config
-                .getLsp()
-                .getServers()
-                .put("a".repeat(256), config.getLsp().getServers().get("java")));
-    assertSameAcceptance(
-        config ->
-            config
-                .getLsp()
-                .getServers()
-                .put("a".repeat(257), config.getLsp().getServers().get("java")));
     assertSameAcceptance(config -> config.setBashExecutable("/bin/\ud800bash"));
     assertSameAcceptance(config -> config.setProxyUrl("http://host:" + "1".repeat(4) + "0"));
     assertSameAcceptance(config -> config.setProxyUrl("http://" + "a".repeat(2040) + ":8080"));
     assertSameAcceptance(config -> config.setProxyUrl("http://" + "a".repeat(2041) + ":8080"));
   }
 
-  /**
-   * Each independently sent capability envelope must fit, even when their combined sizes exceed a
-   * frame.
-   */
+  /** The MCP capability envelope must fit in a single frame. */
   @Test
   void rejectsCapabilityConfigThatCannotFitInOneCapabilityConfigFrame() {
     String item = "j".repeat(4096);
 
     DaemonConfigDTO oversized = basic();
-    oversized.setLsp(lsp());
-    oversized.getLsp().getServers().get("java").setCommand(Collections.nCopies(4200, item));
+    DaemonMcpServerConfiguration mcp = new DaemonMcpServerConfiguration();
+    mcp.setType("stdio");
+    mcp.setCommand("mcp");
+    mcp.setArgs(Collections.nCopies(127, item));
+    Map<String, DaemonMcpServerConfiguration> servers = new LinkedHashMap<>();
+    for (int index = 0; index < 33; index++) {
+      servers.put("search_" + index, mcp);
+    }
+    oversized.setMcpServers(servers);
     IllegalArgumentException error =
         assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.validate(oversized));
     assertEquals(
         "daemonConfig: must fit in a 16777212 byte CAPABILITY_CONFIG message", error.getMessage());
     assertFalse(error.getMessage().contains(item));
 
-    DaemonConfigDTO split = basic();
-    split.setLsp(lsp());
-    split.getLsp().getServers().get("java").setCommand(Collections.nCopies(4050, item));
-    DaemonMcpServerConfiguration mcp = new DaemonMcpServerConfiguration();
-    mcp.setType("stdio");
-    mcp.setCommand("mcp");
-    Map<String, String> secrets = new LinkedHashMap<>();
-    for (int index = 0; index < 64; index++) {
-      secrets.put("SECRET_" + index, "s".repeat(4096));
-    }
-    mcp.setEnv(secrets);
-    split.setMcpServers(Map.of("search", mcp));
-
-    DaemonConfigDTO validated = DaemonConfigCodec.validate(split);
+    servers.remove("search_32");
+    servers.remove("search_31");
+    DaemonConfigDTO validated = DaemonConfigCodec.validate(oversized);
     Envelope foundation = environmentConfigEnvelope(validated, Long.MAX_VALUE);
     byte[] foundationFrame = ControlProtocolCodec.encodeFrame(foundation);
     assertTrue(foundationFrame.length <= ControlFraming.MAX_OUTBOUND_BYTES);
 
     Map<String, ByteString> capabilities =
         DaemonConfigProtocolMapper.toCapabilityConfigs(validated);
-    int totalCapabilityFrameBytes = 0;
-    for (Map.Entry<String, ByteString> entry : capabilities.entrySet()) {
-      byte[] frame =
-          ControlProtocolCodec.encodeFrame(
-              capabilityConfigEnvelope(entry.getKey(), entry.getValue()));
-      assertTrue(frame.length <= ControlFraming.MAX_OUTBOUND_BYTES);
-      totalCapabilityFrameBytes += frame.length;
-    }
-    assertTrue(
-        totalCapabilityFrameBytes > ControlFraming.MAX_OUTBOUND_BYTES,
-        "separate capability frames may collectively exceed a single-frame budget");
+    byte[] frame =
+        ControlProtocolCodec.encodeFrame(capabilityConfigEnvelope("mcp", capabilities.get("mcp")));
+    assertTrue(frame.length <= ControlFraming.MAX_OUTBOUND_BYTES);
   }
 
   private static void assertSameAcceptance(Consumer<DaemonConfigDTO> mutation) {
     DaemonConfigDTO config = basic();
-    config.setLsp(lsp());
     mutation.accept(config);
     DaemonConfigDTO validated;
     try {
@@ -882,16 +649,6 @@ class DaemonConfigCodecTest {
   private static DaemonConfigDTO basic() {
     DaemonConfigDTO config = new DaemonConfigDTO();
     return config;
-  }
-
-  private static DaemonLspConfiguration lsp() {
-    DaemonLspServerConfiguration server = new DaemonLspServerConfiguration();
-    server.setCommand(List.of("jdtls"));
-    server.setExtensions(List.of(".java"));
-    DaemonLspConfiguration lsp = new DaemonLspConfiguration();
-    lsp.setServers(new LinkedHashMap<>());
-    lsp.getServers().put("java", server);
-    return lsp;
   }
 
   private static void assertSafe(Runnable action, String field) {

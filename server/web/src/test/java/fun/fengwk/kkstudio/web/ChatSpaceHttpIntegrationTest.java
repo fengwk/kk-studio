@@ -447,7 +447,7 @@ class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
                         post("/api/platform/environments"),
                         alice,
                         """
-                        {"name":"shared-capability-env","note":"owner-only-note","daemonConfig":{"bashExecutable":"/bin/bash","proxyUrl":"http://127.0.0.1:7890","lsp":{"servers":{"jdtls":{"enabled":true,"env":{},"command":["jdtls","--stdio"],"extensions":[".java"],"rootMarkers":["pom.xml"],"firstMatchMarkers":[".git"]}}}}}
+                        {"name":"shared-capability-env","note":"owner-only-note","daemonConfig":{"bashExecutable":"/bin/bash","proxyUrl":"http://127.0.0.1:7890"}}
                         """))
                 .andExpect(status().isCreated())
                 .andReturn());

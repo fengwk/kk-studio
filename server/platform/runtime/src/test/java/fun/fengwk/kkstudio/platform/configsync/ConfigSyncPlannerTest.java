@@ -209,7 +209,6 @@ class ConfigSyncPlannerTest {
             + "  - name: env\n"
             + "    daemonConfig:\n"
             + "      bashExecutable: null\n"
-            + "      lsp: null\n"
             + "      proxyUrl: null\n";
     ConfigSyncPlan plan = plan(yamlText);
 

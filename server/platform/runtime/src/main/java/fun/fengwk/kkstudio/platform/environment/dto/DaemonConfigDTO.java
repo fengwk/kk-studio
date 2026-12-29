@@ -16,7 +16,6 @@ public class DaemonConfigDTO {
   public static final List<String> DEFAULT_BUILTIN_AGENTS_MD_PATHS = List.of("~/.agents/AGENTS.md");
 
   private @Nullable String bashExecutable;
-  private @Nullable DaemonLspConfiguration lsp;
   private @Nullable String proxyUrl;
   private @Nullable Map<String, DaemonMcpServerConfiguration> mcpServers;
 

@@ -54,7 +54,7 @@ class EnvironmentOwnerRoutesPostgresIntegrationTest extends PostgresSchemaSuppor
             "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
                 + " values (?, ?, 'cluster-env', null, repeat('a', 64),"
                 + " '{\"bashExecutable\":null,"
-                + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)")
+                + "\"proxyUrl\":null}'::jsonb, 0)")
         .params(ENV.value(), ownerId)
         .update();
   }

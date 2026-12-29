@@ -4,8 +4,3 @@ environments:
     daemonConfig:
       bashExecutable: null
       proxyUrl: "  "
-      lsp:
-        servers:
-          jdtls:
-            command: [jdtls]
-            extensions: [" .JAVA "]

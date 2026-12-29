@@ -4,8 +4,6 @@ import com.google.protobuf.ByteString;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalAgentConfiguration;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LspConfiguration;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LspServer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpHttp;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpServer;
@@ -40,29 +38,6 @@ public final class DaemonConfigProtocolMapper {
   public static Map<String, ByteString> toCapabilityConfigs(DaemonConfigDTO config) {
     Objects.requireNonNull(config, "config");
     Map<String, ByteString> capabilityConfigs = new TreeMap<>();
-
-    LspConfiguration.Builder lspBuilder = LspConfiguration.newBuilder();
-    DaemonLspConfiguration lsp = config.getLsp();
-    if (lsp != null) {
-      for (Map.Entry<String, DaemonLspServerConfiguration> entry : lsp.getServers().entrySet()) {
-        DaemonLspServerConfiguration server = entry.getValue();
-        if (!server.isEnabled()) {
-          continue;
-        }
-        LspServer.Builder protocolServer =
-            LspServer.newBuilder()
-                .setId(entry.getKey())
-                .addAllCommand(list(server.getCommand()))
-                .addAllExtensions(list(server.getExtensions()))
-                .addAllRootMarkers(list(server.getRootMarkers()))
-                .addAllFirstMatchMarkers(list(server.getFirstMatchMarkers()));
-        if (server.getEnv() != null) {
-          protocolServer.putAllEnv(server.getEnv());
-        }
-        lspBuilder.addServers(protocolServer.build());
-      }
-    }
-    capabilityConfigs.put("lsp", lspBuilder.build().toByteString());
 
     LocalAgentConfiguration.Builder localAgentBuilder =
         LocalAgentConfiguration.newBuilder()

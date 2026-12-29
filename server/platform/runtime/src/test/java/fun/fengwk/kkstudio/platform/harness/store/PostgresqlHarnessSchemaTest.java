@@ -277,7 +277,7 @@ class PostgresqlHarnessSchemaTest {
             + " values (?, ?, 'env-1', null,"
             + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
             + " '{\"bashExecutable\":null,"
-            + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, now(), now())",
+            + "\"proxyUrl\":null}'::jsonb, now(), now())",
         envId,
         ownerUserId);
     UUID remoteExecutionId = UUID.randomUUID();

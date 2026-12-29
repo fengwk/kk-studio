@@ -19,8 +19,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigProtocolMapper;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
@@ -31,7 +29,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -57,7 +54,6 @@ public final class DaemonConfigCodec {
           .changeDefaultPropertyInclusion(
               inclusion -> inclusion.withValueInclusion(JsonInclude.Include.ALWAYS))
           .build();
-  private static final Pattern LSP_ENV_KEY_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern WINDOWS_DRIVE_PREFIX = Pattern.compile("^[A-Za-z]:[\\\\/].*");
 
   private DaemonConfigCodec() {}
@@ -81,17 +77,9 @@ public final class DaemonConfigCodec {
     object(
         node,
         "daemonConfig",
-        Set.of(
-            "bashExecutable",
-            "lsp",
-            "proxyUrl",
-            "mcpServers",
-            "builtinAgentsMdPaths",
-            "localAgent"));
+        Set.of("bashExecutable", "proxyUrl", "mcpServers", "builtinAgentsMdPaths", "localAgent"));
     DaemonConfigDTO config = new DaemonConfigDTO();
     config.setBashExecutable(text(node.get("bashExecutable"), "daemonConfig.bashExecutable"));
-    JsonNode lsp = node.get("lsp");
-    config.setLsp(absent(lsp) ? null : parseLspNode(lsp));
     config.setProxyUrl(text(node.get("proxyUrl"), "daemonConfig.proxyUrl"));
     JsonNode mcpServers = node.get("mcpServers");
     config.setMcpServers(absent(mcpServers) ? null : parseMcpServers(mcpServers));
@@ -193,53 +181,12 @@ public final class DaemonConfigCodec {
     return values;
   }
 
-  private static DaemonLspConfiguration parseLspNode(JsonNode node) {
-    object(node, "daemonConfig.lsp", Set.of("servers"));
-    JsonNode servers = node.get("servers");
-    if (servers == null || !servers.isObject()) {
-      throw invalid("daemonConfig.lsp.servers", "must be an object");
-    }
-    Map<String, DaemonLspServerConfiguration> parsed = new LinkedHashMap<>();
-    servers
-        .properties()
-        .forEach(
-            entry -> {
-              String id = entry.getKey();
-              serverId(id);
-              String path = "daemonConfig.lsp.servers." + id;
-              JsonNode server = entry.getValue();
-              object(
-                  server,
-                  path,
-                  Set.of(
-                      "enabled",
-                      "command",
-                      "extensions",
-                      "rootMarkers",
-                      "firstMatchMarkers",
-                      "env"));
-              DaemonLspServerConfiguration value = new DaemonLspServerConfiguration();
-              value.setEnabled(booleanValue(server.get("enabled"), path + ".enabled", true));
-              value.setCommand(textList(server.get("command"), path + ".command"));
-              value.setExtensions(textList(server.get("extensions"), path + ".extensions"));
-              value.setRootMarkers(textList(server.get("rootMarkers"), path + ".rootMarkers"));
-              value.setFirstMatchMarkers(
-                  textList(server.get("firstMatchMarkers"), path + ".firstMatchMarkers"));
-              value.setEnv(stringMap(server.get("env"), path + ".env"));
-              parsed.put(id, value);
-            });
-    DaemonLspConfiguration config = new DaemonLspConfiguration();
-    config.setServers(parsed);
-    return config;
-  }
-
   public static DaemonConfigDTO validate(DaemonConfigDTO config) {
     if (config == null) {
       throw invalid("daemonConfig", "must be an object");
     }
     DaemonConfigDTO result = new DaemonConfigDTO();
     result.setBashExecutable(bashExecutable(config.getBashExecutable()));
-    result.setLsp(config.getLsp() == null ? null : validateLsp(config.getLsp()));
     result.setProxyUrl(proxy(config.getProxyUrl()));
     result.setMcpServers(validateMcpServers(config.getMcpServers()));
     result.setBuiltinAgentsMdPaths(builtinAgentsMdPaths(config.getBuiltinAgentsMdPaths()));
@@ -378,7 +325,7 @@ public final class DaemonConfigCodec {
           if ("stdio".equals(type)) {
             String command = server.getCommand();
             nonblank(command, path + ".command");
-            bounded(command, path + ".command", ControlProtocolValidator.MAX_LSP_ITEM_CHARS);
+            bounded(command, path + ".command", ControlProtocolValidator.MAX_CONFIG_STRING_CHARS);
             if (server.getUrl() != null) {
               throw invalid(path + ".url", "is only valid for http servers");
             }
@@ -395,7 +342,7 @@ public final class DaemonConfigCodec {
             }
             validated.setType(type);
             validated.setCommand(command);
-            validated.setArgs(list(server.getArgs(), path + ".args", false, false, false));
+            validated.setArgs(arguments(server.getArgs(), path + ".args"));
             validated.setCwd(cwd(server.getCwd(), path + ".cwd"));
           } else if ("http".equals(type)) {
             if (server.getCommand() != null || server.getArgs() != null) {
@@ -439,7 +386,7 @@ public final class DaemonConfigCodec {
           }
           requireValidUnicode(value, path);
           noControls(value, path);
-          bounded(value, path, ControlProtocolValidator.MAX_LSP_ITEM_CHARS);
+          bounded(value, path, ControlProtocolValidator.MAX_CONFIG_STRING_CHARS);
           result.put(key, value);
         });
     return result;
@@ -507,37 +454,6 @@ public final class DaemonConfigCodec {
     return List.copyOf(result);
   }
 
-  private static Map<String, String> lspEnvironment(Map<String, String> values, String path) {
-    if (values == null) {
-      return Map.of();
-    }
-    if (values.size() > ControlProtocolValidator.MAX_LSP_ENV_ENTRIES) {
-      throw invalid(
-          path, "must not exceed " + ControlProtocolValidator.MAX_LSP_ENV_ENTRIES + " entries");
-    }
-    Map<String, String> result = new LinkedHashMap<>();
-    values.forEach(
-        (key, value) -> {
-          if (key == null
-              || key.length() > ControlProtocolValidator.MAX_LSP_ENV_KEY_CHARS
-              || !LSP_ENV_KEY_PATTERN.matcher(key).matches()) {
-            throw invalid(
-                path + ".<key>",
-                "must match [A-Za-z_][A-Za-z0-9_]* and be at most "
-                    + ControlProtocolValidator.MAX_LSP_ENV_KEY_CHARS
-                    + " characters");
-          }
-          if (value == null) {
-            throw invalid(path, "values must not be null");
-          }
-          requireValidUnicode(value, path);
-          noControls(value, path);
-          bounded(value, path, ControlProtocolValidator.MAX_LSP_ENV_VALUE_CHARS);
-          result.put(key, value);
-        });
-    return result;
-  }
-
   private static String mcpUrl(String value, String path) {
     nonblank(value, path);
     URI uri;
@@ -574,7 +490,7 @@ public final class DaemonConfigCodec {
       String value = values.get(index);
       String itemPath = path + "[" + index + "]";
       nonblank(value, itemPath);
-      bounded(value, itemPath, ControlProtocolValidator.MAX_LSP_ITEM_CHARS);
+      bounded(value, itemPath, ControlProtocolValidator.MAX_CONFIG_STRING_CHARS);
       boolean homePath =
           value.equals("~")
               || value.startsWith("~/")
@@ -629,42 +545,8 @@ public final class DaemonConfigCodec {
     return result;
   }
 
-  private static DaemonLspConfiguration validateLsp(DaemonLspConfiguration config) {
-    Map<String, DaemonLspServerConfiguration> servers = config.getServers();
-    if (servers == null || servers.isEmpty()) {
-      throw invalid("daemonConfig.lsp.servers", "must declare at least one server");
-    }
-    Map<String, DaemonLspServerConfiguration> result = new LinkedHashMap<>();
-    servers.forEach(
-        (id, server) -> {
-          serverId(id);
-          String path = "daemonConfig.lsp.servers." + id;
-          if (server == null) {
-            throw invalid(path, "must be an object");
-          }
-          DaemonLspServerConfiguration value = new DaemonLspServerConfiguration();
-          value.setEnabled(server.isEnabled());
-          value.setCommand(list(server.getCommand(), path + ".command", true, false, false));
-          value.setExtensions(
-              list(server.getExtensions(), path + ".extensions", true, true, false));
-          value.setRootMarkers(
-              list(server.getRootMarkers(), path + ".rootMarkers", false, false, true));
-          value.setFirstMatchMarkers(
-              list(server.getFirstMatchMarkers(), path + ".firstMatchMarkers", false, false, true));
-          value.setEnv(lspEnvironment(server.getEnv(), path + ".env"));
-          result.put(id, value);
-        });
-    DaemonLspConfiguration validated = new DaemonLspConfiguration();
-    validated.setServers(result);
-    return validated;
-  }
-
-  private static List<String> list(
-      List<String> values, String path, boolean required, boolean extension, boolean marker) {
+  private static List<String> arguments(List<String> values, String path) {
     if (values == null || values.isEmpty()) {
-      if (required) {
-        throw invalid(path, "must be a nonempty array of strings");
-      }
       return List.of();
     }
     List<String> result = new ArrayList<>();
@@ -672,26 +554,7 @@ public final class DaemonConfigCodec {
       String field = path + "[" + index + "]";
       String value = values.get(index);
       nonblank(value, field);
-      if (extension) {
-        value = value.trim().toLowerCase(Locale.ROOT);
-        if (value.length() < 2
-            || !value.startsWith(".")
-            || value.contains("/")
-            || value.contains("\\")) {
-          throw invalid(field, "must be a file extension with a leading dot and no separators");
-        }
-      }
-      if (marker) {
-        value = value.trim();
-        if (value.startsWith("/")
-            || value.startsWith("\\")
-            || value.contains(":")
-            || List.of(value.replace('\\', '/').split("/", -1)).stream()
-                .anyMatch(part -> part.equals("..") || part.equals(".") || part.isEmpty())) {
-          throw invalid(field, "must be project-relative without traversal");
-        }
-      }
-      bounded(value, field, ControlProtocolValidator.MAX_LSP_ITEM_CHARS);
+      bounded(value, field, ControlProtocolValidator.MAX_CONFIG_STRING_CHARS);
       result.add(value);
     }
     return List.copyOf(result);
@@ -699,14 +562,10 @@ public final class DaemonConfigCodec {
 
   private static void serverId(String id) {
     if (id == null || !id.matches("[A-Za-z0-9_.-]+")) {
-      throw invalid("daemonConfig.lsp.servers", "server IDs must match [A-Za-z0-9_.-]+");
+      throw invalid("daemonConfig.mcpServers", "server IDs must match [A-Za-z0-9_.-]+");
     }
-    if (id.length() > ControlProtocolValidator.MAX_LSP_SERVER_ID_CHARS) {
-      throw invalid(
-          "daemonConfig.lsp.servers",
-          "server IDs must not exceed "
-              + ControlProtocolValidator.MAX_LSP_SERVER_ID_CHARS
-              + " characters");
+    if (id.length() > 256) {
+      throw invalid("daemonConfig.mcpServers", "server IDs must not exceed 256 characters");
     }
   }
 
@@ -838,7 +697,6 @@ public final class DaemonConfigCodec {
     result.setBashExecutable(input.getBashExecutable());
     result.setProxyUrl(input.getProxyUrl());
     result.setBuiltinAgentsMdPaths(copyList(input.getBuiltinAgentsMdPaths()));
-    result.setLsp(copyLsp(input.getLsp()));
     if (input.getLocalAgent() != null) {
       DaemonLocalAgentConfiguration localAgent = new DaemonLocalAgentConfiguration();
       localAgent.setMaxConcurrentSessions(input.getLocalAgent().getMaxConcurrentSessions());
@@ -874,35 +732,6 @@ public final class DaemonConfigCodec {
                 servers.put(id, server);
               });
       result.setMcpServers(servers);
-    }
-    return result;
-  }
-
-  private static DaemonLspConfiguration copyLsp(DaemonLspConfiguration source) {
-    if (source == null) {
-      return null;
-    }
-    DaemonLspConfiguration result = new DaemonLspConfiguration();
-    if (source.getServers() != null) {
-      Map<String, DaemonLspServerConfiguration> servers = new LinkedHashMap<>();
-      source
-          .getServers()
-          .forEach(
-              (id, server) -> {
-                if (server == null) {
-                  servers.put(id, null);
-                  return;
-                }
-                DaemonLspServerConfiguration value = new DaemonLspServerConfiguration();
-                value.setEnabled(server.isEnabled());
-                value.setCommand(copyList(server.getCommand()));
-                value.setExtensions(copyList(server.getExtensions()));
-                value.setRootMarkers(copyList(server.getRootMarkers()));
-                value.setFirstMatchMarkers(copyList(server.getFirstMatchMarkers()));
-                value.setEnv(server.getEnv() == null ? null : new LinkedHashMap<>(server.getEnv()));
-                servers.put(id, value);
-              });
-      result.setServers(servers);
     }
     return result;
   }

@@ -31,19 +31,13 @@ public final class ControlProtocolValidator {
   /** 卡片 Daemon 配置中 {@code bashExecutable} 的字符上限。 */
   public static final int MAX_BASH_EXECUTABLE_CHARS = 4096;
 
-  /** 卡片 Daemon 配置中 LSP server id 的字符上限。 */
-  public static final int MAX_LSP_SERVER_ID_CHARS = 256;
-
-  /** 卡片 Daemon 配置中 LSP 单个列表项的字符上限。 */
-  public static final int MAX_LSP_ITEM_CHARS = 4096;
+  /** 卡片 Daemon 配置中通用字符串项的字符上限。 */
+  public static final int MAX_CONFIG_STRING_CHARS = 4096;
 
   public static final int MAX_MCP_SERVERS = 128;
   public static final int MAX_MCP_COMMAND_PARTS = 128;
   public static final int MAX_MCP_SECRET_ENTRIES = 64;
   public static final int MAX_MCP_SECRET_KEY_CHARS = 256;
-  public static final int MAX_LSP_ENV_ENTRIES = 64;
-  public static final int MAX_LSP_ENV_KEY_CHARS = 256;
-  public static final int MAX_LSP_ENV_VALUE_CHARS = 4096;
   public static final int MAX_MCP_TIMEOUT_SECONDS = 3600;
   public static final int MAX_MCP_CWD_CHARS = 4096;
   public static final int MAX_MCP_TOOL_NAMES = 128;

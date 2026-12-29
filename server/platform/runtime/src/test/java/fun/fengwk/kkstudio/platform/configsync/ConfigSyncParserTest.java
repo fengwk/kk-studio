@@ -58,8 +58,8 @@ class ConfigSyncParserTest {
             valid.replace("http://127.0.0.1:7890", "https://proxy:7890"),
             // bashExecutable 只接受非空白字符串：即使条目另含未知字段，空白值也必须硬错。
             valid.replace("bashExecutable: /bin/bash", "bashExecutable: \"  \""),
-            valid.replace("\"pom.xml\"", "\"../outside\""),
-            valid.replace("\".java\"", "\"java\""))) {
+            valid + "      lsp: null\n",
+            valid + "      mcpServers: {search: {type: stdio, command: mcp, cwd: relative}}\n")) {
       // 每个 mutation 都必须真正改动 fixture，否则断言会退化为对同一份合法文档的重复解析。
       assertNotEquals(valid, invalid, () -> "mutation must change the fixture: " + invalid);
       assertThrows(
@@ -75,9 +75,6 @@ class ConfigSyncParserTest {
 
     assertEquals("trimmed note", environment.note());
     assertNull(environment.daemonConfig().getProxyUrl());
-    assertEquals(
-        List.of(".java"),
-        environment.daemonConfig().getLsp().getServers().get("jdtls").getExtensions());
   }
 
   @Test
@@ -394,7 +391,6 @@ class ConfigSyncParserTest {
                     + "  - name: env\n"
                     + "    daemonConfig:\n"
                     + "      bashExecutable: null\n"
-                    + "      lsp: null\n"
                     + "      proxyUrl: null\n"
                     + "    bogus: 1\n"));
   }
