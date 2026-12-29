@@ -90,10 +90,9 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
   }
 
   @Override
-  public UUID nextId() {
+  public long nextId() {
     checkOpen();
-    state.nextId = Math.addExact(state.nextId, 1L);
-    return new UUID(0L, state.nextId);
+    return store.nextId();
   }
 
   @Override
@@ -173,12 +172,12 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
     return locks;
   }
 
-  boolean isInLockedTree(UUID threadId) {
+  boolean isInLockedTree(Long threadId) {
     return locks.isInLockedTree(threadId);
   }
 
   /** 跨聚合引用校验：Entry 必须存在，否则与聚合内部保持同一 {@link IllegalArgumentException} 文本。 */
-  Entry requireExistingEntry(UUID entryId) {
+  Entry requireExistingEntry(Long entryId) {
     Entry entry = state.entries.get(entryId);
     if (entry == null) {
       throw new IllegalArgumentException("entry " + entryId + " does not exist");
@@ -186,7 +185,7 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
     return entry;
   }
 
-  static void requireAbsent(Map<UUID, ?> rows, UUID id, String kind) {
+  static void requireAbsent(Map<Long, ?> rows, Long id, String kind) {
     if (rows.containsKey(id)) {
       throw new IllegalArgumentException("duplicate " + kind + " id " + id);
     }
@@ -199,13 +198,13 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
   // ---------- 测试基座扩展 hook：runtime test-jar 内部，Driver 私有视图专用，不是生产 SPI ----------
 
   /** 按 id 读取不透明 driver 行；不存在返回 {@link Optional#empty()}。 */
-  public Optional<Object> findDriverRow(UUID id) {
+  public Optional<Object> findDriverRow(Long id) {
     checkOpen();
     return Optional.ofNullable(state.driverRows.get(id));
   }
 
   /** 按 id 读取并锁定 driver 行；行存在才产生 driver 级行锁，不存在不改变锁阶梯。 */
-  public Optional<Object> lockDriverRow(UUID id) {
+  public Optional<Object> lockDriverRow(Long id) {
     checkOpen();
     InMemoryHarnessLocks.LockKey lockKey = InMemoryHarnessLocks.LockKey.driver(id);
     locks.requireCanLock(lockKey);
@@ -217,7 +216,7 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
   }
 
   /** 插入 driver 行并登记 owner Thread；owner 必须存在且已在本事务锁定。 */
-  public void insertDriverRow(UUID id, UUID ownerThreadId, Object value) {
+  public void insertDriverRow(Long id, Long ownerThreadId, Object value) {
     checkOpen();
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(ownerThreadId, "ownerThreadId");
@@ -235,7 +234,7 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
   }
 
   /** 改写已存在且已锁定的 driver 行。 */
-  public void updateDriverRow(UUID id, Object value) {
+  public void updateDriverRow(Long id, Object value) {
     checkOpen();
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(value, "value");
@@ -247,7 +246,7 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
   }
 
   /** 删除已存在且已锁定的 driver 行，同时移除 owner 关联。 */
-  public boolean deleteDriverRow(UUID id) {
+  public boolean deleteDriverRow(Long id) {
     checkOpen();
     Objects.requireNonNull(id, "id");
     if (!state.driverRows.containsKey(id)) {
@@ -259,7 +258,7 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
   }
 
   /** 当前快照内全部 driver 行的不可变拷贝。 */
-  public Map<UUID, Object> driverRows() {
+  public Map<Long, Object> driverRows() {
     checkOpen();
     return Map.copyOf(state.driverRows);
   }
@@ -279,13 +278,13 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
   }
 
   /** 断言 owner Thread 已在本事务锁定；不主动加锁，错误分类与核心一致。 */
-  public void requireThreadLocked(UUID threadId) {
+  public void requireThreadLocked(Long threadId) {
     checkOpen();
     locks.requireLocked(InMemoryHarnessLocks.LockKey.thread(threadId));
   }
 
   /** 断言 driver 行已在本事务锁定；不主动加锁。 */
-  public void requireDriverRowLocked(UUID id) {
+  public void requireDriverRowLocked(Long id) {
     checkOpen();
     locks.requireLocked(InMemoryHarnessLocks.LockKey.driver(id));
   }

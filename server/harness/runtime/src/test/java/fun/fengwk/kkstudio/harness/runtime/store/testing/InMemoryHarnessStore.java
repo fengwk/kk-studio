@@ -24,27 +24,28 @@ import java.util.function.Function;
  * InMemoryExecutionExitStore} 中实现；事务核心只负责 单一复制快照、commit/rollback、事务时钟、锁阶梯与 driver 私有行。
  *
  * <p>{@link #transaction} 由单个全局 monitor 串行化：进入事务时对唯一快照做一次 shallow copy（持久记录均为 immutable records，浅拷贝
- * map 即可隔离），回调成功提交快照，抛出 {@link RuntimeException} 或 {@link Error} 时丢弃快照（完整 rollback，包括
- * nextId）。事务句柄在回调结束后关闭，任何后续调用抛 {@link IllegalStateException}；同一 Store 的重入事务被拒绝。
+ * map 即可隔离），回调成功提交快照，抛出 {@link RuntimeException} 或 {@link Error} 时丢弃快照。ID 分配独立于快照，回滚不归还已分配的
+ * ID。事务句柄在回调结束后关闭，任何后续调用抛 {@link IllegalStateException}；同一 Store 的重入事务被拒绝。
  *
  * <p>模拟核心 schema 约束：Session / Entry / Thread / ToolInvocation id 唯一；Entry 写入前用完整 {@link
  * fun.fengwk.kkstudio.harness.runtime.history.EntryPath} 校验；Thread head Entry 存在；Command 只能以 QUEUED
- * 插入并保持 {@code (thread, sequence)} 与 {@code (thread, idempotencyKey)} 唯一；ToolInvocation 保持 {@code
- * (assistantEntryId, callIndex)} 唯一且 call/binding 与 Assistant ToolCall 精确一致；Work target 必须存在且保持
- * {@code (targetType, targetId)} 主键。细节见各聚合实现类。
+ * 插入并保持 {@code (thread, sequence)} 与 {@code (thread, keyKind, idempotencyKey)} 唯一；ToolInvocation 保持
+ * {@code (assistantEntryId, callIndex)} 唯一且 call/binding 与 Assistant ToolCall 精确一致；Work target
+ * 必须存在且保持 {@code (targetType, targetId)} 主键。细节见各聚合实现类。
  *
  * <p>通用 driver 快照：扩展 Store 可继承事务核心，经其公开的 driver row / attribute hook 在同一事务快照中挂载不透明行与属性 （hook 只存在于
  * runtime test-jar，不是生产 SPI）。driver row 写入要求所属 Thread 已在本事务锁定并登记 row -&gt; owner Thread；子类行随 owner
  * Thread 的深删除一并移除。核心只保证 copy-on-write / rollback / owner 关联 / 行锁阶梯，不解释行内容，也不校验具体 driver 协议或状态机。
  *
- * <p>锁阶梯：SESSION -&gt; THREAD -&gt; COMMAND -&gt; DRIVER -&gt; TOOL -&gt; WORK；Thread 同层按 {@link
- * fun.fengwk.kkstudio.common.id.UuidOrder} 升序，Tool siblings 按 callIndex 升序，Work 同层按 (type, id)
- * 升序。实际加锁前的逆序防御见 {@link InMemoryHarnessLocks}。返回对象与 list 均为 immutable records / copies。
+ * <p>锁阶梯：SESSION -&gt; THREAD -&gt; COMMAND -&gt; DRIVER -&gt; TOOL -&gt; WORK；Thread 同层按 数字 ID
+ * 升序，Tool siblings 按 callIndex 升序，Work 同层按 (type, id) 升序。实际加锁前的逆序防御见 {@link
+ * InMemoryHarnessLocks}。返回对象与 list 均为 immutable records / copies。
  */
 public class InMemoryHarnessStore implements HarnessStore {
 
   private final Object monitor = new Object();
   private InMemoryState committed;
+  private long lastId;
   private boolean inTransaction;
   private volatile RouteReadyPredicate routeReadyPredicate;
   private volatile Clock clock = MillisecondTime.millisecondClock(Clock.systemUTC());
@@ -73,8 +74,16 @@ public class InMemoryHarnessStore implements HarnessStore {
       throw new IllegalArgumentException("initialNextId must not be negative");
     }
     this.committed = new InMemoryState();
-    this.committed.nextId = initialNextId;
+    this.lastId = initialNextId;
     this.routeReadyPredicate = routeReadyPredicate;
+  }
+
+  @Override
+  public long nextId() {
+    synchronized (monitor) {
+      lastId = Math.incrementExact(lastId);
+      return lastId;
+    }
   }
 
   /** 测试时钟：每个事务首次 {@link HarnessStore.Transaction#now()} 时读取一次，对应生产实现的数据库时钟。 */

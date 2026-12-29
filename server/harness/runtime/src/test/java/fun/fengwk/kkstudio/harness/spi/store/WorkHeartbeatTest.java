@@ -16,12 +16,12 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
@@ -127,6 +127,11 @@ class WorkHeartbeatTest {
 
     HarnessStore blockingStore =
         new HarnessStore() {
+          @Override
+          public long nextId() {
+            return fixture.store.nextId();
+          }
+
           @Override
           public void afterCommit(Runnable action) {
             fixture.store.afterCommit(action);
@@ -539,9 +544,9 @@ class WorkHeartbeatTest {
     Fixture() {
       store.transaction(
           tx -> {
-            UUID sessionId = tx.nextId();
-            UUID rootEntryId = tx.nextId();
-            UUID threadIdValue = tx.nextId();
+            Long sessionId = tx.nextId();
+            Long rootEntryId = tx.nextId();
+            Long threadIdValue = tx.nextId();
             tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
             tx.entries()
                 .insert(
@@ -551,8 +556,7 @@ class WorkHeartbeatTest {
                         null,
                         new RootPayload(
                             new BranchSettings(
-                                UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-                                new ExecutionSelection("fake", "{}"))),
+                                StoreTestSupport.AGENT_ID, new ExecutionSelection("fake", "{}"))),
                         NOW));
             tx.threads()
                 .insert(

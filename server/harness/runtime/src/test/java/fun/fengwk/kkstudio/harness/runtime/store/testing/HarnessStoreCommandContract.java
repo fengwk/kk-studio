@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -78,8 +78,8 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .insert(
                   List.of(
-                      command(baseline.threadId(), 2, TestIds.id(1)),
-                      command(baseline.threadId(), 1, TestIds.id(2))));
+                      command(baseline.threadId(), 2, TestIds.key(1)),
+                      command(baseline.threadId(), 1, TestIds.key(2))));
         });
     List<ThreadCommand> queued =
         store.transaction(
@@ -90,14 +90,14 @@ public abstract class HarnessStoreCommandContract {
     // 按 sequence 升序：sequence=1 在前，sequence=2 在后
     assertEquals(
         List.of(
-            command(baseline.threadId(), 1, TestIds.id(2)),
-            command(baseline.threadId(), 2, TestIds.id(1))),
+            command(baseline.threadId(), 1, TestIds.key(2)),
+            command(baseline.threadId(), 2, TestIds.key(1))),
         queued);
   }
 
   @Test
   void commandTimestampsRejectSubMillisecondPrecision() {
-    ThreadCommand canonical = command(baseline.threadId(), 1, TestIds.id(1));
+    ThreadCommand canonical = command(baseline.threadId(), 1, TestIds.key(1));
     ThreadCommand command =
         new ThreadCommand(
             canonical.threadId(),
@@ -123,10 +123,10 @@ public abstract class HarnessStoreCommandContract {
 
   @Test
   void queuedCommandsOfOtherThreadsAreNotLoaded() {
-    UUID otherThreadId =
+    Long otherThreadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.threadState(
@@ -145,7 +145,7 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     assertTrue(
         store.<Boolean>transaction(
@@ -164,13 +164,13 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .insert(
                   List.of(
-                      command(baseline.threadId(), 1, TestIds.id(1)),
-                      command(baseline.threadId(), 2, TestIds.id(2))));
+                      command(baseline.threadId(), 1, TestIds.key(1)),
+                      command(baseline.threadId(), 2, TestIds.key(2))));
         });
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -190,7 +190,7 @@ public abstract class HarnessStoreCommandContract {
               .update(
                   List.of(
                       withConsumedTurnStart(queued.get(0), turnStartEntryId),
-                      withCancelledAt(queued.get(1), TestIds.id(1), T2)));
+                      withCancelledAt(queued.get(1), TestIds.key(1), T2)));
         });
     assertTrue(
         store.<Boolean>transaction(
@@ -204,7 +204,7 @@ public abstract class HarnessStoreCommandContract {
             .transaction(
                 tx ->
                     tx.commands()
-                        .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                        .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                         .orElseThrow())
             .state());
     assertEquals(
@@ -213,17 +213,17 @@ public abstract class HarnessStoreCommandContract {
             .transaction(
                 tx ->
                     tx.commands()
-                        .findByIdempotencyKey(baseline.threadId(), TestIds.id(2))
+                        .findByIdempotencyKey(baseline.threadId(), TestIds.key(2))
                         .orElseThrow())
             .state());
     ThreadCommand cancelled =
         store.transaction(
             tx ->
                 tx.commands()
-                    .findByIdempotencyKey(baseline.threadId(), TestIds.id(2))
+                    .findByIdempotencyKey(baseline.threadId(), TestIds.key(2))
                     .orElseThrow());
     // stopRequestId 回单原样持久化（PostgreSQL stop_request_id 列映射）。
-    assertEquals(TestIds.id(1), cancelled.stopRequestId());
+    assertEquals(TestIds.key(1), cancelled.stopRequestId());
     assertEquals(T2, cancelled.cancelledAt());
   }
 
@@ -233,7 +233,7 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     assertThrows(
         IllegalArgumentException.class,
@@ -242,7 +242,7 @@ public abstract class HarnessStoreCommandContract {
                 store,
                 tx -> {
                   tx.threads().lock(baseline.threadId());
-                  tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(2))));
+                  tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(2))));
                 }));
   }
 
@@ -252,7 +252,7 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     assertThrows(
         IllegalArgumentException.class,
@@ -261,16 +261,16 @@ public abstract class HarnessStoreCommandContract {
                 store,
                 tx -> {
                   tx.threads().lock(baseline.threadId());
-                  tx.commands().insert(List.of(command(baseline.threadId(), 2, TestIds.id(1))));
+                  tx.commands().insert(List.of(command(baseline.threadId(), 2, TestIds.key(1))));
                 }));
   }
 
   @Test
   void sameIdempotencyKeyOnDifferentThreadsIsAllowed() {
-    UUID otherThreadId =
+    Long otherThreadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.threadState(
@@ -293,12 +293,12 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .insert(
                   List.of(
-                      command(baseline.threadId(), 1, TestIds.id(1)),
-                      command(otherThreadId, 1, TestIds.id(1))));
+                      command(baseline.threadId(), 1, TestIds.key(1)),
+                      command(otherThreadId, 1, TestIds.key(1))));
         });
     assertTrue(
         store
-            .transaction(tx -> tx.commands().findByIdempotencyKey(otherThreadId, TestIds.id(1)))
+            .transaction(tx -> tx.commands().findByIdempotencyKey(otherThreadId, TestIds.key(1)))
             .isPresent());
   }
 
@@ -308,21 +308,21 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     assertTrue(
         store
             .transaction(
-                tx -> tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.id(1)))
+                tx -> tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.key(1)))
             .isPresent());
     assertTrue(
         store
             .transaction(
-                tx -> tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.id(999)))
+                tx -> tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.key(999)))
             .isEmpty());
     assertTrue(
         store
-            .transaction(tx -> tx.commands().findByIdempotencyKey(TestIds.id(999), TestIds.id(1)))
+            .transaction(tx -> tx.commands().findByIdempotencyKey(TestIds.id(999), TestIds.key(1)))
             .isEmpty());
   }
 
@@ -332,7 +332,7 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     assertThrows(
         IllegalStateException.class,
@@ -342,7 +342,7 @@ public abstract class HarnessStoreCommandContract {
                 tx -> {
                   ThreadCommand stored =
                       tx.commands()
-                          .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                          .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                           .orElseThrow();
                   tx.commands().update(List.of(withConsumedTurnStart(stored, TestIds.id(77))));
                 }));
@@ -354,13 +354,13 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     ThreadCommand stored =
         store.transaction(
             tx ->
                 tx.commands()
-                    .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                    .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                     .orElseThrow());
     List<ThreadCommand> forged =
         Arrays.asList(
@@ -388,7 +388,18 @@ public abstract class HarnessStoreCommandContract {
                 stored.threadId(),
                 stored.sequence(),
                 stored.payload(),
-                TestIds.id(888), // different idempotencyKey
+                TestIds.key(888), // different idempotencyKey
+                stored.requestHash(),
+                null,
+                null,
+                null,
+                stored.createdAt()),
+            new ThreadCommand(
+                stored.threadId(),
+                stored.sequence(),
+                stored.payload(),
+                CommandKeyKind.SUBAGENT_INPUT,
+                stored.idempotencyKey(),
                 stored.requestHash(),
                 null,
                 null,
@@ -440,10 +451,10 @@ public abstract class HarnessStoreCommandContract {
     store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
           ThreadCommand inserted =
-              tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.id(1)).orElseThrow();
-          tx.commands().update(List.of(withCancelledAt(inserted, TestIds.id(1), T2)));
+              tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.key(1)).orElseThrow();
+          tx.commands().update(List.of(withCancelledAt(inserted, TestIds.key(1), T2)));
           return null;
         });
     assertEquals(
@@ -452,7 +463,7 @@ public abstract class HarnessStoreCommandContract {
             .transaction(
                 tx ->
                     tx.commands()
-                        .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                        .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                         .orElseThrow())
             .state());
   }
@@ -469,7 +480,7 @@ public abstract class HarnessStoreCommandContract {
                 tx ->
                     tx.commands()
                         .insert(
-                            Arrays.asList(command(baseline.threadId(), 1, TestIds.id(1)), null))));
+                            Arrays.asList(command(baseline.threadId(), 1, TestIds.key(1)), null))));
   }
 
   @Test
@@ -478,7 +489,7 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     List<ThreadCommand> queued =
         store.transaction(
@@ -488,7 +499,7 @@ public abstract class HarnessStoreCommandContract {
             });
     assertThrows(
         UnsupportedOperationException.class,
-        () -> queued.add(command(baseline.threadId(), 9, TestIds.id(9))));
+        () -> queued.add(command(baseline.threadId(), 9, TestIds.key(9))));
   }
 
   @Test
@@ -498,7 +509,7 @@ public abstract class HarnessStoreCommandContract {
         () ->
             inTransaction(
                 store,
-                tx -> tx.commands().insert(List.of(command(TestIds.id(999), 1, TestIds.id(1))))));
+                tx -> tx.commands().insert(List.of(command(TestIds.id(999), 1, TestIds.key(1))))));
   }
 
   @Test
@@ -513,26 +524,26 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .insert(
                   List.of(
-                      command(baseline.threadId(), 1, TestIds.id(1)),
-                      command(baseline.threadId(), 2, TestIds.id(2))));
+                      command(baseline.threadId(), 1, TestIds.key(1)),
+                      command(baseline.threadId(), 2, TestIds.key(2))));
         });
     inTransaction(
         store,
         tx -> {
           tx.threads().lock(other.threadId());
-          tx.commands().insert(List.of(command(other.threadId(), 1, TestIds.id(3))));
+          tx.commands().insert(List.of(command(other.threadId(), 1, TestIds.key(3))));
         });
 
     store.transaction(
         tx -> {
           ThreadCommand first = tx.commands().find(baseline.threadId(), 1).orElseThrow();
           assertEquals(1L, first.sequence());
-          assertEquals(TestIds.id(1), first.idempotencyKey());
+          assertEquals(TestIds.key(1), first.idempotencyKey());
           ThreadCommand second = tx.commands().find(baseline.threadId(), 2).orElseThrow();
-          assertEquals(TestIds.id(2), second.idempotencyKey());
+          assertEquals(TestIds.key(2), second.idempotencyKey());
           // 同名 sequence 在另一 Thread 上是不同行
           assertEquals(
-              TestIds.id(3),
+              TestIds.key(3),
               tx.commands().find(other.threadId(), 1).orElseThrow().idempotencyKey());
           // 不存在的 sequence 与不存在的 Thread 都返回 empty
           assertTrue(tx.commands().find(baseline.threadId(), 99).isEmpty());
@@ -545,7 +556,7 @@ public abstract class HarnessStoreCommandContract {
         tx -> {
           tx.threads().lock(baseline.threadId());
           ThreadCommand queued = tx.commands().loadQueued(baseline.threadId()).get(0);
-          tx.commands().update(List.of(withCancelledAt(queued, TestIds.id(7), T2)));
+          tx.commands().update(List.of(withCancelledAt(queued, TestIds.key(7), T2)));
           return null;
         });
     store.transaction(
@@ -574,7 +585,7 @@ public abstract class HarnessStoreCommandContract {
                   tx.threads().lockTree(baseline.threadId());
                   tx.threads().lock(other.threadId());
                   tx.work().request(otherWork);
-                  tx.commands().insert(List.of(command(other.threadId(), 1, TestIds.id(11))));
+                  tx.commands().insert(List.of(command(other.threadId(), 1, TestIds.key(11))));
                 }));
     assertTrue(store.transaction(tx -> tx.commands().find(other.threadId(), 1)).isEmpty());
 
@@ -582,15 +593,13 @@ public abstract class HarnessStoreCommandContract {
     inTransaction(
         store,
         tx -> {
-          for (UUID root :
-              List.of(baseline.threadId(), other.threadId()).stream()
-                  .sorted(UuidOrder.COMPARATOR)
-                  .toList()) {
+          for (Long root :
+              List.of(baseline.threadId(), other.threadId()).stream().sorted().toList()) {
             tx.threads().lockTree(root);
           }
           tx.threads().lock(other.threadId());
           tx.work().request(otherWork);
-          tx.commands().insert(List.of(command(other.threadId(), 1, TestIds.id(11))));
+          tx.commands().insert(List.of(command(other.threadId(), 1, TestIds.key(11))));
         });
     assertTrue(store.transaction(tx -> tx.commands().find(other.threadId(), 1)).isPresent());
   }
@@ -607,7 +616,7 @@ public abstract class HarnessStoreCommandContract {
           tx.work().request(new WorkTarget(WorkTargetType.THREAD, other.threadId()));
           assertThrows(
               IllegalStateException.class,
-              () -> tx.commands().insert(List.of(command(other.threadId(), 1, TestIds.id(11)))));
+              () -> tx.commands().insert(List.of(command(other.threadId(), 1, TestIds.key(11)))));
           assertTrue(tx.commands().find(other.threadId(), 1).isEmpty());
         });
     assertTrue(store.transaction(tx -> tx.commands().find(other.threadId(), 1)).isEmpty());
@@ -619,7 +628,7 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     // 未持有 thread lock 的 load 会被拒绝，锁序 Thread -> commands
     assertThrows(
@@ -632,7 +641,8 @@ public abstract class HarnessStoreCommandContract {
             inTransaction(
                 store,
                 tx ->
-                    tx.commands().insert(List.of(command(baseline.threadId(), 9, TestIds.id(9))))));
+                    tx.commands()
+                        .insert(List.of(command(baseline.threadId(), 9, TestIds.key(9))))));
     // 已锁定路径可正常工作
     assertTrue(
         store.<Boolean>transaction(
@@ -648,12 +658,12 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -676,10 +686,10 @@ public abstract class HarnessStoreCommandContract {
                   tx.commands().update(List.of(queued));
                 }));
     // 同事务内的 QUEUED -> APPLIED 之后的 terminal 转换会被拦下
-    UUID otherTurnStartEntryId =
+    Long otherTurnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -702,7 +712,7 @@ public abstract class HarnessStoreCommandContract {
           // APPLIED -> CANCELLED（跨到 CANCELLED）
           assertThrows(
               IllegalArgumentException.class,
-              () -> tx.commands().update(List.of(withCancelledAt(queued, TestIds.id(1), T2))));
+              () -> tx.commands().update(List.of(withCancelledAt(queued, TestIds.key(1), T2))));
           // APPLIED 改为带不同 consumed marker 的同 session TURN_START
           assertThrows(
               IllegalArgumentException.class,
@@ -717,9 +727,9 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 2, TestIds.id(2))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 2, TestIds.key(2))));
           ThreadCommand queued = tx.commands().loadQueued(baseline.threadId()).get(0);
-          ThreadCommand cancelled = withCancelledAt(queued, TestIds.id(1), T2);
+          ThreadCommand cancelled = withCancelledAt(queued, TestIds.key(1), T2);
           tx.commands().update(List.of(cancelled));
           tx.commands().update(List.of(cancelled));
         });
@@ -729,7 +739,7 @@ public abstract class HarnessStoreCommandContract {
             .transaction(
                 tx ->
                     tx.commands()
-                        .findByIdempotencyKey(baseline.threadId(), TestIds.id(2))
+                        .findByIdempotencyKey(baseline.threadId(), TestIds.key(2))
                         .orElseThrow())
             .state());
   }
@@ -743,13 +753,13 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .insert(
                   List.of(
-                      command(baseline.threadId(), 1, TestIds.id(1)),
-                      command(baseline.threadId(), 2, TestIds.id(2))));
+                      command(baseline.threadId(), 1, TestIds.key(1)),
+                      command(baseline.threadId(), 2, TestIds.key(2))));
         });
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -769,20 +779,20 @@ public abstract class HarnessStoreCommandContract {
               .update(
                   List.of(
                       queued.get(0).markApplied(turnStartEntryId),
-                      withCancelledAt(queued.get(1), TestIds.id(9), T2)));
+                      withCancelledAt(queued.get(1), TestIds.key(9), T2)));
         });
     store.transaction(
         tx -> {
           ThreadCommand applied =
-              tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.id(1)).orElseThrow();
+              tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.key(1)).orElseThrow();
           assertEquals(ThreadCommandState.APPLIED, applied.state());
           assertEquals(ThreadCommandType.USER_MESSAGE, applied.type());
           assertNull(applied.payload());
           ThreadCommand cancelled =
-              tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.id(2)).orElseThrow();
+              tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.key(2)).orElseThrow();
           assertEquals(ThreadCommandState.CANCELLED, cancelled.state());
           assertEquals(
-              command(baseline.threadId(), 2, TestIds.id(2)).payload(), cancelled.payload());
+              command(baseline.threadId(), 2, TestIds.key(2)).payload(), cancelled.payload());
           return null;
         });
   }
@@ -790,9 +800,9 @@ public abstract class HarnessStoreCommandContract {
   @Test
   void insertCommandsAcceptsOnlyQueuedCommands() {
     ThreadCommand applied =
-        withConsumedTurnStart(command(baseline.threadId(), 1, TestIds.id(1)), TestIds.id(77));
+        withConsumedTurnStart(command(baseline.threadId(), 1, TestIds.key(1)), TestIds.id(77));
     ThreadCommand cancelled =
-        withCancelledAt(command(baseline.threadId(), 2, TestIds.id(2)), TestIds.id(1), T2);
+        withCancelledAt(command(baseline.threadId(), 2, TestIds.key(2)), TestIds.key(1), T2);
     assertThrows(
         IllegalArgumentException.class,
         () -> inTransaction(store, tx -> tx.commands().insert(List.of(applied))));
@@ -803,9 +813,9 @@ public abstract class HarnessStoreCommandContract {
 
   @Test
   void caughtLateInsertValidationFailureDoesNotCommitAnEarlierBatchItem() {
-    ThreadCommand valid = command(baseline.threadId(), 1, TestIds.id(1));
+    ThreadCommand valid = command(baseline.threadId(), 1, TestIds.key(1));
     ThreadCommand invalid =
-        withCancelledAt(command(baseline.threadId(), 2, TestIds.id(2)), TestIds.id(1), T2);
+        withCancelledAt(command(baseline.threadId(), 2, TestIds.key(2)), TestIds.key(1), T2);
     store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId());
@@ -819,7 +829,7 @@ public abstract class HarnessStoreCommandContract {
     assertTrue(
         store
             .transaction(
-                tx -> tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.id(1)))
+                tx -> tx.commands().findByIdempotencyKey(baseline.threadId(), TestIds.key(1)))
             .isEmpty());
   }
 
@@ -832,13 +842,13 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .insert(
                   List.of(
-                      command(baseline.threadId(), 1, TestIds.id(1)),
-                      command(baseline.threadId(), 2, TestIds.id(2))));
+                      command(baseline.threadId(), 1, TestIds.key(1)),
+                      command(baseline.threadId(), 2, TestIds.key(2))));
         });
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -881,18 +891,18 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.id(1))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 1, TestIds.key(1))));
         });
     // 位于 TURN_START 之下的 USER MESSAGE 不是 TURN_START Entry
-    UUID userEntryId =
+    Long userEntryId =
         store.transaction(
             tx -> {
-              UUID turnStartId = tx.nextId();
+              Long turnStartId = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
                           turnStartId, baseline.sessionId(), baseline.rootEntryId(), T1));
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(id, baseline.sessionId(), turnStartId, userMessagePayload(), T1));
@@ -910,10 +920,10 @@ public abstract class HarnessStoreCommandContract {
                 }));
     // 其他 session 中的 TURN_START 不匹配 thread 当前 head session
     Baseline other = seedThreadBaseline(store);
-    UUID otherTurnStart =
+    Long otherTurnStart =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries().insert(turnStartEntry(id, other.sessionId(), other.rootEntryId(), T1));
               return id;
             });
@@ -928,10 +938,10 @@ public abstract class HarnessStoreCommandContract {
                   tx.commands().update(List.of(withConsumedTurnStart(queued, otherTurnStart)));
                 }));
     // thread 当前 head session 中的 TURN_START 可接受
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -955,7 +965,7 @@ public abstract class HarnessStoreCommandContract {
             .transaction(
                 tx ->
                     tx.commands()
-                        .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                        .findByIdempotencyKey(baseline.threadId(), TestIds.key(1))
                         .orElseThrow())
             .state());
   }
@@ -972,15 +982,15 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .insert(
                   List.of(
-                      command(baseline.threadId(), 1, TestIds.id(1)),
-                      command(baseline.threadId(), 2, TestIds.id(2)),
-                      command(baseline.threadId(), 3, TestIds.id(3)),
-                      command(baseline.threadId(), 4, TestIds.id(4))));
+                      command(baseline.threadId(), 1, TestIds.key(1)),
+                      command(baseline.threadId(), 2, TestIds.key(2)),
+                      command(baseline.threadId(), 3, TestIds.key(3)),
+                      command(baseline.threadId(), 4, TestIds.key(4))));
         });
-    UUID otherThreadId =
+    Long otherThreadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.threadState(
@@ -995,10 +1005,10 @@ public abstract class HarnessStoreCommandContract {
                           T1));
               return id;
             });
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -1008,9 +1018,9 @@ public abstract class HarnessStoreCommandContract {
                           baseline.threadId(),
                           T1));
               tx.threads().lock(otherThreadId);
-              ThreadCommand foreign = command(otherThreadId, 1, TestIds.id(9));
+              ThreadCommand foreign = command(otherThreadId, 1, TestIds.key(9));
               tx.commands().insert(List.of(foreign));
-              tx.commands().update(List.of(withCancelledAt(foreign, TestIds.id(1), T2)));
+              tx.commands().update(List.of(withCancelledAt(foreign, TestIds.key(1), T2)));
               return id;
             });
     inTransaction(
@@ -1023,26 +1033,26 @@ public abstract class HarnessStoreCommandContract {
               .update(
                   List.of(
                       withConsumedTurnStart(queued.get(0), turnStartEntryId),
-                      withCancelledAt(queued.get(1), TestIds.id(1), T2),
-                      withCancelledAt(queued.get(2), TestIds.id(1), T2),
-                      withCancelledAt(queued.get(3), TestIds.id(2), T2)));
+                      withCancelledAt(queued.get(1), TestIds.key(1), T2),
+                      withCancelledAt(queued.get(2), TestIds.key(1), T2),
+                      withCancelledAt(queued.get(3), TestIds.key(2), T2)));
         });
     assertEquals(
         List.of(
-            command(baseline.threadId(), 2, TestIds.id(2)).cancel(TestIds.id(1), T2),
-            command(baseline.threadId(), 3, TestIds.id(3)).cancel(TestIds.id(1), T2)),
+            command(baseline.threadId(), 2, TestIds.key(2)).cancel(TestIds.key(1), T2),
+            command(baseline.threadId(), 3, TestIds.key(3)).cancel(TestIds.key(1), T2)),
         store.transaction(
-            tx -> tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.id(1))));
+            tx -> tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.key(1))));
     // 另一 stop 的取消行不混入；另一 Thread 的相同 raw id 不混入。
     assertEquals(
-        List.of(command(baseline.threadId(), 4, TestIds.id(4)).cancel(TestIds.id(2), T2)),
+        List.of(command(baseline.threadId(), 4, TestIds.key(4)).cancel(TestIds.key(2), T2)),
         store.transaction(
-            tx -> tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.id(2))));
+            tx -> tx.commands().loadCancelledByRequest(baseline.threadId(), TestIds.key(2))));
     assertTrue(
         store
             .<Boolean>transaction(
                 tx ->
-                    tx.commands().loadCancelledByRequest(otherThreadId, TestIds.id(1)).stream()
+                    tx.commands().loadCancelledByRequest(otherThreadId, TestIds.key(1)).stream()
                         .allMatch(c -> c.threadId().equals(otherThreadId)))
             .equals(Boolean.TRUE));
   }
@@ -1052,7 +1062,7 @@ public abstract class HarnessStoreCommandContract {
   void userThreadQueryFiltersByKind() {
     store.transaction(
         tx -> {
-          UUID childThreadId = tx.nextId();
+          Long childThreadId = tx.nextId();
           tx.threads()
               .insert(
                   new ThreadState(
@@ -1085,10 +1095,10 @@ public abstract class HarnessStoreCommandContract {
   /** listThreadsBySession：按 (created_at, id) 确定性序返回同 Session 的 Thread，跨 Session 不混入。 */
   @Test
   void listThreadsBySessionOrdersByCreatedAtThenId() {
-    UUID laterThreadId =
+    Long laterThreadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.threadState(
@@ -1103,10 +1113,10 @@ public abstract class HarnessStoreCommandContract {
                           T1));
               return id;
             });
-    UUID sameTimeHigherId =
+    Long sameTimeHigherId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads()
                   .insert(
                       StoreTestSupport.threadState(
@@ -1134,19 +1144,43 @@ public abstract class HarnessStoreCommandContract {
   }
 
   @Test
+  void idempotencyKeyIsScopedByKindWithinThread() {
+    Long threadId = baseline.threadId();
+    UUID key = TestIds.key(201);
+    ThreadCommand external = command(threadId, 1, key);
+    ThreadCommand internal =
+        notificationCommand(threadId, 2, key, key, NotificationKind.JOB_RESULT, threadId);
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lock(threadId);
+          tx.commands().insert(List.of(internal));
+          assertTrue(tx.commands().findByIdempotencyKey(threadId, key).isEmpty());
+          tx.commands().insert(List.of(external));
+          assertEquals(external, tx.commands().findByIdempotencyKey(threadId, key).orElseThrow());
+          assertEquals(
+              internal,
+              tx.commands()
+                  .findByIdempotencyKey(threadId, CommandKeyKind.JOB_RESULT, key)
+                  .orElseThrow());
+        });
+  }
+
+  @Test
   void notificationCommandMustMatchItsOwnNotificationEntry() {
     // 测试意图：NOTIFICATION 命令必须精确匹配同四字段的 NOTIFICATION Entry；其它命令不得引用 NOTIFICATION Entry。
-    UUID notificationId = TestIds.id(41);
-    UUID sourceThreadId = TestIds.id(42);
+    UUID notificationId = TestIds.key(41);
+    Long sourceThreadId = TestIds.id(42);
     insertNotificationCommand(notificationId, NotificationKind.JOB_RESULT, sourceThreadId, 1);
-    UUID matchingEntryId =
+    Long matchingEntryId =
         insertNotificationEntry(notificationId, NotificationKind.JOB_RESULT, sourceThreadId);
     // 正向：四字段一致的 NOTIFICATION Entry 可被应用。
     inTransaction(
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          ThreadCommand queued = queuedCommand(tx, baseline.threadId(), TestIds.id(1));
+          ThreadCommand queued =
+              queuedCommand(tx, baseline.threadId(), CommandKeyKind.JOB_RESULT, TestIds.key(1));
           tx.commands().update(List.of(queued.markApplied(matchingEntryId)));
         });
     assertEquals(
@@ -1155,13 +1189,14 @@ public abstract class HarnessStoreCommandContract {
             .transaction(
                 tx ->
                     tx.commands()
-                        .findByIdempotencyKey(baseline.threadId(), TestIds.id(1))
+                        .findByIdempotencyKey(
+                            baseline.threadId(), CommandKeyKind.JOB_RESULT, TestIds.key(1))
                         .orElseThrow())
             .state());
 
     // 负向：kind 不一致的 NOTIFICATION Entry 被拒绝。
     insertNotificationCommand(notificationId, NotificationKind.JOB_RESULT, sourceThreadId, 2);
-    UUID mismatchedEntryId =
+    Long mismatchedEntryId =
         insertNotificationEntry(notificationId, NotificationKind.TASK_BUDGET, sourceThreadId);
     assertCommandRejected(
         "NOTIFICATION applied entry must match the command payload",
@@ -1170,16 +1205,18 @@ public abstract class HarnessStoreCommandContract {
                 store,
                 tx -> {
                   tx.threads().lock(baseline.threadId());
-                  ThreadCommand queued = queuedCommand(tx, baseline.threadId(), TestIds.id(2));
+                  ThreadCommand queued =
+                      queuedCommand(
+                          tx, baseline.threadId(), CommandKeyKind.JOB_RESULT, TestIds.key(2));
                   tx.commands().update(List.of(queued.markApplied(mismatchedEntryId)));
                 }));
 
     // 负向：NOTIFICATION 命令不得引用非 NOTIFICATION Entry（TURN_START）。
     insertNotificationCommand(notificationId, NotificationKind.JOB_RESULT, sourceThreadId, 3);
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -1197,7 +1234,9 @@ public abstract class HarnessStoreCommandContract {
                 store,
                 tx -> {
                   tx.threads().lock(baseline.threadId());
-                  ThreadCommand queued = queuedCommand(tx, baseline.threadId(), TestIds.id(3));
+                  ThreadCommand queued =
+                      queuedCommand(
+                          tx, baseline.threadId(), CommandKeyKind.JOB_RESULT, TestIds.key(3));
                   tx.commands().update(List.of(queued.markApplied(turnStartEntryId)));
                 }));
 
@@ -1206,7 +1245,7 @@ public abstract class HarnessStoreCommandContract {
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 4, TestIds.id(4))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 4, TestIds.key(4))));
         });
     assertCommandRejected(
         "TURN_START",
@@ -1215,7 +1254,9 @@ public abstract class HarnessStoreCommandContract {
                 store,
                 tx -> {
                   tx.threads().lock(baseline.threadId());
-                  ThreadCommand queued = queuedCommand(tx, baseline.threadId(), TestIds.id(4));
+                  ThreadCommand queued =
+                      queuedCommand(
+                          tx, baseline.threadId(), CommandKeyKind.EXTERNAL, TestIds.key(4));
                   tx.commands().update(List.of(queued.markApplied(matchingEntryId)));
                 }));
   }
@@ -1223,22 +1264,22 @@ public abstract class HarnessStoreCommandContract {
   @Test
   void hasAppliedNotificationAfterCountsOnlyAppliedNotificationsBeyondTheSequence() {
     // 测试意图：未接纳通知判据只看给定 sequence 之后已应用的 NOTIFICATION；QUEUED/CANCELLED 通知、已应用的其它命令与其它 Thread 都不算。
-    UUID sourceThreadId = TestIds.id(42);
-    insertNotificationCommand(TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId, 1);
-    UUID appliedEntryId =
-        insertNotificationEntry(TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId);
-    insertNotificationCommand(TestIds.id(43), NotificationKind.JOB_RESULT, sourceThreadId, 2);
-    insertNotificationCommand(TestIds.id(44), NotificationKind.JOB_RESULT, sourceThreadId, 3);
+    Long sourceThreadId = TestIds.id(42);
+    insertNotificationCommand(TestIds.key(41), NotificationKind.JOB_RESULT, sourceThreadId, 1);
+    Long appliedEntryId =
+        insertNotificationEntry(TestIds.key(41), NotificationKind.JOB_RESULT, sourceThreadId);
+    insertNotificationCommand(TestIds.key(43), NotificationKind.JOB_RESULT, sourceThreadId, 2);
+    insertNotificationCommand(TestIds.key(44), NotificationKind.JOB_RESULT, sourceThreadId, 3);
     inTransaction(
         store,
         tx -> {
           tx.threads().lock(baseline.threadId());
-          tx.commands().insert(List.of(command(baseline.threadId(), 4, TestIds.id(4))));
+          tx.commands().insert(List.of(command(baseline.threadId(), 4, TestIds.key(4))));
         });
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       turnStartEntry(
@@ -1256,12 +1297,17 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .update(
                   List.of(
-                      queuedCommand(tx, baseline.threadId(), TestIds.id(1))
+                      queuedCommand(
+                              tx, baseline.threadId(), CommandKeyKind.JOB_RESULT, TestIds.key(1))
                           .markApplied(appliedEntryId),
                       withCancelledAt(
-                          queuedCommand(tx, baseline.threadId(), TestIds.id(3)), TestIds.id(9), T2),
+                          queuedCommand(
+                              tx, baseline.threadId(), CommandKeyKind.JOB_RESULT, TestIds.key(3)),
+                          TestIds.key(9),
+                          T2),
                       withConsumedTurnStart(
-                          queuedCommand(tx, baseline.threadId(), TestIds.id(4)),
+                          queuedCommand(
+                              tx, baseline.threadId(), CommandKeyKind.EXTERNAL, TestIds.key(4)),
                           turnStartEntryId)));
         });
 
@@ -1278,10 +1324,10 @@ public abstract class HarnessStoreCommandContract {
 
   @Test
   void threadsWithUnconsumedNotificationUsesProvidedWatermarksPerThread() {
-    UUID sourceThreadId = TestIds.id(42);
-    insertNotificationCommand(TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId, 1);
-    UUID appliedEntryId =
-        insertNotificationEntry(TestIds.id(41), NotificationKind.JOB_RESULT, sourceThreadId);
+    Long sourceThreadId = TestIds.id(42);
+    insertNotificationCommand(TestIds.key(41), NotificationKind.JOB_RESULT, sourceThreadId, 1);
+    Long appliedEntryId =
+        insertNotificationEntry(TestIds.key(41), NotificationKind.JOB_RESULT, sourceThreadId);
     inTransaction(
         store,
         tx -> {
@@ -1289,16 +1335,17 @@ public abstract class HarnessStoreCommandContract {
           tx.commands()
               .update(
                   List.of(
-                      queuedCommand(tx, baseline.threadId(), TestIds.id(1))
+                      queuedCommand(
+                              tx, baseline.threadId(), CommandKeyKind.JOB_RESULT, TestIds.key(1))
                           .markApplied(appliedEntryId)));
         });
 
-    Map<UUID, Long> watermarks = Map.of(baseline.threadId(), 0L, TestIds.id(99), 0L);
+    Map<Long, Long> watermarks = Map.of(baseline.threadId(), 0L, TestIds.id(99), 0L);
     assertEquals(
         Set.of(baseline.threadId()),
         store.readSnapshot(tx -> tx.commands().threadsWithUnconsumedNotification(watermarks)));
 
-    Map<UUID, Long> aboveSequence = Map.of(baseline.threadId(), 1L);
+    Map<Long, Long> aboveSequence = Map.of(baseline.threadId(), 1L);
     assertTrue(
         store
             .readSnapshot(tx -> tx.commands().threadsWithUnconsumedNotification(aboveSequence))
@@ -1319,7 +1366,7 @@ public abstract class HarnessStoreCommandContract {
 
   @Test
   void appliedCancellationDoesNotDemandInputOrConsumeEarlierQueuedInput() {
-    UUID notificationId = TestIds.id(801);
+    UUID notificationId = TestIds.key(801);
     var payload =
         new NotificationCommandPayload(
             new NotificationPayload(
@@ -1346,14 +1393,15 @@ public abstract class HarnessStoreCommandContract {
                   thread.id(),
                   2,
                   payload,
-                  TestIds.id(802),
+                  CommandKeyKind.JOB_RESULT,
+                  TestIds.key(802),
                   ThreadCommandPayloadJsonCodec.requestHash(payload),
                   null,
                   null,
                   null,
                   T0);
-          tx.commands().insert(List.of(command(thread.id(), 1, TestIds.id(803)), cancellation));
-          UUID entryId = tx.nextId();
+          tx.commands().insert(List.of(command(thread.id(), 1, TestIds.key(803)), cancellation));
+          Long entryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1381,7 +1429,7 @@ public abstract class HarnessStoreCommandContract {
 
   @Test
   void appliedFailedNotificationStillDemandsInput() {
-    UUID notificationId = TestIds.id(901);
+    UUID notificationId = TestIds.key(901);
     var payload =
         new NotificationCommandPayload(
             new NotificationPayload(
@@ -1408,14 +1456,15 @@ public abstract class HarnessStoreCommandContract {
                   thread.id(),
                   1,
                   payload,
-                  TestIds.id(902),
+                  CommandKeyKind.JOB_RESULT,
+                  TestIds.key(902),
                   ThreadCommandPayloadJsonCodec.requestHash(payload),
                   null,
                   null,
                   null,
                   T0);
           tx.commands().insert(List.of(command));
-          UUID entryId = tx.nextId();
+          Long entryId = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -1439,16 +1488,18 @@ public abstract class HarnessStoreCommandContract {
 
   /** 按 idempotencyKey 取队列命令，避免其它仍处于 QUEUED 的命令影响选择。 */
   private static ThreadCommand queuedCommand(
-      HarnessStore.Transaction tx, UUID threadId, UUID idempotencyKey) {
+      HarnessStore.Transaction tx, Long threadId, CommandKeyKind keyKind, UUID idempotencyKey) {
     return tx.commands().loadQueued(threadId).stream()
-        .filter(command -> command.idempotencyKey().equals(idempotencyKey))
+        .filter(
+            command ->
+                command.keyKind() == keyKind && command.idempotencyKey().equals(idempotencyKey))
         .findFirst()
         .orElseThrow();
   }
 
   /** 写入 NOTIFICATION 命令；sequence 与 idempotencyKey 相同以便定位。 */
   private void insertNotificationCommand(
-      UUID notificationId, NotificationKind kind, UUID sourceThreadId, long sequence) {
+      UUID notificationId, NotificationKind kind, Long sourceThreadId, long sequence) {
     inTransaction(
         store,
         tx -> {
@@ -1459,7 +1510,7 @@ public abstract class HarnessStoreCommandContract {
                       notificationCommand(
                           baseline.threadId(),
                           sequence,
-                          TestIds.id(sequence),
+                          TestIds.key(sequence),
                           notificationId,
                           kind,
                           sourceThreadId)));
@@ -1467,11 +1518,11 @@ public abstract class HarnessStoreCommandContract {
   }
 
   /** 在根 Entry 下写入 NOTIFICATION Entry 并返回其 id。 */
-  private UUID insertNotificationEntry(
-      UUID notificationId, NotificationKind kind, UUID sourceThreadId) {
+  private Long insertNotificationEntry(
+      UUID notificationId, NotificationKind kind, Long sourceThreadId) {
     return store.transaction(
         tx -> {
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           tx.entries()
               .insert(
                   notificationEntry(
@@ -1489,7 +1540,7 @@ public abstract class HarnessStoreCommandContract {
   @Test
   void appliedAndQueuedNotificationWakeQueriesMatchJavaWakesModelForBothRecipientKinds() {
     ThreadState subagent = seedSubagentThread();
-    for (UUID recipientId : List.of(baseline.threadId(), subagent.id())) {
+    for (Long recipientId : List.of(baseline.threadId(), subagent.id())) {
       ThreadKind recipientKind =
           store.transaction(tx -> tx.threads().find(recipientId).orElseThrow().kind());
       List<NotificationPayload> samples =
@@ -1525,7 +1576,10 @@ public abstract class HarnessStoreCommandContract {
                       recipientId,
                       sequence,
                       cmdPayload,
-                      UUID.randomUUID(),
+                      samples.get(i).kind() == NotificationKind.JOB_RESULT
+                          ? CommandKeyKind.JOB_RESULT
+                          : CommandKeyKind.EXTERNAL,
+                      TestIds.key(sequence),
                       ThreadCommandPayloadJsonCodec.requestHash(cmdPayload),
                       null,
                       null,
@@ -1534,7 +1588,7 @@ public abstract class HarnessStoreCommandContract {
             }
             tx.commands().insert(commands);
 
-            UUID parent = thread.headEntryId();
+            Long parent = thread.headEntryId();
             for (int i = 0; i < samples.size(); i++) {
               // Test each sample in isolation: a later budget reminder must not mask a bad wake.
               long after = i;
@@ -1545,7 +1599,7 @@ public abstract class HarnessStoreCommandContract {
                   ThreadInputDemand.hasQueuedDemand(List.of(commands.get(i)), recipientKind),
                   context);
               assertFalse(tx.commands().hasAppliedNotificationAfter(recipientId, after), context);
-              UUID entryId = tx.nextId();
+              Long entryId = tx.nextId();
               tx.entries()
                   .insert(new Entry(entryId, thread.sessionId(), parent, samples.get(i), T1));
               parent = entryId;
@@ -1583,9 +1637,9 @@ public abstract class HarnessStoreCommandContract {
   private ThreadState seedSubagentThread() {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(StoreTestSupport.session(sessionId));
           tx.entries().insert(StoreTestSupport.rootEntry(rootId, sessionId));
           ThreadState template = StoreTestSupport.thread(threadId, sessionId, rootId);
@@ -1612,11 +1666,11 @@ public abstract class HarnessStoreCommandContract {
         });
   }
 
-  private static NotificationPayload jobSample(JobStatus status, JobCancelReason reason) {
+  private NotificationPayload jobSample(JobStatus status, JobCancelReason reason) {
     return new NotificationPayload(
         UUID.randomUUID(),
         NotificationKind.JOB_RESULT,
-        UUID.randomUUID(),
+        baseline.threadId(),
         new JobReceipt(
             "job-" + UUID.randomUUID(),
             JobKind.SUBAGENT,
