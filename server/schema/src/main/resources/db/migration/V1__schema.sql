@@ -2421,6 +2421,7 @@ create table chat_space_session (
     updated_at            timestamptz(3)  not null default current_timestamp,
     constraint pk_chat_space_session primary key (session_id),
     constraint uk_chat_space_session_space unique (space_id, session_id),
+    constraint uk_chat_space_session_mode unique (session_id, workspace_mode),
     constraint fk_chat_space_session_space foreign key (space_id)
         references chat_space (id) on delete restrict,
     constraint fk_chat_space_session_group foreign key (space_id, group_id)
@@ -2472,9 +2473,10 @@ create table chat_space_thread_workspace (
     cwd                   text            not null,
     initial_commit        text            not null,
     created_at            timestamptz(3)  not null default current_timestamp,
+    workspace_mode        varchar(16)     generated always as ('MANAGED'::varchar(16)) stored,
     constraint pk_chat_space_thread_workspace primary key (thread_id),
-    constraint fk_chat_space_thread_workspace_session foreign key (session_id)
-        references chat_space_session (session_id) on delete cascade,
+    constraint fk_chat_space_thread_workspace_session foreign key (session_id, workspace_mode)
+        references chat_space_session (session_id, workspace_mode) on delete cascade,
     -- 同 Session 复合引用并随 Harness Thread 深删清理
     constraint fk_chat_space_thread_workspace_thread foreign key (session_id, thread_id)
         references harness_thread (session_id, id) on delete cascade,
@@ -2493,25 +2495,7 @@ comment on column chat_space_thread_workspace.thread_id is '公开根 Thread UUI
 comment on column chat_space_thread_workspace.cwd is 'Daemon 返回并冻结的实际绝对工作目录';
 comment on column chat_space_thread_workspace.initial_commit is '该公开 Thread 工作树准备完成时的初始 Git 提交 ID';
 comment on column chat_space_thread_workspace.created_at is '创建时间';
-
-create function chat_space_thread_workspace_managed_only() returns trigger
-    language plpgsql
-as $$
-begin
-    if not exists (
-        select 1 from chat_space_session s
-        where s.session_id = new.session_id and s.workspace_mode = 'MANAGED'
-    ) then
-        raise exception 'chat_space_thread_workspace requires MANAGED placement'
-            using errcode = '23514', constraint = 'ck_chat_space_thread_workspace_managed';
-    end if;
-    return new;
-end;
-$$;
-
-create trigger trg_chat_space_thread_workspace_managed
-    before insert or update on chat_space_thread_workspace
-    for each row execute function chat_space_thread_workspace_managed_only();
+comment on column chat_space_thread_workspace.workspace_mode is '固定为 MANAGED，复合外键只允许引用托管会话';
 
 create table chat_space_schedule_creation (
     schedule_id     uuid            not null,
