@@ -1,9 +1,11 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -195,13 +197,6 @@ func (m *Manager) ForkThread(ctx context.Context, sessionID, targetThreadID, com
 	return status, nil
 }
 
-type rebuildLinkMode int
-
-const (
-	rebuildExistingAdmin rebuildLinkMode = iota
-	rebuildFreshAdmin
-)
-
 // maxRebuildTickets bounds process-local pending rebuild tickets, including tickets armed for
 // canonical but non-existent targets; replacing a target's ticket never grows the map.
 const maxRebuildTickets = 1024
@@ -308,23 +303,19 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, tick
 		return SnapshotResult{}, fmt.Errorf("%w: worktree path is not a real directory", ErrUnsafeContent)
 	}
 
-	linkMode := rebuildFreshAdmin
+	gitPath := filepath.Join(wt, ".git")
+	oldGit, gitErr := readRegularFile(gitPath, 4096)
+	hasGitfile := gitErr == nil
 	adminDir := ""
-	_, gitErr := os.Lstat(filepath.Join(wt, ".git"))
-	if errors.Is(gitErr, os.ErrNotExist) {
-		linkMode = rebuildFreshAdmin
-	} else if gitErr != nil {
-		return SnapshotResult{}, gitErr
-	} else {
-		adminDir, err = m.managedAdminDir(sessionID, wt, true)
-		if err != nil {
+	if hasGitfile {
+		adminDir, err = m.managedAdminDir(sessionID, wt)
+		if errors.Is(err, os.ErrNotExist) {
+			adminDir = ""
+		} else if err != nil {
 			return SnapshotResult{}, fmt.Errorf("refusing unmanaged or external .git metadata: %w", err)
 		}
-		if _, statErr := os.Lstat(adminDir); errors.Is(statErr, os.ErrNotExist) {
-			linkMode = rebuildFreshAdmin
-		} else if statErr != nil {
-			return SnapshotResult{}, statErr
-		}
+	} else if !errors.Is(gitErr, os.ErrNotExist) {
+		return SnapshotResult{}, gitErr
 	}
 
 	files, err := m.scanWorktree(wt)
@@ -380,96 +371,91 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID, tick
 			if err != nil {
 				return SnapshotResult{}, err
 			}
-			if err := os.Rename(repo, filepath.Join(quarantine, "repo.git-"+uuid.New())); err != nil {
+			backup := "repo.git-" + uuid.New()
+			if err := os.Rename(repo, filepath.Join(quarantine, backup)); err != nil {
 				return SnapshotResult{}, fmt.Errorf("quarantine marker-owned repository metadata: %w", err)
 			}
+			slog.Warn("Workspace repository quarantined before baseline rebuild", "sessionId", sessionID, "backup", backup)
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return SnapshotResult{}, statErr
 		}
 		// For a deleted repository, session + thread markers prove this fixed location is managed.
-		if _, err := m.initBare(ctx, sessionID, threadID); err != nil {
+		if err := m.initBareRepository(ctx, sessionID, threadID); err != nil {
 			return SnapshotResult{}, err
 		}
 		replacedRepo = true
 	}
-	if replacedRepo {
-		linkMode = rebuildFreshAdmin
-	}
 	if err := m.checkBare(ctx, sessionID); err != nil {
 		return SnapshotResult{}, err
 	}
-	if ctx.Err() != nil {
-		return SnapshotResult{}, ctx.Err()
+	if replacedRepo {
+		// An index belongs to its original object store. Never import it out of quarantine.
+		adminDir = ""
+	} else if !hasGitfile {
+		adminDir, err = m.findUnlinkedAdmin(sessionID, threadID, gitPath)
+		if err != nil {
+			return SnapshotResult{}, err
+		}
 	}
 
 	oldHead, _, err := m.optionalRef(ctx, sessionID, branchRef(threadID))
 	if err != nil {
 		return SnapshotResult{}, err
 	}
-	previousHead := oldHead
-	if linkMode == rebuildExistingAdmin {
-		out, err := m.runGit(ctx, wt, nil, nil, 4096, "--git-dir="+adminDir, "rev-parse", "--verify", "HEAD^{commit}")
-		if err == nil {
-			previousHead = strings.TrimSpace(string(out))
-		}
-	}
 	commit, err := m.createTreeCommit(ctx, sessionID, wt, files, "", "Rebuild workspace baseline "+uuid.New())
 	if err != nil {
 		return SnapshotResult{}, err
 	}
-	if linkMode == rebuildFreshAdmin {
-		adminDir, err = m.rebindWorktree(ctx, sessionID, threadID, wt, commit)
-		if err != nil {
+	if adminDir == "" {
+		if err := m.rebindWorktree(ctx, sessionID, threadID, wt, commit, oldHead, oldGit); err != nil {
 			return SnapshotResult{}, err
 		}
-		indexGuard, err := acquireIndexLock(filepath.Join(adminDir, "index"))
-		if err != nil {
-			return SnapshotResult{}, err
-		}
-		defer indexGuard.release()
-		tempEnv, cleanup, err := m.tempIndexEnv(sessionID)
-		if err != nil {
-			return SnapshotResult{}, err
-		}
-		defer cleanup()
-		privateIndex := strings.TrimPrefix(tempEnv, "GIT_INDEX_FILE=")
-		if _, err := m.runGit(ctx, wt, []string{tempEnv}, nil, 4096,
-			"--git-dir="+adminDir, "--work-tree="+wt, "read-tree", commit); err != nil {
-			return SnapshotResult{}, fmt.Errorf("prepare rebound index copy: %w", err)
-		}
-		if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
-			return SnapshotResult{}, err
-		}
-		if err := indexGuard.replaceWith(privateIndex); err != nil {
-			return SnapshotResult{}, err
-		}
+		slog.Warn("Workspace baseline rebuilt from current files; original index unavailable", "sessionId", sessionID, "threadId", threadID, "reason", inspected.Reason)
 	} else {
-		indexGuard, err := acquireIndexLock(filepath.Join(adminDir, "index"))
+		indexPath := filepath.Join(adminDir, "index")
+		guard, err := acquireIndexLock(indexPath)
 		if err != nil {
 			return SnapshotResult{}, err
 		}
-		defer indexGuard.release()
-		workCopy, changed, err := m.prepareSyncedIndex(ctx, sessionID, adminDir, wt, previousHead, commit)
-		if err != nil {
-			return SnapshotResult{}, err
-		}
-		defer func() {
-			if workCopy != "" {
-				_ = os.Remove(workCopy)
-				_ = os.Remove(workCopy + ".lock")
-			}
-		}()
-		if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
-			return SnapshotResult{}, err
-		}
-		if _, err := m.runGit(ctx, wt, nil, nil, 4096,
-			"--git-dir="+adminDir, "--work-tree="+wt, "symbolic-ref", "HEAD", branchRef(threadID)); err != nil {
-			return SnapshotResult{}, err
-		}
-		if changed {
-			if err := indexGuard.replaceWith(workCopy); err != nil {
+		defer guard.release()
+		args := []string{"--git-dir=" + adminDir, "--work-tree=" + wt}
+		info, err := os.Lstat(indexPath)
+		missingIndex := errors.Is(err, os.ErrNotExist)
+		switch {
+		case missingIndex:
+			env, cleanup, err := m.tempIndexEnv(sessionID)
+			if err != nil {
 				return SnapshotResult{}, err
 			}
+			defer cleanup()
+			if _, err := m.runGit(ctx, wt, []string{env}, nil, 4096, append(args, "read-tree", commit)...); err != nil {
+				return SnapshotResult{}, err
+			}
+			if err := guard.replaceWith(strings.TrimPrefix(env, "GIT_INDEX_FILE=")); err != nil {
+				return SnapshotResult{}, err
+			}
+		case err != nil:
+			return SnapshotResult{}, err
+		case !info.Mode().IsRegular():
+			return SnapshotResult{}, fmt.Errorf("%w: worktree index is not a regular file", ErrUnsafeContent)
+		default:
+			// The old HEAD may be gone, so no index entry can be assumed clean. Keep the index verbatim.
+			// Parse the index without enumerating its entries in the captured output.
+			if _, err := m.runGit(ctx, wt, []string{"GIT_LITERAL_PATHSPECS=0"}, nil, 4096,
+				append(args, "ls-files", "--stage", "--", ":(exclude)*")...); err != nil {
+				return SnapshotResult{}, fmt.Errorf("original index could not be validated; left in place: %w", err)
+			}
+		}
+		if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
+			return SnapshotResult{}, err
+		}
+		if !hasGitfile {
+			if err := installGitfile(gitPath, adminDir); err != nil {
+				return SnapshotResult{}, err
+			}
+		}
+		if missingIndex {
+			slog.Warn("Workspace baseline rebuilt from current files; original index missing", "sessionId", sessionID, "threadId", threadID)
 		}
 	}
 	return SnapshotResult{Commit: commit}, nil
@@ -483,58 +469,123 @@ func (m *Manager) quarantineDir(sessionID string) (string, error) {
 	return dir, nil
 }
 
-func (m *Manager) rebindWorktree(ctx context.Context, sessionID, threadID, wt, startCommit string) (string, error) {
-	threadsDir := filepath.Join(m.sessionDir(sessionID), "threads")
-	if err := ensureRealDir(threadsDir, 0o700); err != nil {
-		return "", err
+// findUnlinkedAdmin is called only after checkBare. Without a gitfile, require
+// both a unique backlink and the exact Thread HEAD before touching an old index.
+func (m *Manager) findUnlinkedAdmin(sessionID, threadID, gitPath string) (string, error) {
+	repo := m.repoDir(sessionID)
+	root := filepath.Join(repo, "worktrees")
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
-	tempDir, err := os.MkdirTemp(threadsDir, ".rebind-")
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.Remove(tempDir) }()
-
-	tempBranchName := "rebind/" + uuid.New()
-	if _, err := m.runGit(ctx, m.root, nil, nil, 1<<20,
-		m.bareArgs(sessionID, "worktree", "add", "--quiet", "--no-checkout", "-b", tempBranchName, tempDir, startCommit)...); err != nil {
-		return "", fmt.Errorf("create temporary worktree metadata: %w", err)
+	var found string
+	for _, entry := range entries {
+		dir := filepath.Join(root, entry.Name())
+		back, err := readRegularFile(filepath.Join(dir, "gitdir"), 4096)
+		if err != nil {
+			return "", fmt.Errorf("cannot establish ownership of unlinked worktree metadata: %w", err)
+		}
+		head, err := readRegularFile(filepath.Join(dir, "HEAD"), 4096)
+		if err != nil {
+			return "", classifyAdminReadError("HEAD", err)
+		}
+		pathMatches := filepath.Clean(filepath.FromSlash(strings.TrimSpace(string(back)))) == gitPath
+		branchMatches := strings.TrimSpace(string(head)) == "ref: "+branchRef(threadID)
+		if !pathMatches && !branchMatches {
+			continue
+		}
+		if found != "" || !pathMatches || !branchMatches {
+			return "", fmt.Errorf("%w: conflicting unlinked worktree registration", ErrUnsafeContent)
+		}
+		if err := validateAdminBacklink(repo, dir, gitPath); err != nil {
+			return "", err
+		}
+		found = dir
 	}
-	tempGit := filepath.Join(tempDir, ".git")
-	oldGit := filepath.Join(wt, ".git")
-	if oldInfo, err := os.Lstat(oldGit); err == nil {
-		// Re-check immediately before moving: only a regular gitfile is allowed.
-		if !oldInfo.Mode().IsRegular() {
-			return "", fmt.Errorf("%w: refusing to move non-gitfile .git path", ErrUnsafeContent)
+	return found, nil
+}
+
+func installGitfile(path, adminDir string) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".git-rebuild-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := fmt.Fprintln(file, "gitdir:", filepath.ToSlash(adminDir))
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return err
+	}
+	// Publish without replacing a path created by another writer.
+	return os.Link(file.Name(), path)
+}
+
+func (m *Manager) rebindWorktree(ctx context.Context, sessionID, threadID, wt, commit, oldHead string, oldGit []byte) error {
+	// Stage a detached registration without checking files out. Do not use
+	// worktree repair: it may also rewrite neighboring worktree links.
+	tempDir, err := os.MkdirTemp(filepath.Dir(wt), ".rebind-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tempDir)
+	if _, err := m.runGit(ctx, m.root, nil, nil, 1<<20,
+		m.bareArgs(sessionID, "worktree", "add", "--quiet", "--no-checkout", "--detach", tempDir, commit)...); err != nil {
+		return fmt.Errorf("create temporary worktree metadata: %w", err)
+	}
+	adminDir, err := m.managedAdminDir(sessionID, tempDir)
+	if err != nil {
+		return err
+	}
+	published := false
+	defer func() {
+		if !published {
+			_ = os.RemoveAll(adminDir)
+		}
+	}()
+	if _, err := m.runGit(ctx, tempDir, nil, nil, 4096,
+		"--git-dir="+adminDir, "--work-tree="+tempDir, "read-tree", commit); err != nil {
+		return fmt.Errorf("prepare rebound index: %w", err)
+	}
+	if _, err := m.runGit(ctx, tempDir, nil, nil, 4096,
+		"--git-dir="+adminDir, "symbolic-ref", "HEAD", branchRef(threadID)); err != nil {
+		return err
+	}
+	gitPath := filepath.Join(wt, ".git")
+	if err := os.WriteFile(filepath.Join(adminDir, "gitdir"), []byte(filepath.ToSlash(gitPath)+"\n"), 0o600); err != nil {
+		return err
+	}
+	if oldGit != nil {
+		current, err := readRegularFile(gitPath, 4096)
+		if err != nil || !bytes.Equal(current, oldGit) {
+			return fmt.Errorf("%w: gitfile changed during rebuild", ErrUnsafeContent)
 		}
 		quarantine, err := m.quarantineDir(sessionID)
 		if err != nil {
-			return "", err
+			return err
 		}
-		if err := os.Rename(oldGit, filepath.Join(quarantine, "worktree.git-"+uuid.New())); err != nil {
-			return "", fmt.Errorf("quarantine managed gitfile: %w", err)
+		if err := os.WriteFile(filepath.Join(quarantine, "worktree.git-"+uuid.New()), oldGit, 0o600); err != nil {
+			return fmt.Errorf("preserve old managed gitfile: %w", err)
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
 	}
-	if err := os.Rename(tempGit, oldGit); err != nil {
-		return "", fmt.Errorf("install rebound worktree link: %w", err)
+	if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
+		return err
 	}
-	if _, err := m.runGit(ctx, wt, nil, nil, 1<<20,
-		m.bareArgs(sessionID, "worktree", "repair", wt)...); err != nil {
-		return "", fmt.Errorf("repair rebound worktree: %w", err)
+	if oldGit == nil {
+		err = installGitfile(gitPath, adminDir)
+	} else {
+		current, readErr := readRegularFile(gitPath, 4096)
+		if readErr != nil || !bytes.Equal(current, oldGit) {
+			return fmt.Errorf("%w: gitfile changed during rebuild", ErrUnsafeContent)
+		}
+		err = os.Rename(filepath.Join(tempDir, ".git"), gitPath)
 	}
-	adminDir, err := m.managedAdminDir(sessionID, wt, false)
 	if err != nil {
-		return "", fmt.Errorf("verify newly installed gitfile: %w", err)
+		return fmt.Errorf("install rebound worktree link: %w", err)
 	}
-	if _, err := m.runGit(ctx, wt, nil, nil, 4096, "--git-dir="+adminDir, "symbolic-ref", "HEAD", branchRef(threadID)); err != nil {
-		return "", fmt.Errorf("restore Thread branch HEAD: %w", err)
-	}
-	if _, err := m.runGit(ctx, m.root, nil, nil, 4096,
-		m.bareArgs(sessionID, "update-ref", "-d", "refs/heads/"+tempBranchName)...); err != nil {
-		return "", err
-	}
-	return adminDir, nil
+	published = true
+	return nil
 }
 
 func (m *Manager) updateRefCAS(ctx context.Context, sessionID, ref, value, oldValue string) error {

@@ -59,7 +59,7 @@ func TestIndexLockBlocksGitAddAndPreoccupiedSnapshot(t *testing.T) {
 	writeFile(t, filepath.Join(wt, "base.txt"), "one")
 	mustSnapshot(t, m, sessionA, threadA, "one")
 
-	adminDir, err := m.managedAdminDir(sessionA, wt, false)
+	adminDir, err := m.managedAdminDir(sessionA, wt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestIndexSymlinkNeverFollowedOrReplaced(t *testing.T) {
 	wt := m.threadDir(sessionA, threadA)
 	writeFile(t, filepath.Join(wt, "a.txt"), "content")
 	committed := mustSnapshot(t, m, sessionA, threadA, "content").Commit
-	adminDir, err := m.managedAdminDir(sessionA, wt, false)
+	adminDir, err := m.managedAdminDir(sessionA, wt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestIndexSymlinkNeverFollowedOrReplaced(t *testing.T) {
 func TestIndexLockSymlinkNeverFollowedOrRemoved(t *testing.T) {
 	m, _ := testManager(t)
 	wt := prepareThread(t, m, sessionA, threadA).Directory
-	adminDir, err := m.managedAdminDir(sessionA, wt, false)
+	adminDir, err := m.managedAdminDir(sessionA, wt)
 	if err != nil {
 		t.Fatal(err)
 	}
