@@ -584,8 +584,13 @@ public final class ThreadProcessor {
             compactionGate.preparation(
                 path, CompactionTrigger.THRESHOLD, required.conversationContextWindow());
         if (preparation != null) {
-          startSummaryCompaction(tx, claim, thread, path, preparation, identity, now);
-          return;
+          UUID failedCompactionEnd =
+              startSummaryCompaction(tx, claim, thread, path, preparation, identity, now);
+          if (failedCompactionEnd == null) {
+            return;
+          }
+          // Fail this exact plan without resolving again or consuming any deferred input.
+          plan = plan.afterFailedCompaction(tx.entries().loadPath(failedCompactionEnd));
         }
       }
       resolution = new TurnResolution.Rejected(CONTEXT_BUDGET_EXCEEDED);
@@ -596,7 +601,7 @@ public final class ThreadProcessor {
   /**
    * 失败请求若由上下文溢出导致，立即在同一事务内启动一次 OVERFLOW 压缩；压缩成功后 owner 以普通 CONTINUATION 重试同一输入。
    *
-   * <p>压缩后的重试再次溢出时不压缩，保留真实失败。返回 {@code true} 表示已启动压缩并完成 claim。
+   * <p>压缩后的重试再次溢出时不压缩，保留真实失败。返回 {@code true} 表示已处理压缩尝试并完成 claim。
    */
   private boolean startOverflowCompaction(
       HarnessStore.Transaction tx,
@@ -608,12 +613,33 @@ public final class ThreadProcessor {
     if (preparation == null) {
       return false;
     }
-    startSummaryCompaction(tx, claim, thread, path, preparation, executionIdentity(path), now);
+    UUID failedCompactionEnd =
+        startSummaryCompaction(tx, claim, thread, path, preparation, executionIdentity(path), now);
+    if (failedCompactionEnd != null) {
+      // The overflowing turn already has a durable failure; only settle the compaction span.
+      ThreadState advanced = thread.advanceHead(failedCompactionEnd, now);
+      tx.threads().update(advanced);
+      boolean requestThread =
+          !advanced.executionControl().isStopped()
+              && ThreadInputDemand.hasQueuedDemand(
+                  tx.commands().listQueued(thread.id()), thread.kind());
+      if (!requestThread) {
+        ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
+            tx, advanced, failedCompactionEnd, null, now, false, driverRegistry);
+      }
+      if (tx.work().lockClaimed(claim).isEmpty()) {
+        throw new ClaimLostSignal();
+      }
+      if (requestThread) {
+        tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
+      }
+      tx.work().complete(claim);
+    }
     return true;
   }
 
-  /** 启动父 Thread 的非 Turn 摘要压缩协调：父只落 COMPACTION_START，模型 Turn 只发生在新建 COMPACTION 子 Thread。 */
-  private void startSummaryCompaction(
+  /** 成功时开启摘要子线程并完成 claim；拒绝时返回已写入的失败区间末端，由调用方结束当前步骤。 */
+  private UUID startSummaryCompaction(
       HarnessStore.Transaction tx,
       ClaimedWork claim,
       ThreadState thread,
@@ -666,11 +692,13 @@ public final class ThreadProcessor {
       ThreadState advanced = thread.advanceHead(startEntryId, now);
       tx.threads().update(advanced);
       WorkClaims.complete(tx, claim);
-      return;
+      return null;
     }
-    if (!(resolution instanceof TurnResolution.Rejected)) {
-      resolution = new TurnResolution.Rejected(DETERMINISTIC_FAILURE);
-    }
+    AssistantError error =
+        resolution instanceof TurnResolution.Rejected rejected
+            ? rejected.error()
+            : DETERMINISTIC_FAILURE;
+    tx.entries().insert(candidate);
     UUID errorId = tx.nextId();
     tx.entries()
         .insert(
@@ -678,7 +706,7 @@ public final class ThreadProcessor {
                 errorId,
                 thread.sessionId(),
                 startEntryId,
-                new AssistantErrorPayload(((TurnResolution.Rejected) resolution).error(), null),
+                new AssistantErrorPayload(error, null),
                 now));
     UUID endId = tx.nextId();
     tx.entries()
@@ -690,20 +718,7 @@ public final class ThreadProcessor {
                 new CompactionEndPayload(
                     startEntryId, TurnEndOutcome.FAILED, false, TurnEndReason.TURN_FAILED),
                 now));
-    ThreadState advanced = thread.advanceHead(endId, now);
-    tx.threads().update(advanced);
-    boolean requestThread =
-        !advanced.executionControl().isStopped()
-            && ThreadInputDemand.hasQueuedDemand(
-                tx.commands().loadQueued(thread.id()), thread.kind());
-    if (!requestThread) {
-      ThreadLifecycleCoordinator.matchAndDeliverTerminalJoins(
-          tx, advanced, endId, null, now, false, driverRegistry);
-    }
-    if (requestThread) {
-      tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
-    }
-    WorkClaims.complete(tx, claim);
+    return endId;
   }
 
   private static TurnIdentity candidateIdentity(EntryPath path) {
