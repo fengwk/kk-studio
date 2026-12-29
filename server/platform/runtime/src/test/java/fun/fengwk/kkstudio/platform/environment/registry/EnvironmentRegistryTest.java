@@ -375,14 +375,18 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     LeaseBindResult result = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID leaseToken = ((LeaseBindResult.Acquired) result).leaseToken();
 
+    Set<EnvironmentId> requested = Set.of(DEV, EnvironmentId.of(UUID.randomUUID()));
     assertTrue(registry1.findReadyRoute(DEV).isEmpty());
+    assertTrue(registry1.findReadyEnvironmentIds(requested).isEmpty());
     assertTrue(registry1.markReady(DEV, leaseToken, CAPABILITIES, LEASE_DURATION));
+    assertEquals(Set.of(DEV), registry2.findReadyEnvironmentIds(requested));
     EnvironmentReadyRoute route = registry1.findReadyRoute(DEV).orElseThrow();
     assertEquals(DAEMON_INSTANCE_ID, route.daemonInstanceId());
     assertArrayEquals(DAEMON_PUBLIC_KEY, route.daemonPublicKey());
 
     assertTrue(registry1.release(DEV, leaseToken));
     assertTrue(registry1.findReadyRoute(DEV).isEmpty());
+    assertTrue(registry2.findReadyEnvironmentIds(requested).isEmpty());
   }
 
   /**
@@ -442,6 +446,8 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     jdbcTemplate.update(
         "update environment_connection set last_seen_at = statement_timestamp() - interval '100 seconds', lease_until = statement_timestamp() - interval '1 second' where environment_id = ?",
         DEV.value());
+
+    assertTrue(registry1.findReadyEnvironmentIds(Set.of(DEV)).isEmpty());
 
     // 过期持有者尝试 markReady 必须被拒绝（返回 false）
     assertFalse(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
