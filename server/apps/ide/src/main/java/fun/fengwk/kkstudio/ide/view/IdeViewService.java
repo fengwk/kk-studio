@@ -320,7 +320,9 @@ public class IdeViewService {
         admission,
         identity,
         view,
-        unknown == null ? OwnerEvidence.EXISTING : OwnerEvidence.VERIFIED,
+        admission.intent() instanceof IdeOpenIntent.Recover
+            ? OwnerEvidence.EXISTING
+            : OwnerEvidence.VERIFIED,
         chatSpaceId,
         studioSessionDigest,
         studioOrigin,

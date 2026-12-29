@@ -301,7 +301,7 @@ class IdeRemoteDataPlaneForwarderTest {
     when(request.getScheme()).thenReturn("https");
     when(request.getServerName()).thenReturn("studio.example.test");
     when(request.getServerPort()).thenReturn(port);
-    when(request.getContentLengthLong()).thenReturn(-1L);
+    when(request.getContentLengthLong()).thenReturn(0L);
     when(request.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
     when(request.getHeaders(anyString())).thenReturn(Collections.emptyEnumeration());
     return request;

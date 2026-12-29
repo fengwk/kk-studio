@@ -21,6 +21,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -1046,8 +1048,10 @@ class IdeGatewayDataPlaneTest {
    * 表单 POST 的 workspace 校验只读原始 Query String，不调用 getParameter* 吞掉 application/x-www-form-urlencoded
    * 请求体。
    */
-  @Test
-  void formUrlEncodedPostPreservesRequestBodyWithoutTouchingServletParameters() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void formUrlEncodedPostPreservesRequestBodyWithoutTouchingServletParameters(boolean fixedLength)
+      throws Exception {
     EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
@@ -1075,7 +1079,7 @@ class IdeGatewayDataPlaneTest {
     when(req.getHeader("Cookie")).thenReturn("kk_ide_session=token");
     when(req.getQueryString()).thenReturn("workspace=%2Fworkspace");
     when(req.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
-    when(req.getContentLengthLong()).thenReturn((long) formBytes.length);
+    when(req.getContentLengthLong()).thenReturn(fixedLength ? (long) formBytes.length : -1L);
     when(req.getInputStream())
         .thenReturn(
             new ServletInputStream() {
@@ -1130,6 +1134,11 @@ class IdeGatewayDataPlaneTest {
     verify(req, never()).getParameterMap();
     verify(res).setStatus(204);
     assertEquals("folder=%2Fetc&key=value", daemonReceivedBody.get(5, TimeUnit.SECONDS));
+    IdeStreamOpen open = tunnel.exchanges().getFirst().request();
+    assertEquals(fixedLength, open.hasContentLength());
+    if (fixedLength) {
+      assertEquals(formBytes.length, open.getContentLength());
+    }
   }
 
   @Test

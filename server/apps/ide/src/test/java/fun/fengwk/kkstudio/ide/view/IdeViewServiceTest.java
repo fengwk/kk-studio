@@ -406,7 +406,6 @@ class IdeViewServiceTest {
   @Test
   void replayReadsExactBindingWithoutSendingOpenAgain() {
     browserUse.admissionDecision = IdeOpenAdmission.Decision.REPLAY;
-    browserUse.authenticatedOwner = USER_ID;
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
 
     EnvironmentIdeViewDTO dto = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
