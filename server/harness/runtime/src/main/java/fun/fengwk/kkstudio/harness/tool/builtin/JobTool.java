@@ -38,7 +38,7 @@ public final class JobTool implements Tool {
         new SchemaJsonCodec()
             .decode(
                 cancel
-                    ? "{\"type\":\"object\",\"properties\":{\"ids\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":20}},\"required\":[\"ids\"],\"additionalProperties\":false}"
+                    ? "{\"type\":\"object\",\"properties\":{\"ids\":{\"type\":\"array\",\"description\":\"Job IDs to cancel.\",\"items\":{\"type\":\"string\"},\"maxItems\":20}},\"required\":[\"ids\"],\"additionalProperties\":false}"
                     : "{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}");
     return new ToolDescriptor(
         name,

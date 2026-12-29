@@ -33,20 +33,14 @@ public final class AgentPromptComposer {
     Map<String, String> sections = new TreeMap<>();
 
     if (hasText(input.agentInstructions())) {
-      sections.put(
-          SystemSection.ROLE.key(),
-          render(SYSTEM + "1-role.md", Map.of("role", input.agentInstructions())));
+      sections.put(SystemSection.ROLE.key(), input.agentInstructions());
     }
 
     sections.put(
-        SystemSection.COLLABORATION.key(),
-        render(PLATFORM_SYSTEM + "2-collaboration.md", input.collaboration().values()));
-
-    if (tools.contains(BuiltinTools.SHELL)) {
-      sections.put(
-          SystemSection.CLI.key(),
-          render(PLATFORM_SYSTEM + "3-kk-cli.md", input.collaboration().cliValues()));
-    }
+        SystemSection.HARNESS.key(),
+        render(
+            PLATFORM_SYSTEM + "2-harness.md",
+            Map.of("cli", tools.contains(BuiltinTools.SHELL) ? cliGuidance() : false)));
 
     if (!input.hostContext().skills().isEmpty()) {
       sections.put(SystemSection.SKILLS.key(), SkillsPrompt.builtin(input.hostContext().skills()));
@@ -74,7 +68,19 @@ public final class AgentPromptComposer {
           render(SYSTEM + "6-host-rules.md", Map.of("rules", rules)));
     }
     sections.put(SystemSection.RULES.key(), rules(tools, input.delegated()));
+    String environment = environment(input.collaboration());
+    if (!environment.isEmpty()) {
+      sections.put(SystemSection.ENVIRONMENT.key(), environment);
+    }
     return Collections.unmodifiableMap(sections);
+  }
+
+  static String cliGuidance() {
+    return render(PLATFORM_SYSTEM + "cli.md", Map.of());
+  }
+
+  static String environment(CollaborationContext context) {
+    return context.hasFacts() ? render(PLATFORM_SYSTEM + "8-environment.md", context.values()) : "";
   }
 
   private static String rules(Set<String> tools, boolean delegated) {
@@ -94,6 +100,8 @@ public final class AgentPromptComposer {
             fileTools.isEmpty() ? false : englishList(fileTools),
             "bulkChanges",
             tools.contains(BuiltinTools.EDIT) || tools.contains(BuiltinTools.WRITE),
+            "editAndWrite",
+            tools.contains(BuiltinTools.EDIT) && tools.contains(BuiltinTools.WRITE),
             "askUser",
             tools.contains(BuiltinTools.ASK_USER)));
   }

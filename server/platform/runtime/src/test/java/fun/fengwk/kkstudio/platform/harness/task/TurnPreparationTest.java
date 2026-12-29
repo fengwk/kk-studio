@@ -3,13 +3,9 @@ package fun.fengwk.kkstudio.platform.harness.task;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
@@ -17,13 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
-import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
@@ -45,33 +39,11 @@ import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.relay.SkillRelay;
-import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
-import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
-import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
-import fun.fengwk.kkstudio.platform.plugin.PluginContext;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
-import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
-import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
-import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.plugin.PluginTool;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
-import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 /** Focused contract tests for frozen Local collaboration context at the preparation boundary. */
@@ -174,48 +146,6 @@ class TurnPreparationTest {
                     Instant.now().plusSeconds(60),
                     List.of())));
 
-    var credentials = mock(PluginCredentialStore.class);
-    var usableAccess = mock(PluginCredentialAccess.class);
-    when(usableAccess.resolve())
-        .thenReturn(
-            new PluginCredentialSnapshot(
-                UUID.randomUUID(),
-                "usable.tool",
-                PluginCredentialKind.STATIC_KEY,
-                null,
-                null,
-                1,
-                "{\"apiKey\":\"do-not-render\"}"));
-    when(credentials.scope(eq(ACTOR), any(Plugin.class), any(PluginConfig.class)))
-        .thenAnswer(
-            invocation -> {
-              Plugin plugin = invocation.getArgument(1);
-              if (plugin.descriptor().pluginId().equals("usable.tool")) {
-                return usableAccess;
-              }
-              return unavailableAccess();
-            });
-
-    var registry =
-        new PluginRegistry(
-            List.of(
-                new TestPlugin("usable.tool", true, true),
-                new TestPlugin("no-credential.tool", true, true),
-                new TestPlugin("disabled.tool", false, false)));
-    var configurations = mock(PluginConfigurationRepository.class);
-    for (String id : List.of("usable.tool", "no-credential.tool", "disabled.tool")) {
-      when(configurations.find(ACTOR, id))
-          .thenReturn(Optional.of(new PluginConfigurationRow(id, 1, "{}")));
-    }
-    var plugins =
-        spy(
-            new PluginCatalogRuntime(
-                registry,
-                configurations,
-                (owner, plugin, pluginConfig) -> context(),
-                8,
-                Duration.ofMinutes(5),
-                Clock.systemUTC()));
     var hostQueries = mock(EnvironmentHostQueries.class);
     var stamp =
         new HostStamp(environmentId, UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff"));
@@ -228,17 +158,7 @@ class TurnPreparationTest {
     when(hostQueries.agentContext(stamp, "/work/&<project>", List.of(SKILL), List.of(), true, true))
         .thenReturn(new HostAgentContext(List.of(skill), List.of()));
     var preparation =
-        new TurnPreparation(
-            spaces(),
-            environments,
-            connections,
-            hostQueries,
-            skills,
-            local,
-            plugins,
-            registry,
-            configurations,
-            credentials);
+        new TurnPreparation(spaces(), environments, connections, hostQueries, skills, local);
 
     TurnPreparation.Selection selection;
     TransactionSynchronizationManager.setActualTransactionActive(true);
@@ -269,9 +189,6 @@ class TurnPreparationTest {
     assertEquals("LOCAL_SKILLS_UNSUPPORTED", unsupported.reason());
 
     TurnPreparation.Prepared prepared = preparation.prepare(selection);
-    // Local prompts do not use the Builtin CLI catalog.
-    assertEquals(List.of(), prepared.collaboration().mcpServers());
-    assertEquals(List.of(), prepared.collaboration().pluginNames());
     assertEquals(stamp, prepared.hostStamp());
     verify(skills).sync(stamp, List.of(SKILL), false);
     verify(hostQueries, times(1))
@@ -291,11 +208,23 @@ class TurnPreparationTest {
     assertTrue(localNode.required("runtimeCapabilities").required("approvals").asBoolean());
     String reminder = localNode.required("platformPrompt").asString();
     assertTrue(reminder.contains("<job_result>"), reminder);
-    assertEquals(
-        PromptRenderer.read("fun/fengwk/kkstudio/platform/harness/task/local-reminder.snapshot.md")
-            .formatted(SESSION, THREAD, ENVIRONMENT)
-            .stripTrailing(),
-        reminder);
+    assertTrue(reminder.contains("kk-cli mcp list"));
+    assertTrue(reminder.contains("kk-cli plugin list"));
+    assertTrue(
+        reminder.endsWith(
+            "<environment os=\"linux\" arch=\"x86_64\" cwd=\"/work/&amp;&lt;project&gt;\"/>"));
+    for (String absent :
+        List.of(
+            "Alpha",
+            "zeta",
+            "Work &amp;",
+            SESSION.toString(),
+            THREAD.toString(),
+            ENVIRONMENT.toString(),
+            "Agent Loop",
+            "host_rules")) {
+      assertTrue(!reminder.contains(absent), reminder);
+    }
     String appendPrompt = SkillsPrompt.local(List.of(skill));
     assertEquals(appendPrompt, localNode.required("skillsPrompt").asString());
 
@@ -333,27 +262,6 @@ class TurnPreparationTest {
                 new HostAgentContext.Skill(
                     "review", "Review\uFFFDchanges", "/skills/review/SKILL.md"))),
         replacedLocal.required("skillsPrompt").asString());
-    verifyNoInteractions(plugins, configurations, credentials);
-    plugins.close();
-  }
-
-  private static PluginCredentialAccess unavailableAccess() {
-    return new PluginCredentialAccess() {
-      @Override
-      public PluginCredentialSnapshot resolve() {
-        throw new PluginCredentialUnavailableException(
-            PluginCredentialUnavailableReason.NOT_CONNECTED, "test credential is unavailable");
-      }
-
-      @Override
-      public boolean rejectUsed(PluginCredentialSnapshot snapshot, String error) {
-        return false;
-      }
-    };
-  }
-
-  private static PluginContext context() {
-    return new PluginContext(unavailableAccess(), mock(PluginResourceGateway.class));
   }
 
   private static SpaceRelations spaces() {
@@ -399,71 +307,5 @@ class TurnPreparationTest {
             .version(1L)
             .build();
     return new AgentRuntime(agent, null, null, List.of(), null);
-  }
-
-  private static final class TestPlugin implements Plugin {
-    private static final InputSchema EMPTY_INPUT = new InputSchema("{}", Map.of(), Set.of(), false);
-    private final String id;
-    private final boolean hasTool;
-    private final boolean requiresCredential;
-    private final PluginConfigSchema schema;
-    private final PluginTool tool;
-
-    private TestPlugin(String id, boolean hasTool, boolean requiresCredential) {
-      this.id = id;
-      this.hasTool = hasTool;
-      this.requiresCredential = requiresCredential;
-      this.schema =
-          new PluginConfigSchema(
-              EMPTY_INPUT, "{}", requiresCredential ? Map.of("apiKey", "API key") : Map.of());
-      this.tool = tool(id + ".run");
-    }
-
-    @Override
-    public PluginDescriptor descriptor() {
-      return new PluginDescriptor(id, id, "1.0");
-    }
-
-    @Override
-    public PluginConfigSchema configurationSchema() {
-      return schema;
-    }
-
-    @Override
-    public PluginAuthSpec authenticationSpec() {
-      return requiresCredential
-          ? new PluginAuthSpec.StaticKey("apiKey", Set.of())
-          : new PluginAuthSpec.None();
-    }
-
-    @Override
-    public PluginInstance configure(PluginConfig config, PluginContext context) {
-      return new PluginInstance() {
-        @Override
-        public List<PluginTool> tools() {
-          return hasTool ? List.of(tool) : List.of();
-        }
-
-        @Override
-        public void close() {}
-      };
-    }
-  }
-
-  private static PluginTool tool(String name) {
-    return new PluginTool() {
-      private final Definition definition =
-          new Definition(name, name, new InputSchema("{}", Map.of(), Set.of(), false));
-
-      @Override
-      public Definition definition() {
-        return definition;
-      }
-
-      @Override
-      public Result execute(Request request) {
-        return new Result(List.of(), false);
-      }
-    };
   }
 }

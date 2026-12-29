@@ -483,7 +483,7 @@ class DatabaseTurnResolverTest {
     assertTrue(spec.systemSections().containsKey("1-role"));
     assertTrue(spec.systemSections().containsKey("4-skills"));
     assertTrue(spec.systemSections().containsKey("6-host-rules"));
-    assertTrue(spec.systemInstruction().contains("<cwd>" + CWD + "</cwd>"));
+    assertTrue(spec.systemInstruction().contains("cwd=\"" + CWD + "\""));
     assertTrue(spec.systemInstruction().contains("Use concise diffs"));
     assertTrue(fixture.estimatedSystemMessages().size() >= 1);
   }
@@ -990,11 +990,26 @@ class DatabaseTurnResolverTest {
       assertEquals(singleSpec.systemSections(), groupSpec.systemSections());
       assertTrue(groupSpec.systemSections().containsKey("6-host-rules"));
       assertTrue(groupSpec.systemSections().containsKey("4-skills"));
-      assertTrue(groupSpec.systemSections().containsKey("3-kk-cli"));
+      assertTrue(groupSpec.systemSections().containsKey("2-harness"));
       assertTrue(groupSpec.systemInstruction().contains("existing rules"));
       assertTrue(groupSpec.systemInstruction().contains("existing skills"));
-      assertTrue(groupSpec.systemInstruction().contains("existing cli MCP"));
+      assertTrue(groupSpec.systemInstruction().contains("kk-cli mcp list"));
     }
+  }
+
+  @Test
+  void pausedProviderContinuationKeepsToolGuidanceWithItsFrozenDeclarations() {
+    Fixture fixture = new Fixture(List.of("read", "shell"));
+    var path =
+        pathWithExistingHostSections(TurnStartReason.CONTINUATION, GenerationStopReason.CONTINUE);
+    var spec =
+        assertInstanceOf(
+                TurnResolver.Resolved.class,
+                fixture.resolver.resolve(THREAD_ID, SESSION_ID, path, null))
+            .spec();
+    assertFalse(spec.systemSections().get("2-harness").contains("kk-cli"));
+    assertFalse(spec.systemSections().containsKey("7-rules"));
+    assertTrue(spec.systemSections().containsKey("8-environment"));
   }
 
   @Test
@@ -1011,7 +1026,7 @@ class DatabaseTurnResolverTest {
             .spec();
 
     assertEquals(
-        List.of("1-role", "2-collaboration", "3-kk-cli", "4-skills", "6-host-rules", "7-rules"),
+        List.of("1-role", "2-harness", "4-skills", "6-host-rules", "7-rules", "8-environment"),
         List.copyOf(spec.systemSections().keySet()));
   }
 
@@ -1311,7 +1326,7 @@ class DatabaseTurnResolverTest {
     assertEquals(
         List.of("task", "job_list", "job_cancel"),
         spec.toolBindings().stream().map(b -> b.descriptor().name()).toList());
-    assertTrue(spec.systemInstruction().contains("<name>reviewer</name>"));
+    assertTrue(spec.systemInstruction().contains("<subagent name=\"reviewer\""));
     assertTrue(spec.systemInstruction().contains("Review &lt;work&gt;"));
   }
 
@@ -1682,6 +1697,11 @@ class DatabaseTurnResolverTest {
   }
 
   private static EntryPath pathWithExistingHostSections(TurnStartReason reason) {
+    return pathWithExistingHostSections(reason, GenerationStopReason.COMPLETE);
+  }
+
+  private static EntryPath pathWithExistingHostSections(
+      TurnStartReason reason, GenerationStopReason stopReason) {
     BranchSettings settings = new BranchSettings(AGENT_ID, null);
     TurnIdentity identity =
         new TurnIdentity(
@@ -1702,8 +1722,8 @@ class DatabaseTurnResolverTest {
                 new SystemPayload(
                     Map.of(
                         "1-role", "existing role",
-                        "2-collaboration", "existing collab",
-                        "3-kk-cli", "existing cli MCP",
+                        "8-environment", "<environment cwd=\"/work\"/>",
+                        "2-harness", "previous CLI text",
                         "4-skills", "existing skills",
                         "6-host-rules", "existing rules"),
                     List.of(),
@@ -1717,8 +1737,17 @@ class DatabaseTurnResolverTest {
                 new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID, identity),
                 NOW.plusSeconds(2)),
             user(id(4), id(3), "hello"),
-            assistant(id(5), id(4), "reply"),
-            turnEnd(id(6), id(5), id(3)),
+            assistant(id(5), id(4), "reply", stopReason),
+            new Entry(
+                id(6),
+                SESSION_ID,
+                id(5),
+                new TurnEndPayload(
+                    id(3),
+                    TurnEndOutcome.COMPLETED,
+                    stopReason == GenerationStopReason.CONTINUE,
+                    null),
+                NOW),
             new Entry(
                 id(7),
                 SESSION_ID,
@@ -1748,8 +1777,8 @@ class DatabaseTurnResolverTest {
             new SystemPayload(
                 Map.of(
                     "1-role", "existing role",
-                    "2-collaboration", "existing collab",
-                    "3-kk-cli", "existing cli MCP",
+                    "8-environment", "<environment cwd=\"/work\"/>",
+                    "2-harness", "previous CLI text",
                     "4-skills", "existing skills",
                     "6-host-rules", "existing rules"),
                 List.of(),
@@ -1778,14 +1807,17 @@ class DatabaseTurnResolverTest {
   }
 
   private static Entry assistant(UUID id, UUID parent, String text) {
+    return assistant(id, parent, text, GenerationStopReason.COMPLETE);
+  }
+
+  private static Entry assistant(UUID id, UUID parent, String text, GenerationStopReason reason) {
     return new Entry(
         id,
         SESSION_ID,
         parent,
         new MessagePayload(
             new AgentMessage(AgentMessageRole.ASSISTANT, List.of(new TextMessageContent(text))),
-            new AssistantMessageMetadata(
-                GenerationStopReason.COMPLETE, new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L)),
+            new AssistantMessageMetadata(reason, new ModelUsage(1L, 2L, 0L, 0L, Map.of(), 0L, 3L)),
             null),
         NOW);
   }
@@ -1801,10 +1833,6 @@ class DatabaseTurnResolverTest {
 
   private static CollaborationContext collaboration() {
     return new CollaborationContext(
-        UUID.fromString("00000000-0000-0000-0000-000000000105"),
-        "Project space",
-        SESSION_ID,
-        THREAD_ID,
         CurrentEnvironmentContext.selected(
             EnvironmentId.of(ENVIRONMENT_ID),
             "Work environment",
@@ -1816,9 +1844,7 @@ class DatabaseTurnResolverTest {
                 "/tmp",
                 "x86_64")),
         "x86_64",
-        CWD,
-        List.of("shared-mcp"),
-        List.of("actor-plugin"));
+        CWD);
   }
 
   private static String preparation(

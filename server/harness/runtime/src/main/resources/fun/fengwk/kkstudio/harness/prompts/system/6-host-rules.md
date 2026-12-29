@@ -1,6 +1,6 @@
-[6-host-rules]
-Apply the host-provided project and user rules below. More specific project rules take precedence over user-level rules.
-{{#rules}}<host_rule path="{{path}}">
+<host_rules>
+Project rules take precedence over user-level rules.
+{{#rules}}<rule path="{{path}}">
 {{content}}
-</host_rule>
-{{/rules}}
+</rule>
+{{/rules}}</host_rules>

@@ -1,16 +1,12 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
 import fun.fengwk.kkstudio.harness.api.history.SystemHostedTool;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
-import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
@@ -44,7 +40,7 @@ final class BuiltinSystemContext {
     }
     SystemPayload change =
         path.systemContext("builtin").orElseThrow().changesTo(resolved).orElse(null);
-    if (change == null || !latestAssistantPaused(path)) {
+    if (change == null || !path.latestAssistantContinues()) {
       return change;
     }
     if (change.sections().isEmpty() && change.removedSections().isEmpty()) {
@@ -67,18 +63,6 @@ final class BuiltinSystemContext {
     return spec.variant().protocolOptions().toolDefinitions().stream()
         .map(tool -> new SystemHostedTool(tool.name(), tool.definitionJson()))
         .toList();
-  }
-
-  private static boolean latestAssistantPaused(EntryPath path) {
-    List<Entry> entries = path.entries();
-    for (int index = entries.size() - 1; index >= 0; index--) {
-      if (entries.get(index).payload() instanceof MessagePayload message
-          && message.message().role() == AgentMessageRole.ASSISTANT
-          && message.assistantMetadata() != null) {
-        return message.assistantMetadata().stopReason() == GenerationStopReason.CONTINUE;
-      }
-    }
-    return false;
   }
 
   private static SystemPayload baseline(

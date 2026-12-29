@@ -213,8 +213,10 @@ public final class DatabaseTurnResolver implements TurnResolver {
     EntryPath requestPath =
         resolved.group() != null ? VisibleHistory.forExecution(path, false) : sectionPath;
     AgentTurnContext context =
-        contextResolver.resolve(
-            threadId, rootSessionId, sectionPath, identity, runtime, preparationJson);
+        TurnSystemMessageProjector.alignToolGuidance(
+            requestPath,
+            contextResolver.resolve(
+                threadId, rootSessionId, sectionPath, identity, runtime, preparationJson));
     for (MemberRuntime member : resolved.members()) {
       if (!context.toolBindings().isEmpty() && !member.parsed().tools()) {
         throw TurnRejection.of("model does not support tools: " + member.modelDisplayName());

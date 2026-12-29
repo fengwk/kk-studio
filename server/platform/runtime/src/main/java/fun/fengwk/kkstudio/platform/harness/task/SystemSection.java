@@ -5,12 +5,12 @@ import java.util.Arrays;
 /** 持久化段落名称与正文来源；新增生成段落必须声明其归属。 */
 public enum SystemSection {
   ROLE("1-role", Owner.AGENT),
-  COLLABORATION("2-collaboration", Owner.ACTOR),
-  CLI("3-kk-cli", Owner.ACTOR),
+  HARNESS("2-harness", Owner.ACTOR),
   SKILLS("4-skills", Owner.ENVIRONMENT),
   SUBAGENTS("5-subagents", Owner.ACTOR),
   HOST_RULES("6-host-rules", Owner.ENVIRONMENT),
   RULES("7-rules", Owner.ACTOR),
+  ENVIRONMENT("8-environment", Owner.ACTOR),
   PLATFORM("platform", Owner.ACTOR);
 
   public enum Owner {
