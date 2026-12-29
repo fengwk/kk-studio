@@ -37,6 +37,8 @@ message ExecutionIdentity {
   int64 execution_id = 4;
   int64 control_id = 5;
   string cwd = 3;
+  // Studio sets this only when the executing principal owns the Environment.
+  bool environment_owner = 6;
   reserved 1, 2;
 }
 
