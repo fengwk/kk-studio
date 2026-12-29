@@ -23,11 +23,6 @@
 - 有意义的验证应固化为自动化测试，不为凑层次重复同一断言；关键逻辑改动关注核心路径覆盖率。
 - 敏感数据门禁命中时只报告规则和位置，绝不回显敏感值。
 
-## Daemon Release
-
-- 修改 Daemon（包括影响其行为的共享模块、依赖或打包配置）时，必须升级项目版本；验证通过并合入 `main` 后，推送与版本一致的 `v<version>` tag 触发 Daemon Release。
-- 必须确认新版 GitHub Release 及其归档与 SHA256 校验文件发布完成，不覆盖已有版本资产。
-
 ## Docs
 
 - 新增、修改或重构任何文档前，先读 `docs/dev/docs-guide.md`，按产品、技术、运维选择写法。技术文档严格遵守 `Architecture → Design → Spec` 分层、自上而下 DAG 与 Spec 精度要求。
