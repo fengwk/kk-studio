@@ -36,6 +36,30 @@ public final class ToolBatchHistory {
       LockedDriverState driverState,
       List<ToolInvocation> siblings,
       Instant now) {
+    return complete(tx, driver, thread, path, driverState, siblings, now, true);
+  }
+
+  /** Stop-only completion of siblings that never entered the invocation store. */
+  public static ThreadState completeUnscheduled(
+      HarnessStore.Transaction tx,
+      AgentDriver driver,
+      ThreadState thread,
+      EntryPath path,
+      LockedDriverState driverState,
+      List<ToolInvocation> siblings,
+      Instant now) {
+    return complete(tx, driver, thread, path, driverState, siblings, now, false);
+  }
+
+  private static ThreadState complete(
+      HarnessStore.Transaction tx,
+      AgentDriver driver,
+      ThreadState thread,
+      EntryPath path,
+      LockedDriverState driverState,
+      List<ToolInvocation> siblings,
+      Instant now,
+      boolean persisted) {
     UUID sessionId = path.root().sessionId();
     UUID turnStartEntryId =
         path.openTurnStart()
@@ -58,7 +82,9 @@ public final class ToolBatchHistory {
                 parentId,
                 new TurnEndPayload(turnStartEntryId, TurnEndOutcome.COMPLETED, true, null),
                 now));
-    tx.tools().deleteByIds(siblings.stream().map(ToolInvocation::id).toList());
+    if (persisted) {
+      tx.tools().deleteByIds(siblings.stream().map(ToolInvocation::id).toList());
+    }
     ThreadState advanced = thread.advanceHead(turnEndId, now);
     tx.threads().update(advanced);
     driver.completeToolBatch(

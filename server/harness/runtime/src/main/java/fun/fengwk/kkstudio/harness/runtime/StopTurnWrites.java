@@ -270,7 +270,7 @@ final class StopTurnWrites {
         tx, thread, barrierId, turn.id(), now, thread.inputThroughSequence(), reason);
   }
 
-  /** 活动 Tool batch 的结果收敛：每个 sibling 落成终态 ToolResult，并删除 child 行。 */
+  /** 将活动 Tool batch 的每个 sibling 写成终态 ToolResult；调用方清理已有子行。 */
   static UUID settleTools(
       HarnessStore.Transaction tx,
       EntryPath path,
@@ -299,7 +299,6 @@ final class StopTurnWrites {
               tx, path.root().sessionId(), parentId, terminal, imageInputTier, now);
       parentId = applied.headEntryId();
     }
-    tx.tools().deleteByIds(active.siblings().stream().map(ToolInvocation::id).toList());
     return parentId;
   }
 
