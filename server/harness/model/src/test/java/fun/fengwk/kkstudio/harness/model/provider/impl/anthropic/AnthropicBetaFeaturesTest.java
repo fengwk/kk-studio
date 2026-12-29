@@ -32,13 +32,34 @@ class AnthropicBetaFeaturesTest {
           new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
   private static final ModelDescriptor MODEL =
       new ModelDescriptor(
-          "anthropic", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+          9007199254741001L,
+          9007199254740993L,
+          "model",
+          Set.of(ModelInputModality.TEXT),
+          true,
+          true,
+          false,
+          false);
   private static final ModelDescriptor MESSAGE_LEVEL_MODEL =
       new ModelDescriptor(
-          "anthropic", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, true);
+          9007199254741001L,
+          9007199254740993L,
+          "model",
+          Set.of(ModelInputModality.TEXT),
+          true,
+          true,
+          false,
+          true);
   private static final ModelDescriptor SYSTEM_MESSAGE_MODEL =
       new ModelDescriptor(
-          "anthropic", "model", "model", Set.of(ModelInputModality.TEXT), true, true, true, false);
+          9007199254741001L,
+          9007199254740993L,
+          "model",
+          Set.of(ModelInputModality.TEXT),
+          true,
+          true,
+          true,
+          false);
 
   // 顶层 effort 本身不需要消息级 beta；关闭 effort 同样不发送 beta。
   @Test

@@ -87,8 +87,8 @@ class OpenAiResponsesLosslessItemReplayTest {
   private static ProviderRequest request(List<ProviderMessage> messages) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.4-mini",
+            9007199254741021L,
+            9007199254741012L,
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,

@@ -18,6 +18,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -107,8 +108,8 @@ public final class ModelDescriptorJsonCodec {
 
   private static ObjectNode writeDescriptor(ModelDescriptor descriptor) {
     ObjectNode node = NODES.objectNode();
-    node.put("providerRef", descriptor.providerRef());
-    node.put("modelRef", descriptor.modelRef());
+    node.put("providerRef", descriptor.providerRef().toString());
+    node.put("modelRef", descriptor.modelRef().toString());
     node.put("modelId", descriptor.modelId());
     ArrayNode inputModalities = node.putArray("inputModalities");
     for (ModelInputModality modality :
@@ -124,8 +125,8 @@ public final class ModelDescriptorJsonCodec {
 
   private static ModelDescriptor readDescriptor(ObjectNode node) {
     requireFields(node, DESCRIPTOR_FIELDS, "model");
-    String providerRef = text(node, "providerRef");
-    String modelRef = text(node, "modelRef");
+    Long providerRef = DecimalLongs.parsePositive(text(node, "providerRef"), "providerRef");
+    Long modelRef = DecimalLongs.parsePositive(text(node, "modelRef"), "modelRef");
     String modelId = text(node, "modelId");
     Set<ModelInputModality> inputModalities = readInputModalities(node);
     boolean tools = bool(node, "tools");

@@ -104,8 +104,8 @@ class GeminiModelProviderIntegrationTest {
   private ProviderRequest createRequest() {
     ModelDescriptor model =
         new ModelDescriptor(
-            "google-test",
-            "gemini-2.5-flash",
+            9007199254741016L,
+            9007199254741008L,
             "gemini-2.5-flash",
             Set.of(ModelInputModality.TEXT),
             true,

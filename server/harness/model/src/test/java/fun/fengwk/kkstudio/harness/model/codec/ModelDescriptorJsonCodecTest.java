@@ -70,6 +70,12 @@ class ModelDescriptorJsonCodecTest {
     String json = codec.encodeDescriptorNode(descriptor).toString();
     ModelDescriptor decoded = decodeDescriptor(json);
     assertEquals(descriptor, decoded);
+    assertEquals(
+        descriptor.providerRef().toString(),
+        codec.encodeDescriptorNode(decoded).get("providerRef").stringValue());
+    assertEquals(
+        descriptor.modelRef().toString(),
+        codec.encodeDescriptorNode(decoded).get("modelRef").stringValue());
     assertEquals(json, codec.encodeDescriptorNode(decoded).toString());
   }
 
@@ -196,8 +202,8 @@ class ModelDescriptorJsonCodecTest {
   void roundTripsMessageLevelEffortCapability() {
     ModelDescriptor descriptor =
         new ModelDescriptor(
-            "provider",
-            "model",
+            9007199254740994L,
+            9007199254740993L,
             "wire-model",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -342,14 +348,14 @@ class ModelDescriptorJsonCodecTest {
     assertThrows(IllegalArgumentException.class, () -> codec.decodeDescriptorNode(node));
   }
 
-  /** 边界：providerName 必须为非空、无首尾空白的字符串。 */
+  /** 边界：目录引用必须是规范正十进制字符串。 */
   @Test
-  void rejectsProviderNameBoundary() {
+  void rejectsInvalidCatalogIdentity() {
     ObjectNode zero = canonicalDescriptorNode();
-    zero.put("providerRef", "");
+    zero.put("providerRef", "0");
     assertThrows(IllegalArgumentException.class, () -> codec.decodeDescriptorNode(zero));
     ObjectNode neg = canonicalDescriptorNode();
-    neg.put("providerRef", " provider");
+    neg.put("modelRef", "-1");
     assertThrows(IllegalArgumentException.class, () -> codec.decodeDescriptorNode(neg));
     ObjectNode str = canonicalDescriptorNode();
     str.put("providerRef", 10);
@@ -383,8 +389,8 @@ class ModelDescriptorJsonCodecTest {
 
   private static ModelDescriptor canonicalDescriptor() {
     return new ModelDescriptor(
-        "openai",
-        "gpt-5-mini",
+        9007199254740997L,
+        9007199254740996L,
         "gpt-5-mini",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
         true,

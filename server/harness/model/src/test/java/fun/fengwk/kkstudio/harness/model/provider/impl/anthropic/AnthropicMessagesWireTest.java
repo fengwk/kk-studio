@@ -480,8 +480,8 @@ class AnthropicMessagesWireTest {
   void should_encode_typed_reasoning_effort_as_adaptive_thinking() throws Exception {
     ModelDescriptor reasoningModel =
         new ModelDescriptor(
-            "anthropic-reasoning",
-            "claude-3-7-sonnet",
+            9007199254741005L,
+            9007199254741005L,
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -1010,7 +1010,7 @@ class AnthropicMessagesWireTest {
     ProviderToolDefinition tool = new ProviderToolDefinition("t", "tool", "{\"type\":\"object\"}");
     ProviderDescriptor descriptor =
         new ProviderDescriptor(
-            "test-aff",
+            "9007199254740996",
             ProviderType.ANTHROPIC,
             "https://" + host + "/v1",
             ModelCallTimeoutPolicy.DEFAULT);
@@ -1024,7 +1024,9 @@ class AnthropicMessagesWireTest {
             ProviderMessageRole.ASSISTANT, List.of(new ProviderTextBlock("answer")));
     ProviderCacheControl cacheControl =
         new ProviderCacheControl(
-            PromptCacheRetention.SHORT, "test-aff", new PrefixReuse(1, observedTtl, expiresAt));
+            PromptCacheRetention.SHORT,
+            "9007199254740996",
+            new PrefixReuse(1, observedTtl, expiresAt));
     ProviderRequest request =
         requestWithInstruction(
             "System prompt",
@@ -1099,7 +1101,7 @@ class AnthropicMessagesWireTest {
   @Test
   void should_cache_system_message() throws Exception {
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "test-aff");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740996L);
 
     ProviderDescriptor descriptor = createDescriptor(null);
     ProviderRequest request =
@@ -1122,7 +1124,7 @@ class AnthropicMessagesWireTest {
     ProviderToolDefinition tool2 =
         new ProviderToolDefinition("t2", "desc2", "{\"type\":\"object\"}");
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "test-aff");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740996L);
 
     ProviderDescriptor descriptor = createDescriptor(null);
     ProviderRequest request =
@@ -1148,7 +1150,7 @@ class AnthropicMessagesWireTest {
   void should_cache_system_message_and_tools() throws Exception {
     ProviderToolDefinition tool = new ProviderToolDefinition("t", "desc", "{\"type\":\"object\"}");
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "test-aff");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740996L);
 
     ProviderDescriptor descriptor = createDescriptor(null);
     ProviderRequest request =
@@ -1165,7 +1167,7 @@ class AnthropicMessagesWireTest {
   @Test
   void should_cache_system_message_with_long_retention_and_1h_ttl() throws Exception {
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.LONG, "test-aff");
+        ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254740996L);
 
     ProviderDescriptor descriptor = createOfficialDescriptor();
     ProviderRequest request =
@@ -1192,7 +1194,7 @@ class AnthropicMessagesWireTest {
 
     // 1. SHORT retention
     ProviderCacheControl shortCache =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "test-aff");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740996L);
     ProviderRequest reqShort =
         createRequest("claude-3-5-sonnet", null, List.of(u1, a1, u2), null, shortCache);
     AnthropicEncodedRequest encShort = encoder.encode(reqShort, descriptor);
@@ -1204,7 +1206,7 @@ class AnthropicMessagesWireTest {
 
     // 2. LONG retention
     ProviderCacheControl longCache =
-        ProviderCacheControl.session(PromptCacheRetention.LONG, "test-aff");
+        ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254740996L);
     ProviderRequest reqLong =
         createRequest("claude-3-5-sonnet", null, List.of(u1, a1, u2), null, longCache);
     AnthropicEncodedRequest encLong = encoder.encode(reqLong, createOfficialDescriptor());
@@ -1219,7 +1221,7 @@ class AnthropicMessagesWireTest {
   void should_mark_only_current_conversation_tail() throws Exception {
     ProviderToolDefinition tool = new ProviderToolDefinition("t", "desc", "{\"type\":\"object\"}");
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "test-aff");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740996L);
 
     ProviderMessage u1 = userTextMsg("Turn 1");
     ProviderMessage a1 =
@@ -1613,8 +1615,8 @@ class AnthropicMessagesWireTest {
 
   private ModelDescriptor createModelDescriptor(String modelName) {
     return new ModelDescriptor(
-        "anthropic-wire-test",
-        modelName,
+        9007199254741006L,
+        9007199254741003L,
         modelName,
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,
@@ -1625,8 +1627,8 @@ class AnthropicMessagesWireTest {
 
   private ModelDescriptor createReasoningModelDescriptor(String modelName) {
     return new ModelDescriptor(
-        "anthropic-wire-test",
-        modelName,
+        9007199254741006L,
+        9007199254741003L,
         modelName,
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,

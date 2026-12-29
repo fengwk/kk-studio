@@ -111,8 +111,8 @@ class OpenAiResponsesStreamingDecoderTest {
   private ProviderRequest createRequest() {
     ModelDescriptor model =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.4-mini",
+            9007199254741021L,
+            9007199254741012L,
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -255,13 +255,13 @@ class OpenAiResponsesStreamingDecoderTest {
     ProviderDescriptor descriptor = createDescriptor();
     ModelProvider provider = createProvider(transport, descriptor, "sk-test");
 
-    String sessionKey = "33333333-3333-3333-3333-333333333333";
+    String sessionKey = "9007199254741030";
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, sessionKey);
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, Long.valueOf(sessionKey));
     ModelDescriptor model =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.6",
+            9007199254741021L,
+            9007199254741014L,
             "gpt-5.6",
             Set.of(ModelInputModality.TEXT),
             true,

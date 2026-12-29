@@ -74,8 +74,8 @@ class GeminiThinkingTest {
 
     ModelDescriptor model =
         new ModelDescriptor(
-            "google-test",
-            "gemini-2.5-pro",
+            9007199254741016L,
+            9007199254741010L,
             "gemini-2.5-pro",
             Set.of(ModelInputModality.TEXT),
             true,
