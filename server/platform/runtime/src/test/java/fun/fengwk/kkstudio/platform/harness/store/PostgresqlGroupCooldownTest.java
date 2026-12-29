@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DataAccessException;
 
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -266,14 +266,12 @@ class PostgresqlGroupCooldownTest {
   void swallowedCooldownDatabaseFailurePoisonsTransaction() {
     var turn = seedTurnBaseline(store);
     var target = new WorkTarget(WorkTargetType.THREAD, turn.threadId());
-    execute(
-        "alter table model_group_cooldown add constraint fail_test_group_cooldown"
-            + " check (false) not valid");
+    execute("alter table model_group_cooldown rename to model_group_cooldown_unavailable");
     try {
-      var swallowed = new AtomicReference<IllegalArgumentException>();
+      var swallowed = new AtomicReference<DataAccessException>();
       var rejected =
           assertThrows(
-              IllegalArgumentException.class,
+              DataAccessException.class,
               () ->
                   store.transaction(
                       tx -> {
@@ -285,19 +283,18 @@ class PostgresqlGroupCooldownTest {
                         tx.work().request(target);
                         try {
                           guard.freeze(tx.now().plusSeconds(30));
-                        } catch (IllegalArgumentException failure) {
+                        } catch (DataAccessException failure) {
                           swallowed.set(failure);
                         }
                         return null;
                       }));
       assertSame(
           swallowed.get(), rejected, "the transaction must rethrow the swallowed SQL failure");
-      var violation = assertInstanceOf(DataIntegrityViolationException.class, rejected.getCause());
       assertEquals(
-          "23514",
-          assertInstanceOf(SQLException.class, violation.getMostSpecificCause()).getSQLState());
+          "42P01",
+          assertInstanceOf(SQLException.class, rejected.getMostSpecificCause()).getSQLState());
     } finally {
-      execute("alter table model_group_cooldown drop constraint fail_test_group_cooldown");
+      execute("alter table model_group_cooldown_unavailable rename to model_group_cooldown");
     }
     assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
     assertEquals(0, cooldownRows());
