@@ -136,10 +136,6 @@ func (m *Manager) requireRepoOwner(sessionID string) error {
 	return err
 }
 
-func (m *Manager) writeRepoOwner(sessionID string) error {
-	return writeNewJSON(m.repoOwnerPath(sessionID), repoOwnerMarker(sessionID))
-}
-
 func (m *Manager) readThreadOwner(sessionID, threadID string) (ownershipMarker, error) {
 	return requireOwnership(m.threadOwnerPath(sessionID, threadID), threadOwnerMarker(sessionID, threadID, ""))
 }

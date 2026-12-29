@@ -368,7 +368,7 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID, operationKe
 	if reason != "" {
 		return SnapshotResult{}, fmt.Errorf("%w: %s", ErrWorkspaceUnhealthy, reason)
 	}
-	adminDir, err := m.managedAdminDir(sessionID, m.threadDir(sessionID, threadID), false)
+	adminDir, err := m.managedAdminDir(sessionID, m.threadDir(sessionID, threadID))
 	if err != nil {
 		return SnapshotResult{}, err
 	}
