@@ -9,7 +9,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /** 独立于 Harness 的插件工具，由已配置的插件实例按类型贡献。 */
-public interface PluginTool {
+public interface PluginTool extends PluginCapability {
 
   /** 返回 configure 期冻结的定义；名称在同一插件内唯一。 */
   Definition definition();

@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.PluginMcpServer;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 
@@ -16,6 +17,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
 
@@ -29,15 +31,19 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
 
   private final List<ConfiguredPlugin> configuredPlugins;
   private final Map<String, List<PluginTool>> toolsByPlugin;
+  private final Map<String, McpService> mcpByPlugin;
 
   private final Object lifecycleLock = new Object();
   private boolean closed;
   private boolean borrowed;
 
   private PluginCatalogSnapshot(
-      List<ConfiguredPlugin> configuredPlugins, Map<String, List<PluginTool>> toolsByPlugin) {
+      List<ConfiguredPlugin> configuredPlugins,
+      Map<String, List<PluginTool>> toolsByPlugin,
+      Map<String, McpService> mcpByPlugin) {
     this.configuredPlugins = configuredPlugins;
     this.toolsByPlugin = Map.copyOf(toolsByPlugin);
+    this.mcpByPlugin = Map.copyOf(mcpByPlugin);
   }
 
   /**
@@ -53,6 +59,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       BiFunction<Plugin, PluginConfig, PluginContext> contexts) {
     List<ConfiguredPlugin> configured = new ArrayList<>();
     Map<String, List<PluginTool>> toolsByPlugin = new LinkedHashMap<>();
+    Map<String, McpService> mcpByPlugin = new LinkedHashMap<>();
     String stage = "configure";
     String activeId = null;
     try {
@@ -77,16 +84,21 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
         stage = "collect-tools";
         List<PluginTool> tools = List.copyOf(instance.tools());
         Set<String> names = new LinkedHashSet<>();
-        for (PluginTool tool : tools) {
-          if (!names.add(tool.definition().name())) {
-            throw new IllegalStateException("duplicate plugin tool name");
+        collectToolNames(tools, names);
+        toolsByPlugin.put(activeId, tools);
+        for (var capability : instance.capabilities()) {
+          if (capability instanceof PluginMcpServer server) {
+            var service = new McpService(server.description(), server.tools());
+            collectToolNames(service.tools(), names);
+            if (mcpByPlugin.putIfAbsent(activeId, service) != null) {
+              throw new IllegalStateException("multiple MCP servers from one plugin");
+            }
           }
         }
-        toolsByPlugin.put(activeId, tools);
       }
       stage = "catalog";
       activeId = null;
-      return new PluginCatalogSnapshot(List.copyOf(configured), toolsByPlugin);
+      return new PluginCatalogSnapshot(List.copyOf(configured), toolsByPlugin, mcpByPlugin);
     } catch (RuntimeException error) {
       log.warn(
           "Plugin catalog snapshot build failed at stage {} for plugin {}: {}",
@@ -112,11 +124,13 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
   static PluginCatalogSnapshot combine(List<PluginCatalogSnapshot> plugins) {
     List<ConfiguredPlugin> configured = new ArrayList<>();
     Map<String, List<PluginTool>> tools = new LinkedHashMap<>();
+    Map<String, McpService> mcp = new LinkedHashMap<>();
     for (PluginCatalogSnapshot plugin : plugins) {
       configured.addAll(plugin.configuredPlugins);
       tools.putAll(plugin.toolsByPlugin);
+      mcp.putAll(plugin.mcpByPlugin);
     }
-    var view = new PluginCatalogSnapshot(List.copyOf(configured), tools);
+    var view = new PluginCatalogSnapshot(List.copyOf(configured), tools, mcp);
     view.borrowed = true;
     return view;
   }
@@ -129,6 +143,25 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
   /** 按声明顺序读取某插件冻结的工具；实例只在当前快照的租用期间可执行。 */
   public List<PluginTool> pluginTools(String pluginId) {
     return toolsByPlugin.getOrDefault(pluginId, List.of());
+  }
+
+  public Optional<McpService> mcpService(String pluginId) {
+    return Optional.ofNullable(mcpByPlugin.get(pluginId));
+  }
+
+  private static void collectToolNames(List<PluginTool> tools, Set<String> names) {
+    for (var tool : tools) {
+      if (!names.add(tool.definition().name())) {
+        throw new IllegalStateException("duplicate plugin tool name");
+      }
+    }
+  }
+
+  public record McpService(String description, List<PluginTool> tools) {
+    public McpService {
+      Objects.requireNonNull(description, "description");
+      tools = List.copyOf(tools);
+    }
   }
 
   @Override
