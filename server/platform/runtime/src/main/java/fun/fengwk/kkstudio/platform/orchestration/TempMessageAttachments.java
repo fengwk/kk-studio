@@ -20,6 +20,7 @@ final class TempMessageAttachments {
       TempUploadReceiptService store,
       AgentMessage message,
       UUID sessionId,
+      UUID threadId,
       Supplier<Binding> target) {
     var resolved = new TreeMap<UUID, TempFileMessageContent>();
     for (var content : message.contents()) {
@@ -38,9 +39,10 @@ final class TempMessageAttachments {
       throw DomainException.validation(
           "contents", "Temp attachments require a locked Environment placement");
     }
+    UUID rootThreadId = binding.targetThreadId() == null ? threadId : binding.targetThreadId();
     resolved.replaceAll(
         (id, unused) -> {
-          var ref = store.consume(id, binding, sessionId);
+          var ref = store.consume(id, binding, sessionId, rootThreadId);
           return new TempFileMessageContent(id, ref.filename(), ref.relativePath());
         });
     return new AgentMessage(

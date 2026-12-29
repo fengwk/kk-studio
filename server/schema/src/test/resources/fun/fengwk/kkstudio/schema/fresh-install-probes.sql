@@ -676,7 +676,7 @@ insert into storage_upload(id,candidate_blob_id,filename,declared_media_type,dec
 values(99,98,'blob.bin','application/octet-stream',1,repeat('9',64));
 insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
 values(100,1,50,70,81,40,'/work/a','image.png','image/png',4,repeat('a',64),now()+interval '1 hour');
-update temp_upload set consumed_at=now(), consumed_session_id=target_session_id, updated_at=current_timestamp where id=100;
+update temp_upload set consumed_at=now(), consumed_session_id=target_session_id, consumed_thread_id=target_thread_id, updated_at=current_timestamp where id=100;
 values ('TEMP is expired at expires_at',
     $$update temp_upload set consumed_at=expires_at where id=100$$,
     '23514','ck_temp_upload_binding');
@@ -694,7 +694,7 @@ values ('TEMP consumption timestamp requires consumed session ownership',
     $$update temp_upload set consumed_at=now() where id=104$$,
     '23514','ck_temp_upload_binding');
 
--- Target removal and consumed Session deletion cascade receipts independently of placement.
+-- Removing the upload target or the consuming root cascades receipts independently of placement.
 insert into harness_session(id,title,created_at) values(109,'Temp receipt session',now());
 insert into harness_entry(id,session_id,parent_entry_id,kind,payload,path_turn_count,path_tool_call_count,created_at)
 values(112,109,null,'ROOT','{}',0,0,now());
@@ -704,13 +704,13 @@ values(113,109,null,112,repeat('c',64),'temp-target',
     113,null,'USER',null,'RUNNABLE',1,0,now(),now());
 insert into temp_upload(id,owner_user_id,space_id,target_session_id,target_thread_id,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
 values(110,1,50,109,113,40,'/work','x','text/plain',0,repeat('d',64),now()+interval '1 hour');
-insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,consumed_session_id,consumed_at,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
-values(114,1,50,repeat('e',64),109,now(),40,'/new','y','text/plain',0,repeat('d',64),now()+interval '1 hour');
+insert into temp_upload(id,owner_user_id,space_id,creation_key_hash,consumed_session_id,consumed_thread_id,consumed_at,environment_id,cwd,filename,declared_media_type,size_bytes,sha256,expires_at)
+values(114,1,50,repeat('e',64),109,113,now(),40,'/new','y','text/plain',0,repeat('d',64),now()+interval '1 hour');
 delete from harness_thread where id=113;
+values ('target removal and consuming root deletion cascade receipts',
+    not exists(select from temp_upload where id in (110,114)));
 delete from harness_entry where id=112;
 delete from harness_session where id=109;
-values ('target removal and consumed session deletion cascade receipts',
-    not exists(select from temp_upload where id in (110,114)));
 
 -- Temp archives are owned by the exact Session/Blob reference, not the Temp receipt.
 insert into storage_blob(id,sha256,size_bytes,media_type,ref_count) values

@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.ArchiveSource;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -269,7 +270,7 @@ class TempRelayAuthorizationTest {
             1,
             SHA256,
             NOW.plusSeconds(60));
-    Snapshot snapshot = new Snapshot(new TempUploadReceipt(registration, session), true);
+    Snapshot snapshot = new Snapshot(new TempUploadReceipt(registration, session, root), true);
     when(receipts.requireSnapshot(receiptId)).thenReturn(snapshot);
     assertEquals(
         "TEMP_RECEIPT_READ_FORBIDDEN",
@@ -288,10 +289,11 @@ class TempRelayAuthorizationTest {
     when(receipts.activeReference(snapshot)).thenReturn(reference);
     assertEquals(reference, authorization.authorizeRead(user, space, receiptId));
 
-    when(receipts.archiveReference(snapshot, session)).thenReturn(reference);
-    assertEquals(reference, authorization.authorizeArchive(user, space, session, receiptId));
+    var source = new ArchiveSource(reference, root);
+    when(receipts.archiveSource(snapshot, session)).thenReturn(source);
+    assertEquals(source, authorization.authorizeArchive(user, space, session, receiptId));
     verify(receipts).activeReference(snapshot);
-    verify(receipts).archiveReference(snapshot, session);
+    verify(receipts).archiveSource(snapshot, session);
   }
 
   @Test

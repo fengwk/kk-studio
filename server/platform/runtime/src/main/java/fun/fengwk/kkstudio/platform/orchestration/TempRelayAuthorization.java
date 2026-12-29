@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces.Directory;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.ArchiveSource;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
@@ -167,9 +168,9 @@ public class TempRelayAuthorization {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Reference authorizeArchive(UUID actor, UUID space, UUID sessionId, UUID receiptId) {
+  public ArchiveSource authorizeArchive(UUID actor, UUID space, UUID sessionId, UUID receiptId) {
     Snapshot snapshot = authorizeSnapshot(actor, space, receiptId);
-    return receipts.archiveReference(snapshot, sessionId);
+    return receipts.archiveSource(snapshot, sessionId);
   }
 
   private Snapshot authorizeSnapshot(UUID actor, UUID space, UUID receiptId) {
