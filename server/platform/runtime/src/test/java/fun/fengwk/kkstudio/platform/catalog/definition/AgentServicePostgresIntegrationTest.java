@@ -10,6 +10,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementCreator;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
@@ -21,6 +24,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
@@ -35,10 +39,12 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -53,6 +59,8 @@ import java.util.stream.Stream;
 /** PostgreSQL service checks for LocalAgent constraints, owner isolation and archive lifecycle. */
 class AgentServicePostgresIntegrationTest {
   private static JdbcClient jdbcClient;
+  private static CountingJdbcTemplate jdbcTemplate;
+  private static DataSourceTransactionManager transactionManager;
   private static TransactionTemplate tx;
   private UUID owner;
   private UUID otherOwner;
@@ -71,8 +79,10 @@ class AgentServicePostgresIntegrationTest {
             PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
             PostgresSchemaSupport.POSTGRES.getUsername(),
             PostgresSchemaSupport.POSTGRES.getPassword());
-    jdbcClient = JdbcClient.create(dataSource);
-    tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    jdbcTemplate = new CountingJdbcTemplate(dataSource);
+    jdbcClient = JdbcClient.create(jdbcTemplate);
+    transactionManager = new DataSourceTransactionManager(dataSource);
+    tx = new TransactionTemplate(transactionManager);
   }
 
   @BeforeEach
@@ -101,7 +111,13 @@ class AgentServicePostgresIntegrationTest {
             new AgentAccessQuery(jdbcClient),
             mock(SharedAssetUsageQuery.class),
             new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),
-            mock(EnvironmentRegistry.class),
+            new EnvironmentRegistry(
+                jdbcClient,
+                UUID.randomUUID(),
+                Clock.systemUTC(),
+                transactionManager,
+                mock(EnvironmentChangeNotifier.class),
+                mock(StudioUserLock.class)),
             (ApplicationEventPublisher)
                 event -> {
                   if (event instanceof PlatformAccessRevokedEvent.AssetUnavailable unavailable) {
@@ -194,6 +210,85 @@ class AgentServicePostgresIntegrationTest {
         () ->
             tx.executeWithoutResult(
                 status -> service.deleteAgent(owner, mine.getId(), edited.getVersion())));
+  }
+
+  @Test
+  void sharedProjectionsKeepAuthorizedOrderAndUseTwoQueriesForTwoThousandAgents() {
+    jdbcClient
+        .sql(
+            """
+        insert into agent(id, owner_user_id, name, driver, environment_id, runtime)
+        select gen_random_uuid(), :owner, 'local-' || n, 'local', :environment, 'claude'
+        from generate_series(1, 1998) as n
+        """)
+        .param("owner", owner)
+        .param("environment", ownerEnvironment)
+        .update();
+    UUID shared =
+        service
+            .createAgent(
+                otherOwner, local(otherOwnerEnvironment, "a-shared", "pi", null, List.of()))
+            .getId();
+    UUID unshared =
+        service
+            .createAgent(
+                otherOwner, local(otherOwnerEnvironment, "b-private", "pi", null, List.of()))
+            .getId();
+    UUID builtin = UUID.randomUUID();
+    UUID model = insertModel(owner, insertProvider(owner, "provider"), "model");
+    jdbcClient
+        .sql(
+            """
+        insert into agent(id, owner_user_id, name, driver, default_model_id)
+        values (:id, :owner, 'z-builtin', 'builtin', :model)
+        """)
+        .param("id", builtin)
+        .param("owner", owner)
+        .param("model", model)
+        .update();
+    jdbcClient
+        .sql(
+            """
+        insert into environment_connection(environment_id, cluster_node_id, lease_token,
+          daemon_instance_id, route_generation, daemon_public_key, status, last_seen_at,
+          lease_until, owner_authorization_epoch)
+        select e.id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+          decode(repeat('01', 32), 'hex'), 'READY', now(), now() + interval '1 hour',
+          u.authorization_epoch
+        from environment e join studio_user u on u.id = e.owner_user_id where e.id = :environment
+        """)
+        .param("environment", otherOwnerEnvironment)
+        .update();
+
+    // This layer receives pre-authorized keys: one shared Agent, but no private peer Agent.
+    var candidates = new SpaceDirectoryInputs(jdbcClient).agentCandidates(owner, List.of(shared));
+    assertThat(candidates).hasSize(2000);
+    var keys = new ArrayList<>(candidates);
+    keys.add(new AgentSharedProjection.Key(owner, unshared));
+
+    jdbcTemplate.queries.set(0);
+    var result = service.sharedProjections(keys);
+    assertThat(jdbcTemplate.queries.get()).isEqualTo(2);
+    assertThat(
+            result.stream()
+                .map(agent -> new AgentSharedProjection.Key(agent.ownerId(), agent.id())))
+        .containsExactlyElementsOf(candidates);
+    assertThat(result.getFirst().id()).isEqualTo(shared);
+    assertThat(result.getFirst().environmentReady()).isTrue();
+    assertThat(result.subList(1, 1999))
+        .allSatisfy(
+            agent -> {
+              assertThat(agent.environmentId()).isEqualTo(ownerEnvironment);
+              assertThat(agent.environmentReady()).isFalse();
+            });
+    assertThat(result.getLast().id()).isEqualTo(builtin);
+    assertThat(result.getLast().environmentId()).isNull();
+    assertThat(result.getLast().environmentReady()).isNull();
+
+    jdbcTemplate.queries.set(0);
+    assertThat(service.sharedProjections(List.of(new AgentSharedProjection.Key(owner, builtin))))
+        .containsExactly(result.getLast());
+    assertThat(jdbcTemplate.queries.get()).isEqualTo(1);
   }
 
   /** The pre-change Catalog explicitly rejected Local overrides before constructing a snapshot. */
@@ -1236,6 +1331,20 @@ class AgentServicePostgresIntegrationTest {
     dto.setNativeAgent(nativeAgent);
     dto.setLaunchArgs(args);
     return dto;
+  }
+
+  private static final class CountingJdbcTemplate extends JdbcTemplate {
+    private final AtomicInteger queries = new AtomicInteger();
+
+    CountingJdbcTemplate(SimpleDriverDataSource dataSource) {
+      super(dataSource);
+    }
+
+    @Override
+    public <T> T query(PreparedStatementCreator psc, ResultSetExtractor<T> extractor) {
+      queries.incrementAndGet();
+      return super.query(psc, extractor);
+    }
   }
 
   private AgentCreateDTO localWithSkills(String runtime, List<UUID> skillIds) {

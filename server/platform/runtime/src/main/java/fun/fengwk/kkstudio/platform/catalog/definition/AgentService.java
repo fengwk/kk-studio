@@ -389,7 +389,18 @@ public class AgentService {
 
   /** Projects matching, unarchived Agents in input order; callers authorize the keys. */
   public List<AgentSharedProjection> sharedProjections(List<AgentSharedProjection.Key> keys) {
-    return repository.sharedProjections(keys).stream()
+    List<AgentSharedProjection> agents = repository.sharedProjections(keys);
+    Set<EnvironmentId> environmentIds =
+        agents.stream()
+            .map(AgentSharedProjection::environmentId)
+            .filter(Objects::nonNull)
+            .map(EnvironmentId::of)
+            .collect(Collectors.toSet());
+    Set<EnvironmentId> readyEnvironments =
+        environmentIds.isEmpty()
+            ? Set.of()
+            : environmentRegistry.findReadyEnvironmentIds(environmentIds);
+    return agents.stream()
         .map(
             agent ->
                 new AgentSharedProjection(
@@ -403,9 +414,7 @@ public class AgentService {
                     agent.environmentName(),
                     agent.environmentId() == null
                         ? null
-                        : environmentRegistry
-                            .findReadyRoute(EnvironmentId.of(agent.environmentId()))
-                            .isPresent()))
+                        : readyEnvironments.contains(EnvironmentId.of(agent.environmentId()))))
         .toList();
   }
 
