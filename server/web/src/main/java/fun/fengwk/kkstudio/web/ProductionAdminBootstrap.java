@@ -4,6 +4,7 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 @Component
 @Profile("prod")
 @DependsOnDatabaseInitialization
+@DependsOn("snowflakeIdGenerator")
 class ProductionAdminBootstrap implements InitializingBean {
   private final StudioAccountService accounts;
 
