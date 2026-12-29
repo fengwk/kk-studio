@@ -8,7 +8,10 @@ function fixture() {
   row.dataset.treeMovable = ''
   tree.append(row)
   const move = vi.fn()
-  const dispose = bindTreeDrag(tree, { resolve: () => undefined, move })
+  const { dispose } = bindTreeDrag(tree, {
+    resolve: () => undefined, move, cancel: vi.fn(), peers: () => ['row'],
+    lookup: id => ({ id, name: id, parentId: null, level: 1, children: [], kind: 'folder' }),
+  })
   const dispatch = (type: string, x: number) => {
     const event = new Event(type, { bubbles: true, cancelable: true })
     Object.defineProperty(event, 'touches', { value: [{ identifier: 1, clientX: x, clientY: 0 }] })

@@ -641,6 +641,55 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     }
   })
 
+  it.each([
+    ['unrelated', null],
+    ['source removed', 'the dragged item is no longer available'],
+    ['source moved', 'the dragged item has already moved'],
+    ['target removed', 'the drop target is no longer available'],
+    ['target moved', 'the drop target has moved'],
+    ['reordered', 'the order around the dragged item or drop target changed'],
+  ] as const)('revalidates a marked drop after a %s snapshot', async (change, message) => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ treeVersion: '3' }))
+    const { publishSnapshot } = setup(fetchMock, '', [space], publicThreadsTree)
+    const directory = await screen.findByRole('tree')
+    const source = within(directory).getByRole('treeitem', { name: 'Planning' })
+    const target = within(directory).getByRole('treeitem', { name: 'Architecture' })
+    let hit: HTMLElement = target
+    const hitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => hit })
+    const drag = (element: HTMLElement, type: string) => fireEvent(element, Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      clientX: 10, clientY: 10, dataTransfer: { setData: vi.fn() },
+    }))
+    try {
+      vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 40))
+      drag(source, 'dragstart')
+      drag(target, 'dragover')
+      expect(target).toHaveAttribute('data-tree-drop', 'before')
+      publishSnapshot({ ...publicThreadsTree, treeVersion: '2',
+        groups: [...tree.groups, { id: id(88), name: 'Added folder', parentId: null, position: 1 }],
+        sessions: publicThreadsTree.sessions.filter(item => !(change === 'source removed' && item.id === sessionId)
+          && !(change === 'target removed' && item.id === architectureId)).map(item =>
+          (change === 'source moved' && item.id === sessionId) || (change === 'target moved' && item.id === architectureId)
+            ? { ...item, groupId: null } : change === 'reordered' ? { ...item, position: 1 - item.position } : item),
+      })
+      hit = await within(directory).findByRole('treeitem', { name: 'Added folder' })
+      vi.spyOn(hit, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 40))
+      if (message) {
+        expect(await screen.findByRole('dialog', { name: `Move canceled: ${message}.` })).toBeInTheDocument()
+        expect(source).not.toHaveAttribute('data-tree-dragging')
+      } else expect(target).toHaveAttribute('data-tree-drop', 'before')
+      drag(hit, 'drop')
+      if (message) expect(fetchMock).not.toHaveBeenCalled()
+      else {
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+        expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ groupId, position: 0, expectedTreeVersion: '2' })
+      }
+    } finally {
+      if (hitTest) Object.defineProperty(document, 'elementFromPoint', hitTest)
+      else Reflect.deleteProperty(document, 'elementFromPoint')
+    }
+  })
+
   it('keeps ChatSpace metadata events separate from the pushed directory tree', () => {
     const fetchMock = vi.fn(async () => json(tree))
     const { sockets, query } = setup(fetchMock)
@@ -741,10 +790,10 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(patchVersions).toEqual(['1', '2'])
   })
 
-  // 意图：冲突后同一目标已被改名或删除时不重试；已是所需名称则直接完成。
+  // 冲突后同一目标已被改名或删除时不重试；已是所需名称则在弹窗内说明。
   it.each([
     { currentName: 'Other', message: 'This item was renamed to “Other”.' },
-    { currentName: null, message: 'Resource unavailable' },
+    { currentName: null, message: 'This item is no longer available. You can still copy your draft.' },
     { currentName: 'Recovered', message: null },
   ])('does not retry after a conflict when the target name is $currentName', async ({ currentName, message }) => {
     const latest: ChatSpaceTreeDTO = currentName === null
@@ -766,16 +815,15 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
 
     if (message) expect(await within(dialog).findByRole('alert')).toHaveTextContent(message)
-    else await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    else expect(await within(dialog).findByRole('status')).toHaveTextContent('The current name is already “Recovered”.')
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
     if (currentName === null) {
       expect(sockets.latest!.sent).toContainEqual({ type: 'unsubscribe', resource: { kind: 'chat-space-tree', id: spaceId } })
     }
   })
 
-  // 意图：弹窗打开期间收到实时改名，提交时显示当前名称且不发出 PATCH。
-  it('does not PATCH when realtime renames the target before submission', async () => {
-    const fetchMock = vi.fn<typeof fetch>(async () => json({}, 404))
+  it.each(['use', 'keep'])('requires a choice to %s the draft after a live rename', async choice => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ treeVersion: '3' }))
     const { publishSnapshot } = setup(fetchMock)
     const directory = await screen.findByRole('tree', { name: 'Directory' })
 
@@ -784,10 +832,81 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Name' }), { target: { value: 'Recovered' } })
     publishSnapshot({ ...tree, treeVersion: '2', sessions: [{ ...tree.sessions[0]!, title: 'Other' }] })
     expect(await within(directory).findByRole('treeitem', { name: 'Other' })).toBeInTheDocument()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This item was renamed to “Other”.')
+    const save = within(dialog).getByRole('button', { name: 'Save' })
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This item was renamed to “Other”.')
+    expect(save).toBeDisabled()
     expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: choice === 'keep' ? 'Keep my draft' : 'Use current name' }))
+    expect(within(dialog).getByRole('textbox')).toHaveValue(choice === 'keep' ? 'Recovered' : 'Other')
+    fireEvent.click(save)
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    if (choice === 'keep') {
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ title: 'Recovered', expectedTreeVersion: '2' })
+    } else expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['unrelated', 'moved', 'removed'])('preserves the composing rename draft through a %s snapshot', async change => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ treeVersion: '3' }))
+    const { publishSnapshot } = setup(fetchMock)
+    const directory = await screen.findByRole('tree')
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Architecture' }), { key: 'F2' })
+    const dialog = screen.getByRole('dialog', { name: 'Rename Architecture' })
+    const input = within(dialog).getByRole<HTMLInputElement>('textbox')
+    const save = within(dialog).getByRole('button', { name: 'Save' })
+    fireEvent.compositionStart(input)
+    fireEvent.input(input, { target: { value: '中文名称草稿' } })
+    input.setSelectionRange(1, 4)
+    publishSnapshot({ ...tree, treeVersion: '2', groups: [{ ...tree.groups[0]!, name: 'Updated folder' }],
+      sessions: change === 'removed' ? [] : [{ ...tree.sessions[0]!, groupId: change === 'moved' ? null : groupId }],
+    })
+    await within(directory).findByRole('treeitem', { name: 'Updated folder' })
+    expect(within(dialog).getByRole('textbox')).toBe(input)
+    expect(input).toHaveValue('中文名称草稿')
+    expect(input).toHaveFocus()
+    expect([input.selectionStart, input.selectionEnd]).toEqual([1, 4])
+    expect(save).toBeDisabled()
+    fireEvent.compositionEnd(input)
+    if (change === 'removed') {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('You can still copy your draft.')
+      expect(input).toHaveAttribute('readonly')
+      expect(save).toBeDisabled()
+      expect(fetchMock).not.toHaveBeenCalled()
+    } else {
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+      fireEvent.click(save)
+      await waitFor(() => expect(dialog).not.toBeInTheDocument())
+      expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ title: '中文名称草稿', expectedTreeVersion: '2' })
+    }
+  })
+
+  it.each(['unrelated', 'moved', 'removed', 'contents'])('keeps deletion confirmation precise after a %s change', async change => {
+    const fetchMock = vi.fn<typeof fetch>(async () => json({ treeVersion: '3' }))
+    const { publishSnapshot } = setup(fetchMock)
+    const directory = await screen.findByRole('tree')
+    fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'Architecture' }), { key: 'Delete' })
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete Architecture?' })
+    publishSnapshot({ ...tree, treeVersion: '2', groups: [{ ...tree.groups[0]!, name: 'Updated folder' }],
+      sessions: change === 'removed' ? [] : [{ ...tree.sessions[0]!, groupId: change === 'moved' ? null : groupId,
+        threads: change === 'contents' ? [] : tree.sessions[0]!.threads }],
+    })
+    await within(directory).findByRole('treeitem', { name: 'Updated folder' })
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+    if (change === 'removed') {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent('This item is no longer available.')
+      expect(within(dialog).getByRole('button', { name: 'Confirm' })).toBeDisabled()
+      expect(fetchMock).not.toHaveBeenCalled()
+      return
+    }
+    if (change !== 'unrelated') {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(change === 'moved' ? 'This item has moved' : 'contents affected by this deletion have changed')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Review changes' }))
+      expect(fetchMock).not.toHaveBeenCalled()
+    } else expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`/api/chat-spaces/${spaceId}/sessions/${architectureId}?expectedTreeVersion=2`,
+      expect.objectContaining({ method: 'DELETE' }))
   })
 
   // 意图：验证空窗格不渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
