@@ -109,11 +109,13 @@ final class OpenAiChatStreamAccumulator extends ProviderStreamState {
   }
 
   private void readMessageMetadata(JsonNode root) {
-    if (root.has("id") && root.get("id").isString()) {
-      this.messageId = root.get("id").asString("");
+    String id = stringValue(root.get("id"));
+    if (!id.isBlank()) {
+      this.messageId = id;
     }
-    if (root.has("service_tier") && root.get("service_tier").isString()) {
-      this.serviceTier = root.get("service_tier").asString("");
+    String tier = stringValue(root.get("service_tier"));
+    if (!tier.isBlank()) {
+      this.serviceTier = tier;
     }
   }
 
@@ -175,7 +177,7 @@ final class OpenAiChatStreamAccumulator extends ProviderStreamState {
     }
   }
 
-  /** 合并一帧 delta：native 槽位先合并，规范化通道只读取已知增量字段。 */
+  /** 合并一帧 delta：工具槽位按片段合并并投影；其余字段走独立的 native 与规范化通道。 */
   private void consumeDelta(JsonNode delta) {
     nativeMessage.mergeDelta(delta);
     appendVisibleTextDelta(delta.get("content"), content);

@@ -454,7 +454,7 @@ class AnthropicRequestEncoderTest {
         retention,
         NODES.arrayNode(),
         NODES.arrayNode(),
-        new AnthropicWireMessages.Result(messages, List.of(), currentTail, null),
+        new AnthropicWireMessages.Result(messages, List.of(), currentTail, null, 0),
         false,
         false,
         false);
@@ -502,7 +502,7 @@ class AnthropicRequestEncoderTest {
         PromptCacheRetention.SHORT,
         NODES.arrayNode(),
         NODES.arrayNode(),
-        new AnthropicWireMessages.Result(messages, List.of(), tail, null),
+        new AnthropicWireMessages.Result(messages, List.of(), tail, null, 0),
         false,
         false,
         true);

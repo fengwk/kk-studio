@@ -166,6 +166,19 @@ class OpenAiResponsesLosslessItemReplayTest {
   }
 
   @Test
+  void usesReasoningContentWhenSummaryIsBlankAndReplaysBothArrays() throws Exception {
+    String reasoning =
+        """
+        {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":" "}],
+        "content":[{"type":"reasoning_text","text":"first ","extra":true},
+        {"type":"reasoning_text","text":"step"}]}
+        """;
+    var response = accumulateTerminalItems(reasoning, MESSAGE_ITEM).response();
+    assertEquals("first step", response.thinking());
+    assertEquals(MAPPER.readTree(reasoning), encodeNextRequest(response.blocks()).get(1));
+  }
+
+  @Test
   void crossModelBlocksUseReadableThinkingAsTextAndDropOpaqueAndEncryptedFields() throws Exception {
     var otherAffinity = createDescriptor().affinity("gpt-4o");
     List<ProviderContentBlock> blocks =

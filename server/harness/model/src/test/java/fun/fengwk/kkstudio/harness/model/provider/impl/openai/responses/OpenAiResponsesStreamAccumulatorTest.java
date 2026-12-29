@@ -224,6 +224,27 @@ class OpenAiResponsesStreamAccumulatorTest {
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
   }
 
+  @Test
+  void blankToolNameInAddedItemDoesNotAbortStream() {
+    var recording = new RecordingStreamHandler();
+    var accumulator =
+        new OpenAiResponsesStreamAccumulator(
+            createRequest(), createDescriptor(), new ProviderStreamBridge(recording));
+    accumulator.handleEvent(
+        null,
+        """
+        {"type":"response.output_item.added","item":{"id":"item_1","type":"function_call","call_id":"call_1","name":" "}}
+        """);
+    accumulator.handleEvent(
+        null,
+        """
+        {"type":"response.completed","response":{"id":"resp_1","status":"completed",
+        "usage":{"input_tokens":10,"output_tokens":5},"output":[
+        {"id":"item_1","type":"function_call","call_id":"call_1","name":"lookup","arguments":"{}"}]}}
+        """);
+    assertEquals("lookup", accumulator.finish().response().toolCalls().get(0).name());
+  }
+
   /** 测试意图：同 identity 的重复 added 保留已累积参数；不同 identity 明确拒绝。 */
   @Test
   void duplicateAddedKeepsArgumentsAndRejectsDifferentIdentity() throws Exception {

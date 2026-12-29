@@ -56,23 +56,31 @@ public final class ProviderModelDiscovery {
     switch (type) {
       case OPENAI, OPENAI_RESPONSES -> {
         if (hasCredential) {
-          request.header("Authorization", "Bearer " + credential);
+          credentialHeader(request, "Authorization", "Bearer " + credential);
         }
       }
       case ANTHROPIC -> {
         request.header("anthropic-version", ANTHROPIC_VERSION);
         if (hasCredential) {
-          request.header("x-api-key", credential);
-          request.header("Authorization", "Bearer " + credential);
+          credentialHeader(request, "x-api-key", credential);
+          credentialHeader(request, "Authorization", "Bearer " + credential);
         }
       }
       case GOOGLE -> {
         if (hasCredential) {
-          request.header("x-goog-api-key", credential);
+          credentialHeader(request, "x-goog-api-key", credential);
         }
       }
     }
     return parse(type, send(request.build()));
+  }
+
+  private static void credentialHeader(HttpRequest.Builder request, String name, String value) {
+    try {
+      request.header(name, value);
+    } catch (IllegalArgumentException invalid) {
+      throw new IllegalArgumentException("invalid provider credential header value");
+    }
   }
 
   static URI modelsUri(ProviderType type, String baseUrl) {

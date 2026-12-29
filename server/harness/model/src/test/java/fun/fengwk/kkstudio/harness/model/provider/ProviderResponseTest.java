@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 
@@ -16,6 +17,41 @@ import java.util.Map;
 class ProviderResponseTest {
 
   private static final ModelUsage USAGE = new ModelUsage(1, 1, 0, 0, Map.of(), 0L, 2L);
+
+  @Test
+  void replacesToolCallsInPlaceBetweenTextAndThinkingBlocks() {
+    var first = new ProviderToolCall("first", "tool", "{}");
+    var second = new ProviderToolCall("second", "tool", "{}");
+    var nativeData =
+        new ProviderBlockData(
+            ProviderReplayFormat.ANTHROPIC_MESSAGES,
+            new ProviderReplayAffinity(ProviderType.ANTHROPIC, "provider", "model"),
+            JsonNodeFactory.instance.objectNode().put("native_field", true));
+    var text = new ProviderTextBlock("text");
+    var thinking = new ProviderThinkingBlock("thinking", null);
+    var response =
+        new ProviderResponse(
+            List.of(
+                new ProviderToolCallBlock(first, nativeData),
+                text,
+                thinking,
+                new ProviderToolCallBlock(second)),
+            GenerationStopReason.COMPLETE,
+            USAGE,
+            null,
+            null,
+            List.of(),
+            null);
+
+    var replacement = new ProviderToolCall("first", "tool", "{\"x\":1}");
+    assertEquals(
+        List.of(
+            new ProviderToolCallBlock(replacement, nativeData),
+            text,
+            thinking,
+            new ProviderToolCallBlock(second)),
+        response.withToolCalls(List.of(replacement, second)).blocks());
+  }
 
   @Test
   void acceptsValidCompleteAndDiagnosticOutcomes() {
