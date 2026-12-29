@@ -91,6 +91,21 @@ for (const kind of ['silent tool', 'unanswered question']) {
     assert.equal(state.running, true);
   });
 }
+test('a pending approval suspends the background idle deadline until withdrawal', async () => {
+  const { state, jobs, frames, advance } = setup();
+  state.approvals = new Set();
+  jobs.update('a', {}); state.end({ kind: 'completed' });
+  await advance(99);
+  state.approvals.add('approval-1'); state.touch();
+  await advance(250);
+  assert.equal(jobs.active.size, 1);
+  state.approvals.clear(); state.touch();
+  await advance(99);
+  assert(!frames.some(f => f.type === 'ended'));
+  await advance(1);
+  assert.equal(frames.at(-1).outcome.code, 'idle_timeout');
+});
+
 test('waiting deadline starts on entry, resets on activity, and restarts after resume', async () => {
   const { state, jobs, frames, advance } = setup();
   jobs.update('a', {}); state.end({ kind: 'completed' });
