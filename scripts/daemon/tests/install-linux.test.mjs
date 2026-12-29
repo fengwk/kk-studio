@@ -9,7 +9,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 import { spawnSync } from 'node:child_process'
@@ -174,7 +174,18 @@ describe('install.sh on Linux', () => {
       assert.equal(unit.split('\n')[0], '# Managed by scripts/daemon/install.sh')
       assert.ok(unit.includes(`${root}/managed-launcher.sh`))
       assert.ok(existsSync(path.join(root, 'managed-launcher.sh')))
-      assert.ok(text(path.join(root, 'managed-launcher.sh')).includes('daemon start'))
+      const restart = () => spawnSync('/bin/bash', [path.join(root, 'managed-launcher.sh'), root, ENVIRONMENT_ID], {
+        cwd: fixture.root, encoding: 'utf8', env: { ...process.env, HOME: fixture.home, FAKE_SERVICE_STATE: fixture.state },
+      })
+      const restarted = restart()
+      assert.equal(restarted.status, 0, restarted.stderr)
+      const work = path.join(root, '.work')
+      assert.ok(!existsSync(work))
+      mkdirSync(work, { mode: 0o755 })
+      assert.equal(restart().status, 77)
+      rmdirSync(work)
+      symlinkSync(`${work}-missing`, work)
+      assert.equal(restart().status, 77)
       assert.ok(unit.includes(ENVIRONMENT_ID))
       assert.ok(existsSync(path.join(fixture.state, 'active')))
       const record = lastOperation(fixture)

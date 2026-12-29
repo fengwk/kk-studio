@@ -275,7 +275,11 @@ func verifyWindowsOwnerOnlyWithAPI(path string, api windowsPrivatePathAPI) error
 		return err
 	}
 	aceSID := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-	if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || ace.Header.AceFlags != 0 || ace.Mask != 0x001f01ff || !aceSID.Equals(user) {
+	// The PowerShell installer propagates the owner grant from directories to program children.
+	flags := ace.Header.AceFlags
+	validFlags := flags == 0 || (attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0 &&
+		flags == windows.CONTAINER_INHERIT_ACE|windows.OBJECT_INHERIT_ACE)
+	if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !validFlags || ace.Mask != 0x001f01ff || !aceSID.Equals(user) {
 		return fmt.Errorf("the private path DACL is not owner-only: %s", path)
 	}
 	return nil
