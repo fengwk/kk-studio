@@ -82,8 +82,8 @@ public final class LocalLaunchPreparation implements PostgresqlLocalTurnJournal.
   }
 
   @Override
-  public void lockAuthorization(TurnIdentity identity, UUID rootThreadId) {
-    authorization.lockActive(identity.actorId(), rootThreadId, identity);
+  public boolean lockAuthorization(TurnIdentity identity, UUID rootThreadId) {
+    return !authorization.lockLocalExecution(rootThreadId, identity);
   }
 
   @Override

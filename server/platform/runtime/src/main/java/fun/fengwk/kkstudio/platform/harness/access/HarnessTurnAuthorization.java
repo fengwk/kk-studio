@@ -184,17 +184,29 @@ public class HarnessTurnAuthorization {
   /** Rechecks the very same authorization dependencies; does not infer a replacement grant. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockActive(UUID actorId, UUID rootThreadId, TurnIdentity target) {
-    lockActive(actorId, rootThreadId, target, false);
+    lockActive(actorId, rootThreadId, target, false, true);
   }
 
   /** Allows stopping an already-active turn even if its space was archived. */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockActiveForStop(UUID actorId, UUID rootThreadId, TurnIdentity target) {
-    lockActive(actorId, rootThreadId, target, true);
+    lockActive(actorId, rootThreadId, target, true, false);
+  }
+
+  /** Locks the original execution grant and reports whether new work may enter the space. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public boolean lockLocalExecution(UUID rootThreadId, TurnIdentity target) {
+    lockActive(target.actorId(), rootThreadId, target, true, true);
+    // lockStart holds the space row until the caller commits its reservation.
+    return relations.isActive(target.spaceId());
   }
 
   private void lockActive(
-      UUID actorId, UUID rootThreadId, TurnIdentity target, boolean allowArchivedSpace) {
+      UUID actorId,
+      UUID rootThreadId,
+      TurnIdentity target,
+      boolean allowArchivedSpace,
+      boolean checkOriginalGrant) {
     if (!target.actorId().equals(actorId)) {
       throw HarnessVisibility.notFound();
     }
@@ -217,7 +229,7 @@ public class HarnessTurnAuthorization {
                 List.of(),
                 false,
                 allowArchivedSpace);
-    if ((!allowArchivedSpace && access.revoked(target))
+    if ((checkOriginalGrant && access.revoked(target))
         || !current.spaceId().equals(target.spaceId())
         || !current.agentOwnerId().equals(target.agent().ownerId())
         || !Objects.equals(current.placement(), target.placement())) {
