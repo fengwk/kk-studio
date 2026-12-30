@@ -224,7 +224,7 @@ public class SystemSettingsCodec {
         requiredInt(dto.getSubagentMaxDepth(), "aiRuntime.subagentMaxDepth"),
         requiredInt(dto.getSubagentMaxConcurrency(), "aiRuntime.subagentMaxConcurrency"),
         requiredInt(dto.getSubagentMaxTotalConcurrency(), "aiRuntime.subagentMaxTotalConcurrency"),
-        requiredInt(dto.getSubagentMaxTurns(), "aiRuntime.subagentMaxTurns"),
+        requiredInt(dto.getJobWaitReminderMinutes(), "aiRuntime.jobWaitReminderMinutes"),
         requiredStatusCodes(
             dto.getModelHttpRetryStatusCodes(), "aiRuntime.modelHttpRetryStatusCodes"));
   }
@@ -382,7 +382,7 @@ public class SystemSettingsCodec {
     dto.setSubagentMaxDepth(aiRuntime.subagentMaxDepth());
     dto.setSubagentMaxConcurrency(aiRuntime.subagentMaxConcurrency());
     dto.setSubagentMaxTotalConcurrency(aiRuntime.subagentMaxTotalConcurrency());
-    dto.setSubagentMaxTurns(aiRuntime.subagentMaxTurns());
+    dto.setJobWaitReminderMinutes(aiRuntime.jobWaitReminderMinutes());
     dto.setModelHttpRetryStatusCodes(aiRuntime.modelHttpRetryStatusCodes());
     return dto;
   }

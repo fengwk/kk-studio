@@ -87,7 +87,6 @@ class PostgresqlCancelledChildAgentNameTest {
             parent.rootEntryId(),
             "c".repeat(64),
             "reviewer",
-            5,
             3,
             3,
             3),

@@ -14,11 +14,11 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultReason;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
@@ -582,9 +582,12 @@ public final class StoreTestSupport {
         CommandKeyKind.JOB_RESULT);
   }
 
-  /** TASK_BUDGET 携带固定步数预算；同一来源的命令与 Entry 得到相同预算。 */
-  private static TaskBudget taskBudget(NotificationKind kind) {
-    return kind == NotificationKind.TASK_BUDGET ? new TaskBudget(3, 5) : null;
+  /** JOB_WAIT_REMINDER 携带固定步数预算；同一来源的命令与 Entry 得到相同预算。 */
+  private static JobWaitReminder taskBudget(NotificationKind kind) {
+    return kind == NotificationKind.JOB_WAIT_REMINDER
+        ? new JobWaitReminder(
+            3, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 5, "Shell job")))
+        : null;
   }
 
   /** 只有 JOB_RESULT 携带回执；同一来源的命令与 Entry 得到相同回执。 */

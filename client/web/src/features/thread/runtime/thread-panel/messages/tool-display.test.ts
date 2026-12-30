@@ -31,21 +31,20 @@ describe('tool display', () => {
     const resume = JSON.stringify({
       subagent_type: 'explorer',
       thread_id: 'child-1',
-      max_turns: 12,
       prompt: 'inspect the repository',
     })
     expect(formatToolCallSummary('task', resume).text)
-      .toBe('Delegate explorer [max_turns=12]')
+      .toBe('Delegate explorer')
     expect(formatToolCallSummary('task', resume, { expanded: true }).text)
-      .toBe('Delegate explorer [max_turns=12 thread_id=child-1]')
-    expect(formatToolCallSummary('task', '{"subagent_type":"Explorer","max_turns":4}').text)
-      .toBe('Delegate Explorer [max_turns=4]')
+      .toBe('Delegate explorer [thread_id=child-1]')
+    expect(formatToolCallSummary('task', '{"subagent_type":"Explorer"}').text)
+      .toBe('Delegate Explorer')
   })
 
   it.each([
-    [String.raw`{"max_turns":15,"prompt":"Objective\n...未闭合片段`, 'Delegate [max_turns=15]'],
-    [JSON.stringify({ max_turns: 15, thread_id: 'child-1', prompt: 'Objective\ncomplete' }),
-      'Delegate [max_turns=15]'],
+    [String.raw`{"prompt":"Objective\n...未闭合片段`, 'Delegate'],
+    [JSON.stringify({ thread_id: 'child-1', prompt: 'Objective\ncomplete' }),
+      'Delegate'],
     [JSON.stringify({ prompt: 'Objective\nprompt only' }), 'Delegate'],
     ['not-json {', 'Delegate'],
   ])('keeps task raw arguments out of the header without subagent_type', (argumentsValue, expected) => {

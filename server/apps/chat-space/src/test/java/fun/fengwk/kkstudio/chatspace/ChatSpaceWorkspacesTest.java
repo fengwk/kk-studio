@@ -38,11 +38,12 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -584,10 +585,11 @@ class ChatSpaceWorkspacesTest {
             ? new TurnEndPayload(ChatSpaceTestIds.nextId(), TurnEndOutcome.COMPLETED, false, null)
             : new NotificationPayload(
                 UUID.randomUUID(),
-                NotificationKind.TASK_BUDGET,
+                NotificationKind.JOB_WAIT_REMINDER,
                 ChatSpaceTestIds.nextId(),
                 null,
-                new TaskBudget(1, 10));
+                new JobWaitReminder(
+                    1, List.of(new JobWaitReminder.Item("1", JobKind.SHELL, 10, "Job"))));
     return new Entry(id, SESSION, ChatSpaceTestIds.nextId(), payload, Instant.now());
   }
 

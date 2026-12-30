@@ -10,14 +10,14 @@ import java.util.function.Function;
 /**
  * 内建非环境工具的历史动作渲染器集合。
  *
- * <p>每个工具只暴露其语义所必需的最小事实：子代理类型（省略 maxTurns / session_id / 完整 prompt——委派产物已由结果表达）。 无法形成有意义动作时返回
- * empty，由 Runtime 中性回退（回退逐字保留全部 arguments）。
+ * <p>每个工具只暴露其语义所必需的最小事实：子代理类型（省略 session_id / 完整 prompt——委派产物已由结果表达）。 无法形成有意义动作时返回 empty，由 Runtime
+ * 中性回退（回退逐字保留全部 arguments）。
  */
 public final class BuiltinHistoryRenderers {
 
   private BuiltinHistoryRenderers() {}
 
-  /** {@code task}：委派给了哪个子代理；省略 maxTurns / session_id / 完整 prompt。 */
+  /** {@code task}：委派给了哪个子代理；省略 session_id / 完整 prompt。 */
   public static ToolHistoryRenderer task() {
     return field("subagent_type", type -> "delegate to subagent " + type);
   }

@@ -50,7 +50,7 @@ final class InMemoryJoinStore implements JoinStore {
     Objects.requireNonNull(join, "join");
     MillisecondTime.requireMillisecondPrecision(join.createdAt());
     MillisecondTime.requireMillisecondPrecision(join.updatedAt());
-    if (join.matched() || join.deliveryCommandSequence() != null || join.reminderTurn() != 0) {
+    if (join.matched() || join.deliveryCommandSequence() != null) {
       throw new IllegalArgumentException("new join must be unmatched");
     }
     InMemoryHarnessTransaction.requireAbsent(state.joins, join.invocationId(), "join");

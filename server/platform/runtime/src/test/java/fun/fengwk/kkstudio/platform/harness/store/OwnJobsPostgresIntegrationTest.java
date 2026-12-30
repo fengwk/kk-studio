@@ -61,7 +61,6 @@ class OwnJobsPostgresIntegrationTest {
             runtime.getThreadSnapshot(parent.threadId()).thread().headEntryId(),
             CREATION_REQUEST_HASH,
             "worker",
-            10,
             3,
             4,
             8),

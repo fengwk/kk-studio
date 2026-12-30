@@ -23,17 +23,16 @@ describe('parseTaskArguments', () => {
   it('accepts a title with no subagent type for continuation', () => {
     expect(parseTaskArguments('{"title":"Continue inspection","thread_id":"9007199254740993"}')).toMatchObject({ title: 'Continue inspection', subagentType: null, threadId: '9007199254740993' })
   })
-  it('extracts canonical subagent_type, prompt, thread_id, max_turns', () => {
+  it('extracts canonical subagent_type, prompt, thread_id', () => {
     expect(
       parseTaskArguments(
-        '{"subagent_type":"coder","prompt":"fix it","thread_id":"7","max_turns":4}',
+        '{"subagent_type":"coder","prompt":"fix it","thread_id":"7"}',
       ),
     ).toEqual({
       title: null,
       subagentType: 'coder',
       prompt: 'fix it',
       threadId: '7',
-      maxTurns: 4,
     })
     // 可选字段缺省时为 null
     expect(parseTaskArguments('{"subagent_type":"coder","prompt":"fix it"}')).toEqual({
@@ -41,7 +40,6 @@ describe('parseTaskArguments', () => {
       subagentType: 'coder',
       prompt: 'fix it',
       threadId: null,
-      maxTurns: null,
     })
   })
 
@@ -55,24 +53,21 @@ describe('parseTaskArguments', () => {
       subagentType: 'coder',
       prompt: 'fix it',
       threadId: null,
-      maxTurns: null,
     })
-    expect(parseTaskArguments('{"subagent_type":"coder","prompt":"p","max_turns":"4"}').maxTurns).toBeNull()
-    expect(parseTaskArguments('{"subagent_type":"coder","prompt":"p","max_turns":0}').maxTurns).toBeNull()
-    expect(parseTaskArguments('{"subagent_type":"coder","prompt":"p","max_turns":-1}').maxTurns).toBeNull()
+    for (const thread_id of [7, '07', ' 7 ', '9223372036854775808']) {
+      expect(parseTaskArguments(JSON.stringify({ prompt: 'continue', thread_id })).threadId).toBeNull()
+    }
     expect(parseTaskArguments('not-json')).toEqual({
       title: null,
       subagentType: null,
       prompt: null,
       threadId: null,
-      maxTurns: null,
     })
     expect(parseTaskArguments('["array"]')).toEqual({
       title: null,
       subagentType: null,
       prompt: null,
       threadId: null,
-      maxTurns: null,
     })
   })
 })
@@ -93,7 +88,7 @@ describe('TaskToolRenderer call phase', () => {
           expanded
           message={message({
             arguments:
-              '{"subagent_type":"explorer","prompt":"inspect the workspace","thread_id":"257","max_turns":5}',
+              '{"subagent_type":"explorer","prompt":"inspect the workspace","thread_id":"257"}',
           })}
         />
       </MemoryRouter>,
@@ -101,7 +96,7 @@ describe('TaskToolRenderer call phase', () => {
     // 导航只能由结果中的规范 job.started details 提供，调用阶段不能提前生成链接。
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     expect(screen.getByText('inspect the workspace')).toBeInTheDocument()
-    // subagent_type / max_turns 已在 Header 展示，正文不重复。
+    // subagent_type 已在 Header 展示，正文不重复。
     expect(screen.queryByText('explorer')).not.toBeInTheDocument()
     expect(screen.queryByText('最大轮数')).not.toBeInTheDocument()
     expect(screen.queryByText('5')).not.toBeInTheDocument()

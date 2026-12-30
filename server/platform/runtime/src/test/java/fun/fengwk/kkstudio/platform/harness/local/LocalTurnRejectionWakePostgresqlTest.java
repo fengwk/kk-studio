@@ -121,8 +121,6 @@ class LocalTurnRejectionWakePostgresqlTest {
                       child.threadId(),
                       1,
                       null,
-                      0,
-                      null,
                       null,
                       null,
                       tx.now(),

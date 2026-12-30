@@ -9,5 +9,5 @@ public enum NotificationKind {
   /** 子任务、后台 shell 或原生任务的终态回执。 */
   JOB_RESULT,
   /** 委派任务短期 turn 预算提醒。 */
-  TASK_BUDGET
+  JOB_WAIT_REMINDER
 }

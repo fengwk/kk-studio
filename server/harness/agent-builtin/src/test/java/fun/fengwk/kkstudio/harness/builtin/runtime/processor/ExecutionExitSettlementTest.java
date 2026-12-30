@@ -392,13 +392,12 @@ class ExecutionExitSettlementTest {
       Long requestParent = current.parentThreadId() != null ? current.parentThreadId() : parentId;
       SubagentTaskRequest resume =
           new SubagentTaskRequest(
-              TestIds.id(94), requestParent, "resume", null, null, parentId, "resume", null, null);
+              TestIds.id(94), requestParent, "resume", null, parentId, "resume", null, null);
       SubagentTaskStart start =
           new SubagentTaskStart(
               resume,
               runtime.findThreadState(requestParent).orElseThrow().headEntryId(),
               StoreTestSupport.branchSettings().agentId(),
-              null,
               5,
               5,
               5,
@@ -550,8 +549,6 @@ class ExecutionExitSettlementTest {
                       child.parentThreadId(),
                       child.id(),
                       1L,
-                      10,
-                      0L,
                       null,
                       null,
                       null,

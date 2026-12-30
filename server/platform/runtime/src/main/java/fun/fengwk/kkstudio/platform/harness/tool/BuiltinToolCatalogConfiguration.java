@@ -41,8 +41,7 @@ public class BuiltinToolCatalogConfiguration {
       return new SubagentConfig(
           aiRuntime.subagentMaxDepth(),
           aiRuntime.subagentMaxConcurrency(),
-          aiRuntime.subagentMaxTotalConcurrency(),
-          aiRuntime.subagentMaxTurns());
+          aiRuntime.subagentMaxTotalConcurrency());
     };
   }
 

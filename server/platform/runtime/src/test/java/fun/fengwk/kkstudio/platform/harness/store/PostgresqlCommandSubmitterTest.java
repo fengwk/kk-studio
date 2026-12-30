@@ -616,7 +616,6 @@ class PostgresqlCommandSubmitterTest {
             "child",
             "agent",
             null,
-            null,
             "Agent execution",
             null,
             nextFixtureId());
@@ -626,7 +625,6 @@ class PostgresqlCommandSubmitterTest {
             request,
             current.headEntryId(),
             branchSettings().agentId(),
-            null,
             Integer.MAX_VALUE,
             Integer.MAX_VALUE,
             Integer.MAX_VALUE,

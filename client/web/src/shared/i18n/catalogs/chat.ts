@@ -962,13 +962,17 @@ export const chatCatalog = {
     'en-US': 'Job result',
     'zh-CN': '任务结果',
   },
-  'ai.runtime.notification.entry.TASK_BUDGETTitle': {
-    'en-US': 'Task budget reminder',
-    'zh-CN': '任务预算提醒',
+  'ai.runtime.notification.entry.JOB_WAIT_REMINDERTitle': {
+    'en-US': 'Job wait reminder',
+    'zh-CN': '任务等待提醒',
   },
-  'ai.runtime.notification.entry.taskBudget': {
-    'en-US': 'Used {{used}} of {{budget}} steps',
-    'zh-CN': '已用 {{used}} / {{budget}} 步',
+  'ai.runtime.notification.entry.jobWaitReminder': {
+    'en-US': 'Waiting for jobs for {{minutes}} min',
+    'zh-CN': '已等待任务 {{minutes}} 分钟',
+  },
+  'ai.runtime.notification.entry.waitingJob': {
+    'en-US': '{{title}} · {{minutes}} min',
+    'zh-CN': '{{title}} · {{minutes}} 分钟',
   },
   'ai.runtime.notification.entry.unknownTitle': {
     'en-US': 'System notification',

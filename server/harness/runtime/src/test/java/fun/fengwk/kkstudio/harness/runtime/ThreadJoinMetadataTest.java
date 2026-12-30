@@ -48,8 +48,6 @@ class ThreadJoinMetadataTest {
         TestIds.id(2),
         1,
         null,
-        0,
-        null,
         null,
         null,
         Instant.EPOCH,

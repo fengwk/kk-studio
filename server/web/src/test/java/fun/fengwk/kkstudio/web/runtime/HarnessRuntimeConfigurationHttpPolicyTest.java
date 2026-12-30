@@ -99,7 +99,7 @@ class HarnessRuntimeConfigurationHttpPolicyTest {
             ai.subagentMaxDepth(),
             ai.subagentMaxConcurrency(),
             ai.subagentMaxTotalConcurrency(),
-            ai.subagentMaxTurns(),
+            ai.jobWaitReminderMinutes(),
             retryStatusCodes),
         SystemSettingsTestFixture.DEFAULT.environment(),
         SystemSettingsTestFixture.DEFAULT.backendNetwork(),

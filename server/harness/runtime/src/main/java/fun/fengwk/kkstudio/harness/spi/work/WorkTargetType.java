@@ -24,6 +24,9 @@ public final class WorkTargetType {
   /** 后台 shell；仅由持有目标环境连接的节点领取。 */
   public static final WorkTargetType JOB = new WorkTargetType("JOB", true, 3);
 
+  /** One durable check for a thread’s current wait. */
+  public static final WorkTargetType JOB_WAIT = new WorkTargetType("JOB_WAIT", false, 5);
+
   private final String value;
   private final boolean environmentAffinity;
   private final int rank;

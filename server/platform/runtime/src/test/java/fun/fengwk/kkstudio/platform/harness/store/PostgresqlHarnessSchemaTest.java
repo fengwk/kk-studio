@@ -34,6 +34,7 @@ class PostgresqlHarnessSchemaTest {
           "harness_entry",
           "harness_env_operation_exit",
           "harness_execution_exit",
+          "harness_job_wait",
           "harness_session",
           "harness_shell_job",
           "harness_thread",
@@ -357,14 +358,15 @@ class PostgresqlHarnessSchemaTest {
         List.of(
             "{\"kind\":\"JOB_RESULT\"}",
             "{\"kind\":\"JOB_RESULT\",\"job\":{},\"message\":{}}",
-            "{\"kind\":\"JOB_RESULT\",\"job\":{},\"budget\":1}",
-            "{\"kind\":\"TASK_BUDGET\",\"used\":2,\"budget\":0}",
-            "{\"kind\":\"TASK_BUDGET\",\"used\":1.5,\"budget\":1}",
-            "{\"kind\":\"TASK_BUDGET\",\"used\":1,\"budget\":1,\"job\":null}")) {
+            "{\"kind\":\"JOB_RESULT\",\"job\":{},\"waitReminder\":{}}",
+            "{\"kind\":\"JOB_WAIT_REMINDER\",\"waitReminder\":0}",
+            "{\"kind\":\"JOB_WAIT_REMINDER\",\"waitReminder\":[]}",
+            "{\"kind\":\"JOB_WAIT_REMINDER\",\"waitReminder\":{},\"job\":null}")) {
       assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(queued, thread, body));
       assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(stored, body, thread));
     }
-    String reminder = "{\"kind\":\"TASK_BUDGET\",\"used\":5,\"budget\":5}";
+    String reminder =
+        "{\"kind\":\"JOB_WAIT_REMINDER\",\"waitReminder\":{\"elapsedMinutes\":5,\"jobs\":[{\"id\":\"job\",\"kind\":\"SHELL\",\"elapsedMinutes\":7}]}}";
     assertEquals(1, jdbc.update(queued, thread, reminder));
     assertEquals(1, jdbc.update(stored, reminder, thread));
   }
@@ -443,8 +445,6 @@ class PostgresqlHarnessSchemaTest {
             "title",
             "tool_call_id",
             "delivery",
-            "max_turns",
-            "reminder_turn",
             "terminal_entry_id",
             "final_answer_entry_id",
             "delivery_command_sequence",
@@ -607,6 +607,7 @@ class PostgresqlHarnessSchemaTest {
             "idx_harness_tool_invocation_thread",
             "idx_harness_tool_invocation_turn_start",
             "pk_harness_env_operation_exit",
+            "pk_harness_job_wait",
             "pk_harness_thread_stop_receipt",
             "uk_builtin_model_invocation_result",
             "uk_builtin_model_invocation_turn",
@@ -1213,7 +1214,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, ?, null, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, ?, null, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
                     nextFixtureId(),
                     parentThreadId,
                     childThreadId,
@@ -1227,7 +1228,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, ?, ?, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, ?, ?, null, statement_timestamp(), statement_timestamp(), 'SETTLE_OWNER_TURN')",
                     nextFixtureId(),
                     parentThreadId,
                     childThreadId,
@@ -1300,7 +1301,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, ?, null, 99, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, ?, null, 99, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
                     nextFixtureId(),
                     parentThreadId,
                     childThreadId,
@@ -1312,7 +1313,7 @@ class PostgresqlHarnessSchemaTest {
     assertDoesNotThrow(
         () ->
             jdbc.update(
-                "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, ?, null, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+                "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, ?, null, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
                 nextFixtureId(),
                 parentThreadId,
                 childThreadId,
@@ -1357,7 +1358,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
                     nextFixtureId(),
                     parentThreadId,
                     childThreadId),
@@ -1375,7 +1376,7 @@ class PostgresqlHarnessSchemaTest {
     assertDoesNotThrow(
         () ->
             jdbc.update(
-                "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+                "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, terminal_entry_id, final_answer_entry_id, delivery_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, null, null, null, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
                 nextFixtureId(),
                 parentThreadId,
                 childThreadId));
@@ -1430,7 +1431,7 @@ class PostgresqlHarnessSchemaTest {
     Long pendingInvocation = nextFixtureId();
     // 合法 pending join：带父的 NOTIFY_PARENT。
     jdbc.update(
-        "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+        "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
         pendingInvocation,
         parentThreadId,
         childThreadId);
@@ -1443,7 +1444,7 @@ class PostgresqlHarnessSchemaTest {
 
     Long synchronousInvocation = nextFixtureId();
     jdbc.update(
-        "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, max_turns, reminder_turn, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, 10, 0, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
+        "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, created_at, updated_at, delivery) values ('Agent task', ?, ?, ?, 1, statement_timestamp(), statement_timestamp(), 'NOTIFY_PARENT')",
         synchronousInvocation,
         parentThreadId,
         childThreadId);
@@ -1460,7 +1461,7 @@ class PostgresqlHarnessSchemaTest {
             DataIntegrityViolationException.class,
             () ->
                 jdbc.update(
-                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, delivery, max_turns, reminder_turn, created_at, updated_at) values ('Agent task', ?, ?, ?, 1, 'other', 10, 0, statement_timestamp(), statement_timestamp())",
+                    "insert into harness_thread_join (title, invocation_id, parent_thread_id, child_thread_id, source_command_sequence, delivery, created_at, updated_at) values ('Agent task', ?, ?, ?, 1, 'other', statement_timestamp(), statement_timestamp())",
                     nextFixtureId(),
                     parentThreadId,
                     childThreadId),

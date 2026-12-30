@@ -171,7 +171,7 @@ for (const width of [1440, 360, 320]) {
     await harness(page, 'task')
     const card = page.locator('.thread-turn-tool')
     await expect(card.locator('.thread-tool-summary')).toHaveText(
-      '派发 Explorer [max_turns=4]',
+      '派发 Explorer',
     )
     await expect(card.locator('.thread-tool-state-label')).toHaveCount(0)
     // 收起时不显示 prompt，也不展示完整 thread_id。

@@ -19,15 +19,16 @@ import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.JobWaitReminder;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
-import fun.fengwk.kkstudio.harness.api.history.TaskBudget;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -158,10 +159,11 @@ class HistoryNormalizationTest {
             root.id(),
             new NotificationPayload(
                 TestIds.key(500L),
-                NotificationKind.TASK_BUDGET,
+                NotificationKind.JOB_WAIT_REMINDER,
                 OWNER_THREAD_ID,
                 null,
-                new TaskBudget(1, 10)));
+                new JobWaitReminder(
+                    1, List.of(new JobWaitReminder.Item("job", JobKind.SHELL, 10, "Shell job")))));
     path.turnStart(TurnStartReason.INPUT, notification.id());
     EntryPath entryPath = path.build();
 

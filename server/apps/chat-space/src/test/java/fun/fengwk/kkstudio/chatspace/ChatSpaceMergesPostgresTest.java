@@ -524,7 +524,7 @@ class ChatSpaceMergesPostgresTest {
                 headKind.equals("STOP")
                     ? "{\"reason\":\"USER_STOP\"}"
                     : headKind.equals("NOTIFICATION")
-                        ? "{\"kind\":\"TASK_BUDGET\",\"used\":0,\"budget\":1}"
+                        ? "{\"kind\":\"JOB_WAIT_REMINDER\",\"waitReminder\":{\"elapsedMinutes\":0,\"jobs\":[{\"id\":\"1\",\"kind\":\"SHELL\",\"elapsedMinutes\":1}]}}"
                         : "{}");
     Long sourceNonTurn = insertEntry(rootEntry, "SETTINGS", "{}");
     setThreadHead(targetId, nonTurnEndHead, "RUNNABLE");
