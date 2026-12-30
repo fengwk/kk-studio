@@ -28,6 +28,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -46,6 +47,7 @@ class PostgresqlNotificationBusIntegrationTest {
   private static final Map<String, String> WORK_ROUTES =
       Map.of("THREAD", "harness", "TOOL", "harness", "MODEL", "harness", "SCHEDULE", "workspace");
   private static final String CONTROL_PROBE = "commit_probe";
+  private static final String REALTIME_PROBE = "realtime_probe";
 
   @SuppressWarnings("resource")
   private static final PostgreSQLContainer POSTGRES =
@@ -71,9 +73,15 @@ class PostgresqlNotificationBusIntegrationTest {
     dataSource = new RecordingDataSource(delegate);
     jdbc = new JdbcTemplate(dataSource);
     transactionTemplate = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    var realtimeTopics = new HashSet<>(Set.of(REALTIME_PROBE));
     bus =
         new PostgresNotificationBus(
-            new JdbcTemplate(dataSource), () -> Duration.ofMillis(20), () -> Duration.ofMillis(20));
+            new JdbcTemplate(dataSource),
+            realtimeTopics,
+            () -> Duration.ofMillis(20),
+            () -> Duration.ofMillis(20));
+    // The listener split is fixed at construction even if the caller revises its set.
+    realtimeTopics.clear();
   }
 
   @AfterEach
@@ -157,7 +165,7 @@ class PostgresqlNotificationBusIntegrationTest {
     BlockingQueue<String> realtimeMessages = new LinkedBlockingQueue<>();
     registerDispatchers(events);
     bus.subscribe(CONTROL_PROBE, events::add, () -> events.add("control"));
-    bus.subscribe("harness_realtime", realtimeMessages::add, realtimeResyncs::incrementAndGet);
+    bus.subscribe(REALTIME_PROBE, realtimeMessages::add, realtimeResyncs::incrementAndGet);
     bus.start();
 
     assertControlResyncs(events);
@@ -180,7 +188,7 @@ class PostgresqlNotificationBusIntegrationTest {
         1, realtimeResyncs.get(), "control reconnect must not resync the realtime listener");
 
     // Successful delivery proves the independently-owned realtime connection remained active.
-    bus.publish("harness_realtime", "realtime-still-live");
+    bus.publish(REALTIME_PROBE, "realtime-still-live");
     assertEquals(
         "realtime-still-live", realtimeMessages.poll(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS));
     assertEquals(1, realtimeResyncs.get());

@@ -32,13 +32,12 @@ import java.util.regex.Pattern;
 
 /**
  * PostgreSQL transport. Publishing joins the JDBC transaction; LISTEN uses dedicated connections.
+ * Topics not selected for the realtime listener by the caller use the control listener.
  */
 @Slf4j
 public final class PostgresNotificationBus
     implements NotificationBus, SmartLifecycle, AutoCloseable {
 
-  private static final Set<String> REALTIME_TOPICS =
-      Set.of("harness_realtime", "harness_stream_catchup");
   private static final Pattern TOPIC_PATTERN = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
   private static final int MAX_PAYLOAD_BYTES = 7999;
   private static final long SHUTDOWN_JOIN_MILLIS = 5_000;
@@ -48,6 +47,7 @@ public final class PostgresNotificationBus
 
   private final JdbcTemplate jdbc;
   private final DataSource dataSource;
+  private final Set<String> realtimeTopics;
   private final Supplier<Duration> pollInterval;
   private final Supplier<Duration> reconnectBackoff;
   private final ControlCheck controlCheck;
@@ -58,8 +58,11 @@ public final class PostgresNotificationBus
   private boolean closed;
 
   public PostgresNotificationBus(
-      JdbcTemplate jdbc, Supplier<Duration> pollInterval, Supplier<Duration> reconnectBackoff) {
-    this(jdbc, pollInterval, reconnectBackoff, null);
+      JdbcTemplate jdbc,
+      Set<String> realtimeTopics,
+      Supplier<Duration> pollInterval,
+      Supplier<Duration> reconnectBackoff) {
+    this(jdbc, realtimeTopics, pollInterval, reconnectBackoff, null);
   }
 
   /**
@@ -67,12 +70,14 @@ public final class PostgresNotificationBus
    */
   public PostgresNotificationBus(
       DataSource dataSource,
+      Set<String> realtimeTopics,
       Supplier<Duration> pollInterval,
       Supplier<Duration> reconnectBackoff,
       Duration checkInterval,
       Runnable check) {
     this(
         new JdbcTemplate(dataSource),
+        realtimeTopics,
         pollInterval,
         reconnectBackoff,
         new ControlCheck(
@@ -82,11 +87,13 @@ public final class PostgresNotificationBus
 
   private PostgresNotificationBus(
       JdbcTemplate jdbc,
+      Set<String> realtimeTopics,
       Supplier<Duration> pollInterval,
       Supplier<Duration> reconnectBackoff,
       ControlCheck controlCheck) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.dataSource = Objects.requireNonNull(jdbc.getDataSource(), "dataSource");
+    this.realtimeTopics = Set.copyOf(realtimeTopics);
     this.pollInterval = Objects.requireNonNull(pollInterval, "pollInterval");
     this.reconnectBackoff = Objects.requireNonNull(reconnectBackoff, "reconnectBackoff");
     this.controlCheck = controlCheck;
@@ -134,7 +141,7 @@ public final class PostgresNotificationBus
   @Override
   public void subscribe(String topic, Consumer<String> onMessage, Runnable onResync) {
     requireTopic(topic);
-    Listener listener = REALTIME_TOPICS.contains(topic) ? realtime : control;
+    Listener listener = realtimeTopics.contains(topic) ? realtime : control;
     listener.subscribers.add(
         new Subscriber(topic, Objects.requireNonNull(onMessage), Objects.requireNonNull(onResync)));
   }
