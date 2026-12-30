@@ -1,0 +1,22 @@
+package fun.fengwk.kkstudio.platform.account;
+
+import fun.fengwk.kkstudio.platform.account.dto.ShareRecipientDTO;
+
+import java.util.List;
+import java.util.Set;
+
+public interface DirectShareRepository {
+  Long lockAsset(Long id);
+
+  List<ShareRecipientDTO> list(Long id);
+
+  boolean insert(Long id, Long userId);
+
+  boolean remove(Long id, Long userId);
+
+  Set<Long> currentGrants(Long userId, Set<Long> ids);
+
+  List<Long> borrowedIds(Long userId);
+
+  boolean lockGrant(Long userId, Long id);
+}

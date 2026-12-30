@@ -10,15 +10,17 @@ import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.events.DirectShareRevoked;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
-import fun.fengwk.kkstudio.platform.sharing.DirectShareRepository;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -44,9 +46,13 @@ class DirectShareIntegrationTest {
             new Driver(), pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
     jdbc = JdbcClient.create(source);
     tx = new TransactionTemplate(new DataSourceTransactionManager(source));
-    var repository = new DirectShareRepository(jdbc, events::add, mock(NotificationBus.class));
-    agents = new AgentShareService(repository);
-    environments = new EnvironmentShareService(repository);
+    var users = new StudioUserLock(jdbc);
+    var notifications = mock(NotificationBus.class);
+    agents =
+        new AgentShareService(new AgentShareRepository(jdbc), users, events::add, notifications);
+    environments =
+        new EnvironmentShareService(
+            new EnvironmentShareRepository(jdbc), users, events::add, notifications);
     jdbc.sql(
             "insert into user_account(id,username,password_hash,role) values (1,'alice','x','USER'),(2,'bob','x','USER'),(3,'carol','x','ADMIN')")
         .update();
@@ -130,6 +136,65 @@ class DirectShareIntegrationTest {
           denied(() -> agents.setCliPermissions(2L, 11L, List.of("SHARE")));
           agents.leave(2L, 11L);
         });
+  }
+
+  @Test
+  void borrowedIdsAndGrantLocksFollowCurrentRecipient() {
+    tx.executeWithoutResult(
+        status -> {
+          agents.share(1L, 11L, 2L);
+          environments.share(1L, 10L, 2L);
+          assertThat(agents.borrowedIds(2L)).containsExactly(11L);
+          assertThat(environments.borrowedIds(2L)).containsExactly(10L);
+          assertThat(agents.borrowedIds(1L)).isEmpty();
+          assertThat(agents.lockGrant(3L, 11L)).isFalse();
+          assertThat(environments.lockGrant(1L, 10L)).isFalse();
+          assertThat(agents.lockGrant(2L, 11L)).isTrue();
+          assertThat(environments.lockGrant(2L, 10L)).isTrue();
+          agents.unshare(1L, 11L, 2L);
+          environments.leave(2L, 10L);
+          assertThat(agents.lockGrant(2L, 11L)).isFalse();
+          assertThat(environments.borrowedIds(2L)).isEmpty();
+        });
+  }
+
+  @Test
+  void grantCheckOnlyLocksGrantRowsUntilCommit() throws SQLException {
+    tx.executeWithoutResult(
+        status -> {
+          agents.share(1L, 11L, 2L);
+          environments.share(1L, 10L, 2L);
+        });
+    try (var other = PostgresSchemaSupport.newConnection()) {
+      var probe = JdbcClient.create(new SingleConnectionDataSource(other, true));
+      String grants =
+          "select s.agent_id from agent_share s cross join environment_share e for update skip locked";
+      tx.executeWithoutResult(
+          status -> {
+            assertThat(agents.lockGrant(2L, 11L)).isTrue();
+            assertThat(environments.lockGrant(2L, 10L)).isTrue();
+            assertThat(
+                    probe
+                        .sql("select agent_id from agent_share for update skip locked")
+                        .query(Long.class)
+                        .list())
+                .isEmpty();
+            assertThat(
+                    probe
+                        .sql("select environment_id from environment_share for update skip locked")
+                        .query(Long.class)
+                        .list())
+                .isEmpty();
+            assertThat(
+                    probe
+                        .sql(
+                            "select a.id from agent a cross join environment e for update skip locked")
+                        .query(Long.class)
+                        .list())
+                .containsExactly(11L);
+          });
+      assertThat(probe.sql(grants).query(Long.class).list()).containsExactly(11L);
+    }
   }
 
   private static void denied(Runnable action) {

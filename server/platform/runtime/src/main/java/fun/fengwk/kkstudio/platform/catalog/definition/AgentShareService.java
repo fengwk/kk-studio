@@ -1,12 +1,14 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.account.DirectShareService;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
-import fun.fengwk.kkstudio.platform.sharing.DirectShareRepository;
-import fun.fengwk.kkstudio.platform.sharing.DirectShareService;
 
 import java.util.HashSet;
 import java.util.List;
@@ -25,8 +27,15 @@ public class AgentShareService extends DirectShareService {
           "SHARE",
           "DELETE");
 
-  public AgentShareService(DirectShareRepository repository) {
-    super(repository, AssetType.AGENT);
+  private final AgentShareRepository agents;
+
+  public AgentShareService(
+      AgentShareRepository repository,
+      StudioUserLock users,
+      ApplicationEventPublisher events,
+      NotificationBus notifications) {
+    super(repository, AssetType.AGENT, users, events, notifications);
+    this.agents = repository;
   }
 
   @Transactional
@@ -36,10 +45,14 @@ public class AgentShareService extends DirectShareService {
         || new HashSet<>(cliPermissions).size() != cliPermissions.size()) {
       throw DomainException.validation("cliPermissions", "Expected distinct CLI permissions");
     }
-    repository.updateCli(userId, positive(id), cliPermissions);
+    Long owner = agents.shareOwner(userId, positive(id));
+    lockEnabled(Set.of(owner, userId));
+    requireOwner(owner, id);
+    agents.updateCli(userId, id, cliPermissions);
+    changed(id);
   }
 
   public List<String> effectiveCliPermissions(Long userId, Long id) {
-    return repository.effectiveCli(userId, positive(id));
+    return agents.effectiveCli(userId, positive(id));
   }
 }

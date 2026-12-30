@@ -12,9 +12,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.dto.ShareRecipientDTO;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentShareCliDTO;
-import fun.fengwk.kkstudio.platform.sharing.dto.ShareRecipientDTO;
 
 import java.util.List;
 
