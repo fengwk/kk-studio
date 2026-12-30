@@ -2279,6 +2279,97 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(tree, directory.list(owner, space));
   }
 
+  @Test
+  void directoryRejectsConcurrentlyFormedCycleAcrossDisjointParents() throws Exception {
+    UUID owner = user("cycle-owner", false);
+    UUID member = user("cycle-member", false);
+    UUID space = spaces.create(owner, "Cycle").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID p =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "P")).id();
+    UUID q =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Q")).id();
+    UUID a = directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(p, "A")).id();
+    UUID b = directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(a, "B")).id();
+    UUID c = directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(q, "C")).id();
+    UUID d = directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(c, "D")).id();
+    var barrier = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var first =
+          pool.submit(
+              () ->
+                  attemptDirectoryMove(
+                      barrier, owner, space, new ChatSpaceDirectory.Move(a, d, p, null, null)));
+      var second =
+          pool.submit(
+              () ->
+                  attemptDirectoryMove(
+                      barrier, member, space, new ChatSpaceDirectory.Move(c, b, q, null, null)));
+      assertEquals(
+          Set.of("moved", "GROUP_CYCLE"),
+          Set.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)));
+    }
+  }
+
+  private String attemptDirectoryMove(
+      CyclicBarrier barrier, UUID actor, UUID space, ChatSpaceDirectory.Move command)
+      throws Exception {
+    barrier.await(5, TimeUnit.SECONDS);
+    try {
+      directory.moveGroup(actor, space, command);
+      return "moved";
+    } catch (DomainException rejected) {
+      return rejected.reason();
+    }
+  }
+
+  @Test
+  void trashListIsOwnerOnlyAndRestoreKeepsTheOriginalPlacementIdentity() {
+    UUID owner = user("trash-owner", false);
+    UUID member = user("trash-member", false, "ADMIN");
+    UUID space = spaces.create(owner, "Trash").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID target =
+        directory
+            .createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "Target"))
+            .id();
+    UUID env = environment(owner, "trash-env");
+    UUID existing = placeSession(space, owner, env, target, 0);
+    UUID first = placeSession(space, owner, env, null, 0);
+    UUID second = placeSession(space, owner, env, null, 1);
+    jdbc.sql("update chat_space_session set group_id = :trash where session_id in (:ids)")
+        .param("trash", ChatSpaceGroups.trash(jdbc, space))
+        .param("ids", List.of(first, second))
+        .update();
+    var sessions = context.getBean(ChatSpaceSessions.class);
+    assertEquals(
+        List.of(first, second),
+        sessions.trash(owner, space, null, 20).stream()
+            .map(ChatSpaceSessions.TrashItem::sessionId)
+            .toList());
+    assertEquals(second, sessions.trash(owner, space, first, 1).getFirst().sessionId());
+    assertEquals(
+        "CHAT_SPACE_OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.trash(member, space, null, 20))
+            .reason());
+    var restore = new ChatSpaceSessions.Restore(first, target);
+    assertEquals(
+        "CHAT_SPACE_OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> sessions.restore(member, space, restore))
+            .reason());
+    assertTrue(access.visiblePlacement(owner, first).isEmpty());
+    assertEquals(
+        List.of(Map.entry(existing, 0)), sessionPositions(directory.list(owner, space), target));
+    sessions.restore(owner, space, restore);
+    assertEquals(
+        List.of(Map.entry(existing, 0), Map.entry(first, 1)),
+        sessionPositions(directory.list(owner, space), target));
+    assertEquals(second, sessions.trash(owner, space, null, 20).getFirst().sessionId());
+    assertEquals(0, sessions.trash(owner, space, null, 20).getFirst().position());
+    assertTrue(access.visiblePlacement(owner, first).isPresent());
+    assertThrows(DomainException.class, () -> sessions.restore(owner, space, restore));
+  }
+
   private static List<Map.Entry<UUID, Integer>> sessionPositions(
       ChatSpaceDirectory.Directory tree, @Nullable UUID groupId) {
     return tree.sessions().stream()

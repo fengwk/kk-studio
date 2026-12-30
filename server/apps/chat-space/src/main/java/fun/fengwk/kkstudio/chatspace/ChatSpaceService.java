@@ -284,6 +284,21 @@ public class ChatSpaceService {
     lockRole(actor, spaceId, false);
   }
 
+  void requireTrashOwner(UUID actor, UUID spaceId) {
+    requireMember(actor, spaceId);
+    requireOwner(relations.membership(spaceId, actor).orElseThrow(ChatSpaceService::notFound));
+  }
+
+  void lockTrashOwner(UUID actor, UUID spaceId) {
+    lockEnabled(actor);
+    requireOwner(lockRole(actor, spaceId, false));
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void trashChanged(UUID spaceId) {
+    notifications.publish("chat_space_trash_changed", spaceId.toString());
+  }
+
   private Role lockRole(UUID actor, UUID spaceId) {
     return lockRole(actor, spaceId, true);
   }

@@ -9,32 +9,45 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Serializes Session metadata changes with ChatSpace directory edits. */
 @Service
 public class ChatSpaceSessions {
   private record Placement(@Nullable UUID groupId, int position) {}
 
+  public record TrashItem(UUID sessionId, String title, int position) {}
+
+  public record Restore(UUID sessionId, @Nullable UUID parentId) {}
+
   private final ChatSpaceService spaces;
+  private final ChatSpaceDirectory directory;
   private final JdbcClient jdbc;
   private final HarnessRuntime harness;
+  private final HarnessPlacementQuery harnessQueries;
   private final SessionDeletionOrchestrator deletion;
   private final ThreadOperationAdmission threadOperations;
 
   public ChatSpaceSessions(
       ChatSpaceService spaces,
+      ChatSpaceDirectory directory,
       JdbcClient jdbc,
       HarnessRuntime harness,
+      HarnessPlacementQuery harnessQueries,
       SessionDeletionOrchestrator deletion,
       ThreadOperationAdmission threadOperations) {
     this.spaces = spaces;
+    this.directory = directory;
     this.jdbc = jdbc;
     this.harness = harness;
+    this.harnessQueries = harnessQueries;
     this.deletion = deletion;
     this.threadOperations = threadOperations;
   }
@@ -56,12 +69,13 @@ public class ChatSpaceSessions {
         .query(UUID.class)
         .optional()
         .orElseThrow(ChatSpaceService::notFound);
-    String current =
-        jdbc.sql("select title from harness_session where id = :id for update")
-            .param("id", session)
-            .query(String.class)
-            .single();
-    var rename = new RenameSessionCommand(session, command.value());
+    String current = harnessQueries.lockSessionTitle(session);
+    RenameSessionCommand rename;
+    try {
+      rename = new RenameSessionCommand(session, command.value());
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation("title", invalid.getMessage());
+    }
     if (current.equals(rename.name())) {
       return;
     }
@@ -70,8 +84,94 @@ public class ChatSpaceSessions {
     spaces.directoryChanged(space);
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public List<TrashItem> trash(UUID actor, UUID space, @Nullable UUID from, int limit) {
+    spaces.requireTrashOwner(actor, space);
+    if (limit < 1 || limit > 100) {
+      throw DomainException.validation("limit", "Expected a limit between 1 and 100");
+    }
+    UUID trash = ChatSpaceGroups.trash(jdbc, space);
+    int after =
+        from == null
+            ? -1
+            : jdbc.sql(
+                    """
+        select position from chat_space_session where group_id = :trash and session_id = :from
+        """)
+                .param("trash", trash)
+                .param("from", from)
+                .query(Integer.class)
+                .optional()
+                .orElseThrow(ChatSpaceService::notFound);
+    record Item(UUID sessionId, int position) {}
+    var items =
+        jdbc.sql(
+                """
+        select session_id, position from chat_space_session
+        where group_id = :trash and position > :after order by position limit :limit
+        """)
+            .param("trash", trash)
+            .param("after", after)
+            .param("limit", limit)
+            .query(Item.class)
+            .list();
+    var titles =
+        harnessQueries.sessions(items.stream().map(Item::sessionId).toList()).stream()
+            .collect(Collectors.toMap(SessionTitle::id, SessionTitle::title));
+    return items.stream()
+        .map(item -> new TrashItem(item.sessionId(), titles.get(item.sessionId()), item.position()))
+        .toList();
+  }
+
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void delete(UUID actor, UUID space, UUID session, @Nullable UUID expectedGroupId) {
+  public void restore(UUID actor, UUID space, Restore command) {
+    spaces.lockTrashOwner(actor, space);
+    UUID trash = ChatSpaceGroups.trash(jdbc, space);
+    UUID target = ChatSpaceGroups.resolve(jdbc, space, command.parentId());
+    directory.lockParents(space, trash, target, false);
+    ChatSpaceGroups.resolve(jdbc, space, command.parentId());
+    movePlacement(command.sessionId(), trash, target);
+    spaces.directoryChanged(space);
+    spaces.trashChanged(space);
+  }
+
+  private void movePlacement(UUID session, UUID source, UUID target) {
+    int previous =
+        jdbc.sql(
+                """
+        select position from chat_space_session where session_id = :session and group_id = :source
+        for update
+        """)
+            .param("session", session)
+            .param("source", source)
+            .query(Integer.class)
+            .optional()
+            .orElseThrow(ChatSpaceService::notFound);
+    jdbc.sql(
+            """
+        update chat_space_session set updated_at = current_timestamp, group_id = :target,
+          position = (select coalesce(max(position) + 1, 0) from chat_space_session where group_id = :target)
+        where session_id = :session
+        """)
+        .param("target", target)
+        .param("session", session)
+        .update();
+    compact(source, previous);
+  }
+
+  private void compact(UUID group, int after) {
+    jdbc.sql(
+            """
+        update chat_space_session set updated_at = current_timestamp, position = position - 1
+        where group_id = :group and position > :after
+        """)
+        .param("group", group)
+        .param("after", after)
+        .update();
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  void delete(UUID actor, UUID space, UUID session, @Nullable UUID expectedGroupId) {
     spaces.lockMember(actor, space);
     var placement =
         jdbc.sql(

@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.harness.access;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
@@ -382,6 +384,14 @@ public class HarnessPlacementQuery {
         .param("id", sessionId)
         .query(UUID.class)
         .optional();
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public String lockSessionTitle(UUID sessionId) {
+    return jdbc.sql("select title from harness_session where id = :id for update")
+        .param("id", sessionId)
+        .query(String.class)
+        .single();
   }
 
   public List<SessionTitle> sessions(Collection<UUID> ids) {

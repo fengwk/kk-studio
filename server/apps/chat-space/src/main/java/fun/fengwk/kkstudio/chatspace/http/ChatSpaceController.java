@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.chatspace.http;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -355,18 +357,26 @@ public class ChatSpaceController {
         new ChatSpaceDirectory.Rename(id, request.title(), request.expectedTitle()));
   }
 
-  @DeleteMapping("/{spaceId}/sessions/{id}")
+  @GetMapping("/{spaceId}/trash")
+  public List<ChatSpaceSessions.TrashItem> trash(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @RequestParam(required = false) UUID from,
+      @RequestParam(defaultValue = "20") int limit) {
+    return sessions.trash(actor.userId(), spaceId, from, limit);
+  }
+
+  public record TrashRestoreDTO(@JsonProperty(required = true) @Nullable UUID parentId) {}
+
+  @PostMapping("/{spaceId}/trash/{id}/restore")
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void deleteSession(
+  public void restore(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
       @PathVariable UUID id,
-      @RequestParam String expectedGroupId) {
-    sessions.delete(
-        actor.userId(),
-        spaceId,
-        id,
-        expectedGroupId.equals("root") ? null : ChatSpaceInput.uuid(expectedGroupId));
+      @RequestBody TrashRestoreDTO request) {
+    sessions.restore(
+        actor.userId(), spaceId, new ChatSpaceSessions.Restore(id, request.parentId()));
   }
 
   private static ChatSpaceDTO toDto(ChatSpaceService.Space space) {
