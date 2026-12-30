@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.interaction;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.web.WebTestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -169,7 +170,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private static final String AGENT = "default-assistant";
   private static final String HASH = "a".repeat(64);
-  private static final String MODEL_IDENTITY = UUID.randomUUID().toString();
+  private static final Long PROVIDER_IDENTITY = nextId();
+  private static final Long MODEL_IDENTITY = nextId();
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(1L, StudioRole.ADMIN);
   private static final int MAX_DEPTH = 3;
   private static final int MAX_CONCURRENT_CHILDREN = 2;
@@ -581,7 +583,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         threadId,
         toolId,
         attempt,
-        tx.nextId(),
+        UUID.randomUUID(),
         ExecutionExitKind.TOOL,
         null,
         null,
@@ -1711,7 +1713,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             null,
             null,
             now,
-            now);
+            now,
+            null);
     tx.tools().insert(List.of(ready));
     if (freeze) {
       ToolInvocation waiting =
@@ -1863,7 +1866,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider",
+        PROVIDER_IDENTITY,
         MODEL_IDENTITY,
         "model",
         Set.of(ModelInputModality.TEXT),
