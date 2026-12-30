@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
+import java.net.SocketTimeoutException;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -157,6 +158,24 @@ class EnvironmentRuntimeControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.commandStatus").value("SENT_UNCONFIRMED"));
     verify(environmentUpdateService, never()).startUpdate(any());
+  }
+
+  @Test
+  void admittedUpdateTimeoutKeepsUnavailableContractWithUncertainOutcomeDetail() throws Exception {
+    ClusterOwnerRoute remote = ClusterOwnerRoute.remote(UUID.randomUUID());
+    when(clusterNodeRegistry.route(any())).thenReturn(Optional.of(remote));
+    when(rpc.call(eq(remote.nodeInstanceId()), eq(EnvironmentNodeRpc.START_UPDATE), any(), any()))
+        .thenThrow(new NodeRpc.Unavailable(true, new SocketTimeoutException()));
+
+    mockMvc
+        .perform(post("/api/platform/environments/" + ENV_ID + "/update-daemon"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("unavailable"))
+        .andExpect(jsonPath("$.reason").value("ENVIRONMENT_UNAVAILABLE"))
+        .andExpect(
+            jsonPath("$.detail")
+                .value(
+                    "The update command may have been sent. Check the environment runtime status first."));
   }
 
   /** Even a Studio administrator cannot read or update another user's Environment. */

@@ -14,8 +14,8 @@ import java.time.Duration;
 @Configuration(proxyBeanMethods = false)
 public class EnvironmentUpdateConfiguration {
 
-  /** 官方发布只读探测的超时：解析失败即视为发布不可用，绝不让管理请求无限等待。 */
-  private static final Duration RELEASE_FEED_TIMEOUT = Duration.ofSeconds(10);
+  /** 官方发布探测的单次 HTTP 请求超时。 */
+  public static final Duration RELEASE_FEED_TIMEOUT = Duration.ofSeconds(10);
 
   @Bean
   @DependsOn("systemProxySelector")

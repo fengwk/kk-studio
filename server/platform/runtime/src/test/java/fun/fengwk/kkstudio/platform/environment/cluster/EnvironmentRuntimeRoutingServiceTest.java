@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.environment.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -11,6 +12,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -76,7 +79,7 @@ class EnvironmentRuntimeRoutingServiceTest {
             eq(peer),
             eq(EnvironmentNodeRpc.START_UPDATE),
             any(EnvironmentNodeRpc.EnvironmentRequest.class),
-            any()))
+            eq(Duration.ofSeconds(15))))
         .thenThrow(new NodeRpc.Failure("in_use", "environment runtime operation is busy"));
 
     DomainException failure =
@@ -84,6 +87,46 @@ class EnvironmentRuntimeRoutingServiceTest {
 
     assertEquals("in_use", failure.code().code());
     assertEquals("environment runtime operation is busy", failure.getMessage());
+    verify(rpc)
+        .call(
+            peer,
+            EnvironmentNodeRpc.START_UPDATE,
+            new EnvironmentNodeRpc.EnvironmentRequest(ENVIRONMENT.value()),
+            Duration.ofSeconds(15));
+    verify(local, never()).startUpdate(any());
+  }
+
+  @Test
+  void updateUnavailableBeforeAdmissionKeepsOrdinaryUnavailableDetail() throws IOException {
+    UUID peer = UUID.randomUUID();
+    when(routes.route(ENVIRONMENT)).thenReturn(Optional.of(ClusterOwnerRoute.remote(peer)));
+    var unavailable = new NodeRpc.Unavailable(false, new IOException());
+    when(rpc.call(eq(peer), eq(EnvironmentNodeRpc.START_UPDATE), any(), any()))
+        .thenThrow(unavailable);
+
+    var error = assertThrows(DomainException.class, () -> service.startUpdate(ENVIRONMENT));
+    assertEquals("unavailable", error.code().code());
+    assertEquals("ENVIRONMENT_UNAVAILABLE", error.reason());
+    assertEquals("environment owner is unavailable", error.getMessage());
+    assertSame(unavailable, error.getCause());
+    verify(rpc).call(eq(peer), eq(EnvironmentNodeRpc.START_UPDATE), any(), any());
+    verify(local, never()).startUpdate(any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {NodeRpc.INVALID_RESPONSE, NodeRpc.RESPONSE_TOO_LARGE})
+  void updateWithoutDecodableReplyReportsUncertainOutcome(String code) throws IOException {
+    UUID peer = UUID.randomUUID();
+    when(routes.route(ENVIRONMENT)).thenReturn(Optional.of(ClusterOwnerRoute.remote(peer)));
+    when(rpc.call(eq(peer), eq(EnvironmentNodeRpc.START_UPDATE), any(), any()))
+        .thenThrow(new NodeRpc.Failure(code, "Unusable RPC response"));
+
+    var error = assertThrows(DomainException.class, () -> service.startUpdate(ENVIRONMENT));
+    assertEquals("unavailable", error.code().code());
+    assertEquals("ENVIRONMENT_UNAVAILABLE", error.reason());
+    assertEquals(
+        "The update command may have been sent. Check the environment runtime status first.",
+        error.getMessage());
     verify(rpc).call(eq(peer), eq(EnvironmentNodeRpc.START_UPDATE), any(), any());
     verify(local, never()).startUpdate(any());
   }

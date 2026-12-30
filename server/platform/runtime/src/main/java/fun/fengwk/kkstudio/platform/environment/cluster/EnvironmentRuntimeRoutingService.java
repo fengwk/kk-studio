@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
+import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateConfiguration;
 import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 
 import java.io.IOException;
@@ -19,7 +20,10 @@ import java.time.Duration;
  */
 public class EnvironmentRuntimeRoutingService {
 
-  private static final Duration RPC_TIMEOUT = Duration.ofSeconds(5);
+  private static final Duration RUNTIME_STATUS_TIMEOUT = Duration.ofSeconds(5);
+  // Budget for a release probe plus owner admission, command dispatch and reply, not installation.
+  private static final Duration START_UPDATE_TIMEOUT =
+      EnvironmentUpdateConfiguration.RELEASE_FEED_TIMEOUT.plusSeconds(5);
 
   private final EnvironmentUpdateService local;
   private final EnvironmentOwnerRoutes routes;
@@ -38,7 +42,7 @@ public class EnvironmentRuntimeRoutingService {
     if (route.local()) {
       return local.runtimeStatus(environmentId);
     }
-    return call(route, EnvironmentNodeRpc.RUNTIME_STATUS, environmentId);
+    return call(route, EnvironmentNodeRpc.RUNTIME_STATUS, environmentId, RUNTIME_STATUS_TIMEOUT);
   }
 
   /** Start one managed update on the READY owner. */
@@ -47,13 +51,14 @@ public class EnvironmentRuntimeRoutingService {
     if (route.local()) {
       return local.startUpdate(environmentId);
     }
-    return call(route, EnvironmentNodeRpc.START_UPDATE, environmentId);
+    return call(route, EnvironmentNodeRpc.START_UPDATE, environmentId, START_UPDATE_TIMEOUT);
   }
 
   private <R> R call(
       ClusterOwnerRoute route,
       NodeRpc.Procedure<EnvironmentNodeRpc.EnvironmentRequest, R> procedure,
-      EnvironmentId environmentId) {
+      EnvironmentId environmentId,
+      Duration timeout) {
     if (TransactionSynchronizationManager.isSynchronizationActive()) {
       throw new IllegalStateException("Environment owner RPC must run outside a transaction scope");
     }
@@ -62,16 +67,30 @@ public class EnvironmentRuntimeRoutingService {
           route.nodeInstanceId(),
           procedure,
           new EnvironmentNodeRpc.EnvironmentRequest(environmentId.value()),
-          RPC_TIMEOUT);
+          timeout);
     } catch (NodeRpc.Failure failure) {
+      if (EnvironmentNodeRpc.START_UPDATE.equals(procedure)
+          && (NodeRpc.INVALID_RESPONSE.equals(failure.code())
+              || NodeRpc.RESPONSE_TOO_LARGE.equals(failure.code()))) {
+        throw updateOutcomeUnknown(failure);
+      }
       throw mapFailure(failure);
-    } catch (NodeRpc.Unavailable failure) {
-      throw DomainException.unavailable(
-          "ENVIRONMENT_UNAVAILABLE", "environment owner is unavailable", failure);
     } catch (IOException failure) {
+      if (EnvironmentNodeRpc.START_UPDATE.equals(procedure)
+          && failure instanceof NodeRpc.Unavailable unavailable
+          && unavailable.admitted()) {
+        throw updateOutcomeUnknown(unavailable);
+      }
       throw DomainException.unavailable(
           "ENVIRONMENT_UNAVAILABLE", "environment owner is unavailable", failure);
     }
+  }
+
+  private static DomainException updateOutcomeUnknown(IOException cause) {
+    return DomainException.unavailable(
+        "ENVIRONMENT_UNAVAILABLE",
+        "The update command may have been sent. Check the environment runtime status first.",
+        cause);
   }
 
   private ClusterOwnerRoute requireRuntimeOwnerRoute(EnvironmentId environmentId) {
