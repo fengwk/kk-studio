@@ -4,7 +4,7 @@ import { MetaMessageBlock } from '@/features/thread/runtime/thread-panel/message
 import { ModelAttemptFailureMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ModelAttemptFailureMessageBlock'
 import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ToolMessageBlock'
 import { UserMessageBlock } from '@/features/thread/runtime/thread-panel/messages/UserMessageBlock'
-import type { DialogueMessage, ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
+import { toolCallMatchKey, type DialogueMessage, type ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { useOptionalApplicationContributions } from '@/platform/extensions/ApplicationContributionsContext'
 import type { ApplicationContributions } from '@/platform/extensions/types'
 import type { ReactNode } from 'react'
@@ -99,11 +99,9 @@ function indexPairedResults(messages: DialogueMessage[]): Map<number, ToolDialog
   // 倒序预索引：每个 call 只取它之后的第一个匹配结果，不移动独立结果。
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]
-    if (message?.role !== 'tool' || (!message.callIdentity && !message.toolCallId)) {
-      continue
-    }
-    // 与 sameToolCall 一致：严格身份与便携调用分开，且都匹配工具 ID 和 renderer。
-    const key = JSON.stringify([message.callIdentity || '', message.toolCallId, message.rendererKey])
+    if (message?.role !== 'tool') continue
+    const key = toolCallMatchKey(message)
+    if (key == null) continue
     if (message.phase === 'result') {
       nearestResults.set(key, message)
     } else if (message.phase === 'call') {

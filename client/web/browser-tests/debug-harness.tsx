@@ -8,7 +8,7 @@ import { setLocale } from '@/shared/i18n'
 import { ThreadEventView } from '@/features/thread/runtime/thread-panel/ThreadEventView'
 import { selectEventAndDismissPreview, useThreadPanelViewState } from '@/features/thread/runtime/thread-panel/useThreadPanelViewState'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
-import { buildThreadEventTimeline } from '@/features/thread/runtime/thread-timeline/thread-events.fixture'
+import { buildThreadEventTimeline } from '@/test-support/thread-events.fixture'
 import type { HarnessSessionEntryDTO } from '@/shared/api/generated/contracts'
 import type {
   ThreadProviderRequestPreviewData,
