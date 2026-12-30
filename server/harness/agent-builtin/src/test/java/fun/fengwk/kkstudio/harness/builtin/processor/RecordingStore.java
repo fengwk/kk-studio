@@ -28,6 +28,7 @@ final class RecordingStore implements HarnessStore {
   private final AtomicInteger claimedWorkLockCount = new AtomicInteger();
   private final AtomicReference<String> threadRecord;
 
+  volatile Runnable beforeInvocationUpdate = () -> {};
   volatile RuntimeException updateInvocationFailure;
   volatile RuntimeException transactionFailure;
 
@@ -105,6 +106,7 @@ final class RecordingStore implements HarnessStore {
                         if (threadRecord != null) {
                           threadRecord.set(Thread.currentThread().getName());
                         }
+                        beforeInvocationUpdate.run();
                         modelInvocationUpdateCount.incrementAndGet();
                         if (updateInvocationFailure != null) {
                           throw updateInvocationFailure;
