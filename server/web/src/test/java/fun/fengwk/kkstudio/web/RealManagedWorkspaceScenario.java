@@ -5,13 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.springframework.beans.BeanUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceMerges;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMergeStatus;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -26,7 +32,12 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
+import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -40,11 +51,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 /** Saved Git state and product effects observed through a separate live execution. */
 final class RealManagedWorkspaceScenario {
+  private static final String MERGE_FILE = "source-change.txt";
+  private static final String MERGE_CONTENT = "live source delta\n";
   private final EnvironmentExecProcessIntegrationTest fixture;
   private final StudioAccountService.Login login;
   private final ChatSpaceService spaces;
@@ -228,7 +242,13 @@ final class RealManagedWorkspaceScenario {
     }
   }
 
-  void merge(Path temp, ChatSpaceMerges merges) throws Exception {
+  void merge(
+      Path temp,
+      ChatSpaceMerges merges,
+      HarnessWorkDispatcher dispatcher,
+      SystemSettingsService settings)
+      throws Exception {
+    assertEquals(1, jdbc.update("update agent set tools = array['write'] where id = ?", agent));
     try (var cli = open(temp)) {
       var target = createManaged(cli, space);
       Long cut = appendClosedTurn(target, "common history");
@@ -266,8 +286,8 @@ final class RealManagedWorkspaceScenario {
               "select count(*) from durable_work where target_kind = 'WORKSPACE_MERGE' and target_id = ?",
               Integer.class,
               id));
-      // Drain the actual merge work once, without running the queued model turn.
-      Files.writeString(source.cwd().resolve("source-change.txt"), "live source delta\n");
+      // Prepare the merge against the current source worktree, not just its saved checkpoint.
+      Files.writeString(source.cwd().resolve(MERGE_FILE), MERGE_CONTENT);
       var claim = merges.claim().orElseThrow();
       assertEquals(id, claim.targetId());
       merges.dispatch(claim);
@@ -300,7 +320,153 @@ final class RealManagedWorkspaceScenario {
               "select head_entry_id from harness_thread where id = ?",
               Long.class,
               target.thread()));
+      completeMerge(cli, merges, dispatcher, settings, prepared, source, sourceHead, target);
     }
+  }
+
+  private void completeMerge(
+      RealExecutionCli cli,
+      ChatSpaceMerges merges,
+      HarnessWorkDispatcher dispatcher,
+      SystemSettingsService settings,
+      ChatSpaceMergeDTO prepared,
+      Managed source,
+      Long sourceHistoryHead,
+      Managed target)
+      throws Exception {
+    String sourceHead = git(source.cwd(), "rev-parse", "HEAD");
+    try (var provider = new LoopbackMergeProvider(cli.json())) {
+      configureProvider(settings, provider.port());
+      dispatcher.start();
+      try {
+        fixture.awaitPostCommitEffect(
+            () ->
+                jdbc.queryForObject(
+                    "select exists(select 1 from harness_tool_invocation where thread_id = ? and status = 'WAITING_APPROVAL')",
+                    Boolean.class,
+                    target.thread()),
+            "the merge turn did not request write approval");
+        assertFalse(Files.exists(target.cwd().resolve(MERGE_FILE)));
+        Long tool =
+            jdbc.queryForObject(
+                "select id from harness_tool_invocation where thread_id = ? and status = 'WAITING_APPROVAL'",
+                Long.class,
+                target.thread());
+        rejected(
+            cli,
+            "FORBIDDEN",
+            "thread",
+            "approve",
+            target.thread().toString(),
+            "--interaction",
+            tool.toString());
+        Long control =
+            jdbc.queryForObject(
+                "select control_id from chat_space_merge where id = ?", Long.class, prepared.id());
+        var approval =
+            request(
+                cli,
+                "PUT",
+                "/api/harness/threads/"
+                    + target.thread()
+                    + "/tool-invocations/"
+                    + tool
+                    + "/approval",
+                Map.of(
+                    "controlId",
+                    control.toString(),
+                    "decision",
+                    "ALLOW",
+                    "decisionId",
+                    UUID.randomUUID().toString()));
+        assertEquals("write", approval.path("toolName").asText());
+        assertEquals("ALLOWED", approval.path("approval").path("decision").asText());
+        fixture.awaitPostCommitEffect(
+            () ->
+                jdbc.queryForObject(
+                    """
+                select exists(select 1 from harness_thread t join workspace_checkpoint c
+                  on c.turn_end_entry_id = t.head_entry_id where t.id = ? and c.commit_id is not null)
+                """,
+                    Boolean.class,
+                    target.thread()),
+            "the merge turn did not finish with a saved Git checkpoint");
+        fixture.awaitExecutionTreeIdle(target.thread());
+      } finally {
+        dispatcher.stop();
+      }
+      assertEquals(2, provider.requests.get());
+    }
+
+    fixture.awaitPostCommitEffect(
+        () ->
+            jdbc.queryForObject(
+                "select available_at <= clock_timestamp() from durable_work where target_kind = 'WORKSPACE_MERGE' and target_id = ?",
+                Boolean.class,
+                prepared.id()),
+        "the second merge work claim never became due");
+    var claim = merges.claim().orElseThrow();
+    assertEquals(prepared.id(), claim.targetId());
+    merges.dispatch(claim);
+    var status = merges.status(login.user().id(), space, target.thread());
+    assertNull(status.active());
+    var settled = status.last();
+    assertNotNull(settled);
+    assertEquals(prepared.id(), settled.id());
+    assertEquals(ChatSpaceMergeStatus.COMPLETED, settled.status(), status::toString);
+    assertNotNull(settled.targetAfter());
+    assertNotEquals(prepared.targetBefore(), settled.targetAfter());
+    assertEquals(settled.targetAfter(), git(target.cwd(), "rev-parse", "HEAD"));
+    assertEquals(
+        MERGE_CONTENT.strip(), git(target.cwd(), "show", settled.targetAfter() + ":" + MERGE_FILE));
+    assertEquals(MERGE_CONTENT, Files.readString(target.cwd().resolve(MERGE_FILE)));
+    assertEquals(sourceHead, git(source.cwd(), "rev-parse", "HEAD"));
+    assertEquals(MERGE_CONTENT, Files.readString(source.cwd().resolve(MERGE_FILE)));
+    assertEquals(
+        sourceHistoryHead,
+        jdbc.queryForObject(
+            "select head_entry_id from harness_thread where id = ?", Long.class, source.thread()));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            """
+        select count(*) from chat_space_merge m
+          join harness_thread t on t.id = m.target_thread_id
+          join harness_thread_command c on c.thread_id = t.id and c.key_kind = 'MERGE'
+          join harness_entry e on e.id = t.head_entry_id and e.kind = 'TURN_END'
+          join harness_entry s on cast(s.id as text) = e.payload->>'turnStartEntryId'
+          join workspace_checkpoint w on w.turn_end_entry_id = e.id
+        where m.id = ? and c.applied_entry_id is not null
+          and s.payload->>'identity' = cast(m.control_id as text)
+          and e.payload->>'outcome' = 'COMPLETED' and w.commit_id = m.target_after
+        """,
+            Integer.class,
+            settled.id()));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_thread_operation where operation_id = ?",
+            Integer.class,
+            settled.id()));
+  }
+
+  private void configureProvider(SystemSettingsService settings, int port) {
+    // Same loopback-only provider setup as ModelCallHandoverPostgresIntegrationTest.
+    var current = settings.get();
+    var update = new SystemSettingsUpdateDTO();
+    BeanUtils.copyProperties(current, update);
+    update.setExpectedVersion(current.getVersion());
+    update.getBackendNetwork().setAllowedPrivateDestinations("127.0.0.1");
+    settings.update(update);
+    assertEquals(
+        1,
+        jdbc.update(
+            """
+        update provider p set base_url = ? from model m, agent a
+        where p.id = m.provider_id and m.id = a.default_model_id and a.id = ? and m.upstream_model_id = 'acceptance-stub'
+        """,
+            "http://127.0.0.1:" + port + "/v1",
+            agent));
   }
 
   private static void assertMergeMaterials(
@@ -410,6 +576,11 @@ final class RealManagedWorkspaceScenario {
   }
 
   private JsonNode post(RealExecutionCli cli, String path, Map<String, ?> body) throws Exception {
+    return request(cli, "POST", path, body);
+  }
+
+  private JsonNode request(RealExecutionCli cli, String method, String path, Map<String, ?> body)
+      throws Exception {
     var request =
         HttpRequest.newBuilder(cli.studio().resolve(path))
             .timeout(Duration.ofSeconds(30))
@@ -417,7 +588,8 @@ final class RealManagedWorkspaceScenario {
             .header("Cookie", StudioBrowserSession.COOKIE + "=" + login.token())
             .header("Content-Type", "application/json")
             .header("Idempotency-Key", UUID.randomUUID().toString())
-            .POST(HttpRequest.BodyPublishers.ofString(cli.json().writeValueAsString(body)))
+            .method(
+                method, HttpRequest.BodyPublishers.ofString(cli.json().writeValueAsString(body)))
             .build();
     var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
     assertEquals(200, response.statusCode(), response.body());
@@ -587,6 +759,90 @@ final class RealManagedWorkspaceScenario {
       return output;
     } finally {
       process.destroyForcibly();
+    }
+  }
+
+  // Same OpenAI SSE tool-call/stop shape used by the repository's tool-card fixture.
+  private static final class LoopbackMergeProvider implements AutoCloseable {
+    private static final String CALL_ID = "fixture-merge-write";
+    private final AtomicInteger requests = new AtomicInteger();
+    private final HttpServer server;
+    private final JsonMapper json;
+
+    LoopbackMergeProvider(JsonMapper json) throws IOException {
+      this.json = json;
+      server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      server.createContext("/v1/chat/completions", this::respond);
+      server.start();
+    }
+
+    int port() {
+      return server.getAddress().getPort();
+    }
+
+    private void respond(HttpExchange exchange) throws IOException {
+      try (exchange) {
+        var request = json.readTree(exchange.getRequestBody().readAllBytes());
+        int call = requests.incrementAndGet();
+        var messages = request.path("messages");
+        Map<String, ?> delta;
+        String finish;
+        if (call == 1
+            && messages.toString().contains("merge-manifest.json")
+            && StreamSupport.stream(request.path("tools").spliterator(), false)
+                .anyMatch(tool -> "write".equals(tool.path("function").path("name").asText()))) {
+          String arguments =
+              json.writeValueAsString(Map.of("path", MERGE_FILE, "content", MERGE_CONTENT));
+          delta =
+              Map.of(
+                  "role",
+                  "assistant",
+                  "tool_calls",
+                  List.of(
+                      Map.of(
+                          "index",
+                          0,
+                          "id",
+                          CALL_ID,
+                          "type",
+                          "function",
+                          "function",
+                          Map.of("name", "write", "arguments", arguments))));
+          finish = "tool_calls";
+        } else if (call == 2
+            && StreamSupport.stream(messages.spliterator(), false)
+                .anyMatch(
+                    message ->
+                        "tool".equals(message.path("role").asText())
+                            && CALL_ID.equals(message.path("tool_call_id").asText()))) {
+          delta = Map.of("role", "assistant", "content", "Applied the source file change.");
+          finish = "stop";
+        } else {
+          exchange.sendResponseHeaders(422, -1);
+          return;
+        }
+        var chunk =
+            Map.of(
+                "id",
+                "fixture-merge-" + call,
+                "object",
+                "chat.completion.chunk",
+                "choices",
+                List.of(Map.of("index", 0, "delta", delta, "finish_reason", finish)),
+                "usage",
+                Map.of("prompt_tokens", 1, "completion_tokens", 1, "total_tokens", 2));
+        byte[] body =
+            ("data: " + json.writeValueAsString(chunk) + "\n\ndata: [DONE]\n\n")
+                .getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, body.length);
+        exchange.getResponseBody().write(body);
+      }
+    }
+
+    @Override
+    public void close() {
+      server.stop(0);
     }
   }
 
