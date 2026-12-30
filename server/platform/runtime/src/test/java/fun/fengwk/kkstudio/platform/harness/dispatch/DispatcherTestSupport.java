@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.dispatch;
 
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -51,7 +52,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -61,7 +61,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -89,7 +88,7 @@ import java.util.function.Function;
  */
 final class DispatcherTestSupport {
 
-  static final UUID OWNER_THREAD_ID = new UUID(0L, 1L);
+  static final Long OWNER_THREAD_ID = 1L;
   static final Instant NOW = Instant.parse("2026-07-01T00:00:00Z");
 
   /** 测试种子线程的合法 64 位小写 SHA-256 creation request hash。 */
@@ -100,7 +99,7 @@ final class DispatcherTestSupport {
   static final Duration POLL_INTERVAL = Duration.ofMillis(20);
   static final Duration REJECTION_DELAY = Duration.ofSeconds(2);
   static final Duration AWAIT_TIMEOUT = Duration.ofSeconds(10);
-  static final EnvironmentId ENV_ID = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  static final EnvironmentId ENV_ID = EnvironmentId.parse("1118481");
 
   private DispatcherTestSupport() {}
 
@@ -124,14 +123,14 @@ final class DispatcherTestSupport {
   }
 
   /** 一次最小 THREAD 链：Session + ROOT + Thread(head=ROOT) + THREAD Work。 */
-  record ThreadSeed(UUID threadId) {}
+  record ThreadSeed(Long threadId) {}
 
   static ThreadSeed seedThread(HarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.threads().insert(thread(threadId, sessionId, rootEntryId));
@@ -141,16 +140,16 @@ final class DispatcherTestSupport {
   }
 
   /** THREAD 链 + TURN_START + READY ModelInvocation + MODEL Work。 */
-  record ModelSeed(UUID threadId, UUID modelInvocationId) {}
+  record ModelSeed(Long threadId, Long modelInvocationId) {}
 
   static ModelSeed seedModel(HarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID modelId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long threadId = tx.nextId();
+          Long modelId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries().insert(turnStartEntry(turnStartEntryId, sessionId, rootEntryId, threadId));
@@ -182,19 +181,19 @@ final class DispatcherTestSupport {
   /**
    * MODEL 链 + USER/ASSISTANT(call-1) + terminal ModelInvocation + READY ToolInvocation + TOOL Work。
    */
-  record ToolSeed(UUID threadId, UUID modelInvocationId, UUID toolInvocationId) {}
+  record ToolSeed(Long threadId, Long modelInvocationId, Long toolInvocationId) {}
 
   static ToolSeed seedTool(HarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID turnStartEntryId = tx.nextId();
-          UUID userEntryId = tx.nextId();
-          UUID assistantEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID modelId = tx.nextId();
-          UUID toolId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long turnStartEntryId = tx.nextId();
+          Long userEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
+          Long threadId = tx.nextId();
+          Long modelId = tx.nextId();
+          Long toolId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           tx.entries()
@@ -593,36 +592,36 @@ final class DispatcherTestSupport {
     }
   }
 
-  private static Session session(UUID id) {
+  private static Session session(Long id) {
     return new Session(id, "session-" + id, NOW);
   }
 
-  private static Entry rootEntry(UUID id, UUID sessionId) {
+  private static Entry rootEntry(Long id, Long sessionId) {
     return new Entry(id, sessionId, null, new RootPayload(branchSettings()), NOW);
   }
 
-  private static Entry turnStartEntry(UUID id, UUID sessionId, UUID parentId, UUID ownerThreadId) {
+  private static Entry turnStartEntry(Long id, Long sessionId, Long parentId, Long ownerThreadId) {
     return new Entry(id, sessionId, parentId, turnStartPayload(ownerThreadId), NOW);
   }
 
-  private static TurnStartPayload turnStartPayload(UUID ownerThreadId) {
+  private static TurnStartPayload turnStartPayload(Long ownerThreadId) {
     BranchSettings settings = branchSettings();
-    UUID actor = UUID.randomUUID();
+    Long actor = nextTestId();
     return TurnStartPayload.execution(
         TurnStartReason.INPUT,
         settings,
         ownerThreadId,
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextTestId(),
             actor,
-            new UUID(0L, 999L),
+            Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), actor, "builtin"),
-            new TurnIdentity.Placement(ENV_ID.value(), new UUID(0L, 998L), "/work"),
+            new TurnIdentity.Placement(ENV_ID.value(), Long.valueOf(998L), "/work"),
             List.of(),
             0L));
   }
 
-  private static Entry userEntry(UUID id, UUID sessionId, UUID parentId) {
+  private static Entry userEntry(Long id, Long sessionId, Long parentId) {
     return new Entry(
         id,
         sessionId,
@@ -636,7 +635,7 @@ final class DispatcherTestSupport {
 
   /** 结果 Entry 必须精确等于按执行事实重放的 payload：实际型号与请求起始时间取自 RUNNING 调用。 */
   private static Entry assistantEntry(
-      UUID id, UUID sessionId, UUID parentId, ModelInvocation running, ProviderResponse response) {
+      Long id, Long sessionId, Long parentId, ModelInvocation running, ProviderResponse response) {
     return new Entry(
         id,
         sessionId,
@@ -651,7 +650,7 @@ final class DispatcherTestSupport {
         NOW);
   }
 
-  private static ThreadState thread(UUID id, UUID sessionId, UUID headEntryId) {
+  private static ThreadState thread(Long id, Long sessionId, Long headEntryId) {
     return new ThreadState(
         id,
         sessionId,
@@ -672,10 +671,7 @@ final class DispatcherTestSupport {
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+    return new BranchSettings(Long.valueOf(991L), BuiltinExecution.of(Long.valueOf(992L), "v1"));
   }
 
   private static ModelRequestSpec modelRequest() {

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -23,7 +24,7 @@ class LocalTurnPreparationTest {
 
   private static final HostStamp STAMP =
       new HostStamp(
-          EnvironmentId.of(UUID.fromString("11111111-1111-1111-1111-111111111111")),
+          EnvironmentId.of(Long.valueOf(1118481L)),
           UUID.fromString("22222222-2222-2222-2222-222222222222"));
 
   @Test
@@ -45,7 +46,7 @@ class LocalTurnPreparationTest {
     assertEquals(List.of(), preparation.skills(STAMP, "/work", List.of(), false));
     verifyNoInteractions(queries);
 
-    UUID skillId = UUID.randomUUID();
+    Long skillId = nextTestId();
     var skill = new HostAgentContext.Skill("review", "Review changes", "/skills/review/SKILL.md");
     when(queries.agentContext(STAMP, "/work", List.of(skillId), List.of(), true, false))
         .thenReturn(new HostAgentContext(List.of(skill), List.of()));

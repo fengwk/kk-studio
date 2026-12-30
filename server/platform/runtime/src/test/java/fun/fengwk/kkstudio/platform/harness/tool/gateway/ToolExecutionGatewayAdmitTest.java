@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -38,7 +39,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * {@link ToolExecutionGateway#admit}：纯本地 admission——容量 Busy、确定性 Rejected、Admitted 持有资源并由 {@code
@@ -155,7 +155,7 @@ class ToolExecutionGatewayAdmitTest {
 
     assertEquals(ToolGatewayTestSupport.ENV_A, transport.invocations.get(0).environmentId());
     assertEquals(ToolGatewayTestSupport.ENV_A, transport.invocations.get(1).environmentId());
-    // 每次实际远端调用使用独立 UUID，不复用 ToolInvocation id。
+    // 每次实际远端调用使用独立 Long，不复用 ToolInvocation id。
     assertFalse(
         ToolGatewayTestSupport.INVOCATION_ID
             .toString()
@@ -320,7 +320,8 @@ class ToolExecutionGatewayAdmitTest {
                     ToolGatewayTestSupport.scope(),
                     request,
                     approved(null),
-                    new ToolGatewayTestSupport.RecordingRemoteExecutions())));
+                    new ToolGatewayTestSupport.RecordingRemoteExecutions(),
+                    null)));
 
     assertEquals(ToolErrorClassifier.EDIT_REVIEW_REQUIRED_KIND, rejected.error().kind());
     assertTrue(
@@ -360,7 +361,8 @@ class ToolExecutionGatewayAdmitTest {
                         ToolGatewayTestSupport.scope(),
                         request,
                         approved(new ToolEditReview(expectedFile, "-old\n+new", null)),
-                        new ToolGatewayTestSupport.RecordingRemoteExecutions())))
+                        new ToolGatewayTestSupport.RecordingRemoteExecutions(),
+                        null)))
             .run();
     reviewed.execute(partial -> {});
     reviewed.close();
@@ -395,7 +397,8 @@ class ToolExecutionGatewayAdmitTest {
                         ToolGatewayTestSupport.scope(),
                         request,
                         approved(new ToolEditReview(expectedFile, "+1|new", null)),
-                        new ToolGatewayTestSupport.RecordingRemoteExecutions())))
+                        new ToolGatewayTestSupport.RecordingRemoteExecutions(),
+                        null)))
             .run();
     reviewed.execute(partial -> {});
     reviewed.close();
@@ -425,7 +428,8 @@ class ToolExecutionGatewayAdmitTest {
                         ToolGatewayTestSupport.scope(),
                         request,
                         approved(new ToolEditReview(expectedFile, "-1|old\\n+1|new", null)),
-                        new ToolGatewayTestSupport.RecordingRemoteExecutions())))
+                        new ToolGatewayTestSupport.RecordingRemoteExecutions(),
+                        null)))
             .run();
     reviewed.execute(partial -> {});
     reviewed.close();
@@ -460,7 +464,8 @@ class ToolExecutionGatewayAdmitTest {
                         ToolGatewayTestSupport.scope(),
                         request,
                         approved(null),
-                        new ToolGatewayTestSupport.RecordingRemoteExecutions())))
+                        new ToolGatewayTestSupport.RecordingRemoteExecutions(),
+                        null)))
             .run();
     run.execute(partial -> {});
     run.close();
@@ -501,8 +506,8 @@ class ToolExecutionGatewayAdmitTest {
     return ToolApproval.request(now, "review required", review)
         .decide(
             ToolApprovalDecision.ALLOWED,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
+            nextTestId(),
+            nextTestId(),
             "approved",
             now.plusSeconds(1));
   }

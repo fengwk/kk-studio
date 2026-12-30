@@ -14,14 +14,13 @@ import fun.fengwk.kkstudio.platform.testing.TestEnvironments;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /** Covers prompt section gates, natural order, stable joining and escaped host metadata. */
 class AgentPromptComposerTest {
 
-  private static final UUID CHAT_SPACE_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private static final UUID SESSION_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
-  private static final UUID THREAD_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final Long CHAT_SPACE_ID = 1L;
+  private static final Long SESSION_ID = 2L;
+  private static final Long THREAD_ID = 3L;
 
   private static final String CLI_GUIDANCE =
       "[3-kk-cli]\nYou can use `kk-cli` from the shell. Run `kk-cli --help` to see available commands.\n"
@@ -310,9 +309,9 @@ class AgentPromptComposerTest {
 
   private static CollaborationContext collaboration(
       CurrentEnvironmentContext environment,
-      UUID spaceId,
-      UUID sessionId,
-      UUID threadId,
+      Long spaceId,
+      Long sessionId,
+      Long threadId,
       String cwd,
       String architecture,
       List<String> mcp,

@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 class EnvironmentWaitProjectionServiceTest {
 
@@ -33,8 +32,8 @@ class EnvironmentWaitProjectionServiceTest {
     EnvironmentService environments = mock(EnvironmentService.class);
     EnvironmentWaitProjectionService service =
         new EnvironmentWaitProjectionService(runtime, environments);
-    EnvironmentId online = EnvironmentId.of(new UUID(0, 1));
-    EnvironmentId offline = EnvironmentId.of(new UUID(0, 2));
+    EnvironmentId online = EnvironmentId.of(Long.valueOf(1));
+    EnvironmentId offline = EnvironmentId.of(Long.valueOf(2));
     Instant lease = Instant.parse("2026-01-01T00:02:00Z");
     Instant due = lease.minusSeconds(30);
     ToolInvocationDTO available = tool(11);
@@ -111,8 +110,8 @@ class EnvironmentWaitProjectionServiceTest {
     return snapshot;
   }
 
-  private static UUID id(long value) {
-    return new UUID(0, value);
+  private static Long id(long value) {
+    return value;
   }
 
   private static ToolInvocationDTO tool(long value) {

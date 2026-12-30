@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -67,13 +66,13 @@ class HarnessStreamCatchupServiceTest {
 
   private static final UUID LOCAL = new UUID(0L, 900L);
   private static final UUID REMOTE = new UUID(0L, 901L);
-  private static final UUID THREAD = new UUID(0L, 1L);
-  private static final UUID INVOCATION = new UUID(0L, 2L);
-  private static final UUID OTHER_THREAD = new UUID(0L, 3L);
-  private static final UUID OTHER_INVOCATION = new UUID(0L, 4L);
+  private static final Long THREAD = 1L;
+  private static final Long INVOCATION = 2L;
+  private static final Long OTHER_THREAD = 3L;
+  private static final Long OTHER_INVOCATION = 4L;
   private static final int ATTEMPT = 3;
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(new UUID(0L, 5L), StudioRole.USER);
+      new StudioPrincipal(Long.valueOf(5L), StudioRole.USER);
 
   private HarnessRuntime runtime;
   private ModelCheckpointRequester modelProcessor;
@@ -213,17 +212,14 @@ class HarnessStreamCatchupServiceTest {
   /** 跨 Thread 的 generation 必须由 ThreadSnapshot 的 ownership 约束拒绝，不能靠 catch-up 服务在运行时猜测归属。 */
   @Test
   void foreignGenerationOwnershipIsRejectedBeforeCatchup() {
-    UUID foreignThreadId = OTHER_THREAD;
-    UUID foreignTurnId = new UUID(0L, 10L);
-    UUID ownerTurnId = new UUID(0L, 11L);
+    Long foreignThreadId = OTHER_THREAD;
+    Long foreignTurnId = 10L;
+    Long ownerTurnId = 11L;
     ThreadState foreignThread = mock(ThreadState.class);
     when(foreignThread.id()).thenReturn(foreignThreadId);
     when(foreignThread.headEntryId()).thenReturn(foreignTurnId);
     BranchSettings settings =
-        new BranchSettings(
-            UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-            BuiltinExecution.of(
-                UUID.nameUUIDFromBytes("model".getBytes(StandardCharsets.UTF_8)), "v1"));
+        new BranchSettings(Long.valueOf(991L), BuiltinExecution.of(Long.valueOf(992L), "v1"));
     Entry foreignTurn = mock(Entry.class);
     when(foreignTurn.id()).thenReturn(foreignTurnId);
     when(foreignTurn.payload())

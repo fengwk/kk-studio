@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.read;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -23,15 +24,16 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
 import fun.fengwk.kkstudio.platform.harness.read.PlatformResourceContentReader.ResourceRead;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -41,26 +43,27 @@ class PlatformResourceContentReaderMediaTest {
 
   private static final String SHA = "a".repeat(64);
 
-  private SessionBlobRefManager refs;
+  private static final UUID FILE_TOKEN = new UUID(2, 1);
+  private StorageFileGrants refs;
   private StorageBlobManager blobManager;
   private StorageBlobContentService blobs;
   private PlatformResourceContentReader reader;
 
-  private UUID sessionId;
-  private UUID blobId;
+  private Long sessionId;
+  private Long blobId;
 
   @BeforeEach
   void setUp() {
-    refs = mock(SessionBlobRefManager.class);
+    refs = mock(StorageFileGrants.class);
     blobManager = mock(StorageBlobManager.class);
     blobs = mock(StorageBlobContentService.class);
     reader =
         new PlatformResourceContentReader(
-            refs, blobManager, blobs, TransactionOperations.withoutTransaction());
-    when(refs.contains(any(), any())).thenReturn(true);
+            blobManager, blobs, TransactionOperations.withoutTransaction(), refs);
+    when(refs.resolve(FILE_TOKEN)).thenReturn(Optional.of(5678L));
 
-    sessionId = UUID.randomUUID();
-    blobId = UUID.randomUUID();
+    sessionId = nextTestId();
+    blobId = 5678L;
     when(blobManager.getBlob(blobId)).thenAnswer(invocation -> activeBlob());
   }
 
@@ -72,10 +75,10 @@ class PlatformResourceContentReaderMediaTest {
         capabilities(
             ProviderType.OPENAI, Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE));
 
-    ResourceRead read = read(capabilities, "resource://files/" + blobId, deadline());
+    ResourceRead read = read(capabilities, "resource://files/" + FILE_TOKEN, deadline());
 
     ResourceRead.Media media = assertInstanceOf(ResourceRead.Media.class, read);
-    assertEquals(blobId, media.resource().sessionBlobId());
+    assertEquals(FILE_TOKEN, media.resource().fileToken());
     assertEquals("image/png", media.resource().mediaType());
     assertEquals(3L, media.resource().size());
     verifyNoInteractions(blobs);
@@ -133,9 +136,9 @@ class PlatformResourceContentReaderMediaTest {
         capabilities(
             ProviderType.OPENAI, Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE));
 
-    read(capabilities, "resource://files/" + blobId, deadline());
+    read(capabilities, "resource://files/" + FILE_TOKEN, deadline());
 
-    verify(refs).contains(sessionId, blobId);
+    verify(refs).resolve(FILE_TOKEN);
   }
 
   /** 冻结能力快照不含该模态时即拒绝，即使同一 Blob 的 MIME 在别处被声明为媒体：绝不反查实时模型。 */
@@ -164,7 +167,8 @@ class PlatformResourceContentReaderMediaTest {
             });
 
     ReadDeadline deadline = deadline();
-    ResourceRead read = read(TurnMediaCapabilities.NONE, "resource://files/" + blobId, deadline);
+    ResourceRead read =
+        read(TurnMediaCapabilities.NONE, "resource://files/" + FILE_TOKEN, deadline);
 
     ResourceRead.Text text = assertInstanceOf(ResourceRead.Text.class, read);
     assertTrue(text.text().contains("1|blob-content"), text.text());
@@ -181,7 +185,7 @@ class PlatformResourceContentReaderMediaTest {
     PlatformReadException error =
         assertThrows(
             PlatformReadException.class,
-            () -> read(TurnMediaCapabilities.NONE, "resource://files/" + blobId, deadline()));
+            () -> read(TurnMediaCapabilities.NONE, "resource://files/" + FILE_TOKEN, deadline()));
 
     assertEquals("failed to read resource: " + blobId, error.getMessage());
     assertFalse(error.getMessage().contains("sentinel-secret-7f3a"));
@@ -201,7 +205,7 @@ class PlatformResourceContentReaderMediaTest {
     PlatformReadException error =
         assertThrows(
             PlatformReadException.class,
-            () -> read(capabilities, "resource://files/" + blobId, expired));
+            () -> read(capabilities, "resource://files/" + FILE_TOKEN, expired));
 
     assertTrue(error.getMessage().contains("interrupted or timed out"), error.getMessage());
     verifyNoInteractions(blobs);
@@ -219,7 +223,7 @@ class PlatformResourceContentReaderMediaTest {
       PlatformReadException error =
           assertThrows(
               PlatformReadException.class,
-              () -> read(capabilities, "resource://files/" + blobId, deadline()));
+              () -> read(capabilities, "resource://files/" + FILE_TOKEN, deadline()));
 
       assertTrue(error.getMessage().contains("interrupted or timed out"), error.getMessage());
       verifyNoInteractions(blobs);
@@ -230,8 +234,7 @@ class PlatformResourceContentReaderMediaTest {
 
   private ResourceRead read(
       TurnMediaCapabilities capabilities, String displayPath, ReadDeadline deadline) {
-    return reader.readResource(
-        sessionId, capabilities, blobId, null, null, null, displayPath, deadline);
+    return reader.readResource(capabilities, FILE_TOKEN, null, null, null, displayPath, deadline);
   }
 
   private static ReadDeadline deadline() {

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -75,8 +76,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 class LocalAppendPostgresqlTest {
   private final HarnessStore store = resetStore();
-  private final EnvironmentId environment = EnvironmentId.of(UUID.randomUUID());
-  private final UUID run = UUID.randomUUID();
+  private final EnvironmentId environment = EnvironmentId.of(nextTestId());
+  private final Long run = nextTestId();
   private final UUID node = UUID.randomUUID();
   private final Route route = new Route(environment.value(), UUID.randomUUID(), UUID.randomUUID());
   private Seed seed;
@@ -108,7 +109,7 @@ class LocalAppendPostgresqlTest {
                 environment,
                 run,
                 preparationJson,
-                UUID.randomUUID(),
+                nextTestId(),
                 LocalAgentDriver.configHash(
                     preparationJson, new ExecutionSelection("local", "{\"runtime\":\"claude\"}")));
     connectEnvironment(environment, node, route.instance(), route.generation());
@@ -435,7 +436,7 @@ class LocalAppendPostgresqlTest {
             .count());
   }
 
-  private List<UUID> historyStarts(List<Entry> entries) {
+  private List<Long> historyStarts(List<Entry> entries) {
     return entries.stream()
         .filter(e -> e.payload() instanceof TurnStartPayload)
         .map(Entry::id)
@@ -575,7 +576,7 @@ class LocalAppendPostgresqlTest {
                 privateStore(tx).find(run).orElseThrow().journal()));
   }
 
-  private List<String> launchTexts(UUID launchEntryId) {
+  private List<String> launchTexts(Long launchEntryId) {
     return store.readSnapshot(
         tx ->
             ((NativeLaunchPayload) tx.entries().find(launchEntryId).orElseThrow().payload())
@@ -989,7 +990,7 @@ class LocalAppendPostgresqlTest {
                 before.thread().version()));
 
     var stopped = history();
-    UUID boundaryId = result.stoppedThreads().getFirst().stopBoundaryEntryId();
+    Long boundaryId = result.stoppedThreads().getFirst().stopBoundaryEntryId();
     var boundaries =
         stopped.stream()
             .filter(
@@ -1034,7 +1035,7 @@ class LocalAppendPostgresqlTest {
         "\"type\":\"job\",\"job\":{\"jobId\":\"waiting-job\",\"kind\":\"SHELL\",\"status\":\"RUNNING\",\"title\":\"live\",\"startedAt\":\"2026-01-01T00:00:00Z\",\"stoppable\":true}");
     append(1);
     deliver(1);
-    UUID childRun = UUID.randomUUID();
+    Long childRun = nextTestId();
     var child = seedLocalTurn(store, environment, childRun);
     jdbc()
         .update(
@@ -1082,7 +1083,7 @@ class LocalAppendPostgresqlTest {
             EligibilityFixture.access(client, new AgentAccessQuery(client)),
             drivers,
             new LiveJobThreads(drivers));
-    var page = eligibility.pageAfter(new UUID(0, 0), 100);
+    var page = eligibility.pageAfter(Long.valueOf(0), 100);
     assertTrue(page.roots().contains(seed.threadId()));
     assertFalse(page.suspects().contains(seed.threadId()));
     jdbc()
@@ -1226,13 +1227,13 @@ class LocalAppendPostgresqlTest {
     var binding = binding();
     var runtime = localRuntime();
     runtime.compactThread(idleCompaction(head(), binding.preparation(), identity()));
-    UUID headBeforeCompact = head();
+    Long headBeforeCompact = head();
     int turnCountBeforeCompact =
         store.readSnapshot(tx -> tx.entries().loadPathMetrics(headBeforeCompact).turnCount());
-    UUID compactionStartId =
+    Long compactionStartId =
         store.readSnapshot(
             tx -> {
-              UUID currentHead = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
+              Long currentHead = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
               return tx.entries().loadPath(currentHead).openCompactionStart().orElseThrow().id();
             });
     if (withNativeResult) {
@@ -1279,7 +1280,7 @@ class LocalAppendPostgresqlTest {
     var path =
         store.readSnapshot(
             tx -> {
-              UUID head = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
+              Long head = tx.threads().find(seed.threadId()).orElseThrow().headEntryId();
               return tx.entries().loadPath(head);
             });
     assertEquals(ThreadExecutionControl.STOPPED, stopped.thread().executionControl());
@@ -1316,7 +1317,7 @@ class LocalAppendPostgresqlTest {
     completeTurn();
     var binding = binding();
     assertEquals("native-append", binding.nativeSessionId());
-    UUID oldHead = head();
+    Long oldHead = head();
     String changed = changedPreparation();
     var runtime = localRuntime();
     DomainException conflict =
@@ -1340,7 +1341,7 @@ class LocalAppendPostgresqlTest {
   void changedHistoryHeadRejectsIdleCompaction() {
     completeTurn();
     var binding = binding();
-    UUID oldHead = head();
+    Long oldHead = head();
     submitStart(2, binding.preparation());
     var next = advanceThread();
     assertNotEquals(oldHead, head());
@@ -1395,7 +1396,7 @@ class LocalAppendPostgresqlTest {
     return store.readSnapshot(tx -> privateStore(tx).binding(seed.threadId()).orElseThrow());
   }
 
-  private UUID head() {
+  private Long head() {
     return store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().headEntryId());
   }
 
@@ -1407,7 +1408,7 @@ class LocalAppendPostgresqlTest {
   }
 
   private CompactThreadCommand.Idle idleCompaction(
-      UUID expectedHead, String preparationJson, TurnIdentity identity) {
+      Long expectedHead, String preparationJson, TurnIdentity identity) {
     return new CompactThreadCommand.Idle(
         seed.threadId(),
         identity.actorId(),
@@ -1517,7 +1518,7 @@ class LocalAppendPostgresqlTest {
           var wrongActor =
               new CompactThreadCommand.Idle(
                   thread.id(),
-                  UUID.randomUUID(),
+                  nextTestId(),
                   thread.headEntryId(),
                   identity.agent(),
                   identity.placement(),
@@ -1603,7 +1604,7 @@ class LocalAppendPostgresqlTest {
         "\"type\":\"step\",\"step\":1,\"continues\":false",
         "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
     exit();
-    UUID session =
+    Long session =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().sessionId());
     var runtime =
         new HarnessRuntime(

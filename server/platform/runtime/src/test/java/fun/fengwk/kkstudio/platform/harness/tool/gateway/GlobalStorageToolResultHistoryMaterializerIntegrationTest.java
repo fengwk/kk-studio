@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,6 +35,7 @@ import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageS3TestConfiguration;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.io.ByteArrayInputStream;
@@ -54,11 +56,12 @@ import java.util.UUID;
     })
 class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends PostgresSpringTestSupport {
 
-  private static final UUID SESSION_ID = new UUID(0L, 7001L);
+  private static final Long SESSION_ID = 7001L;
 
   @Autowired private GlobalStorageToolResultHistoryMaterializer materializer;
   @Autowired private StorageUploadService uploadService;
   @Autowired private SessionBlobRefManager refManager;
+  @Autowired private StorageFileGrants grants;
   @Autowired private StorageBlobManager blobManager;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
@@ -95,7 +98,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
 
     ResourceResultContent content =
         assertInstanceOf(ResourceResultContent.class, stable.contents().getFirst());
-    assertEquals(staged.blobId(), content.resource().sessionBlobId());
+    assertEquals(staged.blobId(), grants.resolve(content.resource().fileToken()).orElseThrow());
     assertEquals("result.txt", content.resource().name());
     assertEquals("hello\nworld", content.preview());
     assertEquals(bytes.length, content.resource().size());
@@ -161,10 +164,10 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
   }
 
   @Test
-  void rejectsTextReferenceToBlobNotAlreadyHeldBySession() {
+  void rejectsTextReferenceWithoutValidFileToken() {
     StorageUploadService.StagedUpload staged =
         stage("private.txt", "text/plain", "private".getBytes(StandardCharsets.UTF_8));
-    String text = "resource://files/" + staged.blobId();
+    String text = "resource://files/" + UUID.randomUUID();
 
     assertThrows(
         ToolOutcomeMaterializationException.class,
@@ -182,7 +185,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
   }
 
   @Test
-  void secondUsersSessionCannotClaimResourceHeldOnlyByFirstUsersSession() {
+  void secondUsersSessionCannotClaimPrivateResourceWithoutFileToken() {
     TwoUserSessions users = createTwoUserSessions();
     StorageUploadService.StagedUpload staged =
         stage("first-user.txt", "text/plain", "private".getBytes(StandardCharsets.UTF_8));
@@ -195,7 +198,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
                 users.secondSession(),
                 new ToolResult(
                     "call-1",
-                    List.of(new TextResultContent("resource://files/" + staged.blobId())),
+                    List.of(new TextResultContent("resource://files/" + UUID.randomUUID())),
                     false,
                     "{}")));
 
@@ -204,7 +207,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
   }
 
   @Test
-  void secondUsersMessageCannotReferenceBlobHeldOnlyByFirstUsersSession() {
+  void secondUsersMessageCannotReferencePrivateResourceWithoutFileToken() {
     TwoUserSessions users = createTwoUserSessions();
     StorageUploadService.StagedUpload staged =
         stage("first-user.txt", "text/plain", "private".getBytes(StandardCharsets.UTF_8));
@@ -212,12 +215,12 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
     var messageUploads = mock(StorageUploadService.class);
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
-            refManager, blobManager, messageUploads, () -> ImageInputTier.P720, () -> 2);
+            refManager, blobManager, messageUploads, () -> ImageInputTier.P720, () -> 2, grants);
     UserMessageCommandPayload command =
         new UserMessageCommandPayload(
             new AgentMessage(
                 AgentMessageRole.USER,
-                List.of(new TextMessageContent("resource://files/" + staged.blobId()))));
+                List.of(new TextMessageContent("resource://files/" + UUID.randomUUID()))));
 
     assertThrows(
         DomainException.class,
@@ -259,13 +262,13 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
   }
 
   private TwoUserSessions createTwoUserSessions() {
-    UUID firstUser = UUID.randomUUID();
-    UUID secondUser = UUID.randomUUID();
-    UUID firstSpace = UUID.randomUUID();
-    UUID secondSpace = UUID.randomUUID();
-    UUID firstEnvironment = UUID.randomUUID();
-    UUID secondEnvironment = UUID.randomUUID();
-    UUID secondSession = UUID.randomUUID();
+    Long firstUser = nextTestId();
+    Long secondUser = nextTestId();
+    Long firstSpace = nextTestId();
+    Long secondSpace = nextTestId();
+    Long firstEnvironment = nextTestId();
+    Long secondEnvironment = nextTestId();
+    Long secondSession = nextTestId();
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
         firstUser,
@@ -313,18 +316,18 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
     return new TwoUserSessions(firstUser, secondUser, secondSession);
   }
 
-  private UUID spaceOwner(UUID sessionId) {
+  private Long spaceOwner(Long sessionId) {
     return jdbc.queryForObject(
         "select m.user_id from chat_space_session i"
             + " join chat_space_member m on m.space_id = i.space_id"
             + " where i.session_id = ? and m.role = 'OWNER'",
-        UUID.class,
+        Long.class,
         sessionId);
   }
 
-  private record TwoUserSessions(UUID firstUser, UUID secondUser, UUID secondSession) {}
+  private record TwoUserSessions(Long firstUser, Long secondUser, Long secondSession) {}
 
-  private int countSessionRef(UUID sessionId, UUID blobId) {
+  private int countSessionRef(Long sessionId, Long blobId) {
     return jdbc.queryForObject(
         "select count(*) from session_blob_ref where session_id = ? and blob_id = ?",
         Integer.class,
@@ -336,7 +339,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
     return inTransaction(SESSION_ID, result);
   }
 
-  private ToolResult inTransaction(UUID sessionId, ToolResult result) {
+  private ToolResult inTransaction(Long sessionId, ToolResult result) {
     return transaction.execute(status -> materializer.materialize(sessionId, "tool", result));
   }
 }

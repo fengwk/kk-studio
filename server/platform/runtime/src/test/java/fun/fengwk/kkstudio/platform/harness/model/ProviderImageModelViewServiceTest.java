@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.model;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -30,15 +31,14 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.InputStream;
-import java.util.UUID;
 
 class ProviderImageModelViewServiceTest {
 
   @Test
   void persistsScaledViewAndReusesItForTheSameSourceAndTier() throws Exception {
-    UUID sourceBlobId = UUID.randomUUID();
-    UUID uploadId = UUID.randomUUID();
-    UUID viewBlobId = UUID.randomUUID();
+    Long sourceBlobId = nextTestId();
+    Long uploadId = nextTestId();
+    Long viewBlobId = nextTestId();
     byte[] sourceBytes = TestImages.png(4000, 2000);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     when(contentService.readBlobContent(
@@ -103,7 +103,7 @@ class ProviderImageModelViewServiceTest {
 
   @Test
   void originalWithinTierReturnsOriginalWithoutCreatingAStoredView() {
-    UUID sourceBlobId = UUID.randomUUID();
+    Long sourceBlobId = nextTestId();
     byte[] sourceBytes = TestImages.png(320, 200);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);
     when(contentService.readBlobContent(

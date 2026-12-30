@@ -53,7 +53,7 @@ class CanonicalPathPermissionTest {
         new ToolBinding(
             new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
             EnvironmentSupport.ROUTED,
-            EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+            EnvironmentId.parse("1118481"),
             "dev",
             cwd);
     ToolCall raw =

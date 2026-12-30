@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.Mockito.mock;
 
@@ -55,7 +56,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -68,13 +68,13 @@ final class ToolGatewayTestSupport {
 
   static final EnvironmentId ENV_A = TestEnvironments.environmentId("env-1");
   static final EnvironmentId ENV_B = TestEnvironments.environmentId("env-2");
-  static final UUID INVOCATION_ID = new UUID(0L, 42L);
-  static final UUID THREAD_ID = new UUID(0L, 7L);
-  static final UUID SESSION_ID = new UUID(0L, 9L);
-  static final UUID ROOT_SESSION_ID = new UUID(0L, 12L);
-  static final UUID ASSISTANT_ENTRY_ID = new UUID(0L, 13L);
-  static final UUID TURN_ID = new UUID(0L, 14L);
-  static final UUID TURN_START_ENTRY_ID = new UUID(0L, 15L);
+  static final Long INVOCATION_ID = 42L;
+  static final Long THREAD_ID = 7L;
+  static final Long SESSION_ID = 9L;
+  static final Long ROOT_SESSION_ID = 12L;
+  static final Long ASSISTANT_ENTRY_ID = 13L;
+  static final Long TURN_ID = 14L;
+  static final Long TURN_START_ENTRY_ID = 15L;
 
   /** 测试默认的工具资源单对象上限（与生产默认一致）。 */
   static final int RESOURCE_MAX_BYTES = 16 * 1024 * 1024;
@@ -166,7 +166,7 @@ final class ToolGatewayTestSupport {
   static ToolGateway.Execution execution(
       ToolInvocationRequest request, ToolGateway.RemoteExecutionObserver remoteExecutions) {
     return new ToolGateway.Execution(
-        INVOCATION_ID, scope(), request, ToolApproval.notRequired(), remoteExecutions);
+        INVOCATION_ID, scope(), request, ToolApproval.notRequired(), remoteExecutions, 43L);
   }
 
   static ToolExecutionGateway gateway(
@@ -221,7 +221,8 @@ final class ToolGatewayTestSupport {
         () -> outputLimitBytes,
         OVERLOAD_RETRY_DELAY,
         TEST_CLOCK,
-        admission);
+        admission,
+        () -> nextTestId());
   }
 
   static ToolExecutionGateway gateway(
@@ -291,19 +292,19 @@ final class ToolGatewayTestSupport {
 
   /** 显式记录每次远端执行登记与确认的观察者，不作为生产登记实现的替身。 */
   static final class RecordingRemoteExecutions implements ToolGateway.RemoteExecutionObserver {
-    final List<UUID> startAttempts = new CopyOnWriteArrayList<>();
-    final List<UUID> started = new CopyOnWriteArrayList<>();
+    final List<Long> startAttempts = new CopyOnWriteArrayList<>();
+    final List<Long> started = new CopyOnWriteArrayList<>();
     final List<EnvironmentId> startedEnvironments = new CopyOnWriteArrayList<>();
-    final List<UUID> exitConfirmed = new CopyOnWriteArrayList<>();
-    final List<UUID> notStartedConfirmed = new CopyOnWriteArrayList<>();
+    final List<Long> exitConfirmed = new CopyOnWriteArrayList<>();
+    final List<Long> notStartedConfirmed = new CopyOnWriteArrayList<>();
     volatile boolean allowStart = true;
     volatile RuntimeException confirmExitFailure;
     volatile RuntimeException confirmNotStartedFailure;
-    volatile Consumer<UUID> tryStartHook = remoteExecutionId -> {};
+    volatile Consumer<Long> tryStartHook = remoteExecutionId -> {};
 
     @Override
     public boolean tryStart(
-        UUID remoteExecutionId, EnvironmentId environmentId, String capability) {
+        Long remoteExecutionId, EnvironmentId environmentId, String capability) {
       startAttempts.add(remoteExecutionId);
       tryStartHook.accept(remoteExecutionId);
       if (!allowStart) {
@@ -317,13 +318,13 @@ final class ToolGatewayTestSupport {
     }
 
     @Override
-    public void confirmExit(UUID remoteExecutionId) {
+    public void confirmExit(Long remoteExecutionId) {
       exitConfirmed.add(remoteExecutionId);
       throwIfPresent(confirmExitFailure);
     }
 
     @Override
-    public void confirmNotStarted(UUID remoteExecutionId) {
+    public void confirmNotStarted(Long remoteExecutionId) {
       notStartedConfirmed.add(remoteExecutionId);
       throwIfPresent(confirmNotStartedFailure);
     }
@@ -474,7 +475,7 @@ final class ToolGatewayTestSupport {
 
     record AttachRecord(
         EnvironmentId environmentId,
-        UUID remoteExecutionId,
+        Long remoteExecutionId,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {}
 
@@ -523,7 +524,7 @@ final class ToolGatewayTestSupport {
     @Override
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
-        UUID invocationId,
+        Long invocationId,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {
       attaches.add(new AttachRecord(environmentId, invocationId, capability, listener));
@@ -576,7 +577,7 @@ final class ToolGatewayTestSupport {
       byte[] payload = content.clone();
       puts.add(new PutRecord(mediaType, name, payload));
       return new ResourceRef(
-          ResourceRef.blobUploadUri(UUID.randomUUID()),
+          ResourceRef.blobUploadUri(nextTestId()),
           mediaType,
           name,
           (long) payload.length,

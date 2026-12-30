@@ -46,7 +46,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 final class HarnessRuntimeResponseMapperTestSupport {
 
@@ -54,8 +53,8 @@ final class HarnessRuntimeResponseMapperTestSupport {
 
   private HarnessRuntimeResponseMapperTestSupport() {}
 
-  static UUID id(long value) {
-    return new UUID(0L, value);
+  static Long id(long value) {
+    return value;
   }
 
   static String idText(long value) {
@@ -159,7 +158,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
       long sequence,
       List<AgentMessageContent> outputContents,
       AssistantError error,
-      UUID resultEntryId,
+      Long resultEntryId,
       List<FailureProjection> failures) {
     return new GenerationProjection(
         id(10),
@@ -177,7 +176,7 @@ final class HarnessRuntimeResponseMapperTestSupport {
   }
 
   /** TURN_START 必须归属本次快照的 Thread；generation 归属校验要求二者一致。 */
-  static Entry turnStartEntryForThread(UUID threadId) {
+  static Entry turnStartEntryForThread(Long threadId) {
     return HarnessRuntimeTestFixtures.turnStartEntry(threadId);
   }
 
@@ -253,11 +252,9 @@ final class HarnessRuntimeResponseMapperTestSupport {
     return new ToolBinding(
         new AgentToolDefinition(descriptor(), ToolVisibility.SELECTABLE),
         EnvironmentSupport.REQUIRED,
-        EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+        EnvironmentId.parse("1118481"),
         "test-env",
-        (EnvironmentId.parse("11111111-1111-1111-1111-111111111111")) == null
-            ? null
-            : "/workspace");
+        (EnvironmentId.parse("1118481")) == null ? null : "/workspace");
   }
 
   static ToolBinding hostToolBinding() {

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.local;
 import static fun.fengwk.kkstudio.harness.local.LocalStepCheckpoint.initial;
 import static fun.fengwk.kkstudio.harness.local.LocalStepProtocol.decode;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.privateStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.resetStore;
 import static fun.fengwk.kkstudio.platform.harness.store.LocalTurnStoreTestSupport.seedEnvironment;
@@ -83,8 +84,8 @@ class LocalHistoryWriterPostgresqlTest {
     assertEquals(17, scenarios.size());
     for (var scenario : scenarios) {
       var store = resetStore();
-      UUID runId = UUID.randomUUID();
-      var env = EnvironmentId.of(UUID.randomUUID());
+      Long runId = nextTestId();
+      var env = EnvironmentId.of(nextTestId());
       seedEnvironment(env.value());
       var seed = seedLocalTurn(store, env, runId);
       var projector = new LocalStepProjector(runId, scenario.path("runtime").asString());
@@ -266,7 +267,7 @@ class LocalHistoryWriterPostgresqlTest {
                 (TurnStartPayload) tx.entries().find(run.launchEntryId()).orElseThrow().payload();
             nextEntries.add(
                 new Entry(
-                    UUID.randomUUID(),
+                    nextTestId(),
                     run.sessionId(),
                     thread.headEntryId(),
                     new TurnStartPayload(
@@ -307,9 +308,9 @@ class LocalHistoryWriterPostgresqlTest {
   void finishesWithoutAnyNativeStep(String kind) {
     for (boolean requested : List.of(false, true)) {
       var store = resetStore();
-      var env = EnvironmentId.of(UUID.randomUUID());
+      var env = EnvironmentId.of(nextTestId());
       seedEnvironment(env.value());
-      UUID runId = UUID.randomUUID();
+      Long runId = nextTestId();
       var seed = seedLocalLaunch(store, env, runId);
       UUID close = requested ? UUID.randomUUID() : null;
       store.transaction(
@@ -368,9 +369,9 @@ class LocalHistoryWriterPostgresqlTest {
   @Test
   void recordsCompactionWithinAndBetweenStepsAndPreservesGapMarkers() {
     var store = resetStore();
-    var env = EnvironmentId.of(UUID.randomUUID());
+    var env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     var seed = seedLocalTurn(store, env, runId);
     var nativeStep =
         new NativeStepMetadata("pi", "model", null, null, null, null, null, true, true);
@@ -434,9 +435,9 @@ class LocalHistoryWriterPostgresqlTest {
   @Test
   void recordsUnansweredLocalInputAsAnErrorStep() {
     var store = resetStore();
-    var env = EnvironmentId.of(UUID.randomUUID());
+    var env = EnvironmentId.of(nextTestId());
     seedEnvironment(env.value());
-    UUID runId = UUID.randomUUID();
+    Long runId = nextTestId();
     var seed = seedLocalTurn(store, env, runId);
     store.transaction(
         tx -> {

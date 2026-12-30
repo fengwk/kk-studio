@@ -39,10 +39,10 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
 
   private static final UUID NODE_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID NODE_B = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-  private static final UUID SESSION = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final UUID ENTRY = UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final UUID THREAD = UUID.fromString("33333333-3333-3333-3333-333333333333");
-  private static final UUID MESSAGE = UUID.fromString("44444444-4444-4444-4444-444444444444");
+  private static final Long SESSION = 1118481L;
+  private static final Long ENTRY = 2236962L;
+  private static final Long THREAD = 3355443L;
+  private static final Long MESSAGE = 4473924L;
   private static final String SECRET = "test-cluster-secret-0123456789abcdef";
   private static final Duration LEASE = Duration.ofSeconds(45);
   private static final Duration NOTIFICATION_QUIET_WINDOW = Duration.ofMillis(300);

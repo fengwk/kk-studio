@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -49,13 +50,12 @@ import java.util.UUID;
 /** Exercises host evidence through the production TurnPreparation boundary. */
 class BuiltinHostPreparationTest {
 
-  private static final UUID ENVIRONMENT_UUID =
-      UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(ENVIRONMENT_UUID);
-  private static final UUID SPACE_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final Long ENVIRONMENT_NUMBER = Long.valueOf(1118481L);
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(ENVIRONMENT_NUMBER);
+  private static final Long SPACE_ID = 2236962L;
   private static final UUID DAEMON_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
   private static final String CWD = "/work/project";
-  private static final List<UUID> SKILLS = List.of(UUID.randomUUID(), UUID.randomUUID());
+  private static final List<Long> SKILLS = List.of(nextTestId(), nextTestId());
   private static final String BUILTIN_AGENTS_MD_PATH = "/work/shared/AGENTS.md";
 
   @AfterEach
@@ -183,7 +183,7 @@ class BuiltinHostPreparationTest {
     var original = agent("[]");
     var selected = fixture.select(original, placement(), TurnPreparation.Purpose.MESSAGE);
     var prepared = fixture.preparation().prepare(selected);
-    fixture.environmentRepository().getById(ENVIRONMENT_UUID).setVersion(4L);
+    fixture.environmentRepository().getById(ENVIRONMENT_NUMBER).setVersion(4L);
     var current = fixture.select(original, placement(), TurnPreparation.Purpose.MESSAGE);
 
     var failure = assertThrows(DomainException.class, () -> fixture.freeze(prepared, current));
@@ -199,7 +199,7 @@ class BuiltinHostPreparationTest {
     EnvironmentRepository environments = mock(EnvironmentRepository.class);
     EnvironmentRegistry connections = mock(EnvironmentRegistry.class);
     Environment environment = new Environment();
-    environment.setId(ENVIRONMENT_UUID);
+    environment.setId(ENVIRONMENT_NUMBER);
     environment.setName("Work environment");
     environment.setNote("A test environment");
     environment.setVersion(3L);
@@ -208,7 +208,7 @@ class BuiltinHostPreparationTest {
       daemonConfig.setBuiltinAgentsMdPaths(builtinAgentsMdPaths);
       environment.setConfigJson(DaemonConfigCodec.write(daemonConfig));
     }
-    when(environments.getById(ENVIRONMENT_UUID)).thenReturn(environment);
+    when(environments.getById(ENVIRONMENT_NUMBER)).thenReturn(environment);
     DaemonHostInfo host =
         new DaemonHostInfo(
             DaemonOperatingSystem.LINUX, "UTC", "developer", "/srv/fixture-home", "/tmp", "x86_64");
@@ -264,8 +264,8 @@ class BuiltinHostPreparationTest {
   }
 
   private static AgentRuntime agent(String tools) {
-    UUID owner = UUID.randomUUID();
-    UUID agentId = UUID.randomUUID();
+    Long owner = nextTestId();
+    Long agentId = nextTestId();
     Agent agent =
         Agent.builder()
             .id(agentId)
@@ -281,7 +281,7 @@ class BuiltinHostPreparationTest {
   }
 
   private static Placement placement() {
-    return new Placement(ENVIRONMENT_UUID, new UUID(0L, 998L), CWD);
+    return new Placement(ENVIRONMENT_NUMBER, Long.valueOf(998L), CWD);
   }
 
   private record Fixture(
@@ -299,7 +299,7 @@ class BuiltinHostPreparationTest {
         return preparation.select(
             purpose,
             agent.ownerId(),
-            new TurnPreparation.Target(SPACE_ID, ENVIRONMENT_UUID),
+            new TurnPreparation.Target(SPACE_ID, ENVIRONMENT_NUMBER),
             SPACE_ID,
             placement,
             agent);

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.realtime;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -38,10 +39,10 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
 
   private static final UUID NODE_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID NODE_B = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-  private static final UUID SESSION = UUID.fromString("11111111-1111-1111-1111-111111111111");
-  private static final UUID ENTRY = UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final UUID THREAD = UUID.fromString("33333333-3333-3333-3333-333333333333");
-  private static final UUID OTHER_THREAD = UUID.fromString("44444444-4444-4444-4444-444444444444");
+  private static final Long SESSION = 1118481L;
+  private static final Long ENTRY = 2236962L;
+  private static final Long THREAD = 3355443L;
+  private static final Long OTHER_THREAD = 4473924L;
   private static final String SECRET = "test-cluster-secret-0123456789abcdef";
 
   private JdbcClient jdbc;
@@ -157,8 +158,8 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
     var owner = localService();
     owner.register(THREAD, () -> {});
     owner.register(OTHER_THREAD, () -> {});
-    UUID first = reversed ? OTHER_THREAD : THREAD;
-    UUID second = reversed ? THREAD : OTHER_THREAD;
+    Long first = reversed ? OTHER_THREAD : THREAD;
+    Long second = reversed ? THREAD : OTHER_THREAD;
     try (Connection deletion = newConnection();
         Connection observer = newConnection();
         var executor = Executors.newSingleThreadExecutor()) {
@@ -181,20 +182,20 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
   @Test
   @SuppressWarnings("unchecked")
   void lockedRowFallbackDoesNotStarveLaterBatchRenewals() throws Exception {
-    var ids = new ArrayList<UUID>();
+    var ids = new ArrayList<Long>();
     for (int i = 0; i < 200; i++) {
-      UUID id = UUID.randomUUID();
+      Long id = nextTestId();
       seedThread(id);
       ids.add(id);
     }
     var owner = localService();
-    for (UUID id : ids) {
+    for (Long id : ids) {
       owner.register(id, () -> {});
     }
     var field = RealtimeSubscriptionService.class.getDeclaredField("localThreads");
     field.setAccessible(true);
-    var order = new ArrayList<>(((Map<UUID, ?>) field.get(owner)).keySet());
-    List<UUID> laterBatch = order.subList(128, order.size());
+    var order = new ArrayList<>(((Map<Long, ?>) field.get(owner)).keySet());
+    List<Long> laterBatch = order.subList(128, order.size());
     String placeholders = String.join(",", Collections.nCopies(laterBatch.size(), "?"));
     Object[] params = Stream.concat(Stream.of(NODE_A), laterBatch.stream()).toArray();
     jdbc.sql(
@@ -255,7 +256,7 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
     }
   }
 
-  private static void deleteThread(Connection connection, UUID id) throws SQLException {
+  private static void deleteThread(Connection connection, Long id) throws SQLException {
     try (var statement = connection.prepareStatement("delete from harness_thread where id = ?")) {
       statement.setObject(1, id);
       assertEquals(1, statement.executeUpdate());
@@ -354,7 +355,7 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
     seedThread(THREAD);
   }
 
-  private void seedThread(UUID id) {
+  private void seedThread(Long id) {
     jdbc.sql(
             """
             insert into harness_thread

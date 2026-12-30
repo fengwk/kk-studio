@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.read;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -29,9 +30,9 @@ import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
 import javax.sql.DataSource;
@@ -42,26 +43,28 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
 /** Session 所属权和 Blob 引用校验先于外部流 IO；会话身份来自执行上下文而不是存储反查。 */
 class PlatformResourceContentReaderTest {
 
-  private SessionBlobRefManager refs;
+  private static final UUID FILE_TOKEN = new UUID(2, 1);
+  private StorageFileGrants refs;
   private StorageBlobManager blobManager;
   private StorageBlobContentService blobs;
   private PlatformResourceContentReader reader;
 
   @BeforeEach
   void setUp() {
-    refs = mock(SessionBlobRefManager.class);
+    refs = mock(StorageFileGrants.class);
     blobManager = mock(StorageBlobManager.class);
     blobs = mock(StorageBlobContentService.class);
     reader =
         new PlatformResourceContentReader(
-            refs, blobManager, blobs, TransactionOperations.withoutTransaction());
-    when(refs.contains(any(), any())).thenReturn(true);
+            blobManager, blobs, TransactionOperations.withoutTransaction(), refs);
+    when(refs.resolve(FILE_TOKEN)).thenReturn(Optional.of(5678L));
     when(blobManager.getBlob(any()))
         .thenAnswer(invocation -> activeBlob(invocation.getArgument(0)));
   }
@@ -69,7 +72,7 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：缺少会话身份或目标 Blob 时在入口拒绝，绝不进入存储层。 */
   @Test
   void rejectsMissingSessionOrBlobBeforeOpeningBlob() {
-    UUID id = UUID.randomUUID();
+    Long id = nextTestId();
     assertThrows(PlatformReadException.class, () -> read(null, id));
     assertThrows(PlatformReadException.class, () -> read(id, null));
     verifyNoInteractions(blobs);
@@ -78,15 +81,14 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：执行上下文必须携带冻结的消费者媒体能力，缺失时以明确错误拒绝而不是静默按文本处理。 */
   @Test
   void rejectsMissingFrozenMediaCapabilities() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     assertThrows(
         NullPointerException.class,
         () ->
             reader.readResource(
-                sessionId,
                 null,
-                blobId,
+                FILE_TOKEN,
                 null,
                 null,
                 null,
@@ -98,32 +100,32 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：deadline 为 null 时在入口直接拒绝。 */
   @Test
   void rejectsNullDeadline() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     assertThrows(
         NullPointerException.class,
         () ->
             reader.readResource(
-                sessionId, TurnMediaCapabilities.NONE, blobId, null, null, null, "resource", null));
+                TurnMediaCapabilities.NONE, FILE_TOKEN, null, null, null, "resource", null));
   }
 
   /** 测试意图：读取只能复用当前 Session 已建立的持有关系。 */
   @Test
   void readingResourceRequiresExistingSessionHold() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     when(blobs.withBlobStream(eq(blobId), any(), any())).thenReturn("1|blob-content");
 
     assertTrue(read(sessionId, blobId).contains("1|blob-content"));
-    verify(refs).contains(sessionId, blobId);
+    verify(refs).resolve(FILE_TOKEN);
   }
 
   /** 测试意图：无当前会话持有的全局 Blob ID 在 blob lookup 前拒绝。 */
   @Test
   void rejectsUnheldBlobBeforeLookup() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
-    when(refs.contains(sessionId, blobId)).thenReturn(false);
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
+    when(refs.resolve(FILE_TOKEN)).thenReturn(Optional.empty());
     assertThrows(PlatformReadException.class, () -> read(sessionId, blobId));
     verify(blobManager, never()).getBlob(blobId);
     verifyNoInteractions(blobs);
@@ -132,8 +134,8 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：不存在或已释放的资源不会被读取。 */
   @Test
   void rejectsMissingBlob() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     when(blobManager.getBlob(blobId)).thenReturn(null);
     assertTrue(
         assertThrows(PlatformReadException.class, () -> read(sessionId, blobId))
@@ -145,8 +147,8 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：存储异常、空结果与非法编码分别输出明确错误，不能产生伪造的空文本。 */
   @Test
   void reportsUnavailableAndInvalidContent() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     assertTrue(
         assertThrows(PlatformReadException.class, () -> read(sessionId, blobId))
             .getMessage()
@@ -176,8 +178,8 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：缺少 MIME 元数据时按普通文本读取，避免空类型触发媒体送达路径。 */
   @Test
   void readsBlobWithMissingMediaTypeAsText() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     StorageBlob blob = activeBlob(blobId);
     blob.setMediaType(null);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
@@ -189,8 +191,8 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：底层 Blob 缺失转换为资源 404，其它领域错误原样传播。 */
   @Test
   void mapsMissingBlobAndPreservesOtherDomainErrors() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     when(blobs.withBlobStream(eq(blobId), any(), any()))
         .thenThrow(DomainException.notFound("blob"));
     assertTrue(
@@ -206,8 +208,8 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：只在保留 Blob 流的生命周期内执行文本窗口投影。 */
   @Test
   void formatsAuthorizedStream() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     when(blobs.withBlobStream(eq(blobId), any(), any()))
         .thenAnswer(
             invocation -> {
@@ -220,8 +222,8 @@ class PlatformResourceContentReaderTest {
 
   @Test
   void consumesStreamOutsideTransaction() throws SQLException {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     DataSource dataSource = mock(DataSource.class);
     when(dataSource.getConnection())
         .thenAnswer(
@@ -231,11 +233,11 @@ class PlatformResourceContentReaderTest {
               return connection;
             });
     var transactions = new DataSourceTransactionManager(dataSource);
-    when(refs.contains(sessionId, blobId))
+    when(refs.resolve(FILE_TOKEN))
         .thenAnswer(
             invocation -> {
               assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
-              return true;
+              return Optional.of(blobId);
             });
     when(blobs.withBlobStream(eq(blobId), any(), any()))
         .thenAnswer(
@@ -250,7 +252,7 @@ class PlatformResourceContentReaderTest {
     try (var context = new AnnotationConfigApplicationContext()) {
       context.register(PlatformReadConfiguration.class, TransactionConfiguration.class);
       context.registerBean(PlatformTransactionManager.class, () -> transactions);
-      context.registerBean(SessionBlobRefManager.class, () -> refs);
+      context.registerBean(StorageFileGrants.class, () -> refs);
       context.registerBean(StorageBlobManager.class, () -> blobManager);
       context.registerBean(StorageBlobContentService.class, () -> blobs);
       context.refresh();
@@ -273,8 +275,8 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：读取预算由入口传入并在各阶段复用同一对象，资源查询耗时计入同一预算。 */
   @Test
   void passesSameDeadlineAndMeasuresAuthCost() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     ReadDeadline entryDeadline = ReadDeadline.after(Duration.ofSeconds(60));
     // Blob metadata lookup is part of the same read deadline.
     when(blobManager.getBlob(blobId))
@@ -300,8 +302,8 @@ class PlatformResourceContentReaderTest {
   /** 测试意图：超时与取消以可区分消息对外表达，不能退化成通用读取失败。 */
   @Test
   void mapsTimeoutAndInterruptFailures() {
-    UUID sessionId = UUID.randomUUID();
-    UUID blobId = UUID.randomUUID();
+    Long sessionId = nextTestId();
+    Long blobId = 5678L;
     when(blobs.withBlobStream(eq(blobId), any(), any()))
         .thenThrow(new StorageReadTimeoutException("blob read timed out: " + blobId));
     assertTrue(
@@ -317,7 +319,7 @@ class PlatformResourceContentReaderTest {
             .contains("resource read interrupted"));
   }
 
-  private static StorageBlob activeBlob(UUID blobId) {
+  private static StorageBlob activeBlob(Long blobId) {
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setMediaType("text/plain");
@@ -336,14 +338,14 @@ class PlatformResourceContentReaderTest {
     }
   }
 
-  private String read(UUID sessionId, UUID blobId) {
+  private String read(Long sessionId, Long blobId) {
     return read(sessionId, blobId, ReadDeadline.after(Duration.ofSeconds(60)));
   }
 
-  private String read(UUID sessionId, UUID blobId, ReadDeadline deadline) {
+  private String read(Long sessionId, Long blobId, ReadDeadline deadline) {
     PlatformResourceContentReader.ResourceRead result =
         reader.readResource(
-            sessionId, TurnMediaCapabilities.NONE, blobId, null, null, null, "resource", deadline);
+            TurnMediaCapabilities.NONE, FILE_TOKEN, null, null, null, "resource", deadline);
     return switch (result) {
       case PlatformResourceContentReader.ResourceRead.Text text -> text.text();
       case PlatformResourceContentReader.ResourceRead.Media media -> throw new AssertionError(

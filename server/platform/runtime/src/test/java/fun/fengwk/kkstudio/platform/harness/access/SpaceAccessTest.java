@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.access;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -24,7 +25,6 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 class SpaceAccessTest {
   @Test
@@ -37,14 +37,14 @@ class SpaceAccessTest {
             mock(JdbcClient.class),
             mock(EnvironmentAccessQuery.class),
             agents);
-    UUID owner = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
-    UUID root = UUID.randomUUID();
-    UUID middle = UUID.randomUUID();
-    UUID leaf = UUID.randomUUID();
+    Long owner = nextTestId();
+    Long space = nextTestId();
+    Long root = nextTestId();
+    Long middle = nextTestId();
+    Long leaf = nextTestId();
     var parent =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextTestId(),
             owner,
             space,
             new TurnIdentity.AgentRef(middle, owner, "builtin"),
@@ -53,7 +53,7 @@ class SpaceAccessTest {
             1);
     var child =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextTestId(),
             owner,
             space,
             new TurnIdentity.AgentRef(leaf, owner, "builtin"),
@@ -78,9 +78,9 @@ class SpaceAccessTest {
 
   @Test
   void evenPersonalEnvironmentUploadsRequireActiveMembershipAndAvailableAsset() {
-    UUID actor = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
-    UUID space = UUID.randomUUID();
+    Long actor = nextTestId();
+    Long environment = nextTestId();
+    Long space = nextTestId();
     var relations = mock(SpaceRelations.class);
     var environments = mock(EnvironmentAccessQuery.class);
     var jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);

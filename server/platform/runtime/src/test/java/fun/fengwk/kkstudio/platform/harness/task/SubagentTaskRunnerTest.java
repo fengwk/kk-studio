@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.task;
 
+import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -43,7 +44,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -51,23 +51,23 @@ import java.util.function.Function;
 class SubagentTaskRunnerTest {
 
   private static final String AGENT = "alpha";
-  private static final UUID OWNER_ID = UUID.randomUUID();
-  private static final UUID TARGET_AGENT_ID = UUID.randomUUID();
+  private static final Long OWNER_ID = nextTestId();
+  private static final Long TARGET_AGENT_ID = nextTestId();
   private static final Instant NOW = Instant.parse("2026-06-01T00:00:00Z");
 
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SubagentTurnAdmission admission = mock(SubagentTurnAdmission.class);
   private final TurnPreparation preparation = mock(TurnPreparation.class);
-  private final UUID parentThreadId = UUID.randomUUID();
-  private final UUID rootThreadId = UUID.randomUUID();
-  private final UUID invocationId = UUID.randomUUID();
-  private final UUID parentHeadEntryId = UUID.randomUUID();
-  private final UUID rootSessionId = UUID.randomUUID();
-  private final UUID parentActorId = UUID.randomUUID();
-  private final UUID parentSpaceId = UUID.randomUUID();
-  private final UUID parentAgentId = UUID.randomUUID();
+  private final Long parentThreadId = nextTestId();
+  private final Long rootThreadId = nextTestId();
+  private final Long invocationId = nextTestId();
+  private final Long parentHeadEntryId = nextTestId();
+  private final Long rootSessionId = nextTestId();
+  private final Long parentActorId = nextTestId();
+  private final Long parentSpaceId = nextTestId();
+  private final Long parentAgentId = nextTestId();
   private final TurnIdentity.Placement parentPlacement =
-      new TurnIdentity.Placement(UUID.randomUUID(), new UUID(0L, 998L), "/parent/workspace");
+      new TurnIdentity.Placement(nextTestId(), Long.valueOf(998L), "/parent/workspace");
   private TurnIdentity parentIdentity;
 
   @BeforeEach
@@ -75,7 +75,7 @@ class SubagentTaskRunnerTest {
   void setUp() {
     parentIdentity =
         new TurnIdentity(
-            UUID.randomUUID(),
+            nextTestId(),
             parentActorId,
             parentSpaceId,
             new TurnIdentity.AgentRef(parentAgentId, OWNER_ID, "builtin"),
@@ -110,7 +110,8 @@ class SubagentTaskRunnerTest {
   }
 
   private SubagentTaskRunner runner(SubagentConfig config) {
-    return new SubagentTaskRunner(() -> runtime, admission, preparation, () -> config);
+    return new SubagentTaskRunner(
+        () -> runtime, admission, preparation, () -> config, () -> nextTestId());
   }
 
   private static SubagentConfig config() {
@@ -118,7 +119,7 @@ class SubagentTaskRunnerTest {
   }
 
   private SubagentTaskRequest taskRequest(
-      Integer maxTurns, UUID resumeThreadId, String type, String title) {
+      Integer maxTurns, Long resumeThreadId, String type, String title) {
     return new SubagentTaskRequest(
         invocationId,
         parentThreadId,
@@ -127,10 +128,11 @@ class SubagentTaskRunnerTest {
         maxTurns,
         resumeThreadId,
         title,
-        "call-1");
+        "call-1",
+        resumeThreadId == null ? nextTestId() : null);
   }
 
-  private void stubTarget(List<String> allowed, UUID environment) {
+  private void stubTarget(List<String> allowed, Long environment) {
     when(admission.currentAgent(parentAgentId, OWNER_ID))
         .thenReturn(parentRuntime(parentAgentId, allowed, environment));
     stubSelection(childRuntime());
@@ -198,13 +200,12 @@ class SubagentTaskRunnerTest {
 
   @Test
   void resumeSelectsBeforeAppendAndReturnsAppendWithoutPrepare() {
-    UUID childId = UUID.randomUUID();
+    Long childId = nextTestId();
     SubagentTaskRequest request = taskRequest(null, childId, null, null);
     stubTarget(List.of(AGENT), null);
     when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
         .thenReturn(Optional.of(TARGET_AGENT_ID));
-    SubagentTaskReceipt appended =
-        new SubagentTaskReceipt(childId, UUID.randomUUID(), "existing", true);
+    SubagentTaskReceipt appended = new SubagentTaskReceipt(childId, nextTestId(), "existing", true);
     when(runtime.appendSubagentTask(any())).thenReturn(Optional.of(appended));
 
     assertEquals(appended, runner(config()).accept(request));
@@ -220,7 +221,7 @@ class SubagentTaskRunnerTest {
 
   @Test
   void invalidResumeThreadUsesDedicatedMessage() {
-    UUID childId = UUID.randomUUID();
+    Long childId = nextTestId();
     when(runtime.findSubagentBranchAgentId(childId, parentThreadId)).thenReturn(Optional.empty());
     SubagentTaskRejectedException rejected =
         assertThrows(
@@ -232,9 +233,9 @@ class SubagentTaskRunnerTest {
 
   @Test
   void resumeRoleMismatchAndRoleChangeKeepExistingMessages() {
-    UUID childId = UUID.randomUUID();
+    Long childId = nextTestId();
     stubTarget(List.of(AGENT), null);
-    UUID otherAgent = UUID.randomUUID();
+    Long otherAgent = nextTestId();
     when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
         .thenReturn(Optional.of(otherAgent));
     SubagentTaskRejectedException notAllowed =
@@ -257,8 +258,8 @@ class SubagentTaskRunnerTest {
 
   @Test
   void roleChangeToAllowedOtherSubagentIsRejected() {
-    UUID childId = UUID.randomUUID();
-    UUID otherId = UUID.randomUUID();
+    Long childId = nextTestId();
+    Long otherId = nextTestId();
     AgentRuntime.SubagentRuntime other =
         new AgentRuntime.SubagentRuntime(otherId, "beta", "beta", null);
     Agent agent =
@@ -284,9 +285,9 @@ class SubagentTaskRunnerTest {
 
   @Test
   void targetEnvironmentAndAllowListMessagesArePreserved() {
-    UUID envId = UUID.randomUUID();
+    Long envId = nextTestId();
     AgentRuntime.SubagentRuntime remote =
-        new AgentRuntime.SubagentRuntime(UUID.randomUUID(), "remote", "remote", envId);
+        new AgentRuntime.SubagentRuntime(nextTestId(), "remote", "remote", envId);
     Agent parent =
         Agent.builder()
             .id(parentAgentId)
@@ -323,7 +324,7 @@ class SubagentTaskRunnerTest {
 
   @Test
   void resumeAppendMissPreparesAndStartsNewTaskOnChildWithPassedThreadHead() {
-    UUID childId = UUID.randomUUID();
+    Long childId = nextTestId();
     SubagentTaskRequest request = taskRequest(6, childId, null, "continued");
     stubTarget(List.of(AGENT), null);
     when(runtime.findSubagentBranchAgentId(childId, parentThreadId))
@@ -350,7 +351,7 @@ class SubagentTaskRunnerTest {
     assertEquals(4, start.maxConcurrentChildren());
     assertEquals(Integer.MAX_VALUE, start.maxConcurrentThreads());
 
-    ThreadState locked = threadState(childId, UUID.randomUUID(), UUID.randomUUID());
+    ThreadState locked = threadState(childId, nextTestId(), nextTestId());
     UserMessageCommandPayload payload = start.input().apply(locked, 9L);
     assertEquals(parentActorId, payload.identity().actorId());
     assertEquals(9L, payload.identity().authorizationEpoch());
@@ -403,10 +404,10 @@ class SubagentTaskRunnerTest {
             () -> runner(config()).accept(taskRequest(null, null, AGENT, "Review"))));
   }
 
-  private static ThreadState threadState(UUID id, UUID parentId, UUID headId) {
+  private static ThreadState threadState(Long id, Long parentId, Long headId) {
     return new ThreadState(
         id,
-        UUID.randomUUID(),
+        nextTestId(),
         parentId,
         headId,
         null,
@@ -424,7 +425,7 @@ class SubagentTaskRunnerTest {
   }
 
   private static AgentRuntime parentRuntime(
-      UUID agentId, List<String> allowedSubagents, UUID environmentId) {
+      Long agentId, List<String> allowedSubagents, Long environmentId) {
     List<AgentRuntime.SubagentRuntime> subagents = new ArrayList<>();
     if (environmentId != null) {
       subagents.add(new AgentRuntime.SubagentRuntime(TARGET_AGENT_ID, AGENT, AGENT, environmentId));
@@ -435,7 +436,7 @@ class SubagentTaskRunnerTest {
       }
       subagents.add(
           new AgentRuntime.SubagentRuntime(
-              AGENT.equals(name) ? TARGET_AGENT_ID : UUID.randomUUID(), name, name, null));
+              AGENT.equals(name) ? TARGET_AGENT_ID : nextTestId(), name, name, null));
     }
     Agent agent =
         Agent.builder()

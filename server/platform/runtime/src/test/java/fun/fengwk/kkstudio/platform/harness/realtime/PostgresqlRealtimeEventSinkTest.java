@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 class PostgresqlRealtimeEventSinkTest {
 
   private static final Instant NOW = Instant.parse("2026-08-05T00:00:00Z");
-  private static final UUID ORIGIN = id(900L);
+  private static final UUID ORIGIN = new UUID(0, 900L);
   private static final String TOPIC = "harness_realtime";
 
   private final RealtimeNotificationCodec codec = new RealtimeNotificationCodec();
@@ -125,7 +125,7 @@ class PostgresqlRealtimeEventSinkTest {
     RecordingNotificationBus bus = new RecordingNotificationBus();
     PostgresqlRealtimeEventSink sink =
         new PostgresqlRealtimeEventSink(bus, codec, ORIGIN, payloadBuffer);
-    RealtimeEvent.ToolPartial event = toolPartial(id(99L));
+    RealtimeEvent.ToolPartial event = toolPartial(new UUID(0, 99L));
 
     sink.append(event);
 
@@ -134,7 +134,7 @@ class PostgresqlRealtimeEventSinkTest {
         assertInstanceOf(
             RealtimeNotificationCodec.Envelope.Event.class, codec.decode(bus.payloads.getFirst()));
     assertEquals(event, notification.event());
-    assertEquals(id(99L), ((RealtimeEvent.ToolPartial) notification.event()).eventId());
+    assertEquals(new UUID(0, 99L), ((RealtimeEvent.ToolPartial) notification.event()).eventId());
   }
 
   /** Publication failures propagate to the existing Runtime append boundary. */
