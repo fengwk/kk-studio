@@ -55,7 +55,7 @@ type CodeServerManager interface {
 	Session() *CodeServerSession
 	Stop(context.Context) error
 	Close(context.Context) error
-	RegisterView(context.Context, string, int64, string) (*ManagedViewInspection, error)
+	RegisterView(context.Context, uint64, string, int64, string) (*ManagedViewInspection, error)
 	InspectView(context.Context, string, int64) (*ManagedViewInspection, error)
 	CloseView(context.Context, string, int64, ManagedViewCloseMode) (*ManagedViewCloseResult, error)
 	ListViews(context.Context) ([]ManagedViewInspection, error)

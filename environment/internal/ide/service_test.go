@@ -3254,11 +3254,15 @@ func (m *fakeCodeServerManager) Close(context.Context) error {
 	defer m.mu.Unlock()
 	return m.closeErr
 }
-func (m *fakeCodeServerManager) RegisterView(_ context.Context, viewID string, epoch int64, workspace string) (*ManagedViewInspection, error) {
+func (m *fakeCodeServerManager) RegisterView(_ context.Context, generation uint64, viewID string, epoch int64, workspace string) (*ManagedViewInspection, error) {
 	if m.registerBeforeHook != nil {
 		m.registerBeforeHook()
 	}
 	m.mu.Lock()
+	if m.session == nil || m.session.Generation != generation {
+		m.mu.Unlock()
+		return nil, NewError("code-server generation changed during view registration", "BUSY")
+	}
 	m.registerCalls++
 	mode := m.registerMode
 	hook := m.registerHook

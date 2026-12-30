@@ -72,7 +72,7 @@ func TestCodeServerViewManagementAPI(t *testing.T) {
 	defer server.Close()
 	manager := managementTestManager(t, server)
 	ctx := context.Background()
-	registered, err := manager.RegisterView(ctx, viewID, 7, workspace)
+	registered, err := manager.RegisterView(ctx, manager.Session().Generation, viewID, 7, workspace)
 	if err != nil || registered.ViewID != viewID || registered.BindingEpoch != "7" {
 		t.Fatalf("register=%+v err=%v", registered, err)
 	}
@@ -91,10 +91,10 @@ func TestCodeServerViewManagementAPI(t *testing.T) {
 	if requests != 4 {
 		t.Fatalf("management requests=%d", requests)
 	}
-	if _, err := manager.RegisterView(ctx, "invalid", 7, workspace); err == nil {
+	if _, err := manager.RegisterView(ctx, manager.Session().Generation, "invalid", 7, workspace); err == nil {
 		t.Fatal("invalid view ID accepted")
 	}
-	if _, err := manager.RegisterView(ctx, viewID, 0, workspace); err == nil {
+	if _, err := manager.RegisterView(ctx, manager.Session().Generation, viewID, 0, workspace); err == nil {
 		t.Fatal("invalid binding epoch accepted")
 	}
 }
@@ -173,7 +173,7 @@ func TestManagementResponsesRejectInvalidShapes(t *testing.T) {
 	if _, err := manager.InspectView(context.Background(), viewID, 1); FailureCode(err) != "UNAVAILABLE" {
 		t.Fatalf("invalid inspection=%v", err)
 	}
-	if _, err := manager.RegisterView(context.Background(), viewID, 1, "/workspace"); FailureCode(err) != "UNAVAILABLE" {
+	if _, err := manager.RegisterView(context.Background(), manager.Session().Generation, viewID, 1, "/workspace"); FailureCode(err) != "UNAVAILABLE" {
 		t.Fatalf("invalid registration=%v", err)
 	}
 	if _, err := manager.CloseView(context.Background(), viewID, 1, ManagedViewCloseDiscard); FailureCode(err) != "UNAVAILABLE" {
@@ -259,5 +259,5 @@ func managementTestManager(t *testing.T, server *httptest.Server) *codeServerMan
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &codeServerManager{session: &CodeServerSession{Host: "127.0.0.1", Port: port, ManagementToken: "management-secret"}, client: server.Client()}
+	return &codeServerManager{session: &CodeServerSession{Host: "127.0.0.1", Port: port, Generation: 1, ManagementToken: "management-secret"}, client: server.Client()}
 }

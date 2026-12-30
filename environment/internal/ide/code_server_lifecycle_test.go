@@ -2,6 +2,7 @@ package ide
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -9,10 +10,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
+	"github.com/fengwk/kk-studio/environment/internal/protocol"
 )
 
 // Verifies inherited environment is preserved and bridge credentials are injected on each launch.
@@ -242,6 +245,200 @@ func TestSharedStartupCancellation(t *testing.T) {
 	}
 	if err := manager.Close(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type delayedWaiter struct {
+	context.Context
+	entered, release, rejoined chan struct{}
+	once                       sync.Once
+}
+
+func (w *delayedWaiter) Done() <-chan struct{} {
+	select {
+	case <-w.entered:
+		w.once.Do(func() { close(w.rejoined) })
+	default:
+		close(w.entered)
+		<-w.release
+	}
+	return w.Context.Done()
+}
+
+// A delayed waiter follows the current launch, not a stale attempt's failure.
+func TestSharedStartupDelayedWaiter(t *testing.T) {
+	root := t.TempDir()
+	installFakeDistribution(t, root)
+	first, second := make(chan struct{}), make(chan struct{})
+	allowFirst := sync.OnceFunc(func() { close(first) })
+	allowSecond := sync.OnceFunc(func() { close(second) })
+	supervisor := &fakeSupervisor{loginStatus: http.StatusUnauthorized, startHook: func(context.Context) { <-first }}
+	manager := NewCodeServerManager(fakeIDEConfig(root), supervisor, BridgeCredentials{})
+	defer manager.Close(context.Background())
+	defer allowFirst()
+	defer allowSecond()
+	waiter := &delayedWaiter{Context: t.Context(), entered: make(chan struct{}), release: make(chan struct{}), rejoined: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(waiter.release) })
+	defer release()
+	late := make(chan *CodeServerSession, 1)
+	go func() { session, _ := manager.EnsureStarted(waiter); late <- session }()
+	select {
+	case <-waiter.entered:
+	case <-time.After(startupTimeout):
+		t.Fatal("waiter did not enter A")
+	}
+	observer := newSignaledCancelContext()
+	defer observer.cancel()
+	failed := make(chan error, 1)
+	go func() { _, err := manager.EnsureStarted(observer); failed <- err }()
+	waitForSupervisorEntry(t, observer.entered, failed, "observer did not join A")
+	allowFirst()
+	if err := <-failed; FailureCode(err) != "UNAVAILABLE" {
+		t.Fatalf("A failure=%v", err)
+	}
+	started := make(chan struct{})
+	supervisor.loginStatus = 0
+	supervisor.startHook = func(context.Context) { close(started); <-second }
+	ready := make(chan error, 1)
+	go func() { _, err := manager.EnsureStarted(t.Context()); ready <- err }()
+	waitForSupervisorEntry(t, started, ready, "B did not start")
+	release()
+	select {
+	case <-waiter.rejoined:
+	case <-late:
+		t.Fatal("waiter returned before B was ready")
+	case <-time.After(startupTimeout):
+		t.Fatal("waiter did not join B")
+	}
+	allowSecond()
+	if err := <-ready; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-late; got == nil || *got != *manager.Session() || supervisor.count() != 2 {
+		t.Fatal("late waiter did not share the second launch")
+	}
+}
+
+type beforeRegisterManager struct {
+	CodeServerManager
+	beforeStart, beforeSession, beforeRegister func()
+}
+
+func (m *beforeRegisterManager) EnsureStarted(ctx context.Context) (*CodeServerSession, error) {
+	if m.beforeStart != nil {
+		m.beforeStart()
+	}
+	return m.CodeServerManager.EnsureStarted(ctx)
+}
+
+func (m *beforeRegisterManager) Session() *CodeServerSession {
+	if hook := m.beforeSession; hook != nil {
+		m.beforeSession = nil // The exit callback also reads Session.
+		hook()
+	}
+	return m.CodeServerManager.Session()
+}
+
+func (m *beforeRegisterManager) RegisterView(ctx context.Context, generation uint64, id string, epoch int64, workspace string) (*ManagedViewInspection, error) {
+	if m.beforeRegister != nil {
+		m.beforeRegister()
+	}
+	return m.CodeServerManager.RegisterView(ctx, generation, id, epoch, workspace)
+}
+
+// Recovery may complete before or after selecting the session for registration.
+func TestCreateExitBeforeRegistration(t *testing.T) {
+	for _, name := range []string{"stopped", "replaced", "create before session", "resume before session"} {
+		replace := name != "stopped"
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			installFakeDistribution(t, root)
+			var posts atomic.Int32
+			supervisor := &fakeSupervisor{managementHandler: func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				var view ManagedViewInspection
+				if err := json.NewDecoder(r.Body).Decode(&view); err != nil {
+					t.Error(err)
+					return
+				}
+				view.ViewID, view.State = expiryTestViewID, ManagedViewOpen
+				posts.Add(1)
+				_ = json.NewEncoder(w).Encode(view)
+			}}
+			cfg := fakeIDEConfig(root)
+			manager := NewCodeServerManager(cfg, supervisor, BridgeCredentials{})
+			exited := make(chan struct{})
+			var service *Service
+			wrapped := &beforeRegisterManager{CodeServerManager: manager}
+			exit := func() {
+				supervisor.mu.Lock()
+				proc := supervisor.proc
+				supervisor.mu.Unlock()
+				proc.exit <- native.ProcessExit{Code: intPointer(7)}
+				ctx, cancel := context.WithTimeout(t.Context(), startupTimeout)
+				defer cancel()
+				select {
+				case <-exited:
+				case <-ctx.Done():
+					t.Fatal("exit callback blocked")
+				}
+				if err := service.awaitReady(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if replace {
+					if _, err := manager.EnsureStarted(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			var err error
+			service, err = NewService(cfg, supervisor, ServiceOptions{DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Manager: wrapped})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer service.Close(context.Background())
+			manager.OnUnexpectedExit(func(uint64) { close(exited) })
+			directory, err := CanonicalDirectory(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			command := openCommandForTest(directory, expiryTestViewID, expiryTestClaimID)
+			switch name {
+			case "create before session":
+				if _, err := manager.EnsureStarted(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				wrapped.beforeStart = exit
+			case "resume before session":
+				opened := service.HandleCommand(t.Context(), command)
+				if !opened.GetOk() || posts.Load() != 1 {
+					t.Fatalf("initial open: %s", opened.GetCode())
+				}
+				posts.Store(0)
+				expireBindingAuthorityForResume(t, service, expiryTestViewID)
+				command = openCommandForTest(directory, expiryTestViewID, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+				command.Mode = protocol.IdeOpenMode_RESUME
+				command.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
+				wrapped.beforeSession = exit
+			default:
+				wrapped.beforeRegister = exit
+			}
+			result := service.HandleCommand(t.Context(), command)
+			assertWorkspaceFolder(t, filepath.Join(service.paths.ViewsDir, expiryTestViewID+".code-workspace"), directory)
+			if result.GetOk() || result.GetCode() != "BUSY" || service.HasActiveViews() {
+				t.Fatalf("stale open: %s active=%v", result.GetCode(), service.HasActiveViews())
+			}
+			want := 1
+			if replace {
+				want++
+			}
+			if supervisor.count() != want || posts.Load() != 0 {
+				t.Fatalf("launches=%d want %d, replacement registrations=%d want 0", supervisor.count(), want, posts.Load())
+			}
+		})
 	}
 }
 

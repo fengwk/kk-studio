@@ -293,20 +293,21 @@ func installFakeDistribution(t *testing.T, root string) {
 }
 
 type fakeSupervisor struct {
-	mu               sync.Mutex
-	countN           int
-	proc             *fakeProcess
-	specs            []native.ProcessSpec
-	startErr         error
-	startHook        func(context.Context)
-	healthStatus     int
-	loginStatus      int
-	omitLoginCookie  bool
-	resetLogin       bool
-	terminateErr     error
-	terminateGate    chan struct{}
-	terminateEntered chan struct{}
-	terminateOnce    sync.Once
+	mu                sync.Mutex
+	countN            int
+	proc              *fakeProcess
+	specs             []native.ProcessSpec
+	managementHandler http.HandlerFunc
+	startErr          error
+	startHook         func(context.Context)
+	healthStatus      int
+	loginStatus       int
+	omitLoginCookie   bool
+	resetLogin        bool
+	terminateErr      error
+	terminateGate     chan struct{}
+	terminateEntered  chan struct{}
+	terminateOnce     sync.Once
 }
 
 func (s *fakeSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (native.ManagedProcess, error) {
@@ -354,6 +355,9 @@ func (s *fakeSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (na
 		}
 	}
 	mux := http.NewServeMux()
+	if s.managementHandler != nil {
+		mux.HandleFunc(managementBase+"/", s.managementHandler)
+	}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		status := s.healthStatus
 		if status == 0 {
