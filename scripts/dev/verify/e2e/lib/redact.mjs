@@ -4,39 +4,85 @@ import { writeFileSync } from 'node:fs'
 
 const MASK = '[REDACTED]'
 
-// 凭据类键名（TEST_MINIMAX_*、各类 *_KEY/*_TOKEN/*_PASSWORD）。键名本身保留，
-// 只替换其后同一赋值/JSON 字段里的值；普通键（如 baseUrl）原样保留。
-const SECRET_KEY = '[A-Za-z0-9_]*(?:API_?KEY|ACCESS_?KEY|SECRET_?KEY|PASSWORD|GATEWAY_?TOKEN|DAEMON_?TOKEN|TOKEN|AUTHORIZATION|CREDENTIAL|SECRET)[A-Za-z0-9_]*'
-const SECRET_KEY_PATTERN = new RegExp(`^${SECRET_KEY}$`, 'i')
-const SECRET_KEY_VALUE_PATTERN = new RegExp(
-  String.raw`("?${SECRET_KEY}"?)\s*[:=]\s*("(?:\\.|[^"\\\n])*"|[^\s",}]+)`,
-  'gi',
-)
-const AUTHORIZATION_PATTERN = /(Authorization\s*:\s*)(Bearer\s+)?\S+/gi
+const HEADER = /^(?:authorization|proxy-authorization|cookie|set-cookie)$/i
+const SESSION_COOKIE = /^(?:__Host-)?studio_session$/i
+const SECRET_KEY = /(?:api[-_]?key|access[-_]?key|secret[-_]?key|password|token|credentials?|secret)(?:[-_]?value)?$/i
 
-/**
- * 对任意文本做凭据掩码；报告与 summary 写盘前必须经过此函数。
- * 掩码只覆盖凭据类键的值部分与 Authorization 头，其余文本原样保留。
- */
+function isSensitive(key, inherited) {
+  if (HEADER.test(key) || SESSION_COOKIE.test(key) || SECRET_KEY.test(key)) return true
+  // 凭据容器里的值默认为敏感，但业务 ID 和用量不是凭据；不按 UUID 或数字的形状猜测。
+  return inherited && !/(?:^id$|[-_]id|Id|ID)$/.test(key) && !/(?:tokens|token[-_]?count)$/i.test(key)
+}
+
+// HTTP 错误正文可能被截断，末尾的引号可缺失。
+const QUOTED = String.raw`"(?:\\.|[^"\\\r\n])*"?|'(?:\\.|[^'\\\r\n])*'?`
+
+/** 混合文本可能同时含原始 HTTP 头和 JSON 错误正文；保留字段名与结构。 */
 export function redactSecrets(text) {
   if (text == null) return text
-  let output = String(text)
-  output = output.replace(AUTHORIZATION_PATTERN, `Authorization: ${MASK}`)
-  output = output.replace(SECRET_KEY_VALUE_PATTERN, (match, key, value) => {
-    const quoted = value.startsWith('"') && value.endsWith('"')
-    return `${key}: ${quoted ? `"${MASK}"` : MASK}`
-  })
-  return output
+  const source = String(text)
+  const tokens = new RegExp(
+    String.raw`(?<![\w'"-])(["']?)([\w-]+)\1[ \t]*([:=])[ \t]*|(?<!\w)(${QUOTED})|([{}\[\]])`,
+    'g',
+  )
+  const scalar = new RegExp(String.raw`\[REDACTED\]|${QUOTED}|[^\s,"'\x60}\]]+`, 'y')
+  const cookieValue = new RegExp(String.raw`\[REDACTED\]|${QUOTED}|[^\s,;"'\x60}&\]]+`, 'y')
+  const headerValue = /[^\r\n]+/y
+  const containers = []
+  let output = ''
+  let copied = 0
+
+  for (let token; (token = tokens.exec(source));) {
+    const [, quote, key, separator, quoted, bracket] = token
+    const inherited = containers.at(-1)?.sensitive ?? false
+    if (key !== undefined) {
+      if (quote) {
+        while (/\s/.test(source[tokens.lastIndex] ?? '')) tokens.lastIndex++
+      }
+      const start = tokens.lastIndex
+      const opener = source[start]
+      const sensitive = isSensitive(key, inherited)
+      const compound = opener === '{' || (opener === '[' && !source.startsWith(MASK, start))
+      const rawHeader = !quote && separator === ':' && HEADER.test(key)
+        && (!containers.length || (!compound && opener !== '"' && opener !== "'"))
+      if (compound && !rawHeader) {
+        containers.push({ close: opener === '{' ? '}' : ']', sensitive })
+        tokens.lastIndex++
+      } else if (sensitive) {
+        const valuePattern = rawHeader ? headerValue : (SESSION_COOKIE.test(key) ? cookieValue : scalar)
+        valuePattern.lastIndex = start
+        const value = valuePattern.exec(source)?.[0]
+        if (!value || ((quote || inherited) && /^(?:true|false|null|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)$/i.test(value))) continue
+        const valueQuote = !rawHeader && /^["']/.test(value) ? value[0] : ''
+        const markdownEnd = rawHeader && value.endsWith('`') ? '`' : ''
+        output += `${source.slice(copied, token.index)}${quote}${key}${quote}: ${valueQuote}${MASK}${valueQuote}${markdownEnd}`
+        tokens.lastIndex = copied = valuePattern.lastIndex
+      }
+    } else if (bracket === '{' || bracket === '[') {
+      containers.push({ close: bracket === '{' ? '}' : ']', sensitive: inherited })
+    } else if (bracket && bracket === containers.at(-1)?.close) {
+      containers.pop()
+    } else if (quoted) {
+      const endQuote = quoted.length > 1 && quoted.endsWith(quoted[0]) ? quoted[0] : ''
+      const value = quoted.slice(1, quoted.length - endQuote.length)
+      const masked = inherited ? MASK : /[:=]/.test(value) ? redactSecrets(value) : value
+      if (masked !== value) {
+        output += `${source.slice(copied, token.index)}${quoted[0]}${masked}${endQuote}`
+        copied = tokens.lastIndex
+      }
+    }
+  }
+  return output + source.slice(copied)
 }
 
 /** JSON 值先脱敏再序列化，避免转义后的错误正文漏检；数字统计保持原值。 */
-function redactReportValue(value) {
-  if (typeof value === 'string') return redactSecrets(value)
-  if (Array.isArray(value)) return value.map(redactReportValue)
+function redactReportValue(value, sensitive = false) {
+  if (typeof value === 'string') return sensitive ? MASK : redactSecrets(value)
+  if (Array.isArray(value)) return value.map((item) => redactReportValue(item, sensitive))
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [
       key,
-      typeof item === 'string' && SECRET_KEY_PATTERN.test(key) ? MASK : redactReportValue(item),
+      redactReportValue(item, isSensitive(key, sensitive)),
     ]))
   }
   return value
