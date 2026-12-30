@@ -123,7 +123,7 @@ export function Tabs({
                 className="ui-tab"
                 disabled={tab.disabled}
                 aria-selected={selected}
-                aria-controls={panelId(tab.id)}
+                aria-controls={selected ? panelId(tab.id) : undefined}
                 tabIndex={tab.id === rovingTab?.id ? 0 : -1}
                 onClick={() => {
                   if (tab.id !== activeTab?.id) {

@@ -93,8 +93,9 @@ export function StringTagInput({
   const effectiveActive = activeIndex >= 0 && activeIndex < visibleCandidates.length ? activeIndex : -1
   // 达到上限后输入与候选一起关闭，已展开的列表不能继续添加。
   const inputDisabled = disabled || (max != null && committed.length >= max)
-  const showListbox = hasCandidates && open && !inputDisabled
+  const showCandidates = hasCandidates && open && !inputDisabled
     && (visibleCandidates.length > 0 || search !== '' || candidates.length === 0)
+  const showListbox = showCandidates && visibleCandidates.length > 0
 
   useEffect(() => {
     setActiveIndex(-1)
@@ -262,7 +263,7 @@ export function StringTagInput({
               })
               return
             }
-            if (event.key === 'Escape' && showListbox) {
+            if (event.key === 'Escape' && showCandidates) {
               event.preventDefault()
               event.stopPropagation()
               setOpen(false)
@@ -309,10 +310,10 @@ export function StringTagInput({
         inputRole={hasCandidates ? 'combobox' : undefined}
         inputAriaControls={showListbox ? `${id}-listbox` : undefined}
         inputAriaExpanded={hasCandidates ? showListbox : undefined}
-        inputAriaActivedescendant={effectiveActive >= 0 ? `${id}-option-${effectiveActive}` : undefined}
+        inputAriaActivedescendant={showListbox && effectiveActive >= 0 ? `${id}-option-${effectiveActive}` : undefined}
         inputAriaAutocomplete={hasCandidates ? 'list' : undefined}
       />
-      {showListbox && (
+      {showCandidates && (
         <div className="ui-tag-candidates">
           {visibleCandidates.length > 0 && (
             <ul role="listbox" id={`${id}-listbox`} aria-label={label}>

@@ -90,6 +90,20 @@ describe('ModelSelectionPicker', () => {
         onVariantChange={() => {}}
       />,
     )
+    expect(screen.getByRole('button', { name: 'Model' })).toHaveTextContent('missing-model · 不可用')
     expect(screen.getByRole('button', { name: 'Variant' })).toBeDisabled()
+  })
+
+  it('focuses a valid replacement for a missing variant without committing it', () => {
+    const onVariantChange = vi.fn()
+    render(<ModelSelectionPicker models={models} modelName="solo" variant="old" variantUnavailable
+      modelLabel="Model" variantLabel="Variant" onModelChange={vi.fn()} onVariantChange={onVariantChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Variant' }))
+    expect(screen.getByRole('option', { name: 'old · 不可用' })).toBeDisabled()
+    const replacement = screen.getByRole('option', { name: 'quick' })
+    expect(replacement).toHaveFocus()
+    expect(onVariantChange).not.toHaveBeenCalled()
+    fireEvent.click(replacement)
+    expect(onVariantChange).toHaveBeenCalledExactlyOnceWith('quick')
   })
 })

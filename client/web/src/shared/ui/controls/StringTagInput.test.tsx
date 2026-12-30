@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { StringTagInput } from './StringTagInput'
 
 describe('StringTagInput', () => {
@@ -329,6 +329,51 @@ describe('StringTagInput', () => {
     expect(input).toHaveValue('')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
+})
+
+it('keeps keyboard focus on the moved skill through the boundary', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  function Skills() {
+    const [value, setValue] = useState(['a', 'b', 'c'])
+    return <StringTagInput id="skills" label="Skills" value={value} candidates={[]} reorderable
+      onChange={next => { onChange(next); setValue(next) }} />
+  }
+  render(<Skills />)
+  const up = () => screen.getByRole('button', { name: '上移 c' })
+  up().focus()
+  await user.keyboard('{Enter}')
+  expect(onChange).toHaveBeenNthCalledWith(1, ['a', 'c', 'b'])
+  expect(up()).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(onChange).toHaveBeenNthCalledWith(2, ['c', 'a', 'b'])
+  expect(up()).toBeDisabled()
+  expect(screen.getByRole('button', { name: '下移 c' })).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(onChange).toHaveBeenNthCalledWith(3, ['a', 'c', 'b'])
+})
+
+it.each([true, false])('only references mounted candidates (empty library: %s)', async empty => {
+  const user = userEvent.setup()
+  const props = { id: 'skills', label: 'Skills', value: [], onChange: vi.fn(),
+    candidateEmptyText: 'Empty', candidateNoMatchText: 'No matches' }
+  const candidates = [{ name: 'alpha' }]
+  const { rerender } = render(<StringTagInput {...props} candidates={empty ? [] : candidates} />)
+  const input = screen.getByRole('combobox')
+  await user.click(input)
+  if (!empty) await user.keyboard('{ArrowDown}z')
+  expect(screen.getByRole('status')).toHaveTextContent(empty ? 'Empty' : 'No matches')
+  expect(input).toHaveAttribute('aria-expanded', 'false')
+  expect(input).not.toHaveAttribute('aria-controls')
+  expect(input).not.toHaveAttribute('aria-activedescendant')
+  rerender(<StringTagInput {...props} candidates={candidates} />)
+  await user.clear(input)
+  await user.keyboard('{ArrowDown}')
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(input).toHaveAttribute('aria-expanded', 'true')
+  expect(input).toHaveAttribute('aria-controls', screen.getByRole('listbox').id)
+  expect(input).toHaveAttribute('aria-activedescendant', screen.getByRole('option').id)
+  expect(props.onChange).not.toHaveBeenCalled()
 })
 
 // 达到上限后已展开的候选列表随输入一起关闭，不能继续添加。

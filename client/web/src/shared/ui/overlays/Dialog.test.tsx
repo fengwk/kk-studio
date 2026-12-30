@@ -1,16 +1,15 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
+import { HelpHint } from '@/shared/ui/controls/HelpHint'
 import { Select } from '@/shared/ui/controls/Select'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 
 /** 模拟“打开弹窗”的外部队列按钮：用于验证关闭后焦点归还。 */
 function openerButton() {
-  const opener = document.createElement('button')
-  opener.textContent = '外部触发按钮'
-  document.body.append(opener)
-  return opener
+  const { getByRole } = render(<button type="button">外部触发按钮</button>)
+  return getByRole('button', { name: '外部触发按钮' })
 }
 
 describe('Dialog', () => {
@@ -77,6 +76,8 @@ describe('Dialog', () => {
     await user.click(screen.getByRole('button', { name: '关闭' }))
     // autoFocus 已在 commit 时抢走焦点，opener 仍必须在挂载首次 render 时被记录。
     await waitFor(() => expect(opener).toHaveFocus())
+    cleanup()
+    expect(opener).not.toBeInTheDocument()
   })
 
   it('returns focus to the nested opener when a sub dialog unmounts', async () => {
@@ -155,6 +156,7 @@ describe('Dialog', () => {
 
     render(
       <Dialog title="新建项目" onClose={onClose}>
+        <HelpHint label="帮助">说明</HelpHint>
         <Select
           aria-label="模型"
           value="a"
@@ -167,11 +169,22 @@ describe('Dialog', () => {
       </Dialog>,
     )
 
+    const hint = screen.getByRole('button', { name: '帮助' })
+    await user.click(hint)
+    expect(hint).toHaveFocus()
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+
     await user.click(screen.getByLabelText('模型'))
+    await user.hover(hint)
+    expect(screen.getByRole('tooltip')).toBeInTheDocument()
     expect(screen.getByRole('listbox')).toBeInTheDocument()
 
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
 
     await user.keyboard('{Escape}')

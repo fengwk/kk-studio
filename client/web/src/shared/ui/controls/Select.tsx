@@ -56,11 +56,8 @@ export function Select({
   const menuRef = useRef<HTMLDivElement>(null)
   const [menuRoot, setMenuRoot] = useState<HTMLElement | null>(null)
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([])
-  const selectedIndex = Math.max(
-    0,
-    options.findIndex((option) => option.value === value && !option.disabled),
-  )
-  const selected = options.find((option) => option.value === value)
+  const selectedIndex = options.findIndex((option) => option.value === value)
+  const selected = options[selectedIndex]
   const fullLabel = selected?.label ?? placeholder ?? t('shared.selectPlaceholder')
   const triggerText =
     selected?.triggerLabel ?? fullLabel
@@ -68,7 +65,7 @@ export function Select({
   const { open, activeIndex, modalTouchOptions, setActiveIndex, closeListbox, openListbox, selectValue, moveActive } =
     useSelectListbox({
       options,
-      selectedIndex,
+      selectedIndex: selected && !selected.disabled ? selectedIndex : options.findIndex(option => !option.disabled),
       triggerRef,
       rootRef,
       menuRef,
