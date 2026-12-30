@@ -2,7 +2,7 @@ import { QueryClient, QueryObserver, type QueryKey, type QueryObserverOptions } 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery, chatSpaceMembersQuery } from '@/features/chat-space/queries'
 import { ownEnvironmentsQuery } from '@/features/environment/environment-queries'
-import { modelsQuery, ownAgentsQuery, providersQuery, skillRepositoriesQuery, toolsQuery } from '@/shared/api/catalog-queries'
+import { modelsQuery, ownAgentsQuery, providersQuery, skillPackagesQuery, toolsQuery } from '@/shared/api/catalog-queries'
 
 const SPACE = '2701131776000000001'
 let stop = () => {}
@@ -26,7 +26,7 @@ describe('resource list queries', () => {
     ['models', modelsQuery],
     ['own agents', ownAgentsQuery],
     ['tools', toolsQuery],
-    ['skill repositories', skillRepositoriesQuery],
+    ['skill packages', skillPackagesQuery],
     ['own environments', ownEnvironmentsQuery],
     ['space members', chatSpaceMembersQuery(SPACE)],
     ['space agents', chatSpaceAgentsQuery(SPACE)],

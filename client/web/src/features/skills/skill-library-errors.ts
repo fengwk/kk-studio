@@ -4,6 +4,7 @@ import { translate } from '@/shared/i18n'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 
 const REASON_KEYS: Readonly<Record<string, TranslationKey>> = {
+  SKILL_PACKAGE_IN_USE: 'skills.error.inUse',
   SKILL_REPOSITORY_INVALID: 'skills.error.repositoryInvalid',
   SKILL_BRANCH_INVALID: 'skills.error.branchInvalid',
   SKILL_BRANCH_NOT_FOUND: 'skills.error.branchNotFound',

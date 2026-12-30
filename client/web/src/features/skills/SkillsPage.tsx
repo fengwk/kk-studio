@@ -2,13 +2,9 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Package, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { ResourceEmptyState } from '@/shared/ui/cards/ResourceEmptyState'
-import { skillRepositoriesQuery } from '@/shared/api/catalog-queries'
-import {
-  confirmSkillRemovals,
-  requiredSkillRemovals,
-  skillLibraryService,
-} from '@/shared/api/skill-library-service'
-import type { SkillRemovalDTO, SkillRepositoryDTO } from '@/shared/api/generated/contracts'
+import { skillPackagesQuery } from '@/shared/api/catalog-queries'
+import { skillPackageService } from '@/shared/api/skill-package-service'
+import type { SkillPackageDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { includesSearch } from '@/shared/lib/search-utils'
@@ -19,43 +15,32 @@ import { Button } from '@/shared/ui/controls/Button'
 import { Mono } from '@/shared/ui/data/Mono'
 import { skillErrorMessage } from './skill-library-errors'
 import { SkillRemovalDialog } from './SkillRemovalDialog'
-import { SkillRepositoryDialog } from './SkillRepositoryDialog'
-
-/** 仓库地址的 owner/name 部分；完整地址由卡片副标题展示。 */
-function repositoryName(address: string): string {
-  return address.replace(/\.git$/u, '').split('/').slice(-2).join('/')
-}
+import { SkillPackageDialog } from './SkillPackageDialog'
 
 export function SkillsPage() {
   const { t } = useI18n()
   const client = useQueryClient()
-  const repositories = useQuery(skillRepositoriesQuery)
+  const packages = useQuery(skillPackagesQuery)
   const [search, setSearch] = useState('')
-  const [editor, setEditor] = useState<{ repository?: SkillRepositoryDTO; autoPreview?: boolean } | null>(null)
-  const [removal, setRemoval] = useState<{ repository: SkillRepositoryDTO; items: SkillRemovalDTO[]; changed: boolean } | null>(null)
+  const [editor, setEditor] = useState<{ repository?: SkillPackageDTO; autoPreview?: boolean } | null>(null)
+  const [removal, setRemoval] = useState<SkillPackageDTO | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [error, setError] = useState<Error | null>(null)
-  const items = repositories.data ?? []
-  const matched = items.filter(item => includesSearch(item.repository, search)
-    || item.skills.some(skill => includesSearch(skill.name, search)))
+  const items = packages.data ?? []
+  const matched = items.filter(item => [item.name, item.repository, item.description].some(value => includesSearch(value, search)))
 
-  /** 首次提交不带确认，由服务端给出权威的受影响清单；确认后按清单重试。 */
-  async function remove(repository: SkillRepositoryDTO, confirmed: SkillRemovalDTO[] | null) {
+  async function remove(repository: SkillPackageDTO) {
     setDeleting(repository.id)
     setError(null)
     try {
-      await skillLibraryService.remove(repository, confirmed && confirmSkillRemovals(confirmed))
-      setRemoval(null)
+      await skillPackageService.remove(repository)
     } catch (failure) {
-      const latest = requiredSkillRemovals(failure)
-      setRemoval(latest && { repository, items: latest, changed: confirmed !== null })
-      if (latest) return
       setError(new Error(skillErrorMessage(failure, 'ai.common.operationFailed')))
     } finally {
+      setRemoval(null)
       setDeleting(null)
+      void client.invalidateQueries({ queryKey: queryKeys.skillPackages.list })
     }
-    void client.invalidateQueries({ queryKey: queryKeys.skillRepositories.list })
-    void client.invalidateQueries({ queryKey: queryKeys.agents.list })
   }
 
   const add = () => { setError(null); setEditor({}) }
@@ -65,23 +50,24 @@ export function SkillsPage() {
     matched={matched.length}
     search={search}
     onSearchChange={setSearch}
-    busy={repositories.isPending}
-    error={repositories.error}
-    showStaleList={repositories.isRefetchError}
+    busy={packages.isPending}
+    error={packages.error}
+    showStaleList={packages.isRefetchError}
     mutationError={error}
-    onRetry={() => void repositories.refetch()}
+    onRetry={() => void packages.refetch()}
     create={{ label: t('skills.add'), onClick: add }}
     content={items.length === 0
       ? <ResourceEmptyState icon={Package} title={t('skills.empty')} description={t('skills.emptyHint')} action={t('skills.add')} onCreate={add} />
       : <ResourceGrid>
         {matched.map(repository => {
-          const name = repositoryName(repository.repository)
+          const name = repository.name
           const meta: ResourceCardMetaRow[] = [
             [t('skills.branch'), repository.branch],
             [t('skills.commit'), <Mono title={repository.commitId}>{repository.commitId.slice(0, 7)}</Mono>],
           ]
           if (repository.accessToken.configured) meta.push([t('skills.token'), t('skills.tokenConfigured')])
-          meta.push({ label: t('skills.skills'), tags: repository.skills.map(skill => skill.name) })
+          meta.push({ label: t('skills.patterns'), tags: repository.includePatterns })
+          if (repository.envKeys.length) meta.push({ label: t('skills.env'), tags: repository.envKeys })
           return <ResourceCard key={repository.id} icon={<Package />} title={name} subtitle={repository.repository} meta={meta}
             actions={<>
               <Button variant="secondary" size="compact" aria-label={t('skills.checkLabel', { name })}
@@ -93,21 +79,20 @@ export function SkillsPage() {
                 <Pencil aria-hidden="true" />{t('skills.edit')}
               </Button>
               <Button variant="secondary" size="compact" danger aria-label={t('skills.deleteLabel', { name })}
-                loading={deleting === repository.id && !removal} disabled={deleting !== null}
-                onClick={() => void remove(repository, null)}>
+                disabled={deleting !== null}
+                onClick={() => setRemoval(repository)}>
                 <Trash2 aria-hidden="true" />{t('skills.delete')}
               </Button>
             </>} />
         })}
       </ResourceGrid>}
   >
-    {editor && <SkillRepositoryDialog repository={editor.repository} autoPreview={editor.autoPreview}
+    {editor && <SkillPackageDialog repository={editor.repository} autoPreview={editor.autoPreview}
       title={editor.repository
-        ? t(editor.autoPreview ? 'skills.checkLabel' : 'skills.editLabel', { name: repositoryName(editor.repository.repository) })
+        ? t(editor.autoPreview ? 'skills.checkLabel' : 'skills.editLabel', { name: editor.repository.name })
         : t('skills.add')}
       onClose={() => setEditor(null)} />}
-    {removal && <SkillRemovalDialog title={t('skills.deleteLabel', { name: repositoryName(removal.repository.repository) })}
-      removals={removal.items} notice={removal.changed ? t('skills.removal.changed') : null}
-      pending={deleting !== null} onConfirm={() => void remove(removal.repository, removal.items)} onClose={() => setRemoval(null)} />}
+    {removal && <SkillRemovalDialog title={t('skills.deleteLabel', { name: removal.name })}
+      pending={deleting !== null} onConfirm={() => void remove(removal)} onClose={() => setRemoval(null)} />}
   </ResourcePageLayout>
 }
