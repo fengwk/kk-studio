@@ -203,6 +203,15 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
   @Test
   void tlsEventNodeAcceptsTheSecureBrowserSessionCookie() throws Exception {
     startEventNode();
+    assertEventNodeConnected();
+    HttpClient original = eventNodeClient;
+    stopCrossNodeFixtures();
+    assertTrue(original.isTerminated());
+    startEventNode();
+    assertEventNodeConnected();
+  }
+
+  private void assertEventNodeConnected() throws Exception {
     try (MuxWebSocketTestClient events = connectEvents(eventNodeOrigin())) {
       JsonNode connected = JSON.readTree(events.nextText());
       assertEquals("connected", connected.path("type").asText());
@@ -244,15 +253,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               events,
               sessionId,
               1,
-              "{\"environmentId\":\""
-                  + environmentId
-                  + "\",\"viewId\":\""
-                  + viewId
-                  + "\",\"claimId\":\""
-                  + originalClaim
-                  + "\",\"action\":\"create\",\"directory\":\""
-                  + daemon.workspaceDirectory()
-                  + "\"}");
+              Requests.createView(
+                  environmentId, viewId, originalClaim, daemon.workspaceDirectory().toString()));
       JsonNode created =
           openView(
               environmentId,
@@ -510,15 +512,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               events,
               sessionId,
               1,
-              "{\"environmentId\":\""
-                  + environmentId
-                  + "\",\"viewId\":\""
-                  + viewId
-                  + "\",\"claimId\":\""
-                  + firstClaim
-                  + "\",\"action\":\"create\",\"directory\":\""
-                  + daemon.workspaceDirectory()
-                  + "\"}");
+              Requests.createView(
+                  environmentId, viewId, firstClaim, daemon.workspaceDirectory().toString()));
       JsonNode opened =
           openView(
               environmentId, viewId, sessionId, firstIdentity, firstClaim, intent, "create", null);
@@ -623,19 +618,11 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       EventIdentity identity = eventIdentity(connected);
       assertEquals(eventNodeId, identity.eventNodeId());
       events.sendText(
-          "{\"type\":\"ide-use\",\"browserSessionId\":\""
-              + sessionId
-              + "\",\"revision\":\"1\",\"publicKey\":\""
-              + "A".repeat(43)
-              + "\",\"views\":[{\"environmentId\":\""
-              + environmentId
-              + "\",\"viewId\":\""
-              + viewId
-              + "\",\"claimId\":\""
-              + claimId
-              + "\",\"action\":\"create\",\"directory\":\""
-              + daemon.workspaceDirectory()
-              + "\"}]}");
+          Requests.usage(
+              sessionId,
+              1,
+              Requests.createView(
+                  environmentId, viewId, claimId, daemon.workspaceDirectory().toString())));
       JsonNode accepted = JSON.readTree(events.nextText());
       while (!"ide-use-accepted".equals(accepted.path("type").asText())) {
         accepted = JSON.readTree(events.nextText());
@@ -697,15 +684,8 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
               events,
               browserSessionId,
               1,
-              "{\"environmentId\":\""
-                  + environmentId
-                  + "\",\"viewId\":\""
-                  + viewId
-                  + "\",\"claimId\":\""
-                  + claimId
-                  + "\",\"action\":\"create\",\"directory\":\""
-                  + daemon.workspaceDirectory()
-                  + "\"}");
+              Requests.createView(
+                  environmentId, viewId, claimId, daemon.workspaceDirectory().toString()));
       JsonNode opened =
           openView(
               environmentId,
@@ -773,40 +753,27 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       UUID eventNodeId = UUID.fromString(connected.path("eventNodeId").asText());
       UUID connectionId = UUID.fromString(connected.path("connectionId").asText());
       events.sendText(
-          "{\"type\":\"ide-use\",\"browserSessionId\":\""
-              + browserSessionId
-              + "\",\"revision\":\"1\",\"publicKey\":\""
-              + "A".repeat(43)
-              + "\",\"views\":[{\"environmentId\":\""
-              + environmentId
-              + "\",\"viewId\":\""
-              + viewId
-              + "\",\"claimId\":\""
-              + claimId
-              + "\",\"action\":\"create\",\"directory\":\""
-              + daemon.workspaceDirectory()
-              + "\"}]}");
+          Requests.usage(
+              browserSessionId,
+              1,
+              Requests.createView(
+                  environmentId, viewId, claimId, daemon.workspaceDirectory().toString())));
       JsonNode accepted = JSON.readTree(events.nextText());
       while (!"ide-use-accepted".equals(accepted.path("type").asText())) {
         accepted = JSON.readTree(events.nextText());
       }
       JsonNode intent = accepted.path("intents").get(0);
       String openBody =
-          "{\"browserSessionId\":\""
-              + browserSessionId
-              + "\",\"eventNodeId\":\""
-              + eventNodeId
-              + "\",\"connectionId\":\""
-              + connectionId
-              + "\",\"claimId\":\""
-              + claimId
-              + "\",\"intentRevision\":\""
-              + intent.path("intentRevision").asText()
-              + "\",\"action\":\"create\",\"directory\":\""
-              + daemon.workspaceDirectory()
-              + "\",\"chatSpaceId\":\""
-              + space.id()
-              + "\"}";
+          Requests.open(
+              browserSessionId,
+              new EventIdentity(eventNodeId, connectionId),
+              claimId,
+              intent.path("intentRevision").asText(),
+              "create",
+              daemon.workspaceDirectory().toString(),
+              space.id(),
+              null,
+              null);
       HttpResponse<String> response =
           send(
               HttpRequest.newBuilder(
@@ -843,18 +810,88 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
     Files.deleteIfExists(TLS_DIRECTORY);
   }
 
+  record Fixtures(
+      HttpClient client, ConfigurableApplicationContext context, ProductionDaemonFixture daemon)
+      implements AutoCloseable {
+    public void close() {
+      try (daemon;
+          context;
+          client) {
+        // Close in reverse order and preserve suppressed teardown failures.
+      }
+    }
+  }
+
+  static final class Requests {
+    private static final JsonMapper MAPPER = JsonMapper.builder().build();
+
+    static String createView(String environmentId, UUID viewId, UUID claimId, String directory) {
+      return MAPPER
+          .createObjectNode()
+          .put("environmentId", environmentId)
+          .put("viewId", viewId.toString())
+          .put("claimId", claimId.toString())
+          .put("action", "create")
+          .put("directory", directory)
+          .toString();
+    }
+
+    static String usage(UUID sessionId, long revision, String view) {
+      return "{\"type\":\"ide-use\",\"browserSessionId\":\""
+          + sessionId
+          + "\",\"revision\":\""
+          + revision
+          + "\",\"publicKey\":\""
+          + "A".repeat(43)
+          + "\",\"views\":["
+          + view
+          + "]}";
+    }
+
+    static String open(
+        UUID sessionId,
+        EventIdentity identity,
+        UUID claimId,
+        String revision,
+        String action,
+        String directory,
+        Long chatSpaceId,
+        String daemonInstanceId,
+        Long expectedEpoch) {
+      var body =
+          MAPPER
+              .createObjectNode()
+              .put("browserSessionId", sessionId.toString())
+              .put("eventNodeId", identity.eventNodeId().toString())
+              .put("connectionId", identity.connectionId().toString())
+              .put("claimId", claimId.toString())
+              .put("intentRevision", revision)
+              .put("action", action);
+      if ("create".equals(action)) {
+        body.put("directory", directory);
+        if (chatSpaceId != null) {
+          body.put("chatSpaceId", chatSpaceId.toString());
+        }
+      } else {
+        body.put("expectedDaemonInstanceId", daemonInstanceId)
+            .put("expectedBindingEpoch", expectedEpoch.toString());
+      }
+      return body.toString();
+    }
+  }
+
   @AfterEach
   void stopCrossNodeFixtures() {
-    if (eventNodeContext != null) {
-      UUID eventNodeId = eventNodeInstanceId();
-      eventNodeContext.close();
-      jdbc.update("delete from cluster_node where id = ?", eventNodeId);
+    UUID eventNodeId;
+    try (var fixtures = new Fixtures(eventNodeClient, eventNodeContext, daemon)) {
+      eventNodeId = eventNodeContext == null ? null : eventNodeInstanceId();
+    } finally {
       eventNodeContext = null;
       eventNodeClient = null;
-    }
-    if (daemon != null) {
-      daemon.close();
       daemon = null;
+    }
+    if (eventNodeId != null) {
+      jdbc.update("delete from cluster_node where id = ?", eventNodeId);
     }
   }
 
@@ -1070,16 +1107,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
 
   private JsonNode registerUse(
       MuxWebSocketTestClient events, UUID sessionId, long revision, String view) throws Exception {
-    events.sendText(
-        "{\"type\":\"ide-use\",\"browserSessionId\":\""
-            + sessionId
-            + "\",\"revision\":\""
-            + revision
-            + "\",\"publicKey\":\""
-            + "A".repeat(43)
-            + "\",\"views\":["
-            + view
-            + "]}");
+    events.sendText(Requests.usage(sessionId, revision, view));
     JsonNode accepted = JSON.readTree(events.nextText());
     while (!"ide-use-accepted".equals(accepted.path("type").asText())) {
       accepted = JSON.readTree(events.nextText());
@@ -1148,34 +1176,17 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
       Long expectedEpoch,
       Long chatSpaceId)
       throws Exception {
-    StringBuilder body =
-        new StringBuilder(
-            "{\"browserSessionId\":\""
-                + sessionId
-                + "\",\"eventNodeId\":\""
-                + identity.eventNodeId()
-                + "\",\"connectionId\":\""
-                + identity.connectionId()
-                + "\",\"claimId\":\""
-                + claimId
-                + "\",\"intentRevision\":\""
-                + intent.path("intentRevision").asText()
-                + "\",\"action\":\""
-                + action
-                + "\"");
-    if ("create".equals(action)) {
-      body.append(",\"directory\":\"").append(daemon.workspaceDirectory()).append('"');
-      if (chatSpaceId != null) {
-        body.append(",\"chatSpaceId\":\"").append(chatSpaceId).append('"');
-      }
-    } else {
-      body.append(",\"expectedDaemonInstanceId\":\"")
-          .append(daemonInstanceId)
-          .append("\",\"expectedBindingEpoch\":\"")
-          .append(expectedEpoch)
-          .append('"');
-    }
-    body.append('}');
+    String body =
+        Requests.open(
+            sessionId,
+            identity,
+            claimId,
+            intent.path("intentRevision").asText(),
+            action,
+            "create".equals(action) ? daemon.workspaceDirectory().toString() : null,
+            chatSpaceId,
+            daemonInstanceId,
+            expectedEpoch);
     HttpResponse<String> response =
         send(
             HttpRequest.newBuilder(
@@ -1184,7 +1195,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
                 .header("Content-Type", "application/json")
                 .header("Origin", baseUrl())
                 .header("Cookie", adminCookieHeader())
-                .PUT(HttpRequest.BodyPublishers.ofString(body.toString()))
+                .PUT(HttpRequest.BodyPublishers.ofString(body))
                 .build());
     assertEquals(200, response.statusCode(), response.body());
     return JSON.readTree(response.body());
@@ -1474,7 +1485,7 @@ class IdeConnectionEndedCrossNodeIntegrationTest extends WebPostgresTestSupport 
         .orElse(null);
   }
 
-  private record EventIdentity(UUID eventNodeId, UUID connectionId) {}
+  record EventIdentity(UUID eventNodeId, UUID connectionId) {}
 
   private static final class LostResumeReceipt {
 
