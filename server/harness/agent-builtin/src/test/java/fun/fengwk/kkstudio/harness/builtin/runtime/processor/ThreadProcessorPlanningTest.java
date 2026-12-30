@@ -617,27 +617,16 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     Fixture fixture = fixture();
     var baseline = seedClosedTurn(fixture.store, false);
     long priorWatermark = thread(fixture.store, baseline.threadId()).inputThroughSequence();
-    UUID notification =
-        seedCommand(
-            fixture.store,
-            baseline.threadId(),
-            new NotificationCommandPayload(
-                new NotificationPayload(
-                    key(1006),
-                    NotificationKind.JOB_RESULT,
-                    id(1007),
-                    new JobReceipt(
-                        "701",
-                        JobKind.SUBAGENT,
-                        JobStatus.COMPLETED,
-                        "agent",
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        JobSource.KK),
-                    null)));
+    var notifications = List.of(jobResult(1006, 1007, "701"), jobResult(1008, 1009, "702"));
+    var commands =
+        notifications.stream()
+            .map(
+                payload ->
+                    seedCommand(
+                        fixture.store,
+                        baseline.threadId(),
+                        new NotificationCommandPayload(payload)))
+            .toList();
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
@@ -647,13 +636,19 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     TurnStartPayload turnStart =
         (TurnStartPayload) afterPlan.openTurnStart().orElseThrow().payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertTrue(
-        afterPlan.entries().stream().anyMatch(e -> e.payload() instanceof NotificationPayload));
+    for (int i = 0; i < commands.size(); i++) {
+      ThreadCommand applied = command(fixture.store, baseline.threadId(), commands.get(i));
+      assertEquals(ThreadCommandState.APPLIED, applied.state());
+      Entry entry =
+          afterPlan.entries().stream()
+              .filter(e -> e.id().equals(applied.appliedEntryId()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(notifications.get(i), entry.payload());
+    }
     assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), notification).state());
-    assertEquals(
-        priorWatermark + 1, thread(fixture.store, baseline.threadId()).inputThroughSequence());
+        priorWatermark + notifications.size(),
+        thread(fixture.store, baseline.threadId()).inputThroughSequence());
     ModelInvocation planned =
         fixture.store.transaction(
             tx ->
@@ -675,7 +670,27 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(TurnEndOutcome.COMPLETED, ((TurnEndPayload) finalPath.head().payload()).outcome());
     // terminal apply 不改变输入水位：仍停在 INPUT 的 cutoff。
     assertEquals(
-        priorWatermark + 1, thread(fixture.store, baseline.threadId()).inputThroughSequence());
+        priorWatermark + notifications.size(),
+        thread(fixture.store, baseline.threadId()).inputThroughSequence());
+  }
+
+  private static NotificationPayload jobResult(long notificationId, long sourceId, String jobId) {
+    return new NotificationPayload(
+        key(notificationId),
+        NotificationKind.JOB_RESULT,
+        id(sourceId),
+        new JobReceipt(
+            jobId,
+            JobKind.SUBAGENT,
+            JobStatus.COMPLETED,
+            "agent",
+            null,
+            null,
+            null,
+            null,
+            null,
+            JobSource.KK),
+        null);
   }
 
   /** N1：fork 继承含通知的历史但自有邮箱为空时，不产生输入需求、不调用 resolver、不误唤醒。 */

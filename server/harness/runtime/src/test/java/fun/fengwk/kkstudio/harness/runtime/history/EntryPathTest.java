@@ -656,6 +656,7 @@ class EntryPathTest {
     EntryPath path = new EntryPath(List.of(root, launchEntry, terminalEntry));
     assertTrue(path.openTurnStart().isEmpty());
     assertEquals(terminalEntry, path.headIgnoringTrailingControlEntries());
+    assertEquals(launchSettings, path.baseSettings());
     assertEquals(0, EntryPathMetrics.increment(launchEntry).turnCount());
     assertEquals(0, EntryPathMetrics.increment(terminalEntry).turnCount());
 
