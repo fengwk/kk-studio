@@ -20,11 +20,19 @@ const CONNECTED = {
   heartbeatIntervalMillis: String(HEARTBEAT_INTERVAL_MS),
 } as const
 
+const connections = new Set<ApplicationEventConnection>()
+
+function createConnection(options: ConstructorParameters<typeof ApplicationEventConnection>[0]) {
+  const connection = new ApplicationEventConnection(options)
+  connections.add(connection)
+  return connection
+}
+
 function openConnection(harness = new FakeApplicationEventChannelHarness()) {
   const onOpen = vi.fn()
   const onMessage = vi.fn<(message: ApplicationEventServerMessage) => void>()
   const onClose = vi.fn()
-  const connection = new ApplicationEventConnection({
+  const connection = createConnection({
     url: URL,
     channelFactory: harness.factory,
     onOpen,
@@ -47,8 +55,10 @@ describe('ApplicationEventConnection', () => {
   })
 
   afterEach(() => {
-    vi.useRealTimers()
+    for (const connection of connections) connection.disconnect()
+    connections.clear()
     vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it('starts idle and transitions idle -> connecting -> ready on the connected frame', () => {
@@ -466,7 +476,7 @@ describe('ApplicationEventConnection', () => {
     vi.useFakeTimers()
     const harness = new FakeApplicationEventChannelHarness()
     let calls = 0
-    const connection = new ApplicationEventConnection({
+    const connection = createConnection({
       url: URL,
       channelFactory: (url, handlers) => {
         calls += 1
@@ -565,6 +575,21 @@ describe('ApplicationEventConnection', () => {
       type: 'resync',
       resource: { kind: 'thread', id: THREAD_ID },
     })
+  })
+
+  it.each(['connecting', 'ready'])('disconnect during %s cancels the watchdog and stays offline', status => {
+    vi.useFakeTimers()
+    const { connection, harness } = openConnection()
+    connection.connect()
+    const socket = status === 'ready' ? readyLatest(harness) : harness.openLatest()
+    expect(connection.getStatus()).toBe(status)
+    expect(vi.getTimerCount()).toBe(1)
+    connection.disconnect()
+    expect(socket.closed).toBe(true)
+    window.dispatchEvent(new Event('online'))
+    expect(connection.getStatus()).toBe('stopped')
+    expect(vi.getTimerCount()).toBe(0)
+    expect(harness.channels).toHaveLength(1)
   })
 
   it('disconnect closes the socket, stops timers and reconnect; connect restarts', () => {
@@ -668,9 +693,31 @@ describe('ApplicationEventConnection', () => {
     expect(connection.getStatus()).toBe('ready')
     expect(harness.channels).toHaveLength(1)
 
-    // 最后一帧之后 3 个周期无帧才失联。
-    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 3)
+    const budget = HEARTBEAT_INTERVAL_MS * 3
+    vi.advanceTimersByTime(budget - 1)
+    socket.emitServer({ type: 'subscribed', resource: { kind: 'thread-tree', id: THREAD_ID }, cursor: 'a'.repeat(64) })
+    vi.advanceTimersByTime(budget - 1)
+    expect(connection.getStatus()).toBe('ready')
+    expect(harness.channels).toHaveLength(1)
+    vi.advanceTimersByTime(1)
     expect(connection.getStatus()).toBe('backoff')
+  })
+
+  it('splits a long liveness budget at the browser timer limit', () => {
+    vi.useFakeTimers()
+    const limit = 2 ** 31 - 1
+    const { connection, harness } = openConnection()
+    connection.connect()
+    const socket = harness.openLatest()
+    const timer = vi.spyOn(window, 'setTimeout')
+    socket.emitServer({ ...CONNECTED, heartbeatIntervalMillis: String((limit + 2) / 3) })
+    expect(timer.mock.calls.map(call => call[1])).toEqual([limit])
+    vi.advanceTimersByTime(limit)
+    expect(timer.mock.calls.map(call => call[1])).toEqual([limit, 2])
+    vi.advanceTimersByTime(1)
+    expect(connection.getStatus()).toBe('ready')
+    vi.advanceTimersByTime(1)
+    expect(connection.getState().reason).toMatchObject({ cause: 'liveness-timeout' })
   })
 
   it('derives the liveness budget from the connected frame interval, not a hardcoded default', () => {
@@ -692,7 +739,7 @@ describe('ApplicationEventConnection', () => {
   it('publishes read-only state snapshots to subscribers with the structured reason', () => {
     vi.useFakeTimers()
     const harness = new FakeApplicationEventChannelHarness()
-    const connection = new ApplicationEventConnection({
+    const connection = createConnection({
       url: URL,
       channelFactory: harness.factory,
     })

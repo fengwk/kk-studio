@@ -48,6 +48,34 @@ function connectionWith(fileStream: MuxStream, route: 'Relay' | 'P2P' = 'P2P') {
 }
 
 describe('temp file protobuf streams', () => {
+  it('does not read or open an already cancelled upload', async () => {
+    const file = new File(['payload'], 'upload.bin')
+    const slice = vi.spyOn(file, 'slice')
+    const { connection, openStream } = connectionWith(stream(reply('SEND')))
+    const signal = AbortSignal.abort(new Error('cancel upload'))
+    await expect(uploadTempFile(connection, OPERATION, file, undefined, signal)).rejects.toBe(signal.reason)
+    expect(slice).not.toHaveBeenCalled()
+    expect(openStream).not.toHaveBeenCalled()
+  })
+
+  it.each([1, 1024 * 1024 + 1])('stops hashing a %i-byte file when cancelled during the first read', async size => {
+    const controller = new AbortController()
+    const file = new File([new Uint8Array(size)], 'upload.bin')
+    const first = file.slice(0, 1024 * 1024)
+    let release!: (bytes: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>(resolve => { release = resolve })
+    const read = vi.spyOn(first, 'arrayBuffer').mockReturnValue(pending)
+    const slice = vi.spyOn(file, 'slice').mockReturnValueOnce(first)
+    const { connection, openStream } = connectionWith(stream(reply('SEND')))
+    const upload = uploadTempFile(connection, OPERATION, file, undefined, controller.signal)
+    controller.abort(new Error('cancel upload'))
+    release(new ArrayBuffer(first.size))
+    await expect(upload).rejects.toBe(controller.signal.reason)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(slice).toHaveBeenCalledTimes(1)
+    expect(openStream).not.toHaveBeenCalled()
+  })
+
   it('uploads FileOpen metadata with EndToEndOpen reference and returns the stream route', async () => {
     const payload = 'protobuf upload'
     const streamValue = stream(reply('SEND'), [delimited(reply('COMPLETE', { receiptId: BigInt(RECEIPT) }))])

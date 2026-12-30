@@ -436,6 +436,7 @@ export async function probeRtc(intent: UploadIntent, mode: RtcProbeMode) {
       peerGrants,
     }
   } finally {
+    connections.closeAll()
     manager.disconnect()
     allowWarmupWrite.resolve()
     void warmupTask?.catch(() => {})
