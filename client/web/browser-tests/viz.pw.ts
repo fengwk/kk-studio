@@ -76,6 +76,23 @@ test.describe('Visualization rendering and sanitization', () => {
     await expect(svg).toContainText('hello')
   })
 
+  test('keeps ER relationships between a subgraph and its member in compact Markdown', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const svg = await renderViz(page, 'mermaid', [
+      'erDiagram RL',
+      'subgraph Workspace',
+      'Session',
+      'end',
+      'Workspace ||--o{ Session : contains',
+      'Session }o..|| Workspace : inside',
+      'Workspace ||--o{ Agent : assigns',
+    ].join('\n'))
+    for (const label of ['Workspace', 'Session', 'Agent', 'contains', 'inside', 'assigns']) {
+      await expect(svg.getByText(label, { exact: true })).toBeVisible()
+    }
+    await expect(svg.locator('path[marker-start][marker-end]')).toHaveCount(3)
+  })
+
   test('keeps the top label inside a frameless Mermaid radar chart', async ({ page }, info) => {
     const svg = await renderViz(page, 'mermaid', [
       'radar-beta',
