@@ -582,10 +582,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     runTurn(second, thread, sessionId, agentId);
     Path installed = skills.resolve(notes);
     String prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<name>Review Notes</name>"), prompt);
+    assertTrue(prompt.contains("<skill name=\"Review Notes\""), prompt);
     assertTrue(prompt.contains("first description"), prompt);
     assertTrue(prompt.contains(installed.resolve("SKILL.md").toString()), prompt);
-    assertTrue(prompt.contains("<name>Project Notes</name>"), prompt);
+    assertTrue(prompt.contains("<skill name=\"Project Notes\""), prompt);
     assertFalse(prompt.contains("Deploy"), prompt);
     assertEquals(Set.of(notes), skillDirectories(skills));
     String firstDigest = UPSTREAM.digest(SKILL_REPOSITORY, "notes");
@@ -655,7 +655,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(Map.of(), installedSkills(owner, host));
     runTurn(second, thread, sessionId, agentId);
     prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<name>Project Notes</name>"), prompt);
+    assertTrue(prompt.contains("<skill name=\"Project Notes\""), prompt);
     assertFalse(prompt.contains("Review Notes"), prompt);
     assertFalse(prompt.contains("Deploy"), prompt);
     assertEquals(Set.of(), skillDirectories(skills));
@@ -864,7 +864,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     workersStart();
     runTurn(second, thread, sessionId, sharedAgentId);
     String prompt = skillsPrompt(sessionId);
-    assertTrue(prompt.contains("<name>Agent Skill</name>"), prompt);
+    assertTrue(prompt.contains("<skill name=\"Agent Skill\""), prompt);
 
     var environmentShared =
         exchange(
