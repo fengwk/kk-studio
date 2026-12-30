@@ -10,9 +10,17 @@ import java.util.regex.Pattern;
 /** Finds shared file references in model-visible text. */
 public final class ResourceUri {
 
+  // ASCII sentence punctuation only terminates a reference at a text boundary, not in .png or
+  // ;param.
+  // '?' and '#' are always URI continuations, even for an empty query or fragment.
+  private static final String TEXT_END = "[\\s\\p{Z}\\p{Pe}\\p{Pf}\"'`>，。！？、；：…]";
   private static final Pattern FILE_REFERENCE =
       Pattern.compile(
-          "resource://files/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![A-Za-z0-9_%.-])");
+          "(?<![^\\s\\p{Z}\\p{Ps}\\p{Pi}\"'`<，。！？、；：…])"
+              + "resource://files/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+              + "(?=[.,!;:]*(?:$|"
+              + TEXT_END
+              + "))");
 
   private ResourceUri() {}
 
