@@ -7,33 +7,38 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.DeepLink;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.Interactive;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.None;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.StaticKey;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
-/** 封闭的认证声明三态：region 候选校验由 DeepLink 承接，三态与交互式 authHandler 必须一致。 */
+/** 封闭的认证声明三态：region 候选校验由 Interactive 承接，三态与交互式 authHandler 必须一致。 */
 class PluginAuthSpecTest {
 
-  private static final PluginAuthHandler HANDLER =
-      new PluginAuthHandler() {
+  private static final AuthProvider HANDLER =
+      new AuthProvider() {
         @Override
-        public String loginUrl(String region) {
+        public String startLogin(String region, String state, String verifier) {
           return "https://example.invalid/login";
         }
 
         @Override
-        public PluginCredentialMaterial complete(String callbackUrl) {
+        public String validateCallback(String region, String callbackUrl) {
+          return null;
+        }
+
+        @Override
+        public PluginCredentialMaterial completeLogin(
+            String region, String callbackUrl, String verifier) {
           throw new UnsupportedOperationException();
         }
       };
 
   @Test
   void deepLinkFreezesRegionsAndMatchesCaseSensitively() {
-    DeepLink deepLink = new DeepLink(List.of("CN", "en"));
+    Interactive deepLink = new Interactive(List.of("CN", "en"), HANDLER);
 
     assertEquals(List.of("CN", "en"), deepLink.regions());
     assertTrue(deepLink.acceptsRegion("CN"));
@@ -44,17 +49,20 @@ class PluginAuthSpecTest {
   }
 
   @Test
-  void deepLinkRejectsEmptyOrIllegalRegionCandidates() {
-    assertThrows(NullPointerException.class, () -> new DeepLink(null));
-    assertThrows(IllegalArgumentException.class, () -> new DeepLink(List.of()));
-    assertThrows(IllegalArgumentException.class, () -> new DeepLink(List.of("CN CN")));
-    assertThrows(IllegalArgumentException.class, () -> new DeepLink(List.of("CN", "CN")));
-    assertThrows(IllegalArgumentException.class, () -> new DeepLink(List.of(" ")));
-    assertThrows(IllegalArgumentException.class, () -> new DeepLink(List.of("CN ")));
-    assertThrows(IllegalArgumentException.class, () -> new DeepLink(List.of("r".repeat(65))));
+  void interactiveRejectsIllegalRegionCandidates() {
+    assertThrows(NullPointerException.class, () -> new Interactive(null, HANDLER));
+    assertThrows(IllegalArgumentException.class, () -> new Interactive(List.of("CN CN"), HANDLER));
+    assertThrows(
+        IllegalArgumentException.class, () -> new Interactive(List.of("CN", "CN"), HANDLER));
+    assertThrows(IllegalArgumentException.class, () -> new Interactive(List.of(" "), HANDLER));
+    assertThrows(IllegalArgumentException.class, () -> new Interactive(List.of("CN "), HANDLER));
+    assertThrows(
+        IllegalArgumentException.class, () -> new Interactive(List.of("r".repeat(65)), HANDLER));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new DeepLink(List.of("r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9")));
+        () ->
+            new Interactive(
+                List.of("r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9"), HANDLER));
   }
 
   @Test
@@ -68,13 +76,13 @@ class PluginAuthSpecTest {
     assertThrows(IllegalArgumentException.class, () -> new StaticKey("has space", Set.of()));
   }
 
-  /** 只有 StaticKey 声明 contextFields：None/DeepLink 的目标由固定协议控制，因此必须为空。 */
+  /** 只有 StaticKey 声明 contextFields：None/Interactive 的目标由固定协议控制，因此必须为空。 */
   @Test
   void contextFieldsAreDeclaredOnlyByStaticKey() {
     StaticKey staticKey = new StaticKey("apiKey", Set.of("region", "projectId"));
     assertEquals(Set.of("region", "projectId"), staticKey.contextFields());
     assertTrue(new None().contextFields().isEmpty());
-    assertTrue(new DeepLink(List.of("CN")).contextFields().isEmpty());
+    assertTrue(new Interactive(List.of("CN"), HANDLER).contextFields().isEmpty());
 
     assertThrows(NullPointerException.class, () -> new StaticKey("apiKey", null));
     assertThrows(IllegalArgumentException.class, () -> new StaticKey("apiKey", Set.of("1bad")));
@@ -82,21 +90,11 @@ class PluginAuthSpecTest {
         IllegalArgumentException.class, () -> new StaticKey("apiKey", Set.of("has space")));
   }
 
-  /** 只有 DeepLink 允许存在交互式 authHandler；None/StaticKey 声明了 handler 或 DeepLink 缺少 handler 都必须失败。 */
   @Test
-  void authenticationSpecMustMatchAuthHandlerPresence() {
-    new None().requireConsistentWith(Optional.empty());
-    new StaticKey("apiKey", Set.of()).requireConsistentWith(Optional.empty());
-    new DeepLink(List.of("CN")).requireConsistentWith(Optional.of(HANDLER));
-
-    assertThrows(
-        IllegalStateException.class, () -> new None().requireConsistentWith(Optional.of(HANDLER)));
-    assertThrows(
-        IllegalStateException.class,
-        () -> new StaticKey("apiKey", Set.of()).requireConsistentWith(Optional.of(HANDLER)));
-    assertThrows(
-        IllegalStateException.class,
-        () -> new DeepLink(List.of("CN")).requireConsistentWith(Optional.empty()));
-    assertThrows(NullPointerException.class, () -> new None().requireConsistentWith(null));
+  void interactiveRequiresProviderAndAllowsNoRegion() {
+    Interactive interactive = new Interactive(List.of(), HANDLER);
+    assertTrue(interactive.acceptsRegion(null));
+    assertFalse(interactive.acceptsRegion("CN"));
+    assertThrows(NullPointerException.class, () -> new Interactive(List.of(), null));
   }
 }

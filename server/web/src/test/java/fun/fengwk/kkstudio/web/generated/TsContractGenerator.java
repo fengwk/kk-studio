@@ -823,8 +823,8 @@ final class TsContractGenerator {
   }
 
   /**
-   * TS 名：顶层类型用 Java 简单名；嵌套类型用外层名（去掉 DTO 后缀）加自身名，例如 {@code PluginAuthKindDTO.DeepLink} 为 {@code
-   * PluginAuthKindDeepLink}。
+   * TS 名：顶层类型用 Java 简单名；嵌套类型用外层名（去掉 DTO 后缀）加自身名，例如 {@code PluginAuthKindDTO.Interactive} 为 {@code
+   * PluginAuthKindInteractive}。
    */
   static String tsName(Class<?> type) {
     if (type == SpaceDirectoryInputs.User.class) {

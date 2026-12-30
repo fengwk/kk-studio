@@ -688,7 +688,7 @@ class PluginHttpWireContractTest {
   /** DeepLink 已保存但本节点尚未应用：desired 与 applied 坐标分离，并带固定去敏说明。 */
   private static PluginDTO deepLinkPendingPlugin() {
     PluginDTO dto = basePlugin("beta-deep-pending", "Beta Deep Pending", "3.0.0");
-    dto.setAuthKind(new PluginAuthKindDTO.DeepLink(List.of("us-east-1", "eu-west-1")));
+    dto.setAuthKind(new PluginAuthKindDTO.Interactive(List.of("us-east-1", "eu-west-1"), false));
     dto.setStatus(PluginCredentialStatus.CONNECTED);
     dto.setRegion("us-east-1");
     dto.setExpiresAt(DEEP_PENDING_EXPIRES_AT);
@@ -715,7 +715,8 @@ class PluginHttpWireContractTest {
   private static PluginDTO deepLinkConnectedPlugin() {
     PluginDTO dto = basePlugin("beta-deep-connected", "Beta Deep Connected", "3.1.0");
     dto.setAuthKind(
-        new PluginAuthKindDTO.DeepLink(List.of("us-east-1", "eu-west-1", "ap-northeast-1")));
+        new PluginAuthKindDTO.Interactive(
+            List.of("us-east-1", "eu-west-1", "ap-northeast-1"), false));
     dto.setStatus(PluginCredentialStatus.CONNECTED);
     dto.setRegion("eu-west-1");
     dto.setExpiresAt(DEEP_CONNECTED_EXPIRES_AT);

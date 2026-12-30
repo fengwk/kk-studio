@@ -1,13 +1,13 @@
-import { useLayoutEffect, useRef, useState, type ComponentPropsWithRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { Select } from '@/shared/ui/controls/Select'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
-import { request } from '@/shared/api/client'
+import { ApiError, request } from '@/shared/api/client'
 import { useI18n } from '@/shared/i18n'
-import type { PluginDTO } from '@/shared/api/generated/contracts'
+import type { PluginAuthStatus, PluginDTO } from '@/shared/api/generated/contracts'
 
 interface PluginConnectModalProps {
   plugin: PluginDTO
@@ -26,10 +26,9 @@ function PluginConnection({
   onSuccess,
 }: PluginConnectModalProps) {
   const { t } = useI18n()
-  const candidates =
-    plugin.authKind?.type === 'DEEP_LINK'
-      ? plugin.authKind.regionCandidates
-      : []
+  const auth = plugin.authKind?.type === 'INTERACTIVE' ? plugin.authKind : null
+  const candidates = auth?.regionCandidates ?? []
+  const automatic = auth?.automaticCallback === true
 
   const [selectedRegion, setSelectedRegion] = useState(
     plugin.region && candidates.includes(plugin.region)
@@ -38,6 +37,7 @@ function PluginConnection({
   )
   const [authAttemptId, setAuthAttemptId] = useState<string | null>(null)
   const [callbackUrl, setCallbackUrl] = useState('')
+  const [awaitReceipt, setAwaitReceipt] = useState(false)
   const [prepareError, setPrepareError] = useState<string | null>(null)
   const [completeError, setCompleteError] = useState<string | null>(null)
   const [loginOpened, setLoginOpened] = useState(false)
@@ -48,40 +48,86 @@ function PluginConnection({
   const inputRefProps: ComponentPropsWithRef<'input'> = { ref: inputRef }
   const mountedRef = useRef(false)
   const busyRef = useRef(false)
+  const attemptRef = useRef<string | null>(null)
+  const setAttempt = useCallback((attempt: string | null) => {
+    attemptRef.current = attempt
+    setAuthAttemptId(attempt)
+    setAwaitReceipt(false)
+  }, [])
 
   useLayoutEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
       // 卸载时立即销毁所有临时敏感内存状态，绝不进入全局缓存
-      setAuthAttemptId(null)
-      setCallbackUrl('')
+      attemptRef.current = null
     }
   }, [])
 
   const pending = preparePending || completePending
-  const hasNoCandidates = candidates.length === 0
+  const cannotStart = !auth || (candidates.length > 0 && !selectedRegion)
+
+  const settle = useCallback((id: string, status: PluginAuthStatus) => {
+    if (attemptRef.current !== id) return
+    if (status === 'PENDING' || status === 'PROCESSING') return
+    setAttempt(null)
+    setCallbackUrl('')
+    if (status === 'SUCCEEDED') {
+      onSuccess()
+    } else {
+      setCompleteError(t(status === 'UNCERTAIN'
+        ? 'plugins.connectDialog.outcomeUnknown'
+        : 'plugins.connectDialog.attemptEnded'))
+    }
+  }, [onSuccess, setAttempt, t])
+
+  useEffect(() => {
+    if (!authAttemptId || (!automatic && !awaitReceipt) || pending) return
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function poll(id: string) {
+      try {
+        const { status } = await request('POST /api/me/plugins/{pluginId}/auth/status', {
+          path: { pluginId: plugin.pluginId }, body: { authAttemptId: id },
+        }, { signal: abort.signal })
+        if (!abort.signal.aborted && !busyRef.current) settle(id, status)
+      } catch {
+        // Only the read-only lookup may be retried, never the callback submission.
+      }
+      if (!abort.signal.aborted && attemptRef.current === id) {
+        timer = setTimeout(() => void poll(id), 1500)
+      }
+    }
+    timer = setTimeout(() => void poll(authAttemptId), 1500)
+    return () => {
+      abort.abort()
+      clearTimeout(timer)
+    }
+  }, [authAttemptId, automatic, awaitReceipt, pending, plugin.pluginId, settle])
 
   async function handleOpenLogin() {
-    if (pending || busyRef.current || hasNoCandidates || !selectedRegion) {
+    if (pending || busyRef.current || cannotStart) {
       return
     }
     busyRef.current = true
     setPreparePending(true)
     setPrepareError(null)
+    setCompleteError(null)
+    setCallbackUrl('')
+    setLoginOpened(false)
     // 开始新 prepare 时清空旧 nonce，绝不复活旧 attemptId
-    setAuthAttemptId(null)
+    setAttempt(null)
 
     try {
       const data = await request(
         'POST /api/me/plugins/{pluginId}/auth/prepare',
         {
           path: { pluginId: plugin.pluginId },
-          body: { region: selectedRegion },
+          body: selectedRegion ? { region: selectedRegion } : {},
         },
       )
       if (!mountedRef.current) return
-      setAuthAttemptId(data.authAttemptId)
+      setAttempt(data.authAttemptId)
       if (data.loginUrl) {
         window.open(data.loginUrl, '_blank', 'noopener,noreferrer')
         setLoginOpened(true)
@@ -89,7 +135,7 @@ function PluginConnection({
     } catch (err) {
       if (!mountedRef.current) return
       setPrepareError(err instanceof Error ? err.message : String(err))
-      setAuthAttemptId(null)
+      setAttempt(null)
     } finally {
       if (mountedRef.current) {
         setPreparePending(false)
@@ -100,7 +146,7 @@ function PluginConnection({
 
   async function handleComplete(event: React.FormEvent) {
     event.preventDefault()
-    if (pending || busyRef.current) return
+    if (pending || busyRef.current || awaitReceipt) return
     const trimmed = callbackUrl.trim()
     if (!trimmed) {
       return
@@ -114,23 +160,24 @@ function PluginConnection({
     busyRef.current = true
     setCompletePending(true)
     setCompleteError(null)
-    // complete 消费该 nonce，一旦尝试提交立即作废旧 attemptId，防止重试使用已污染 nonce
-    setAuthAttemptId(null)
-    // 提交后立即清字段，不在屏幕常驻
     setCallbackUrl('')
 
     try {
-      await request('POST /api/me/plugins/{pluginId}/auth/complete', {
+      const { status } = await request('POST /api/me/plugins/{pluginId}/auth/complete', {
         path: { pluginId: plugin.pluginId },
         body: { authAttemptId: currentAttemptId, callbackUrl: trimmed },
       })
       if (!mountedRef.current) return
-      onSuccess()
+      if (status === 'PROCESSING') setAwaitReceipt(true)
+      settle(currentAttemptId, status)
     } catch (err) {
       if (!mountedRef.current) return
-      setCompleteError(err instanceof Error ? err.message : String(err))
-      setCallbackUrl('')
-      inputRef.current?.focus()
+      if (err instanceof ApiError && err.status === 400) {
+        setCompleteError(t('plugins.connectDialog.callbackRejected'))
+        inputRef.current?.focus()
+      } else {
+        setAwaitReceipt(true)
+      }
     } finally {
       if (mountedRef.current) {
         setCompletePending(false)
@@ -144,7 +191,7 @@ function PluginConnection({
       title={t('plugins.connectDialog.title', { name: plugin.name })}
       onClose={() => {
         if (!pending) {
-          setAuthAttemptId(null)
+          setAttempt(null)
           setCallbackUrl('')
           onClose()
         }
@@ -154,12 +201,6 @@ function PluginConnection({
     >
       <form className="modal-card-form" onSubmit={handleComplete}>
         <div className="modal-body">
-          {hasNoCandidates ? (
-            <div className="callout callout-warning" role="alert">
-              {t('plugins.noRegionsAvailable')}
-            </div>
-          ) : null}
-
           {candidates.length > 1 ? (
             <div className="form-group">
               <FieldLabel>{t('plugins.region')}</FieldLabel>
@@ -168,8 +209,10 @@ function PluginConnection({
                 options={candidates.map((c) => ({ value: c, label: c }))}
                 onChange={(next) => {
                   setSelectedRegion(next)
-                  setAuthAttemptId(null)
+                  setAttempt(null)
                   setLoginOpened(false)
+                  setCompleteError(null)
+                  setCallbackUrl('')
                 }}
                 disabled={pending}
                 aria-label={t('plugins.region')}
@@ -183,7 +226,7 @@ function PluginConnection({
               type="button"
               variant="secondary"
               className="btn-outline"
-              disabled={pending || hasNoCandidates || !selectedRegion}
+              disabled={pending || cannotStart}
               onClick={handleOpenLogin}
               aria-label={
                 preparePending
@@ -213,7 +256,7 @@ function PluginConnection({
               aria-label={t('plugins.connectDialog.step2')}
               placeholder={t('plugins.connectDialog.callbackPlaceholder')}
               value={callbackUrl}
-              disabled={pending}
+              disabled={pending || awaitReceipt}
               onChange={(e) => {
                 setCallbackUrl(e.target.value)
                 setCompleteError(null)
@@ -221,9 +264,12 @@ function PluginConnection({
             />
             <span className="inline-hint">
               {loginOpened
-                ? t('plugins.connectDialog.afterLoginHint')
+                ? t(automatic ? 'plugins.connectDialog.automaticHint' : 'plugins.connectDialog.afterLoginHint')
                 : t('plugins.connectDialog.beforeLoginHint')}
             </span>
+            {awaitReceipt ? (
+              <span className="inline-hint" role="status">{t('plugins.connectDialog.awaitReceipt')}</span>
+            ) : null}
             {completeError ? (
               <span className="inline-hint danger" role="alert">
                 {completeError}
@@ -237,7 +283,7 @@ function PluginConnection({
             variant="secondary"
             disabled={pending}
             onClick={() => {
-              setAuthAttemptId(null)
+              setAttempt(null)
               setCallbackUrl('')
               onClose()
             }}
@@ -247,7 +293,7 @@ function PluginConnection({
           <Button
             type="submit"
             variant="primary"
-            disabled={pending || !callbackUrl.trim() || !authAttemptId}
+            disabled={pending || awaitReceipt || !callbackUrl.trim() || !authAttemptId}
           >
             {completePending
               ? t('plugins.connectDialog.completing')

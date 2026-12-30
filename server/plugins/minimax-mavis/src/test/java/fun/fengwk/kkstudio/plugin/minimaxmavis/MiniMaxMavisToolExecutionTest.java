@@ -56,7 +56,7 @@ class MiniMaxMavisToolExecutionTest {
         new PluginCredentialSnapshot(
             UUID.randomUUID(),
             "minimax-mavis",
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             MavisRegion.CN.id(),
             Instant.now().plusSeconds(3600),
             0L,
@@ -207,7 +207,7 @@ class MiniMaxMavisToolExecutionTest {
         new PluginCredentialSnapshot(
             UUID.randomUUID(),
             "minimax-mavis",
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             MavisRegion.CN.id(),
             Instant.now().plusSeconds(3600),
             0L,

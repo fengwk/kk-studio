@@ -13,8 +13,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.plugin.AuthProvider;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthRejectedException;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -113,7 +113,7 @@ class PluginCredentialRefreshServiceTest {
   void successReplacesTheCredential() {
     PluginCredentialMaterial material =
         new PluginCredentialMaterial(
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             "CN",
             NOW.plusSeconds(3600),
             NOW.plusSeconds(1800),
@@ -145,7 +145,7 @@ class PluginCredentialRefreshServiceTest {
     refresher =
         snapshot ->
             new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK,
+                PluginCredentialKind.INTERACTIVE,
                 "CN",
                 NOW.plusSeconds(3600),
                 NOW.plusSeconds(1800),
@@ -202,15 +202,15 @@ class PluginCredentialRefreshServiceTest {
     for (PluginCredentialMaterial material :
         List.of(
             new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK,
+                PluginCredentialKind.INTERACTIVE,
                 "US",
                 NOW.plusSeconds(3600),
                 NOW.plusSeconds(1800),
                 NEW_PAYLOAD),
             new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK, "CN", NOW, NOW, NEW_PAYLOAD),
+                PluginCredentialKind.INTERACTIVE, "CN", NOW, NOW, NEW_PAYLOAD),
             new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK,
+                PluginCredentialKind.INTERACTIVE,
                 "CN",
                 NOW.plusSeconds(3600),
                 NOW.minusSeconds(30),
@@ -287,7 +287,7 @@ class PluginCredentialRefreshServiceTest {
         UUID.randomUUID(),
         PLUGIN_ID,
         OLD_PAYLOAD,
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         "CN",
         NOW.plusSeconds(120),
         NOW.plusSeconds(60),
@@ -314,12 +314,7 @@ class PluginCredentialRefreshServiceTest {
 
     @Override
     public PluginAuthSpec authenticationSpec() {
-      return new PluginAuthSpec.DeepLink(List.of("CN", "US"));
-    }
-
-    @Override
-    public Optional<PluginAuthHandler> authHandler() {
-      return Optional.of(mock(PluginAuthHandler.class));
+      return new PluginAuthSpec.Interactive(List.of("CN", "US"), mock(AuthProvider.class));
     }
 
     @Override

@@ -174,20 +174,20 @@ export const settingsCatalog = {
     'zh-CN': '连接插件：{{name}}',
   },
   'plugins.connectDialog.step1': {
-    'en-US': '1. Select Region and Open Login Page',
-    'zh-CN': '1. 选择区域并打开登录页面',
+    'en-US': '1. Open Login Page',
+    'zh-CN': '1. 打开登录页面',
   },
   'plugins.connectDialog.openLogin': {
     'en-US': 'Open Login Page',
     'zh-CN': '打开官方登录页面',
   },
   'plugins.connectDialog.step2': {
-    'en-US': '2. Paste Callback Deep Link',
+    'en-US': '2. Paste Callback Link',
     'zh-CN': '2. 粘贴回调链接',
   },
   'plugins.connectDialog.callbackPlaceholder': {
-    'en-US': 'Paste callback URL, for example minimax-cn://auth-callback?...',
-    'zh-CN': '粘贴回调地址，例如 minimax-cn://auth-callback?...',
+    'en-US': 'Paste the full URL shown after login',
+    'zh-CN': '粘贴登录完成后的完整地址',
   },
   'plugins.connectDialog.complete': {
     'en-US': 'Complete Connection',
@@ -210,12 +210,28 @@ export const settingsCatalog = {
     'zh-CN': '先打开登录页面，再将回调链接粘贴到这里。',
   },
   'plugins.connectDialog.afterLoginHint': {
-    'en-US': 'After login, copy the callback deep link from the browser and paste it here.',
+    'en-US': 'After login, copy the callback link from the browser and paste it here.',
     'zh-CN': '登录后，从浏览器复制回调链接并粘贴到这里。',
   },
-  'plugins.noRegionsAvailable': {
-    'en-US': 'No regions available for this plugin',
-    'zh-CN': '该插件无可用区域',
+  'plugins.connectDialog.automaticHint': {
+    'en-US': 'Login completes automatically. If the browser did not return to KK Studio, paste the full callback URL here.',
+    'zh-CN': '登录会自动完成。如果浏览器没有返回 KK Studio，请在此粘贴完整回调地址。',
+  },
+  'plugins.connectDialog.awaitReceipt': {
+    'en-US': 'Checking the result of this login…',
+    'zh-CN': '正在查询本次登录结果…',
+  },
+  'plugins.connectDialog.attemptEnded': {
+    'en-US': 'This login did not complete. Open the login page to start again.',
+    'zh-CN': '本次登录未完成，请打开登录页面重新开始。',
+  },
+  'plugins.connectDialog.outcomeUnknown': {
+    'en-US': 'Could not confirm this login. Open the login page to start again.',
+    'zh-CN': '无法确认本次登录结果，请打开登录页面重新开始。',
+  },
+  'plugins.connectDialog.callbackRejected': {
+    'en-US': 'This link does not match the login attempt.',
+    'zh-CN': '回调链接与本次登录不匹配。',
   },
   'plugins.configure': {
     'en-US': 'Configure',

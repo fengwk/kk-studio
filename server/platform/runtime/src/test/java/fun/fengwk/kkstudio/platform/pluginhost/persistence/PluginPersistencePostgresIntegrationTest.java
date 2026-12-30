@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -31,11 +33,11 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.plugin.AuthProvider;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthRejectedException;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.DeepLink;
+import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.Interactive;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec.StaticKey;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
@@ -49,17 +51,23 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.plugin.support.OAuthAuthorizationCodeProvider;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshService;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
+import java.io.ByteArrayInputStream;
+import java.io.EOFException;
+import java.net.URI;
+import java.net.http.HttpHeaders;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -78,7 +86,6 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
@@ -168,7 +175,13 @@ class PluginPersistencePostgresIntegrationTest {
   @Test
   void credentialUpsertAndRejectUseVersionCas() {
     credentials.upsertConnected(
-        OWNER_1, PLUGIN, "{\"token\":\"a\"}", PluginCredentialKind.DEEP_LINK, "CN", at(60), at(30));
+        OWNER_1,
+        PLUGIN,
+        "{\"token\":\"a\"}",
+        PluginCredentialKind.INTERACTIVE,
+        "CN",
+        at(60),
+        at(30));
     PluginCredentialRow first = credentials.find(OWNER_1, PLUGIN).orElseThrow();
     assertEquals(PluginCredentialStatus.CONNECTED, first.status());
     assertEquals(at(60), first.expiresAt());
@@ -406,7 +419,7 @@ class PluginPersistencePostgresIntegrationTest {
         OWNER_1,
         PLUGIN,
         "{\"token\":\"old\"}",
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         "CN",
         now.plusSeconds(3600),
         now.minusSeconds(5));
@@ -419,7 +432,7 @@ class PluginPersistencePostgresIntegrationTest {
               assertEquals(before.generation(), snapshot.generation());
               assertUnavailable(access, PluginCredentialUnavailableReason.AUTH_REFRESHING);
               return new PluginCredentialMaterial(
-                  PluginCredentialKind.DEEP_LINK,
+                  PluginCredentialKind.INTERACTIVE,
                   "CN",
                   now.plusSeconds(7200),
                   now.plusSeconds(3600),
@@ -442,7 +455,7 @@ class PluginPersistencePostgresIntegrationTest {
         OWNER_1,
         PLUGIN,
         "{\"token\":\"old\"}",
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         "CN",
         now.plusSeconds(3600),
         now.minusSeconds(5));
@@ -451,7 +464,7 @@ class PluginPersistencePostgresIntegrationTest {
     when(refresher.refresh(any()))
         .thenReturn(
             new PluginCredentialMaterial(
-                PluginCredentialKind.DEEP_LINK,
+                PluginCredentialKind.INTERACTIVE,
                 "CN",
                 now.plusSeconds(7200),
                 now.plusSeconds(3600),
@@ -481,7 +494,7 @@ class PluginPersistencePostgresIntegrationTest {
         OWNER_1,
         PLUGIN,
         "{\"token\":\"old\"}",
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         "CN",
         now.plusSeconds(3600),
         now.minusSeconds(5));
@@ -528,7 +541,7 @@ class PluginPersistencePostgresIntegrationTest {
         OWNER_1,
         PLUGIN,
         "{\"token\":\"old\"}",
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         "CN",
         now.plusSeconds(3600),
         now.minusSeconds(5));
@@ -557,7 +570,7 @@ class PluginPersistencePostgresIntegrationTest {
         OWNER_1,
         PLUGIN,
         "{\"token\":\"expires\"}",
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         "CN",
         now.plusSeconds(30),
         now.plusSeconds(3600));
@@ -590,7 +603,8 @@ class PluginPersistencePostgresIntegrationTest {
   private Plugin refreshPlugin(Optional<PluginCredentialRefresher> refresher) {
     Plugin plugin = mock(Plugin.class);
     when(plugin.descriptor()).thenReturn(new PluginDescriptor(PLUGIN, "Fixture", "1.0"));
-    when(plugin.authenticationSpec()).thenReturn(new DeepLink(List.of("CN")));
+    AuthProvider provider = mock(AuthProvider.class);
+    when(plugin.authenticationSpec()).thenReturn(new Interactive(List.of("CN"), provider));
     when(plugin.refresher()).thenReturn(refresher);
     return plugin;
   }
@@ -813,11 +827,29 @@ class PluginPersistencePostgresIntegrationTest {
   void refreshLeaseLifecycle() {
     assertTrue(credentials.claimDue(List.of(PLUGIN), LEASE, UUID.randomUUID()).isEmpty());
     credentials.upsertConnected(
-        OWNER_1, PLUGIN, "{\"token\":\"a\"}", PluginCredentialKind.DEEP_LINK, "CN", at(60), at(-3));
+        OWNER_1,
+        PLUGIN,
+        "{\"token\":\"a\"}",
+        PluginCredentialKind.INTERACTIVE,
+        "CN",
+        at(60),
+        at(-3));
     credentials.upsertConnected(
-        OWNER_2, PLUGIN, "{\"token\":\"b\"}", PluginCredentialKind.DEEP_LINK, "CN", at(60), at(-2));
+        OWNER_2,
+        PLUGIN,
+        "{\"token\":\"b\"}",
+        PluginCredentialKind.INTERACTIVE,
+        "CN",
+        at(60),
+        at(-2));
     credentials.upsertConnected(
-        OWNER_1, OTHER, "{\"token\":\"c\"}", PluginCredentialKind.DEEP_LINK, "CN", at(60), at(-2));
+        OWNER_1,
+        OTHER,
+        "{\"token\":\"c\"}",
+        PluginCredentialKind.INTERACTIVE,
+        "CN",
+        at(60),
+        at(-2));
     assertEquals(Optional.of(at(-3)), credentials.earliestRefreshAt(List.of(PLUGIN)));
 
     PluginCredentialRow claimed =
@@ -861,7 +893,13 @@ class PluginPersistencePostgresIntegrationTest {
   @Test
   void expiredLeasesConvergeToUncertain() {
     credentials.upsertConnected(
-        OWNER_1, PLUGIN, "{\"token\":\"a\"}", PluginCredentialKind.DEEP_LINK, "CN", at(60), at(-1));
+        OWNER_1,
+        PLUGIN,
+        "{\"token\":\"a\"}",
+        PluginCredentialKind.INTERACTIVE,
+        "CN",
+        at(60),
+        at(-1));
     PluginCredentialRow claimed =
         credentials.claimDue(List.of(PLUGIN), LEASE, lease("expired")).orElseThrow();
 
@@ -882,83 +920,55 @@ class PluginPersistencePostgresIntegrationTest {
     assertTrue(credentials.claimDue(List.of(PLUGIN), LEASE, lease("next")).isEmpty());
   }
 
-  /** 认领原子清空 nonce_hash 并写入 claim_hash；未过期认领只能由对应 claimHash 消费一次，摘要也不外泄到 toString。 */
   @Test
-  void authAttemptHasOneOwnerUntilConsumed() {
-    new TransactionTemplate(new DataSourceTransactionManager(dataSource))
-        .executeWithoutResult(
-            status -> {
-              long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
-              attempts.replace(
-                  PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, version, "CN"),
-                  Duration.ofMinutes(10));
-              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version + 1).isEmpty());
-              PluginAuthAttemptRow claim =
-                  attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).orElseThrow();
-              assertNull(claim.nonceHash());
-              assertTrue(HASH_2.equals(claim.claimHash()));
-              assertFalse(claim.toString().contains(HASH_2));
-              assertEquals(
-                  1L,
-                  jdbc.sql(
-                          "select count(*) from plugin_auth_attempt"
-                              + " where nonce_hash is null and claim_hash is not null")
-                      .query(Long.class)
-                      .single());
-              // 原挑战摘要与内部认领摘要都不能再用于认领
-              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_3, version).isEmpty());
-              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_2, HASH_3, version).isEmpty());
-              assertFalse(
-                  attempts.consumeClaim(
-                      new PluginAuthAttemptRow(OWNER_1, PLUGIN, null, HASH_3, version, "CN")));
-              assertFalse(
-                  attempts.consumeClaim(
-                      PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_2, version, "CN")));
-              assertTrue(attempts.consumeClaim(claim));
-              assertFalse(attempts.consumeClaim(claim));
-            });
+  void authAttemptHasOneOwnerAndKeepsOnlyAnAttemptReceipt() {
+    long version = configurations.find(OWNER_1, PLUGIN).orElseThrow().version();
+    var challenge =
+        new PluginAuthAttemptRow(
+            OWNER_1, PLUGIN, HASH_1, null, version, null, HASH_3, "v".repeat(43), null);
+    attempts.replace(challenge, Duration.ofMinutes(10));
+    assertTrue(attempts.claim(challenge(HASH_1, version + 1), HASH_2).isEmpty());
+    var claim = attempts.claim(challenge, HASH_2).orElseThrow();
+    assertEquals(
+        PluginAuthStatus.PROCESSING, attempts.findByState(PLUGIN, HASH_3).orElseThrow().status());
+    assertTrue(attempts.claim(challenge, HASH_2).isEmpty());
+    assertTrue(attempts.finish(claim, PluginAuthStatus.SUCCEEDED, version));
+    assertFalse(attempts.finish(claim, PluginAuthStatus.SUCCEEDED, version));
+    var receipt = attempts.find(OWNER_1, PLUGIN, HASH_1).orElseThrow();
+    assertEquals(PluginAuthStatus.SUCCEEDED, receipt.status());
+    assertNull(receipt.verifier());
+    assertNull(receipt.claimHash());
   }
 
-  /** 数据库约束强制 nonce_hash 与 claim_hash 恰一项非空，直接 SQL 也不能同时写两份或清空两份。 */
   @Test
-  void authAttemptHashExclusivityEnforcedByDatabase() {
-    attempts.replace(
-        PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, 1L, "CN"), Duration.ofMinutes(10));
-    jdbc.sql("update plugin_auth_attempt set nonce_hash = null, claim_hash = repeat('2', 64)")
-        .update();
+  void authAttemptDatabaseRejectsVerifierWithoutStateAndTerminalClaim() {
+    attempts.replace(challenge(HASH_1, 1L), Duration.ofMinutes(10));
+    for (String assignment :
+        List.of(
+            "verifier = repeat('v', 43)", "claim_hash = repeat('d', 64), outcome = 'SUCCEEDED'")) {
+      var error =
+          assertThrows(
+              DataIntegrityViolationException.class,
+              () -> jdbc.sql("update plugin_auth_attempt set " + assignment).update());
+      assertTrue(error.getMessage().contains("ck_plugin_auth_attempt_shape"));
+    }
+  }
 
-    DataIntegrityViolationException bothPresent =
-        assertThrows(
-            DataIntegrityViolationException.class,
-            () ->
-                jdbc.sql(
-                        "update plugin_auth_attempt set nonce_hash = repeat('3', 64),"
-                            + " claim_hash = repeat('4', 64)")
-                    .update());
-    assertTrue(bothPresent.getMessage().contains("ck_plugin_auth_attempt_hash_exclusive"));
-
-    DataIntegrityViolationException bothNull =
-        assertThrows(
-            DataIntegrityViolationException.class,
-            () ->
-                jdbc.sql("update plugin_auth_attempt set nonce_hash = null, claim_hash = null")
-                    .update());
-    assertTrue(bothNull.getMessage().contains("ck_plugin_auth_attempt_hash_exclusive"));
+  private static PluginAuthAttemptRow challenge(String hash, long version) {
+    return new PluginAuthAttemptRow(OWNER_1, PLUGIN, hash, null, version, "CN", null, null, null);
   }
 
   /** 并发回调只有一个认领赢家；新挑战覆盖后旧认领立即失效。 */
   @Test
   void concurrentClaimHasSingleWinnerAndReplaceInvalidatesOldClaim() throws Exception {
     long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
-    attempts.replace(
-        PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, version, "CN"),
-        Duration.ofMinutes(10));
+    attempts.replace(challenge(HASH_1, version), Duration.ofMinutes(10));
     List<Callable<Optional<PluginAuthAttemptRow>>> callbacks =
         IntStream.range(0, 8)
             .mapToObj(
                 i ->
                     (Callable<Optional<PluginAuthAttemptRow>>)
-                        () -> attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version))
+                        () -> attempts.claim(challenge(HASH_1, version), HASH_2))
             .toList();
     List<Optional<PluginAuthAttemptRow>> results;
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -978,11 +988,9 @@ class PluginPersistencePostgresIntegrationTest {
     PluginAuthAttemptRow oldClaim =
         results.stream().flatMap(Optional::stream).findFirst().orElseThrow();
 
-    attempts.replace(
-        PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_3, version, "CN"),
-        Duration.ofMinutes(10));
+    attempts.replace(challenge(HASH_3, version), Duration.ofMinutes(10));
 
-    assertFalse(attempts.consumeClaim(oldClaim));
+    assertFalse(attempts.finish(oldClaim, PluginAuthStatus.SUCCEEDED, oldClaim.configVersion()));
     assertEquals(
         1L,
         jdbc.sql(
@@ -990,7 +998,7 @@ class PluginPersistencePostgresIntegrationTest {
                     + " where nonce_hash is not null and claim_hash is null")
             .query(Long.class)
             .single());
-    assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).isEmpty());
+    assertTrue(attempts.claim(challenge(HASH_1, version), HASH_2).isEmpty());
   }
 
   /** 并发提交同一回调句柄：只有一份 complete 生效，失败的重放不能再次进入 handler。 */
@@ -999,32 +1007,110 @@ class PluginPersistencePostgresIntegrationTest {
     try (AuthFixture auth = new AuthFixture();
         var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       String handle = auth.prepare();
-      List<Callable<Boolean>> calls =
+      List<Callable<PluginAuthStatus>> calls =
           IntStream.range(0, 6)
               .mapToObj(
                   i ->
-                      (Callable<Boolean>)
-                          () -> {
-                            try {
-                              auth.service.completeAuth(OWNER_1, PLUGIN, handle, "app://race");
-                              return true;
-                            } catch (DomainException rejected) {
-                              return false;
-                            }
-                          })
+                      (Callable<PluginAuthStatus>)
+                          () -> auth.service.completeAuth(OWNER_1, PLUGIN, handle, "app://race"))
               .toList();
-      List<Future<Boolean>> futures = workers.invokeAll(calls);
-      int successes = 0;
-      for (var future : futures) {
-        if (future.get(20, TimeUnit.SECONDS)) {
-          successes++;
-        }
+      for (var future : workers.invokeAll(calls)) {
+        assertTrue(
+            Set.of(PluginAuthStatus.PROCESSING, PluginAuthStatus.SUCCEEDED)
+                .contains(future.get(20, TimeUnit.SECONDS)));
       }
-      assertEquals(1, successes);
-      assertInvalidAuth(auth.service, handle, "app://race");
-      verify(auth.handler, times(1)).complete("app://race");
+      assertEquals(PluginAuthStatus.SUCCEEDED, auth.service.authStatus(OWNER_1, PLUGIN, handle));
+      verify(auth.handler, times(1)).completeLogin("CN", "app://race", null);
       assertEquals(2L, configurations.find(OWNER_1, PLUGIN).orElseThrow().version());
     }
+  }
+
+  @Test
+  void oauthAutoAndManualShareOneClaimAndLostExchangeDoesNotReplaceCredential() throws Exception {
+    URI callback = URI.create("https://studio.example.invalid/plugin-auth/" + PLUGIN + "/callback");
+    PluginHttpClient transport = mock(PluginHttpClient.class);
+    var provider =
+        new OAuthAuthorizationCodeProvider(
+            URI.create("https://login.example.invalid/authorize"),
+            URI.create("https://login.example.invalid/token"),
+            callback,
+            "fixture-client",
+            null,
+            List.of("read"),
+            transport,
+            Clock.fixed(NOW, ZoneOffset.UTC));
+    CountDownLatch sent = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    when(transport.send(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              sent.countDown();
+              await(release);
+              return new PluginHttpClient.Response(
+                  200,
+                  HttpHeaders.of(Map.of(), (key, value) -> true),
+                  new ByteArrayInputStream(
+                      "{\"access_token\":\"fixture-access\",\"token_type\":\"Bearer\",\"expires_in\":90}"
+                          .getBytes(StandardCharsets.UTF_8)));
+            })
+        .thenThrow(new EOFException("synthetic receipt lost"));
+    try (AuthFixture auth = new AuthFixture(provider, List.of());
+        var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var prepared = auth.service.prepareAuth(OWNER_1, PLUGIN, null);
+      String id = prepared.getAuthAttemptId();
+      String state = oauthState(prepared.getLoginUrl());
+      assertNotEquals(id, state);
+      String url = callback + "?state=" + state + "&code=synthetic";
+      String wrongState = "x".repeat(43);
+      auth.service.acceptAuthCallback(
+          PLUGIN, wrongState, callback + "?state=" + wrongState + "&code=synthetic");
+      assertThrows(
+          DomainException.class,
+          () ->
+              auth.service.completeAuth(
+                  OWNER_1, PLUGIN, id, callback + "?state=" + wrongState + "&code=synthetic"));
+      assertEquals(PluginAuthStatus.PENDING, auth.service.authStatus(OWNER_1, PLUGIN, id));
+      verify(transport, never()).send(any(), any());
+      var returned = workers.submit(() -> auth.service.acceptAuthCallback(PLUGIN, state, url));
+      try {
+        assertTrue(sent.await(10, TimeUnit.SECONDS));
+        assertEquals(
+            PluginAuthStatus.PROCESSING, auth.service.completeAuth(OWNER_1, PLUGIN, id, url));
+      } finally {
+        release.countDown();
+      }
+      returned.get(10, TimeUnit.SECONDS);
+      assertEquals(PluginAuthStatus.SUCCEEDED, auth.service.authStatus(OWNER_1, PLUGIN, id));
+      assertEquals(PluginAuthStatus.SUCCEEDED, auth.service.completeAuth(OWNER_1, PLUGIN, id, url));
+      verify(transport, times(1)).send(any(), any());
+      var credential = credentials.find(OWNER_1, PLUGIN).orElseThrow();
+      assertNull(credential.region());
+      assertEquals(at(90), credential.expiresAt());
+      assertNull(credential.nextRefreshAt());
+
+      var next = auth.service.prepareAuth(OWNER_1, PLUGIN, null);
+      String nextState = oauthState(next.getLoginUrl());
+      String nextUrl = callback + "?state=" + nextState + "&code=next-synthetic";
+      assertEquals(
+          PluginAuthStatus.UNCERTAIN,
+          auth.service.completeAuth(OWNER_1, PLUGIN, next.getAuthAttemptId(), nextUrl));
+      auth.service.acceptAuthCallback(PLUGIN, nextState, nextUrl);
+      assertEquals(
+          PluginAuthStatus.UNCERTAIN,
+          auth.service.authStatus(OWNER_1, PLUGIN, next.getAuthAttemptId()));
+      assertEquals(PluginAuthStatus.INACTIVE, auth.service.authStatus(OWNER_1, PLUGIN, id));
+      assertEquals(credential, credentials.find(OWNER_1, PLUGIN).orElseThrow());
+      verify(transport, times(2)).send(any(), any());
+    }
+  }
+
+  private static String oauthState(String loginUrl) {
+    return List.of(URI.create(loginUrl).getRawQuery().split("&")).stream()
+        .filter(part -> part.startsWith("state="))
+        .findFirst()
+        .orElseThrow()
+        .substring(6);
   }
 
   /** 静态凭据不进入刷新，区域与生命周期组合由认证策略约束，跨区刷新终结被拒绝。 */
@@ -1047,12 +1133,11 @@ class PluginPersistencePostgresIntegrationTest {
         OWNER_1,
         "valid.deep",
         "{\"token\":\"ok\"}",
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         "CN",
         at(60),
         at(30));
     Map<String, String> badRegions = new LinkedHashMap<>();
-    badRegions.put("neg.null", null);
     badRegions.put("neg.empty", "");
     badRegions.put("neg.blank", "   ");
     badRegions.put("neg.padded", " CN ");
@@ -1065,7 +1150,7 @@ class PluginPersistencePostgresIntegrationTest {
                       jdbc.sql(
                               "insert into plugin_credential (owner_user_id, plugin_id, payload,"
                                   + " auth_kind, region, expires_at, next_refresh_at, status)"
-                                  + " values (:o, :p, '{}', 'DEEP_LINK', :r,"
+                                  + " values (:o, :p, '{}', 'INTERACTIVE', :r,"
                                   + " current_timestamp + interval '1 hour',"
                                   + " current_timestamp + interval '10 minutes', 'CONNECTED')")
                           .param("o", OWNER_1)
@@ -1074,19 +1159,20 @@ class PluginPersistencePostgresIntegrationTest {
                           .update());
           assertTrue(rejected.getMessage().contains("ck_plugin_credential_auth_shape"));
         });
-    DataIntegrityViolationException clearedRegion =
-        assertThrows(
-            DataIntegrityViolationException.class,
-            () ->
-                jdbc.sql(
-                        "update plugin_credential set region = null"
-                            + " where owner_user_id = :o and plugin_id = 'valid.deep'")
-                    .param("o", OWNER_1)
-                    .update());
-    assertTrue(clearedRegion.getMessage().contains("ck_plugin_credential_auth_shape"));
+    assertEquals(
+        1,
+        jdbc.sql("update plugin_credential set region = null where plugin_id = 'valid.deep'")
+            .update());
+    assertNull(credentials.find(OWNER_1, "valid.deep").orElseThrow().region());
 
     credentials.upsertConnected(
-        OWNER_1, PLUGIN, "{\"token\":\"t\"}", PluginCredentialKind.DEEP_LINK, "CN", at(60), at(-5));
+        OWNER_1,
+        PLUGIN,
+        "{\"token\":\"t\"}",
+        PluginCredentialKind.INTERACTIVE,
+        "CN",
+        at(60),
+        at(-5));
     PluginCredentialRow claimed =
         credentials.claimDue(List.of(PLUGIN), LEASE, lease("deep")).orElseThrow();
     assertFalse(
@@ -1094,7 +1180,8 @@ class PluginPersistencePostgresIntegrationTest {
     assertTrue(
         credentials.finalizeSuccess(claimed, "{\"token\":\"new\"}", "CN", at(600), at(300), NOW));
     assertEquals(
-        PluginCredentialKind.DEEP_LINK, credentials.find(OWNER_1, PLUGIN).orElseThrow().authKind());
+        PluginCredentialKind.INTERACTIVE,
+        credentials.find(OWNER_1, PLUGIN).orElseThrow().authKind());
   }
 
   @Test
@@ -1103,20 +1190,17 @@ class PluginPersistencePostgresIntegrationTest {
         .executeWithoutResult(
             status -> {
               long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
-              attempts.replace(
-                  PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, version, "CN"),
-                  Duration.ofMinutes(10));
+              attempts.replace(challenge(HASH_1, version), Duration.ofMinutes(10));
               expireAttempt();
-              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).isEmpty());
+              assertTrue(attempts.claim(challenge(HASH_1, version), HASH_2).isEmpty());
 
-              attempts.replace(
-                  PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, version, "CN"),
-                  Duration.ofMinutes(10));
+              attempts.replace(challenge(HASH_1, version), Duration.ofMinutes(10));
               PluginAuthAttemptRow claim =
-                  attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version).orElseThrow();
+                  attempts.claim(challenge(HASH_1, version), HASH_2).orElseThrow();
               expireAttempt();
-              assertFalse(attempts.consumeClaim(claim));
-              assertTrue(attempts.claim(OWNER_1, PLUGIN, HASH_2, HASH_3, version).isEmpty());
+              assertFalse(
+                  attempts.finish(claim, PluginAuthStatus.SUCCEEDED, claim.configVersion()));
+              assertTrue(attempts.claim(challenge(HASH_2, version), HASH_3).isEmpty());
             });
   }
 
@@ -1142,7 +1226,7 @@ class PluginPersistencePostgresIntegrationTest {
                         earlierStarted.countDown();
                         await(tryLock);
                         long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
-                        return attempts.claim(OWNER_1, PLUGIN, HASH_1, HASH_2, version);
+                        return attempts.claim(challenge(HASH_1, version), HASH_2);
                       }));
       var later =
           executor.submit(
@@ -1152,9 +1236,7 @@ class PluginPersistencePostgresIntegrationTest {
                         await(earlierStarted);
                         long version = configurations.lock(OWNER_1, PLUGIN).orElseThrow().version();
                         awaitDatabaseClockAfter(earlierTimestamp.get());
-                        attempts.replace(
-                            PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, version, "CN"),
-                            Duration.ofMinutes(10));
+                        attempts.replace(challenge(HASH_1, version), Duration.ofMinutes(10));
                         laterReplaced.countDown();
                         await(commitLater);
                         return version;
@@ -1189,16 +1271,14 @@ class PluginPersistencePostgresIntegrationTest {
   /** 覆盖写入用同一数据库语句时刻重写全部时间列，既有行的时间偏差不影响时间约束。 */
   @Test
   void replacedAuthAttemptKeepsItsTimeOrder() {
-    attempts.replace(
-        PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, 1, "CN"), Duration.ofMinutes(10));
+    attempts.replace(challenge(HASH_1, 1), Duration.ofMinutes(10));
     jdbc.sql(
             "update plugin_auth_attempt set created_at = current_timestamp + interval '1 hour',"
                 + " updated_at = current_timestamp + interval '1 hour',"
                 + " expires_at = current_timestamp + interval '2 hours'")
         .update();
 
-    attempts.replace(
-        PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_2, 1, "CN"), Duration.ofMinutes(10));
+    attempts.replace(challenge(HASH_2, 1), Duration.ofMinutes(10));
 
     assertTrue(
         jdbc.sql("select updated_at = created_at from plugin_auth_attempt")
@@ -1216,8 +1296,7 @@ class PluginPersistencePostgresIntegrationTest {
 
   @Test
   void authAttemptExpiryMustBeAfterCreation() {
-    attempts.replace(
-        PluginAuthAttemptRow.challenge(OWNER_1, PLUGIN, HASH_1, 1, "CN"), Duration.ofMinutes(10));
+    attempts.replace(challenge(HASH_1, 1), Duration.ofMinutes(10));
     DataIntegrityViolationException error =
         assertThrows(
             DataIntegrityViolationException.class,
@@ -1269,23 +1348,21 @@ class PluginPersistencePostgresIntegrationTest {
   @Test
   void authHandlesAreScopedToTheirOwner() {
     try (AuthFixture auth = new AuthFixture()) {
-      when(auth.handler.complete("app://owner-one"))
+      when(auth.handler.completeLogin("CN", "app://owner-one", null))
           .thenReturn(
               new PluginCredentialMaterial(
-                  PluginCredentialKind.DEEP_LINK, "CN", at(3600), at(60), "{\"owner\":\"one\"}"));
-      when(auth.handler.complete("app://owner-two"))
+                  PluginCredentialKind.INTERACTIVE, "CN", at(3600), at(60), "{\"owner\":\"one\"}"));
+      when(auth.handler.completeLogin("CN", "app://owner-two", null))
           .thenReturn(
               new PluginCredentialMaterial(
-                  PluginCredentialKind.DEEP_LINK, "CN", at(3600), at(60), "{\"owner\":\"two\"}"));
+                  PluginCredentialKind.INTERACTIVE, "CN", at(3600), at(60), "{\"owner\":\"two\"}"));
       String first = auth.prepare();
       String second = auth.service.prepareAuth(OWNER_2, PLUGIN, "CN").getAuthAttemptId();
 
-      DomainException wrongOwner =
-          assertThrows(
-              DomainException.class,
-              () -> auth.service.completeAuth(OWNER_2, PLUGIN, first, "app://wrong-owner"));
-      assertEquals(DomainErrorCode.VALIDATION, wrongOwner.code());
-      verify(auth.handler, never()).complete("app://wrong-owner");
+      assertEquals(
+          PluginAuthStatus.INACTIVE,
+          auth.service.completeAuth(OWNER_2, PLUGIN, first, "app://wrong-owner"));
+      verify(auth.handler, never()).completeLogin("CN", "app://wrong-owner", null);
 
       auth.service.completeAuth(OWNER_1, PLUGIN, first, "app://owner-one");
       auth.service.completeAuth(OWNER_2, PLUGIN, second, "app://owner-two");
@@ -1295,8 +1372,8 @@ class PluginPersistencePostgresIntegrationTest {
           "{\"owner\":\"two\"}", credentials.find(OWNER_2, PLUGIN).orElseThrow().payloadJson());
       assertEquals(2L, configurations.find(OWNER_1, PLUGIN).orElseThrow().version());
       assertEquals(2L, configurations.find(OWNER_2, PLUGIN).orElseThrow().version());
-      verify(auth.handler).complete("app://owner-one");
-      verify(auth.handler).complete("app://owner-two");
+      verify(auth.handler).completeLogin("CN", "app://owner-one", null);
+      verify(auth.handler).completeLogin("CN", "app://owner-two", null);
       verify(auth.notifications).publish("plugin_changed", OWNER_1.toString());
       verify(auth.notifications).publish("plugin_changed", OWNER_2.toString());
     }
@@ -1314,10 +1391,10 @@ class PluginPersistencePostgresIntegrationTest {
       assertEquals(3L, configurations.find(OWNER_1, PLUGIN).orElseThrow().version());
       verify(auth.notifications, times(2)).publish("plugin_changed", OWNER_1.toString());
       assertInvalidAuth(auth.service, oldHandle, "app://old");
-      verify(auth.handler, never()).complete("app://old");
+      verify(auth.handler, never()).completeLogin("CN", "app://old", null);
       assertEquals(
-          PluginCredentialStatus.CONNECTED,
-          auth.service.completeAuth(OWNER_1, PLUGIN, auth.prepare(), "app://new").getStatus());
+          PluginAuthStatus.SUCCEEDED,
+          auth.service.completeAuth(OWNER_1, PLUGIN, auth.prepare(), "app://new"));
       assertEquals(4L, configurations.find(OWNER_1, PLUGIN).orElseThrow().version());
     }
   }
@@ -1336,7 +1413,7 @@ class PluginPersistencePostgresIntegrationTest {
         var workers = Executors.newVirtualThreadPerTaskExecutor()) {
       CountDownLatch entered = new CountDownLatch(1);
       CountDownLatch resume = new CountDownLatch(1);
-      when(auth.handler.complete("app://old"))
+      when(auth.handler.completeLogin("CN", "app://old", null))
           .thenAnswer(
               invocation -> {
                 entered.countDown();
@@ -1352,8 +1429,10 @@ class PluginPersistencePostgresIntegrationTest {
             workers
                 .submit(
                     () -> {
-                      assertInvalidAuth(auth.service, oldHandle, "app://duplicate");
-                      verify(auth.handler, never()).complete("app://duplicate");
+                      assertEquals(
+                          PluginAuthStatus.PROCESSING,
+                          auth.service.completeAuth(OWNER_1, PLUGIN, oldHandle, "app://duplicate"));
+                      verify(auth.handler, never()).completeLogin("CN", "app://duplicate", null);
                       switch (invalidation) {
                         case DISCONNECT -> auth.service.disconnect(OWNER_1, PLUGIN);
                         case CONFIGURATION_CHANGE -> assertTrue(
@@ -1374,38 +1453,39 @@ class PluginPersistencePostgresIntegrationTest {
           invalidation == Invalidation.CONFIGURATION_CHANGE ? 2L : 1L,
           configurations.find(OWNER_1, PLUGIN).orElseThrow().version());
       assertEquals(
-          PluginCredentialStatus.CONNECTED,
-          auth.service
-              .completeAuth(
-                  OWNER_1, PLUGIN, newHandle == null ? auth.prepare() : newHandle, "app://new")
-              .getStatus());
+          PluginAuthStatus.SUCCEEDED,
+          auth.service.completeAuth(
+              OWNER_1, PLUGIN, newHandle == null ? auth.prepare() : newHandle, "app://new"));
     }
   }
 
   private static void assertInvalidAuth(
       PluginManagementService service, String handle, String callback) {
-    DomainException error =
-        assertThrows(
-            DomainException.class, () -> service.completeAuth(OWNER_1, PLUGIN, handle, callback));
-    assertEquals(DomainErrorCode.VALIDATION, error.code());
-    assertEquals("auth attempt is unknown, expired, superseded or stale", error.getMessage());
+    assertEquals(
+        PluginAuthStatus.INACTIVE, service.completeAuth(OWNER_1, PLUGIN, handle, callback));
   }
 
   private final class AuthFixture implements AutoCloseable {
-    private final PluginAuthHandler handler = mock(PluginAuthHandler.class);
+    private final AuthProvider handler = mock(AuthProvider.class);
     private final PluginCredentialMaterial material =
-        new PluginCredentialMaterial(PluginCredentialKind.DEEP_LINK, "CN", at(3600), at(60), "{}");
+        new PluginCredentialMaterial(
+            PluginCredentialKind.INTERACTIVE, "CN", at(3600), at(60), "{}");
     private final PluginCatalogRuntime catalog;
     private final NotificationBus notifications = mock(NotificationBus.class);
     private final PluginManagementService service;
 
     private AuthFixture() {
-      when(handler.loginUrl("CN")).thenReturn("https://login.example/cn");
-      when(handler.complete(anyString())).thenReturn(material);
+      this(null, List.of("CN"));
+    }
+
+    private AuthFixture(AuthProvider provider, List<String> regions) {
+      when(handler.startLogin("CN", null, null)).thenReturn("https://login.example/cn");
+      when(handler.completeLogin(eq("CN"), anyString(), isNull())).thenReturn(material);
       Plugin plugin = mock(Plugin.class);
       when(plugin.descriptor()).thenReturn(new PluginDescriptor(PLUGIN, "Fixture", "1.0"));
-      when(plugin.authenticationSpec()).thenReturn(new DeepLink(List.of("CN")));
-      when(plugin.authHandler()).thenReturn(Optional.of(handler));
+      when(plugin.authenticationSpec())
+          .thenReturn(new Interactive(regions, provider == null ? handler : provider));
+
       when(plugin.configurationSchema()).thenReturn(TestPluginFixtures.EMPTY_SCHEMA);
       PluginRegistry registry = new PluginRegistry(List.of(plugin));
       PluginContextFactory contexts = mock(PluginContextFactory.class);

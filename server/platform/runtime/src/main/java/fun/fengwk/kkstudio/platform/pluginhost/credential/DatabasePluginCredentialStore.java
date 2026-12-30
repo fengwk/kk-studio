@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialAccess;
-import fun.fengwk.kkstudio.platform.plugin.PluginCredentialKind;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
@@ -99,7 +98,7 @@ public final class DatabasePluginCredentialStore implements PluginCredentialStor
           PluginCredentialUnavailableReason.REFRESH_UNCERTAIN,
           "plugin credential refresh outcome is unknown; re-authenticate the plugin");
     }
-    if (row.authKind() == PluginCredentialKind.DEEP_LINK && !row.expiresAt().isAfter(now)) {
+    if (row.expiresAt() != null && !row.expiresAt().isAfter(now)) {
       throw unavailable(
           PluginCredentialUnavailableReason.EXPIRED,
           "plugin credential is expired; re-authenticate the plugin");

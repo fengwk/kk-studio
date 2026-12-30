@@ -943,7 +943,7 @@ class MiniMaxMavisToolFailureTest {
     return new PluginCredentialSnapshot(
         UUID.randomUUID(),
         MiniMaxMavisPlugin.PLUGIN_ID,
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         MavisRegion.CN.id().toUpperCase(),
         Instant.now().plusSeconds(3600),
         version,

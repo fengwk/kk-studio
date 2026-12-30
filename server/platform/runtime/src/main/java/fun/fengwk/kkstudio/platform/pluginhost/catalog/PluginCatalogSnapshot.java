@@ -59,7 +59,6 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       for (Plugin plugin : registry.plugins()) {
         activeId = plugin.descriptor().pluginId();
         stage = "configure";
-        plugin.authenticationSpec().requireConsistentWith(plugin.authHandler());
         plugin.configurationSchema().requireDeclaredSecrets(plugin.authenticationSpec());
         PluginConfig stored = configurations.get(activeId);
         if (stored == null) {

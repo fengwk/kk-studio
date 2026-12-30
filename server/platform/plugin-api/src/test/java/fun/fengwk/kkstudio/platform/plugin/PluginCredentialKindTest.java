@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.plugin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,8 +18,9 @@ class PluginCredentialKindTest {
         PluginCredentialKind.STATIC_KEY,
         PluginCredentialKind.from(new PluginAuthSpec.StaticKey("apiKey", Set.of())));
     assertEquals(
-        PluginCredentialKind.DEEP_LINK,
-        PluginCredentialKind.from(new PluginAuthSpec.DeepLink(List.of("CN"))));
+        PluginCredentialKind.INTERACTIVE,
+        PluginCredentialKind.from(
+            new PluginAuthSpec.Interactive(List.of("CN"), mock(AuthProvider.class))));
   }
 
   @Test

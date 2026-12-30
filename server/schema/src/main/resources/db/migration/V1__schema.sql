@@ -1861,17 +1861,16 @@ create table plugin_credential (
         octet_length(payload::text) <= 65536
     ),
     constraint ck_plugin_credential_auth_kind check (
-        auth_kind in ('STATIC_KEY', 'DEEP_LINK')
+        auth_kind in ('STATIC_KEY', 'INTERACTIVE')
     ),
     constraint ck_plugin_credential_auth_shape check (
         (
-            auth_kind = 'DEEP_LINK'
-            and region is not null
-            and char_length(region) between 1 and 64
-            and btrim(region, E' \t\n\r') = region
-            and char_length(btrim(region, E' \t\n\r')) > 0
-            and expires_at is not null
-            and next_refresh_at is not null
+            auth_kind = 'INTERACTIVE'
+            and (region is null or (
+                char_length(region) between 1 and 64
+                and btrim(region, E' \t\n\r') = region
+            ))
+            and (next_refresh_at is null or expires_at is not null)
         ) or (
             auth_kind = 'STATIC_KEY'
             and region is null
@@ -1893,16 +1892,16 @@ create table plugin_credential (
 );
 
 create index idx_plugin_credential_refresh_due
-    on plugin_credential (next_refresh_at) where auth_kind = 'DEEP_LINK';
+    on plugin_credential (next_refresh_at) where auth_kind = 'INTERACTIVE';
 
 comment on table plugin_credential is '已认证 Plugin 的凭据：每个所有者的每个 Plugin 至多一行，断连即删除；交互凭据与静态密钥共用本表';
 comment on column plugin_credential.owner_user_id is '凭据所属用户 ID';
 comment on column plugin_credential.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
 comment on column plugin_credential.payload is '凭据载荷 JSON 对象；与普通配置隔离存储，接口与日志绝不回显';
-comment on column plugin_credential.auth_kind is '凭据认证策略种类：STATIC_KEY 静态密钥不刷新，DEEP_LINK 交互凭据按策略刷新';
+comment on column plugin_credential.auth_kind is '凭据认证策略种类：STATIC_KEY 静态密钥不刷新，INTERACTIVE 交互凭据按策略刷新';
 comment on column plugin_credential.region is '外部路由区域（如 CN / EN），仅作路由不作凭据种类判定';
-comment on column plugin_credential.expires_at is '访问令牌过期时刻（仅 DEEP_LINK）';
-comment on column plugin_credential.next_refresh_at is '下一次后台自动续期时刻（仅 DEEP_LINK）';
+comment on column plugin_credential.expires_at is '访问令牌过期时刻（仅 INTERACTIVE）';
+comment on column plugin_credential.next_refresh_at is '下一次后台自动续期时刻（仅 INTERACTIVE）';
 comment on column plugin_credential.status is '凭据状态：CONNECTED、REFRESH_FAILED、REFRESH_UNCERTAIN 或 REAUTH_REQUIRED';
 comment on column plugin_credential.last_refreshed_at is '最近成功刷新时刻';
 comment on column plugin_credential.last_refresh_error is '最近一次刷新失败诊断（已脱敏）';
@@ -1916,10 +1915,13 @@ comment on column plugin_credential.updated_at is '最近更新时间';
 create table plugin_auth_attempt (
     owner_user_id   uuid            not null references studio_user (id) on delete restrict,
     plugin_id       varchar(64)     not null,
-    nonce_hash      char(64),
+    nonce_hash      char(64)        not null,
     claim_hash      char(64),
     config_version  bigint          not null,
-    region          varchar(64)     not null,
+    region          varchar(64),
+    state_hash      char(64)        unique,
+    verifier        varchar(43),
+    outcome         varchar(16),
     expires_at      timestamptz(3)  not null,
     created_at      timestamptz(3)  not null default current_timestamp,
     updated_at      timestamptz(3)  not null default current_timestamp,
@@ -1928,13 +1930,16 @@ create table plugin_auth_attempt (
         plugin_id ~ '^[a-z0-9]+([.-][a-z0-9]+)*$'
     ),
     constraint ck_plugin_auth_attempt_nonce_hash check (
-        nonce_hash is null or nonce_hash ~ '^[0-9a-f]{64}$'
+        nonce_hash ~ '^[0-9a-f]{64}$'
     ),
     constraint ck_plugin_auth_attempt_claim_hash check (
         claim_hash is null or claim_hash ~ '^[0-9a-f]{64}$'
     ),
-    constraint ck_plugin_auth_attempt_hash_exclusive check (
-        num_nonnulls(nonce_hash, claim_hash) = 1
+    constraint ck_plugin_auth_attempt_shape check (
+        (state_hash is null or state_hash ~ '^[0-9a-f]{64}$')
+        and (verifier is null or verifier ~ '^[A-Za-z0-9_-]{43}$')
+        and (verifier is not null) = (state_hash is not null and outcome is null and claim_hash is null)
+        and (outcome is null or (outcome in ('SUCCEEDED', 'FAILED', 'UNCERTAIN') and claim_hash is null))
     ),
     constraint ck_plugin_auth_attempt_config_version check (config_version > 0),
     constraint ck_plugin_auth_attempt_region check (char_length(region) between 1 and 64),
@@ -1942,11 +1947,14 @@ create table plugin_auth_attempt (
     constraint ck_plugin_auth_attempt_time_order check (updated_at >= created_at)
 );
 
-comment on table plugin_auth_attempt is '每个用户的每个 Plugin 至多保留一次待完成认证；新尝试覆盖旧尝试，认领后清空挑战摘要并互斥保存认领摘要，过期不可认领，完成或断连时删除';
+comment on table plugin_auth_attempt is '交互授权尝试及其有限期回执；每个用户和插件仅保留最近一次尝试';
 comment on column plugin_auth_attempt.owner_user_id is '发起授权的用户 ID';
 comment on column plugin_auth_attempt.plugin_id is '无外键：插件安装身份存于 classpath，不存于 PostgreSQL';
-comment on column plugin_auth_attempt.nonce_hash is '公开挑战句柄 SHA-256 摘要（与 claim_hash 恰一项非空，认领后清空）';
-comment on column plugin_auth_attempt.claim_hash is '内部认领句柄 SHA-256 摘要（与 nonce_hash 恰一项非空，仅认领后可消费，覆盖或消费即失效）';
+comment on column plugin_auth_attempt.nonce_hash is '管理面尝试句柄摘要';
+comment on column plugin_auth_attempt.claim_hash is '内部一次性认领句柄摘要';
+comment on column plugin_auth_attempt.state_hash is 'OAuth state 和预期回调目标的绑定摘要';
+comment on column plugin_auth_attempt.verifier is '仅服务端需要的 PKCE verifier，认领时清空';
+comment on column plugin_auth_attempt.outcome is '本次尝试的终态，非当前凭据状态';
 comment on column plugin_auth_attempt.config_version is '发起授权时的配置版本号';
 comment on column plugin_auth_attempt.region is '授权目标区域';
 comment on column plugin_auth_attempt.expires_at is '授权尝试过期时刻';

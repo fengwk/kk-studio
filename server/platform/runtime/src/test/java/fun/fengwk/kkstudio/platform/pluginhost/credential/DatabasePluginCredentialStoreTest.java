@@ -67,7 +67,7 @@ class DatabasePluginCredentialStoreTest {
           new PluginCredentialSnapshot(
               GENERATION,
               PLUGIN_ID,
-              PluginCredentialKind.DEEP_LINK,
+              PluginCredentialKind.INTERACTIVE,
               "CN",
               NOW.plusSeconds(60),
               3L,
@@ -141,7 +141,7 @@ class DatabasePluginCredentialStoreTest {
         new PluginCredentialSnapshot(
             GENERATION,
             PLUGIN_ID,
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             "CN",
             NOW.plusSeconds(60),
             3L,
@@ -201,7 +201,7 @@ class DatabasePluginCredentialStoreTest {
         GENERATION,
         PLUGIN_ID,
         PAYLOAD,
-        PluginCredentialKind.DEEP_LINK,
+        PluginCredentialKind.INTERACTIVE,
         "CN",
         expiresAt == null ? NOW.plusSeconds(60) : expiresAt,
         NOW.plusSeconds(30),

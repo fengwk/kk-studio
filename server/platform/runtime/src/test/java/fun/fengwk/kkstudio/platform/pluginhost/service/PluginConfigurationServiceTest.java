@@ -27,8 +27,8 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.NumberSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.platform.plugin.AuthProvider;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
-import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
@@ -43,6 +43,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
@@ -335,15 +336,16 @@ class PluginConfigurationServiceTest {
   void completeAuthAndDisconnectRewriteTheCredential() {
     PluginCredentialMaterial material =
         new PluginCredentialMaterial(
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             "CN",
             Instant.parse("2026-10-02T00:00:00Z"),
             Instant.parse("2026-10-01T12:00:00Z"),
             "{\"token\":\"t\"}");
 
     PluginAuthAttemptRow claim =
-        new PluginAuthAttemptRow(OWNER_USER_ID, DEEPLINK_ID, null, "claim-hash", 7L, "CN");
-    when(authAttempts.consumeClaim(claim)).thenReturn(true);
+        new PluginAuthAttemptRow(
+            OWNER_USER_ID, DEEPLINK_ID, "public-hash", "claim-hash", 7L, "CN", null, null, null);
+    when(authAttempts.finish(claim, PluginAuthStatus.SUCCEEDED, 8L)).thenReturn(true);
 
     service.completeAuth(claim, material);
     when(credentials.find(OWNER_USER_ID, DEEPLINK_ID))
@@ -355,7 +357,7 @@ class PluginConfigurationServiceTest {
             OWNER_USER_ID,
             DEEPLINK_ID,
             "{\"token\":\"t\"}",
-            PluginCredentialKind.DEEP_LINK,
+            PluginCredentialKind.INTERACTIVE,
             "CN",
             material.expiresAt(),
             material.nextRefreshAt());
@@ -369,13 +371,14 @@ class PluginConfigurationServiceTest {
   /** Prepare 锁定当前配置修订，并以固定有效期写入 attempt。 */
   @Test
   void prepareAuthStoresAttemptAgainstLockedRevision() {
-    service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "public-hash", "CN");
+    service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "public-hash", "CN", null, null);
 
     verify(configurations).insertIfMissing(OWNER_USER_ID, DEEPLINK_ID, "{}");
     verify(configurations).lock(OWNER_USER_ID, DEEPLINK_ID);
     verify(authAttempts)
         .replace(
-            PluginAuthAttemptRow.challenge(OWNER_USER_ID, DEEPLINK_ID, "public-hash", 7L, "CN"),
+            new PluginAuthAttemptRow(
+                OWNER_USER_ID, DEEPLINK_ID, "public-hash", null, 7L, "CN", null, null, null),
             Duration.ofMinutes(10));
   }
 
@@ -386,7 +389,7 @@ class PluginConfigurationServiceTest {
 
     assertThrows(
         DomainException.class,
-        () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "public-hash", "CN"));
+        () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "public-hash", "CN", null, null));
 
     verify(authAttempts, never()).replace(any(), any());
   }
@@ -477,12 +480,7 @@ class PluginConfigurationServiceTest {
 
     @Override
     public PluginAuthSpec authenticationSpec() {
-      return new PluginAuthSpec.DeepLink(List.of("CN"));
-    }
-
-    @Override
-    public Optional<PluginAuthHandler> authHandler() {
-      return Optional.of(mock(PluginAuthHandler.class));
+      return new PluginAuthSpec.Interactive(List.of("CN"), mock(AuthProvider.class));
     }
 
     @Override

@@ -199,7 +199,7 @@ public class PluginCredentialRepository {
               and exists (
                   select 1 from studio_user u
                   where u.id = credential.owner_user_id and u.disabled_at is null)
-              and credential.auth_kind = 'DEEP_LINK'
+              and credential.auth_kind = 'INTERACTIVE'
               and credential.refresh_lease_token is not null
               and credential.refresh_lease_until <= statement_timestamp()
             """)
@@ -221,7 +221,7 @@ public class PluginCredentialRepository {
                   on configuration.owner_user_id = credential.owner_user_id
                  and configuration.plugin_id = credential.plugin_id
                 where credential.plugin_id in (:pluginIds)
-                  and credential.auth_kind = 'DEEP_LINK'
+                  and credential.auth_kind = 'INTERACTIVE'
                   and credential.status in ('CONNECTED', 'REFRESH_FAILED')
                   and credential.next_refresh_at <= statement_timestamp()
                   and credential.refresh_lease_token is null
@@ -263,7 +263,7 @@ public class PluginCredentialRepository {
                     refresh_lease_token = null, refresh_lease_until = null,
                     version = version + 1, updated_at = current_timestamp
                 where owner_user_id = :ownerUserId and plugin_id = :pluginId
-                  and auth_kind = 'DEEP_LINK' and region = :region
+                  and auth_kind = 'INTERACTIVE' and region is not distinct from :region
                   and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version
                   and exists (
@@ -348,7 +348,7 @@ public class PluginCredentialRepository {
               on configuration.owner_user_id = credential.owner_user_id
              and configuration.plugin_id = credential.plugin_id
             where credential.plugin_id in (:pluginIds)
-              and credential.auth_kind = 'DEEP_LINK'
+              and credential.auth_kind = 'INTERACTIVE'
               and credential.status in ('CONNECTED', 'REFRESH_FAILED')
               and (credential.refresh_lease_token is null
                    or credential.refresh_lease_until <= statement_timestamp())

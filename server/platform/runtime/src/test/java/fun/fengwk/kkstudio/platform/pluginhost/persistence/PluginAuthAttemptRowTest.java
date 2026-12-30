@@ -2,35 +2,31 @@ package fun.fengwk.kkstudio.platform.pluginhost.persistence;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
+
 import java.util.UUID;
 
-/** 认证 attempt 只能处于待认领或已认领之一，且摘要不得进入日志文本。 */
 class PluginAuthAttemptRowTest {
 
-  private static final UUID OWNER = new UUID(0, 1);
-
   @Test
-  void requiresExactlyOneOfNonceAndClaim() {
-    assertEquals(
-        "nonce", PluginAuthAttemptRow.challenge(OWNER, "plugin", "nonce", 3, "CN").nonceHash());
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new PluginAuthAttemptRow(OWNER, "plugin", null, null, 3, "CN"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new PluginAuthAttemptRow(OWNER, "plugin", "nonce", "claim", 3, "CN"));
-  }
-
-  @Test
-  void textFormNeverExposesDigests() {
-    String pending = PluginAuthAttemptRow.challenge(OWNER, "plugin", "nonce", 3, "CN").toString();
-    String claimed = new PluginAuthAttemptRow(OWNER, "plugin", null, "claim", 3, "CN").toString();
-
-    assertEquals("PluginAuthAttemptRow[pluginId=plugin, configVersion=3, region=CN]", pending);
-    assertFalse(claimed.contains("claim"));
+  void attemptDiagnosticsDoNotRevealServerOnlyMaterial() {
+    var row =
+        new PluginAuthAttemptRow(
+            UUID.randomUUID(),
+            "plugin",
+            "nonce",
+            "claim",
+            3,
+            "CN",
+            "hidden-state",
+            "hidden-verifier",
+            null);
+    assertEquals(PluginAuthStatus.PROCESSING, row.status());
+    for (String sensitive : new String[] {"nonce", "claim", "hidden-state", "hidden-verifier"}) {
+      assertFalse(row.toString().contains(sensitive));
+    }
   }
 }
