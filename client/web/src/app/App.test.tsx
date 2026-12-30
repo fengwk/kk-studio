@@ -39,7 +39,7 @@ vi.mock('@/features/thread/chat-space', () => ({ ThreadPaneRenderer: function Pr
 } }))
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
-const summary = (id: string, title: string): ChatSpaceDTO => ({ id, title, version: '0' })
+const summary = (id: string, title: string): ChatSpaceDTO => ({ id, title, ownerUserId: '11', version: '0' })
 
 function renderApp(path: string, channels = fakeChannels(), beforeConnect?: (socket: FakeApplicationEventChannel) => void) {
   const router = createMemoryRouter([{
@@ -202,7 +202,7 @@ describe('ChatSpace routes', () => {
         return json(space)
       }
       if (path === `/api/chat-spaces/${created}/tree`) return json(tree)
-      if (path === `/api/chat-spaces/${created}/members`) return json([{ userId: '11', role: 'OWNER', username: 'member' }])
+      if (path === `/api/chat-spaces/${created}/members`) return json([{ userId: '11', username: 'member' }])
       if (path === `/api/chat-spaces/${created}`) {
         const body = JSON.parse(String(init?.body))
         const space = spaces.find(item => item.id === created)!
@@ -239,6 +239,27 @@ describe('ChatSpace routes', () => {
     expect(fetch).not.toHaveBeenCalledWith('/api/chat-spaces', expect.anything())
   })
 
+  it('refreshes usable assets and personal schedules without a space', async () => {
+    spaces = []
+    const sockets = fakeChannels()
+    renderApp('/', sockets)
+    await screen.findByText('No spaces assigned')
+    const socket = sockets.latest!
+    connect(socket)
+    const count = (url: string) => vi.mocked(fetch).mock.calls.filter(([path]) => path === url).length
+    for (const [kind, tab, paths] of [
+      ['assets', 'Environments', ['/api/workbench/environments', '/api/workbench/agents']],
+      ['schedules', 'Schedules', ['/api/schedules']],
+    ] as const) {
+      fireEvent.click(await screen.findByRole('tab', { name: tab }))
+      await waitFor(() => expect(paths.every(url => count(url) > 0)).toBe(true))
+      const baseline = paths.map(count)
+      act(() => socket.emitServer({ ...listChanged, resource: { kind } }))
+      await waitFor(() => expect(paths.every((url, index) => count(url) > baseline[index]!)).toBe(true))
+    }
+    expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).endsWith('/tree'))).toBe(false)
+  })
+
   async function renderSpaceList() {
     const sockets = fakeChannels()
     const router = renderApp('/', sockets)
@@ -250,12 +271,13 @@ describe('ChatSpace routes', () => {
   it.each(['USER', 'ADMIN'] as const)('lets a %s without assignments reach settings', async (accountRole) => {
     spaces = []
     role = accountRole
-    await renderSpaceList()
+    const router = await renderSpaceList()
     expect(await screen.findByText('No spaces assigned')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings/preferences')
     expect(screen.getByRole('button', { name: 'New space' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'member' }))
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/preferences'))
   })
 
 
@@ -334,7 +356,7 @@ describe('ChatSpace routes', () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (path, init) => {
       const url = String(path)
-      if (path === `/api/chat-spaces/${first}/environments`) return json([testChatSpaceEnvironment({ id: env, name: 'Dev', ownerId: '11' })])
+      if (path === '/api/workbench/environments') return json([testChatSpaceEnvironment({ id: env, name: 'Dev', ownerId: '11' })])
       if (url.startsWith(`/api/ide/environments/${env}/views/`)) {
         view = url.slice(`/api/ide/environments/${env}/views/`.length)
         const claim = JSON.parse(String(init?.body))
@@ -475,7 +497,7 @@ describe('ChatSpace routes', () => {
     expect(await screen.findByText('Old thread contentOld entries')).toBeVisible()
   })
 
-  it('does not reuse another account’s space or issue placement reads for an unassigned deep link', async () => {
+  it('reads the next account’s usable environments but not the previous account’s directory', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const sockets = fakeChannels()
     const router = createMemoryRouter([{ path: '/spaces/:spaceId', element: <ChatSpaceRoute /> }], { initialEntries: [`/spaces/${first}?thread=${thread}`] })
@@ -494,7 +516,7 @@ describe('ChatSpace routes', () => {
     view.rerender(wrap('unassigned'))
     expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
     await waitFor(() => expect(router.state.location.pathname).toBe(`/spaces/${recent}`))
-    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/chat-spaces'])
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/chat-spaces', '/api/workbench/environments'])
   })
 
   // Expiry masks a real Thread route, ignores an old membership reply, then resumes only after fresh verification.

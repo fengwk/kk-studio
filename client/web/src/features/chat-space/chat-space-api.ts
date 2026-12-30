@@ -44,7 +44,9 @@ export async function renameTreeRow(spaceId: string, row: TreeRow, name: string,
       path: { spaceId, id: row.id }, body,
     })
   }
-  throw new Error('This directory item cannot be renamed yet')
+  return request('PATCH /api/chat-spaces/{spaceId}/threads/{threadId}', {
+    path: { spaceId, threadId: row.id }, body: { name, expectedName },
+  })
 }
 
 export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop) {
@@ -79,9 +81,9 @@ export const leaveChatSpace = (spaceId: string) =>
   request('DELETE /api/chat-spaces/{spaceId}/membership', { path: { spaceId } })
 export const listChatSpaceUserDirectory = (spaceId: string, signal?: AbortSignal) =>
   request('GET /api/chat-spaces/{spaceId}/user-directory', { path: { spaceId } }, { signal })
-export const listChatSpaceEnvironments = (spaceId: string, signal?: AbortSignal) =>
-  request('GET /api/chat-spaces/{spaceId}/environments', { path: { spaceId } }, { signal })
+export const listUsableEnvironments = (signal?: AbortSignal) =>
+  request('GET /api/workbench/environments', {}, { signal })
 export const browseHostDirectories = (spaceId: string, environmentId: string, body: HostDirectoryQuery, signal?: AbortSignal) =>
   request('POST /api/chat-spaces/{spaceId}/environments/{environmentId}/directories', { path: { spaceId, environmentId }, body }, { signal })
-export const listChatSpaceAgents = (spaceId: string, signal?: AbortSignal) =>
-  request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId } }, { signal })
+export const listUsableAgents = (signal?: AbortSignal) =>
+  request('GET /api/workbench/agents', {}, { signal })

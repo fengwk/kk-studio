@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { request } from '@/shared/api/client'
 import { dropDataOnRejection } from '@/shared/api/query-rejection'
-import { listChatSpaceAgents, listChatSpaceEnvironments, listChatSpaceMembers, listChatSpaces } from './chat-space-api'
+import { listUsableAgents, listUsableEnvironments, listChatSpaceMembers, listChatSpaces } from './chat-space-api'
 
 /** React Query keys shared by the ChatSpace shell and pane renderers. */
 export const chatSpaceKeys = {
@@ -10,8 +10,8 @@ export const chatSpaceKeys = {
   tree: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'tree'] as const,
   members: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'members'] as const,
   schedules: (userId: string) => ['schedules', userId] as const,
-  agents: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'agents'] as const,
-  environments: (spaceId: string) => [...chatSpaceKeys.space(spaceId), 'environments'] as const,
+  agents: (spaceId?: string) => ['workbench-assets', 'agents', spaceId] as const,
+  environments: (spaceId?: string) => ['workbench-assets', 'environments', spaceId] as const,
   workspaceCapability: (spaceId: string, environmentId: string) => [...chatSpaceKeys.space(spaceId), 'environments', environmentId, 'workspace-capability'] as const,
   threadWorkspace: (spaceId: string, threadId: string) => [...chatSpaceKeys.space(spaceId), 'threads', threadId, 'workspace'] as const,
   workspaceCheckpoint: (spaceId: string, threadId: string, turnEndEntryId: string) => [...chatSpaceKeys.threadWorkspace(spaceId, threadId), 'checkpoints', turnEndEntryId] as const,
@@ -54,18 +54,18 @@ export function chatSpaceMembersQuery(spaceId: string) {
   })
 }
 
-/** Agents the current user may use in this space. */
-export function chatSpaceAgentsQuery(spaceId: string) {
+/** Agents available to the current account. */
+export function chatSpaceAgentsQuery(spaceId?: string) {
   return queryOptions({
     queryKey: chatSpaceKeys.agents(spaceId),
-    queryFn: dropDataOnRejection(signal => listChatSpaceAgents(spaceId, signal)),
+    queryFn: dropDataOnRejection(listUsableAgents),
   })
 }
 
-/** Environments the current user may use in this space. */
-export function chatSpaceEnvironmentsQuery(spaceId: string) {
+/** Environments available to the current account. */
+export function chatSpaceEnvironmentsQuery(spaceId?: string) {
   return queryOptions({
     queryKey: chatSpaceKeys.environments(spaceId),
-    queryFn: dropDataOnRejection(signal => listChatSpaceEnvironments(spaceId, signal)),
+    queryFn: dropDataOnRejection(listUsableEnvironments),
   })
 }

@@ -59,7 +59,7 @@ export function ChatSpaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab
         <IconButton className="chat-space-desktop-collapse" label={t('chatSpace.collapseSidebar')} onClick={() => onCollapsedChange(true)}><PanelLeftClose /></IconButton>
         <IconButton ref={drawerCloseRef} className="chat-space-mobile-close chat-space-touch" label={t('chatSpace.collapseSidebar')} onClick={closeDrawer}><PanelLeftClose /></IconButton>
       </div>
-      <Tabs variant="segmented" tabs={destinations.map(({ id, icon: Icon }) => {
+      <Tabs variant="segmented" tabs={destinations.filter(({ id }) => panels[id] !== null).map(({ id, icon: Icon }) => {
         const title = t(`chatSpace.${id}`)
         return { id, label: <span className="chat-space-tab-label" title={title}>
           <Icon aria-hidden="true" /><span>{title}</span>

@@ -230,15 +230,12 @@ describe('ChatSpaceShell with ChatSpace data', () => {
         return json({ path: '/project', parent: '/', roots: ['/'], directories: [], hasMore: false })
       }
       if (url.pathname.endsWith('/workspace-capability')) return json({ available: false })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/environments`) {
+      if (url.pathname === '/api/workbench/environments') {
         return json([testChatSpaceEnvironment({ id: environmentId, name: 'Local', ownerId: id(1) })])
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/agents`) {
-        return json([{ id: agentId, name: 'Shared Agent', description: null, driver: 'local', runtime: null,
-          ownerId: id(1), sharedInSpace: true }])
-      }
-      if (url.pathname === '/api/platform/agents') {
-        return json([{ id: id(75), name: 'Own Agent' }])
+      if (url.pathname === '/api/workbench/agents') {
+        return json([{ id: id(75), name: 'Own Agent', driver: 'builtin', ownerId: id(1) },
+          { id: agentId, name: 'Shared Agent', driver: 'local', ownerId: id(2) }])
       }
       if (url.pathname === `/api/chat-spaces/${spaceId}/sessions` && init?.method === 'POST') {
         sessionAttempts++
@@ -418,6 +415,26 @@ describe('ChatSpaceShell with ChatSpace data', () => {
     expect(thread).toBeVisible()
     expect(tabs.map(tab => tab.version)).toEqual(['0', '0'])
   })
+  it('applies a remote tab replacement without echoing it or retaining the view for another account', async () => {
+    const paneId = clientId(34)
+    const tabs = mockTabs({ layout: { paneId }, bindings: { [paneId]: { kind: 'thread', threadId: architectureThreadId } } })
+    const { sockets, updateSpace } = setup()
+    const thread = await screen.findByTestId(`thread-${architectureThreadId}`)
+    const resource = { kind: 'workbench-tabs' } as const
+    const socket = sockets.latest!
+    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource })
+    tabs[0] = { ...tabs[0]!, version: '1', layout: { layout: { paneId }, bindings: { [paneId]: { kind: 'vscode', environmentId: '40' } } } }
+    act(() => socket.emitServer({ type: 'event', resource, name: 'changed', data: {} }))
+    const view = await screen.findByText('VS Code view')
+    expect(thread).not.toBeInTheDocument()
+    expect(workbenchApi.tabApi.patch).not.toHaveBeenCalled()
+    // Even identical server bindings must acquire a fresh local IDE identity.
+    updateSpace(space, id(2))
+    expect(view).not.toBeInTheDocument()
+    const next = await screen.findByText('VS Code view')
+    expect(next.dataset.testid).not.toBe(view.dataset.testid)
+  })
+
   it('restores a saved Thread pane and resolves its title by Thread ID', async () => {
     const paneId = clientId(34)
     mockTabs({
@@ -946,6 +963,20 @@ describe('ChatSpaceShell with ChatSpace data', () => {
       await waitFor(() => expect(dialog).not.toBeInTheDocument())
       expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ title: '中文名称草稿', expectedTitle: 'Architecture' })
     }
+  })
+
+  it('renames a branch with its observed name and accepts 204', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }))
+    setup(fetcher, '', [space], publicThreadsTree)
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'Planning' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Review' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Next' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(fetcher).toHaveBeenCalledWith(`/api/chat-spaces/${spaceId}/threads/${reviewThreadId}`,
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: 'Next', expectedName: 'Review' }) }))
   })
 
   it.each([true, false])('requires the exact branch path and sends the reviewed scope (last=%s)', async lastBranch => {

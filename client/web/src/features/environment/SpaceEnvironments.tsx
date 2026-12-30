@@ -13,7 +13,7 @@ import { chatSpaceAgentsQuery, chatSpaceEnvironmentsQuery, chatSpaceKeys } from 
 import { SidebarSection } from '@/features/chat-space/SidebarSection'
 
 export function SpaceEnvironments({ spaceId, userId, open }: {
-  spaceId: string
+  spaceId?: string
   userId: string
   open?: OpenTarget
 }) {
@@ -24,7 +24,7 @@ export function SpaceEnvironments({ spaceId, userId, open }: {
   useResourceSync(open ? null : { kind: 'environments' }, {
     sync: () => client.invalidateQueries({ queryKey: chatSpaceKeys.environments(spaceId) }), syncOn: name => name === 'changed',
   })
-  const back = { from: `/spaces/${spaceId}` }
+  const back = { from: spaceId ? `/spaces/${spaceId}` : '/' }
   return <div className="chat-space-sections">
     <SidebarSection title={t('chatSpace.environments')} count={environments.data?.length}>
       {environments.isPending && <LoadingIndicator label={t('chatSpace.loading')} />}
@@ -34,7 +34,7 @@ export function SpaceEnvironments({ spaceId, userId, open }: {
         <p className="chat-space-section-note">{t('chatSpace.noEnvironments')}</p>
         <Link className="chat-space-section-link" to="/settings/environments" state={back}>{t('chatSpace.openEnvironmentSettings')}</Link>
       </> :
-        <EnvironmentList spaceId={spaceId} environments={environments.data} userId={userId} open={open}
+        <EnvironmentList environments={environments.data} userId={userId} open={open}
           actions={environment => environment.ownerId !== userId && <BorrowedAsset kind="environments"
             id={environment.id} name={environment.name} ownerId={environment.ownerId} />} />)}
     </SidebarSection>

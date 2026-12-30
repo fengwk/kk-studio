@@ -89,7 +89,8 @@ describe('ChatSpaceTree', () => {
     const threadItem = screen.getByRole('treeitem', { name: 'main' })
     fireEvent.keyDown(threadItem, { key: 'F2' })
     fireEvent.keyDown(threadItem, { key: 'r' })
-    expect(rename).toHaveBeenCalledTimes(3)
+    expect(rename).toHaveBeenCalledTimes(5)
+    expect(rename).toHaveBeenLastCalledWith(sessionRow.children[0])
   })
 
   it('keeps a drag alive across a tree refresh and ends it when writes are disabled', () => {
