@@ -4,7 +4,7 @@
 
 ## 发行基线与卡片布局
 
-- **工具链与运行时**：源码位于 [`environment/`](../../environment/)（Go `1.27.4`）；目标主机无需安装 Go、JDK 或 Node，发行包复用受管 code-server `4.150.0-kk.2` 内嵌的 Node `24.22.3`（详见 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json)）。
+- **工具链与运行时**：源码位于 [`environment/`](../../environment/)（Go `1.27.4`）；目标主机无需安装 Go、JDK 或 Node，发行包复用受管 code-server `4.151.0-kk.1` 内嵌的 Node `24.22.3`（详见 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json)）。
 - **协议唯一源**：Protobuf 协议源位于 [`server/platform/daemon-server/src/main/protocol`](../../server/platform/daemon-server/src/main/protocol)，Go 生成代码位于 [`environment/internal/protocol`](../../environment/internal/protocol/)。
 - **选择器**：`<selector>` 为 `<deploymentId>.<environmentId>`。`deploymentId` 为 Studio 部署的规范小写 UUID，不是凭据；`environmentId` 为 `1..9223372036854775807` 的规范十进制，无符号、空白和前导零。官方安装脚本的 `--env` / `-Env` 及 `kk-cli daemon bind --env` 必须使用完整选择器。`daemon start` / `daemon check` 也接受唯一的数字编号或精确卡片名称：找不到时先绑定；多张卡片匹配时拒绝，改用完整选择器。
 - **卡片目录与权限**：单卡目录为 `<card-root>/<selector>/`（下文简称 `<card>`），`--card-root` 默认 `~/.kk-studio/environments/`，POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、字符串 `environmentId`、`deploymentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。注册确认的部署 UUID 必须与卡片一致。

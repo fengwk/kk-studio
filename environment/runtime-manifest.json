@@ -1,5 +1,5 @@
 {
-  "codeServerVersion": "4.150.0-kk.2",
+  "codeServerVersion": "4.151.0-kk.1",
   "localAgentNode": {
     "source": "code-server",
     "version": "24.22.3",
@@ -8,24 +8,24 @@
   },
   "codeServer": {
     "linux-amd64": {
-      "url": "https://github.com/fengwk/code-server/releases/download/v4.150.0-kk.2/code-server-4.150.0-kk.2-linux-amd64.tar.gz",
-      "sha256": "ce20799420add83b1eb7ed769a9be0e12fd88b4726d21d54f1e5313118915113"
+      "url": "https://github.com/fengwk/code-server/releases/download/v4.151.0-kk.1/code-server-4.151.0-kk.1-linux-amd64.tar.gz",
+      "sha256": "7bbc852c8f3f88253fe204bb19060457ed4cb4cd978e4f4e58d28b644e8b14ba"
     },
     "linux-arm64": {
-      "url": "https://github.com/fengwk/code-server/releases/download/v4.150.0-kk.2/code-server-4.150.0-kk.2-linux-arm64.tar.gz",
-      "sha256": "7f9ccf39dfd2077dfc95e5a6bba74127631ad78a3363c4710f25740e9b3c62d0"
+      "url": "https://github.com/fengwk/code-server/releases/download/v4.151.0-kk.1/code-server-4.151.0-kk.1-linux-arm64.tar.gz",
+      "sha256": "41a3a8b27b04288668be4bed1a0b2962c08007eea111c201b8dc18d2bc5ee03f"
     },
     "macos-amd64": {
-      "url": "https://github.com/fengwk/code-server/releases/download/v4.150.0-kk.2/code-server-4.150.0-kk.2-macos-amd64.tar.gz",
-      "sha256": "9afbcc50d085da20cfc8ce0b5f34a4cd0175e802f7edd396dfb6b24ef32cfb3c"
+      "url": "https://github.com/fengwk/code-server/releases/download/v4.151.0-kk.1/code-server-4.151.0-kk.1-macos-amd64.tar.gz",
+      "sha256": "d3dc09f6e0b2066dd205f825e5aec64d1b7a1311510c9c0ea93c866de2e92815"
     },
     "macos-arm64": {
-      "url": "https://github.com/fengwk/code-server/releases/download/v4.150.0-kk.2/code-server-4.150.0-kk.2-macos-arm64.tar.gz",
-      "sha256": "c31ddf7667fa4015e613c291fce7858e6acba568fc60f9e56cf34137626ff020"
+      "url": "https://github.com/fengwk/code-server/releases/download/v4.151.0-kk.1/code-server-4.151.0-kk.1-macos-arm64.tar.gz",
+      "sha256": "ec2c969c04d58fcde1da1d56ccaf1b51250a3339392f0d942ca2539725c0ca07"
     },
     "windows-amd64": {
-      "url": "https://github.com/fengwk/code-server/releases/download/v4.150.0-kk.2/code-server-4.150.0-kk.2-windows-amd64.tar.gz",
-      "sha256": "5a972848e0a510d361ba6210bd89ce017299dba1ee30a9c559534ff63a96d926"
+      "url": "https://github.com/fengwk/code-server/releases/download/v4.151.0-kk.1/code-server-4.151.0-kk.1-windows-amd64.tar.gz",
+      "sha256": "c44cd68dc879677f54b8eae19c7929b73ef7906e9a730c5e2da0acb1bb77e01e"
     }
   }
 }
