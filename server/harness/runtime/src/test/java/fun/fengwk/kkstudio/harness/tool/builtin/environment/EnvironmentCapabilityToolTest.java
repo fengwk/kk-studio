@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -16,6 +18,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityC
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
+import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.BoundEnvironment;
 import fun.fengwk.kkstudio.harness.tool.TestToolContexts;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
@@ -207,6 +210,27 @@ class EnvironmentCapabilityToolTest {
     assertEquals(
         Duration.ofMinutes(1),
         read.resolveTimeout(call("read", "{\"path\":\"/srv/repo/demo.txt\"}")));
+  }
+
+  @Test
+  void nonShellTimeoutAcceptsLargestWholeSecondRepresentableAsNanoseconds() {
+    FileTool grep = new FileTool(FileTool.Operation.GREP, mock(ResourceReadGateway.class));
+
+    assertEquals(
+        Duration.ofSeconds(9_223_372_036L),
+        grep.resolveTimeout(call("grep", "{\"pattern\":\"TODO\",\"timeout_seconds\":9223372036}")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "1.5", "9223372037", "100000000000000000000"})
+  void nonShellTimeoutRejectsInvalidOrUnrepresentableSeconds(String seconds) {
+    FileTool grep = new FileTool(FileTool.Operation.GREP, mock(ResourceReadGateway.class));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            grep.resolveTimeout(
+                call("grep", "{\"pattern\":\"TODO\",\"timeout_seconds\":" + seconds + "}")));
   }
 
   /** 以 capability schema 构造 bash Tool，用于验证 arguments 级超时解析。 */
