@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.UUID;
 import java.util.function.Function;
@@ -421,21 +422,20 @@ public class LocalInteractionService {
         throw DomainException.validation("answer", "declined answer must not include values");
       }
     } else {
+      var items = new HashMap<String, JsonNode>();
+      for (JsonNode item : question.path("questions")) {
+        if (items.putIfAbsent(item.path("id").asString(), item) != null) {
+          throw DomainException.validation("question.questions", "Duplicate question id");
+        }
+      }
       JsonNode values = answer.get("answers");
       if (values == null || !values.isObject() || values.isEmpty()) {
         throw DomainException.validation("answer.answers", "answered requires answer values");
       }
       for (var entry : values.properties()) {
-        boolean known = false;
-        for (JsonNode item : question.path("questions")) {
-          if (entry.getKey().equals(item.path("id").asString())) {
-            if (item.path("secret").asBoolean()) {
-              throw DomainException.validation(
-                  "answer.answers", "Secret answers cannot be journaled");
-            }
-            known = true;
-            break;
-          }
+        JsonNode item = items.get(entry.getKey());
+        if (item != null && item.path("secret").asBoolean()) {
+          throw DomainException.validation("answer.answers", "Secret answers cannot be journaled");
         }
         JsonNode value = entry.getValue();
         boolean validValue =
@@ -451,7 +451,7 @@ public class LocalInteractionService {
                                   && allStrings(field.getValue());
                               default -> false;
                             });
-        if (!known || !validValue) {
+        if (item == null || !validValue) {
           throw DomainException.validation(
               "answer.answers", "answer values must match known question items");
         }

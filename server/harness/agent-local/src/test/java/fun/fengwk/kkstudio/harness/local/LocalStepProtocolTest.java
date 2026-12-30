@@ -8,6 +8,25 @@ import java.util.List;
 
 class LocalStepProtocolTest {
   @Test
+  void requiresUniqueQuestionIdsAfterNullReplacement() {
+    String frame =
+        """
+        {"streamEpoch":"e","seq":1,"type":"question","requestId":"q","question":{"questions":[
+          {"id":"%s","question":"First?","options":[{"label":"Yes"}],"allowOther":false,"multiSelect":false,"secret":false},
+          {"id":"%s","question":"Second?","options":[{"label":"Yes"}],"allowOther":false,"multiSelect":false,"secret":false}]}}
+        """;
+    assertInstanceOf(
+        LocalStepFrame.Question.class, LocalStepProtocol.decode(frame.formatted("a", "b")));
+    for (String duplicate :
+        List.of(frame.formatted("a", "a"), frame.formatted("a\\u0000", "a\uFFFD"))) {
+      var error =
+          assertThrows(
+              LocalStepProtocol.ProtocolException.class, () -> LocalStepProtocol.decode(duplicate));
+      assertEquals("Duplicate question id", error.getMessage());
+    }
+  }
+
+  @Test
   void nativeCallIdentityIsPreservedAndValidated() {
     assertEquals("a:b", decodeCallId("\"a:b\""));
     assertEquals("a", decodeCallId("\"a\""));

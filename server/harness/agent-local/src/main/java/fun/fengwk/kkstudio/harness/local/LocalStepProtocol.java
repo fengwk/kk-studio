@@ -339,6 +339,7 @@ public final class LocalStepProtocol {
     if (node == null || !node.isObject() || node.size() != 1 || !node.path("questions").isArray()) {
       throw new ProtocolException("Invalid question prompt");
     }
+    Set<String> ids = new HashSet<>();
     for (JsonNode item : node.path("questions")) {
       if (!item.isObject()) {
         throw new ProtocolException("Invalid question item");
@@ -351,6 +352,9 @@ public final class LocalStepProtocol {
       }
       for (String key : Set.of("id", "question")) {
         requiredString(item, key);
+      }
+      if (!ids.add(NullCharacters.replace(item.get("id").asString()))) {
+        throw new ProtocolException("Duplicate question id");
       }
       if (item.has("header") && !item.get("header").isString()) {
         throw new ProtocolException("Invalid header");
