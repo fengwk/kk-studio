@@ -1,10 +1,14 @@
 package fun.fengwk.kkstudio.platform.settings;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -23,17 +27,23 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.SocketAddress;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Flow;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -112,6 +122,94 @@ class PolicyHttpRequestSenderTest {
       assertEquals(requestBody, receivedBody.get());
     } finally {
       server.stop(0);
+    }
+  }
+
+  @Test
+  void pluginWaitsForSubscriptionOnFirstBodyRead() throws Exception {
+    var subscriber = new CompletableFuture<Flow.Subscriber<? super ByteBuffer>>();
+    var reader = new AtomicReference<Thread>();
+    var received = new CopyOnWriteArrayList<String>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            received.add(
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            exchange.sendResponseHeaders(204, -1);
+          }
+        });
+    server.start();
+    try (var sender = sender("127.0.0.1");
+        var executor = Executors.newSingleThreadExecutor()) {
+      var timeout = Duration.ofSeconds(3);
+      var request =
+          HttpRequest.newBuilder(
+                  URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/"))
+              .timeout(timeout)
+              .POST(HttpRequest.BodyPublishers.fromPublisher(subscriber::complete))
+              .build();
+      var sent =
+          executor.submit(
+              () -> {
+                reader.set(Thread.currentThread());
+                var response = sender.pluginClient().send(request, timeout);
+                try (var body = response.body()) {
+                  return response.statusCode();
+                }
+              });
+      try {
+        var target = subscriber.get(1, TimeUnit.SECONDS);
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .until(
+                () ->
+                    sent.isDone()
+                        || Arrays.stream(reader.get().getStackTrace())
+                            .anyMatch(
+                                frame ->
+                                    frame.getClassName().equals(target.getClass().getName())
+                                        && frame.getMethodName().equals("read")));
+        HttpRequest.BodyPublishers.ofString("first chunk").subscribe(target);
+        assertEquals(204, sent.get(3, TimeUnit.SECONDS));
+        assertEquals(List.of("first chunk"), received);
+      } finally {
+        sent.cancel(true);
+      }
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
+  void pluginCancelsSubscriptionArrivingAfterBodyTimeout() throws Exception {
+    var subscriber = new CompletableFuture<Flow.Subscriber<? super ByteBuffer>>();
+    try (var silent = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+        var sender = sender("127.0.0.1");
+        var executor = Executors.newSingleThreadExecutor()) {
+      var timeout = Duration.ofMillis(500);
+      var request =
+          HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + silent.getLocalPort() + "/"))
+              .timeout(timeout)
+              .POST(HttpRequest.BodyPublishers.fromPublisher(subscriber::complete))
+              .build();
+      var sent =
+          executor.submit(
+              () ->
+                  assertThrows(
+                      IOException.class, () -> sender.pluginClient().send(request, timeout)));
+      try {
+        var failure = sent.get(2, TimeUnit.SECONDS);
+        var late = mock(Flow.Subscription.class);
+        subscriber.get(1, TimeUnit.SECONDS).onSubscribe(late);
+        assertAll(
+            () -> assertEquals(HttpTimeoutException.class, failure.getClass()),
+            () -> verify(late).cancel(),
+            () -> verifyNoMoreInteractions(late));
+      } finally {
+        sent.cancel(true);
+      }
     }
   }
 
@@ -232,19 +330,17 @@ class PolicyHttpRequestSenderTest {
   @Test
   void tellsPluginsWhetherAFailedRequestMayHaveArrived() throws Exception {
     InetAddress loopback = InetAddress.getByName("127.0.0.1");
-    int closedPort;
-    try (ServerSocket socket = new ServerSocket(0, 1, loopback)) {
-      closedPort = socket.getLocalPort();
-    }
-    // The kernel completes TCP connections to this socket, but nothing ever reads from them.
-    try (ServerSocket silent = new ServerSocket(0, 16, loopback);
+    // Reserve a TCP port without listening; the separate silent listener accepts TCP handshakes.
+    try (Socket refusing = new Socket(Proxy.NO_PROXY);
+        ServerSocket silent = new ServerSocket(0, 16, loopback);
         PolicyHttpRequestSender sender = sender("127.0.0.1")) {
+      refusing.bind(new InetSocketAddress(loopback, 0));
       PluginHttpClient client = sender.pluginClient();
       assertEquals(
           "Outbound HTTP connection failed",
           assertThrowsExactly(
                   RequestNotSentException.class,
-                  () -> send(client, "http://127.0.0.1:" + closedPort + "/"))
+                  () -> send(client, "http://127.0.0.1:" + refusing.getLocalPort() + "/"))
               .getMessage());
       assertEquals(
           "Outbound HTTP connection timed out",

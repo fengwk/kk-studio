@@ -339,9 +339,14 @@ public class SystemSettingsCodec {
               throw new IllegalArgumentException(
                   "tool.permission." + toolName + " rule must not be null");
             }
+            String pattern = rule.getPattern();
+            if (pattern == null || pattern.isBlank()) {
+              throw new IllegalArgumentException(
+                  "tool.permission." + toolName + " pattern is required");
+            }
             converted.add(
                 new PermissionRule(
-                    requiredText(rule.getPattern(), "tool.permission." + toolName + " pattern"),
+                    pattern,
                     PermissionAction.fromValue(
                         requiredText(
                             rule.getAction(), "tool.permission." + toolName + " action"))));

@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { useState, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SystemSettingsSchemaRenderer } from '@/features/settings/SystemSettingsSchemaRenderer'
+import { problemError } from '@/shared/api/client'
+import { apiFieldErrors } from '@/features/settings/system-settings-api-errors'
 import { validateSystemSettingsSchema } from '@/features/settings/system-settings-schema-validation'
 import {
   makeSettingsDto,
@@ -160,18 +162,23 @@ describe('system settings schema renderer', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('minimum is 30000 ms')
   })
 
-  it('associates validation errors with enum, integer-list and permission fields', () => {
+  it('associates validation errors with enum, integer-list and permission fields', async () => {
+    const permissionError = 'tool.permission.shell pattern is required'
+    const problem = await problemError(new Response(JSON.stringify({
+      code: 'validation',
+      errors: {
+        'aiRuntime.retryBackoffStrategy': 'invalid backoff policy',
+        'aiRuntime.modelHttpRetryStatusCodes': 'invalid status code',
+        'tool.permission': permissionError,
+      },
+    }), { status: 400, headers: { 'Content-Type': 'application/problem+json' } }))
     const schema = makeSettingsSchema()
     const draft = settingsSectionsToDraft(makeSettingsDto())
     const { container } = renderRenderer(
       <SystemSettingsSchemaRenderer
         schema={{ sections: [renderSection(schema, 'aiRuntime'), renderSection(schema, 'tool')] }}
         draft={draft}
-        fieldErrors={{
-          'aiRuntime.retryBackoffStrategy': 'invalid backoff policy',
-          'aiRuntime.modelHttpRetryStatusCodes': 'invalid status code',
-          'tool.permission': 'invalid permission rules',
-        }}
+        fieldErrors={apiFieldErrors(problem)}
         onChange={() => {}}
       />,
     )
@@ -188,8 +195,8 @@ describe('system settings schema renderer', () => {
     expect(listField.getByRole('alert')).toHaveTextContent('invalid status code')
 
     const permissions = screen.getByRole('group', { name: '权限规则' })
-    expect(permissions).toHaveAccessibleDescription('invalid permission rules')
-    expect(within(permissions).getByRole('alert')).toHaveTextContent('invalid permission rules')
+    expect(permissions).toHaveAccessibleDescription(permissionError)
+    expect(within(permissions).getByRole('alert')).toBe(screen.getByText(permissionError))
     expect(screen.getByRole('heading', { name: '工具网关' })).toBeInTheDocument()
   })
 

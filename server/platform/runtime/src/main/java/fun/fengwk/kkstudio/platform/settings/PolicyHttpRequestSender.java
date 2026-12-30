@@ -51,8 +51,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Flow;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Apache transport for model and plugin requests; every direct route connects to a pinned address.
@@ -178,7 +176,7 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
     BodyPublisherInputStream requestBody = null;
     if (request.bodyPublisher().isPresent()) {
       var publisher = request.bodyPublisher().orElseThrow();
-      requestBody = new BodyPublisherInputStream();
+      requestBody = new BodyPublisherInputStream(deadline);
       publisher.subscribe(requestBody);
       apacheRequest.setEntity(new InputStreamEntity(requestBody, publisher.contentLength(), null));
     }
@@ -354,16 +352,27 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
       implements Flow.Subscriber<ByteBuffer> {
 
     private final ArrayBlockingQueue<BodySignal> signals = new ArrayBlockingQueue<>(2);
-    private final AtomicReference<Flow.Subscription> subscription = new AtomicReference<>();
-    private final AtomicBoolean closed = new AtomicBoolean();
+    private final long deadline;
+    private Flow.Subscription subscription;
+    private volatile boolean closed;
+    private boolean ready;
     private ByteBuffer current;
     private boolean complete;
 
+    private BodyPublisherInputStream(long deadline) {
+      this.deadline = deadline;
+    }
+
     @Override
     public void onSubscribe(Flow.Subscription next) {
-      if (!subscription.compareAndSet(null, next)) {
-        next.cancel();
+      synchronized (this) {
+        if (!closed && subscription == null) {
+          subscription = next;
+          signals.add(BodyReady.INSTANCE);
+          return;
+        }
       }
+      next.cancel();
     }
 
     @Override
@@ -397,20 +406,26 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
         return 0;
       }
       while (current == null || !current.hasRemaining()) {
-        if (complete || closed.get()) {
+        if (complete || closed) {
           return -1;
         }
-        Flow.Subscription currentSubscription = subscription.get();
-        if (currentSubscription == null) {
-          throw new IOException("Outbound request body publisher failed");
+        if (ready) {
+          subscription.request(1);
         }
-        currentSubscription.request(1);
         BodySignal signal;
         try {
-          signal = signals.take();
+          // Cancelling the Apache socket cannot wake a reader waiting on the publisher.
+          signal = signals.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+          if (signal == null) {
+            throw new InterruptedIOException("Outbound request body timed out");
+          }
         } catch (InterruptedException interrupted) {
           Thread.currentThread().interrupt();
           throw new IOException("Outbound request body was interrupted");
+        }
+        if (signal == BodyReady.INSTANCE) {
+          ready = true;
+          continue;
         }
         if (signal == BodyEnd.INSTANCE) {
           complete = true;
@@ -429,17 +444,26 @@ public final class PolicyHttpRequestSender implements HttpRequestSender, AutoClo
 
     @Override
     public void close() {
-      if (closed.compareAndSet(false, true)) {
-        Flow.Subscription currentSubscription = subscription.get();
-        if (currentSubscription != null) {
-          currentSubscription.cancel();
+      Flow.Subscription currentSubscription;
+      synchronized (this) {
+        if (closed) {
+          return;
         }
+        closed = true;
+        currentSubscription = subscription;
         signals.offer(BodyEnd.INSTANCE);
+      }
+      if (currentSubscription != null) {
+        currentSubscription.cancel();
       }
     }
   }
 
-  private sealed interface BodySignal permits BodyData, BodyEnd, BodyFailure {}
+  private sealed interface BodySignal permits BodyReady, BodyData, BodyEnd, BodyFailure {}
+
+  private enum BodyReady implements BodySignal {
+    INSTANCE
+  }
 
   private record BodyData(ByteBuffer buffer) implements BodySignal {}
 

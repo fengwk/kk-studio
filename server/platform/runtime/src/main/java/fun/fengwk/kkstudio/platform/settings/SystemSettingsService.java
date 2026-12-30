@@ -55,6 +55,9 @@ public class SystemSettingsService {
       int separator = message == null ? -1 : message.indexOf(' ');
       if (separator > 0 && message.substring(0, separator).contains(".")) {
         String field = message.substring(0, separator);
+        if (field.startsWith("tool.permission.")) {
+          field = "tool.permission";
+        }
         throw DomainException.validationFields(RESOURCE, message, Map.of(field, message));
       }
       throw DomainException.validation(RESOURCE, message, error);
