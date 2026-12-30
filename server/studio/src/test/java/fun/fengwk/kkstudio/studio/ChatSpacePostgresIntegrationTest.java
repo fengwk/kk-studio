@@ -1590,7 +1590,7 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     assertThrows(DomainException.class, () -> spaces.transfer(owner, space, admin, 0));
     assertEquals(owner, spaces.requireMember(owner, space).ownerUserId());
-    assertEquals(2L, restored.version());
+    assertEquals(0L, spaces.requireMember(owner, space).version());
     DomainException disabledDenied =
         assertThrows(DomainException.class, () -> spaces.openWorkbench(disabled));
     assertEquals("RESOURCE_NOT_FOUND", disabledDenied.reason());

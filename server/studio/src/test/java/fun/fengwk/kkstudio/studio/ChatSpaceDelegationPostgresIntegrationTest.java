@@ -80,6 +80,8 @@ import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
@@ -87,6 +89,8 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries.HostStamp;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
@@ -183,7 +187,10 @@ class ChatSpaceDelegationPostgresIntegrationTest {
     EnvironmentAccessQuery environments = new EnvironmentAccessQuery(jdbc);
     relations = new ChatSpaceJdbcRelations(jdbc);
     StudioUserLock users = new StudioUserLock(jdbc);
-    access = new SpaceAccess(relations, users, jdbc, environments, agents);
+    var notifications = mock(NotificationBus.class);
+    access = new SpaceAccess(relations, users, jdbc, environments, agents,
+        new EnvironmentShareService(new EnvironmentShareRepository(jdbc), users, event -> {}, notifications),
+        new AgentShareService(new AgentShareRepository(jdbc), users, event -> {}, notifications));
     placements = new HarnessPlacementQuery(jdbc);
     ledger = new ChatSpaceDelegationLedger(jdbc);
     HarnessStore store =

@@ -146,7 +146,7 @@ class ChatSpaceRebuildRecoveryPostgresTest {
         .update();
     seedRows();
 
-    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+    when(relations.isOwner(SPACE, ACTOR)).thenReturn(true);
     when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
     when(access.visiblePlacement(ACTOR, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENV, CWD)));

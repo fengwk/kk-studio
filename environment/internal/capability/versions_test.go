@@ -13,7 +13,7 @@ func TestVersionReadsEmbeddedRegistry(t *testing.T) {
 }
 
 func TestLocalExecutionFeatureVersions(t *testing.T) {
-	for name, want := range map[string]int32{"local-agent": 8, "lsp": 5} {
+	for name, want := range map[string]int32{"local-agent": 9, "lsp": 5, "host.workspace": 5, "agent.context": 6, "file": 6, "ide": 7, "mcp": 5, "process.exec": 5} {
 		if got := Version(name); got != want {
 			t.Errorf("Version(%q) = %d, want %d", name, got, want)
 		}

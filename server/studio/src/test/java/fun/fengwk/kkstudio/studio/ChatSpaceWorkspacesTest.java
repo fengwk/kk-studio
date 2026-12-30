@@ -144,7 +144,7 @@ class ChatSpaceWorkspacesTest {
 
   @BeforeEach
   void setUp() {
-    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+    when(relations.isOwner(SPACE, ACTOR)).thenReturn(true);
     when(access.isMember(ACTOR, SPACE)).thenReturn(true);
     when(access.canUseEnv(ACTOR, ENV, SPACE)).thenReturn(true);
     when(access.visiblePlacement(ACTOR, SESSION))
@@ -339,9 +339,9 @@ class ChatSpaceWorkspacesTest {
     when(hostWorkspace.inspect(any()))
         .thenReturn(new Status(CWD, null, "WORKTREE_GIT_FILE_MISSING"));
     assertTrue(service.workspace(ACTOR, SPACE, THREAD).rebuildable());
-    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.MEMBER));
+    when(relations.isOwner(SPACE, ACTOR)).thenReturn(false);
     assertFalse(service.workspace(ACTOR, SPACE, THREAD).rebuildable());
-    when(relations.membership(SPACE, ACTOR)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
+    when(relations.isOwner(SPACE, ACTOR)).thenReturn(true);
     when(hostWorkspace.inspect(any())).thenReturn(new Status(CWD, null, "REPOSITORY_UNAVAILABLE"));
     assertFalse(service.workspace(ACTOR, SPACE, THREAD).rebuildable());
     assertNull(healthy.unavailableReason());
