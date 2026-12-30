@@ -145,7 +145,7 @@ func (s *Service) prepareOpenWorkspace(parsed parsedOpen) (string, string, int64
 
 // registerOpenView rejects a drifted registration and decides how to retain the failed view.
 func (s *Service) registerOpenView(ctx context.Context, parsed parsedOpen, epoch int64, directory, workspacePath string, crashAtStart uint64, session *CodeServerSession) error {
-	registered, registerErr := s.manager.RegisterView(ctx, parsed.viewID, epoch, workspacePath)
+	registered, registerErr := s.manager.RegisterView(ctx, session.Generation, parsed.viewID, epoch, workspacePath)
 	if registerErr == nil && s.registrationConfirmed(registered, epoch, workspacePath, crashAtStart, session) {
 		return nil
 	}
@@ -231,7 +231,7 @@ func (s *Service) resumeView(ctx context.Context, command parsedOpen, view *view
 		return nil, err
 	}
 	s.abortViewStreams(view)
-	registered, registerErr := s.manager.RegisterView(ctx, view.viewID, binding.newEpoch, binding.workspacePath)
+	registered, registerErr := s.manager.RegisterView(ctx, binding.session.Generation, view.viewID, binding.newEpoch, binding.workspacePath)
 	if registerErr == nil && s.registrationConfirmed(registered, binding.newEpoch, binding.workspacePath, binding.crashAtStart, binding.session) {
 		if reply, err := s.commitResumedBinding(binding, true); reply != nil || err != nil {
 			return reply, err

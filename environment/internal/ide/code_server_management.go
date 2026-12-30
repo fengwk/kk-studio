@@ -72,18 +72,26 @@ func (m *codeServerManager) management(session *CodeServerSession) managementCli
 	return managementClient{http: m.client, port: session.Port, token: session.ManagementToken}
 }
 
-func (m *codeServerManager) RegisterView(ctx context.Context, viewID string, epoch int64, workspace string) (*ManagedViewInspection, error) {
+func (m *codeServerManager) RegisterView(ctx context.Context, generation uint64, viewID string, epoch int64, workspace string) (*ManagedViewInspection, error) {
 	if _, err := ValidateViewID(viewID); err != nil {
 		return nil, err
 	}
 	if epoch <= 0 {
 		return nil, NewError("bindingEpoch must be a positive decimal string", "UNAVAILABLE")
 	}
-	session, err := m.EnsureStarted(ctx)
-	if err != nil {
-		return nil, err
+	if ctx.Err() != nil {
+		return nil, ErrCancelled
 	}
-	return m.management(session).view(ctx, http.MethodPost, "/"+url.PathEscape(viewID), map[string]any{"bindingEpoch": strconv.FormatInt(epoch, 10), "workspacePath": workspace})
+	// Never start or adopt another generation for an in-flight open or resume.
+	m.mu.Lock()
+	session := m.session
+	if m.closed || m.stopping != nil || session == nil || session.Generation != generation {
+		m.mu.Unlock()
+		return nil, NewError("code-server generation changed during view registration", "BUSY")
+	}
+	client := m.management(session)
+	m.mu.Unlock()
+	return client.view(ctx, http.MethodPost, "/"+url.PathEscape(viewID), map[string]any{"bindingEpoch": strconv.FormatInt(epoch, 10), "workspacePath": workspace})
 }
 
 func (m *codeServerManager) InspectView(ctx context.Context, viewID string, epoch int64) (*ManagedViewInspection, error) {
