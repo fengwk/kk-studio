@@ -1,12 +1,7 @@
+import { deepStrictEqual } from 'node:assert/strict'
 import { assert, assertExactFields, expectHttpError, HttpError, cid } from '../lib/http.mjs'
 import { environmentSelector, requireEnvironmentId } from '../lib/daemon-binding.mjs'
-import {
-  assertDaemonConfig,
-  daemonConfigFixture,
-  deleteEnvironmentFixture,
-  environmentCreateBody,
-  OFFLINE_ENVIRONMENT_FIELDS,
-} from '../lib/fixtures.mjs'
+import { deleteEnvironmentFixture, OFFLINE_ENVIRONMENT_FIELDS } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -16,65 +11,68 @@ registerCase({
   id: 'environment.card_config_cas_roundtrip',
   level: 'L1',
   title: 'Environment 卡片 daemonConfig（不含连接 origin）PUT CAS 持久化与往返',
-  docs: 'POST /api/platform/environments 必须携带 name/note/完整 daemonConfig（不含绑定的 Studio origin）；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig，往返全局 AGENTS.md 路径列表（空列表表示禁用全局规则）以及 LSP server 启用状态和环境变量；stale 版本 409，显式成功 PUT（含相同内容）推进版本；非法/缺失 daemonConfig、未知字段、LSP server 缺失/null/空 extensions 返回 400 且不写入、不回显提交值；离线 Environment 按当前版本直接 DELETE 清理',
+  docs: 'POST /api/platform/environments 以 name、note 与 daemonConfig 创建卡片；PUT /api/platform/environments/{id} 用 expectedVersion 整体替换 note+relayOnly+daemonConfig，精确往返 Bash、代理、LocalAgent 并发数及全局 AGENTS.md 路径（空列表禁用全局规则）；stale 版本 409，成功 PUT（含相同内容）推进版本；卡片不接受 LSP 配置，非法/缺失 daemonConfig 与未知字段返回 400 且不写入、不回显提交值；离线卡片按当前版本直接删除',
   async run(ctx) {
     const name = `e2e-card-cfg-${cid().slice(0, 8)}`
     const note = 'e2e environment note'
-    const { json: created } = await ctx.call('POST', '/api/platform/environments', environmentCreateBody(name, { note }))
+    const daemonConfig = {
+      bashExecutable: '/bin/bash',
+      proxyUrl: 'http://127.0.0.1:7890',
+      builtinAgentsMdPaths: ['~/.agents/AGENTS.md', '/etc/kk-e2e/AGENTS.md'],
+      localAgent: { maxConcurrentSessions: 3 },
+    }
+    const { json: created } = await ctx.call('POST', '/api/platform/environments', { name, note, daemonConfig })
     const environmentId = requireEnvironmentId(created.id)
-    assert(created.name === name, `created environment name mismatch: ${JSON.stringify(created)}`)
-    assert(created.note === note, `created environment note mismatch: ${JSON.stringify(created)}`)
-    assert(typeof created.relayOnly === 'boolean', 'created environment must expose relayOnly')
-    assertDaemonConfig(created.daemonConfig)
     let version = String(created.version)
     const path = `/api/platform/environments/${encodeURIComponent(environmentId)}`
 
     try {
+      assert(created.name === name, 'created environment must retain name')
+      assert(created.note === note, 'created environment must retain note')
+      assert(created.relayOnly === false, 'created environment must default to relayOnly=false')
+      deepStrictEqual(created.daemonConfig, daemonConfig)
       await expectHttpError(
-        () => ctx.call('PUT', path, { expectedVersion: '999999', note, relayOnly: false, daemonConfig: daemonConfigFixture() }),
+        () => ctx.call('PUT', path, { expectedVersion: '999999', note, relayOnly: false, daemonConfig }),
         { status: 409, code: 'version_conflict' },
       )
       const { json: saved } = await ctx.call('PUT', path, {
         expectedVersion: version,
         note,
         relayOnly: false,
-        daemonConfig: daemonConfigFixture(),
+        daemonConfig,
       })
       assert(saved.id === environmentId, 'PUT must keep the card identity')
       assert(saved.relayOnly === false, 'PUT must persist relayOnly')
-      assertDaemonConfig(saved.daemonConfig)
-      assert(String(saved.version) !== version, 'persisting config must advance version')
+      deepStrictEqual(saved.daemonConfig, daemonConfig)
+      assert(String(saved.version) === String(BigInt(version) + 1n), 'identical PUT must advance version exactly once')
       version = String(saved.version)
 
+      const noGlobalRules = { ...daemonConfig, builtinAgentsMdPaths: [] }
       const { json: repeated } = await ctx.call('PUT', path, {
         expectedVersion: version,
         note,
         relayOnly: false,
-        daemonConfig: daemonConfigFixture({ builtinAgentsMdPaths: [] }),
+        daemonConfig: noGlobalRules,
       })
       assert(repeated.relayOnly === false, 'repeated PUT must preserve relayOnly')
-      assertDaemonConfig(repeated.daemonConfig)
-      assert(repeated.daemonConfig.builtinAgentsMdPaths.length === 0, 'empty global rule list must round-trip')
+      deepStrictEqual(repeated.daemonConfig, noGlobalRules)
       assert(String(repeated.version) === String(BigInt(version) + 1n), 'explicit PUT must advance version exactly once')
       version = String(repeated.version)
 
       const { json: detail } = await ctx.call('GET', path)
-      assertDaemonConfig(detail.daemonConfig)
-      assert(detail.daemonConfig.builtinAgentsMdPaths.length === 0, 'empty global rule list must persist on GET')
+      deepStrictEqual(detail.daemonConfig, noGlobalRules)
       assert(detail.note === note, 'note must round-trip')
       assert(detail.relayOnly === false, 'relayOnly must round-trip')
 
+      const update = { expectedVersion: version, note, relayOnly: false }
+      const lsp = { servers: { jdtls: { command: ['/opt/jdk/bin/jdtls'], extensions: ['.java'] } } }
       const invalidBodies = [
-        ...[undefined, null, []].map((extensions) => ({
-          expectedVersion: version,
-          note,
-          relayOnly: false,
-          daemonConfig: daemonConfigFixture({ lsp: { servers: { jdtls: { command: ['/usr/bin/jdtls'], extensions } } } }),
-        })),
-        { expectedVersion: version, note, relayOnly: false, daemonConfig: null },
-        { expectedVersion: version, note, relayOnly: false },
-        { expectedVersion: version, note, relayOnly: false, daemonConfig: daemonConfigFixture({ unknown: '/opt/jdk' }) },
-        { expectedVersion: version, note, relayOnly: false, daemonConfig: daemonConfigFixture(), unknownField: '/opt/jdk' },
+        { ...update, daemonConfig: { ...daemonConfig, lsp } },
+        { ...update, daemonConfig: { ...daemonConfig, proxyUrl: 'ftp://nope' } },
+        { ...update, daemonConfig: null },
+        update,
+        { ...update, daemonConfig: { ...daemonConfig, unknown: '/opt/jdk' } },
+        { ...update, daemonConfig, unknownField: '/opt/jdk' },
       ]
       for (const body of invalidBodies) {
         const error = await expectHttpError(() => ctx.call('PUT', path, body), { status: 400, code: 'validation' })
@@ -83,9 +81,9 @@ registerCase({
       }
       const { json: after } = await ctx.call('GET', path)
       assert(String(after.version) === version, 'invalid PUT must not advance version')
-      assertDaemonConfig(after.daemonConfig)
+      deepStrictEqual(after.daemonConfig, noGlobalRules)
       await expectHttpError(
-        () => ctx.call('PUT', path, { expectedVersion: '0', note, relayOnly: false, daemonConfig: daemonConfigFixture() }),
+        () => ctx.call('PUT', path, { ...update, expectedVersion: '0', daemonConfig }),
         { status: 409, code: 'version_conflict' },
       )
     } finally {
@@ -104,7 +102,7 @@ registerCase({
     const secret = cid()
     const { json: created } = await ctx.call('POST', base, {
       name: `e2e-mcp-${cid().slice(0, 8)}`,
-      daemonConfig: daemonConfigFixture({
+      daemonConfig: {
         mcpServers: {
           remote: {
             type: 'http', url: 'https://mcp.example.test/mcp', enabled: false,
@@ -112,7 +110,7 @@ registerCase({
             includeTools: ['search', 'archive'], excludeTools: ['archive'],
           },
         },
-      }),
+      },
       mcpSecretPatch: { remote: { headers: { Authorization: { operation: 'SET', value: secret } } } },
     })
     const environmentId = requireEnvironmentId(created.id)
