@@ -230,7 +230,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from space_session where space_id = ? and environment_id = ? and cwd = ? and session_id = ? and group_id = (select id from space_folder g where g.space_id=space_session.space_id and g.kind='ROOT') and position = 0",
+            "select count(*) from space_session where space_id = ? and environment_id = ? and cwd = ? and session_id = ? and folder_id is null and position = 0",
             Integer.class,
             targetSpace,
             targetEnvironment,
@@ -296,44 +296,43 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
             Long.class,
             tempReceipt));
     assertEquals(1L, blobAccess.requireActiveFile(fileToken).getRefCount());
-    Long targetGroup = nextId();
+    Long targetFolder = nextId();
     jdbc.update(
-        "insert into space_folder (id, space_id, parent_group_id, name, position) values (?, ?, (select id from space_folder where kind='ROOT' and space_id=?), 'Subfolder', 0)",
-        targetGroup,
-        targetSpace,
+        "insert into space_folder (id, space_id, parent_id, name, position) values (?, ?, null, 'Subfolder', 0)",
+        targetFolder,
         targetSpace);
     String groupedBody =
         """
         {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
          "title":"Grouped fork","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s","groupId":"%s"}
         """
-            .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, targetGroup);
+            .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, targetFolder);
     JsonNode grouped = fork(targetSpace, UUID.randomUUID(), groupedBody);
     Long groupedSession = Long.valueOf(grouped.get("sessionId").asText());
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from space_session where space_id = ? and group_id = ? and session_id = ? and position = 0",
+            "select count(*) from space_session where space_id = ? and folder_id = ? and session_id = ? and position = 0",
             Integer.class,
             targetSpace,
-            targetGroup,
+            targetFolder,
             groupedSession));
-    String missingGroupBody =
+    String missingFolderBody =
         """
         {"sourceSessionId":"%s","sourceThreadId":"%s","turnEndEntryId":"%s",
          "title":"Missing folder","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s","groupId":"%s"}
         """
             .formatted(sourceSession, sourceThread, turnEnd, targetEnvironment, CWD, nextId());
-    requestFork(targetSpace, UUID.randomUUID(), missingGroupBody).andExpect(status().isNotFound());
+    requestFork(targetSpace, UUID.randomUUID(), missingFolderBody).andExpect(status().isNotFound());
     assertEquals(
         2,
         jdbc.queryForObject(
             "select count(*) from space_session where space_id = ?", Integer.class, targetSpace));
     assertEquals(2L, blobAccess.requireActiveFile(fileToken).getRefCount());
 
-    deleteSession(targetSpace, groupedSession, targetGroup.toString());
+    deleteLastBranch(targetSpace, grouped, "Grouped fork");
     assertEquals(1L, blobAccess.requireActiveFile(fileToken).getRefCount());
-    deleteSession(targetSpace, forkSession, "root");
+    deleteLastBranch(targetSpace, created, "Forked history");
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(DomainException.class, () -> blobAccess.requireActiveFile(fileToken)).code());
@@ -343,30 +342,21 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
             "select session_id from session_blob_ref where blob_id = ?", Long.class, blob));
   }
 
-  private void deleteSession(Long space, Long session, String group) throws Exception {
+  private void deleteLastBranch(Long space, JsonNode fork, String title) throws Exception {
+    Long thread = Long.valueOf(fork.required("threadId").asString());
+    String name =
+        jdbc.queryForObject("select name from harness_thread where id = ?", String.class, thread);
     mvc.perform(
-            delete("/api/chat-spaces/{space}/sessions/{session}", space, session)
+            delete("/api/chat-spaces/{space}/threads/{thread}", space, thread)
                 .cookie(actorCookie)
                 .header("Origin", ORIGIN)
-                .param("expectedGroupId", group))
-        .andExpect(status().isNoContent());
-    String trash = "/api/chat-spaces/" + space + "/trash/" + session;
-    var preview =
-        mvc.perform(
-                post(trash + "/delete-confirmation").cookie(actorCookie).header("Origin", ORIGIN))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.treeVersion").doesNotExist())
-            .andReturn();
-    String token =
-        mapper
-            .readTree(preview.getResponse().getContentAsString())
-            .required("confirmation")
-            .asString();
-    mvc.perform(
-            delete(trash)
-                .cookie(actorCookie)
-                .header("Origin", ORIGIN)
-                .header("Trash-Confirmation", token))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    mapper
+                        .createObjectNode()
+                        .put("confirmation", title + "/" + name)
+                        .put("lastBranch", true)
+                        .toString()))
         .andExpect(status().isNoContent());
   }
 
@@ -382,8 +372,7 @@ class ChatSpaceForkHttpPostgresIntegrationTest extends WebPostgresTestSupport {
         "insert into harness_session(id, title, created_at) values (?, 'Fork source session', current_timestamp)",
         session);
     jdbc.update(
-        "insert into space_session(workspace_mode, group_id, space_id, position, session_id, environment_id, cwd, created_by_user_id) values ('EXISTING',(select id from space_folder where kind='ROOT' and space_id=?),?, 0, ?, ?, '/source/workspace', ?)",
-        sourceSpace,
+        "insert into space_session(workspace_mode, folder_id, space_id, position, session_id, environment_id, cwd, created_by_user_id) values ('EXISTING', null, ?, 0, ?, ?, '/source/workspace', ?)",
         sourceSpace,
         session,
         sourceEnvironment,
