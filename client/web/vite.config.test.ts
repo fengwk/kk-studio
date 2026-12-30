@@ -7,35 +7,28 @@ import os from 'node:os'
 import path from 'node:path'
 import type stream from 'node:stream'
 import { createServer, loadConfigFromFile } from 'vite'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 describe('vite dev proxy', () => {
-  it('binds to loopback and keeps Vite host allowlisting enabled by default', () => {
-    const source = readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8')
-    const server = source.match(/server: \{([\s\S]*?)\n\s{2}\},/)
-
-    expect(server?.[1]).toContain("host: '127.0.0.1'")
-    expect(server?.[1]).not.toContain('allowedHosts')
-  })
-
-  it('preserves browser Host and Origin for API and application event proxies', () => {
-    const source = readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8')
-    const wsProxy = source.match(/'\/ws': \{([\s\S]*?)\n\s{6}\},/)
-
-    expect(wsProxy?.[1]).toContain("target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080'")
-    const apiProxy = source.match(/'\/api': \{([\s\S]*?)\n\s{6}\},/)
-    expect(apiProxy?.[1]).toContain('changeOrigin: false')
-    expect(wsProxy?.[1]).toContain('changeOrigin: false')
-    expect(wsProxy?.[1]).toContain('ws: true')
-  })
-
-  it('preserves browser Host and Origin for same-origin IDE HTTP and WebSocket proxy', () => {
-    const source = readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8')
-    const ideProxy = source.match(/'\/ide': \{([\s\S]*?)\n\s{6}\},/)
-
-    expect(ideProxy?.[1]).toContain("target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080'")
-    expect(ideProxy?.[1]).toContain('changeOrigin: false')
-    expect(ideProxy?.[1]).toContain('ws: true')
+  it.each([undefined, 'http://127.0.0.1:9090'])('keeps loopback and proxy policies with API_PROXY_TARGET=%s', async (override) => {
+    vi.stubEnv('API_PROXY_TARGET', override)
+    try {
+      const loaded = await loadConfigFromFile(
+        { command: 'serve', mode: 'development' },
+        path.resolve(process.cwd(), 'vite.config.ts'),
+      )
+      const server = loaded?.config.server
+      expect(server?.host).toBe('127.0.0.1')
+      expect(server?.allowedHosts).toBeUndefined()
+      const target = override ?? 'http://127.0.0.1:8080'
+      expect(server?.proxy).toMatchObject({
+        '/api': { target, changeOrigin: false },
+        '/ws': { target, changeOrigin: false, ws: true },
+        '/ide': { target, changeOrigin: false, ws: true },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('verifies loopback Vite dev server correctly forwards IDE bootstrap, preserves HTTP POST Host/Origin pair, and upgrades WebSocket without rewriting Origin', async () => {

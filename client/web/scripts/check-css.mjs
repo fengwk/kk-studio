@@ -151,22 +151,24 @@ export function debtCounts(file, css) {
 export function checkCss(root, { updateBaseline = false } = {}) {
   const violations = []
   const report = (file, text, index, rule, message) => {
-    violations.push(`${path.relative(root, file)}:${lineOf(text, index)} [${rule}] ${message}`)
+    violations.push(`${file}:${lineOf(text, index)} [${rule}] ${message}`)
   }
 
   const files = walk(path.join(root, 'src')).filter(isScanned)
-  const sources = files.map((file) => ({ file, text: fs.readFileSync(file, 'utf8') }))
+  const sources = files.map((file) => ({
+    file: path.relative(root, file).replaceAll('\\', '/'),
+    text: fs.readFileSync(file, 'utf8'),
+  }))
   const baselinePath = path.join(root, BASELINE_FILE)
   const cssSources = sources.filter((source) => source.file.endsWith('.css'))
   const current = Object.fromEntries(cssSources.flatMap(({ file, text }) => {
-    const relative = path.relative(root, file)
-    const counts = Object.fromEntries(Object.entries(debtCounts(relative, text)).filter(([, count]) => count > 0))
-    return Object.keys(counts).length ? [[relative, counts]] : []
+    const counts = Object.fromEntries(Object.entries(debtCounts(file, text)).filter(([, count]) => count > 0))
+    return Object.keys(counts).length ? [[file, counts]] : []
   }))
   if (fs.existsSync(baselinePath)) {
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
     if (!updateBaseline) {
-      const stylesheets = new Set(cssSources.map(({ file }) => path.relative(root, file)))
+      const stylesheets = new Set(cssSources.map(({ file }) => file))
       for (const file of Object.keys(baseline)) {
         if (!stylesheets.has(file)) violations.push(`${file} [baseline] stylesheet no longer exists; run check-css.mjs --update-baseline`)
       }
@@ -181,7 +183,7 @@ export function checkCss(root, { updateBaseline = false } = {}) {
     violations.push(`${BASELINE_FILE} is missing`)
   }
 
-  const tokenSource = sources.find((s) => path.relative(root, s.file) === TOKEN_FILE)
+  const tokenSource = sources.find((s) => s.file === TOKEN_FILE)
   const palette = tokenSource ? paletteRange(tokenSource.text) : null
   if (!tokenSource || !palette) {
     violations.push(`${TOKEN_FILE} [palette] missing ${PALETTE_START} ... ${PALETTE_END} block`)
@@ -190,7 +192,7 @@ export function checkCss(root, { updateBaseline = false } = {}) {
   const tokens = tokenRange(tokenSource.text)
   const sharedOwners = new Map()
   const sheets = cssSources.map(({ file, text }) => ({
-    file: path.relative(root, file), css: postcss.parse(text, { from: file }),
+    file, css: postcss.parse(text, { from: path.join(root, file) }),
   }))
   for (const { file, css } of sheets) {
     if (!/^src[\\/]shared[\\/]ui[\\/](controls|cards|data|overlays)[\\/]/.test(file)) continue
@@ -246,6 +248,7 @@ export function checkCss(root, { updateBaseline = false } = {}) {
       report(file, text, m.index, 'raw-color', `${m[0]} is outside the palette layer`)
     }
     for (const m of text.matchAll(COLOR_FN)) {
+      if (inPalette(m.index)) continue
       report(file, text, m.index, 'raw-color', `${m[0]}) is outside the palette layer`)
     }
     if (isCss) {
