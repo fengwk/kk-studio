@@ -17,8 +17,12 @@ class ShellJobTest {
   }
 
   private ShellJob ready(String title) {
+    return ready(TestIds.id(25001L), title);
+  }
+
+  private ShellJob ready(Long jobId, String title) {
     return new ShellJob(
-        TestIds.id(25001L),
+        jobId,
         TestIds.id(25002L),
         TestIds.id(25003L),
         new EnvironmentId(TestIds.id(25004L)),
@@ -116,7 +120,9 @@ class ShellJobTest {
     assertThrows(
         IllegalStateException.class, () -> ready.finish(ShellJobStatus.SUCCEEDED, "{}", NOW));
     assertThrows(IllegalArgumentException.class, () -> ready.start(NOW.plusSeconds(1800)));
-    assertThrows(IllegalArgumentException.class, () -> ready.validateUpdateFrom(ready()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ready.validateUpdateFrom(ready(TestIds.id(25005L), "Build")));
     assertEquals(16, ShellJobLimits.PER_THREAD);
     assertEquals(32, ShellJobLimits.PER_ENVIRONMENT);
     assertEquals(NOW, ready.toJobView().startedAt());

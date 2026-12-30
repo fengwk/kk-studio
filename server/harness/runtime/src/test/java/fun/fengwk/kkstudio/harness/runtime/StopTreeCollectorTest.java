@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
 import java.util.List;
 import java.util.UUID;
@@ -117,7 +116,7 @@ class StopTreeCollectorTest {
 
   private Long insertChild(
       Long parentThreadId, Long rootThreadId, Long sessionId, Long headEntryId) {
-    Long childId = TestIds.id(25001L);
+    Long childId = store.nextId();
     store.transaction(
         tx -> {
           tx.threads()

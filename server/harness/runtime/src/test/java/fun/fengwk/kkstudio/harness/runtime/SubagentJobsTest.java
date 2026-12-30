@@ -38,8 +38,8 @@ class SubagentJobsTest {
     var parent = mock(ThreadState.class);
     when(tx.joins()).thenReturn(store);
     when(parent.id()).thenReturn(TestIds.id(25002L));
-    var first = join(parent.id(), "Inspect");
-    var second = join(parent.id(), "Review");
+    var first = join(parent.id(), 1L, "Inspect");
+    var second = join(parent.id(), 2L, "Review");
     when(store.loadIncompleteChildren(parent.id())).thenReturn(List.of(first, second));
     when(store.loadChildJobFacts(parent.id()))
         .thenReturn(
@@ -74,7 +74,7 @@ class SubagentJobsTest {
     var parent = mock(ThreadState.class);
     when(tx.joins()).thenReturn(store);
     when(parent.id()).thenReturn(TestIds.id(25003L));
-    var join = join(parent.id(), "Inspect");
+    var join = join(parent.id(), 1L, "Inspect");
     when(store.loadIncompleteChildren(parent.id())).thenReturn(List.of(join));
     when(store.loadChildJobFacts(parent.id()))
         .thenReturn(
@@ -93,11 +93,11 @@ class SubagentJobsTest {
         SubagentJobs.read(tx, parent, new DriverRegistry()).getFirst().activity());
   }
 
-  private static ThreadJoin join(Long parent, String title) {
+  private static ThreadJoin join(Long parent, long sequence, String title) {
     return new ThreadJoin(
-        TestIds.id(25004L),
+        TestIds.id(25100L + sequence),
         parent,
-        TestIds.id(25005L),
+        TestIds.id(25200L + sequence),
         1,
         null,
         0,

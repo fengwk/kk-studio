@@ -477,7 +477,7 @@ class ExecutionExitConfirmerDurabilityTest {
   private static ExecutionExitFact expected(
       Long threadId, Long invocationId, Instant registeredAt) {
     return ExecutionExitFixtures.fact(
-        TestIds.id(25001L),
+        TestIds.id(25000L + invocationId),
         threadId,
         invocationId,
         1,

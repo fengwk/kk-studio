@@ -137,10 +137,6 @@ class SystemContextTest {
 
   private static Entry entry(long sequence, SystemPayload payload) {
     return new Entry(
-        TestIds.id(sequence),
-        TestIds.id(1000L),
-        sequence == 1 ? null : TestIds.id(sequence - 1),
-        payload,
-        Instant.EPOCH);
+        TestIds.id(sequence + 1), TestIds.id(1000L), TestIds.id(sequence), payload, Instant.EPOCH);
   }
 }
