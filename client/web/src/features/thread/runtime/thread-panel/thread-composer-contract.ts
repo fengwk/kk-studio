@@ -33,7 +33,7 @@ export interface ThreadComposerProps {
   /**
    * 提交载荷（payload, localDraft）：
    * - payload：attachment parts 已关联执行环境返回的 tempReceiptId，用于构建提交请求；
-   * - localDraft：仅含客户端 localId 的草稿快照（trim 后），用于失败恢复与
+   * - localDraft：仅含客户端 localId 的原始草稿快照，用于失败恢复与
    *   PendingAcceptance——恢复比对只命中本地 id 草稿。
    */
   onSubmit: (payload: ComposerPart[], localDraft: ComposerPart[]) => void

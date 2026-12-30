@@ -16,7 +16,7 @@ import type { ComposerEditorHandle } from '@/features/thread/runtime/thread-pane
 import type { ThreadComposerControlMenu } from '@/features/thread/runtime/thread-panel/thread-composer-control-types'
 import { ThreadComposerDock } from '@/features/thread/runtime/thread-panel/ThreadComposerDock'
 import { THREAD_COMMANDS } from '@/features/thread/runtime/thread-panel/thread-commands'
-import { slashQueryOf, trimMessageParts } from '@/features/thread/composer/composer-parts'
+import { slashQueryOf } from '@/features/thread/composer/composer-parts'
 import {
   canSubmitParts,
   loadImageInputSettings,
@@ -209,14 +209,13 @@ export function ThreadComposer({
     }
     // 草稿始终引用客户端 localId；提交 payload 在序列化前补齐执行环境返回的
     // tempReceiptId（避免「上传完成异步改写 parts」与用户编辑竞态）。恢复快照必须保存
-    // 本地草稿（trim 后），与 payload 分开——恢复比对只命中本地 id 草稿。
+    // 原始本地草稿，与 payload 分开——恢复比对只命中本地 id 草稿。
     const resolved = resolveSubmissionPayload(parts, uploads)
-    const localDraft = trimMessageParts(parts)
-    if (!commit(localDraft)) {
+    if (!commit(parts)) {
       return
     }
     setPlusMenuOpen(false)
-    onSubmit(resolved, localDraft)
+    onSubmit(resolved, parts)
     focusComposer()
   }, [canSend, commit, focusComposer, onSubmit, parts, setPlusMenuOpen, uploads])
 
