@@ -95,7 +95,8 @@ class HarnessRuntimeApprovalLockingTest {
             current.result(),
             current.error(),
             current.createdAt(),
-            T5);
+            T5,
+            null);
     List<String> locks = new ArrayList<>();
     HarnessRuntime lockedRuntime =
         HarnessRuntimeTestSupport.runtime(
@@ -138,7 +139,8 @@ class HarnessRuntimeApprovalLockingTest {
             null,
             toolError(),
             current.createdAt(),
-            T5);
+            T5,
+            null);
     List<String> locks = new ArrayList<>();
     HarnessRuntime lockedRuntime =
         HarnessRuntimeTestSupport.runtime(
@@ -190,7 +192,8 @@ class HarnessRuntimeApprovalLockingTest {
             null,
             null,
             current.createdAt(),
-            T5);
+            T5,
+            null);
     DomainException error =
         assertThrows(
             DomainException.class,
@@ -234,7 +237,8 @@ class HarnessRuntimeApprovalLockingTest {
             null,
             null,
             current.createdAt(),
-            T5);
+            T5,
+            null);
     DomainException error =
         assertThrows(
             DomainException.class,
@@ -292,7 +296,8 @@ class HarnessRuntimeApprovalLockingTest {
             current.result(),
             current.error(),
             current.createdAt(),
-            current.updatedAt());
+            current.updatedAt(),
+            null);
     IllegalStateException detached =
         assertThrows(
             IllegalStateException.class,
@@ -323,7 +328,8 @@ class HarnessRuntimeApprovalLockingTest {
             current.result(),
             current.error(),
             current.createdAt(),
-            current.updatedAt());
+            current.updatedAt(),
+            null);
     IllegalStateException approvalDrift =
         assertThrows(
             IllegalStateException.class,

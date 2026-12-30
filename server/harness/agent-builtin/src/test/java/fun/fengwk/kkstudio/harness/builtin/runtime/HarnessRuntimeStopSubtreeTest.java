@@ -70,6 +70,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -658,7 +659,7 @@ class HarnessRuntimeStopSubtreeTest {
 
   private Long createChildThread(
       Long parentThreadId, Long rootThreadId, Long sessionId, Long headEntryId) {
-    Long childId = id(1009);
+    Long childId = store.nextId();
     store.transaction(
         tx -> {
           Long ownStart = tx.nextId();

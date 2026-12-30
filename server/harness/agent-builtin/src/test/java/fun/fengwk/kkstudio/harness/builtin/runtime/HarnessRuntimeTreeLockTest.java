@@ -7,7 +7,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupp
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreCallProbe.wrap;
-import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -429,7 +428,7 @@ class HarnessRuntimeTreeLockTest {
       Long sessionId,
       Long headEntryId,
       Long rootThreadId) {
-    Long childId = id(1001);
+    Long childId = store.nextId();
     Instant now = T0;
     store.transaction(
         tx -> {

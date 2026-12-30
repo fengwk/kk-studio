@@ -32,7 +32,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * 内存版 transaction 语义：commit 可见性、RuntimeException / Error 回滚、nextId 回滚后恢复，以及对逃逸 / 嵌套 transaction
+ * 内存版 transaction 语义：commit 可见性、RuntimeException / Error 回滚、nextId 回滚后不复用，以及对逃逸 / 嵌套 transaction
  * 句柄的拒绝。
  */
 class InMemoryHarnessStoreTransactionTest {
@@ -160,7 +160,7 @@ class InMemoryHarnessStoreTransactionTest {
   }
 
   @Test
-  void nextIdIsRestoredAfterRollback() {
+  void nextIdIsNotReusedAfterRollback() {
     assertEquals(TestIds.id(1), store.transaction(HarnessStore.Transaction::nextId));
     assertThrows(
         RuntimeException.class,
@@ -170,7 +170,7 @@ class InMemoryHarnessStoreTransactionTest {
                   assertEquals(TestIds.id(2), tx.nextId());
                   throw new IllegalStateException("boom");
                 }));
-    assertEquals(TestIds.id(2), store.transaction(HarnessStore.Transaction::nextId));
+    assertEquals(TestIds.id(3), store.transaction(HarnessStore.Transaction::nextId));
   }
 
   @Test

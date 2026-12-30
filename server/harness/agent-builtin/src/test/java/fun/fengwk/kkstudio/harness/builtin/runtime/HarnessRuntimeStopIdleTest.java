@@ -156,7 +156,7 @@ class HarnessRuntimeStopIdleTest {
               tx ->
                   tx.commands()
                       .findByIdempotencyKey(
-                          baseline.threadId(), id == 1 ? TestIds.id(1) : TestIds.id(2))
+                          baseline.threadId(), id == 1 ? TestIds.key(1) : TestIds.key(2))
                       .orElseThrow());
       assertEquals(ThreadCommandState.CANCELLED, command.state());
       assertEquals(T3, command.cancelledAt());

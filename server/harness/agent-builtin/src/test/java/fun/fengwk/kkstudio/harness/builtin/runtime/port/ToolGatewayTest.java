@@ -42,7 +42,8 @@ class ToolGatewayTest {
             scope(threadId),
             PortTestData.toolRequest(),
             ToolApproval.notRequired(),
-            observer);
+            observer,
+            null);
     assertEquals(id(9), execution.invocationId());
     assertEquals(threadId, execution.scope().threadId());
     assertEquals(id(195), execution.scope().rootSessionId());
@@ -56,17 +57,22 @@ class ToolGatewayTest {
         NullPointerException.class,
         () ->
             new ToolGateway.Execution(
-                id(1), scope(id(1)), null, ToolApproval.notRequired(), observer));
+                id(1), scope(id(1)), null, ToolApproval.notRequired(), observer, null));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.Execution(
-                id(1), scope(id(1)), PortTestData.toolRequest(), null, observer));
+                id(1), scope(id(1)), PortTestData.toolRequest(), null, observer, null));
     assertThrows(
         NullPointerException.class,
         () ->
             new ToolGateway.Execution(
-                id(1), scope(id(1)), PortTestData.toolRequest(), ToolApproval.notRequired(), null));
+                id(1),
+                scope(id(1)),
+                PortTestData.toolRequest(),
+                ToolApproval.notRequired(),
+                null,
+                null));
 
     ExpectedFile expectedFile =
         new ExpectedFile(
@@ -84,7 +90,7 @@ class ToolGatewayTest {
             review);
     ToolGateway.Execution reviewedExecution =
         new ToolGateway.Execution(
-            id(9), scope(id(7)), PortTestData.toolRequest(), reviewedApproval, observer);
+            id(9), scope(id(7)), PortTestData.toolRequest(), reviewedApproval, observer, null);
     assertSame(reviewedApproval, reviewedExecution.approval());
     assertEquals(expectedFile, reviewedExecution.expectedFile());
   }
@@ -166,7 +172,8 @@ class ToolGatewayTest {
                 scope(id(3)),
                 PortTestData.toolRequest(),
                 ToolApproval.notRequired(),
-                recordingObserver()));
+                recordingObserver(),
+                null));
     assertTrue(result instanceof ToolGateway.Admitted);
     ToolGateway.Run run = ((ToolGateway.Admitted) result).run();
     assertNotNull(run.execute(partial -> {}));

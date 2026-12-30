@@ -330,7 +330,7 @@ class ModelExecutionDecodeDurationTest {
                   FLUSH_CONFIG,
                   null,
                   providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
-              "test-provider",
+              301L,
               false,
               Clock.fixed(NOW, ZoneOffset.UTC),
               scheduler,

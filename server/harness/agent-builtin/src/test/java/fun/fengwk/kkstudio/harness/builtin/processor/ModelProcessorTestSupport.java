@@ -334,7 +334,7 @@ abstract class ModelProcessorTestSupport {
 
   Fixture fixture(
       InvocationRetryPolicy retryPolicy,
-      Function<String, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
+      Function<Long, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
     return new Fixture(
         retryPolicy,
         requestSpec(),
@@ -423,7 +423,7 @@ abstract class ModelProcessorTestSupport {
         boolean compactionChild,
         ModelStreamConfig flushConfig,
         ToolHistoryActionResolver toolHistoryActionResolver,
-        Function<String, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
+        Function<Long, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
       this.scheduler = scheduler;
       this.requestSpec = requestSpec;
       if (requestSpec.groupExecution() != null) {

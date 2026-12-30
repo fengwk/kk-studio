@@ -94,16 +94,14 @@ class ModelExecutionFailureConvergenceTest {
     Fixture fixture = fixture();
 
     assertDoesNotThrow(
-        () ->
-            fixture.execution(fixture.store, fixture.lifecycle, 1, "test-provider", ignored -> {}));
+        () -> fixture.execution(fixture.store, fixture.lifecycle, 1, 301L, ignored -> {}));
   }
 
   /** close 已赢得启动窗口时 lifecycle.begin 抛出：markRunning 返回 false，不登记 RUNNING、不进入 body、不谎报未启动。 */
   @Test
   void markRunningFailureLeavesInvocationReadyAndNeverStartsBody() {
     Fixture fixture = fixture();
-    ModelExecution execution =
-        fixture.execution(fixture.lifecycle, 1, "test-provider", ignored -> {});
+    ModelExecution execution = fixture.execution(fixture.lifecycle, 1, 301L, ignored -> {});
     assertTrue(execution.startHeartbeat());
     fixture.lifecycle.close();
 
@@ -136,8 +134,7 @@ class ModelExecutionFailureConvergenceTest {
   @Test
   void staleAttemptCannotRegisterRunningOrClaimExit() {
     Fixture fixture = fixture();
-    ModelExecution execution =
-        fixture.execution(fixture.lifecycle, 2, "test-provider", ignored -> {});
+    ModelExecution execution = fixture.execution(fixture.lifecycle, 2, 301L, ignored -> {});
     assertTrue(execution.startHeartbeat());
 
     assertFalse(execution.markRunning());
@@ -156,7 +153,7 @@ class ModelExecutionFailureConvergenceTest {
     AtomicBoolean failNextProof = new AtomicBoolean(true);
     LocalExecutionLifecycle lifecycle =
         wrapping(fixture.lifecycle, handle -> new WrappedHandle(handle, true, failNextProof));
-    ModelExecution execution = fixture.execution(lifecycle, 1, "test-provider", ignored -> {});
+    ModelExecution execution = fixture.execution(lifecycle, 1, 301L, ignored -> {});
     assertTrue(execution.startHeartbeat());
     assertTrue(execution.markRunning());
     ExecutionExitFact fact = fixture.singleExitFact();
@@ -176,7 +173,7 @@ class ModelExecutionFailureConvergenceTest {
     Fixture fixture = fixture();
     LocalExecutionLifecycle lifecycle =
         wrapping(fixture.lifecycle, handle -> new WrappedHandle(handle, false, null));
-    ModelExecution execution = fixture.execution(lifecycle, 1, "test-provider", ignored -> {});
+    ModelExecution execution = fixture.execution(lifecycle, 1, 301L, ignored -> {});
     assertTrue(execution.startHeartbeat());
     assertTrue(execution.markRunning());
     ExecutionExitFact fact = fixture.singleExitFact();
@@ -201,8 +198,7 @@ class ModelExecutionFailureConvergenceTest {
   @Test
   void unexpectedGatewayFailureBecomesUnknownTerminal() {
     Fixture fixture = fixture();
-    ModelExecution execution =
-        fixture.execution(fixture.lifecycle, 1, "test-provider", ignored -> {});
+    ModelExecution execution = fixture.execution(fixture.lifecycle, 1, 301L, ignored -> {});
     assertTrue(execution.startHeartbeat());
     assertTrue(execution.markRunning());
     ExecutionExitFact fact = fixture.singleExitFact();
@@ -233,8 +229,7 @@ class ModelExecutionFailureConvergenceTest {
     Fixture fixture = fixture();
     AtomicInteger releases = new AtomicInteger();
     ModelExecution execution =
-        fixture.execution(
-            fixture.lifecycle, 1, "test-provider", ignored -> releases.incrementAndGet());
+        fixture.execution(fixture.lifecycle, 1, 301L, ignored -> releases.incrementAndGet());
     assertTrue(execution.startHeartbeat());
     assertTrue(execution.markRunning());
     fixture.singleExitFact();
@@ -264,8 +259,7 @@ class ModelExecutionFailureConvergenceTest {
   @Test
   void terminalPersistenceFailureKeepsRunningAndReturnsLostOwnership() {
     Fixture fixture = fixture();
-    ModelExecution execution =
-        fixture.execution(fixture.lifecycle, 1, "test-provider", ignored -> {});
+    ModelExecution execution = fixture.execution(fixture.lifecycle, 1, 301L, ignored -> {});
     assertTrue(execution.startHeartbeat());
     assertTrue(execution.markRunning());
     ExecutionExitFact fact = fixture.singleExitFact();
@@ -288,8 +282,7 @@ class ModelExecutionFailureConvergenceTest {
   @Test
   void exitNotProvenKeepsRegisteredFactUnconfirmed() {
     Fixture fixture = fixture();
-    ModelExecution execution =
-        fixture.execution(fixture.lifecycle, 1, "test-provider", ignored -> {});
+    ModelExecution execution = fixture.execution(fixture.lifecycle, 1, 301L, ignored -> {});
     assertTrue(execution.startHeartbeat());
     assertTrue(execution.markRunning());
     ExecutionExitFact fact = fixture.singleExitFact();
@@ -416,7 +409,7 @@ class ModelExecutionFailureConvergenceTest {
             () -> FALLBACK_DELAY,
             FLUSH_CONFIG,
             null,
-            providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT);
+            providerRef -> ModelHttpErrorPolicyTestFixture.DEFAULT);
     final ModelGateway gateway =
         SingleModelGateway.of(
             execution -> {
@@ -473,16 +466,16 @@ class ModelExecutionFailureConvergenceTest {
     ModelExecution execution(
         LocalExecutionLifecycle lifecycle,
         int attempt,
-        String providerName,
+        Long providerRef,
         Consumer<ModelExecution> ownerRelease) {
-      return execution(store, lifecycle, attempt, providerName, ownerRelease);
+      return execution(store, lifecycle, attempt, providerRef, ownerRelease);
     }
 
     ModelExecution execution(
         HarnessStore runtimeStore,
         LocalExecutionLifecycle lifecycle,
         int attempt,
-        String providerName,
+        Long providerRef,
         Consumer<ModelExecution> ownerRelease) {
       return new ModelExecution(
           runtimeStore,
@@ -495,7 +488,7 @@ class ModelExecutionFailureConvergenceTest {
           false,
           ThreadProcessorTestSupport.plainRequest().toolBindings(),
           config,
-          providerName,
+          providerRef,
           false,
           CLOCK,
           scheduler,

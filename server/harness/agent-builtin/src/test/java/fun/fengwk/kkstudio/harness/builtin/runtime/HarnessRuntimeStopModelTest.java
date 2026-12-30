@@ -115,7 +115,7 @@ class HarnessRuntimeStopModelTest {
     AssistantError error = ((AssistantErrorPayload) barrier.payload()).error();
     assertEquals("CANCELLED", error.code());
     assertEquals("Cancelled by user", error.message());
-    assertStoppedEnd(turnEnd, path, barrier, TestIds.id(1));
+    assertStoppedEnd(turnEnd, path, barrier, TestIds.key(1));
 
     ThreadCommand command =
         store.transaction(

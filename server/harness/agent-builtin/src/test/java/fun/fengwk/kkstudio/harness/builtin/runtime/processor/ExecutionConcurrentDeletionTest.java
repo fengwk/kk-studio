@@ -377,7 +377,7 @@ class ExecutionConcurrentDeletionTest {
                   new ModelStreamConfig(Duration.ofMillis(1), 1, 1, Duration.ofMinutes(10)),
                   null,
                   providerName -> ModelHttpErrorPolicyTestFixture.DEFAULT),
-              "test-provider",
+              301L,
               false,
               Clock.fixed(ThreadProcessorTestSupport.NOW, ZoneOffset.UTC),
               scheduler,

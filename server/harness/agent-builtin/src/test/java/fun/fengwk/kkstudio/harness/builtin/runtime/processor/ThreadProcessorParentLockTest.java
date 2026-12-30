@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.List;
+import java.util.UUID;
 
 /** ThreadProcessor 的树内锁边界：Join 交付跨 Thread，但只涉及目标 Thread 与不可变的直接父，绝不回溯整条祖先链。 */
 class ThreadProcessorParentLockTest extends ThreadProcessorTestBase {

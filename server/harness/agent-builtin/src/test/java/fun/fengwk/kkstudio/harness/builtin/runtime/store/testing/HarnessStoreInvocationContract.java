@@ -295,7 +295,8 @@ public abstract class HarnessStoreInvocationContract {
             tool.result(),
             tool.error(),
             tool.createdAt().plusNanos(1),
-            tool.updatedAt().plusNanos(1));
+            tool.updatedAt().plusNanos(1),
+            null);
     assertThrows(
         IllegalArgumentException.class,
         () -> inTransaction(store, tx -> tx.tools().insert(List.of(nonCanonicalTool))));
@@ -1418,7 +1419,8 @@ public abstract class HarnessStoreInvocationContract {
                                     null,
                                     null,
                                     T2,
-                                    T2)))));
+                                    T2,
+                                    null)))));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -1442,7 +1444,8 @@ public abstract class HarnessStoreInvocationContract {
                                     null,
                                     null,
                                     T2,
-                                    T2)))));
+                                    T2,
+                                    null)))));
     // 通过 update 走 terminal apply 不受初始状态不变量约束（Stop / apply）
     inTransaction(
         store,
@@ -1930,7 +1933,8 @@ public abstract class HarnessStoreInvocationContract {
             null,
             null,
             T2,
-            T2);
+            T2,
+            null);
 
     inTransaction(store, tx -> tx.tools().insert(List.of(invocation)));
 
@@ -1961,7 +1965,8 @@ public abstract class HarnessStoreInvocationContract {
             null,
             null,
             T2,
-            T2);
+            T2,
+            null);
     inTransaction(store, tx -> tx.tools().insert(List.of(ready)));
 
     updateTool(TestIds.id(10), tool -> tool.requestInput(T2));
@@ -2441,7 +2446,8 @@ public abstract class HarnessStoreInvocationContract {
                                   stored.result(),
                                   stored.error(),
                                   stored.createdAt(),
-                                  T3)));
+                                  T3,
+                                  null)));
                 }));
   }
 
@@ -2703,7 +2709,8 @@ public abstract class HarnessStoreInvocationContract {
             null,
             null,
             T1,
-            T1);
+            T1,
+            null);
     ToolInvocation toolWaitingApproval =
         toolInvocation(
             TestIds.id(11),
@@ -2813,7 +2820,8 @@ public abstract class HarnessStoreInvocationContract {
             null,
             null,
             T1,
-            T1);
+            T1,
+            null);
     ToolInvocation tool2 =
         toolInvocation(
             TestIds.id(11),
@@ -2882,7 +2890,8 @@ public abstract class HarnessStoreInvocationContract {
             null,
             null,
             T1,
-            T1);
+            T1,
+            null);
     ToolInvocation tool2 =
         toolInvocation(
             TestIds.id(11),
