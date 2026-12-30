@@ -187,13 +187,24 @@ class SkillSourceReaderTest {
     Candidate alpha = snapshot.skills().getFirst();
     assertEquals("alpha", alpha.name());
     assertEquals("About alpha", alpha.description());
-    Path archive = Files.write(directory.resolve("alpha.zip"), alpha.archive());
+    byte[] bytes = SkillPackageArchive.build("tools", "about", snapshot.skills());
+    Path archive = Files.write(directory.resolve("tools.zip"), bytes);
     try (ZipFile zip = new ZipFile(archive.toFile())) {
       assertEquals(
-          List.of("SKILL.md", "scripts/run.sh", "资料.md"),
+          List.of(
+              "manifest.json",
+              "skills/0/SKILL.md",
+              "skills/0/scripts/run.sh",
+              "skills/0/资料.md",
+              "skills/1/SKILL.md"),
           zip.stream().map(ZipEntry::getName).toList());
-      assertNull(zip.getEntry("SKILL.md").getComment());
-      ZipEntry script = zip.getEntry("scripts/run.sh");
+      assertNull(zip.getEntry("skills/0/SKILL.md").getComment());
+      String manifest =
+          new String(
+              zip.getInputStream(zip.getEntry("manifest.json")).readAllBytes(),
+              StandardCharsets.UTF_8);
+      assertTrue(manifest.contains("\"path\":\"skills/1/SKILL.md\""));
+      ZipEntry script = zip.getEntry("skills/0/scripts/run.sh");
       assertEquals("x", script.getComment());
       assertEquals(
           "#!/bin/sh\necho $Id$ $Format:%H$\n",
@@ -207,7 +218,7 @@ class SkillSourceReaderTest {
     assertEquals("feature/next", next.branch());
     assertEquals(second, next.commit());
     assertNotEquals(first, second);
-    assertArrayEquals(alpha.archive(), next.skills().getFirst().archive());
+    assertArrayEquals(bytes, SkillPackageArchive.build("tools", "about", next.skills()));
   }
 
   @Test

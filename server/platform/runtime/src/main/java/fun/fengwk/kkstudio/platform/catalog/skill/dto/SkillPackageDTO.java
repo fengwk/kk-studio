@@ -5,14 +5,16 @@ import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 import java.time.Instant;
 import java.util.List;
 
-/** 技能仓库及其已选技能；技能按路径排序。 */
-public record SkillRepositoryDTO(
+public record SkillPackageDTO(
     Long id,
+    String name,
+    String description,
     String repository,
     String branch,
-    SecretConfiguredDTO accessToken,
     String commitId,
+    SecretConfiguredDTO accessToken,
+    List<String> includePatterns,
+    List<String> envKeys,
     Long version,
-    List<SkillDTO> skills,
     Instant createdAt,
     Instant updatedAt) {}

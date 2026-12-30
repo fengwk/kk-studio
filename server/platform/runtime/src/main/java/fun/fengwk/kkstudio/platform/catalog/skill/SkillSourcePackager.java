@@ -2,29 +2,23 @@ package fun.fengwk.kkstudio.platform.catalog.skill;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Candidate;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.SourceFile;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSourceTree.Item;
 
 import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.CRC32;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
-/** 从 {@code git cat-file --batch} 逐个取回文件，为每个技能生成确定性 ZIP。 */
+/** 从 {@code git cat-file --batch} 逐个取回文件，解析技能元数据。 */
 final class SkillSourcePackager {
 
-  private static final LocalDateTime ENTRY_TIME = LocalDateTime.of(1980, 1, 1, 0, 0);
-  private static final int MAX_ARCHIVE_BYTES = 17 << 20;
   private static final int MAX_HEADER_BYTES = 128;
 
   private final OutputStream requests;
@@ -53,35 +47,15 @@ final class SkillSourcePackager {
 
   private Candidate pack(String root, List<Item> items) throws IOException {
     SkillSourceMetadata metadata = null;
-    ByteArrayOutputStream archive = new ByteArrayOutputStream();
-    try (ZipOutputStream zip = new ZipOutputStream(archive, StandardCharsets.UTF_8)) {
-      for (Item item : items) {
-        byte[] content = fetch(item);
-        if (item.path().equals(SkillSourceTree.SKILL_FILE)) {
-          metadata = parseMetadata(root, content);
-        }
-        ZipEntry entry = new ZipEntry(item.path());
-        // 不压缩：Deflate 输出随 zlib 版本变化，会让相同内容在运行时升级后得到不同摘要。
-        entry.setMethod(ZipEntry.STORED);
-        entry.setSize(content.length);
-        CRC32 crc = new CRC32();
-        crc.update(content);
-        entry.setCrc(crc.getValue());
-        entry.setTimeLocal(ENTRY_TIME);
-        if (item.executable()) {
-          entry.setComment("x");
-        }
-        zip.putNextEntry(entry);
-        zip.write(content);
-        zip.closeEntry();
+    List<SourceFile> files = new ArrayList<>();
+    for (Item item : items) {
+      byte[] content = fetch(item);
+      if (item.path().equals(SkillSourceTree.SKILL_FILE)) {
+        metadata = parseMetadata(root, content);
       }
+      files.add(new SourceFile(item.path(), item.executable(), content));
     }
-    if (archive.size() > MAX_ARCHIVE_BYTES) {
-      throw DomainException.validationReason(
-          "SKILL_SOURCE_LIMIT_EXCEEDED",
-          "skill at " + root + " has a package larger than " + MAX_ARCHIVE_BYTES + " bytes");
-    }
-    return new Candidate(root, metadata.name(), metadata.description(), archive.toByteArray());
+    return new Candidate(root, metadata.name(), metadata.description(), List.copyOf(files));
   }
 
   private static SkillSourceMetadata parseMetadata(String root, byte[] content) {
