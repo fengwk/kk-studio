@@ -777,13 +777,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               }
             }
           }
-          ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
+          var lockedThread = ExecutionExitLedger.lockAncestorChain(tx, initial.threadId());
           // Daemon admission locks the environment before its connection row; take the connection
           // row after the authorization and ancestor-chain locks.
           if (route != null) {
             requireRoute(tx, route);
           }
-          var thread = tx.threads().find(initial.threadId()).orElseThrow(ClaimLostSignal::new);
+          var thread = lockedThread.orElseThrow(ClaimLostSignal::new);
           var queue =
               options.lockQueue()
                   ? tx.commands().loadQueued(thread.id())
