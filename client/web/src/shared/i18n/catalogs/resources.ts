@@ -902,8 +902,8 @@ export const resourcesCatalog = {
     'zh-CN': '请检查价格配置：必填费率、定价规则和生效日期。',
   },
   'ai.catalog.validation.duplicateModel': {
-    'en-US': 'A Model with this name already exists under the current Provider. Choose another name.',
-    'zh-CN': '当前提供商下已存在同名模型，请换一个名称',
+    'en-US': 'A model or model group with this name already exists. Choose another name.',
+    'zh-CN': '已存在同名模型或模型组，请换一个名称',
   },
   'ai.catalog.validation.duplicateProvider': {
     'en-US': 'A Provider with this name already exists. Choose another name.',

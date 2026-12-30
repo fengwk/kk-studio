@@ -88,6 +88,19 @@ describe('i18n runtime', () => {
     expect(previous('settings.sections.environments')).toBe('环境')
   })
 
+  it.each([
+    ['en-US', 'A model or model group with this name already exists. Choose another name.', /default YOLO|skill loading/i],
+    ['zh-CN', '已存在同名模型或模型组，请换一个名称', /默认 YOLO|技能加载/u],
+  ] as const)('uses the current settings and resource copy in %s', (locale, duplicateModel, retiredSettings) => {
+    setLocale(locale)
+    const confirmation = translate('plugins.disconnectConfirm', { name: 'Example Plugin' })
+    expect(confirmation).toContain('Example Plugin')
+    expect(confirmation).not.toContain('{name}')
+    expect(translate('ai.catalog.validation.duplicateModel')).toBe(duplicateModel)
+    expect(translate('settings.section.tool.description')).not.toMatch(retiredSettings)
+    expect(translate('settings.section.tool.gateway.title')).not.toMatch(retiredSettings)
+  })
+
   it('returns a visible deterministic marker for missing messages', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const missingKey: string = 'missing.example'

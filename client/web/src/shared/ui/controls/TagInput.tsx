@@ -13,6 +13,7 @@ export interface TagInputProps {
   disabled?: boolean
   invalid?: boolean
   ariaLabel?: string
+  describedBy?: string
   className?: string
 }
 
@@ -31,6 +32,7 @@ export function TagInput({
   disabled = false,
   invalid = false,
   ariaLabel,
+  describedBy,
   className,
 }: TagInputProps) {
   const generatedId = useId()
@@ -52,6 +54,7 @@ export function TagInput({
       inputRef={inputRef}
       placeholder={placeholder}
       ariaLabel={ariaLabel}
+      describedBy={describedBy}
       localError={tagInput.localError}
       onContainerClick={() => inputRef.current?.focus()}
       onInputChange={tagInput.handleInputChange}

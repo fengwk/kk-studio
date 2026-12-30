@@ -217,6 +217,19 @@ function cwdPath(value: unknown, field: string): string {
   return value
 }
 
+function mcpPathSegment(name: string) {
+  // Dots are legal in server IDs but separate segments in validation paths.
+  return encodeURIComponent(name).replaceAll('.', '%2E')
+}
+
+export function mcpServerFieldPath(name: string) {
+  return `daemonConfig.mcpServers.${mcpPathSegment(name)}`
+}
+
+export function mcpSecretFieldPath(name: string, rowId: number) {
+  return `mcpSecretPatch.${mcpPathSegment(name)}.${rowId}`
+}
+
 function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
   if (value == null) return null
   const path = 'daemonConfig.mcpServers'
@@ -224,7 +237,7 @@ function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
   if (Object.keys(value).length > inputLimits.mcpServers) fail(path)
   const servers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
   for (const [id, node] of Object.entries(value)) {
-    const serverPath = `${path}.${encodeURIComponent(id)}`
+    const serverPath = mcpServerFieldPath(id)
     if (!serverIdPattern.test(id) || !isRecord(node) || hasUnknownField(node, mcpServerFields)) fail(serverPath)
     if (node.enabled !== undefined && typeof node.enabled !== 'boolean') fail(`${serverPath}.enabled`)
     let description: string | null = null
@@ -277,7 +290,7 @@ export function mcpSecretPatch(rows: McpSecretDraft[], servers: DaemonConfigDTO[
   if (!rows.length) return undefined
   const patch: Record<string, McpSecretUpdateDTO> = Object.create(null)
   for (const { id: rowId, server, kind, key, value, clear } of rows) {
-    const path = `mcpSecretPatch.${server}.${rowId}`
+    const path = mcpSecretFieldPath(server, rowId)
     const id = server.trim()
     const name = key.trim()
     if (!servers || !Object.hasOwn(servers, id) || !name || name.length > 256 || controls.test(name) || (!clear && !value.trim())) fail(path)

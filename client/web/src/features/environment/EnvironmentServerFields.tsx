@@ -9,6 +9,7 @@ import { NumberInput } from '@/shared/ui/controls/NumberInput'
 import { Select } from '@/shared/ui/controls/Select'
 import { StringTagInput } from '@/shared/ui/controls/StringTagInput'
 import { mcpDraft, type Credential, type ServerDrafts } from './environment-server-drafts'
+import { mcpSecretFieldPath, mcpServerFieldPath } from './environment-config-codec'
 import { EnvironmentTextField } from './EnvironmentTextField'
 import { inputLimits } from '@/shared/api/generated/contracts'
 
@@ -54,7 +55,7 @@ function ServerCard({ server, label, errorField, errorMessage, update, remove }:
 }) {
   const { t } = useI18n()
   const id = useId()
-  const path = `daemonConfig.mcpServers.${encodeURIComponent(server.name)}`
+  const path = mcpServerFieldPath(server.name)
   const fieldError = (field: string) => errorMessage && (errorField === `${path}.${field}` || !!errorField?.startsWith(`${path}.${field}[`))
     ? errorMessage
     : undefined
@@ -144,7 +145,7 @@ function Credentials({ server, errorField, errorMessage, onChange }: {
     onAdd={() => onChange([...credentials, { id: (credentials.at(-1)?.id ?? -1) + 1, kind, key: '', value: '' }])}
     rows={credentials.filter((row) => row.kind === kind).map((row) => {
       const saved = row.configured !== undefined
-      const error = errorMessage && errorField === `mcpSecretPatch.${server.name}.${row.id}` ? errorMessage : undefined
+      const error = errorMessage && errorField === mcpSecretFieldPath(server.name, row.id) ? errorMessage : undefined
       const invalid = Boolean(error)
       return {
         id: row.id,

@@ -187,6 +187,26 @@ describe('EnvironmentConfigModal', () => {
     expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
   })
 
+  it('maps a duplicate credential key to the edited row of a special-name MCP draft', async () => {
+    const user = userEvent.setup()
+    open(card)
+    await user.click(screen.getByRole('button', { name: '添加 MCP 服务器' }))
+    const server = within(screen.getByRole('group', { name: /^MCP 服务器 \d+$/u }))
+    await user.type(server.getByRole('textbox', { name: '名称' }), '测试 server')
+    await user.type(server.getByRole('textbox', { name: '启动命令' }), 'node')
+    const add = server.getByRole('button', { name: '添加环境变量' })
+    await user.click(add)
+    await user.click(add)
+    const [first, duplicate] = server.getAllByLabelText('键名')
+    await user.type(first!, 'KEY')
+    await user.type(duplicate!, 'KEY')
+    await user.click(saveButton())
+    expect(duplicate).toHaveFocus()
+    expect(duplicate).toHaveAccessibleDescription(server.getByRole('alert').textContent!)
+    expect(first).not.toHaveAttribute('aria-invalid', 'true')
+    expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
+  })
+
   it('focuses the editable value rather than a saved credential key', async () => {
     const user = userEvent.setup()
     open({ ...card, daemonConfig: { ...card.daemonConfig, mcpServers: {
@@ -242,15 +262,21 @@ describe('EnvironmentConfigModal', () => {
       ...card,
       daemonConfig: {
         ...card.daemonConfig,
-        mcpServers: { 'my.server': mcpServer({ type: 'http', url: 'https://mcp.example.com/mcp' }) },
+        mcpServers: {
+          'my.server.url': mcpServer({ type: 'http', url: 'https://mcp.example.com/other' }),
+          'my.server': mcpServer({ type: 'http', url: 'https://mcp.example.com/mcp' }),
+        },
       },
     })
     const group = within(screen.getByRole('group', { name: 'MCP 服务器 my.server' }))
-    await user.clear(group.getByRole('textbox', { name: 'URL' }))
-    await user.type(group.getByRole('textbox', { name: 'URL' }), 'https://mcp.example.com/mcp?bad=1')
+    const url = group.getByRole('textbox', { name: 'URL' })
+    await user.clear(url)
+    await user.type(url, 'https://mcp.example.com/mcp?bad=1')
     await user.click(saveButton())
 
-    await waitFor(() => expect(group.getByText('请输入不超过 2048 字符的有效 HTTP(S) URL，且不含凭据、查询参数或片段。')).toBeInTheDocument())
+    expect(url).toHaveAccessibleDescription('请输入不超过 2048 字符的有效 HTTP(S) URL，且不含凭据、查询参数或片段。')
+    const other = within(screen.getByRole('group', { name: 'MCP 服务器 my.server.url' }))
+    expect(other.queryByRole('alert')).not.toBeInTheDocument()
     expect(environmentService.updateEnvironment).not.toHaveBeenCalled()
   })
 
