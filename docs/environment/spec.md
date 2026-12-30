@@ -48,12 +48,24 @@ Linux 和 macOS 安装器在停服等待、归档暂存、发布和恢复等步�
 | **宿主 MCP 与 `toolcli`** | 单服务连接/列表/调用共享超时默认 **120 秒**；`@path` / `--args` ≤ **1 MiB**；文本直出 ≤ **64 KiB**；大返回值落盘至 `<cwd>/.kk-studio/temp/<deploymentId>/<environmentId>/<entryId>/` |
 | **文件、审批与 Journal** | `fs.write` / `fs.edit` 读取目标文件 ≤ **64 MiB**，写/编前 review ≤ **1 MiB**（构造阶段按预算早停，超限落盘前拒绝）；工具内联输出 ≤ **50 KiB / 2000 行**（preview head 4 KiB / tail 8 KiB），单次返回载荷受 `tool.maxOutputMib`（默认 **16 MiB**，范围 1–100 MiB，成功与失败路径统一执行）约束，Temp 单次捕获预算 **1 GiB**；调用记录 journal ≤ **1024** 项（未 ACK 退出记录不驱逐，满载拒新调用） |
 | **文件读取与检索** | `fs.read` 打开后先复核文件身份与类型，再从该句柄读取；目录列举 ≤ **200000** 项 / **16 MiB** 名称缓冲、单页响应 ≤ **48 KiB**，非图片媒体按 `MaxOutputBytes + 1` 二次限读；`fs.find-files` 默认 **1000**、`fs.grep` 默认 **100**，两者上限 **100000**；检索按目录字典序流式遍历（单目录 ≤ **200000** 项、总计 ≤ **2000000** 项、活跃目录名缓冲 ≤ **32 MiB**、深度 ≤ **1024**；单 `.gitignore`/`info/exclude` ≤ **1 MiB**、合并 ≤ **4 MiB**、`.git` 指针/`commondir` ≤ **64 KiB**）；单行正则行缓冲 ≤ **4 MiB**，多行 `grep` 单文件 ≤ **64 MiB** |
-| **Agent 上下文（`agent.context`）** | `builtinAgentsMdPaths` 必填，最多 16 个不同路径，每项最多 4096 个 UTF-16 代码单元，不含控制符，使用绝对路径或以 `~`、`$HOME`、`${HOME}` 指定主目录。`skillIds` 最多 128 个不同的正 `int64` 编号，以规范十进制字符串表示，`useProjectSkills` 必填。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
+| **Agent 上下文（`agent.context`）** | `builtinAgentsMdPaths` 必填，最多 16 个不同路径，每项最多 4096 个 UTF-16 代码单元，不含控制符，使用绝对路径或以 `~`、`$HOME`、`${HOME}` 指定主目录。只接受 `cwd`、`builtinAgentsMdPaths` 和可选布尔值 `skillsOnly`。`skillsOnly=true` 跳过所有规则。全局和项目规则单文件 ≤ 32 KiB，总 `detailsJson` ≤ 1 MiB |
 | **原生进程监管** | macOS 为 Local Agent 和执行命令启用后代跟踪，辅助进程每 **200 ms** 通过 `sysctl` 采样登记后代（两次采样间脱离原 session 的双重 fork 不保证可观察）；Windows Job 排空预算 **2 秒**、辅助进程退出等待单次预算 **1 秒**，独立终止清理总预算 **4 秒** |
 | **受管 Temp 配额** | 清单存于 `temp-manifest/`；每卡跨目录总配额 **2 GiB**（含预留与 `.part`）；发布 **72 小时**后停发新读租约；启动及每 **30 分钟**回收；墓碑保留 **7 天**；跨环境复制超时 **30 分钟** |
 | **LocalAgent 探测与执行** | 运行时探测最多 4 路并发、每项 3 秒、响应 ≤ 8 KiB；模型、原生目录查询各 12 秒，响应分别 ≤ 128 KiB、2 MiB；`localAgent.maxConcurrentSessions` 默认 4，范围 1–128，越界返回 `VALIDATION_FAILED`；桥接单帧上限 8 MiB |
 | **LocalAgent 桥接任务缓存** | 任务 ID 非空且 ≤ **256** UTF-8 字节；前台晋升元数据缓存与近期终态缓存各最多 **1024** 项；存活、前台缓存、终态缓存与淘汰标记四类身份合计最多 **65536** 个；模型名 ≤ **8 KiB**、报告与错误 ≤ **16 KiB**（均按字节首尾裁剪），标题与活动 ≤ **200** 码点 |
 | **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单份元数据硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **16 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
+
+### 受控进程变量
+
+[能力配置](../../server/platform/daemon-server/src/main/protocol/host_configuration.proto)按能力独立应用。Server 从环境所有者的资产中按环境绑定顺序取值，[组装配置](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/dto/DaemonConfigProtocolMapper.java)时只允许拼写完全相同的键覆盖。
+
+| 能力 | 变量来源与生效边界 |
+| --- | --- |
+| `process.exec` v5 | `ProcessConfiguration.variables` 先取环境普通变量，后按顺序叠加技能包变量，后包覆盖前包。空消息清空自定义变量。Daemon 仅在内存保留成功配置；解码失败、未知字段或变量非法返回 `VALIDATION_FAILED`，字段 `variables`，不替换当前值 |
+| `local-agent` v9 | 本能力配置控制并发。启动 Local 时与带执行身份的 Shell 一样取 `process.exec` 快照，另由 Daemon 设置 `KK_CLI` 和 `KK_CLI_SKILL`。Local 通过桥接启动消息的 `sessionEnv` 传给运行时，不写入 `plan`。变更不修改已启动的进程 |
+| `mcp` v5 | 只下发启用的服务。每个 stdio 的 `env` 为普通变量叠加该服务私有变量，不合入技能包或其他服务变量。HTTP 使用自身 `headers`，不作进程变量合并 |
+
+每份合并结果至多 64 项；键匹配 `[A-Za-z_][A-Za-z0-9_]*`，至多 256 字符，拒绝仅大小写不同的重复键。值至多 4096 个 UTF-16 代码单元，拒绝 ISO 控制符、U+2028、U+2029 和孤立代理项。以下保留名不区分大小写：前缀 `KK_`、`LD_`、`DYLD_`、`BASH_`，以及 `PATH`、`HOME`、`USERPROFILE`、`SYSTEMROOT`、`WINDIR`、`COMSPEC`、`PATHEXT`、`SHELL`、`SHELLOPTS`、`ENV`、`IFS`、`CDPATH`、`NODE_OPTIONS`、`NODE_PATH`、`PYTHONPATH`、`PYTHONHOME`、`JAVA_TOOL_OPTIONS`、`_JAVA_OPTIONS`、`JDK_JAVA_OPTIONS`、`RUBYOPT`、`PERL5OPT`。
 
 ### Linux 与 macOS 进程结算
 
@@ -130,12 +142,13 @@ Server 按目标 Daemon 在 `READY` 中报告的操作系统校验 `workdir`，�
 
 ## 托管工作区
 
-`host.workspace` 能力版本为 4，只供 Server 内部使用。调用固定到获准环境的 READY 实例；跨节点时由持有连接的节点复核实例。`sessionId` 和公开 `threadId` 为规范正十进制字符串。裸仓库在 `<card>/workspaces/<sessionId>/repo.git`，工作目录在 `<card>/workspaces/<sessionId>/threads/<threadId>/`。请求不接受自选仓库或工作目录。
+`host.workspace` 能力版本为 5，只供 Server 内部使用。调用固定到获准环境的 READY 实例；跨节点时由持有连接的节点复核实例。`sessionId` 和公开 `threadId` 为规范正十进制字符串。裸仓库在 `<card>/workspaces/<sessionId>/repo.git`，工作目录在 `<card>/workspaces/<sessionId>/threads/<threadId>/`。请求不接受自选仓库或工作目录。
 
 | 操作 | 约束与结果 |
 | --- | --- |
 | `AVAILABLE` | 探测 Git，超时 10 秒；不创建目录 |
 | `PREPARE`、`FORK` | 准备托管目录或按指定版本分叉；返回实际绝对路径与提交 ID |
+| `DELETE_MANAGED` | 仅接受 `op`、`sessionId`、`threadId`、布尔 `lastSession`，成功返回空对象；不用于现有目录（`EXISTING`） |
 | `INSPECT` | 返回目录、当前提交或不可用原因；检查不修复文件 |
 | `SNAPSHOT` | 用 `operationId`（规范 UUID）识别重放；文件无变化时复用提交 |
 | `ARM_REBUILD` | 返回有效期 2 分钟的一次性 UUID `ticket`。每个 Manager 最多保留 1024 个待用票据。同一会话与分支的新票据替换旧票据，Daemon 重启后全部失效 |
@@ -147,6 +160,13 @@ Server 按目标 Daemon 在 `READY` 中报告的操作系统校验 `workdir`，�
 除探测外，查询超时 15 秒，写操作超时 25 秒。Daemon 参数上限 64 KiB，结果详情上限 768 KiB（还受请求的 `max_output_bytes` 限制）。读取只接受不超过 4096 UTF-8 字节的相对路径，拒绝空段、`.`、`..`、反斜杠、控制字符、Git 元数据与敏感文件。宿主错误采用稳定原因码，不返回 Git 标准错误或未授权路径。
 
 `FORK` 创建工作目录失败时，仅在目标目录、分支和残留 Git 管理目录均不存在，且归属标记的内容和文件身份仍与本次创建一致时删除标记。部分创建的文件不接管也不删除。
+
+### 托管目录删除
+
+[删除操作](../../environment/internal/workspace/delete.go)按会话串行。根或会话目录缺失视为已完成；非整会话删除时，工作树、管理登记、归属标记和分支引用全部不存在也算成功。部分残留不能按成功重放。
+
+- 复核目录、裸仓库、归属标记、索引完整性、工作树及管理登记。元数据链接、工作树锁、索引或引用锁、任何未提交、未跟踪或被忽略的文件都阻止删除。卡片须满足 [IDE 空闲检查](../../environment/internal/ide/workspace_guard.go)：无视图或预留、无未收敛崩溃、共享草稿无脏文件、视图和恢复目录为空或不存在。参数非法返回 `INVALID_ARGUMENT`；进入 `DeleteManaged` 后只要清理未确认就返回 `WORKSPACE_CLEANUP_UNCONFIRMED`，保留请求以便复核。
+- 持有 IDE 防新开视图的锁，撤销目标重建票据。`lastSession=false` 时不强制移除工作树，按原提交核对并删除分支引用，最后删标记。`true` 时还须确认没有其他工作树、管理登记或目标分支与快照之外的引用，复核会话目录身份和顶层条目后删除整个托管会话目录。多步文件操作不保证回滚。
 
 ### 快照发布与重放
 
@@ -175,14 +195,18 @@ flowchart TD
 
 ## 技能同步与发现
 
-`agent.context` 与 `file` 的能力版本均为 5。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
+`agent.context` 与 `file` 的能力版本均为 6。技能同步使用 [file.proto](../../server/platform/daemon-server/src/main/protocol/file.proto) 的 `FileSkillGrant`，只授予 Server 的 Noise 公钥和一次性引用。浏览器上传、普通读写或复制授权不能用于安装技能。`FileOpen` 仅指定 `mode=skill-sync`，`FileReply.status=READY` 后按环境串行处理。
 
 1. Daemon 持锁返回 `SkillInventory`。清单和计划均以 4 字节大端无符号长度开始，后接最多 4 MiB 的 protobuf，长度 0 表示空消息。
 2. 只读查询直接发送 FIN，Daemon 不修改目录，仅回复 FIN。同步时 Server 发送 `SkillSyncPlan`，列出保留的 ID 及安装项（ID、名称、SHA-256、字节数），随后依次发送指定长度的 ZIP 和 FIN。**空计划会清空技能目录**。不完整的消息不是 FIN。
-3. Daemon 删除不保留的目录，按包校验长度、摘要、路径、文件类型和 `SKILL.md` 名称。在临时目录解压后整目录替换 `<card>/skills/<skillId>/`（`skillId` 为规范正十进制编号）。每包最多 17 MiB，展开后最多 512 个文件、16 MiB。不同包不组成原子事务。失败清理临时目录，启动时再清理上次中断的暂存目录。更新和删除不等待任务停止，也不保留技能目录里的自建文件。
-4. 同步结束返回当前清单和 FIN，失败时通过 `error_code` 及可确定的 `failed_id` 标识原因与技能。Server 不接受未授权的安装项，要求本次需要的全部技能大小和摘要匹配。
+3. Daemon 删除不保留的目录，按包校验长度、摘要、路径、文件类型和清单。在临时目录解压后整目录替换 `<card>/skills/<packageId>/`（包 ID 为规范正十进制编号）。不同包不组成原子事务。失败清理临时目录，启动时再清理上次中断的暂存目录。更新和删除不等待任务停止，也不保留技能目录里的自建文件。
+4. 同步结束返回当前清单和 FIN，失败时通过 `error_code` 及可确定的 `failed_id` 标识原因与包。Server 不接受未授权的安装项，要求本次需要的全部包大小和摘要匹配。
 
-`agent.context` 返回 `skills` 和 `rules`。开启项目技能时，先按目录顺序读取 `<cwd>/.agents/skills/`（最多 512 项、128 个技能），再按请求顺序读取指定 ID，跳过项目中同名的展示项。即使同名，指定 ID 仍须安装成功。关闭时不扫描项目技能。`SKILL.md` 最多 64 KiB，YAML 的 `name` 去首尾空白后为 1–128 个 Unicode 码点，不含控制符和换行；`description` 非空。
+[ZIP 校验](../../environment/internal/skillstore/archive.go)：归档至多 40 MiB、4097 项，展开总量至多 32 MiB。根 `manifest.json` 至多 1 MiB，结构为 `{name,description,skills:[{name,description,path}]}`，拒绝未知字段。包名须与安装项相同且不能为 `builtin`。每包 1–128 个技能，名称不重复；第 i 项从 0 起，`path` 固定为 `skills/<i>/SKILL.md`，名称、描述须与文件元数据一致。各技能目录至多 512 项、16 MiB，文件路径至多 1024 字节、每段至多 255 字节，技能内相对路径最多 12 个 `/`。
+
+[包目录](../../environment/internal/skillstore/catalog.go)由 `kk-cli skill list` 查询，先列 `builtin`，再列已安装包的名称与描述；指定包名返回技能名称、描述和绝对路径，未知包报错。内置技能位于 `<card>/builtin/kk-cli/SKILL.md`，不参与同步删除。
+
+`agent.context` 返回 `skills` 和 `rules`。项目技能从 `<cwd>/.agents/skills/` 读取（最多 512 项、128 个技能，目录不存在视为空），不在此接口合并平台包。`SKILL.md` 最多 64 KiB，YAML 的 `name` 去首尾空白后为 1–128 个 Unicode 码点，不含控制符和换行；`description` 非空。
 
 ## 资源与 Temp 引用
 
@@ -195,6 +219,16 @@ Daemon 独占清单目录，在启动加载时清理 `.record-<编号>.part` 遗
 - **临时文件回执**：`FileReadGrant.managed_entry_id` 与 `TempPublication.managed_entry_id` 是卡片内条目 UUID；`TempPublicationResult.receipt_id` 与 Temp 上传或状态查询成功时的 `FileReply.receipt_id` 是 Studio 发布回执（`temp_upload.id`，正 `int64`）。二者不可互换；缺回执不表示宿主尚未写入。只有持有相应读取 Grant 才能通过文件流读取条目。
 
 ## 视图发布与恢复
+
+`ide` v7 的 [IdeCommand](../../server/platform/daemon-server/src/main/protocol/ide.proto) 仅 `OPEN_VIEW` 和 `RECOVERY` 必须携带正 `actor_id`，由 Server 从登录身份取得；其余动作禁止携带。`RECOVERY` 独占 `recovery` 请求，不依赖原视图仍在线，不复用其 ID 打开编辑器。
+
+[恢复请求](../../environment/internal/ide/recovery.go)按卡片与用户隔离。`key`、`cursor` 各至多 64 字节，`version` 至多 36 字节。读取和删除要求空游标、列表中的文件键（`<viewId>.json` 或 `.<viewId>.prior`）及匹配的规范 UUID 版本；记录不可用、归属不符、版本变化或越界返回 `UNAVAILABLE`。
+
+| 操作 | 约束与结果 |
+| --- | --- |
+| 列表 | `key`、`version` 为空，`document=offset=0`，`delete=false`。从 `cursor` 之后按文件名升序列至多 64 条 `{key,version,created_at,complete,documents}`，跳过不可读或不匹配记录。满页返回末键作续页游标 |
+| 读取 | `delete=false`，`document` 从 0 起且小于文档数，字节 `offset` 从 0 至正文长度（含）。返回 `path`、至多 256 KiB 的 `content` 和 `more`；按实际字节数推进，跨块流式解码 UTF-8 |
+| 删除 | `delete=true`，`document=offset=0`。与备份发布串行，核对版本后删除整份选中记录，不删除另一代或项目文件 |
 
 [新建视图](../../environment/internal/ide/view_open.go)先写 `<viewId>.code-workspace`；未指定目录时文件夹列表为空，不替换成宿主主目录。并发启动者共享启动过程；迟醒的等待者可能取得后来启动的有效会话。新建和恢复都在取得会话后、注册前复核崩溃计数，并固定到该会话的进程代次，不为注册另启进程或接入替代进程。注册回执必须是打开状态，绑定代次和工作区文件路径均匹配。发布前在锁内再次检查崩溃计数和当前 code-server 进程代次，即使退出回调尚未到达也不能发布已失效的会话。
 

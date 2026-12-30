@@ -68,7 +68,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 ### 资源和停机预算
 
-- **优雅停止预算**：Harness 的总截止时间由 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（默认 60s）加系统设置 `advanced.processorLeaseDurationMillis`（默认 30000ms）计算，不使用 Dispatcher 的认领租约。空间定时任务停止另有最多 10s 的预算。调整时同步核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE`（默认 100s）及容器停止宽限（本地 Compose 为 120s）。
+- **优雅停止预算**：Harness 的总截止时间由 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（默认 60s）加系统设置 `advanced.processorLeaseDurationMillis`（默认 30000ms）计算，不使用 Dispatcher 的认领租约。个人定时任务停止另有最多 10s 的预算。调整时同步核对 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE`（默认 100s）及容器停止宽限（本地 Compose 为 120s）。
 - **并发与资源预算**：`KK_STUDIO_MODEL_MAX_CONCURRENCY` 默认 16，`KK_STUDIO_TOOL_MAX_CONCURRENCY` 默认 64。`KK_STUDIO_PLUGINS_RESOURCE_*` 控制插件远端资源，默认 `max-bytes=256MiB`（硬上限 `1GiB`，仅 HTTPS、禁重定向、DNS 固定 IP）。子代理的深度和并发由系统设置 `aiRuntime.subagentMaxDepth`、`subagentMaxConcurrency`、`subagentMaxTotalConcurrency` 控制，不设置按步骤提醒的软预算。
 
 下表是任务调度器（Dispatcher）、存储维护和插件的部署参数，通常保持默认值，修改后需重启节点。
@@ -104,7 +104,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 ### 退出确认 Journal 运维守则
 
 - **严禁破坏证据**：若节点因退出确认卷故障告警或滞留退出记录，**禁止抢先重启容器、清空卷或删除 `.lock`**；后台按 `1/2/4/8/16/30s` 退避重试，遇不变量冲突每 30s 复核，待数据库恢复后自动完成。
-- **排空行为**：节点停止时先停止并移交空间定时任务，再按总 deadline 依次停止新认领与执行准入 → 等待本机执行自然结束 → 移交仍在运行的 Builtin 模型调用和 Local Agent 执行 → 发送 `GOAWAY` 并释放 Daemon 路由租约 → 释放后台命令与可重挂接的远端工具的租约 → 持久化退出证据并反注册集群节点。
+- **排空行为**：节点停止时先停止并移交个人定时任务，再按总 deadline 依次停止新认领与执行准入 → 等待本机执行自然结束 → 移交仍在运行的 Builtin 模型调用和 Local Agent 执行 → 发送 `GOAWAY` 并释放 Daemon 路由租约 → 释放后台命令与可重挂接的远端工具的租约 → 持久化退出证据并反注册集群节点。
 
 ### 出站网络策略（在线设置）
 
@@ -112,6 +112,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 - `allowedPrivateDestinations`：精确主机名、IP 地址或 CIDR 白名单。IPv6 字面量按地址匹配，压缩与完整写法等价，不接受作用域 ID。默认拒绝私网、loopback 与 link-local，并将连接固定到同一次 DNS 解析的获准 IP（防止 DNS rebinding）。
 - `proxyUrl` / `noProxyHosts`：仅支持无认证 `http://host:port`（留空即直连）；Provider、OpenCLI Hub 与 Mavis API 须直连固定 IP（命中代理时需加入 `noProxyHosts`）。
+- **Git 技能包**：导入和手动更新由 Server 执行。逐节点用服务账号运行 `git --version` 确认可执行，检查到仓库的 HTTPS 出站访问。即使填写 `git@host:owner/repo.git`，Server 也会转换为 HTTPS 地址；不要在 Daemon 主机配置 SSH 密钥来排除此类故障。
 - **OpenCLI Hub**：在插件配置中指定 `baseUrl`，通过秘密补丁设置静态密钥 `apiKey`。修改 `baseUrl` 时须确认重置已有凭据。启用后可执行只读连接检查，验证 Hub 连通性与认证。
 - 目标确实在内网时，只放行必要的主机名或 CIDR；若报不允许走代理，另核对 `noProxyHosts`，它不能替代私网白名单。Environment Daemon 的[卡片代理](environment-daemon.md#网络代理)独立配置，不覆盖宿主机工具链环境变量。
 
@@ -247,8 +248,8 @@ psql -X --no-password -c '\conninfo'
 ### 配置、共享资产与回收
 
 - Config Sync 是配置迁移，不是备份。个人资产由各自所有者导入，管理员只导入系统设置。先核对预览中的缺失依赖：例如 Local Agent 所引用的环境、Builtin Agent 所引用的模型或 Direct Tool。目标部署须能提供对应插件工具；档案不会安装插件或携带插件凭据。
-- 工作台看不到环境或 Agent 时，先核对当前空间成员资格，然后由资产所有者确认资产未删除且已共享到该空间。共享只授予使用权，不复制配置或凭据，也不保证环境在线。收回共享会关闭依赖该授权的定时任务，并触发在途执行复核；重新共享不会自动恢复旧执行或定时任务。
-- 会话移入垃圾箱时不可当作永久删除。由所在空间的 Owner 查看垃圾箱、恢复会话或明确确认永久删除；清理数据库快照或桶对象不能代替会话回收操作。
+- 用户工作台（Workbench）看不到环境或 Agent 时，请所有者核对共享的接收账号。共享只授予使用权，不允许改配置或转授，也不保证环境在线。空间成员资格不能代替资产授权。个人定时任务要求自有 Agent 和自有环境；目标失权或被删除后检查任务是否已停用，重新核对目标再启用。
+- 删除最后一个公开分支也删除会话。操作前另存要保留的文件和草稿；现有目录不随分支删除，托管目录清理受工作树状态和整张卡片的 IDE 占用限制。若清理受阻，先检查未提交、未跟踪和被忽略的文件，协调用户保存共享草稿、[导出异常视图备份](environment-daemon.md#本地-ide-草稿恢复)并关闭视图。不要强删目录、锁或备份。
 
 ### 发布产物与凭据边界
 
