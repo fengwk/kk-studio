@@ -43,10 +43,10 @@ class DaemonGrantRegistryTest {
   private DaemonGrantRegistry registry =
       new DaemonGrantRegistry(Duration.ofSeconds(10), Duration.ofMinutes(10));
 
-  private final EnvironmentId environmentId = EnvironmentId.of(UUID.randomUUID());
+  private final EnvironmentId environmentId = EnvironmentId.of(9117L);
   private final String instanceId = UUID.randomUUID().toString();
   private final DaemonGrantRegistry.Owner owner =
-      new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+      new DaemonGrantRegistry.Owner(9024L, 7001L, UUID.randomUUID());
   private final List<Envelope> sent = new CopyOnWriteArrayList<>();
   private final DaemonGrantRegistry.Sender sender =
       envelope -> {
@@ -643,8 +643,8 @@ class DaemonGrantRegistryTest {
         FileStreamGrant.newBuilder()
             .setCopy(
                 FileCopyGrant.newBuilder()
-                    .setExecutionId(UUID.randomUUID().toString())
-                    .setControlId(UUID.randomUUID().toString())
+                    .setExecutionId(9115L)
+                    .setControlId(9116L)
                     .setReadPath(readPath)
                     .setWritePath(writePath))
             .build()
@@ -859,14 +859,14 @@ class DaemonGrantRegistryTest {
     admit(grant("ide-data", "view", userKey));
 
     DaemonGrantRegistry.Owner otherUser =
-        new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+        new DaemonGrantRegistry.Owner(41023L, null, UUID.randomUUID());
     var otherGrant =
         registry.upsert(
             environmentId, instanceId, otherUser, grant("file", "other", new byte[] {3}));
     acknowledge(sent.getLast().getGrantUpdate().getSequence());
     otherGrant.toCompletableFuture().join();
 
-    EnvironmentId disconnectedEnvironment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId disconnectedEnvironment = EnvironmentId.of(9118L);
     String disconnectedInstance = UUID.randomUUID().toString();
     List<Envelope> disconnectedSent = new CopyOnWriteArrayList<>();
     DaemonGrantRegistry.Sender disconnectedSender =
@@ -941,7 +941,7 @@ class DaemonGrantRegistryTest {
   void disabledUserIsRemovedLocallyWhenDaemonCannotQueueRevocation() throws InterruptedException {
     bind();
     byte[] subjectKey = new byte[] {6};
-    var otherOwner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var otherOwner = new DaemonGrantRegistry.Owner(44429L, null, UUID.randomUUID());
     var other =
         registry.upsert(
             environmentId, instanceId, otherOwner, grant("exec", "other-user", subjectKey));
@@ -970,13 +970,13 @@ class DaemonGrantRegistryTest {
   void reconcileSnapshotIncludesPendingAndDisabledAccountsWithoutExposingPendingEntries() {
     captureTimeouts();
     admit(grant("file", "committed", new byte[] {1}));
-    var pendingOwner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
-    var otherEnvironment = EnvironmentId.of(UUID.randomUUID());
+    var pendingOwner = new DaemonGrantRegistry.Owner(45772L, null, UUID.randomUUID());
+    var otherEnvironment = EnvironmentId.of(9119L);
     registry.bind(otherEnvironment, instanceId, sender);
     var pending =
         registry.upsert(
             otherEnvironment, instanceId, pendingOwner, grant("exec", "pending", new byte[] {2}));
-    var disabled = UUID.randomUUID();
+    Long disabled = 7009L;
     registry.disableUser(disabled);
 
     var snapshot = registry.reconcileSnapshot();
@@ -997,21 +997,21 @@ class DaemonGrantRegistryTest {
     captureTimeouts();
     var ended = grant("exec", "ended", new byte[] {1});
     admit(ended);
-    var resumedOwner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var resumedOwner = new DaemonGrantRegistry.Owner(46999L, null, UUID.randomUUID());
     var resumed = grant("exec", "resumed", new byte[] {2});
     var gettingResumed = registry.upsert(environmentId, instanceId, resumedOwner, resumed);
     acknowledge(2);
     gettingResumed.toCompletableFuture().join();
     registry.setHolderPresent(resumedOwner, false);
 
-    var otherEnvironment = EnvironmentId.of(UUID.randomUUID());
+    var otherEnvironment = EnvironmentId.of(9120L);
     registry.bind(otherEnvironment, instanceId, sender);
     var unchanged = grant("file", "unchanged", new byte[] {3});
-    var unselected = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var unselected = new DaemonGrantRegistry.Owner(47542L, null, UUID.randomUUID());
     var admitted = registry.upsert(otherEnvironment, instanceId, unselected, unchanged);
     registry.acknowledge(otherEnvironment, instanceId, sender, 1);
     admitted.toCompletableFuture().join();
-    var pendingOwner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var pendingOwner = new DaemonGrantRegistry.Owner(47839L, null, UUID.randomUUID());
     var pending =
         registry.upsert(
             otherEnvironment, instanceId, pendingOwner, grant("exec", "pending", new byte[] {4}));
@@ -1048,7 +1048,7 @@ class DaemonGrantRegistryTest {
 
   @Test
   void unknownInstanceLifecycleOperationsAreNoOpsAndEntriesSnapshotsSpanInstances() {
-    EnvironmentId absentEnvironment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId absentEnvironment = EnvironmentId.of(9121L);
     String absentInstance = UUID.randomUUID().toString();
     registry.unbind(absentEnvironment, absentInstance, sender);
     registry.resend(absentEnvironment, absentInstance, sender);
@@ -1064,7 +1064,7 @@ class DaemonGrantRegistryTest {
     acknowledge(sent.getFirst().getGrantUpdate().getSequence());
     firstUpdate.toCompletableFuture().join();
 
-    EnvironmentId otherEnvironment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId otherEnvironment = EnvironmentId.of(9122L);
     String otherInstance = UUID.randomUUID().toString();
     registry.bind(otherEnvironment, otherInstance, sender);
     byte[] otherKey = new byte[32];
@@ -1100,7 +1100,7 @@ class DaemonGrantRegistryTest {
     assertTrue(registry.entries(environmentId, instanceId).isEmpty());
 
     DaemonGrantRegistry.Owner unused =
-        new DaemonGrantRegistry.Owner(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        new DaemonGrantRegistry.Owner(51546L, 7001L, UUID.randomUUID());
     registry.endExecutionOwner(environmentId, instanceId, unused).toCompletableFuture().join();
   }
 
@@ -1310,7 +1310,7 @@ class DaemonGrantRegistryTest {
 
   @Test
   void failedQueueingDoesNotLeavePendingGrants() {
-    EnvironmentId unboundEnvironment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId unboundEnvironment = EnvironmentId.of(9123L);
     String unboundInstance = UUID.randomUUID().toString();
     registry.bind(unboundEnvironment, unboundInstance, envelope -> DaemonOfferResult.BUSY);
     var busy =
@@ -1319,7 +1319,7 @@ class DaemonGrantRegistryTest {
     assertThrows(CompletionException.class, () -> busy.toCompletableFuture().join());
     assertTrue(registry.entries(unboundEnvironment, unboundInstance).isEmpty());
 
-    EnvironmentId throwingEnvironment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId throwingEnvironment = EnvironmentId.of(9124L);
     String throwingInstance = UUID.randomUUID().toString();
     registry.bind(
         throwingEnvironment,
@@ -1383,7 +1383,7 @@ class DaemonGrantRegistryTest {
                 throw new IllegalStateException("first instance renewal failure");
               }
             });
-    EnvironmentId secondEnvironment = EnvironmentId.of(UUID.randomUUID());
+    EnvironmentId secondEnvironment = EnvironmentId.of(9125L);
     String secondInstance = UUID.randomUUID().toString();
     List<Envelope> secondSent = new CopyOnWriteArrayList<>();
     DaemonGrantRegistry.Sender secondSender =

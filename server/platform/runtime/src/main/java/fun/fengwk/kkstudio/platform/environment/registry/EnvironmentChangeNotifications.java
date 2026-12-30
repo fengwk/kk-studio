@@ -5,7 +5,6 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationHub;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -23,7 +22,7 @@ public final class EnvironmentChangeNotifications implements NotificationInvalid
   private final NotificationInvalidationHub hub = new NotificationInvalidationHub();
 
   @Override
-  public Runnable subscribe(UUID key, Consumer<Event> consumer) {
+  public Runnable subscribe(Long key, Consumer<Event> consumer) {
     return hub.subscribe(key, consumer);
   }
 

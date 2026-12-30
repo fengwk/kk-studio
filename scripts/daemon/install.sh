@@ -457,6 +457,12 @@ require_manager() {
   fi
 }
 launchd_loaded() { launchctl print "$LAUNCHD_TARGET" >/dev/null 2>&1; }
+launchd_main_pid() {
+  local details
+  details=$(LC_ALL=C launchctl print "$1" 2>/dev/null) || return 1
+  # Only the service-level PID, not a PID in one of the nested sections.
+  printf '%s\n' "$details" | awk '/^\tpid = [1-9][0-9]*$/ { pid = $3; count++ } END { if (count != 1) exit 1; print pid }'
+}
 
 # 本机发行平台：uname 结果映射到官方归档的 os/arch 命名。不支持的平台 fail closed。
 resolve_release_platform() {
@@ -636,9 +642,11 @@ stop_service_and_wait() {
       systemctl --user stop "$SERVICE_NAME" >/dev/null 2>&1 ||
         fail "systemd 未能停止服务；程序和配置尚未替换。"
     else
-      if launchd_loaded; then SERVICE_WAS_RUNNING=true; fi
-      launchctl bootout "$LAUNCHD_TARGET" >/dev/null 2>&1 ||
-        fail "无法停止服务，未替换或删除任何文件。"
+      if launchd_loaded; then
+        SERVICE_WAS_RUNNING=true
+        launchctl bootout "$LAUNCHD_TARGET" >/dev/null 2>&1 ||
+          fail "无法停止服务，未替换或删除任何文件。"
+      fi
     fi
   fi
   PHASE_CODE=wait-lock
@@ -766,6 +774,9 @@ stage_recovery_launcher() {
 # Per-card launcher and crash recovery for Unix managed upgrades.
 set -euo pipefail
 umask 077
+KK_MANAGED_RECOVERY_LAUNCHER
+  declare -f launchd_main_pid >>"$BOOTSTRAP_DIR/managed-launcher"
+  cat >>"$BOOTSTRAP_DIR/managed-launcher" <<'KK_MANAGED_RECOVERY_LAUNCHER'
 
 ROOT=${1:-}
 ENV_ID=${2:-}
@@ -791,8 +802,9 @@ private_dir() {
   case "$mode" in '' | *[!0-7]*) return 1 ;; esac
   (( (8#$mode & 8#077) == 0 ))
 }
-if ! private_dir "$ROOT" || ! private_dir "$WORK"; then
-  exit 77
+private_dir "$ROOT" || exit 77
+if [ "$MODE" != start ] || [ -e "$WORK" ] || [ -L "$WORK" ]; then
+  private_dir "$WORK" || exit 77
 fi
 
 boot_id() {
@@ -835,8 +847,7 @@ live_marker_ready() {
       actual_pid=$(systemctl --user show "kk-cli-$ENV_ID.service" --property=MainPID --value 2>/dev/null) || return 1
       [ "$actual_pid" = "$pid" ] || return 1 ;;
     Darwin)
-      actual_pid=$(launchctl kickstart -p "gui/$(id -u)/fun.fengwk.kkstudio.kk-cli.$ENV_ID" 2>/dev/null) || return 1
-      actual_pid=${actual_pid//[[:space:]]/}
+      actual_pid=$(launchd_main_pid "gui/$(id -u)/fun.fengwk.kkstudio.kk-cli.$ENV_ID") || return 1
       [ "$actual_pid" = "$pid" ] || return 1 ;;
     *) return 1 ;;
   esac
@@ -1262,8 +1273,7 @@ read_live_marker() {
     actual_pid=$(systemctl --user show "$SERVICE_NAME" --property=MainPID --value 2>/dev/null) || return 1
     [ "$actual_pid" = "$pid" ] || return 1
   else
-    actual_pid=$(launchctl kickstart -p "$LAUNCHD_TARGET" 2>/dev/null) || return 1
-    actual_pid=${actual_pid//[[:space:]]/}
+    actual_pid=$(launchd_main_pid "$LAUNCHD_TARGET") || return 1
     [ "$actual_pid" = "$pid" ] || return 1
   fi
   kill -0 "$pid" 2>/dev/null || return 1
@@ -1294,9 +1304,7 @@ start_and_verify() {
     active=false
     if [ "$HOST_OS" = Linux ]; then
       if systemctl --user is-active --quiet "$SERVICE_NAME"; then active=true; fi
-    elif pid=$(launchctl kickstart -p "$LAUNCHD_TARGET" 2>/dev/null); then
-      pid=${pid//[[:space:]]/}
-      case "$pid" in '' | *[!0-9]*) fail "服务启动失败：LaunchAgent 没有报告数字进程号。" ;; esac
+    elif pid=$(launchd_main_pid "$LAUNCHD_TARGET"); then
       if kill -0 "$pid" 2>/dev/null; then active=true; fi
     fi
     if [ "$active" = true ]; then
@@ -1323,7 +1331,10 @@ start_and_verify() {
           sleep 1
           if [ "$HOST_OS" = Linux ]; then
             systemctl --user is-active --quiet "$SERVICE_NAME" || fail "服务启动失败：服务未能保持运行。"
-          else kill -0 "$pid" 2>/dev/null || fail "服务启动失败：LaunchAgent 未能保持运行。"; fi
+          else
+            [ "$(launchd_main_pid "$LAUNCHD_TARGET")" = "$pid" ] && kill -0 "$pid" 2>/dev/null ||
+              fail "服务启动失败：LaunchAgent 未能保持运行。"
+          fi
         done
         return 0
       fi
@@ -1406,6 +1417,9 @@ recover_pending_transaction() {
       PRESERVE_OPERATION_RECORD=true
       PHASE_CODE=interrupted-before-publication
       fail "检测到此前升级在发布前中断；已保留暂存版本供后续处理。" ;;
+    abandoned)
+      recover_with_launcher || fail "无法确认已终止的升级事务。"
+      ;;
     committed)
       recover_with_launcher || fail "无法完成已提交升级的暂存清理。"
       ;;

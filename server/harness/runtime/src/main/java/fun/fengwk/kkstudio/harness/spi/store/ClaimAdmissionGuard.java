@@ -49,14 +49,14 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
   /** 一次准入的票据：登记 execution、查询是否被替代，关闭时释放未 attach 的 slot。 */
   public static final class Ticket<E extends GuardedExecution> implements AutoCloseable {
     private final ClaimAdmissionGuard<E> guard;
-    private final UUID invocationId;
+    private final Long invocationId;
 
     /** {@code null} 表示 guard 已 close：迟到准入不持有 slot，只能按既有路由收敛。 */
     private final Entry<E> entry;
 
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    private Ticket(ClaimAdmissionGuard<E> guard, UUID invocationId, Entry<E> entry) {
+    private Ticket(ClaimAdmissionGuard<E> guard, Long invocationId, Entry<E> entry) {
       this.guard = guard;
       this.invocationId = invocationId;
       this.entry = entry;
@@ -79,7 +79,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     }
   }
 
-  private final ConcurrentHashMap<UUID, Entry<E>> entries = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<Long, Entry<E>> entries = new ConcurrentHashMap<>();
   private final ReentrantLock[] locks = new ReentrantLock[LOCK_STRIPES];
   private volatile boolean closed;
 
@@ -92,7 +92,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
   Ticket<E> tryAdmit(ClaimedWork claim, BooleanSupplier claimVerifier) {
     Objects.requireNonNull(claim, "claim");
     Objects.requireNonNull(claimVerifier, "claimVerifier");
-    UUID invocationId = claim.target().id();
+    Long invocationId = claim.target().id();
     if (closed) {
       // close 后迟到准入：不创建 slot、不执行 verifier，返回不可 attach 的 ticket，由调用方按既有路由收敛。
       return new Ticket<>(this, invocationId, null);
@@ -157,7 +157,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     }
   }
 
-  private void releaseTicket(UUID invocationId, Entry<E> entry) {
+  private void releaseTicket(Long invocationId, Entry<E> entry) {
     ReentrantLock lock = lockFor(invocationId);
     lock.lock();
     try {
@@ -170,7 +170,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     }
   }
 
-  E getExecution(UUID invocationId) {
+  E getExecution(Long invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     Entry<E> entry = entries.get(invocationId);
     if (entry != null && !entry.superseded) {
@@ -179,7 +179,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     return null;
   }
 
-  boolean cancel(UUID invocationId) {
+  boolean cancel(Long invocationId) {
     Objects.requireNonNull(invocationId, "invocationId");
     E execution;
     ReentrantLock lock = lockFor(invocationId);
@@ -205,7 +205,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     if (execution == null) {
       return;
     }
-    UUID invocationId = execution.claim().target().id();
+    Long invocationId = execution.claim().target().id();
     ReentrantLock lock = lockFor(invocationId);
     lock.lock();
     try {
@@ -246,7 +246,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
   List<E> close() {
     closed = true;
     List<E> toAbandon = new ArrayList<>();
-    for (UUID id : List.copyOf(entries.keySet())) {
+    for (Long id : List.copyOf(entries.keySet())) {
       ReentrantLock lock = lockFor(id);
       lock.lock();
       try {
@@ -267,7 +267,7 @@ public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExec
     return toAbandon;
   }
 
-  private ReentrantLock lockFor(UUID invocationId) {
+  private ReentrantLock lockFor(Long invocationId) {
     return locks[Math.floorMod(invocationId.hashCode(), locks.length)];
   }
 }

@@ -12,6 +12,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePattern;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositive;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUtf8Text;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
@@ -107,7 +108,7 @@ final class ControlProtocolTransferChecks {
   }
 
   static void validateResource(ResourceContent resource, String path) {
-    requireUuid(resource.hasUploadId(), resource.getUploadId(), path + ".uploadId");
+    requirePositiveId(resource.hasUploadId(), resource.getUploadId(), path + ".uploadId");
     String mediaType =
         requireText(
             resource.hasMediaType(),
@@ -166,7 +167,7 @@ final class ControlProtocolTransferChecks {
     requireUuid(ticket.hasTransferId(), ticket.getTransferId(), "uploadTicket.transferId");
     switch (ticket.getState()) {
       case TICKET_PENDING -> {
-        requireUuid(ticket.hasUploadId(), ticket.getUploadId(), "uploadTicket.uploadId");
+        requirePositiveId(ticket.hasUploadId(), ticket.getUploadId(), "uploadTicket.uploadId");
         if (!ticket.hasPresignedPut() || ticket.hasMessage()) {
           throw new ControlProtocolException(
               "PENDING ticket requires uploadId and presignedPut only");
@@ -174,7 +175,7 @@ final class ControlProtocolTransferChecks {
         validatePresigned(ticket.getPresignedPut());
       }
       case TICKET_READY -> {
-        requireUuid(ticket.hasUploadId(), ticket.getUploadId(), "uploadTicket.uploadId");
+        requirePositiveId(ticket.hasUploadId(), ticket.getUploadId(), "uploadTicket.uploadId");
         if (ticket.hasPresignedPut() || ticket.hasMessage()) {
           throw new ControlProtocolException("READY ticket requires uploadId only");
         }
@@ -225,6 +226,6 @@ final class ControlProtocolTransferChecks {
 
   static void validateUploadCommit(ResourceUploadCommit commit) {
     requireUuid(commit.hasTransferId(), commit.getTransferId(), "uploadCommit.transferId");
-    requireUuid(commit.hasUploadId(), commit.getUploadId(), "uploadCommit.uploadId");
+    requirePositiveId(commit.hasUploadId(), commit.getUploadId(), "uploadCommit.uploadId");
   }
 }

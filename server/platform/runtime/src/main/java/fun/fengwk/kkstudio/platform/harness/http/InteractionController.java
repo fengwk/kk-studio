@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 待处理人工交互的只读列表与唯一人工写入口。
@@ -47,10 +46,14 @@ public class InteractionController {
    */
   @GetMapping("/interactions")
   public InteractionPageDTO listInteractions(
-      @RequestParam(required = false) UUID rootThreadId,
+      @RequestParam(name = "rootThreadId", required = false) String rootThreadIdText,
       @RequestParam(required = false) String cursor,
       @RequestParam(required = false, defaultValue = "50") int limit,
       StudioPrincipal principal) {
+    Long rootThreadId =
+        rootThreadIdText == null
+            ? null
+            : HarnessRuntimeRequestMapper.parseId(rootThreadIdText, "rootThreadId");
     return interactionQueryService.listInteractions(principal, rootThreadId, cursor, limit);
   }
 
@@ -62,10 +65,13 @@ public class InteractionController {
    */
   @PostMapping("/threads/{threadId}/tool-invocations/{toolInvocationId}/input")
   public HarnessToolInputResultDTO submitToolInput(
-      @PathVariable UUID threadId,
-      @PathVariable UUID toolInvocationId,
+      @PathVariable("threadId") String threadIdText,
+      @PathVariable("toolInvocationId") String toolInvocationIdText,
       @RequestBody HarnessToolInputDTO request,
       StudioPrincipal principal) {
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    Long toolInvocationId =
+        HarnessRuntimeRequestMapper.parseId(toolInvocationIdText, "toolInvocationId");
     ToolInputAcceptance acceptance =
         interactionService.submitInput(
             principal,

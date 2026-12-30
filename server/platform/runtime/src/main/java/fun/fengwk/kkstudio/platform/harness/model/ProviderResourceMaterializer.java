@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
@@ -25,7 +26,7 @@ import java.util.function.Supplier;
 
 /**
  * Provider attempt 的 Resource 物化：把 durable-safe 的 {@link
- * ProviderResourceBlock}（blobId/name/preview）按当前所选 model 的 {@code inputModalities}、当前协议的 {@link
+ * ProviderResourceBlock}（fileToken/name/preview）按当前所选 model 的 {@code inputModalities}、当前协议的 {@link
  * ProviderMediaCapabilities} 与 {@code storage_blob} 事实转换为本次 attempt 的有效 provider 内容。
  *
  * <p>每次 attempt 调用（provider 解析阶段，PlatformModelGateway 事务外）只把「用户普通内容」与「TOOL provider tool result
@@ -36,7 +37,7 @@ import java.util.function.Supplier;
  * IMAGE/AUDIO/VIDEO 三种媒体块，DOCUMENT 只接受 {@code application/pdf}。
  *
  * <p>工具结果中的媒体优先使用协议原生位置：当协议在 TOOL 位置支持该模态时直接投影为 tool result 内的真实 media 块。当 TOOL 位置不支持、但所选 model
- * 声明该模态且协议在 USER 位置支持时，保持同批全部 toolCallResult 配对完整，在该批 TOOL 结果之后追加一条 明确标注来源 toolCallId 与 blobId 的
+ * 声明该模态且协议在 USER 位置支持时，保持同批全部 toolCallResult 配对完整，在该批 TOOL 结果之后追加一条 明确标注来源 toolCallId 与 fileToken 的
  * USER 媒体消息；tool result 内保留确定性文本事实。两个位置都不支持时显式失败，绝不把真实媒体静默 降级成文本描述。其余媒体类型、非 ACTIVE/缺失
  * Blob、外部化文本与用户普通内容能力不匹配保持既有确定性文本回退（图片在用户位置不支持时显式失败）。
  *
@@ -67,6 +68,7 @@ public final class ProviderResourceMaterializer {
   }
 
   private final StorageBlobManager blobManager;
+  private final StorageFileGrants fileGrants;
   private final ProviderInlineMediaReader mediaReader;
   private final long maxRequestInlineChars;
 
@@ -77,7 +79,8 @@ public final class ProviderResourceMaterializer {
       StorageBlobManager blobManager,
       StorageBlobContentService blobContentService,
       Supplier<ImageInputTier> defaultImageTier,
-      ProviderImageModelViewService imageModelViewService) {
+      ProviderImageModelViewService imageModelViewService,
+      StorageFileGrants fileGrants) {
     this(
         blobManager,
         blobContentService,
@@ -85,7 +88,8 @@ public final class ProviderResourceMaterializer {
         imageModelViewService,
         ProviderInlineBlobReader.Limits.DEFAULT,
         Ticker.systemTicker(),
-        MAX_REQUEST_INLINE_CHARS);
+        MAX_REQUEST_INLINE_CHARS,
+        fileGrants);
   }
 
   /** 测试注入入口：以内联读取器上限、ticker 与 request 内联字符预算覆盖边界。 */
@@ -96,7 +100,9 @@ public final class ProviderResourceMaterializer {
       ProviderImageModelViewService imageModelViewService,
       ProviderInlineBlobReader.Limits limits,
       Ticker ticker,
-      long maxRequestInlineChars) {
+      long maxRequestInlineChars,
+      StorageFileGrants fileGrants) {
+    this.fileGrants = Objects.requireNonNull(fileGrants, "fileGrants");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
     this.mediaReader =
         new ProviderInlineMediaReader(
@@ -193,7 +199,8 @@ public final class ProviderResourceMaterializer {
     if (resource.isExternalizedText()) {
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.externalizedText(resource)));
     }
-    StorageBlob blob = blobManager.getBlob(resource.blobId());
+    StorageBlob blob =
+        fileGrants.resolve(resource.fileToken()).map(blobManager::getBlob).orElse(null);
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
       // 缺失或非 ACTIVE：绝不读取内容，也绝不暴露陈旧媒体事实。
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.fallback(resource, null)));
@@ -214,7 +221,7 @@ public final class ProviderResourceMaterializer {
     if (modality == ModelInputModality.IMAGE) {
       ProviderInlineMediaReader.Projection image = mediaReader.image(resource, blob, budget);
       return List.of(
-          new ProviderTextBlock(imageLabel(resource.blobId(), image, null)), image.block());
+          new ProviderTextBlock(imageLabel(resource.fileToken(), image, null)), image.block());
     }
     return List.of(mediaReader.mediaBlock(resource, blob, modality, budget));
   }
@@ -274,7 +281,8 @@ public final class ProviderResourceMaterializer {
     if (resource.isExternalizedText()) {
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.externalizedText(resource)));
     }
-    StorageBlob blob = blobManager.getBlob(resource.blobId());
+    StorageBlob blob =
+        fileGrants.resolve(resource.fileToken()).map(blobManager::getBlob).orElse(null);
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
       return List.of(new ProviderTextBlock(ProviderResourceTextFormat.fallback(resource, null)));
     }
@@ -288,7 +296,7 @@ public final class ProviderResourceMaterializer {
       if (modality == ModelInputModality.IMAGE) {
         ProviderInlineMediaReader.Projection image = mediaReader.image(resource, blob, budget);
         return List.of(
-            new ProviderTextBlock(imageLabel(resource.blobId(), image, null)), image.block());
+            new ProviderTextBlock(imageLabel(resource.fileToken(), image, null)), image.block());
       }
       return List.of(mediaReader.mediaBlock(resource, blob, modality, budget));
     }
@@ -312,7 +320,7 @@ public final class ProviderResourceMaterializer {
       ProviderInlineMediaReader.Projection image = mediaReader.image(resource, blob, budget);
       return new DeferredMedia(
           toolCallId,
-          resource.blobId(),
+          resource.fileToken(),
           resource.name(),
           blob.getMediaType(),
           blob.getSizeBytes(),
@@ -321,7 +329,7 @@ public final class ProviderResourceMaterializer {
     }
     return new DeferredMedia(
         toolCallId,
-        resource.blobId(),
+        resource.fileToken(),
         resource.name(),
         blob.getMediaType(),
         blob.getSizeBytes(),
@@ -329,7 +337,7 @@ public final class ProviderResourceMaterializer {
         null);
   }
 
-  /** 在 tool 批次之后追加一条 USER 媒体消息：文本说明每项的真实来源 toolCallId 与 blobId，随后是真实 media 块。 */
+  /** 在 tool 批次之后追加一条 USER 媒体消息：文本说明每项的真实来源 toolCallId 与 fileToken，随后是真实 media 块。 */
   private static void flushDeferredMedia(
       List<DeferredMedia> deferred, List<ProviderMessage> result) {
     if (deferred.isEmpty()) {
@@ -343,7 +351,7 @@ public final class ProviderResourceMaterializer {
       note.append("\n- tool call ")
           .append(item.toolCallId())
           .append(", resource ")
-          .append(item.blobId())
+          .append(item.fileToken())
           .append(" (")
           .append(item.name())
           .append(", ")
@@ -355,7 +363,7 @@ public final class ProviderResourceMaterializer {
         blocks.add(
             new ProviderTextBlock(
                 ProviderResourceTextFormat.imageLabel(
-                    item.blobId(), item.imageDimensions(), item.toolCallId())));
+                    item.fileToken(), item.imageDimensions(), item.toolCallId())));
       }
       blocks.add(item.media());
     }
@@ -365,8 +373,8 @@ public final class ProviderResourceMaterializer {
   }
 
   private static String imageLabel(
-      UUID blobId, ProviderInlineMediaReader.Projection image, String toolCallId) {
-    return ProviderResourceTextFormat.imageLabel(blobId, image.dimensions(), toolCallId);
+      UUID fileToken, ProviderInlineMediaReader.Projection image, String toolCallId) {
+    return ProviderResourceTextFormat.imageLabel(fileToken, image.dimensions(), toolCallId);
   }
 
   /** 图片无法送达用户位置时的显式失败信息：只包含资源名、MIME 与原因，不包含任何内容。 */
@@ -408,7 +416,7 @@ public final class ProviderResourceMaterializer {
   /** 工具结果中因协议原生位置不可用而延迟到 USER 消息的媒体。 */
   private record DeferredMedia(
       String toolCallId,
-      UUID blobId,
+      UUID fileToken,
       String name,
       String mediaType,
       long sizeBytes,

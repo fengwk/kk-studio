@@ -10,6 +10,7 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
 import fun.fengwk.kkstudio.common.schema.EnumSchema;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
@@ -90,7 +91,7 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       Execution execution,
       List<String> args,
       String invocationId,
-      UUID executionId,
+      Long executionId,
       PluginTransfer transfer,
       BooleanSupplier authorized) {
     if (args.size() < 3
@@ -270,8 +271,8 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
       String operationId,
       Entry transfer,
       BooleanSupplier authorized) {
-    Map<String, UUID> uploads = transfer == null ? Map.of() : transfer.uploads;
-    var inputIds = new LinkedHashSet<UUID>();
+    Map<String, Long> uploads = transfer == null ? Map.of() : transfer.uploads;
+    var inputIds = new LinkedHashSet<Long>();
     String arguments;
     try {
       var schema = tool.definition().inputSchema();
@@ -282,9 +283,9 @@ final class PluginCallOperation implements ExecutionOperations.Operation {
         }
       }
       for (var upload : uploads.entrySet()) {
-        UUID blob = storage.verify(upload.getValue());
-        inputIds.add(blob);
-        String uri = "resource://files/" + blob;
+        storage.verify(upload.getValue());
+        inputIds.add(upload.getValue());
+        String uri = ResourceRef.blobUploadUri(upload.getValue());
         values.put(
             upload.getKey(),
             schema.properties().get(upload.getKey()) instanceof ArraySchema ? List.of(uri) : uri);

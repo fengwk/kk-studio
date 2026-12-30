@@ -15,7 +15,7 @@ const GO_COPY = 'environment/internal/capability/capability-versions.json'
 const PROTOCOL_DIR = 'server/platform/daemon-server/src/main/protocol'
 const SOURCE = `${PROTOCOL_DIR}/file.proto`
 const PROTOCOL_CODEC = 'server/platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java'
-const REQUIRED_PROTOS = ['host.proto', 'host_configuration.proto', 'exec.proto', 'file.proto', 'ide.proto', 'local_agent.proto', 'lsp.proto', 'mcp.proto']
+const REQUIRED_PROTOS = ['host.proto', 'host_configuration.proto', 'exec.proto', 'file.proto', 'ide.proto', 'local_agent.proto', 'mcp.proto']
 const SCHEMA_IDS = [
   'agent.context', 'fs.edit', 'fs.edit.preview', 'fs.find-files', 'fs.grep', 'fs.read',
   'fs.write', 'fs.write.preview', 'host.directories', 'host.workspace', 'process.exec',
@@ -126,10 +126,11 @@ test('test intent: capability digests contain owned protocol and schema sources 
     assert.deepEqual(Object.keys(manifest['local-agent'].files), [
       `${PROTOCOL_DIR}/host.proto`, `${PROTOCOL_DIR}/host_configuration.proto`, `${PROTOCOL_DIR}/local_agent.proto`,
     ])
-    for (const capability of ['lsp', 'local-agent', 'mcp']) {
+    assert.deepEqual(Object.keys(manifest.lsp.files), [`${PROTOCOL_DIR}/host.proto`])
+    for (const capability of ['local-agent', 'mcp']) {
       assert.ok(Object.hasOwn(manifest[capability].files, `${PROTOCOL_DIR}/host_configuration.proto`))
     }
-    for (const capability of Object.keys(manifest).filter((name) => !['lsp', 'local-agent', 'mcp'].includes(name))) {
+    for (const capability of Object.keys(manifest).filter((name) => !['local-agent', 'mcp'].includes(name))) {
       assert.ok(!Object.hasOwn(manifest[capability].files, `${PROTOCOL_DIR}/host_configuration.proto`))
     }
   })

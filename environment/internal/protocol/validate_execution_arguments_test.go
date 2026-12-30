@@ -6,9 +6,9 @@ import (
 )
 
 const (
-	executionArgumentID     = "123e4567-e89b-12d3-a456-426614174000"
-	executionArgumentTarget = "123e4567-e89b-12d3-a456-426614174001"
-	executionArgumentFrom   = "123e4567-e89b-12d3-a456-426614174002"
+	executionArgumentID     = "9007199254740993"
+	executionArgumentTarget = "9007199254740994"
+	executionArgumentFrom   = "9007199254740995"
 )
 
 // The daemon accepts only the operation grammar emitted by the exec/copy CLI clients.
@@ -17,10 +17,10 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		operation string
 		args      []string
 	}{
-		{"env.exec", []string{"start", executionArgumentID, executionArgumentTarget, "/work"}},
+		{"env.exec", []string{"start", testUUID, executionArgumentTarget, "/work"}},
 		{"env.exec", []string{"status", executionArgumentID}},
 		{"env.exec", []string{"not-started", executionArgumentID}},
-		{"env.cp", []string{"start", executionArgumentID, executionArgumentFrom, executionArgumentTarget, "/src", "/dst"}},
+		{"env.cp", []string{"start", testUUID, executionArgumentFrom, executionArgumentTarget, "/src", "/dst"}},
 		{"env.cp", []string{"status", executionArgumentID}},
 		{"env.cp", []string{"not-started", executionArgumentID}},
 		{"env.cp", []string{"publish-local", executionArgumentID}},
@@ -40,20 +40,24 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		args      []string
 	}{
 		{"env.exec", nil},
-		{"env.exec", []string{"start", executionArgumentID, executionArgumentTarget}},
+		{"env.exec", []string{"start", executionArgumentID, executionArgumentTarget, "/work"}},
+		{"env.exec", []string{"start", testUUID, executionArgumentTarget}},
 		{"env.exec", []string{"start", "bad-id", executionArgumentTarget, "/work"}},
-		{"env.exec", []string{"start", executionArgumentID, "bad-target", "/work"}},
-		{"env.exec", []string{"start", executionArgumentID, executionArgumentTarget, ""}},
+		{"env.exec", []string{"start", testUUID, "bad-target", "/work"}},
+		{"env.exec", []string{"start", testUUID, executionArgumentTarget, ""}},
 		{"env.exec", []string{"status"}},
-		{"env.exec", []string{"status", "bad-id"}},
+		{"env.exec", []string{"status", testUUID}},
+		{"env.exec", []string{"status", "01"}},
+		{"env.exec", []string{"status", "9223372036854775808"}},
 		{"env.exec", []string{"not-started", executionArgumentID, "extra"}},
 		{"env.exec", []string{"relocate", "ticket-ref"}},
 		{"env.exec", []string{"publish-local", executionArgumentID}},
 		{"env.exec", []string{"unexpected", executionArgumentID}},
 		{"env.cp", nil},
-		{"env.cp", []string{"start", executionArgumentID, executionArgumentFrom, executionArgumentTarget, "/src"}},
-		{"env.cp", []string{"start", executionArgumentID, "bad-source", executionArgumentTarget, "/src", "/dst"}},
-		{"env.cp", []string{"start", executionArgumentID, executionArgumentFrom, executionArgumentTarget, "", "/dst"}},
+		{"env.cp", []string{"start", executionArgumentID, executionArgumentFrom, executionArgumentTarget, "/src", "/dst"}},
+		{"env.cp", []string{"start", testUUID, executionArgumentFrom, executionArgumentTarget, "/src"}},
+		{"env.cp", []string{"start", testUUID, "bad-source", executionArgumentTarget, "/src", "/dst"}},
+		{"env.cp", []string{"start", testUUID, executionArgumentFrom, executionArgumentTarget, "", "/dst"}},
 		{"env.cp", []string{"status", "bad-id"}},
 		{"env.cp", []string{"not-started", executionArgumentID, "extra"}},
 		{"env.cp", []string{"publish-local"}},
@@ -74,7 +78,7 @@ func TestValidateExecutionArgumentsBoundsStillApply(t *testing.T) {
 	if err := ValidateExecutionArguments("env.exec", []string{"status", executionArgumentID, strings.Repeat("x", 4097)}); err == nil {
 		t.Fatal("overlong argument accepted")
 	}
-	if err := ValidateExecutionArguments("env.cp", []string{"start", executionArgumentID, executionArgumentFrom, executionArgumentTarget, "/src\nwith-control", "/dst"}); err == nil {
+	if err := ValidateExecutionArguments("env.cp", []string{"start", testUUID, executionArgumentFrom, executionArgumentTarget, "/src\nwith-control", "/dst"}); err == nil {
 		t.Fatal("control character accepted in source path")
 	}
 }

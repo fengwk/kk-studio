@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.*;
 import fun.fengwk.kkstudio.harness.api.history.CompactionEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.CompactionStartPayload;
@@ -90,6 +91,10 @@ class LocalAppendPostgresqlTest {
   }
 
   private void setup(boolean launch) {
+    setup(launch, true);
+  }
+
+  private void setup(boolean launch, boolean prepare) {
     resetStore();
     reset(preparation);
     seedEnvironment(environment.value());
@@ -135,6 +140,9 @@ class LocalAppendPostgresqlTest {
                 tx.work()
                     .claimNext(LocalTurnWorker.TYPE, UUID.randomUUID(), Duration.ofMinutes(2), node)
                     .orElseThrow());
+    if (!prepare) {
+      return;
+    }
     journal.prepare(claim, route);
     store.transaction(
         tx -> {
@@ -218,6 +226,87 @@ class LocalAppendPostgresqlTest {
     return steer;
   }
 
+  @Test
+  void archiveBeforeRegistrationRejectsLaunchWithoutExitFact() {
+    setup(true, false);
+    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+
+    assertNull(journal.prepare(claim, route));
+    assertTrue(store.<Boolean>readSnapshot(tx -> tx.exits().find(run).isEmpty()));
+    assertArchiveRejection();
+    verify(preparation, never()).prepare(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void archiveAfterRegistrationStillAllowsAttachButNotFirstStart() {
+    setup(true, false);
+    assertNotNull(journal.prepare(claim, route));
+    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+
+    assertNotNull(journal.prepare(claim, route));
+    assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
+    assertArchiveRejection();
+    assertEquals(
+        ExecutionExitState.NOT_STARTED,
+        store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
+  }
+
+  @Test
+  void archivedRunningTurnReconcilesOfferedSteerAndCommitsTerminalHistory() {
+    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    append(1);
+    assertNull(journal.reserveSteer(claim, route, snapshot("")));
+    verify(preparation, never()).input(any(), any());
+
+    when(preparation.lockAuthorization(any(), any())).thenReturn(false);
+    var offered = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(offered);
+    when(preparation.lockAuthorization(any(), any())).thenReturn(true);
+
+    var receipt = journal.reserveSteer(claim, route, snapshot(""));
+    assertNotNull(receipt);
+    assertTrue(receipt.offered());
+    assertEquals(offered.requestId(), receipt.requestId());
+    assertTrue(
+        journal.recordSteer(
+            claim, route, receipt, snapshot("{\"kind\":\"rejected\",\"code\":\"not_active\"}")));
+
+    frames(
+        "\"type\":\"text\",\"step\":1,\"text\":\"done\"",
+        "\"type\":\"step\",\"step\":1,\"continues\":false",
+        "\"type\":\"ended\",\"outcome\":{\"kind\":\"completed\"}");
+    assertTrue(
+        journal.observe(
+            claim,
+            route,
+            new Snapshot(
+                State.EXITED,
+                History.COMPLETE,
+                "append",
+                sequence,
+                sequence,
+                "",
+                "",
+                "",
+                null,
+                true,
+                NoStart.UNSPECIFIED)));
+    assertEquals(
+        ExecutionExitState.REMOTE_ACKNOWLEDGED,
+        store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
+  }
+
+  private void assertArchiveRejection() {
+    assertTrue(
+        history().stream()
+            .anyMatch(
+                entry ->
+                    entry.payload() instanceof NativeTerminalPayload terminal
+                        && terminal.error() != null
+                        && terminal.error().code().equals("SPACE_ARCHIVED")));
+  }
+
   /** Daemon 重连先锁环境再写连接行；回合事务须在授权锁之后才锁连接行，否则两者互相等待。 */
   @Test
   void daemonReconnectDuringAuthorizationDoesNotDeadlock() throws Exception {
@@ -248,7 +337,7 @@ class LocalAppendPostgresqlTest {
                 jdbc()
                     .queryForList(
                         "select id from environment where id = ? for share", environment.value());
-                return null;
+                return false;
               })
           .when(preparation)
           .lockAuthorization(any(), any());

@@ -16,7 +16,6 @@ import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Environment persistence. Owner management writes hold the asset row's exclusive lock. */
 @Repository
@@ -39,7 +38,7 @@ public class EnvironmentRepository {
     this.workQueries = new DurableWorkQueries(jdbc);
   }
 
-  public List<Environment> listNewestFirst(UUID owner) {
+  public List<Environment> listNewestFirst(Long owner) {
     return jdbc.sql(
             SELECT
                 + "where owner_user_id = :owner and deleted_at is null order by updated_at desc, id")
@@ -49,25 +48,25 @@ public class EnvironmentRepository {
   }
 
   /** 配置同步同时读取软删除环境，仅用于识别仍绑定该环境的 Agent。 */
-  public List<UUID> ownedActiveIds(Collection<UUID> owners) {
+  public List<Long> ownedActiveIds(Collection<Long> owners) {
     if (owners.isEmpty()) {
       return List.of();
     }
     return jdbc.sql(
             "select id from environment where owner_user_id in (:owners) and deleted_at is null")
         .param("owners", owners)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
-  public List<Environment> listIncludingDeleted(UUID owner) {
+  public List<Environment> listIncludingDeleted(Long owner) {
     return jdbc.sql(SELECT + "where owner_user_id = :owner order by updated_at desc, id")
         .param("owner", owner)
         .query(ROW_MAPPER)
         .list();
   }
 
-  public Environment getById(UUID id) {
+  public Environment getById(Long id) {
     return jdbc.sql(SELECT + "where id = :id")
         .param("id", id)
         .query(ROW_MAPPER)
@@ -75,7 +74,7 @@ public class EnvironmentRepository {
         .orElse(null);
   }
 
-  public Environment findOwned(UUID owner, UUID id, boolean lock) {
+  public Environment findOwned(Long owner, Long id, boolean lock) {
     return jdbc.sql(
             SELECT
                 + "where owner_user_id = :owner and id = :id and deleted_at is null"
@@ -139,7 +138,7 @@ public class EnvironmentRepository {
    * soft-deletion when historical sessions, schedules, storage uploads, or durable work reference
    * the row. Soft-deletion clears credentials and releases the owner-scoped active name index.
    */
-  public boolean deleteOrSoftDelete(UUID owner, UUID id, long expectedVersion) {
+  public boolean deleteOrSoftDelete(Long owner, Long id, long expectedVersion) {
     EnvironmentChangeNotifier.requireTransaction();
     if (hasActiveWork(id)) {
       boolean removed = softDelete(owner, id, expectedVersion);
@@ -174,7 +173,7 @@ public class EnvironmentRepository {
     return removed;
   }
 
-  private boolean softDelete(UUID owner, UUID id, long expectedVersion) {
+  private boolean softDelete(Long owner, Long id, long expectedVersion) {
     return jdbc.sql(
                 """
                   update environment
@@ -193,7 +192,7 @@ public class EnvironmentRepository {
         == 1;
   }
 
-  public Instant saveBindCode(UUID owner, UUID id, String codeHash) {
+  public Instant saveBindCode(Long owner, Long id, String codeHash) {
     EnvironmentChangeNotifier.requireTransaction();
     return jdbc.sql(
             """
@@ -210,16 +209,16 @@ public class EnvironmentRepository {
   }
 
   /** Lock the enabled owner before writing the asset, serializing with account disable. */
-  public Optional<String> redeemBindCode(UUID id, String codeHash, String tokenHash) {
+  public Optional<String> redeemBindCode(Long id, String codeHash, String tokenHash) {
     EnvironmentChangeNotifier.requireTransaction();
-    Optional<UUID> owner =
+    Optional<Long> owner =
         jdbc.sql(
                 """
         select u.id from studio_user u join environment e on e.owner_user_id = u.id
         where e.id = :id and u.disabled_at is null for share of u
         """)
             .param("id", id)
-            .query(UUID.class)
+            .query(Long.class)
             .optional();
     if (owner.isEmpty()) {
       return Optional.empty();
@@ -250,14 +249,14 @@ public class EnvironmentRepository {
   }
 
   /** 环境策略判断：本环境 ID 作为路由键是否仍被任一 Work 引用。 */
-  public boolean hasActiveWork(UUID id) {
+  public boolean hasActiveWork(Long id) {
     return workQueries.existsByRouteKey(id);
   }
 
   private static Environment mapRow(ResultSet rs, int rowNum) throws SQLException {
     Environment environment = new Environment();
-    environment.setId(rs.getObject("id", UUID.class));
-    environment.setOwnerUserId(rs.getObject("owner_user_id", UUID.class));
+    environment.setId(rs.getObject("id", Long.class));
+    environment.setOwnerUserId(rs.getObject("owner_user_id", Long.class));
     environment.setName(rs.getString("name"));
     environment.setNote(rs.getString("description"));
     environment.setRelayOnly(rs.getBoolean("relay_only"));

@@ -7,6 +7,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -18,9 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
 /**
  * {@link HarnessStore} durable protocol 的 PostgreSQL 实现。
@@ -38,7 +37,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   private final JdbcTemplate jdbc;
   private final TransactionTemplate transactions;
   private final TransactionTemplate snapshots;
-  private final Supplier<UUID> idGenerator;
+  private final IdGenerator idGenerator;
   private final NotificationBus notificationBus;
   private final Map<String, PostgresqlDriverStorageFactory> driverFactories;
   private final Map<WorkTargetType, String> workDrivers;
@@ -53,7 +52,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   protected PostgresqlHarnessStore(
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
-      Supplier<UUID> idGenerator,
+      IdGenerator idGenerator,
       List<PostgresqlDriverStorageFactory> driverFactories,
       NotificationBus notificationBus) {
     this(dataSource, transactionManager, idGenerator, driverFactories, notificationBus, null);
@@ -62,7 +61,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   protected PostgresqlHarnessStore(
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
-      Supplier<UUID> idGenerator,
+      IdGenerator idGenerator,
       List<PostgresqlDriverStorageFactory> driverFactories,
       NotificationBus notificationBus,
       WorkspaceCheckpointHook checkpointHook) {
@@ -108,6 +107,11 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   @Override
   public <T> T transaction(Function<HarnessStore.Transaction, T> callback) {
     return execute(transactions, callback);
+  }
+
+  @Override
+  public long nextId() {
+    return idGenerator.nextId();
   }
 
   @Override

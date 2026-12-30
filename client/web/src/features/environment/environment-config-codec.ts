@@ -2,8 +2,6 @@ import { isRecord } from '@/shared/lib/value'
 import { inputLimits } from '@/shared/api/generated/contracts'
 import type {
   DaemonConfigDTO,
-  DaemonLspConfiguration,
-  DaemonLspServerConfiguration,
   DaemonMcpServerConfiguration,
   McpSecretUpdateDTO,
   SecretUpdate,
@@ -31,11 +29,7 @@ function fail(field: string): never {
 // eslint-disable-next-line no-control-regex
 const controls = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
 export const DEFAULT_BUILTIN_AGENTS_MD_PATH = '~/.agents/AGENTS.md'
-const configFields = ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent', 'mcpServers']
-const serverFields = [
-  'command', 'extensions', 'rootMarkers', 'firstMatchMarkers',
-  'enabled', 'env',
-]
+const configFields = ['bashExecutable', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent', 'mcpServers']
 const mcpServerFields = [
   'type', 'command', 'args', 'url', 'enabled', 'description', 'timeoutSeconds',
   'cwd', 'includeTools', 'excludeTools',
@@ -187,89 +181,20 @@ function bashExecutable(value: unknown): string | null {
 function stringList(
   value: unknown,
   path: string,
-  required: boolean,
-  kind: 'plain' | 'extension' | 'marker',
 ): string[] {
   if (value === null || value === undefined) {
-    if (required) fail(path)
     return []
   }
   if (!Array.isArray(value)) fail(path)
   if (value.length === 0) {
-    if (required) fail(path)
     return []
   }
   return value.map((item, index) => {
     const field = `${path}[${index}]`
-    if (kind === 'extension') {
-      if (typeof item !== 'string' || !isLspExtension(item)) fail(field)
-      return item.trim().toLowerCase()
-    }
     if (typeof item !== 'string' || item.trim().length === 0 || controls.test(item) || !validUnicode(item)) fail(field)
-    if ((kind === 'marker' ? item.trim() : item).length > 4096) fail(field)
-    if (kind === 'marker') {
-      const marker = item.trim()
-      const segments = marker.replaceAll('\\', '/').split('/')
-      const traversal = segments.some((part) => part === '..' || part === '.' || part === '')
-      if (marker.startsWith('/') || marker.startsWith('\\') || marker.includes(':') || traversal) {
-        fail(field)
-      }
-      return marker
-    }
+    if (item.length > 4096) fail(field)
     return item
   })
-}
-
-export function isLspExtension(item: string): boolean {
-  const extension = item.trim().toLowerCase()
-  return extension.length >= 2 && extension.length <= 4096 && extension.startsWith('.')
-    && !/[\\/]/.test(extension) && !controls.test(item) && validUnicode(item)
-}
-
-function lspEnvironment(value: unknown, field: string): Record<string, string> {
-  if (value === null || value === undefined) return Object.create(null)
-  if (!isRecord(value)) fail(field)
-  const entries = Object.entries(value)
-  if (entries.length > 64) fail(field)
-  const env: Record<string, string> = Object.create(null)
-  for (const [key, item] of entries) {
-    const itemField = `${field}.${key}`
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key.length > 256) fail(itemField)
-    if (typeof item !== 'string' || item.length > 4096 || controls.test(item) || !validUnicode(item)) fail(itemField)
-    env[key] = item
-  }
-  return env
-}
-
-function lspConfiguration(value: unknown): DaemonLspConfiguration | null {
-  if (value === null || value === undefined) return null
-  if (!isRecord(value) || hasUnknownField(value, ['servers'])) fail('daemonConfig.lsp')
-  const nodes = value.servers
-  if (!isRecord(nodes) || Object.keys(nodes).length === 0) {
-    fail('daemonConfig.lsp.servers')
-  }
-  const servers: Record<string, DaemonLspServerConfiguration> = Object.create(null)
-  for (const [id, node] of Object.entries(nodes)) {
-    const path = `daemonConfig.lsp.servers.${id}`
-    if (!serverIdPattern.test(id) || !isRecord(node) || hasUnknownField(node, serverFields)) {
-      fail(path)
-    }
-    if (node.enabled !== undefined && typeof node.enabled !== 'boolean') fail(`${path}.enabled`)
-    servers[id] = {
-      command: stringList(node.command, `${path}.command`, true, 'plain'),
-      extensions: stringList(node.extensions, `${path}.extensions`, true, 'extension'),
-      rootMarkers: stringList(node.rootMarkers, `${path}.rootMarkers`, false, 'marker'),
-      firstMatchMarkers: stringList(
-        node.firstMatchMarkers,
-        `${path}.firstMatchMarkers`,
-        false,
-        'marker',
-      ),
-      enabled: node.enabled === undefined ? true : node.enabled,
-      env: lspEnvironment(node.env, `${path}.env`),
-    }
-  }
-  return { servers }
 }
 
 function toolNames(value: unknown, field: string): string[] {
@@ -321,7 +246,7 @@ function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
     if (node.type === 'stdio' && node.url == null) {
       const cwd = node.cwd == null ? null : cwdPath(node.cwd, `${serverPath}.cwd`)
       const command = nonblankText(node.command, `${serverPath}.command`)
-      const args = stringList(node.args, `${serverPath}.args`, false, 'plain')
+      const args = stringList(node.args, `${serverPath}.args`)
       if (command.length > 4096 || args.length + 1 > 128) fail(`${serverPath}.command`)
       servers[id] = { ...common, type: 'stdio', command, args, cwd }
     } else if (node.type === 'http' && node.command == null && node.args == null) {
@@ -408,7 +333,6 @@ export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
   }
   return {
     bashExecutable: bashExecutable(config.bashExecutable),
-    lsp: lspConfiguration(config.lsp),
     proxyUrl: proxy(config.proxyUrl),
     builtinAgentsMdPaths: validateBuiltinAgentsMdPaths(config.builtinAgentsMdPaths),
     ...(config.localAgent !== undefined && { localAgent: config.localAgent }),

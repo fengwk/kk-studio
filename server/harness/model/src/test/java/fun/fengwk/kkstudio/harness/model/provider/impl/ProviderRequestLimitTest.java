@@ -77,8 +77,8 @@ class ProviderRequestLimitTest {
     ProviderRequest request =
         new ProviderRequest(
             new ModelDescriptor(
-                protocol.label,
-                protocol.wireModelId,
+                9007199254741000L,
+                9007199254740998L,
                 protocol.wireModelId,
                 Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
                 true,

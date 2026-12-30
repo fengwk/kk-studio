@@ -160,7 +160,12 @@ export function serve(open, options = {}) {
   async function stopJobs(status) {
     jobs?.flushPending();
     for (const job of jobs?.live ?? []) {
-      if (session.stopTask && job.stoppable) await session.stopTask(job.jobId);
+      if (!jobs.active.has(job.jobId)) continue;
+      if (session.stopTask && job.stoppable) {
+        const response = await session.stopTask(job.jobId);
+        if (!jobs.active.has(job.jobId)) continue;
+        if (response.kind !== 'accepted') throw new Error('native task stop was not accepted');
+      }
       jobs.update(job.jobId, { status }, false);
     }
   }
@@ -184,7 +189,14 @@ export function serve(open, options = {}) {
       if (ending) return;
       emit('session', { nativeSessionId: session.id, capabilities: { answer: typeof session.answerQuestion === 'function', approve: typeof session.answerApproval === 'function', steer: typeof session.steer === 'function' && command.type === 'start', stopJob: typeof session.stopTask === 'function' } });
       if (ending) return;
-      steps = new Steps(emit, plan.runtime, { ...options, setTimer: safeSetTimer, onStart: () => convergence.start() });
+      // A prompt request is speculative until OAR accepts it or native execution starts.
+      const startingPrompts = new Set();
+      const rootStarted = () => {
+        startingPrompts.clear();
+        children?.rootStarted();
+        convergence.start();
+      };
+      steps = new Steps(emit, plan.runtime, { ...options, setTimer: safeSetTimer, onStart: rootStarted });
       jobs = new Jobs(emit, { ...options, setTimer: safeSetTimer, stoppable: typeof session.stopTask === 'function', onReceipt: () => { convergence.receiptPending = true; }, onChange: () => convergence.check() });
       approvals = new Approvals({ session, runtime: plan.runtime, emit: (type, fields) => { steps.flush(); emit(type, fields); }, onChange: () => convergence.touch() });
       convergence = new Convergence({ emit, steps, jobs, approvals, finish, stopJobs, ...options, setTimer: safeSetTimer });
@@ -196,6 +208,13 @@ export function serve(open, options = {}) {
         if (ending) return;
         try {
           convergence.touch();
+          if (record.seq > afterSeq && record.sessionId === session.id && !record.agentPath?.length) {
+            if (record.kind === 'request' && record.direction === 'toRuntime' && record.body.kind === 'prompt') {
+              startingPrompts.add(record.id);
+            } else if (record.kind === 'response' && startingPrompts.delete(record.requestId) && record.body.kind === 'accepted') {
+              rootStarted();
+            }
+          }
           if (record.kind === 'frame') {
             const native = record.body.native;
             if (record.sessionId === session.id && !record.agentPath?.length) metrics.native(native);
@@ -225,8 +244,12 @@ export function serve(open, options = {}) {
           if (event.sessionId !== session.id || event.agentPath?.length) return;
           steps.inputEvidence(event);
           if (event.kind === 'exited') { finish({ kind: 'failed', code: 'runtime_exited', message: event.reason }); return; }
-          if (['turn_active', 'turn_started'].includes(event.kind)) convergence.start();
-          else if (event.kind === 'turn_ended' && command.type !== 'compact') { children?.rootEnded(); convergence.end(outcomeOf(event.outcome)); }
+          if (event.kind === 'turn_active') rootStarted();
+          else if (event.kind === 'turn_ended' && command.type !== 'compact') {
+            startingPrompts.clear();
+            children?.rootEnded();
+            convergence.end(outcomeOf(event.outcome));
+          }
           else steps.event(event);
         } catch (error) {
           failFatal('observer_failed', error);
@@ -237,7 +260,10 @@ export function serve(open, options = {}) {
         if (!session.compact) throw new Error('runtime does not support manual compaction');
         const compacted = await session.compact();
         if (ending) return;
-        if (!steps.compactions) emit('compaction', { trigger: 'manual' });
+        if (compacted?.kind === 'completed' && !steps.compactions) {
+          steps.close(false);
+          emit('compaction', { trigger: 'manual' });
+        }
         finish(outcomeOf(compacted));
       } else {
         const inputId = randomUUID();
@@ -275,7 +301,12 @@ export function serve(open, options = {}) {
     try {
       command = JSON.parse(line);
       if (!Number.isSafeInteger(command?.id) || command.id < 1) throw new Error('invalid command');
-      if (!started && (!['start', 'compact'].includes(command.type) || !command.plan || !command.streamEpoch)) throw new Error('expected start or compact with plan');
+      if (!started) {
+        if (!['start', 'compact'].includes(command.type) || !command.plan || !command.streamEpoch) throw new Error('expected start or compact with plan');
+        const { runId } = command.plan;
+        if (typeof runId !== 'string' || !/^[1-9]/.test(runId) || /[^0-9]/.test(runId) ||
+            runId.length > 19 || BigInt(runId) > 9223372036854775807n) throw new Error('invalid runId');
+      }
       if (commands.has(command.id)) { finish({ kind: 'failed', code: 'duplicate_command_id' }); return; }
       commands.add(command.id);
     } catch (error) { finish({ kind: 'failed', code: 'invalid_command', message: errorMessage(error, 'invalid command') }); return; }

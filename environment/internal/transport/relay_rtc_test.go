@@ -51,7 +51,7 @@ func TestReserveP2PPortSharesUDPConn(t *testing.T) {
 }
 
 func TestHandleP2PSignalValidatesAndDispatchesAnswers(t *testing.T) {
-	environmentID := "00000000-0000-4000-8000-000000000001"
+	environmentID := productionEnvironmentID
 	waiter := make(chan *protocol.P2PSignal, 1)
 	c := &ControlConnection{environmentID: environmentID}
 	c.p2pState.answers = map[string]chan *protocol.P2PSignal{"00000000-0000-4000-8000-000000000002": waiter}

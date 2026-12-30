@@ -6,6 +6,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Candidate;
 import fun.fengwk.kkstudio.platform.catalog.skill.SkillSource.Snapshot;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
@@ -13,8 +14,8 @@ import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 按所有者隔离的技能库持久化；全部写入都要求调用方先取得 {@link #lockLibrary}。 */
 @Repository
@@ -26,7 +27,7 @@ public class SkillLibraryStore {
   private static final RowMapper<StoredSkillRepository> REPOSITORY =
       (rs, row) ->
           new StoredSkillRepository(
-              rs.getObject("id", UUID.class),
+              rs.getObject("id", Long.class),
               rs.getString("repository"),
               rs.getString("branch"),
               rs.getString("access_token"),
@@ -37,12 +38,15 @@ public class SkillLibraryStore {
 
   private final JdbcClient jdbc;
 
-  public SkillLibraryStore(JdbcClient jdbc) {
+  private final IdGenerator idGenerator;
+
+  public SkillLibraryStore(JdbcClient jdbc, IdGenerator idGenerator) {
+    this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.jdbc = jdbc;
   }
 
   /** 串行化同一所有者的技能库写入，直到事务结束。 */
-  public void lockLibrary(UUID owner) {
+  public void lockLibrary(Long owner) {
     jdbc.sql(
             "select true from pg_advisory_xact_lock(hashtextextended('skill-library:' || :owner, 0))")
         .param("owner", owner.toString())
@@ -50,14 +54,14 @@ public class SkillLibraryStore {
         .single();
   }
 
-  public List<StoredSkillRepository> repositories(UUID owner) {
+  public List<StoredSkillRepository> repositories(Long owner) {
     return jdbc.sql(REPOSITORY_SQL + " order by repository")
         .param("owner", owner)
         .query(REPOSITORY)
         .list();
   }
 
-  public Optional<StoredSkillRepository> repository(UUID owner, UUID id) {
+  public Optional<StoredSkillRepository> repository(Long owner, Long id) {
     return jdbc.sql(REPOSITORY_SQL + " and id = :id")
         .param("owner", owner)
         .param("id", id)
@@ -65,7 +69,7 @@ public class SkillLibraryStore {
         .optional();
   }
 
-  public boolean repositoryExists(UUID owner, String repository) {
+  public boolean repositoryExists(Long owner, String repository) {
     return jdbc.sql(
             "select exists(select 1 from skill_repository"
                 + " where owner_user_id = :owner and repository = :repository)")
@@ -76,7 +80,7 @@ public class SkillLibraryStore {
   }
 
   public void insertRepository(
-      UUID owner, UUID id, Snapshot snapshot, @Nullable String accessToken) {
+      Long owner, Long id, Snapshot snapshot, @Nullable String accessToken) {
     jdbc.sql(
             """
             insert into skill_repository (
@@ -94,7 +98,7 @@ public class SkillLibraryStore {
 
   /** 地址不可修改，只更新分支、令牌与提交。 */
   public void updateRepository(
-      UUID owner, UUID id, Snapshot snapshot, @Nullable String accessToken) {
+      Long owner, Long id, Snapshot snapshot, @Nullable String accessToken) {
     jdbc.sql(
             """
             update skill_repository
@@ -110,7 +114,7 @@ public class SkillLibraryStore {
         .update();
   }
 
-  public void deleteRepository(UUID owner, UUID id) {
+  public void deleteRepository(Long owner, Long id) {
     jdbc.sql("delete from skill_repository where owner_user_id = :owner and id = :id")
         .param("owner", owner)
         .param("id", id)
@@ -118,7 +122,7 @@ public class SkillLibraryStore {
   }
 
   /** 所有者的全部技能，按路径排序。 */
-  public List<StoredSkill> skills(UUID owner) {
+  public List<StoredSkill> skills(Long owner) {
     return jdbc.sql(
             """
             select id, repository_id, path, name, description, blob_id
@@ -129,13 +133,13 @@ public class SkillLibraryStore {
         .list();
   }
 
-  public void insertSkill(UUID owner, UUID repositoryId, Candidate candidate, UUID blobId) {
+  public void insertSkill(Long owner, Long repositoryId, Candidate candidate, Long blobId) {
     jdbc.sql(
             """
             insert into skill (id, owner_user_id, repository_id, path, name, description, blob_id)
             values (:id, :owner, :repositoryId, :path, :name, :description, :blobId)
             """)
-        .param("id", UUID.randomUUID())
+        .param("id", idGenerator.nextId())
         .param("owner", owner)
         .param("repositoryId", repositoryId)
         .param("path", candidate.path())
@@ -145,7 +149,7 @@ public class SkillLibraryStore {
         .update();
   }
 
-  public void updateSkill(UUID owner, UUID id, Candidate candidate, UUID blobId) {
+  public void updateSkill(Long owner, Long id, Candidate candidate, Long blobId) {
     jdbc.sql(
             """
             update skill
@@ -162,27 +166,27 @@ public class SkillLibraryStore {
   }
 
   /** 阻止新的引用写入，并等待已写入引用的事务结束。 */
-  public void lockSkills(UUID owner, Collection<UUID> skillIds) {
+  public void lockSkills(Long owner, Collection<Long> skillIds) {
     lockRows("select id from skill", owner, skillIds);
   }
 
   /** 删除技能行；Agent 侧引用与版本推进由 Agent 仓储完成，Blob 引用由调用方释放。 */
-  public void deleteSkills(UUID owner, Collection<UUID> skillIds) {
+  public void deleteSkills(Long owner, Collection<Long> skillIds) {
     jdbc.sql("delete from skill where owner_user_id = :owner and id = any(:ids)")
         .param("owner", owner)
         .param("ids", array(skillIds))
         .update();
   }
 
-  private void lockRows(String select, UUID owner, Collection<UUID> ids) {
+  private void lockRows(String select, Long owner, Collection<Long> ids) {
     jdbc.sql(select + " where owner_user_id = :owner and id = any(:ids) order by id for update")
         .param("owner", owner)
         .param("ids", array(ids))
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
-  private static SqlArrayValue array(Collection<UUID> ids) {
-    return new SqlArrayValue("uuid", ids.toArray());
+  private static SqlArrayValue array(Collection<Long> ids) {
+    return new SqlArrayValue("bigint", ids.toArray());
   }
 }

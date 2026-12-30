@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
@@ -96,7 +95,7 @@ final class ToolDispatch {
   }
 
   private static void requestAll(HarnessStore.Transaction tx, List<ToolInvocation> dispatchable) {
-    dispatchable.sort(Comparator.comparing(ToolInvocation::id, UuidOrder.COMPARATOR));
+    dispatchable.sort(Comparator.comparing(ToolInvocation::id));
     for (ToolInvocation invocation : dispatchable) {
       requestToolWork(tx, invocation);
     }

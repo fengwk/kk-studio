@@ -16,7 +16,7 @@ public class HarnessProviderRequestPreviewDTO {
   /** 输出记录包含的模型名（如有）。 */
   private @Nullable String modelName;
 
-  /** 被查看模型输出的请求前缀 head Entry id（canonical UUID 文本）。 */
+  /** 被查看模型输出的请求前缀 head Entry id（规范正十进制字符串）。 */
   private String sourceHeadEntryId;
 
   /** 请求前缀的有序消息结构。 */

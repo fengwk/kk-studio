@@ -575,17 +575,6 @@ test('rejects close when another tab appears while native close is pending', asy
   finally { context.host.dispose() }
 })
 
-test('explicit discard skips interactive tab closing', async () => {
-  const context = setup()
-  try {
-    await connected(context)
-    context.fake.vscode.workspace.textDocuments.push({ isDirty: true })
-    const result = await command(context, 'closeView', { discard: true })
-    assert.equal(result.ok, true)
-    assert.deepEqual(context.fake.calls.closeTabs, [])
-  } finally { context.host.dispose() }
-})
-
 test('snapshots ordinary dirty text and reports opaque editor state as incomplete', async () => {
   class TabInputCustom {}
   const context = setup(fakeVscode(WORKSPACE, ['/home/user'], { tabGroups: [{ tabs: [] }] }))
@@ -753,7 +742,7 @@ test('backs up an absolute draft in a zero-root window', async () => {
   } finally { context.host.dispose() }
 })
 
-test('explicit discard still closes a view whose untitled buffer cannot be backed up', async () => {
+test('an untitled draft is neither backed up nor bypassed by a close frame with discard', async () => {
   const context = setup()
   await connected(context)
   context.fake.vscode.workspace.textDocuments.push({
@@ -764,9 +753,10 @@ test('explicit discard still closes a view whose untitled buffer cannot be backe
   })
   try {
     assert.equal((await command(context, 'snapshot', { maxBytes: 1024 })).complete, false)
-    const closed = await command(context, 'closeView', { discard: true })
-    assert.equal(closed.ok, true)
     assert.deepEqual(context.fake.calls.closeTabs, [])
+    const closed = await command(context, 'closeView', { discard: true })
+    assert.equal(closed.code, 'CANCELLED')
+    assert.equal(context.fake.calls.closeTabs.length, 1)
   } finally { context.host.dispose() }
 })
 

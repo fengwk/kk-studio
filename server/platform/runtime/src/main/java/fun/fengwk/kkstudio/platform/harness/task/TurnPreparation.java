@@ -29,7 +29,6 @@ import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** Two short product transactions surround all host I/O. Only the caller admits the turn. */
@@ -69,13 +68,13 @@ public class TurnPreparation {
   }
 
   /** Product-visible Session and the exact Thread that will execute. */
-  public record Target(UUID sessionId, UUID threadId) {}
+  public record Target(Long sessionId, Long threadId) {}
 
   public record Selection(
       Purpose purpose,
-      UUID actorId,
+      Long actorId,
       Target target,
-      UUID spaceId,
+      Long spaceId,
       @Nullable Placement placement,
       AgentRuntime agent,
       @Nullable String spaceTitle,
@@ -98,9 +97,9 @@ public class TurnPreparation {
   /** Called after acquiring the product locks for this exact authorization and placement. */
   public Selection select(
       Purpose purpose,
-      UUID actorId,
+      Long actorId,
       Target target,
-      UUID spaceId,
+      Long spaceId,
       @Nullable Placement placement,
       AgentRuntime agent) {
     requireTransaction(true);
@@ -144,7 +143,7 @@ public class TurnPreparation {
       return;
     }
     AgentConfig.Local local = (AgentConfig.Local) agent.agent().config();
-    UUID bound = local.environmentId();
+    Long bound = local.environmentId();
     if (bound == null) {
       throw DomainException.conflict(
           "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent requires an Environment binding");

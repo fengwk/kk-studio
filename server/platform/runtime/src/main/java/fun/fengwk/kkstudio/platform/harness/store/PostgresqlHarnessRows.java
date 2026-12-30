@@ -53,21 +53,19 @@ final class PostgresqlHarnessRows {
   static final RowMapper<Session> SESSION =
       (resultSet, rowNumber) ->
           new Session(
-              uuid(resultSet, "id"),
-              resultSet.getString("title"),
-              instant(resultSet, "created_at"));
+              id(resultSet, "id"), resultSet.getString("title"), instant(resultSet, "created_at"));
 
   static final RowMapper<ThreadState> THREAD =
       (resultSet, rowNumber) ->
           new ThreadState(
-              uuid(resultSet, "id"),
-              uuid(resultSet, "session_id"),
-              nullableUuid(resultSet, "parent_thread_id"),
-              uuid(resultSet, "head_entry_id"),
+              id(resultSet, "id"),
+              id(resultSet, "session_id"),
+              id(resultSet, "parent_thread_id"),
+              id(resultSet, "head_entry_id"),
               resultSet.getString("request_hash"),
               resultSet.getString("name"),
-              uuid(resultSet, "root_thread_id"),
-              nullableUuid(resultSet, "yolo_enabled_by_user_id"),
+              id(resultSet, "root_thread_id"),
+              id(resultSet, "yolo_enabled_by_user_id"),
               ThreadKind.valueOf(resultSet.getString("kind")),
               resultSet.getObject("max_output_tokens", Integer.class),
               ThreadExecutionControl.valueOf(resultSet.getString("execution_control")),
@@ -80,14 +78,14 @@ final class PostgresqlHarnessRows {
   static final RowMapper<ThreadJoin> JOIN =
       (resultSet, rowNumber) ->
           new ThreadJoin(
-              uuid(resultSet, "invocation_id"),
-              nullableUuid(resultSet, "parent_thread_id"),
-              uuid(resultSet, "child_thread_id"),
+              id(resultSet, "invocation_id"),
+              id(resultSet, "parent_thread_id"),
+              id(resultSet, "child_thread_id"),
               resultSet.getLong("source_command_sequence"),
               (Integer) resultSet.getObject("max_turns"),
               resultSet.getLong("reminder_turn"),
-              nullableUuid(resultSet, "terminal_entry_id"),
-              nullableUuid(resultSet, "final_answer_entry_id"),
+              id(resultSet, "terminal_entry_id"),
+              id(resultSet, "final_answer_entry_id"),
               (Long) resultSet.getObject("delivery_command_sequence"),
               instant(resultSet, "created_at"),
               instant(resultSet, "updated_at"),
@@ -98,10 +96,10 @@ final class PostgresqlHarnessRows {
   static final RowMapper<ToolInvocation> TOOL_INVOCATION =
       (resultSet, rowNumber) ->
           new ToolInvocation(
-              uuid(resultSet, "id"),
-              uuid(resultSet, "thread_id"),
-              uuid(resultSet, "turn_start_entry_id"),
-              uuid(resultSet, "assistant_entry_id"),
+              id(resultSet, "id"),
+              id(resultSet, "thread_id"),
+              id(resultSet, "turn_start_entry_id"),
+              id(resultSet, "assistant_entry_id"),
               resultSet.getInt("call_index"),
               JSON.read(resultSet.getString("call"), ToolCall.class, "toolCall"),
               decodeNullable(resultSet.getString("binding"), TOOL_BINDINGS::decode),
@@ -116,37 +114,38 @@ final class PostgresqlHarnessRows {
               instant(resultSet, "updated_at"),
               decodeNullable(
                   resultSet.getString("input_receipt"),
-                  json -> JSON.read(json, ToolInputReceipt.class, "toolInputReceipt")));
+                  json -> JSON.read(json, ToolInputReceipt.class, "toolInputReceipt")),
+              id(resultSet, "task_child_thread_id"));
 
   static final RowMapper<PendingToolInvocationRow> PENDING_TOOL_INVOCATION =
       (resultSet, rowNumber) ->
           new PendingToolInvocationRow(
               TOOL_INVOCATION.mapRow(resultSet, rowNumber),
-              uuid(resultSet, "pending_thread_id"),
-              uuid(resultSet, "pending_session_id"));
+              id(resultSet, "pending_thread_id"),
+              id(resultSet, "pending_session_id"));
 
   static final RowMapper<PendingEnvironmentWait> PENDING_ENVIRONMENT_WAIT =
       (resultSet, rowNumber) ->
           new PendingEnvironmentWait(
-              uuid(resultSet, "root_thread_id"),
-              EnvironmentId.of(uuid(resultSet, "environment_id")),
+              id(resultSet, "root_thread_id"),
+              EnvironmentId.of(id(resultSet, "environment_id")),
               instant(resultSet, "representative_created_at"),
-              uuid(resultSet, "representative_invocation_id"),
+              id(resultSet, "representative_invocation_id"),
               resultSet.getInt("waiting_count"));
 
   static final RowMapper<ExecutionExitFact> EXECUTION_EXIT =
       (resultSet, rowNumber) ->
           new ExecutionExitFact(
               new ExecutionIdentity(
-                  uuid(resultSet, "execution_id"),
-                  uuid(resultSet, "thread_id"),
-                  nullableUuid(resultSet, "turn_start_entry_id"),
-                  uuid(resultSet, "invocation_id"),
+                  id(resultSet, "execution_id"),
+                  id(resultSet, "thread_id"),
+                  id(resultSet, "turn_start_entry_id"),
+                  id(resultSet, "invocation_id"),
                   resultSet.getInt("attempt"),
                   resultSet.getObject("owner_lease_token", UUID.class),
                   ExecutionExitKind.valueOf(resultSet.getString("kind")),
-                  nullableUuid(resultSet, "parent_execution_id"),
-                  nullableEnvironmentId(resultSet.getObject("environment_id")),
+                  id(resultSet, "parent_execution_id"),
+                  nullableEnvironmentId(id(resultSet, "environment_id")),
                   resultSet.getString("capability")),
               ExecutionExitState.valueOf(resultSet.getString("status")),
               instant(resultSet, "created_at"),
@@ -157,8 +156,8 @@ final class PostgresqlHarnessRows {
   static final RowMapper<EnvironmentToolWait> ENVIRONMENT_TOOL_WAIT =
       (resultSet, rowNumber) ->
           new EnvironmentToolWait(
-              uuid(resultSet, "invocation_id"),
-              nullableEnvironmentId(resultSet.getObject("route_key")),
+              id(resultSet, "invocation_id"),
+              nullableEnvironmentId(id(resultSet, "route_key")),
               resultSet.getBoolean("invocation_ready"),
               resultSet.getBoolean("work_available"),
               nullableInstant(resultSet, "work_freshness_at"));
@@ -171,8 +170,8 @@ final class PostgresqlHarnessRows {
         : Timestamp.from(MillisecondTime.requireMillisecondPrecision(instant));
   }
 
-  private static EnvironmentId nullableEnvironmentId(Object value) {
-    return value == null ? null : EnvironmentId.of((UUID) value);
+  private static EnvironmentId nullableEnvironmentId(Long value) {
+    return value == null ? null : EnvironmentId.of(value);
   }
 
   private static Instant instant(ResultSet resultSet, String column) throws SQLException {
@@ -184,12 +183,8 @@ final class PostgresqlHarnessRows {
     return value == null ? null : value.toInstant();
   }
 
-  static UUID uuid(ResultSet resultSet, String column) throws SQLException {
-    return resultSet.getObject(column, UUID.class);
-  }
-
-  static UUID nullableUuid(ResultSet resultSet, String column) throws SQLException {
-    return resultSet.getObject(column, UUID.class);
+  static Long id(ResultSet resultSet, String column) throws SQLException {
+    return resultSet.getObject(column, Long.class);
   }
 
   private static <T> T decodeNullable(String json, Decoder<T> decoder) {

@@ -1,12 +1,17 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
+import fun.fengwk.kkstudio.common.resource.ResourceUri;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.ResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.result.ToolOutputLimit;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.ToolResultSizeLimits;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
@@ -27,14 +32,32 @@ final class TerminalResultPlan {
   private static final Pattern CANONICAL_MEDIA_TYPE =
       Pattern.compile("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+");
 
+  static final String TEXT_ARTIFACT_LINKS = "textArtifactLinks";
+
   private TerminalResultPlan() {}
 
   /** 规划完整终态化结果：分类 → 文本投影 → canonical JSON 尺寸核验。 */
   static Plan plan(String toolName, ToolResult result, int maxOutputBytes) {
     List<TextPiece> textPieces = classifyContents(result.contents(), maxOutputBytes);
     Plan plan = assemble(result.contents(), textToStore(toolName, textPieces, maxOutputBytes));
-    requireTerminalSize(result, plan.contents());
-    return plan;
+    String details = result.detailsJson();
+    if (plan.storedText() != null) {
+      var links =
+          ResourceUri.referencedFiles(
+              new String(plan.storedText().bytes(), StandardCharsets.UTF_8));
+      if (!links.isEmpty()) {
+        var node = (ObjectNode) JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, details);
+        if (node.has(TEXT_ARTIFACT_LINKS)) {
+          throw new IllegalArgumentException("tool result details contain a reserved field");
+        }
+        var metadata = node.putArray(TEXT_ARTIFACT_LINKS);
+        links.forEach(token -> metadata.add(ResourceRef.sessionResourceUri(token)));
+        details = node.toString();
+      }
+    }
+    requireTerminalSize(
+        new ToolResult(result.toolCallId(), plan.contents(), result.error(), details));
+    return new Plan(plan.contents(), plan.storedText(), details);
   }
 
   /** 逐项校验内容形状并收集文本片段；顺序与错误上下文都由原始 content 下标决定。 */
@@ -67,7 +90,7 @@ final class TerminalResultPlan {
       throw new IllegalArgumentException(
           "resource at index " + index + " must declare size and sha256");
     }
-    if (ref.sessionBlobId() == null) {
+    if (ref.fileToken() == null) {
       if (ref.blobUploadId() == null) {
         throw new IllegalArgumentException(
             "resource at index " + index + " must be a staged upload or a session resource");
@@ -132,7 +155,7 @@ final class TerminalResultPlan {
   /** 外化时在首个文本位置放入资源引用并移除其余文本，非文本内容保持原有顺序。 */
   private static Plan assemble(List<ResultContent> source, StoredText stored) {
     if (stored == null) {
-      return new Plan(source, null);
+      return new Plan(source, null, null);
     }
     List<ResultContent> contents = new ArrayList<>();
     for (int index = 0; index < source.size(); index++) {
@@ -143,13 +166,11 @@ final class TerminalResultPlan {
         contents.add(resource);
       }
     }
-    return new Plan(contents, stored);
+    return new Plan(contents, stored, null);
   }
 
   /** 投影结果的 canonical JSON 必须在 1 MiB 内；超限是确定性拒绝，必须在任何写入之前抛出。 */
-  private static void requireTerminalSize(ToolResult result, List<ResultContent> projected) {
-    ToolResult projectedResult =
-        new ToolResult(result.toolCallId(), projected, result.error(), result.detailsJson());
+  private static void requireTerminalSize(ToolResult projectedResult) {
     if (ToolResultJsonCodec.exceedsEncodedUtf8Bytes(
         projectedResult, ToolResultSizeLimits.MAX_TERMINAL_RESULT_UTF8_BYTES)) {
       throw new IllegalArgumentException(
@@ -169,11 +190,11 @@ final class TerminalResultPlan {
   private static ResourceRef plannedReference(
       String mediaType, String name, Long size, String sha256) {
     return new ResourceRef(
-        ResourceRef.blobUploadUri(new UUID(0L, 0L)), mediaType, name, size, sha256);
+        ResourceRef.sessionResourceUri(new UUID(0L, 0L)), mediaType, name, size, sha256);
   }
 
   /** 已完成的只读计划；{@code storedText} 非空时，{@code contents} 中对应位置是待写入资源的占位引用。 */
-  record Plan(List<ResultContent> contents, StoredText storedText) {}
+  record Plan(List<ResultContent> contents, StoredText storedText, String detailsJson) {}
 
   /** 需要写成一个 managed Resource 的完整文本投影；{@code index} 之前没有文本，因此在原始与投影内容中位置相同。 */
   record StoredText(

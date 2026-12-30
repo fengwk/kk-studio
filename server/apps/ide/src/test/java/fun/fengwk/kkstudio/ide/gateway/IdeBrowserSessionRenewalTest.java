@@ -49,12 +49,12 @@ import java.util.UUID;
 
 /** Probes and renewals share the owner clock; proof queries cannot revive invalid credentials. */
 class IdeBrowserSessionRenewalTest {
-  private static final EnvironmentId ENV = EnvironmentId.of(UUID.randomUUID());
+  private static final EnvironmentId ENV = EnvironmentId.of(9007199254740993L);
   private static final UUID VIEW = UUID.randomUUID();
   private static final UUID EVENT_NODE = UUID.randomUUID();
   private static final UUID CONNECTION = UUID.randomUUID();
   private static final UUID BROWSER_SESSION = UUID.randomUUID();
-  private static final UUID USER = UUID.randomUUID();
+  private static final Long USER = 9007199254740993L;
   private static final UUID LOGIN_SESSION = UUID.randomUUID();
   private static final String PUBLIC_KEY = "A".repeat(43);
   private static final DaemonConnectionIdentity IDENTITY =

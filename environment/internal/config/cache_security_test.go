@@ -18,7 +18,7 @@ func TestLoadCardConfigFallsBackFromSymlinkCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin, publicKey := "https://studio.example", "card-key"
-	base, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey)
+	base, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, testDeploymentID, origin, publicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestLoadCardConfigFallsBackFromSymlinkCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := filepath.Join(targetDir, "target.json")
-	if err := native.WritePrivateFile(target, []byte(`{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{}}`)); err != nil {
+	if err := native.WritePrivateFile(target, []byte(`{"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{}}`)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, base.ConfigPath); err != nil {
@@ -37,7 +37,7 @@ func TestLoadCardConfigFallsBackFromSymlinkCache(t *testing.T) {
 		}
 		t.Fatal(err)
 	}
-	got, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey)
+	got, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, testDeploymentID, origin, publicKey)
 	if err != nil || got.ConfigVersion != -1 {
 		t.Fatalf("symlink cache did not fall back to fresh configuration: %+v, %v", got, err)
 	}
@@ -53,12 +53,12 @@ func TestLoadCardConfigFallsBackFromIncorrectCachePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin, publicKey := "https://studio.example", "card-key"
-	base, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey)
+	base, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, testDeploymentID, origin, publicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	proxy := "http://proxy.example:8080"
-	encoded, err := EncodeConfigurationCache(cardConfigTestEnvironmentID, 0, foundationTestConfiguration(nil, &proxy))
+	encoded, err := EncodeConfigurationCache(cardConfigTestEnvironmentID, testDeploymentID, 0, foundationTestConfiguration(nil, &proxy))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestLoadCardConfigFallsBackFromIncorrectCachePermissions(t *testing.T) {
 	if err := os.Chmod(base.ConfigPath, 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, origin, publicKey)
+	got, err := LoadCardConfig(dataDir, t.TempDir(), cardConfigTestEnvironmentID, testDeploymentID, origin, publicKey)
 	if err != nil || got.ConfigVersion != -1 {
 		t.Fatalf("non-private cache did not fall back to fresh configuration: %+v, %v", got, err)
 	}

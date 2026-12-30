@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,16 +21,19 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
+import java.util.List;
+import java.util.Map;
 
 /**
  * {@code session_blob_ref} 显式 manager 的 PostgreSQL 集成测试。
@@ -49,12 +53,13 @@ import java.util.UUID;
     })
 class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
 
-  private static final UUID SESSION_A = new UUID(0L, 1L);
-  private static final UUID SESSION_B = new UUID(0L, 2L);
+  private static final Long SESSION_A = 101L;
+  private static final Long SESSION_B = 102L;
 
   @Autowired private StorageUploadService storageUploadService;
   @Autowired private StorageBlobManager storageBlobManager;
   @Autowired private SessionBlobRefManager refManager;
+  @Autowired private StorageFileGrants grants;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
@@ -83,7 +88,7 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
   }
 
   /** session_blob_ref.session_id 是 RESTRICT FK：先建真实 session 行。 */
-  private void seedSession(UUID sessionId) {
+  private void seedSession(Long sessionId) {
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         sessionId,
@@ -91,9 +96,49 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
   }
 
   @Test
+  void grantsRequireFormalHoldsAndDoNotReviveAfterDeduplication() {
+    byte[] content = "grant-lifecycle".getBytes(StandardCharsets.UTF_8);
+    Long blobId = Long.valueOf(storage.completeFirstUpload(content));
+    assertThrows(DomainException.class, () -> tx.execute(status -> grants.issue(blobId)));
+
+    var token =
+        tx.execute(
+            status -> {
+              refManager.retainRef(SESSION_A, blobId);
+              refManager.retainRef(SESSION_B, blobId);
+              return grants.issue(blobId);
+            });
+    assertEquals(4, token.version());
+    assertEquals(blobId, grants.resolve(token).orElseThrow());
+    assertEquals(Map.of(token, blobId), grants.resolveAll(List.of(token, TestIds.key(1), token)));
+    assertEquals(
+        Sha256.hex(token.toString()),
+        jdbc.queryForObject(
+            "select token_hash from storage_file_grant where blob_id = ?", String.class, blobId));
+
+    tx.executeWithoutResult(status -> refManager.releaseRef(SESSION_A, blobId));
+    assertEquals(blobId, grants.resolve(token).orElseThrow());
+    tx.executeWithoutResult(
+        status -> {
+          refManager.releaseRef(SESSION_B, blobId);
+          assertTrue(grants.resolve(token).isEmpty());
+          status.setRollbackOnly();
+        });
+    assertEquals(blobId, grants.resolve(token).orElseThrow());
+    tx.executeWithoutResult(status -> refManager.releaseRef(SESSION_B, blobId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from storage_file_grant where blob_id = ?", Integer.class, blobId));
+    assertEquals(blobId, Long.valueOf(storage.completeFirstUpload(content)));
+    tx.executeWithoutResult(status -> refManager.retainRef(SESSION_A, blobId));
+    assertTrue(grants.resolve(token).isEmpty());
+  }
+
+  @Test
   void retainAndReleaseMaintainExactlyOneRefCountPerRefRow() {
     String blobId = storage.completeFirstUpload("ref-accounting".getBytes(StandardCharsets.UTF_8));
-    UUID blobUuid = UUID.fromString(blobId);
+    Long blobUuid = Long.valueOf(blobId);
 
     tx.execute(
         status -> {
@@ -161,10 +206,10 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
     StorageUploadReadyDTO ready =
         (StorageUploadReadyDTO)
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId())));
-    UUID uploadUuid = UUID.fromString(ready.getId());
-    UUID blobUuid = UUID.fromString(ready.getBlobId());
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId())));
+    Long uploadUuid = Long.valueOf(ready.getId());
+    Long blobUuid = Long.valueOf(ready.getBlobId());
     s3Storage.putDirect(StorageObjectKeys.blobPreview(blobUuid), content, "image/webp");
     assertTrue(s3Storage.hasObject(StorageObjectKeys.blobOriginal(blobUuid)));
     assertTrue(s3Storage.hasObject(StorageObjectKeys.blobPreview(blobUuid)));
@@ -216,7 +261,7 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
         () ->
             tx.execute(
                 status -> {
-                  refManager.retainRef(SESSION_A, UUID.randomUUID());
+                  refManager.retainRef(SESSION_A, nextId());
                   return null;
                 }));
     assertEquals(
@@ -228,7 +273,7 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
   @Test
   void retainRefRejectsDeletingBlobWithNotFound() {
     String blobId = storage.completeFirstUpload("deleting".getBytes(StandardCharsets.UTF_8));
-    UUID blobUuid = UUID.fromString(blobId);
+    Long blobUuid = Long.valueOf(blobId);
     jdbc.update("update storage_blob set ref_count = 0 where id = ?", blobUuid);
     DomainException error =
         assertThrows(
@@ -246,10 +291,8 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
   @Test
   void mandatoryPropagationRejectsCallsOutsideTransaction() {
     assertThrows(
-        IllegalTransactionStateException.class,
-        () -> refManager.retainRef(SESSION_A, UUID.randomUUID()));
+        IllegalTransactionStateException.class, () -> refManager.retainRef(SESSION_A, nextId()));
     assertThrows(
-        IllegalTransactionStateException.class,
-        () -> refManager.releaseRef(SESSION_A, UUID.randomUUID()));
+        IllegalTransactionStateException.class, () -> refManager.releaseRef(SESSION_A, nextId()));
   }
 }

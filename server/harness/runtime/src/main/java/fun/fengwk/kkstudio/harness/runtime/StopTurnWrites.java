@@ -31,7 +31,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Stop 的 durable 写入：在途 Turn 正常闭合，无模型停止写非模型 STOP 控制边界，并物化排队中的系统通知。
@@ -57,9 +56,9 @@ final class StopTurnWrites {
   private StopTurnWrites() {}
 
   /** 单个节点收敛后的状态与其停止边界（无自有停止边界的共享 open Turn 分支为空）。 */
-  record NodeStop(ThreadState thread, UUID stopBoundaryEntryId) {}
+  record NodeStop(ThreadState thread, Long stopBoundaryEntryId) {}
 
-  record MaterializedNotifications(UUID headEntryId, long inputThroughSequence) {}
+  record MaterializedNotifications(Long headEntryId, long inputThroughSequence) {}
 
   /**
    * 空闲（无 live Invocation）Stop：不伪造 TURN_START/TURN_END。本 Thread 开放压缩区间先以 COMPACTION_END(STOPPED)
@@ -96,7 +95,7 @@ final class StopTurnWrites {
                         && thread.id().equals(start.ownerThreadId()))
             .orElse(false)) {
       Entry openCompaction = path.openCompactionStart().orElseThrow();
-      UUID compactionEndId = tx.nextId();
+      Long compactionEndId = tx.nextId();
       Entry compactionEnd =
           new Entry(
               compactionEndId,
@@ -131,8 +130,8 @@ final class StopTurnWrites {
       HistoryNormalization.StopClose close,
       Instant now,
       TurnEndReason reason) {
-    UUID sessionId = path.root().sessionId();
-    UUID parentId = path.head().id();
+    Long sessionId = path.root().sessionId();
+    Long parentId = path.head().id();
     if (close == HistoryNormalization.StopClose.APPEND_CANCEL_BARRIER) {
       parentId = insertCancelBarrier(tx, sessionId, parentId, now, reason);
     }
@@ -158,7 +157,7 @@ final class StopTurnWrites {
       Instant now,
       long inputThroughSequence,
       TurnEndReason reason) {
-    UUID stopEntryId = tx.nextId();
+    Long stopEntryId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -176,12 +175,12 @@ final class StopTurnWrites {
   private static NodeStop closeStopped(
       HarnessStore.Transaction tx,
       ThreadState thread,
-      UUID parentId,
-      UUID turnStartEntryId,
+      Long parentId,
+      Long turnStartEntryId,
       Instant now,
       long inputThroughSequence,
       TurnEndReason reason) {
-    UUID turnEndId = tx.nextId();
+    Long turnEndId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -196,13 +195,13 @@ final class StopTurnWrites {
   }
 
   /** 取消屏障 Entry：ASSISTANT_ERROR(CANCELLED)，不携 provider replay state。 */
-  private static UUID insertCancelBarrier(
+  private static Long insertCancelBarrier(
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID parentId,
+      Long sessionId,
+      Long parentId,
       Instant now,
       TurnEndReason reason) {
-    UUID barrierId = tx.nextId();
+    Long barrierId = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -215,7 +214,7 @@ final class StopTurnWrites {
     return barrierId;
   }
 
-  static boolean isOwnedBy(Entry openTurn, UUID threadId) {
+  static boolean isOwnedBy(Entry openTurn, Long threadId) {
     return openTurn.payload() instanceof TurnStartPayload start
         && threadId.equals(start.ownerThreadId());
   }
@@ -230,7 +229,7 @@ final class StopTurnWrites {
     return stopped;
   }
 
-  static boolean isForeignOpenTurn(EntryPath path, UUID threadId) {
+  static boolean isForeignOpenTurn(EntryPath path, Long threadId) {
     return path.openTurnStart().filter(turn -> !isOwnedBy(turn, threadId)).isPresent();
   }
 
@@ -256,7 +255,7 @@ final class StopTurnWrites {
         path.openTurn()
             .orElseThrow(() -> new IllegalStateException("model stop requires an open TURN_START"));
     Entry turn = openTurn.start();
-    UUID barrierId = driverStop.barrierEntryId();
+    Long barrierId = driverStop.barrierEntryId();
     if (barrierId == null) {
       if (!isOwnedBy(turn, thread.id())
           || HistoryNormalization.stopClose(openTurn)
@@ -270,8 +269,8 @@ final class StopTurnWrites {
         tx, thread, barrierId, turn.id(), now, thread.inputThroughSequence(), reason);
   }
 
-  /** 活动 Tool batch 的结果收敛：每个 sibling 落成终态 ToolResult，并删除 child 行。 */
-  static UUID settleTools(
+  /** 将活动 Tool batch 的每个 sibling 写成终态 ToolResult；调用方清理已有子行。 */
+  static Long settleTools(
       HarnessStore.Transaction tx,
       EntryPath path,
       ThreadContext.ToolActive active,
@@ -284,7 +283,7 @@ final class StopTurnWrites {
         reason == TurnEndReason.ACCESS_REVOKED
             ? TOOL_ACCESS_REVOKED_UNKNOWN_ERROR
             : TOOL_UNKNOWN_ERROR;
-    UUID parentId = active.assistant().id();
+    Long parentId = active.assistant().id();
     for (ToolInvocation sibling : active.siblings()) {
       ToolInvocation terminal =
           switch (sibling.status()) {
@@ -299,7 +298,6 @@ final class StopTurnWrites {
               tx, path.root().sessionId(), parentId, terminal, imageInputTier, now);
       parentId = applied.headEntryId();
     }
-    tx.tools().deleteByIds(active.siblings().stream().map(ToolInvocation::id).toList());
     return parentId;
   }
 
@@ -307,10 +305,10 @@ final class StopTurnWrites {
       HarnessStore.Transaction tx,
       ThreadState thread,
       EntryPath path,
-      UUID parentId,
+      Long parentId,
       Instant now,
       TurnEndReason reason) {
-    UUID turnStartEntryId =
+    Long turnStartEntryId =
         path.openTurnStart()
             .orElseThrow(() -> new IllegalStateException("tool stop requires an open TURN_START"))
             .id();
@@ -319,12 +317,12 @@ final class StopTurnWrites {
   }
 
   /** 把 Thread 置为 STOPPED 并推进 head；输入水位、nextCommandSequence 不变，version 严格 +1。 */
-  static ThreadState advanceStopped(ThreadState thread, UUID headEntryId, Instant now) {
+  static ThreadState advanceStopped(ThreadState thread, Long headEntryId, Instant now) {
     return advanceStopped(thread, headEntryId, thread.inputThroughSequence(), now);
   }
 
   private static ThreadState advanceStopped(
-      ThreadState thread, UUID headEntryId, long inputThroughSequence, Instant now) {
+      ThreadState thread, Long headEntryId, long inputThroughSequence, Instant now) {
     ThreadState next =
         new ThreadState(
             thread.id(),
@@ -372,7 +370,7 @@ final class StopTurnWrites {
   private static MaterializedNotifications appendQueuedNotifications(
       HarnessStore.Transaction tx,
       ThreadState thread,
-      UUID head,
+      Long head,
       List<ThreadCommand> notifications,
       Instant now) {
     long inputThroughSequence =

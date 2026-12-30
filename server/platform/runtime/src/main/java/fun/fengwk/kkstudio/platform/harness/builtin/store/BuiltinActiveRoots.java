@@ -6,7 +6,6 @@ import org.springframework.stereotype.Repository;
 import fun.fengwk.kkstudio.platform.harness.store.DriverActivity;
 
 import java.util.List;
-import java.util.UUID;
 
 @Repository
 public class BuiltinActiveRoots implements DriverActivity {
@@ -17,7 +16,7 @@ public class BuiltinActiveRoots implements DriverActivity {
   }
 
   @Override
-  public List<UUID> activeRootsAfter(UUID after, int limit) {
+  public List<Long> activeRootsAfter(Long after, int limit) {
     return jdbc.sql(
             """
         select distinct t.root_thread_id from builtin_model_invocation m
@@ -27,12 +26,12 @@ public class BuiltinActiveRoots implements DriverActivity {
         """)
         .param("after", after)
         .param("limit", limit)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
   @Override
   public String waitingThreadsSql() {
-    return "select null::uuid as thread_id where false";
+    return "select null::bigint as thread_id where false";
   }
 }

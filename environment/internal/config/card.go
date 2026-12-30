@@ -9,11 +9,15 @@ import (
 	"path/filepath"
 
 	"github.com/fengwk/kk-studio/environment/internal/native"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
 
 // LoadCardConfig starts from the card identity, loads its private foundation cache and resolves the
 // distribution. Capability configuration is never loaded from disk.
-func LoadCardConfig(dataDir, distribution, id, origin, publicKey string) (DaemonConfig, error) {
+func LoadCardConfig(dataDir, distribution string, id int64, deploymentID, origin, publicKey string) (DaemonConfig, error) {
+	if id <= 0 || !uuid.Canonical(deploymentID) {
+		return DaemonConfig{}, errors.New("invalid card scope")
+	}
 	if distribution == "" {
 		executable, err := os.Executable()
 		if err != nil {
@@ -30,7 +34,7 @@ func LoadCardConfig(dataDir, distribution, id, origin, publicKey string) (Daemon
 	}
 	issuer := sha256.Sum256([]byte(origin + "\x00" + publicKey))
 	cache := filepath.Join(dataDir, fmt.Sprintf("configuration-%x.json", issuer))
-	initial := DaemonConfig{EnvironmentID: id, ConfigVersion: -1, DataDir: dataDir, ConfigPath: cache, DistributionDir: distribution}
+	initial := DaemonConfig{EnvironmentID: id, DeploymentID: deploymentID, ConfigVersion: -1, DataDir: dataDir, ConfigPath: cache, DistributionDir: distribution}
 	if err := native.VerifyPrivateFile(cache); err == nil {
 		cached, loadErr := loadConfigurationCache(initial)
 		if loadErr == nil {

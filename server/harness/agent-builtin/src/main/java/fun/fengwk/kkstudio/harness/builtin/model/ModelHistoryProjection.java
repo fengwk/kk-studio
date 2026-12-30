@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.harness.runtime.history.HistoryBodyMessages;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 压缩感知的历史投影：把不可变 {@link EntryPath} 投影为 Provider messages，不改写 durable 历史。
@@ -282,7 +281,7 @@ final class ModelHistoryProjection {
     return new AgentMessage(message.role(), contents);
   }
 
-  private static int indexOfId(List<Entry> entries, UUID entryId) {
+  private static int indexOfId(List<Entry> entries, Long entryId) {
     for (int index = 0; index < entries.size(); index++) {
       if (entries.get(index).id().equals(entryId)) {
         return index;

@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentLocalRuntimeDTO;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Owner-only Environment local runtime probing HTTP API. */
 @RestController
@@ -31,7 +30,7 @@ public class EnvironmentLocalResourcesController {
   /** Probe every supported Local runtime through the current READY Daemon. */
   @GetMapping("/api/platform/environments/{environmentId}/local-runtimes")
   public ResponseEntity<List<EnvironmentLocalRuntimeDTO>> listLocalRuntimes(
-      @PathVariable UUID environmentId, StudioPrincipal principal) {
+      @PathVariable Long environmentId, StudioPrincipal principal) {
     EnvironmentOwnership.require(access, environmentId, principal);
     var stamp =
         hosts

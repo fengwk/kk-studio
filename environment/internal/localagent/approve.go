@@ -3,6 +3,7 @@ package localagent
 import (
 	"context"
 	"encoding/json"
+	"google.golang.org/protobuf/proto"
 
 	p "github.com/fengwk/kk-studio/environment/internal/protocol"
 )
@@ -13,8 +14,10 @@ const maxApprovalReason = 4 << 10
 // It keeps no receipt: the bridge never reuses an approval ID, so a repeated decision
 // reports a settled approval instead of granting another one.
 func (s *Service) approve(ctx context.Context, action *p.LocalTurnApprove, out *p.LocalTurnResult) *p.LocalTurnResult {
-	out.ExecutionId = action.GetExecutionId()
-	r := s.records[out.RunId]
+	if executionID := action.GetExecutionId(); executionID > 0 {
+		out.ExecutionId = proto.Int64(executionID)
+	}
+	r := s.records[out.GetRunId()]
 	if r == nil || action.GetExecutionId() != r.Authorization.ExecutionId {
 		out.ErrorCode = "UNKNOWN_EXECUTION"
 		return out
@@ -25,14 +28,14 @@ func (s *Service) approve(ctx context.Context, action *p.LocalTurnApprove, out *
 		out.ErrorCode = "INVALID_INPUT"
 		return out
 	}
-	live := s.live[out.RunId]
+	live := s.live[out.GetRunId()]
 	if live == nil || r.Terminal != nil {
 		out.ErrorCode = "NOT_ACTIVE"
 		return out
 	}
 	s.mu.Unlock()
 	result, err := executeInteraction(ctx, &interactAction{invoke: func(ctx context.Context) (ControlResult, error) {
-		return s.host.Approve(ctx, out.RunId, action.GetApprovalId(), decision, action.GetReason())
+		return s.host.Approve(ctx, out.GetRunId(), action.GetApprovalId(), decision, action.GetReason())
 	}}, live)
 	_, code := classifyControlResult(result, err)
 	s.mu.Lock()

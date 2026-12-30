@@ -9,8 +9,6 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessSystemSectionDTO;
 import fun.fengwk.kkstudio.platform.harness.thread.SystemSectionService;
 
-import java.util.UUID;
-
 /** Serves saved SYSTEM section text on demand after authorizing its source owner. */
 @RestController
 @RequestMapping("/api/harness/sessions/{sessionId}/entries")
@@ -23,10 +21,12 @@ public class HarnessSessionSystemSectionController {
 
   @GetMapping("/{entryId}/system/{section}")
   public HarnessSystemSectionDTO systemSection(
-      @PathVariable UUID sessionId,
-      @PathVariable UUID entryId,
+      @PathVariable("sessionId") String sessionIdText,
+      @PathVariable("entryId") String entryIdText,
       @PathVariable String section,
       StudioPrincipal principal) {
+    Long sessionId = HarnessRuntimeRequestMapper.parseId(sessionIdText, "sessionId");
+    Long entryId = HarnessRuntimeRequestMapper.parseId(entryIdText, "entryId");
     return sections.read(principal, sessionId, entryId, section);
   }
 }

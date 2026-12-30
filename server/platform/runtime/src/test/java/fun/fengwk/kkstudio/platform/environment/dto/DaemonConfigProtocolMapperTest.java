@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalAgentConfiguration;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LspConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpConfiguration;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 
@@ -35,20 +34,15 @@ class DaemonConfigProtocolMapperTest {
   }
 
   @Test
-  void projectsLspAndLocalAgentAsCapabilityConfigs() throws Exception {
+  void projectsLocalAgentWithoutLspConfiguration() throws Exception {
     DaemonConfigDTO config =
-        DaemonConfigCodec.read(
-            "{\"lsp\":{\"servers\":{\"go\":{\"command\":[\"gopls\"],"
-                + "\"extensions\":[\".go\"]}}},"
-                + "\"localAgent\":{\"maxConcurrentSessions\":12}}");
+        DaemonConfigCodec.read("{\"localAgent\":{\"maxConcurrentSessions\":12}}");
 
     var capabilityConfigs = DaemonConfigProtocolMapper.toCapabilityConfigs(config);
-    LspConfiguration lsp = LspConfiguration.parseFrom(capabilityConfigs.get("lsp"));
     LocalAgentConfiguration localAgent =
         LocalAgentConfiguration.parseFrom(capabilityConfigs.get("local-agent"));
 
-    assertEquals("go", lsp.getServers(0).getId());
-    assertEquals(List.of("gopls"), lsp.getServers(0).getCommandList());
+    assertEquals(Set.of("local-agent", "mcp"), capabilityConfigs.keySet());
     assertEquals(12, localAgent.getMaxConcurrentSessions());
     assertTrue(DaemonConfigProtocolMapper.toProtocol(config).getAllFields().isEmpty());
   }
@@ -57,9 +51,7 @@ class DaemonConfigProtocolMapperTest {
   void emitsEmptyPayloadsForOmittedCapabilitiesSoAppliedConfigsCanBeCleared() throws Exception {
     DaemonConfigDTO configured =
         DaemonConfigCodec.read(
-            "{\"lsp\":{\"servers\":{\"go\":{\"command\":[\"gopls\"],"
-                + "\"extensions\":[\".go\"]}}},"
-                + "\"localAgent\":{\"maxConcurrentSessions\":12},"
+            "{\"localAgent\":{\"maxConcurrentSessions\":12},"
                 + "\"mcpServers\":{\"api\":{\"type\":\"http\","
                 + "\"url\":\"https://mcp.example/api\"}}}");
     Map<String, ByteString> current = DaemonConfigProtocolMapper.toCapabilityConfigs(configured);
@@ -67,12 +59,10 @@ class DaemonConfigProtocolMapperTest {
         DaemonConfigProtocolMapper.toCapabilityConfigs(
             DaemonConfigCodec.validate(new DaemonConfigDTO()));
 
-    assertEquals(Set.of("lsp", "local-agent", "mcp"), cleared.keySet());
+    assertEquals(Set.of("local-agent", "mcp"), cleared.keySet());
     assertEquals(current.keySet(), cleared.keySet());
-    assertNotEquals(current.get("lsp"), cleared.get("lsp"));
     assertNotEquals(current.get("local-agent"), cleared.get("local-agent"));
     assertNotEquals(current.get("mcp"), cleared.get("mcp"));
-    assertEquals(LspConfiguration.getDefaultInstance().toByteString(), cleared.get("lsp"));
     assertEquals(
         LocalAgentConfiguration.newBuilder().setMaxConcurrentSessions(4).build().toByteString(),
         cleared.get("local-agent"));
@@ -80,16 +70,7 @@ class DaemonConfigProtocolMapperTest {
   }
 
   @Test
-  void mapsEnabledLspAndMcpFieldsAndOmitsDisabledServers() throws Exception {
-    DaemonLspServerConfiguration lspServer = new DaemonLspServerConfiguration();
-    lspServer.setCommand(List.of("gopls"));
-    lspServer.setEnv(Map.of("GOFLAGS", "-mod=readonly"));
-    DaemonLspServerConfiguration disabledLspServer = new DaemonLspServerConfiguration();
-    disabledLspServer.setEnabled(false);
-    disabledLspServer.setCommand(List.of("ignored"));
-    DaemonLspConfiguration lsp = new DaemonLspConfiguration();
-    lsp.setServers(Map.of("go", lspServer, "disabled", disabledLspServer));
-
+  void mapsEnabledMcpFieldsAndOmitsDisabledServers() throws Exception {
     DaemonMcpServerConfiguration stdio = new DaemonMcpServerConfiguration();
     stdio.setType("stdio");
     stdio.setCommand("mcp-search");
@@ -105,18 +86,13 @@ class DaemonConfigProtocolMapperTest {
     disabledMcp.setUrl("https://ignored.example/mcp");
     disabledMcp.setEnabled(false);
     DaemonConfigDTO config = new DaemonConfigDTO();
-    config.setLsp(lsp);
     config.setLocalAgent(new DaemonLocalAgentConfiguration());
     config.setMcpServers(Map.of("search", stdio, "disabled", disabledMcp));
 
     Map<String, ByteString> capabilityConfigs =
         DaemonConfigProtocolMapper.toCapabilityConfigs(config);
-    LspConfiguration lspProtocol = LspConfiguration.parseFrom(capabilityConfigs.get("lsp"));
     McpConfiguration mcpProtocol = McpConfiguration.parseFrom(capabilityConfigs.get("mcp"));
 
-    assertEquals(1, lspProtocol.getServersCount());
-    assertEquals("go", lspProtocol.getServers(0).getId());
-    assertEquals("-mod=readonly", lspProtocol.getServers(0).getEnvMap().get("GOFLAGS"));
     assertEquals(1, mcpProtocol.getServersCount());
     var stdioProtocol = mcpProtocol.getServers(0);
     assertEquals(60, stdioProtocol.getTimeoutSeconds());

@@ -28,8 +28,7 @@ import java.util.UUID;
  */
 class EnvironmentOwnerRoutesPostgresIntegrationTest extends PostgresSchemaSupport {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("1");
   private static final UUID NODE_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID NODE_B = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final String SECRET = "test-cluster-secret-0123456789abcdef";
@@ -48,13 +47,13 @@ class EnvironmentOwnerRoutesPostgresIntegrationTest extends PostgresSchemaSuppor
         new SingleConnectionDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
     this.jdbcClient = JdbcClient.create(dataSource);
-    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbcClient);
+    Long ownerId = EnvironmentTestFixtures.insertOwner(jdbcClient);
     jdbcClient
         .sql(
             "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
                 + " values (?, ?, 'cluster-env', null, repeat('a', 64),"
                 + " '{\"bashExecutable\":null,"
-                + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)")
+                + "\"proxyUrl\":null}'::jsonb, 0)")
         .params(ENV.value(), ownerId)
         .update();
   }

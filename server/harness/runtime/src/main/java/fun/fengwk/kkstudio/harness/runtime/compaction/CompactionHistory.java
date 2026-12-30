@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 自动压缩规划与手动压缩共用的 closed-turn 与 history 事实投影。
@@ -73,7 +72,7 @@ public final class CompactionHistory {
   }
 
   /** 按 startEntryId 查找对应的压缩协调区间事实。 */
-  public static Compactions.CompactionSpan compactionAtStart(EntryPath path, UUID startEntryId) {
+  public static Compactions.CompactionSpan compactionAtStart(EntryPath path, Long startEntryId) {
     Objects.requireNonNull(path, "path");
     Objects.requireNonNull(startEntryId, "startEntryId");
     for (Compactions.CompactionSpan span : Compactions.scan(path)) {
@@ -157,7 +156,7 @@ public final class CompactionHistory {
     return false;
   }
 
-  private static Entry findEntry(List<Entry> entries, UUID id) {
+  private static Entry findEntry(List<Entry> entries, Long id) {
     for (Entry entry : entries) {
       if (entry.id().equals(id)) {
         return entry;
@@ -190,7 +189,7 @@ public final class CompactionHistory {
   }
 
   /** 查找 entry 在列表中的下标。 */
-  private static int indexOfEntry(List<Entry> entries, UUID entryId) {
+  private static int indexOfEntry(List<Entry> entries, Long entryId) {
     Objects.requireNonNull(entries, "entries");
     Objects.requireNonNull(entryId, "entryId");
     for (int i = 0; i < entries.size(); i++) {

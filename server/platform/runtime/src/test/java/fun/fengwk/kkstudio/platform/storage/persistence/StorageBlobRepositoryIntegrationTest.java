@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage.persistence;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -19,7 +20,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -140,7 +140,7 @@ class StorageBlobRepositoryIntegrationTest {
         release.setObject(1, old.getId());
         assertThat(release.executeUpdate()).isEqualTo(1);
       }
-      Future<UUID> resolved = executor.submit(() -> repository.retainOrInsertActive(candidate));
+      Future<Long> resolved = executor.submit(() -> repository.retainOrInsertActive(candidate));
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
       boolean blocked = false;
       while (System.nanoTime() < deadline && !blocked) {
@@ -189,7 +189,7 @@ class StorageBlobRepositoryIntegrationTest {
 
   private StorageBlob blob(int seed) {
     StorageBlob blob = new StorageBlob();
-    blob.setId(UUID.randomUUID());
+    blob.setId(nextId());
     blob.setSha256(String.format("%064d", seed));
     blob.setSizeBytes(1024L);
     blob.setMediaType("image/png");

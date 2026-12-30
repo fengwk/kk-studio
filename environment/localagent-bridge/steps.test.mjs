@@ -67,6 +67,18 @@ test('randomized boundaries preserve frame ordering and all tool calls', () => {
   }
 });
 
+test('failed and aborted automatic compactions do not split a step', () => {
+  const frames = [];
+  const steps = new Steps((type, fields) => frames.push({ type, ...fields }), 'pi');
+  steps.text('text', 'before');
+  for (const outcome of ['failed', 'aborted']) steps.event({ kind: 'compaction_ended', outcome });
+  steps.text('text', 'after');
+  steps.close(false);
+  assert.equal(steps.compactions, 0);
+  assert.deepEqual(frames.map(f => f.type), ['text', 'step']);
+  assert.equal(frames[0].text, 'beforeafter');
+});
+
 test('automatic compaction stays between steps and does not predict continuation', () => {
   const { steps, frames } = harness();
   steps.text('text', 'before');

@@ -48,18 +48,17 @@ import java.util.UUID;
 /** 意图：bootstrap 与数据面只接受权威快照中仍匹配的 cookie；handler 只看 cookie 与快照，不维护第二份授权真相。 */
 class IdeBrowserSessionHandlerAndAuthorizerTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final UUID BROWSER_SESSION =
       UUID.fromString("33333333-3333-4333-8333-333333333333");
   private static final UUID EVENT_NODE = UUID.fromString("44444444-4444-4444-8444-444444444444");
   private static final UUID CONNECTION = UUID.fromString("55555555-5555-4555-8555-555555555555");
   private static final UUID CLAIM = UUID.fromString("66666666-6666-4666-8666-666666666666");
-  private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long USER_ID = 9007199254740993L;
   private static final UUID LOGIN_SESSION = UUID.fromString("99999999-9999-4999-8999-999999999999");
   private static final String PUBLIC_KEY = "A".repeat(43);
-  private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
+  private static final Long CHAT_SPACE_ID = 9007199254740995L;
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
@@ -67,7 +66,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   private static final String IDE_ORIGIN = "https://ide.example.com";
   private static final StudioSessionDigest DIGEST = new StudioSessionDigest("a".repeat(64));
 
-  private static IdeBrowserSessionBinding binding(long epoch, String workspace, UUID chatSpaceId) {
+  private static IdeBrowserSessionBinding binding(long epoch, String workspace, Long chatSpaceId) {
     return new IdeBrowserSessionBinding(
         IDENTITY,
         VIEW.toString(),
@@ -310,7 +309,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
         .thenReturn(PRINCIPAL);
     HttpServletResponse otherEnvironmentResponse = mock(HttpServletResponse.class);
     otherEnvironment.handler.handleBootstrap(
-        EnvironmentId.parse("99999999-9999-4999-8999-999999999999"),
+        EnvironmentId.parse("9007199254740994"),
         VIEW,
         otherEnvironmentRequest,
         otherEnvironmentResponse);

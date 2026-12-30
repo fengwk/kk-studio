@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.storage.service;
 
 import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.POSTGRES;
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,7 +48,7 @@ import java.util.function.BooleanSupplier;
 /**
  * {@link StorageUploadOperationLock} 的真实 PostgreSQL 会话锁语义与有界并发准入测试。
  *
- * <p>不需要 Spring 上下文：直接连接共享测试容器，验证锁的独占性、释放与泄漏语义、专用物理连接有界并发准入、 总超时预算扣减、非阻塞跳过、异常归还、会话断开崩溃恢复以及 UUID ->
+ * <p>不需要 Spring 上下文：直接连接共享测试容器，验证锁的独占性、释放与泄漏语义、专用物理连接有界并发准入、 总超时预算扣减、非阻塞跳过、异常归还、会话断开崩溃恢复以及 Long ->
  * key 映射稳定性。锁的作用域是会话，因此这里每次 acquire 都是一条独立物理连接，与生产实现完全一致。
  */
 class StorageUploadOperationLockTest {
@@ -66,7 +67,7 @@ class StorageUploadOperationLockTest {
   /** 测试意图：同一 upload 的锁是独占的；close 后必须能重新获取，其它 upload（不同 key）不受影响，且不遗留会话。 */
   @Test
   void lockIsExclusivePerUploadAndReleasedOnClose() {
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     StorageUploadOperationLock.Handle held = lock.tryAcquire(uploadId);
     assertNotNull(held, "a free upload key must be acquired");
     try {
@@ -88,7 +89,7 @@ class StorageUploadOperationLockTest {
   void closeIsIdempotentAndReleasesPermitExactlyOnce() throws Exception {
     StorageUploadOperationLock singleSlotLock =
         new StorageUploadOperationLock(millis -> openConnection(), ACQUIRE_TIMEOUT, 1);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     StorageUploadOperationLock.Handle handle = singleSlotLock.acquire(uploadId);
 
     CountDownLatch start = new CountDownLatch(1);
@@ -122,7 +123,7 @@ class StorageUploadOperationLockTest {
   /** 测试意图：阻塞取锁必须有界 —— 被占用的锁在会话局部 {@code statement_timeout} 到点后以「上传忙」失败，绝不让请求线程无限挂起，且失败会话被关闭。 */
   @Test
   void blockedAcquireFailsBoundedInsteadOfHanging() {
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     StorageUploadOperationLock shortTimeoutLock =
         new StorageUploadOperationLock(millis -> openConnection(), Duration.ofMillis(400), 2);
     try (StorageUploadOperationLock.Handle held = lock.acquire(uploadId)) {
@@ -163,7 +164,7 @@ class StorageUploadOperationLockTest {
             },
             ACQUIRE_TIMEOUT,
             1);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     assertThrows(IllegalStateException.class, () -> flakyLock.acquire(uploadId));
     assertThrows(IllegalStateException.class, () -> flakyLock.tryAcquire(uploadId));
     IllegalStateException runtimeFailure =
@@ -180,21 +181,20 @@ class StorageUploadOperationLockTest {
   }
 
   /**
-   * 测试意图：UUID -> key 必须稳定（跨进程/跨版本一致），否则滚动发布期间不同节点会落到不同的锁上；namespace 固定且与 Harness 的 Join 准入锁（双 int
+   * 测试意图：Long -> key 必须稳定（跨进程/跨版本一致），否则滚动发布期间不同节点会落到不同的锁上；namespace 固定且与 Harness 的 Join 准入锁（双 int
    * 键空间的另一个使用者）不同，避免跨子域在同一把 advisory 锁上意外串行。
    */
   @Test
   void advisoryKeyIsStableAndNamespaced() {
     assertEquals(0x53544C4B, StorageUploadOperationLock.NAMESPACE);
-    UUID fixed = UUID.fromString("00000000-1111-2222-3333-444444444444");
-    assertEquals(1_431_660_134, StorageUploadOperationLock.advisoryKey(fixed));
+    Long fixed = 4294967496L;
+    assertEquals(201, StorageUploadOperationLock.advisoryKey(fixed));
     assertEquals(
         StorageUploadOperationLock.advisoryKey(fixed),
-        StorageUploadOperationLock.advisoryKey(UUID.fromString(fixed.toString())));
+        StorageUploadOperationLock.advisoryKey(Long.valueOf(fixed.toString())));
     assertNotEquals(
         StorageUploadOperationLock.advisoryKey(fixed),
-        StorageUploadOperationLock.advisoryKey(
-            UUID.fromString("00000000-1111-2222-3333-444444444445")));
+        StorageUploadOperationLock.advisoryKey(4294967497L));
   }
 
   /** 测试意图：取锁预算与最大并发物理连接数必须为正，非法参数在构造期确定性失败。 */
@@ -230,9 +230,9 @@ class StorageUploadOperationLockTest {
         new StorageUploadOperationLock(
             millis -> failFirst.getAndSet(false) ? failing : openConnection(), ACQUIRE_TIMEOUT, 1);
 
-    assertThrows(IllegalStateException.class, () -> failingLock.tryAcquire(UUID.randomUUID()));
+    assertThrows(IllegalStateException.class, () -> failingLock.tryAcquire(nextId()));
     assertTrue(real.isClosed(), "a failed acquisition must close its dedicated session");
-    try (StorageUploadOperationLock.Handle recovered = failingLock.tryAcquire(UUID.randomUUID())) {
+    try (StorageUploadOperationLock.Handle recovered = failingLock.tryAcquire(nextId())) {
       assertNotNull(recovered, "a failed statement must return the admission permit");
     }
     assertAllSessionsClosed();
@@ -251,10 +251,10 @@ class StorageUploadOperationLockTest {
             millis -> failFirst.getAndSet(false) ? failing : openConnection(), ACQUIRE_TIMEOUT, 1);
 
     IllegalStateException error =
-        assertThrows(IllegalStateException.class, () -> failingLock.acquire(UUID.randomUUID()));
+        assertThrows(IllegalStateException.class, () -> failingLock.acquire(nextId()));
     assertEquals("driver exploded", error.getMessage());
     assertTrue(real.isClosed(), "a failed acquisition must close its dedicated session");
-    try (StorageUploadOperationLock.Handle recovered = failingLock.tryAcquire(UUID.randomUUID())) {
+    try (StorageUploadOperationLock.Handle recovered = failingLock.tryAcquire(nextId())) {
       assertNotNull(recovered, "a runtime failure during acquisition must return the permit");
     }
     assertAllSessionsClosed();
@@ -284,15 +284,14 @@ class StorageUploadOperationLockTest {
             ACQUIRE_TIMEOUT,
             1);
 
-    StorageUploadOperationLock.Handle sqlFailHandle = singleSlotLock.tryAcquire(UUID.randomUUID());
+    StorageUploadOperationLock.Handle sqlFailHandle = singleSlotLock.tryAcquire(nextId());
     assertNotNull(sqlFailHandle);
     assertDoesNotThrow(
         sqlFailHandle::close, "a failing session close must not surface to the caller");
     sqlFailHandle.close();
     assertTrue(realSqlFail.isClosed(), "failed close must abort the session");
 
-    StorageUploadOperationLock.Handle runtimeFailHandle =
-        singleSlotLock.tryAcquire(UUID.randomUUID());
+    StorageUploadOperationLock.Handle runtimeFailHandle = singleSlotLock.tryAcquire(nextId());
     assertNotNull(runtimeFailHandle, "permit must be returned even when close throws SQLException");
     IllegalStateException closeBoom =
         assertThrows(IllegalStateException.class, runtimeFailHandle::close);
@@ -301,7 +300,7 @@ class StorageUploadOperationLockTest {
         runtimeFailHandle::close, "repeat close after failure must be idempotent no-op");
     assertTrue(realRuntimeFail.isClosed(), "failed close must abort the session");
 
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     try (StorageUploadOperationLock.Handle third = singleSlotLock.tryAcquire(uploadId)) {
       assertNotNull(
           third, "permit must be returned even when connection.close throws RuntimeException");
@@ -315,7 +314,7 @@ class StorageUploadOperationLockTest {
   /** 测试意图：显式解锁失败也必须关掉会话并归还准入许可 —— 会话结束释放锁是最后一道保证。 */
   @Test
   void unlockFailureStillReleasesTheLockAndReturnsPermit() throws SQLException {
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     Connection real = openConnection();
     Connection unlockFailing = interceptUnlock(real, new SQLException("unlock failed"));
     AtomicBoolean failFirst = new AtomicBoolean(true);
@@ -352,7 +351,7 @@ class StorageUploadOperationLockTest {
             Duration.ofSeconds(10),
             maxConnections);
 
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     CountDownLatch waitersLaunched = new CountDownLatch(waiters);
     try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
       List<Future<?>> futures = new ArrayList<>(waiters);
@@ -418,7 +417,7 @@ class StorageUploadOperationLockTest {
     String appName = "kk-upload-lock-distinct-" + UUID.randomUUID();
     AtomicInteger currentOpen = new AtomicInteger();
     AtomicInteger peakOpen = new AtomicInteger();
-    List<UUID> uploadIds = distinctKeyUploadIds(tasks);
+    List<Long> uploadIds = distinctKeyUploadIds(tasks);
     StorageUploadOperationLock boundedLock =
         new StorageUploadOperationLock(
             millis -> openTrackedConnection(appName, currentOpen, peakOpen),
@@ -431,7 +430,7 @@ class StorageUploadOperationLockTest {
     AtomicInteger firstWaveClaimed = new AtomicInteger();
     try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
       List<Future<?>> futures = new ArrayList<>(tasks);
-      for (UUID uploadId : uploadIds) {
+      for (Long uploadId : uploadIds) {
         futures.add(
             executor.submit(
                 () -> {
@@ -486,7 +485,7 @@ class StorageUploadOperationLockTest {
             ACQUIRE_TIMEOUT,
             2);
 
-    List<UUID> keys = distinctKeyUploadIds(3);
+    List<Long> keys = distinctKeyUploadIds(3);
     try (StorageUploadOperationLock.Handle first = boundedLock.tryAcquire(keys.get(0))) {
       assertNotNull(first);
       assertEquals(1, openCalls.get());
@@ -531,7 +530,7 @@ class StorageUploadOperationLockTest {
             Duration.ofMillis(300),
             2);
 
-    List<UUID> keys = distinctKeyUploadIds(3);
+    List<Long> keys = distinctKeyUploadIds(3);
     try (StorageUploadOperationLock.Handle first = boundedLock.acquire(keys.get(0));
         StorageUploadOperationLock.Handle second = boundedLock.acquire(keys.get(1))) {
       assertNotNull(first);
@@ -575,7 +574,7 @@ class StorageUploadOperationLockTest {
             Duration.ofSeconds(5),
             1);
 
-    List<UUID> keys = distinctKeyUploadIds(2);
+    List<Long> keys = distinctKeyUploadIds(2);
     try (StorageUploadOperationLock.Handle held = singleSlotLock.acquire(keys.get(0))) {
       assertNotNull(held);
       assertEquals(1, openCalls.get());
@@ -642,9 +641,9 @@ class StorageUploadOperationLockTest {
             Duration.ofMillis(1_000),
             2);
 
-    List<UUID> keys = distinctKeyUploadIds(2);
-    UUID uploadA = keys.get(0);
-    UUID uploadB = keys.get(1);
+    List<Long> keys = distinctKeyUploadIds(2);
+    Long uploadA = keys.get(0);
+    Long uploadB = keys.get(1);
 
     try (StorageUploadOperationLock.Handle heldA = boundedLock.acquire(uploadA)) {
       StorageUploadOperationLock.Handle heldB = boundedLock.acquire(uploadB);
@@ -730,9 +729,9 @@ class StorageUploadOperationLockTest {
 
     long start = System.nanoTime();
     try {
-      assertThrows(IllegalStateException.class, () -> slowOpenLock.acquire(UUID.randomUUID()));
+      assertThrows(IllegalStateException.class, () -> slowOpenLock.acquire(nextId()));
       assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(1));
-      assertNull(slowOpenLock.tryAcquire(UUID.randomUUID()));
+      assertNull(slowOpenLock.tryAcquire(nextId()));
     } finally {
       resume.countDown();
     }
@@ -742,7 +741,7 @@ class StorageUploadOperationLockTest {
         prepareStatementCalled.get(),
         "must never call set_config('statement_timeout', '0', false) after deadline expiry");
 
-    try (StorageUploadOperationLock.Handle recovered = slowOpenLock.acquire(UUID.randomUUID())) {
+    try (StorageUploadOperationLock.Handle recovered = slowOpenLock.acquire(nextId())) {
       assertNotNull(recovered, "expired slow-open attempt must close session and return permit");
     }
     assertAllSessionsClosed();
@@ -761,7 +760,7 @@ class StorageUploadOperationLockTest {
     StorageUploadOperationLock bounded =
         new StorageUploadOperationLock(millis -> canceled, ACQUIRE_TIMEOUT, 1);
     IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> bounded.acquire(UUID.randomUUID()));
+        assertThrows(IllegalStateException.class, () -> bounded.acquire(nextId()));
     assertEquals("57014", ((SQLException) failure.getCause()).getSQLState());
     assertAllSessionsClosed();
   }
@@ -789,7 +788,7 @@ class StorageUploadOperationLockTest {
     StorageUploadOperationLock bounded =
         new StorageUploadOperationLock(
             millis -> first.getAndSet(false) ? slow : openConnection(), ACQUIRE_TIMEOUT, 1);
-    UUID id = UUID.randomUUID();
+    Long id = nextId();
     long start = System.nanoTime();
     try {
       assertThrows(IllegalStateException.class, () -> bounded.tryAcquire(id));
@@ -833,7 +832,7 @@ class StorageUploadOperationLockTest {
     StorageUploadOperationLock bounded =
         new StorageUploadOperationLock(
             millis -> first.getAndSet(false) ? slow : openConnection(), ACQUIRE_TIMEOUT, 1);
-    UUID id = UUID.randomUUID();
+    Long id = nextId();
     handle.set(bounded.acquire(id));
     long start = System.nanoTime();
     try {
@@ -870,7 +869,7 @@ class StorageUploadOperationLockTest {
     StorageUploadOperationLock boundedLock =
         new StorageUploadOperationLock(millis -> openConnection(appName), ACQUIRE_TIMEOUT, 2);
 
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     StorageUploadOperationLock.Handle crashed = boundedLock.acquire(uploadId);
     assertNotNull(crashed);
     assertNull(boundedLock.tryAcquire(uploadId), "held lock must exclude other sessions");
@@ -887,7 +886,7 @@ class StorageUploadOperationLockTest {
 
     // 失效句柄 close 时会遇到已断开连接，必须吞掉 SQL 异常并归还准入许可。
     assertDoesNotThrow(crashed::close);
-    List<UUID> keys = distinctKeyUploadIds(2);
+    List<Long> keys = distinctKeyUploadIds(2);
     try (StorageUploadOperationLock.Handle slot1 = boundedLock.tryAcquire(keys.get(0));
         StorageUploadOperationLock.Handle slot2 = boundedLock.tryAcquire(keys.get(1))) {
       assertNotNull(slot1);
@@ -919,7 +918,7 @@ class StorageUploadOperationLockTest {
         };
     StorageUploadOperationLock configured =
         new S3StorageConfiguration().storageUploadOperationLock(details);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     try (StorageUploadOperationLock.Handle held = configured.acquire(uploadId)) {
       assertNotNull(held);
       assertEquals(1L, advisoryLockCount(uploadId));
@@ -935,7 +934,7 @@ class StorageUploadOperationLockTest {
   /** close 与 abort 都无法确认会话关闭时保留许可并抛 IllegalStateException，绝不超发连接槽位。 */
   @Test
   void unclosableSessionRetainsPermitInsteadOfOversubscribing() throws Exception {
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     Connection real = openConnection();
     AtomicBoolean unclosable = new AtomicBoolean(true);
     Connection wrapped =
@@ -984,7 +983,7 @@ class StorageUploadOperationLockTest {
     assertAllSessionsClosed();
   }
 
-  private long advisoryLockCount(UUID uploadId) throws SQLException {
+  private long advisoryLockCount(Long uploadId) throws SQLException {
     try (Connection admin = openConnection();
         PreparedStatement statement =
             admin.prepareStatement(
@@ -999,21 +998,21 @@ class StorageUploadOperationLockTest {
   }
 
   /** 生成一个映射到不同 key 的 upload id，避免把「碰巧哈希碰撞」误当成锁失效。 */
-  private static UUID differentKey(UUID uploadId) {
+  private static Long differentKey(Long uploadId) {
     int key = StorageUploadOperationLock.advisoryKey(uploadId);
-    UUID candidate = UUID.randomUUID();
+    Long candidate = nextId();
     while (StorageUploadOperationLock.advisoryKey(candidate) == key) {
-      candidate = UUID.randomUUID();
+      candidate = nextId();
     }
     return candidate;
   }
 
   /** 生成若干映射到互不相同 advisory key 的 upload id。 */
-  private static List<UUID> distinctKeyUploadIds(int count) {
-    List<UUID> ids = new ArrayList<>(count);
+  private static List<Long> distinctKeyUploadIds(int count) {
+    List<Long> ids = new ArrayList<>(count);
     Set<Integer> keys = new HashSet<>(count);
     while (ids.size() < count) {
-      UUID candidate = UUID.randomUUID();
+      Long candidate = nextId();
       if (keys.add(StorageUploadOperationLock.advisoryKey(candidate))) {
         ids.add(candidate);
       }

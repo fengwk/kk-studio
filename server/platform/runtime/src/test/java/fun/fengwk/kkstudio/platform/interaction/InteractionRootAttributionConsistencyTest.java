@@ -39,19 +39,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 根归属一致性：查询按可见 Thread 事实投影来源与真实根，提交按 Runtime 解析同一后代来源的真实根。 */
 class InteractionRootAttributionConsistencyTest {
 
-  private static final UUID ZERO_UUID = new UUID(0L, 0L);
-
-  private static UUID id(long value) {
-    return new UUID(0L, value);
+  private static Long id(long value) {
+    return (value);
   }
 
-  private static final StudioPrincipal ACTOR =
-      new StudioPrincipal(new UUID(0, 1), StudioRole.ADMIN);
+  private static final StudioPrincipal ACTOR = new StudioPrincipal(1L, StudioRole.ADMIN);
   private HarnessTurnAuthorization turnAuthorization;
   private HarnessVisibility visibility;
   private EnvironmentService environmentService;
@@ -87,10 +83,10 @@ class InteractionRootAttributionConsistencyTest {
   /** 测试意图：查询只做一次可见 Thread 批量解析；提交独立验证同一后代来源的真实根。 */
   @Test
   void queryAndSubmitAttributeSameDescendantToRoot() {
-    UUID childThreadId = id(100);
-    UUID rootThreadId = id(101);
-    UUID rootSessionId = id(400);
-    UUID workspaceId = id(200);
+    Long childThreadId = id(100);
+    Long rootThreadId = id(101);
+    Long rootSessionId = id(400);
+    Long workspaceId = id(200);
 
     when(runtime.findRootThreadId(childThreadId)).thenReturn(Optional.of(rootThreadId));
     when(visibility.visibleThreads(ACTOR, List.of(childThreadId)))
@@ -113,8 +109,7 @@ class InteractionRootAttributionConsistencyTest {
             "{}",
             null,
             Instant.parse("2026-03-01T10:00:00Z"));
-    when(runtime.listPendingInteractions(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
+    when(runtime.listPendingInteractions(null, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingInteractionPage(List.of(row), false));
 
     InteractionPageDTO page = queryService.listInteractions(ACTOR, null, null, 10);
@@ -151,15 +146,15 @@ class InteractionRootAttributionConsistencyTest {
   /** Interaction queries expose only roots placed in a visible Chat Space. */
   @Test
   void visibleUserRootIsAttributedToItsSpacePlacement() {
-    UUID root = id(1);
-    UUID session = id(2);
+    Long root = id(1);
+    Long session = id(2);
     stubSingleRoot(root, session);
     InteractionDTO dto = queryService.listInteractions(ACTOR, null, null, 10).getItems().get(0);
     assertEquals(id(500).toString(), dto.spaceId());
     verify(visibility, times(1)).visibleThreads(ACTOR, List.of(root));
   }
 
-  private void stubSingleRoot(UUID root, UUID session) {
+  private void stubSingleRoot(Long root, Long session) {
     when(visibility.visibleThreads(ACTOR, List.of(root)))
         .thenReturn(
             Map.of(
@@ -178,8 +173,7 @@ class InteractionRootAttributionConsistencyTest {
             "{}",
             null,
             Instant.parse("2026-03-01T10:00:00Z"));
-    when(runtime.listPendingInteractions(
-            Instant.EPOCH, ZERO_UUID, InteractionQueryService.SOURCE_PAGE_SIZE))
+    when(runtime.listPendingInteractions(null, null, InteractionQueryService.SOURCE_PAGE_SIZE))
         .thenReturn(new PendingInteractionPage(List.of(row), false));
   }
 }

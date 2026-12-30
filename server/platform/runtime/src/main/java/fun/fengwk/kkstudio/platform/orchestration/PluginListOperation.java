@@ -19,7 +19,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /** Service summaries and exact personal MCP tool discovery for an admitted execution. */
@@ -59,7 +58,7 @@ final class PluginListOperation implements ExecutionOperations.Operation {
       Execution execution,
       List<String> args,
       String operationId,
-      UUID executionId,
+      Long executionId,
       PluginTransfer transfer,
       BooleanSupplier authorized) {
     if (args.size() > 1 || transfer != null) {

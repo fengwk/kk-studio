@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.SkillLibraryService;
 import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillDTO;
@@ -31,17 +32,16 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 路由、请求绑定与当前用户作用域。 */
 class SkillRepositoryControllerTest {
 
   private static final String PATH = "/api/platform/skill-repositories";
 
-  private final UUID owner = UUID.randomUUID();
-  private final UUID repositoryId = UUID.randomUUID();
-  private final UUID skillId = UUID.randomUUID();
-  private final UUID agentId = UUID.randomUUID();
+  private final Long owner = TestIds.next();
+  private final Long repositoryId = TestIds.next();
+  private final Long skillId = TestIds.next();
+  private final Long agentId = TestIds.next();
   private final SkillLibraryService service = mock(SkillLibraryService.class);
   private final MockMvc mvc =
       MockMvcBuilders.standaloneSetup(new SkillRepositoryController(service))

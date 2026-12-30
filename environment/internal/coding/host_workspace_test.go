@@ -18,9 +18,9 @@ import (
 )
 
 const (
-	wsSessionID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
-	wsThreadA   = "22222222-2222-4222-8222-222222222222"
-	wsThreadB   = "33333333-3333-4333-8333-333333333333"
+	wsSessionID = "9007199254740993"
+	wsThreadA   = "9007199254740994"
+	wsThreadB   = "9007199254740995"
 	wsOpOne     = "44444444-4444-4444-8444-444444444444"
 	wsOpTwo     = "55555555-5555-4555-8555-555555555555"
 )
@@ -255,7 +255,7 @@ func TestHostWorkspaceLifecycleAndMaterialOperations(t *testing.T) {
 	for _, args := range []map[string]any{
 		{"op": "MERGE_BASE", "sessionId": wsSessionID, "source": baseCommit, "target": strings.Repeat("9", 40)},
 		{"op": "DIFF", "sessionId": wsSessionID, "from": strings.Repeat("9", 40), "to": baseCommit},
-		{"op": "FORK", "sessionId": wsSessionID, "threadId": "66666666-6666-4666-8666-666666666666", "commit": strings.Repeat("9", 40)},
+		{"op": "FORK", "sessionId": wsSessionID, "threadId": "9223372036854775807", "commit": strings.Repeat("9", 40)},
 	} {
 		if got := wsCode(t, wsCall(t, p, args)); got != "WORKSPACE_COMMIT_UNAVAILABLE" {
 			t.Fatalf("missing commit code = %s for %v", got, args["op"])
@@ -445,7 +445,10 @@ func TestHostWorkspaceRelativePathAndArgumentShapes(t *testing.T) {
 		{"op": nil},
 		{"op": "AVAILABLE", "sessionId": wsSessionID},
 		{"op": "PREPARE", "sessionId": wsSessionID},
-		{"op": "PREPARE", "sessionId": strings.ToUpper(wsSessionID), "threadId": wsThreadA},
+		{"op": "PREPARE", "sessionId": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "threadId": wsThreadA},
+		{"op": "PREPARE", "sessionId": int64(9007199254740993), "threadId": wsThreadA},
+		{"op": "PREPARE", "sessionId": wsSessionID, "threadId": "01"},
+		{"op": "PREPARE", "sessionId": wsSessionID, "threadId": "9223372036854775808"},
 		{"op": "PREPARE", "sessionId": wsSessionID, "threadId": wsThreadA, "commit": commit},
 		{"op": "FORK", "sessionId": wsSessionID, "threadId": wsThreadB, "commit": "abc"},
 		{"op": "SNAPSHOT", "sessionId": wsSessionID, "threadId": wsThreadA},

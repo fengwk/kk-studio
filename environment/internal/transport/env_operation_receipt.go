@@ -57,7 +57,7 @@ func (c *ControlConnection) replyEnvOperationReceipts(ctx context.Context, envel
 	}
 	query := envelope.GetEnvOperationReceiptQuery()
 	result := &protocol.EnvOperationReceiptResult{RequestId: query.RequestId}
-	settleIDs := make(map[string]bool, len(query.SettleOperationIds))
+	settleIDs := make(map[int64]bool, len(query.SettleOperationIds))
 	for _, id := range query.SettleOperationIds {
 		settleIDs[id] = true
 	}

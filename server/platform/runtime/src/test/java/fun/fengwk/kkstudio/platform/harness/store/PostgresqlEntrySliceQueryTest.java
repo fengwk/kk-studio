@@ -24,7 +24,6 @@ import javax.sql.DataSource;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -116,11 +115,11 @@ class PostgresqlEntrySliceQueryTest {
   @Test
   void coldNonAncestorReturnsFullChainThroughSliceQuery() {
     Chain chain = seedChain();
-    UUID otherRoot =
+    Long otherRoot =
         store.transaction(
             tx -> {
-              UUID sessionId = tx.nextId();
-              UUID rootId = tx.nextId();
+              Long sessionId = tx.nextId();
+              Long rootId = tx.nextId();
               tx.sessions().insert(session(sessionId));
               tx.entries().insert(rootEntry(rootId, sessionId));
               return rootId;
@@ -139,24 +138,24 @@ class PostgresqlEntrySliceQueryTest {
 
   private Chain seedChain() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID turnStartId =
+    Long turnStartId =
         insertChildEntry(
             store,
             baseline.sessionId(),
             baseline.rootEntryId(),
             resolvedTurnStartPayload(baseline.threadId()));
-    UUID userId = insertChildEntry(store, baseline.sessionId(), turnStartId, userMessagePayload());
-    UUID headId = insertChildEntry(store, baseline.sessionId(), userId, userMessagePayload());
+    Long userId = insertChildEntry(store, baseline.sessionId(), turnStartId, userMessagePayload());
+    Long headId = insertChildEntry(store, baseline.sessionId(), userId, userMessagePayload());
     return new Chain(baseline.rootEntryId(), turnStartId, userId, headId);
   }
 
-  private static List<UUID> ids(EntrySlice slice) {
-    List<UUID> ids = new ArrayList<>();
+  private static List<Long> ids(EntrySlice slice) {
+    List<Long> ids = new ArrayList<>();
     for (Entry entry : slice.entries()) {
       ids.add(entry.id());
     }
     return ids;
   }
 
-  private record Chain(UUID rootId, UUID turnStartId, UUID userId, UUID headId) {}
+  private record Chain(Long rootId, Long turnStartId, Long userId, Long headId) {}
 }

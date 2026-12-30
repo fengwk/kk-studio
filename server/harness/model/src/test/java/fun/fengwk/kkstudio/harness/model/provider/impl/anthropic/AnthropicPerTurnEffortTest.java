@@ -43,10 +43,24 @@ class AnthropicPerTurnEffortTest {
           new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
   private static final ModelDescriptor MESSAGE_LEVEL_MODEL =
       new ModelDescriptor(
-          "p", "model", "wire", Set.of(ModelInputModality.TEXT), true, true, false, true);
+          9007199254740998L,
+          9007199254740993L,
+          "wire",
+          Set.of(ModelInputModality.TEXT),
+          true,
+          true,
+          false,
+          true);
   private static final ModelDescriptor MODEL_WITHOUT_MESSAGE_LEVEL_EFFORT =
       new ModelDescriptor(
-          "p", "model", "wire", Set.of(ModelInputModality.TEXT), true, true, false, false);
+          9007199254740998L,
+          9007199254740993L,
+          "wire",
+          Set.of(ModelInputModality.TEXT),
+          true,
+          true,
+          false,
+          false);
 
   @Test
   void keepsTheEarlierRequestMessagePrefixAndUsesTheFirstStoredReplyLevel() {
@@ -93,7 +107,7 @@ class AnthropicPerTurnEffortTest {
             assistant(null),
             user("request N"));
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "effort-prefix");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740999L);
     byte[] requestN = encode(MESSAGE_LEVEL_MODEL, "low", history, cacheControl).bodyUtf8Bytes();
 
     List<ProviderMessage> nextHistory = new ArrayList<>(history);

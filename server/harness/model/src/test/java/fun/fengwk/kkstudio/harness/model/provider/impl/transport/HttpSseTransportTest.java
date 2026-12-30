@@ -395,6 +395,26 @@ class HttpSseTransportTest {
     }
   }
 
+  @Test
+  void responseHeadersRefreshIdleBudgetBeforeFirstFrame() {
+    handler.set(
+        exchange -> {
+          Thread.sleep(750);
+          exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+          exchange.sendResponseHeaders(200, 0);
+          try (OutputStream out = exchange.getResponseBody()) {
+            Thread.sleep(750);
+            out.write("data: first\n\n".getBytes(StandardCharsets.UTF_8));
+          }
+        });
+
+    assertEquals(
+        List.of(new ServerSentEvent(null, "first")),
+        execute(
+            new ModelCallTimeoutPolicy(Duration.ofSeconds(5), Duration.ofMillis(1200)),
+            HttpSseLimits.DEFAULT));
+  }
+
   /** 响应体闲置超时：watchdog 关闭阻塞中的读取，以 TIMEOUT（而不是正常 EOF）结束，已交付的事件保留。 */
   @Test
   void idleBodyTimesOutAndClosesTheBlockedRead() {

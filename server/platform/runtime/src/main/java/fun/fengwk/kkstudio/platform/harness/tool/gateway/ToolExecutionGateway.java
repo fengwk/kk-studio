@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.tool.gateway;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
@@ -87,7 +88,8 @@ public final class ToolExecutionGateway implements ToolGateway {
       IntSupplier outputLimitBytes,
       Supplier<Duration> retryDelay,
       Clock clock,
-      ConcurrencyAdmission admission) {
+      ConcurrencyAdmission admission,
+      IdGenerator idGenerator) {
     this.harnessCatalog = Objects.requireNonNull(harnessCatalog, "harnessCatalog");
     this.permissionEvaluator = Objects.requireNonNull(permissionEvaluator, "permissionEvaluator");
     this.toolSettingsProvider =
@@ -97,7 +99,7 @@ public final class ToolExecutionGateway implements ToolGateway {
             Objects.requireNonNull(resourceStager, "resourceStager"),
             Objects.requireNonNull(outputLimitBytes, "outputLimitBytes"));
     this.capabilityTransport = Objects.requireNonNull(capabilityTransport, "capabilityTransport");
-    this.remoteExecution = new RemoteToolExecution(capabilityTransport, finalizer);
+    this.remoteExecution = new RemoteToolExecution(capabilityTransport, finalizer, idGenerator);
     this.retryDelay = Objects.requireNonNull(retryDelay, "retryDelay");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.admission = Objects.requireNonNull(admission, "admission");
@@ -240,7 +242,8 @@ public final class ToolExecutionGateway implements ToolGateway {
               scope.rootSessionId(),
               clock.instant(),
               scope.mediaCapabilities(),
-              Optional.ofNullable(boundEnvironment));
+              Optional.ofNullable(boundEnvironment),
+              execution.taskChildThreadId());
       // 超时在执行前只解析一次：解析结果原样进入请求，下游直接使用该超时值，不施加额外上限。
       ToolExecutionRequest toolRequest;
       try {

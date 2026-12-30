@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
@@ -38,12 +39,11 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
 
 /** Provider 服务的输入规范化、凭据补丁与 CAS 失败映射（仓库为替身，不触库）。 */
 public class ProviderServiceUnitTest {
 
-  private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final Long OWNER = TestIds.id(1);
 
   private final ProviderRepository repository = mock(ProviderRepository.class);
   private final ProviderModelDiscovery discovery = mock(ProviderModelDiscovery.class);
@@ -61,7 +61,8 @@ public class ProviderServiceUnitTest {
         new AgentEditableSupport(),
         discovery,
         modelRepository,
-        new ModelRuntimeConfigParser(JsonMapper.builder().build()));
+        new ModelRuntimeConfigParser(JsonMapper.builder().build()),
+        TestIds.generator());
   }
 
   // ---- 创建与规范化 ----
@@ -450,7 +451,7 @@ public class ProviderServiceUnitTest {
 
   private static Provider existing(String credential, String baseUrl, long version) {
     return new Provider(
-        UUID.randomUUID(),
+        TestIds.next(),
         OWNER,
         "provider",
         null,

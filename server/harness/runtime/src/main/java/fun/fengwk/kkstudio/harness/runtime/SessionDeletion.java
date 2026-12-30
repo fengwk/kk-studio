@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
@@ -17,7 +16,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /** 会话删除闭包与规范锁序；产品清理回调与 Driver 生命周期在同一事务内执行。 */
@@ -27,17 +25,17 @@ final class SessionDeletion {
   /** 删除闭包：Driver 私有行必须由显式生命周期在 Thread 行之前清理。 */
   static void delete(
       HarnessStore.Transaction tx,
-      List<UUID> sessionIds,
-      Consumer<List<UUID>> deleteRelations,
-      Consumer<List<UUID>> releaseRefs,
+      List<Long> sessionIds,
+      Consumer<List<Long>> deleteRelations,
+      Consumer<List<Long>> releaseRefs,
       DriverThreadDeletion driverDeletion,
       DriverRegistry drivers) {
     DeletionScope scope = discoverScope(tx, sessionIds);
-    for (UUID root : scope.roots()) {
+    for (Long root : scope.roots()) {
       tx.threads().lockTree(root);
     }
-    List<UUID> presentSessions = new ArrayList<>(scope.sessions().size());
-    for (UUID sessionId : scope.sessions()) {
+    List<Long> presentSessions = new ArrayList<>(scope.sessions().size());
+    for (Long sessionId : scope.sessions()) {
       if (tx.sessions().lockForUpdate(sessionId).isPresent()) {
         presentSessions.add(sessionId);
       }
@@ -48,23 +46,23 @@ final class SessionDeletion {
       throw new IllegalStateException(
           "harness execution tree changed while acquiring its deletion locks");
     }
-    List<UUID> locked = lockSettledThreads(tx, confirmed.threads(), drivers);
+    List<Long> locked = lockSettledThreads(tx, confirmed.threads(), drivers);
     deleteRelations.accept(List.copyOf(presentSessions));
     deleteThreadsDeep(tx, locked, driverDeletion);
     releaseRefs.accept(List.copyOf(confirmed.sessions()));
-    for (UUID sessionId : confirmed.sessions()) {
+    for (Long sessionId : confirmed.sessions()) {
       tx.entries().delete(sessionId);
       tx.sessions().delete(sessionId);
     }
   }
 
-  private static List<UUID> lockSettledThreads(
-      HarnessStore.Transaction tx, Set<UUID> threadIds, DriverRegistry drivers) {
-    List<UUID> ordered = threadIds.stream().sorted(UuidOrder.COMPARATOR).toList();
-    for (UUID threadId : ordered) {
+  private static List<Long> lockSettledThreads(
+      HarnessStore.Transaction tx, Set<Long> threadIds, DriverRegistry drivers) {
+    List<Long> ordered = threadIds.stream().sorted().toList();
+    for (Long threadId : ordered) {
       tx.threads().lock(threadId).orElseThrow();
     }
-    for (UUID threadId : ordered) {
+    for (Long threadId : ordered) {
       ThreadState thread = tx.threads().find(threadId).orElseThrow();
       if (thread.parentThreadId() != null && !threadIds.contains(thread.parentThreadId())) {
         throw new IllegalStateException(
@@ -76,7 +74,7 @@ final class SessionDeletion {
             "cannot delete a parent thread while its execution children survive");
       }
     }
-    for (UUID threadId : ordered) {
+    for (Long threadId : ordered) {
       ThreadState thread = tx.threads().find(threadId).orElseThrow();
       if (ExecutionExitLedger.hasAbandoned(tx, threadId)
           || !ExecutionActivity.read(tx, thread, drivers).converged()
@@ -92,7 +90,7 @@ final class SessionDeletion {
   }
 
   private static void deleteThreadsDeep(
-      HarnessStore.Transaction tx, List<UUID> ordered, DriverThreadDeletion driverDeletion) {
+      HarnessStore.Transaction tx, List<Long> ordered, DriverThreadDeletion driverDeletion) {
     if (ordered.isEmpty()) {
       return;
     }
@@ -102,16 +100,16 @@ final class SessionDeletion {
     }
   }
 
-  private record DeletionScope(List<UUID> sessions, Set<UUID> threads, List<UUID> roots) {}
+  private record DeletionScope(List<Long> sessions, Set<Long> threads, List<Long> roots) {}
 
   /** 以 Session 为单位推进，以覆盖子 Session 中无父 root fork；锁前后各发现一次。 */
   private static DeletionScope discoverScope(
-      HarnessStore.Transaction tx, List<UUID> initialSessions) {
-    Set<UUID> sessions = new TreeSet<>(UuidOrder.COMPARATOR);
-    Set<UUID> threads = new HashSet<>();
-    List<UUID> pending = new ArrayList<>(initialSessions);
+      HarnessStore.Transaction tx, List<Long> initialSessions) {
+    Set<Long> sessions = new TreeSet<>();
+    Set<Long> threads = new HashSet<>();
+    List<Long> pending = new ArrayList<>(initialSessions);
     for (int index = 0; index < pending.size(); index++) {
-      UUID sessionId = pending.get(index);
+      Long sessionId = pending.get(index);
       if (!sessions.add(sessionId)) {
         continue;
       }
@@ -124,13 +122,13 @@ final class SessionDeletion {
         }
       }
     }
-    List<UUID> roots =
+    List<Long> roots =
         threads.stream()
             .map(id -> tx.threads().find(id))
             .flatMap(Optional::stream)
             .map(ThreadState::rootThreadId)
             .distinct()
-            .sorted(UuidOrder.COMPARATOR)
+            .sorted()
             .toList();
     return new DeletionScope(List.copyOf(sessions), Set.copyOf(threads), roots);
   }

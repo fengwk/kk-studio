@@ -146,7 +146,7 @@ class DaemonProtoMappingTest {
                 Content.newBuilder()
                     .setResource(
                         ResourceContent.newBuilder()
-                            .setUploadId("11111111-1111-4111-8111-111111111111")
+                            .setUploadId(9102L)
                             .setMediaType("text/plain")
                             .setSize(3)
                             .setSha256("a".repeat(64))

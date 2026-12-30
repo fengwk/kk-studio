@@ -386,7 +386,7 @@ func TestControlDirectoriesHooksTemplatesAndAlternatesNeverTrusted(t *testing.T)
 	}
 }
 
-func (m *Manager) lastBranchCommit(t *testing.T, sessionID, threadID string) string {
+func (m *Manager) lastBranchCommit(t *testing.T, sessionID, threadID int64) string {
 	t.Helper()
 	return gitRaw(t, "", "--git-dir="+m.repoDir(sessionID), "rev-parse", branchRef(threadID))
 }
@@ -521,7 +521,7 @@ func TestExcludedDirectoriesNestedReposSlashAndSymlinkRules(t *testing.T) {
 		}
 		// Relative link escaping this branch's root into a sibling branch is rejected.
 		crossLink := filepath.Join(wt, "cross-branch")
-		if err := os.Symlink(filepath.Join("..", threadB, "target.txt"), crossLink); err != nil {
+		if err := os.Symlink(filepath.Join("..", "9007199254740996", "target.txt"), crossLink); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := m.Snapshot(context.Background(), sessionA, threadA, "cross"); !errors.Is(err, ErrUnsafeContent) {
@@ -575,7 +575,7 @@ func TestMergeBaseFindsCommonBaseAndRejectsUnrelatedOrMissing(t *testing.T) {
 	if _, err := m.MergeBase(ctx, sessionA, source, strings.Repeat("1", 40)); !errors.Is(err, ErrCommitUnavailable) {
 		t.Fatalf("missing commit MergeBase error = %v", err)
 	}
-	if _, err := m.MergeBase(ctx, "not-a-uuid", source, target); !errors.Is(err, ErrInvalidArgument) {
+	if _, err := m.MergeBase(ctx, -1, source, target); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("invalid session MergeBase error = %v", err)
 	}
 	unrelated, err := m.commitTree(ctx, sessionA, mustTree(t, m, sessionA, base), "", "unrelated root")
@@ -587,7 +587,7 @@ func TestMergeBaseFindsCommonBaseAndRejectsUnrelatedOrMissing(t *testing.T) {
 	}
 }
 
-func mustTree(t *testing.T, m *Manager, sessionID, commit string) string {
+func mustTree(t *testing.T, m *Manager, sessionID int64, commit string) string {
 	t.Helper()
 	return gitRaw(t, "", "--git-dir="+m.repoDir(sessionID), "rev-parse", commit+"^{tree}")
 }

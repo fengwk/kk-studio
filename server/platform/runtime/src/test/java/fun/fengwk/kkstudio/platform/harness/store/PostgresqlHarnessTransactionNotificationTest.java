@@ -22,6 +22,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.session;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.toolCall;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,6 +58,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitFixtures;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -94,8 +96,7 @@ class PostgresqlHarnessTransactionNotificationTest {
   private static final String SNAPSHOT_CHANNEL = HarnessNotificationChannel.THREAD_SNAPSHOT;
   private static final String TREE_CHANNEL = HarnessNotificationChannel.THREAD_TREE;
   private static final String INTERACTION_CHANNEL = HarnessNotificationChannel.TOOL_INTERACTION;
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.of(TestIds.id(901));
 
   private HarnessStore store;
   private DataSource dataSource;
@@ -142,10 +143,10 @@ class PostgresqlHarnessTransactionNotificationTest {
       listener.assertSilent();
 
       // 插入子 Thread：version 为子自身，tree 为真实执行根。
-      UUID insertedChild =
+      Long insertedChild =
           store.transaction(
               tx -> {
-                UUID id = tx.nextId();
+                Long id = tx.nextId();
                 tx.threads()
                     .insert(
                         plainThread(
@@ -187,10 +188,10 @@ class PostgresqlHarnessTransactionNotificationTest {
   void deletingThreadWithThreadWorkPublishesSnapshotSignal() throws SQLException {
     SessionRoot root = seedSessionRoot(store);
     ToolChain parent = seedToolChain(store, root, null, null, ToolKind.BASH);
-    UUID threadId =
+    Long threadId =
         store.transaction(
             tx -> {
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.threads().lockTree(parent.threadId());
               tx.threads().lock(parent.threadId()).orElseThrow();
               tx.threads()
@@ -252,7 +253,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         store,
         tx -> {
           var thread = tx.threads().lock(child.threadId()).orElseThrow();
-          var source = command(child.threadId(), 1L, tx.nextId());
+          var source = command(child.threadId(), 1L, TestIds.key(tx.nextId()));
           tx.commands().insert(List.of(source));
           tx.commands().loadQueued(child.threadId());
           tx.commands().update(List.of(source.markApplied(child.turnStartId())));
@@ -279,7 +280,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         store,
         tx -> {
           ThreadState current = tx.threads().lock(child.threadId()).orElseThrow();
-          UUID assistantEntryId = tx.tools().find(child.toolId()).orElseThrow().assistantEntryId();
+          Long assistantEntryId = tx.tools().find(child.toolId()).orElseThrow().assistantEntryId();
           tx.threads().update(current.advanceHead(assistantEntryId, T2));
         });
     updateTool(store, child.toolId(), tool -> tool.markApprovalNotRequired(T2));
@@ -297,7 +298,7 @@ class PostgresqlHarnessTransactionNotificationTest {
     ToolChain parent = seedToolChain(store, root, null, null, ToolKind.BASH);
     ToolChain chain =
         seedToolChain(store, root, parent.threadId(), parent.threadId(), ToolKind.BASH, true);
-    UUID modelId = chain.modelId();
+    Long modelId = chain.modelId();
     long versionBefore =
         store.transaction(tx -> tx.threads().find(chain.threadId()).orElseThrow().version());
     StreamCheckpoint checkpoint = new StreamCheckpoint(1, 1L, "partial", null);
@@ -352,7 +353,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         seedToolChain(store, root, childChain.threadId(), rootChain.threadId(), ToolKind.BASH);
     ToolChain deletionChain =
         seedToolChain(store, root, rootChain.threadId(), rootChain.threadId(), ToolKind.BASH);
-    UUID interactionRoot = rootChain.threadId();
+    Long interactionRoot = rootChain.threadId();
 
     try (InvalidationListener listener = InvalidationListener.openTreeAndInteractions(dataSource)) {
       // READY -> WAITING_APPROVAL
@@ -637,12 +638,12 @@ class PostgresqlHarnessTransactionNotificationTest {
     CountDownLatch written = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     try (InvalidationListener listener = InvalidationListener.openSnapshotsAndTree(dataSource)) {
-      Future<UUID> future =
+      Future<Long> future =
           executor.submit(
               () ->
                   store.transaction(
                       tx -> {
-                        UUID id = tx.nextId();
+                        Long id = tx.nextId();
                         tx.threads()
                             .insert(
                                 plainThread(
@@ -658,7 +659,7 @@ class PostgresqlHarnessTransactionNotificationTest {
       // 事务已写入但未提交：通知必须不可见。
       listener.assertSilent();
       release.countDown();
-      UUID childId = future.get(10, TimeUnit.SECONDS);
+      Long childId = future.get(10, TimeUnit.SECONDS);
       listener.expectExactly(
           snapshotNotification(childId),
           snapshotNotification(rootChain.threadId()),
@@ -747,7 +748,7 @@ class PostgresqlHarnessTransactionNotificationTest {
             PostgresqlHarnessStoreFixture.idGenerator(),
             PostgresqlHarnessStoreFixture.notificationBus(dataSource),
             List.of(PostgresqlLocalTurnStorage.factory()));
-    UUID runId = UUID.randomUUID();
+    Long runId = nextFixtureId();
     jdbc.update(
         """
         insert into local_execution
@@ -876,9 +877,9 @@ class PostgresqlHarnessTransactionNotificationTest {
 
   // ---------------- fixture ----------------
 
-  private record SessionRoot(UUID sessionId, UUID rootEntryId) {}
+  private record SessionRoot(Long sessionId, Long rootEntryId) {}
 
-  private record ToolChain(UUID turnStartId, UUID threadId, UUID toolId, UUID modelId) {}
+  private record ToolChain(Long turnStartId, Long threadId, Long toolId, Long modelId) {}
 
   private record ToolSpec(
       ModelRequestSpec request, ProviderResponse response, ToolCall call, ToolBinding binding) {}
@@ -892,8 +893,8 @@ class PostgresqlHarnessTransactionNotificationTest {
   private static SessionRoot seedSessionRoot(HarnessStore store) {
     return store.transaction(
         tx -> {
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
           tx.sessions().insert(session(sessionId));
           tx.entries().insert(rootEntry(rootEntryId, sessionId));
           return new SessionRoot(sessionId, rootEntryId);
@@ -906,27 +907,27 @@ class PostgresqlHarnessTransactionNotificationTest {
    * <p>{@code parentThreadId} 为 null 时创建执行根；否则父 Thread 已提交，本事务先锁父再加子 Thread 锁，符合同阶升序加锁约束。
    */
   private static ToolChain seedToolChain(
-      HarnessStore store, SessionRoot root, UUID parentThreadId, UUID rootThreadId, ToolKind kind) {
+      HarnessStore store, SessionRoot root, Long parentThreadId, Long rootThreadId, ToolKind kind) {
     return seedToolChain(store, root, parentThreadId, rootThreadId, kind, false);
   }
 
   private static ToolChain seedToolChain(
       HarnessStore store,
       SessionRoot root,
-      UUID parentThreadId,
-      UUID rootThreadId,
+      Long parentThreadId,
+      Long rootThreadId,
       ToolKind kind,
       boolean leaveModelRunning) {
     ToolSpec spec = toolSpec(kind);
     return store.transaction(
         tx -> {
-          UUID sessionId = root.sessionId();
-          UUID turnStartId = tx.nextId();
-          UUID userEntryId = tx.nextId();
-          UUID assistantEntryId = tx.nextId();
-          UUID modelId = tx.nextId();
-          UUID threadId = tx.nextId();
-          UUID toolId = tx.nextId();
+          Long sessionId = root.sessionId();
+          Long turnStartId = tx.nextId();
+          Long userEntryId = tx.nextId();
+          Long assistantEntryId = tx.nextId();
+          Long modelId = tx.nextId();
+          Long threadId = tx.nextId();
+          Long toolId = tx.nextId();
           if (parentThreadId != null) {
             tx.threads().lock(parentThreadId).orElseThrow();
           }
@@ -1014,7 +1015,8 @@ class PostgresqlHarnessTransactionNotificationTest {
                           null,
                           null,
                           T1,
-                          T1)));
+                          T1,
+                          null)));
           return new ToolChain(turnStartId, threadId, toolId, modelId);
         });
   }
@@ -1033,7 +1035,7 @@ class PostgresqlHarnessTransactionNotificationTest {
 
   /** 只插入一个 Thread 行（head 指向既有 Entry），用于观察纯 Thread 写入口的失效信号。 */
   private static ThreadState plainThread(
-      UUID threadId, UUID sessionId, UUID parentThreadId, UUID headEntryId) {
+      Long threadId, Long sessionId, Long parentThreadId, Long headEntryId) {
     return new ThreadState(
         threadId,
         sessionId,
@@ -1054,7 +1056,7 @@ class PostgresqlHarnessTransactionNotificationTest {
   }
 
   private static ToolInvocation updateTool(
-      HarnessStore store, UUID toolId, UnaryOperator<ToolInvocation> transition) {
+      HarnessStore store, Long toolId, UnaryOperator<ToolInvocation> transition) {
     return store.transaction(
         tx -> {
           ToolInvocation current = tx.tools().lock(toolId).orElseThrow();
@@ -1065,7 +1067,7 @@ class PostgresqlHarnessTransactionNotificationTest {
   }
 
   private static void requestEnvironmentWork(
-      HarnessStore store, UUID threadId, WorkTarget target, EnvironmentId environment) {
+      HarnessStore store, Long threadId, WorkTarget target, EnvironmentId environment) {
     inTransaction(
         store,
         tx -> {
@@ -1074,21 +1076,21 @@ class PostgresqlHarnessTransactionNotificationTest {
         });
   }
 
-  private static String snapshotNotification(UUID threadId) {
+  private static String snapshotNotification(Long threadId) {
     return SNAPSHOT_CHANNEL + "|" + threadId;
   }
 
-  private static String treeNotification(UUID rootThreadId) {
+  private static String treeNotification(Long rootThreadId) {
     return TREE_CHANNEL + "|" + rootThreadId;
   }
 
-  private static String interactionNotification(UUID rootThreadId) {
+  private static String interactionNotification(Long rootThreadId) {
     return INTERACTION_CHANNEL + "|" + rootThreadId;
   }
 
   private static void seedEnvironmentConnection(
       JdbcTemplate jdbc, EnvironmentId environment, UUID node) {
-    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
+    Long ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
         insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)

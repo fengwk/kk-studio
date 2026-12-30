@@ -7,9 +7,10 @@ option java_multiple_files = true;
 option java_outer_classname = "ExecProto";
 
 message ExecStreamGrant {
-  string execution_id = 1;
-  string control_id = 2;
+  int64 execution_id = 4;
+  int64 control_id = 5;
   string workdir = 3;
+  reserved 1, 2;
 }
 
 // EndToEndOpen.params of an exec stream (priority 2) between Daemons; the reference is the

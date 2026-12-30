@@ -53,7 +53,7 @@ public final class IdeBrowserUseClient {
       EnvironmentId environmentId,
       UUID viewId,
       UUID claimId,
-      UUID userId) {
+      Long userId) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(browserSessionId, "browserSessionId");
     Objects.requireNonNull(environmentId, "environmentId");
@@ -78,7 +78,7 @@ public final class IdeBrowserUseClient {
   }
 
   public Optional<IdeBrowserUse> activeBoundProofs(
-      ConnectionIdentity identity, UUID browserSessionId, UUID userId) {
+      ConnectionIdentity identity, UUID browserSessionId, Long userId) {
     Objects.requireNonNull(userId, "userId");
     Optional<AuthenticatedBrowserUse> result = authenticatedBoundProofs(identity, browserSessionId);
     if (result.isEmpty()) {
@@ -103,7 +103,7 @@ public final class IdeBrowserUseClient {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(browserSessionId, "browserSessionId");
     if (isLocal(identity)) {
-      Optional<UUID> registeredUser = localRegistry.userId(identity);
+      Optional<Long> registeredUser = localRegistry.userId(identity);
       if (registeredUser.isEmpty()) {
         return Optional.empty();
       }
@@ -137,7 +137,7 @@ public final class IdeBrowserUseClient {
     return Optional.of(new AuthenticatedBrowserUse(reply.userId(), reply.usage()));
   }
 
-  public record AuthenticatedBrowserUse(UUID userId, IdeBrowserUse usage) {
+  public record AuthenticatedBrowserUse(Long userId, IdeBrowserUse usage) {
     public AuthenticatedBrowserUse {
       Objects.requireNonNull(userId, "userId");
       Objects.requireNonNull(usage, "usage");

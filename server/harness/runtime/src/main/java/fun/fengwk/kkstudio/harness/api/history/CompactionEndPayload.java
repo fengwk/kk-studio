@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api.history;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 父 Thread 一次压缩协调的终点（非 Turn 边界）：关闭由 {@code compactionStartEntryId} 引用的 COMPACTION_START。
@@ -11,13 +10,16 @@ import java.util.UUID;
  * <p>{@code continueModel} 只表达自动摘要压缩后的模型续作意图（后续由真实 CONTINUATION Turn 承载），不携带 closeRequestId。
  */
 public record CompactionEndPayload(
-    UUID compactionStartEntryId,
+    Long compactionStartEntryId,
     TurnEndOutcome outcome,
     boolean continueModel,
     TurnEndReason reason)
     implements EntryPayload {
 
   public CompactionEndPayload {
+    if (compactionStartEntryId != null && compactionStartEntryId <= 0) {
+      throw new IllegalArgumentException("compactionStartEntryId must be positive");
+    }
     Objects.requireNonNull(compactionStartEntryId, "compactionStartEntryId");
     outcome = Objects.requireNonNull(outcome, "outcome");
     switch (outcome) {

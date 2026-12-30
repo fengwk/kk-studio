@@ -20,8 +20,7 @@ import java.util.UUID;
 /** 意图：Daemon 回执一律校验后才可用；每个拒绝码映射到固定的结构化原因，协议坏值不写入快照。 */
 class IdeProtocolTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
 
@@ -46,6 +45,22 @@ class IdeProtocolTest {
         IdeProtocol.toDto(IDENTITY, view).getDirectory(),
         "the DTO must not invent a directory for a zero-root view");
     assertEquals("/ws", IdeProtocol.toDto(IDENTITY, view).getWorkspacePath());
+  }
+
+  @Test
+  void chatSpaceIdPreservesPresenceAndExactPositiveValue() {
+    assertNull(IdeProtocol.toSnapshotView(summary().build()).chatSpaceId());
+    assertEquals(
+        9007199254740993L,
+        IdeProtocol.toSnapshotView(summary().setChatSpaceId(9007199254740993L).build())
+            .chatSpaceId());
+    for (long invalid : new long[] {0L, -1L}) {
+      DomainException error =
+          assertThrows(
+              DomainException.class,
+              () -> IdeProtocol.toSnapshotView(summary().setChatSpaceId(invalid).build()));
+      assertEquals("IDE_PROTOCOL_ERROR", error.reason());
+    }
   }
 
   @Test

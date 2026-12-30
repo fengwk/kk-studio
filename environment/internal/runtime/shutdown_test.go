@@ -84,9 +84,9 @@ func TestRuntimeShutdownTreatsAlreadyClosedConnectionAsSuccess(t *testing.T) {
 	base := newTestConnection()
 	connection := &closeErrorConnection{Connection: base, err: net.ErrClosed}
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:     "env",
+		EnvironmentID:     testEnvironmentID,
 		Connections:       fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -109,9 +109,9 @@ func TestRuntimePublishesConnectionCloseFailureAfterShutdown(t *testing.T) {
 	closeErr := errors.New("private transport detail")
 	connection := &closeErrorConnection{Connection: base, err: closeErr}
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:     "env",
+		EnvironmentID:     testEnvironmentID,
 		Connections:       fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)

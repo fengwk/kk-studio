@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
@@ -39,7 +40,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 class PostgresqlNewExecutionRootsTest {
 
-  private static final UUID ACTOR = new UUID(1, 1);
+  private static final Long ACTOR = TestIds.id(10000L + 1);
 
   private HarnessStore store;
   private HarnessRuntime runtime;
@@ -53,7 +54,7 @@ class PostgresqlNewExecutionRootsTest {
         "insert into studio_user (id, username, password_hash, role) values (?, 'actor', 'x', 'USER')",
         ACTOR);
     jdbc.execute(
-        "create table test_session_placement (session_id uuid primary key references harness_session(id))");
+        "create table test_session_placement (session_id bigint primary key references harness_session(id))");
     runtime =
         new HarnessRuntime(
             store,
@@ -64,9 +65,9 @@ class PostgresqlNewExecutionRootsTest {
   /** The session FK placement and the accepted opening Work join the caller's outer transaction. */
   @Test
   void createSessionRollsBackPlacementAndOpeningTurnWithOuterTransaction() {
-    UUID sessionId = new UUID(3, 1);
-    UUID threadId = new UUID(3, 2);
-    var opening = opening(new UUID(3, 3), "opening session");
+    Long sessionId = TestIds.id(30000L + 1);
+    Long threadId = TestIds.id(30000L + 2);
+    var opening = opening(TestIds.key(30000L + 3), "opening session");
     var outer =
         new TransactionTemplate(
             new DataSourceTransactionManager(PostgresqlHarnessStoreFixture.dataSource()));
@@ -158,10 +159,10 @@ class PostgresqlNewExecutionRootsTest {
   @Test
   void createExecutionBranchChecksHeadAndReplaysHistoricalTurnEnd() {
     var source = seedThreadBaseline(store);
-    UUID firstStart = new UUID(9, 1);
-    UUID firstEnd = new UUID(9, 2);
-    UUID secondStart = new UUID(9, 3);
-    UUID secondEnd = new UUID(9, 4);
+    Long firstStart = TestIds.id(90000L + 1);
+    Long firstEnd = TestIds.id(90000L + 2);
+    Long secondStart = TestIds.id(90000L + 3);
+    Long secondEnd = TestIds.id(90000L + 4);
     seedClosedTurns(
         source.sessionId(),
         source.threadId(),
@@ -173,19 +174,19 @@ class PostgresqlNewExecutionRootsTest {
 
     // The target is bytewise lower than the source, exercising canonical acquisition of both tree
     // locks.
-    UUID targetThreadId = new UUID(0, 0);
+    Long targetThreadId = 0L;
     var currentHeadReceipt =
         runtime.createExecutionBranch(
             source.threadId(),
             secondEnd,
             null,
-            new UUID(0, 1),
+            TestIds.id(1),
             "current-head",
-            opening(new UUID(3, 5), "current-head branch"),
+            opening(TestIds.key(30000L + 5), "current-head branch"),
             AcceptancePreflight.IDENTITY);
-    assertEquals(new UUID(0, 1), currentHeadReceipt.threadId());
+    assertEquals(TestIds.id(1), currentHeadReceipt.threadId());
 
-    var opening = opening(new UUID(3, 4), "opening branch");
+    var opening = opening(TestIds.key(30000L + 4), "opening branch");
     var preflightCalls = new AtomicInteger();
     AcceptancePreflight preflight =
         (session, input) -> {
@@ -234,10 +235,10 @@ class PostgresqlNewExecutionRootsTest {
   @Test
   void branchReplayWithoutOriginalCommandRejectsInsteadOfUsingCurrentHead() {
     var source = seedThreadBaseline(store);
-    UUID firstStart = new UUID(19, 1);
-    UUID firstEnd = new UUID(19, 2);
-    UUID secondStart = new UUID(19, 3);
-    UUID secondEnd = new UUID(19, 4);
+    Long firstStart = TestIds.id(190000L + 1);
+    Long firstEnd = TestIds.id(190000L + 2);
+    Long secondStart = TestIds.id(190000L + 3);
+    Long secondEnd = TestIds.id(190000L + 4);
     seedClosedTurns(
         source.sessionId(),
         source.threadId(),
@@ -246,7 +247,7 @@ class PostgresqlNewExecutionRootsTest {
         firstEnd,
         secondStart,
         secondEnd);
-    UUID targetThread = new UUID(19, 5);
+    Long targetThread = TestIds.id(190000L + 5);
     UUID key = new UUID(19, 6);
     var opening = opening(key, "historical branch");
     runtime.createExecutionBranch(
@@ -282,13 +283,13 @@ class PostgresqlNewExecutionRootsTest {
   }
 
   private void seedClosedTurns(
-      UUID sessionId,
-      UUID threadId,
-      UUID rootEntryId,
-      UUID firstStart,
-      UUID firstEnd,
-      UUID secondStart,
-      UUID secondEnd) {
+      Long sessionId,
+      Long threadId,
+      Long rootEntryId,
+      Long firstStart,
+      Long firstEnd,
+      Long secondStart,
+      Long secondEnd) {
     store.transaction(
         tx -> {
           Instant now = tx.now();
@@ -309,9 +310,9 @@ class PostgresqlNewExecutionRootsTest {
   }
 
   private static void insertTurnResult(
-      HarnessStore.Transaction tx, UUID session, UUID start, UUID end, Instant now) {
-    UUID user = tx.nextId();
-    UUID answer = tx.nextId();
+      HarnessStore.Transaction tx, Long session, Long start, Long end, Instant now) {
+    Long user = tx.nextId();
+    Long answer = tx.nextId();
     tx.entries()
         .insert(
             new Entry(
@@ -332,7 +333,7 @@ class PostgresqlNewExecutionRootsTest {
   }
 
   private static OpeningTurn opening(UUID key, String text) {
-    var agent = new TurnIdentity.AgentRef(new UUID(4, 1), ACTOR, "builtin");
+    var agent = new TurnIdentity.AgentRef(TestIds.id(40000L + 1), ACTOR, "builtin");
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new OpeningTurn(
         ACTOR,
@@ -340,11 +341,11 @@ class PostgresqlNewExecutionRootsTest {
         null,
         message,
         agent,
-        new TurnIdentity.Placement(new UUID(4, 2), new UUID(0L, 998L), "/test"),
-        new UUID(0L, 999L));
+        new TurnIdentity.Placement(TestIds.id(40002), TestIds.id(998), "/test"),
+        TestIds.id(999));
   }
 
-  private int count(String sql, UUID id) {
+  private int count(String sql, Long id) {
     return jdbc.queryForObject(sql, Integer.class, id);
   }
 }

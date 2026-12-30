@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -12,7 +11,7 @@ import (
 )
 
 // rebuildWithTicket arms and immediately consumes a ticket for existing white-box rebuild tests.
-func rebuildWithTicket(ctx context.Context, sessionID, threadID string, m *Manager) (SnapshotResult, error) {
+func rebuildWithTicket(ctx context.Context, sessionID, threadID int64, m *Manager) (SnapshotResult, error) {
 	ticket, err := m.ArmRebuild(sessionID, threadID)
 	if err != nil {
 		return SnapshotResult{}, err
@@ -152,7 +151,7 @@ func TestRebuildTicketsDieOnManagerRestartAndAreBounded(t *testing.T) {
 	}
 
 	fresh, _ := testManager(t)
-	for _, invalid := range [][2]string{{"bad", threadA}, {sessionA, "UPPER"}} {
+	for _, invalid := range [][2]int64{{0, threadA}, {sessionA, -1}} {
 		if _, err := fresh.ArmRebuild(invalid[0], invalid[1]); !errors.Is(err, ErrInvalidArgument) {
 			t.Fatalf("invalid ARM target %+v error = %v, want ErrInvalidArgument", invalid, err)
 		}
@@ -165,15 +164,15 @@ func TestRebuildTicketsDieOnManagerRestartAndAreBounded(t *testing.T) {
 	}
 
 	// Canonical but non-existent targets are bounded by the global pending-ticket cap.
-	targets := make([]string, maxRebuildTickets)
+	targets := make([]int64, maxRebuildTickets)
 	for i := 0; i < maxRebuildTickets; i++ {
-		threadID := fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+		threadID := int64(i) + 1
 		targets[i] = threadID
 		if _, err := fresh.ArmRebuild(sessionA, threadID); err != nil {
 			t.Fatalf("ARM %d failed: %v", i, err)
 		}
 	}
-	if _, err := fresh.ArmRebuild(sessionA, uuid.New()); !errors.Is(err, ErrInvalidArgument) {
+	if _, err := fresh.ArmRebuild(sessionA, threadC); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("overflow ARM error = %v, want ErrInvalidArgument", err)
 	}
 	// Replacing an already-armed target still works without exceeding capacity.
@@ -190,7 +189,7 @@ func TestRebuildTicketsDieOnManagerRestartAndAreBounded(t *testing.T) {
 	if _, err := fresh.RebuildBaseline(ctx, sessionA, targets[0], expired.id); !errors.Is(err, ErrRebuildTicket) {
 		t.Fatalf("expired ticket accepted: %v", err)
 	}
-	if _, err := fresh.ArmRebuild(sessionA, uuid.New()); err != nil {
+	if _, err := fresh.ArmRebuild(sessionA, threadC); err != nil {
 		t.Fatalf("expired ticket blocked a new target: %v", err)
 	}
 }
@@ -202,7 +201,7 @@ func TestRebuildTicketsAcrossConcurrentSessions(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			session := uuid.New()
+			session := int64(i) + 1
 			for j := 0; j < 50; j++ {
 				ticket, err := m.ArmRebuild(session, threadA)
 				if err != nil {

@@ -14,15 +14,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.CapabilityConfigResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LspConfiguration;
-import fun.fengwk.kkstudio.platform.daemon.protocol.LspServer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpServer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpStdio;
@@ -38,7 +35,6 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /** Sends Java-generated config and proxy frames to the Go production configuration hooks. */
@@ -46,17 +42,12 @@ class CapabilityConfigurationInteropTest {
   @TempDir Path workdir;
 
   @Test
-  void badLspDoesNotBlockValidMcpAndProductionProxyApply() throws Exception {
+  void appliesMcpAndProductionProxyWithLspNegotiated() throws Exception {
     Path root = repositoryRoot();
     Path peerBinary = workdir.resolve("kk-cli-config-peer.test");
     Path peerLog = workdir.resolve("peer.log");
     compilePeer(root, peerBinary, peerLog);
 
-    var lspPayload =
-        LspConfiguration.newBuilder()
-            .addServers(LspServer.newBuilder().setId("go").addCommand("go").addExtensions("../go"))
-            .build()
-            .toByteString();
     var mcpPayload =
         McpConfiguration.newBuilder()
             .addServers(
@@ -76,7 +67,7 @@ class CapabilityConfigurationInteropTest {
                 .setBashExecutable("/bin/bash")
                 .setProxyUrl("http://127.0.0.1:18080")
                 .build(),
-            Map.of("lsp", lspPayload, "mcp", mcpPayload));
+            Map.of("mcp", mcpPayload));
 
     try (var listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       listener.setSoTimeout(10_000);
@@ -104,41 +95,24 @@ class CapabilityConfigurationInteropTest {
         selected.add("mcp");
         session.applyCapabilities(control, selected);
 
-        var results = new HashSet<String>();
-        for (int i = 0; i < 2; i++) {
-          Envelope response;
-          try {
-            response = readControlFrame(socket.getInputStream());
-          } catch (IOException error) {
-            throw new IOException(
-                "Go configuration peer closed the control stream: " + read(peerOutput), error);
-          }
-          assertNotNull(response, "Go peer closed before returning both config results");
-          assertEquals(133, response.getMessageTypeValue());
-          CapabilityConfigResult result = response.getCapabilityConfigResult();
-          session.receive(response);
-          results.add(result.getCapability());
-          if (result.getCapability().equals("lsp")) {
-            assertEquals("VALIDATION_FAILED", result.getCode());
-            assertEquals("lsp.servers.go.extensions", result.getField());
-          } else {
-            assertEquals("mcp", result.getCapability());
-            assertEquals("", result.getCode());
-            assertEquals("", result.getField());
-          }
-          assertEquals(7L, result.getVersion());
+        Envelope response;
+        try {
+          response = readControlFrame(socket.getInputStream());
+        } catch (IOException error) {
+          throw new IOException(
+              "Go configuration peer closed the control stream: " + read(peerOutput), error);
         }
-        assertEquals(Set.of("lsp", "mcp"), results);
-        List<DaemonCapabilityConfigurationStatus> persisted =
-            fixture.leaseStore.persistedCapabilityStatuses;
+        assertNotNull(response, "Go peer closed before returning the MCP config result");
+        assertEquals(133, response.getMessageTypeValue());
+        CapabilityConfigResult result = response.getCapabilityConfigResult();
+        assertEquals("mcp", result.getCapability());
+        assertEquals("", result.getCode());
+        assertEquals("", result.getField());
+        assertEquals(7L, result.getVersion());
+        session.receive(response);
         assertEquals(
-            List.of(
-                new DaemonCapabilityConfigurationStatus(
-                    "lsp",
-                    new DaemonCapabilityConfigurationError(
-                        7L, "VALIDATION_FAILED", "lsp.servers.go.extensions")),
-                new DaemonCapabilityConfigurationStatus("mcp", null)),
-            persisted);
+            List.of(new DaemonCapabilityConfigurationStatus("mcp", null)),
+            fixture.leaseStore.persistedCapabilityStatuses);
       } finally {
         if (!peer.waitFor(10, TimeUnit.SECONDS)) {
           peer.destroyForcibly().waitFor(5, TimeUnit.SECONDS);

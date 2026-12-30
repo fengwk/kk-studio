@@ -18,13 +18,17 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.IntSupplier;
 
@@ -36,7 +40,8 @@ import java.util.function.IntSupplier;
  * <ul>
  *   <li>只接受 Gateway 已准备的 {@code blob-upload} 或已授权的 Resource 引用，不执行对象 I/O；
  *   <li>上传引用走 {@code lockReady → 校验权威事实 → retainRef → delete} 原子转移；
- *   <li>结果为稳定的 {@link ToolResult}：Resource 只携带 {@code resource://files/<blobId>}，绝不保留临时 upload URI；
+ *   <li>结果为稳定的 {@link ToolResult}：Resource 只携带 {@code resource://files/<fileToken>}，绝不保留临时 upload
+ *       URI；
  *   <li>任一项确定性校验失败抛 {@link ToolOutcomeMaterializationException} 并整体回滚，绝不产生部分 history。
  * </ul>
  */
@@ -47,13 +52,16 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
   private final SessionBlobRefManager refManager;
   private final HarnessPlacementQuery sessions;
   private final IntSupplier outputLimitBytes;
+  private final StorageFileGrants fileGrants;
 
   public GlobalStorageToolResultHistoryMaterializer(
       StorageUploadService uploadService,
       StorageBlobManager blobManager,
       SessionBlobRefManager refManager,
       HarnessPlacementQuery sessions,
-      IntSupplier outputLimitBytes) {
+      IntSupplier outputLimitBytes,
+      StorageFileGrants fileGrants) {
+    this.fileGrants = Objects.requireNonNull(fileGrants, "fileGrants");
     this.uploadService = Objects.requireNonNull(uploadService, "uploadService");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
     this.refManager = Objects.requireNonNull(refManager, "refManager");
@@ -63,68 +71,82 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
-  public ToolResult materialize(UUID sessionId, String toolName, ToolResult result) {
+  public ToolResult materialize(Long sessionId, String toolName, ToolResult result) {
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(toolName, "toolName");
     Objects.requireNonNull(result, "result");
     int maxOutputBytes = outputLimitBytes.getAsInt();
     List<ResultContent> source = result.contents();
-    lockUploads(sessionId, source);
+    Map<UUID, Long> links = lockInputs(sessionId, result);
+    for (Long blobId : links.values().stream().distinct().sorted().toList()) {
+      StorageBlob blob = blobManager.getBlob(blobId);
+      if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
+        throw new ToolOutcomeMaterializationException(
+            "tool output references an unavailable resource");
+      }
+      refManager.retainRef(sessionId, blobId);
+    }
     List<ResultContent> stable = new ArrayList<>(source.size());
     for (ResultContent content : source) {
       switch (content) {
-        case TextResultContent text -> {
-          requireExistingReferencedResources(sessionId, text.text());
-          stable.add(text);
-        }
-        case JsonResultContent json -> {
-          requireExistingReferencedResources(sessionId, json.json());
-          stable.add(json);
-        }
+        case TextResultContent text -> stable.add(text);
+        case JsonResultContent json -> stable.add(json);
         case ResourceResultContent resource -> stable.add(
-            stableResource(sessionId, resource, maxOutputBytes));
+            stableResource(sessionId, resource, maxOutputBytes, links));
       }
     }
     return new ToolResult(
         result.toolCallId(), List.copyOf(stable), result.error(), result.detailsJson());
   }
 
-  /** 引用行外键会锁定 Session 行，因此按 Session、上传、Blob 的顺序在首次写入前取得全部行锁。 */
-  private void lockUploads(UUID sessionId, List<ResultContent> contents) {
-    List<UUID> uploadIds = new ArrayList<>();
-    for (ResultContent content : contents) {
-      if (content instanceof ResourceResultContent resource
-          && resource.resource().blobUploadId() != null) {
-        uploadIds.add(resource.resource().blobUploadId());
+  /** 引用行外键会锁定 Session 行；按 Session、上传、Blob 的顺序取得锁。 */
+  private Map<UUID, Long> lockInputs(Long sessionId, ToolResult result) {
+    List<Long> uploadIds = new ArrayList<>();
+    Set<UUID> tokens = new HashSet<>(ResourceUri.referencedFiles(result.detailsJson()));
+    for (ResultContent content : result.contents()) {
+      switch (content) {
+        case TextResultContent text -> tokens.addAll(ResourceUri.referencedFiles(text.text()));
+        case JsonResultContent json -> tokens.addAll(ResourceUri.referencedFiles(json.json()));
+        case ResourceResultContent resource -> {
+          ResourceRef ref = resource.resource();
+          if (ref.blobUploadId() != null) {
+            uploadIds.add(ref.blobUploadId());
+          } else if (ref.fileToken() != null) {
+            tokens.add(ref.fileToken());
+          }
+          if (resource.preview() != null) {
+            tokens.addAll(ResourceUri.referencedFiles(resource.preview()));
+          }
+        }
       }
     }
-    if (!uploadIds.isEmpty()) {
-      sessions.lockSession(sessionId);
-      uploadService.lockUploadsAndBlobs(uploadIds);
+    Map<UUID, Long> links = fileGrants.resolveAll(tokens);
+    if (links.size() != tokens.size()) {
+      throw new ToolOutcomeMaterializationException(
+          "tool output references an unavailable resource");
     }
-  }
-
-  private void requireExistingReferencedResources(UUID sessionId, String text) {
-    for (UUID blobId : ResourceUri.referencedFiles(text)) {
-      // Text/JSON tool output may reference only resources this session already owns. Do not
-      // turn arbitrary global blob IDs into new session references during materialization.
-      if (!refManager.contains(sessionId, blobId)) {
-        throw new ToolOutcomeMaterializationException(
-            "tool output references a resource not owned by this session");
-      }
-      StorageBlob blob = blobManager.getBlob(blobId);
-      if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
-        throw new ToolOutcomeMaterializationException(
-            "tool output references an unavailable resource");
-      }
+    if (uploadIds.isEmpty() && tokens.isEmpty()) {
+      return links;
     }
+    sessions.lockSession(sessionId);
+    Set<Long> blobs = new HashSet<>(uploadService.lockUploads(uploadIds));
+    blobs.addAll(links.values());
+    if (!blobs.isEmpty()) {
+      blobManager.lockBlobs(blobs);
+    }
+    // A grant may have been invalidated while waiting for the Blob lock.
+    if (!links.equals(fileGrants.resolveAll(tokens))) {
+      throw new ToolOutcomeMaterializationException(
+          "tool output references an unavailable resource");
+    }
+    return links;
   }
 
   private ResourceResultContent stableResource(
-      UUID sessionId, ResourceResultContent resource, int maxOutputBytes) {
+      Long sessionId, ResourceResultContent resource, int maxOutputBytes, Map<UUID, Long> links) {
     ResourceRef ref = resource.resource();
-    if (ref.sessionBlobId() != null) {
-      return reuseSessionResource(sessionId, resource);
+    if (ref.fileToken() != null) {
+      return reuseSessionResource(resource, links.get(ref.fileToken()));
     }
     if (ref.blobUploadId() != null) {
       return consumeUploadedResource(sessionId, resource, maxOutputBytes);
@@ -140,9 +162,9 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
    * 任一步失败都让调用方 事务整体回滚，绝不产生部分 history 或悬空引用。
    */
   private ResourceResultContent consumeUploadedResource(
-      UUID sessionId, ResourceResultContent resource, int maxOutputBytes) {
+      Long sessionId, ResourceResultContent resource, int maxOutputBytes) {
     ResourceRef ref = resource.resource();
-    UUID uploadId = ref.blobUploadId();
+    Long uploadId = ref.blobUploadId();
     if (ref.size() == null || ref.sha256() == null) {
       throw new ToolOutcomeMaterializationException(
           "uploaded resource must declare size and sha256");
@@ -184,14 +206,14 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
     refManager.retainRef(sessionId, ready.blobId());
     uploadService.delete(uploadId);
     return new ResourceResultContent(
-        stableRef(blob, filename), resource.preview(), resource.textMetadata());
+        stableRef(blob, filename, fileGrants.issue(ready.blobId())),
+        resource.preview(),
+        resource.textMetadata());
   }
 
-  /** 复用一个已授权的 Session Blob：只接受当前 Session 已持有且与权威 blob facts 一致的引用，随后幂等 retain；绝不读取或写入对象存储。 */
-  private ResourceResultContent reuseSessionResource(
-      UUID sessionId, ResourceResultContent resource) {
+  /** 复用有效正式链接，校验与权威 Blob 信息一致，不访问对象存储。 */
+  private ResourceResultContent reuseSessionResource(ResourceResultContent resource, Long blobId) {
     ResourceRef ref = resource.resource();
-    UUID blobId = ref.sessionBlobId();
     if (ref.size() == null || ref.sha256() == null) {
       throw new ToolOutcomeMaterializationException(
           "session resource must declare size and sha256");
@@ -199,10 +221,6 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
     if (resource.textMetadata() != null) {
       throw new ToolOutcomeMaterializationException(
           "session media resource must not declare text metadata");
-    }
-    if (!refManager.contains(sessionId, blobId)) {
-      throw new ToolOutcomeMaterializationException(
-          "session resource is not referenced by this session");
     }
     StorageBlob blob = blobManager.getBlob(blobId);
     if (blob == null
@@ -220,13 +238,13 @@ public class GlobalStorageToolResultHistoryMaterializer implements ToolResultHis
       throw new ToolOutcomeMaterializationException(
           "session resource must declare a durable filename");
     }
-    refManager.retainRef(sessionId, blobId);
-    return new ResourceResultContent(stableRef(blob, ref.name()), resource.preview(), null);
+    return new ResourceResultContent(
+        stableRef(blob, ref.name(), ref.fileToken()), resource.preview(), null);
   }
 
-  private static ResourceRef stableRef(StorageBlob blob, String filename) {
+  private static ResourceRef stableRef(StorageBlob blob, String filename, UUID fileToken) {
     return new ResourceRef(
-        ResourceRef.sessionResourceUri(blob.getId()),
+        ResourceRef.sessionResourceUri(fileToken),
         blob.getMediaType(),
         filename,
         blob.getSizeBytes(),

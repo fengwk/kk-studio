@@ -207,12 +207,12 @@ type InitializationClientCapabilities struct {
 }
 
 type InitializeParams struct {
-	Capabilities          ClientCapabilities                `json:"capabilities"`
-	InitializationOptions *InitializationClientCapabilities `json:"initializationOptions,omitempty"`
-	ProcessID             int                               `json:"processId"`
-	RootPath              string                            `json:"rootPath"`
-	RootURI               string                            `json:"rootUri"`
-	WorkspaceFolders      []WorkspaceFolder                 `json:"workspaceFolders"`
+	Capabilities          ClientCapabilities `json:"capabilities"`
+	InitializationOptions any                `json:"initializationOptions,omitempty"`
+	ProcessID             int                `json:"processId"`
+	RootPath              string             `json:"rootPath"`
+	RootURI               string             `json:"rootUri"`
+	WorkspaceFolders      []WorkspaceFolder  `json:"workspaceFolders"`
 }
 
 type CapabilitySupport bool

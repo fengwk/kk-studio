@@ -130,8 +130,13 @@ func TestDirectoryPageEnforcesCumulativeByteBudget(t *testing.T) {
 	}
 
 	oversized := []string{strings.Repeat("y", maxDirectoryResponseBytes)}
-	if _, _, err := directoryPageWithTotal(oversized, 1, 1, 1, prefixBytes); err == nil || !strings.Contains(err.Error(), "exceeds") {
+	_, _, err = directoryPageWithTotal(oversized, 1, 1, 1, prefixBytes)
+	if err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("oversized first entry error = %v, want byte limit rejection", err)
+	}
+	result := toCapabilityErrorResult("directory", err)
+	if !strings.Contains(string(result.Details), `"code":"INVALID_ARGUMENT"`) || !strings.Contains(result.Contents[0].Text, "The tool was not executed.") {
+		t.Fatalf("oversized first entry result=%#v", result)
 	}
 }
 
@@ -145,7 +150,7 @@ func TestReadRejectsNonRegularFile(t *testing.T) {
 		t.Skipf("character device unavailable: %v", err)
 	}
 	result, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "device", map[string]string{"path": path}), runtime.CapabilityContext{})
-	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "path is not a regular file") || !strings.Contains(string(result.Details), `"code":"INVALID_ARGUMENT"`) {
+	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "path is not a regular file") || !strings.Contains(result.Contents[0].Text, "The tool was not executed.") || !strings.Contains(string(result.Details), `"code":"INVALID_ARGUMENT"`) {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
 }

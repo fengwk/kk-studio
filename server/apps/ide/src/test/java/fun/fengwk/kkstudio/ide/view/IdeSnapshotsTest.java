@@ -36,12 +36,11 @@ import java.util.concurrent.CompletableFuture;
 /** 意图：快照只在实例/绑定都匹配时写入；缺失 revision 或绑定漂移时不污染缓存，票据按精确 epoch 撤销。 */
 class IdeSnapshotsTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   private static final UUID VIEW = UUID.fromString("11111111-2222-3333-4444-555555555555");
-  private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long USER_ID = 9007199254740993L;
   private static final UUID BROWSER_SESSION =
       UUID.fromString("66666666-7777-8888-9999-aaaaaaaaaaaa");
   private static final UUID EVENT_NODE = UUID.fromString("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");

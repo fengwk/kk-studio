@@ -34,8 +34,7 @@ import java.util.concurrent.CompletableFuture;
 /** 意图：写命令发出前必须同时具备 READY 实例、事件节点 intent 与快照内 owner 绑定，任何一项缺失都失败关闭。 */
 class IdeBindingsTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
   private static final UUID VIEW = UUID.fromString("11111111-2222-3333-4444-555555555555");
@@ -44,7 +43,7 @@ class IdeBindingsTest {
   private static final UUID OTHER_SESSION = UUID.fromString("99999999-9999-9999-9999-999999999999");
   private static final UUID EVENT_NODE = UUID.fromString("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
   private static final UUID CONNECTION = UUID.fromString("12345678-1234-1234-1234-123456789abc");
-  private static final UUID USER = new UUID(0, 1);
+  private static final Long USER = 9007199254740993L;
   private static final UUID LOGIN_SESSION = new UUID(0, 2);
   private static final String PUBLIC_KEY = "A".repeat(43);
   private static final UUID CLAIM = UUID.fromString("87654321-4321-4321-4321-cba987654321");
@@ -265,7 +264,8 @@ class IdeBindingsTest {
         assertThrows(
                 DomainException.class,
                 () ->
-                    bindings.confirmUser(IDENTITY, current, new UUID(0, 2), OwnerEvidence.EXISTING))
+                    bindings.confirmUser(
+                        IDENTITY, current, 9007199254740994L, OwnerEvidence.EXISTING))
             .reason());
     assertEquals(USER, bindings.boundUser(IDENTITY, VIEW, 7L));
     bindings.confirmUser(IDENTITY, current, USER, OwnerEvidence.EXISTING);
@@ -362,7 +362,7 @@ class IdeBindingsTest {
         EnvironmentId environmentId,
         UUID viewId,
         UUID claimId,
-        UUID userId) {
+        Long userId) {
       queries++;
       if (runtimeFailure != null) {
         throw runtimeFailure;

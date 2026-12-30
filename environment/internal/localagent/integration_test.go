@@ -95,7 +95,7 @@ func TestNodeBridgeIntegration(t *testing.T) {
 
 	questions := make(chan string, 1)
 	var stream []Event
-	plan := Plan{RunID: "integration", Runtime: "claude", Cwd: cwd, Input: "fixture input", NativeAgent: "fixture-profile", NativeSessionID: "saved-session", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
+	plan := Plan{RunID: nextTestID(), Runtime: "claude", Cwd: cwd, Input: "fixture input", NativeAgent: "fixture-profile", NativeSessionID: "saved-session", IPCAddr: "127.0.0.1:1", ExecutionHandle: "fixture-handle"}
 	turn, err := host.StartTurn(ctx, plan, func(event Event) {
 		stream = append(stream, event)
 		if event.Type == "question" {
@@ -135,7 +135,7 @@ func TestNodeBridgeIntegration(t *testing.T) {
 	}
 
 	// The compact operation uses new scope/handle and native completion evidence.
-	plan.RunID, plan.Input, plan.ExecutionHandle = "compact", "", "compact-handle"
+	plan.RunID, plan.Input, plan.ExecutionHandle = nextTestID(), "", "compact-handle"
 	compaction, err := host.Compact(ctx, plan, nil)
 	if err != nil {
 		t.Fatal(err)

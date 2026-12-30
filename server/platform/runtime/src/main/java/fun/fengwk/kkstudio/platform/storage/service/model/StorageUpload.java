@@ -9,17 +9,17 @@ import java.util.UUID;
 @Data
 public class StorageUpload {
 
-  /** 上传主键（uuid，应用生成）；PENDING 直传键 {@code uploads/{id}/original} 由其推导。 */
-  private UUID id;
+  /** 上传主键（数字，应用生成）；PENDING 直传键 {@code uploads/{id}/original} 由其推导。 */
+  private Long id;
 
   /** Null only for explicitly trusted server-generated staging uploads. */
-  private UUID ownerUserId;
+  private Long ownerUserId;
 
   /** 服务端为 PENDING→READY 过渡预分配的 blob id（无 FK，complete 时才建行）。 */
-  private UUID candidateBlobId;
+  private Long candidateBlobId;
 
   /** READY 时绑定的 blob id；PENDING 时为 null。 */
-  private UUID blobId;
+  private Long blobId;
 
   /** 客户端声明的原始文件名。 */
   private String filename;

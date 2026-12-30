@@ -151,7 +151,7 @@ func (r *Runtime) sendIDEResultFor(active *activeConnection, invocationID string
 	}
 	frame := &protocol.Envelope{
 		MessageType:   protocol.MessageType_IDE_RESULT,
-		EnvironmentId: stringPtr(r.options.EnvironmentID),
+		EnvironmentId: int64Ptr(r.options.EnvironmentID),
 		InvocationId:  stringPtr(invocationID),
 		Payload:       &protocol.Envelope_IdeResult{IdeResult: result},
 	}

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinDriver;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.StoreTestSupport.succeededRequest;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.CREATION_REQUEST_HASH;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -47,7 +48,7 @@ class OwnJobsPostgresIntegrationTest {
     var runtime = new HarnessRuntime(store, drivers, () -> new CompactionConfig(20_000));
     var parent = PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "parent");
     var foreign = PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "other");
-    UUID invocation = UUID.randomUUID();
+    Long invocation = nextFixtureId();
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new Child(
@@ -66,9 +67,9 @@ class OwnJobsPostgresIntegrationTest {
             4,
             8),
         AcceptancePreflight.IDENTITY);
-    UUID environment = UUID.randomUUID();
+    Long environment = nextFixtureId();
     PostgresqlHarnessStoreFixture.seedEnvironment(environment);
-    UUID shellId = UUID.randomUUID();
+    Long shellId = nextFixtureId();
     store.transaction(
         tx -> {
           tx.threads().lock(parent.threadId());

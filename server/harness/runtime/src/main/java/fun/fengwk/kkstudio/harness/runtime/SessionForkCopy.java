@@ -25,7 +25,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -48,15 +47,15 @@ final class SessionForkCopy {
    */
   static List<Entry> copyEffectiveContext(
       HarnessStore.Transaction tx,
-      UUID newSessionId,
-      UUID newRootEntryId,
+      Long newSessionId,
+      Long newRootEntryId,
       EntryPath sourceCutPath,
       Instant now,
       Function<String, Set<String>> publicFields) {
     List<Entry> entries = sourceCutPath.entries();
     boolean[] included = effectiveEntries(sourceCutPath);
-    Map<UUID, UUID> newIds = new HashMap<>();
-    UUID parentId = newRootEntryId;
+    Map<Long, Long> newIds = new HashMap<>();
+    Long parentId = newRootEntryId;
     List<Entry> copiedEntries = new ArrayList<>();
     for (int i = 1; i < entries.size(); i++) {
       if (!included[i]) {
@@ -67,7 +66,7 @@ final class SessionForkCopy {
       if (shared == null) {
         continue;
       }
-      UUID newId = tx.nextId();
+      Long newId = tx.nextId();
       newIds.put(source.id(), newId);
       Entry copied =
           new Entry(newId, newSessionId, parentId, remapPayload(tx, shared, newIds), now);
@@ -82,9 +81,9 @@ final class SessionForkCopy {
   private static boolean[] effectiveEntries(EntryPath path) {
     List<Entry> entries = path.entries();
     boolean[] included = new boolean[entries.size()];
-    UUID latestCut =
+    Long latestCut =
         Compactions.latestComplete(path).map(span -> span.freezing().cutEntryId()).orElse(null);
-    Set<UUID> requiredCuts = new HashSet<>();
+    Set<Long> requiredCuts = new HashSet<>();
     boolean suffix = true;
     for (int i = entries.size() - 1; i > 0; i--) {
       Entry entry = entries.get(i);
@@ -150,7 +149,7 @@ final class SessionForkCopy {
 
   /** 重写跨 Entry 引用到复制后的新身份；其它 payload 原样保留为历史事实。 */
   private static EntryPayload remapPayload(
-      HarnessStore.Transaction tx, EntryPayload payload, Map<UUID, UUID> newIds) {
+      HarnessStore.Transaction tx, EntryPayload payload, Map<Long, Long> newIds) {
     if (payload instanceof TurnEndPayload end) {
       return new TurnEndPayload(
           requireMapped(end.turnStartEntryId(), newIds),
@@ -190,8 +189,8 @@ final class SessionForkCopy {
     return payload;
   }
 
-  private static UUID requireMapped(UUID sourceId, Map<UUID, UUID> newIds) {
-    UUID mapped = newIds.get(sourceId);
+  private static Long requireMapped(Long sourceId, Map<Long, Long> newIds) {
+    Long mapped = newIds.get(sourceId);
     if (mapped == null) {
       throw new IllegalStateException(
           "fork copy references entry " + sourceId + " outside the copied effective context");

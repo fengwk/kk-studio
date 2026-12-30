@@ -89,13 +89,13 @@ public final class IdeLeaseCoordinator {
    * Remote proof precedes confirmation; confirmation and every side effect are fenced by current
    * snapshot state.
    */
-  private UUID proveAndConfirm(
+  private Long proveAndConfirm(
       DaemonConnectionIdentity identity,
       EnvironmentId environmentId,
       View view,
-      UUID knownUser,
+      Long knownUser,
       IdeBrowserUseAccess.Proofs proofs) {
-    UUID userId = proofs.userId();
+    Long userId = proofs.userId();
     if (knownUser != null && !knownUser.equals(userId)) {
       return null;
     }
@@ -192,7 +192,7 @@ public final class IdeLeaseCoordinator {
   }
 
   private void reviewBinding(DaemonConnectionIdentity identity, View view) {
-    UUID knownUser = ideViewService.boundUser(identity, view.viewId(), view.bindingEpoch());
+    Long knownUser = ideViewService.boundUser(identity, view.viewId(), view.bindingEpoch());
     Optional<IdeBrowserUseAccess.Proofs> proofs;
     try {
       proofs =
@@ -210,7 +210,7 @@ public final class IdeLeaseCoordinator {
       markHolderAbsent(identity, view);
       return;
     }
-    UUID userId =
+    Long userId =
         proveAndConfirm(identity, identity.environmentId(), view, knownUser, proofs.get());
     if (userId == null || !isCurrentOpenBinding(identity, view)) {
       markHolderAbsent(identity, view);
@@ -281,7 +281,7 @@ public final class IdeLeaseCoordinator {
   }
 
   private static boolean hasExactProof(
-      IdeBrowserUseAccess.Proofs proofs, EnvironmentId environmentId, View view, UUID userId) {
+      IdeBrowserUseAccess.Proofs proofs, EnvironmentId environmentId, View view, Long userId) {
     return proofs.views().stream()
         .anyMatch(
             proof ->

@@ -13,13 +13,12 @@ import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchu
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStreamCatchupDTO;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 流式追帧请求入口：客户端把已观察到的 invocation/attempt 交给服务端，由当前 active owner 立即提交 checkpoint。
  *
  * <p>成功固定返回 202：请求只保证已按 durable 快照与 attempt fence 接受，不承诺已经落盘或仍有 active owner。 Thread 不存在翻译为
- * 404，请求形状（canonical UUID、正整数 attempt、未知/重复字段等）翻译为 400。
+ * 404，请求形状（规范正十进制字符串、正整数 attempt、未知/重复字段等）翻译为 400。
  */
 @RestController
 @RequestMapping("/api/harness/builtin/threads")
@@ -34,9 +33,14 @@ public class HarnessThreadStreamCatchupController {
   @PostMapping("/{threadId}/stream-catchup")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public void catchUp(
-      @PathVariable UUID threadId,
+      @PathVariable("threadId") String threadIdText,
       @RequestBody HarnessThreadStreamCatchupDTO request,
       StudioPrincipal principal) {
-    catchupService.catchUp(principal, threadId, request.getInvocationId(), request.getAttempt());
+    Long threadId = HarnessRuntimeRequestMapper.parseId(threadIdText, "threadId");
+    catchupService.catchUp(
+        principal,
+        threadId,
+        HarnessRuntimeRequestMapper.parseId(request.getInvocationId(), "invocationId"),
+        request.getAttempt());
   }
 }

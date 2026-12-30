@@ -29,8 +29,7 @@ import java.util.UUID;
 /** 真实 PostgreSQL：远端宿主路由按节点租约可用性裁决，本机路由只依赖当前连接租约。 */
 class EnvironmentHostRoutesNodeLeaseIntegrationTest extends PostgresSchemaSupport {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("1");
   private static final UUID NODE_A = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID NODE_B = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
   private static final UUID DAEMON = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
@@ -51,7 +50,7 @@ class EnvironmentHostRoutesNodeLeaseIntegrationTest extends PostgresSchemaSuppor
         new SingleConnectionDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
     jdbc = JdbcClient.create(dataSource);
-    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
+    Long ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.sql(
             "insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)"
                 + " values (?, ?, 'host-route-env', null, repeat('a', 64), '{}'::jsonb, 0)")

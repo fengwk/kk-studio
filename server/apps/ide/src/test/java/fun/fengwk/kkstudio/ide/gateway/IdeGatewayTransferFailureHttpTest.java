@@ -51,10 +51,9 @@ import java.util.concurrent.CompletableFuture;
 /** 真实 HTTP 服务器上的 IDE 响应体截断行为：上游中途断开必须让客户端读取失败，未提交时仍返回网关错误。 */
 class IdeGatewayTransferFailureHttpTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
-  private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long USER_ID = 9007199254740993L;
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
   private static final String RAW_PATH = "/src/app.ts?workspace=%2Fworkspace";

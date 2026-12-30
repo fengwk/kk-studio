@@ -20,7 +20,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 
 /** Builds actor-scoped, resumable execution-tree deltas from the authenticated HTTP projection. */
@@ -47,7 +46,7 @@ final class ThreadTreeEventPublisher {
 
   static final class State {
     private final StudioPrincipal actor;
-    private final UUID rootThreadId;
+    private final Long rootThreadId;
     private String cursor;
     private List<HarnessThreadTreeNodeDTO> nodes;
 
@@ -55,7 +54,7 @@ final class ThreadTreeEventPublisher {
 
     private State(
         StudioPrincipal actor,
-        UUID rootThreadId,
+        Long rootThreadId,
         String cursor,
         List<HarnessThreadTreeNodeDTO> nodes) {
       this.actor = actor;
@@ -65,7 +64,7 @@ final class ThreadTreeEventPublisher {
     }
   }
 
-  private record Key(UUID actorId, UUID rootThreadId) {}
+  private record Key(Long actorId, Long rootThreadId) {}
 
   private final HarnessThreadService threadService;
   private final ObjectMapper mapper;
@@ -77,7 +76,7 @@ final class ThreadTreeEventPublisher {
     this.mapper = mapper;
   }
 
-  Initial initialize(StudioPrincipal actor, UUID rootThreadId, String afterCursor) {
+  Initial initialize(StudioPrincipal actor, Long rootThreadId, String afterCursor) {
     Projection current = project(actor, rootThreadId);
     if (afterCursor == null) {
       return new Initial(current.cursor(), current.nodes(), null, current.nodes(), false);
@@ -104,7 +103,7 @@ final class ThreadTreeEventPublisher {
 
   State state(
       StudioPrincipal actor,
-      UUID rootThreadId,
+      Long rootThreadId,
       String cursor,
       List<HarnessThreadTreeNodeDTO> nodes) {
     return new State(actor, rootThreadId, cursor, List.copyOf(nodes));
@@ -129,7 +128,7 @@ final class ThreadTreeEventPublisher {
     return delta;
   }
 
-  private Projection project(StudioPrincipal actor, UUID rootThreadId) {
+  private Projection project(StudioPrincipal actor, Long rootThreadId) {
     List<HarnessThreadTreeNodeDTO> nodes = List.copyOf(threadService.getTree(actor, rootThreadId));
     String cursor = cursor(nodes);
     synchronized (cache) {

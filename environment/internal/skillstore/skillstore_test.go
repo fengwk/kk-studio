@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	firstID  = "11111111-1111-4111-8111-111111111111"
-	secondID = "22222222-2222-4222-8222-222222222222"
+	firstID  = 9007199254740993
+	secondID = 9223372036854775807
 )
 
 type entry struct {
@@ -32,7 +32,7 @@ func skillMD(name, description string) entry {
 	return entry{name: "SKILL.md", content: "---\nname: " + name + "\ndescription: " + description + "\n---\n"}
 }
 
-func pack(t *testing.T, id, name string, entries ...entry) (*protocol.SkillPackage, []byte) {
+func pack(t *testing.T, id int64, name string, entries ...entry) (*protocol.SkillPackage, []byte) {
 	t.Helper()
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
@@ -66,7 +66,7 @@ func openStore(t *testing.T) (*Store, string) {
 	return store, filepath.Join(card, "skills")
 }
 
-func install(t *testing.T, store *Store, id, name string, entries ...entry) *protocol.SkillPackage {
+func install(t *testing.T, store *Store, id int64, name string, entries ...entry) *protocol.SkillPackage {
 	t.Helper()
 	pkg, archive := pack(t, id, name, entries...)
 	if err := store.Install(t.Context(), pkg, archive); err != nil {
@@ -102,22 +102,22 @@ func TestInstallReplacesTheWholeDirectory(t *testing.T) {
 	store, skills := openStore(t)
 	assertInstalled(t, store)
 	install(t, store, firstID, "review", skillMD("review", "Old"), entry{name: "old.txt", content: "old"})
-	if err := os.WriteFile(filepath.Join(skills, firstID, "generated.log"), []byte("run"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(skills, "9007199254740993", "generated.log"), []byte("run"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	pkg := install(t, store, firstID, "review", skillMD("review", "New"),
 		entry{name: "scripts/run.sh", content: "#!/bin/sh\n", comment: "x"}, entry{name: "scripts/data.txt", content: "data"})
 
-	assertNames(t, skills, firstID)
-	assertNames(t, filepath.Join(skills, firstID), ".kk-studio-skill.json", "SKILL.md", "scripts")
+	assertNames(t, skills, "9007199254740993")
+	assertNames(t, filepath.Join(skills, "9007199254740993"), ".kk-studio-skill.json", "SKILL.md", "scripts")
 	assertInstalled(t, store, pkg)
 	file, err := store.Read(firstID)
-	if err != nil || file.Description != "New" || file.Location != filepath.Join(skills, firstID, "SKILL.md") {
+	if err != nil || file.Description != "New" || file.Location != filepath.Join(skills, "9007199254740993", "SKILL.md") {
 		t.Fatalf("Read = %+v, %v", file, err)
 	}
 	if runtime.GOOS != "windows" {
 		for name, executable := range map[string]bool{"run.sh": true, "data.txt": false} {
-			info, err := os.Stat(filepath.Join(skills, firstID, "scripts", name))
+			info, err := os.Stat(filepath.Join(skills, "9007199254740993", "scripts", name))
 			if err != nil || (info.Mode()&0o100 != 0) != executable {
 				t.Errorf("%s mode = %v, %v; want executable %v", name, info.Mode(), err, executable)
 			}
@@ -140,7 +140,8 @@ func TestInstallFailureKeepsThePreviousVersion(t *testing.T) {
 	}{
 		{name: "digest", entries: []entry{md}, change: func(_ *protocol.SkillPackage, archive []byte) { archive[40] ^= 1 }, want: CodeDigestMismatch},
 		{name: "size", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Size++ }, want: CodeDigestMismatch},
-		{name: "directory name", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Id = "../escape" }, want: CodeInvalidPackage},
+		{name: "zero directory id", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Id = 0 }, want: CodeInvalidPackage},
+		{name: "negative directory id", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Id = -1 }, want: CodeInvalidPackage},
 		{name: "archive limit", entries: []entry{md}, change: func(pkg *protocol.SkillPackage, _ []byte) { pkg.Size = MaxArchiveBytes + 1 }, want: CodeInvalidPackage},
 		{name: "parent path", entries: []entry{md, {name: "../escape"}}, want: CodeInvalidPackage},
 		{name: "absolute path", entries: []entry{md, {name: "/escape"}}, want: CodeInvalidPackage},
@@ -170,7 +171,7 @@ func TestInstallFailureKeepsThePreviousVersion(t *testing.T) {
 			if err := store.Install(t.Context(), pkg, archive); err == nil || Code(err) != tc.want {
 				t.Fatalf("Install = %v, want code %s", err, tc.want)
 			}
-			assertNames(t, skills, firstID)
+			assertNames(t, skills, "9007199254740993")
 			assertInstalled(t, store, previous)
 			if file, err := store.Read(firstID); err != nil || file.Description != "Old" {
 				t.Fatalf("previous version = %+v, %v", file, err)
@@ -204,6 +205,20 @@ func TestCanceledInstallLeavesNothing(t *testing.T) {
 	assertNames(t, skills)
 }
 
+func TestInstalledOrdersNumericIDsAndIgnoresAliases(t *testing.T) {
+	store, skills := openStore(t)
+	large := install(t, store, firstID, "large", skillMD("large", "Large"))
+	middle := install(t, store, 10, "middle", skillMD("middle", "Middle"))
+	small := install(t, store, 2, "small", skillMD("small", "Small"))
+	for _, alias := range []string{"010", "11111111-1111-4111-8111-111111111111"} {
+		install(t, store, 11, "alias", skillMD("alias", "Alias"))
+		if err := os.Rename(filepath.Join(skills, "11"), filepath.Join(skills, alias)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertInstalled(t, store, small, middle, large)
+}
+
 func TestRetainDeletesEverythingElse(t *testing.T) {
 	store, skills := openStore(t)
 	kept := install(t, store, firstID, "kept", skillMD("kept", "Kept"))
@@ -212,8 +227,8 @@ func TestRetainDeletesEverythingElse(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{firstID}
-	for path, body := range map[string]string{filepath.Join(secondID, "generated", "out.log"): "run", filepath.Join("manual", "SKILL.md"): "x"} {
+	want := []string{"9007199254740993"}
+	for path, body := range map[string]string{filepath.Join("9223372036854775807", "generated", "out.log"): "run", filepath.Join("manual", "SKILL.md"): "x"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(skills, path)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -221,11 +236,11 @@ func TestRetainDeletesEverythingElse(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(outside, filepath.Join(skills, secondID, "link")); err != nil && runtime.GOOS != "windows" {
+	if err := os.Symlink(outside, filepath.Join(skills, "9223372036854775807", "link")); err != nil && runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
-	if failed, err := store.Retain(map[string]struct{}{firstID: {}}); err != nil || failed != "" {
-		t.Fatalf("Retain = %q, %v", failed, err)
+	if failed, err := store.Retain(map[int64]struct{}{firstID: {}}); err != nil || failed != 0 {
+		t.Fatalf("Retain = %d, %v", failed, err)
 	}
 	assertNames(t, skills, want...)
 	assertInstalled(t, store, kept)
@@ -247,7 +262,7 @@ func TestOpenDeletesInterruptedInstallations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertNames(t, skills, firstID)
+	assertNames(t, skills, "9007199254740993")
 	assertInstalled(t, store, pkg)
 }
 
@@ -265,7 +280,7 @@ func TestIncompleteInstallationIsNotReported(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store, skills := openStore(t)
 			install(t, store, firstID, "review", skillMD("review", "Review"))
-			if err := damage(filepath.Join(skills, firstID)); err != nil {
+			if err := damage(filepath.Join(skills, "9007199254740993")); err != nil {
 				t.Fatal(err)
 			}
 			assertInstalled(t, store)

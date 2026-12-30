@@ -13,7 +13,7 @@ public final class IdeOpenAdmission {
 
   public record Request(
       ConnectionIdentity identity,
-      UUID userId,
+      Long userId,
       UUID browserSessionId,
       EnvironmentId environmentId,
       UUID viewId,

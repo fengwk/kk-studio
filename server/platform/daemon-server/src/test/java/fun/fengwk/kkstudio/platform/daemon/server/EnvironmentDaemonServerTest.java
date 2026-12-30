@@ -135,7 +135,7 @@ class EnvironmentDaemonServerTest {
     var fixture = new Fixture();
     var channel = fixture.connectReady("grant-control");
     var registry = fixture.server.grantRegistry();
-    var owner = new DaemonGrantRegistry.Owner(UUID.randomUUID(), null, UUID.randomUUID());
+    var owner = new DaemonGrantRegistry.Owner(16084L, null, UUID.randomUUID());
     Grant grant =
         Grant.newBuilder()
             .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(PEER_STATIC)))
@@ -145,7 +145,7 @@ class EnvironmentDaemonServerTest {
     fixture.receive(
         channel,
         Envelope.newBuilder()
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .setMessageType(MessageType.GRANT_ACK)
             .setGrantAck(
                 GrantAck.newBuilder()
@@ -203,10 +203,9 @@ class EnvironmentDaemonServerTest {
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
         () ->
-            fixture.server.attach(
-                ENVIRONMENT_ID, CALL_TWO, "process.exec", new RecordingListener()));
+            fixture.server.attach(ENVIRONMENT_ID, 9102L, "process.exec", new RecordingListener()));
     fixture.server.attach(
-        ENVIRONMENT_ID, CALL_TWO, request.descriptor().id().value(), new RecordingListener());
+        ENVIRONMENT_ID, 9102L, request.descriptor().id().value(), new RecordingListener());
     assertEquals(MessageType.RECOVER, business.lastEnvelope().getMessageType());
     fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener());
     assertEquals(MessageType.INVOKE, business.lastEnvelope().getMessageType());
@@ -286,22 +285,21 @@ class EnvironmentDaemonServerTest {
   void processExecInvokeCarriesOptionalExecutionIdentity() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("invoke-execution-identity");
-    Execution execution = new Execution(UUID.randomUUID(), UUID.randomUUID(), "/srv/repo");
+    Execution execution = new Execution(9007199254740995L, 9007199254740996L, "/srv/repo");
     EnvironmentCapabilityExecutionRequest request =
         new EnvironmentCapabilityExecutionRequest(
             processExecDescriptor(),
             new EnvironmentCapabilityCall(
-                CALL_ONE.toString(), "{\"command\":\"pwd\",\"workdir\":\"/srv/repo\"}"),
+                execution.executionId().toString(),
+                "{\"command\":\"pwd\",\"workdir\":\"/srv/repo\"}"),
             Duration.ofSeconds(5),
             execution);
 
     fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener());
 
     Envelope invoke = channel.lastEnvelope();
-    assertEquals(
-        execution.executionId().toString(), invoke.getInvoke().getExecution().getExecutionId());
-    assertEquals(
-        execution.controlId().toString(), invoke.getInvoke().getExecution().getControlId());
+    assertEquals(execution.executionId(), invoke.getInvoke().getExecution().getExecutionId());
+    assertEquals(execution.controlId(), invoke.getInvoke().getExecution().getControlId());
     assertEquals(execution.cwd(), invoke.getInvoke().getExecution().getCwd());
     assertThrows(
         NullPointerException.class,
@@ -410,14 +408,14 @@ class EnvironmentDaemonServerTest {
   private static Envelope executionCallEnvelope(String invocationId) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.EXECUTION_CALL)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setInvocationId(invocationId)
         .setExecutionCall(
             ExecutionCall.newBuilder()
                 .setExecution(
                     ExecutionIdentity.newBuilder()
-                        .setExecutionId(UUID.randomUUID().toString())
-                        .setControlId(UUID.randomUUID().toString())
+                        .setExecutionId(9126L)
+                        .setControlId(9127L)
                         .setCwd("/srv/repo"))
                 .setOperation("env.list"))
         .build();
@@ -1254,7 +1252,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     handle.terminate(EnvironmentCapabilityTerminationCause.TIMED_OUT);
     handle.terminate(EnvironmentCapabilityTerminationCause.CANCELLED);
@@ -1363,13 +1361,13 @@ class EnvironmentDaemonServerTest {
     fixture.exitReceiptLookup =
         (environmentId, invocationId) -> {
           assertEquals(ENVIRONMENT_ID, environmentId);
-          assertEquals(CALL_ONE, invocationId);
+          assertEquals(9007199254740995L, invocationId);
           receiptLookups.incrementAndGet();
           return true;
         };
     FakeControlChannel channel = fixture.connectReady("channel-restarted-exit-receipt");
 
-    fixture.receive(channel, executionExitedEnvelope(CALL_ONE.toString()));
+    fixture.receive(channel, executionExitedEnvelope("9007199254740995"));
 
     assertEquals(1, receiptLookups.get());
     assertEquals(1, channel.countOf(MessageType.EXECUTION_EXIT_ACK));
@@ -1387,7 +1385,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = fixture.connectReady("channel-failed-exit-receipt");
 
     try (CoreLogCapture logs = new CoreLogCapture()) {
-      fixture.receive(channel, executionExitedEnvelope(CALL_ONE.toString()));
+      fixture.receive(channel, executionExitedEnvelope("9007199254740995"));
 
       assertEquals(0, channel.countOf(MessageType.EXECUTION_EXIT_ACK));
       assertFalse(channel.closed());
@@ -1610,11 +1608,11 @@ class EnvironmentDaemonServerTest {
     RecordingListener listener = new RecordingListener();
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), listener);
 
-    // 正常 encoder 已拒绝非空退出 payload；从合法帧只替换消息类型，验证真实入站畸形帧仍关闭连接且不交付。
+    // 即使测试通道绕过 decoder，缺失关联 ID 的确认也不能交付。
     Envelope malformed =
         Envelope.newBuilder()
             .setMessageType(MessageType.EXECUTION_EXITED)
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .setExecutionExited(ExecutionExited.getDefaultInstance())
             .build();
     fixture.receive(channel, malformed);
@@ -1674,7 +1672,7 @@ class EnvironmentDaemonServerTest {
         first,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(first));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(first));
 
     handle.cancel();
     assertTrue(handle.isCancelled());
@@ -1799,7 +1797,7 @@ class EnvironmentDaemonServerTest {
             channel,
             resourceUploadRequestEnvelope(
                 invocationId.toString(), transferId, "text/plain", "race.txt", 4L, SHA_A));
-        UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+        Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
         long cancelBefore = channel.countOf(MessageType.CANCEL);
         CyclicBarrier barrier = new CyclicBarrier(2);
@@ -1892,7 +1890,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "interrupt.txt", 4L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     AtomicBoolean wasInterrupted = new AtomicBoolean();
     Thread worker =
@@ -1939,7 +1937,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "interrupt-expire.txt", 4L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     AtomicBoolean wasInterrupted = new AtomicBoolean();
     Thread worker =
@@ -2653,7 +2651,7 @@ class EnvironmentDaemonServerTest {
         directionChannel,
         Envelope.newBuilder()
             .setMessageType(MessageType.INVOKE)
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .setInvocationId(CALL_ONE.toString())
             .build());
     assertTrue(directionChannel.closed());
@@ -2797,7 +2795,7 @@ class EnvironmentDaemonServerTest {
         channel,
         Envelope.newBuilder()
             .setMessageType(MessageType.UPDATE)
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .build());
     assertTrue(channel.closed());
   }
@@ -2920,7 +2918,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = fixture.openSession("channel-error-scope");
     fixture.receive(channel, heartbeatEnvelope());
 
-    assertEquals(ENVIRONMENT_ID.value().toString(), channel.lastEnvelope().getEnvironmentId());
+    assertEquals(ENVIRONMENT_ID.value(), channel.lastEnvelope().getEnvironmentId());
   }
 
   /** 测试意图：非法入参属于调用方错误。 */
@@ -3295,7 +3293,7 @@ class EnvironmentDaemonServerTest {
       Envelope request =
           resourceUploadRequestEnvelope(CALL_ONE, TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A);
       fixture.receive(channel, request);
-      UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+      Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
       fixture.receive(channel, request);
       fixture.receive(channel, request);
 
@@ -3310,7 +3308,7 @@ class EnvironmentDaemonServerTest {
       if (refuse) {
         assertEquals(TicketState.TICKET_FAILED, tickets.getLast().getState());
       } else {
-        assertEquals(uploadId.toString(), tickets.getLast().getUploadId());
+        assertEquals(uploadId, tickets.getLast().getUploadId());
         assertTrue(tickets.getLast().getPresignedPut().getExpiresAtEpochMs() > now.toEpochMilli());
         assertEquals(tickets.get(1), tickets.getLast());
       }
@@ -3347,7 +3345,7 @@ class EnvironmentDaemonServerTest {
     fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), new RecordingListener());
 
     fixture.receive(
-        channel, resourceUploadCommitEnvelope(CALL_ONE.toString(), TRANSFER_ONE, TRANSFER_ONE));
+        channel, resourceUploadCommitEnvelope(CALL_ONE.toString(), TRANSFER_ONE, 9901L));
     assertTrue(channel.closed(), "commit for an unrequested transfer must close the connection");
   }
 
@@ -3363,8 +3361,7 @@ class EnvironmentDaemonServerTest {
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
     fixture.receive(
-        channel,
-        resourceUploadCommitEnvelope(CALL_ONE.toString(), TRANSFER_ONE, UUID.randomUUID()));
+        channel, resourceUploadCommitEnvelope(CALL_ONE.toString(), TRANSFER_ONE, 9901L));
 
     assertTrue(channel.closed());
     assertTrue(fixture.ticketService.commits.isEmpty());
@@ -3381,7 +3378,7 @@ class EnvironmentDaemonServerTest {
     fixture.receive(
         channel,
         completedResourceEnvelope(
-            CALL_ONE, uploadedRef(UUID.randomUUID(), "text/plain", "a.txt", "abc"), null));
+            CALL_ONE, uploadedRef(9991L, "text/plain", "a.txt", "abc"), null));
     assertTrue(channel.closed());
     assertEquals(0, fixture.ticketService.reserves.size());
   }
@@ -3402,7 +3399,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     AtomicInteger listenerErrorsAtErrorOffer = new AtomicInteger(-1);
     AtomicInteger releasesAtErrorOffer = new AtomicInteger(-1);
@@ -3418,7 +3415,7 @@ class EnvironmentDaemonServerTest {
     fixture.receive(
         channel,
         completedResourceEnvelope(
-            CALL_ONE, uploadedRef(UUID.randomUUID(), "text/plain", "a.txt", "abc"), null));
+            CALL_ONE, uploadedRef(9991L, "text/plain", "a.txt", "abc"), null));
 
     assertTrue(channel.closed(), "forged terminal must close the connection");
     assertEquals(0, listenerErrorsAtErrorOffer.get(), "ERROR 受理时不得已在接收锁内回调监听器");
@@ -3442,7 +3439,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
     ResourceRef ref = uploadedRefWithSize(uploadId, "text/plain", "a.txt", 3L, SHA_A);
     fixture.receive(channel, completedResourceEnvelope(CALL_ONE, List.of(ref, ref)));
 
@@ -3461,7 +3458,7 @@ class EnvironmentDaemonServerTest {
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
     Envelope ticket = ticketEnvelope(channel);
-    UUID uploadId = uploadIdOfTicket(ticket);
+    Long uploadId = uploadIdOfTicket(ticket);
     // 声明 size 与申请不一致。
     fixture.receive(
         channel,
@@ -3483,7 +3480,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
     fixture.receive(
         channel,
         completedResourceEnvelope(
@@ -3504,7 +3501,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     fixture.receive(
         channel,
@@ -3531,7 +3528,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     fixture.receive(channel, failedEnvelope(CALL_ONE.toString(), "boom"));
 
@@ -3588,7 +3585,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     // 去重命中：无需任何 COMMIT，终态直接引用即可。
     fixture.receive(
@@ -3625,7 +3622,7 @@ class EnvironmentDaemonServerTest {
 
     assertEquals(2, fixture.ticketService.reserves.size(), "FAILED 必须允许重试再次触达票据服务");
     assertEquals(MessageType.RESOURCE_UPLOAD_TICKET, ticketEnvelope(channel).getMessageType());
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
     fixture.receive(
         channel,
         completedResourceEnvelope(
@@ -3645,7 +3642,7 @@ class EnvironmentDaemonServerTest {
         channel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     Envelope commit = resourceUploadCommitEnvelope(CALL_ONE, TRANSFER_ONE, uploadId);
     fixture.receive(channel, commit);
@@ -3666,7 +3663,7 @@ class EnvironmentDaemonServerTest {
         cancelChannel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID cancelledUploadId = uploadIdOfTicket(ticketEnvelope(cancelChannel));
+    Long cancelledUploadId = uploadIdOfTicket(ticketEnvelope(cancelChannel));
     cancelled.receive(cancelChannel, cancelledEnvelope(CALL_ONE.toString()));
     assertEquals(List.of(cancelledUploadId), cancelled.ticketService.releases);
     // 迟到终态被 tombstone 静默忽略，不重复释放。
@@ -3682,7 +3679,7 @@ class EnvironmentDaemonServerTest {
         expireChannel,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID expiredUploadId = uploadIdOfTicket(ticketEnvelope(expireChannel));
+    Long expiredUploadId = uploadIdOfTicket(ticketEnvelope(expireChannel));
     expired.server.expire(handle);
     expired.server.expire(handle);
     assertEquals(List.of(expiredUploadId), expired.ticketService.releases, "expire 必须幂等释放且恰好一次");
@@ -3698,7 +3695,7 @@ class EnvironmentDaemonServerTest {
         first,
         resourceUploadRequestEnvelope(
             CALL_ONE.toString(), TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(first));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(first));
 
     // 旧进程断连；调用为「同实例可重连」保留，其绑定上传此时仍未释放。
     fixture.close("channel-takeover-first");
@@ -3722,7 +3719,7 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel channel = fixture.connectReady("channel-control-unknown");
     // 未知调用：任何上传控制帧都必须是协议错误。
     fixture.receive(
-        channel, resourceUploadCommitEnvelope(CALL_ONE.toString(), TRANSFER_ONE, TRANSFER_ONE));
+        channel, resourceUploadCommitEnvelope(CALL_ONE.toString(), TRANSFER_ONE, 9901L));
     assertTrue(channel.closed());
     assertTrue(fixture.ticketService.commits.isEmpty());
 
@@ -3741,13 +3738,13 @@ class EnvironmentDaemonServerTest {
   }
 
   private static ResourceRef uploadedRef(
-      UUID uploadId, String mediaType, String name, String bytes) {
+      Long uploadId, String mediaType, String name, String bytes) {
     return uploadedRefWithSize(
         uploadId, mediaType, name, bytes.length(), sha256Hex(bytes.getBytes(UTF_8)));
   }
 
   private static ResourceRef uploadedRefWithSize(
-      UUID uploadId, String mediaType, String name, long size, String sha256) {
+      Long uploadId, String mediaType, String name, long size, String sha256) {
     return new ResourceRef(ResourceRef.blobUploadUri(uploadId), mediaType, name, size, sha256);
   }
 
@@ -3758,8 +3755,8 @@ class EnvironmentDaemonServerTest {
         .orElseThrow();
   }
 
-  private static UUID uploadIdOfTicket(Envelope ticket) {
-    return UUID.fromString(ticket.getResourceUploadTicket().getUploadId());
+  private static Long uploadIdOfTicket(Envelope ticket) {
+    return ticket.getResourceUploadTicket().getUploadId();
   }
 
   private static String sha256Hex(byte[] bytes) {
@@ -3941,7 +3938,7 @@ class EnvironmentDaemonServerTest {
     fixture.receive(
         channel,
         resourceUploadRequestEnvelope(CALL_ONE, TRANSFER_ONE, "text/plain", "a.txt", 3L, SHA_A));
-    UUID uploadId = uploadIdOfTicket(ticketEnvelope(channel));
+    Long uploadId = uploadIdOfTicket(ticketEnvelope(channel));
 
     fixture.receive(channel, recoverNotFoundEnvelope(CALL_ONE));
 
@@ -4102,7 +4099,7 @@ class EnvironmentDaemonServerTest {
     Envelope request =
         Envelope.newBuilder()
             .setMessageType(MessageType.RESOURCE_UPLOAD_REQUEST)
-            .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+            .setEnvironmentId(ENVIRONMENT_ID.value())
             .setInvocationId(CALL_ONE.toString())
             .setResourceUploadRequest(
                 ResourceUploadRequest.newBuilder()
@@ -4131,7 +4128,7 @@ class EnvironmentDaemonServerTest {
   void attachCompletesWhenTerminalCompletedReceived() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-attach-complete");
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = 9007199254740995L;
     RecordingListener listener = new RecordingListener();
 
     EnvironmentCapabilityExecutionHandle handle =
@@ -4140,7 +4137,7 @@ class EnvironmentDaemonServerTest {
     assertEquals(1, channel.countOf(MessageType.RECOVER));
     assertEquals(0, channel.countOf(MessageType.INVOKE));
 
-    fixture.receive(channel, completedEnvelope(invocationId, "done"));
+    fixture.receive(channel, completedEnvelope(invocationId.toString(), "done"));
     assertNotNull(listener.completed);
     assertEquals("done", ((TextResultContent) listener.completed.contents().getFirst()).text());
   }
@@ -4149,7 +4146,7 @@ class EnvironmentDaemonServerTest {
   void attachSucceedsAfterRetireAndDeliversToNewListener() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-attach-retire-reattach");
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = 9007199254740995L;
     RecordingListener oldListener = new RecordingListener();
 
     EnvironmentCapabilityExecutionHandle oldHandle =
@@ -4165,7 +4162,7 @@ class EnvironmentDaemonServerTest {
     assertNotNull(newHandle);
     assertEquals(2, channel.countOf(MessageType.RECOVER));
 
-    fixture.receive(channel, completedEnvelope(invocationId, "done"));
+    fixture.receive(channel, completedEnvelope(invocationId.toString(), "done"));
     assertNull(oldListener.completed);
     assertNotNull(newListener.completed);
     assertEquals("done", ((TextResultContent) newListener.completed.contents().getFirst()).text());
@@ -4179,13 +4176,13 @@ class EnvironmentDaemonServerTest {
   void attachFailsWhenRecoverNotFoundReceived() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-attach-not-found");
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = 9007199254740995L;
     RecordingListener listener = new RecordingListener();
 
     fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", listener);
     assertEquals(1, channel.countOf(MessageType.RECOVER));
 
-    fixture.receive(channel, recoverNotFoundEnvelope(invocationId));
+    fixture.receive(channel, recoverNotFoundEnvelope(invocationId.toString()));
     assertInstanceOf(EnvironmentCapabilitySendUncertainException.class, listener.error);
   }
 
@@ -4193,7 +4190,7 @@ class EnvironmentDaemonServerTest {
   void attachCanBeCancelledByHandle() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel = fixture.connectReady("channel-attach-cancel");
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = 9007199254740995L;
     RecordingListener listener = new RecordingListener();
 
     EnvironmentCapabilityExecutionHandle handle =
@@ -4201,7 +4198,7 @@ class EnvironmentDaemonServerTest {
     handle.cancel();
     assertEquals(1, channel.countOf(MessageType.CANCEL));
 
-    fixture.receive(channel, cancelledEnvelope(invocationId, "user cancel"));
+    fixture.receive(channel, cancelledEnvelope(invocationId.toString(), "user cancel"));
     assertInstanceOf(EnvironmentCapabilityCancelledException.class, listener.error);
   }
 
@@ -4210,31 +4207,25 @@ class EnvironmentDaemonServerTest {
     Fixture fixture = new Fixture();
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () ->
-            fixture.server.attach(
-                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
+        () -> fixture.server.attach(ENVIRONMENT_ID, 9502L, "fs.read", new RecordingListener()));
 
     FakeControlChannel channel = fixture.openSession("channel-attach-not-ready");
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () ->
-            fixture.server.attach(
-                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
+        () -> fixture.server.attach(ENVIRONMENT_ID, 9502L, "fs.read", new RecordingListener()));
 
     fixture.receiveReady(channel);
     fixture.leaseStore.holdsReadyLease = false;
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () ->
-            fixture.server.attach(
-                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
+        () -> fixture.server.attach(ENVIRONMENT_ID, 9502L, "fs.read", new RecordingListener()));
   }
 
   @Test
   void attachReplaysRecoverOnSessionReconnect() {
     Fixture fixture = new Fixture();
     FakeControlChannel channel1 = fixture.connectReady("channel-attach-reconnect-1");
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = 9007199254740995L;
     RecordingListener listener = new RecordingListener();
 
     fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", listener);
@@ -4246,7 +4237,7 @@ class EnvironmentDaemonServerTest {
     assertEquals(1, channel2.countOf(MessageType.RECOVER));
     assertEquals(0, channel2.countOf(MessageType.INVOKE));
 
-    fixture.receive(channel2, completedEnvelope(invocationId, "recovered-done"));
+    fixture.receive(channel2, completedEnvelope(invocationId.toString(), "recovered-done"));
     assertNotNull(listener.completed);
     assertEquals(
         "recovered-done", ((TextResultContent) listener.completed.contents().getFirst()).text());
@@ -4256,7 +4247,7 @@ class EnvironmentDaemonServerTest {
   void attachTerminatesWithSendUncertainWhenDaemonInstanceReplaced() {
     Fixture fixture = new Fixture();
     fixture.connectReady("channel-attach-replace-1");
-    UUID invocationId = UUID.randomUUID();
+    Long invocationId = 9007199254740995L;
     RecordingListener listener = new RecordingListener();
 
     fixture.server.attach(ENVIRONMENT_ID, invocationId, "fs.read", listener);
@@ -4360,9 +4351,7 @@ class EnvironmentDaemonServerTest {
 
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () ->
-            fixture.server.attach(
-                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
+        () -> fixture.server.attach(ENVIRONMENT_ID, 9502L, "fs.read", new RecordingListener()));
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
         () ->
@@ -4443,17 +4432,14 @@ class EnvironmentDaemonServerTest {
     FakeControlChannel failedChannel = failed.connectReady("channel-attach-send-failure");
     failedChannel.failNextOffer = true;
 
-    assertNotNull(
-        failed.server.attach(
-            ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
+    assertNotNull(failed.server.attach(ENVIRONMENT_ID, 9502L, "fs.read", new RecordingListener()));
     assertTrue(failedChannel.closed());
 
     Fixture busy = new Fixture();
     FakeControlChannel busyChannel = busy.connectReady("channel-attach-send-busy");
     busyChannel.busyNextOffer = true;
 
-    assertNotNull(
-        busy.server.attach(ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
+    assertNotNull(busy.server.attach(ENVIRONMENT_ID, 9502L, "fs.read", new RecordingListener()));
     assertTrue(busyChannel.closed());
   }
 
@@ -4466,9 +4452,7 @@ class EnvironmentDaemonServerTest {
 
     assertThrows(
         EnvironmentCapabilityUnavailableException.class,
-        () ->
-            fixture.server.attach(
-                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
+        () -> fixture.server.attach(ENVIRONMENT_ID, 9502L, "fs.read", new RecordingListener()));
     assertEquals(List.of(MessageType.SETTINGS), channel.messageTypes());
   }
 

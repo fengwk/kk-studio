@@ -15,12 +15,12 @@ import (
 const eventSegmentFrames = 16
 const maxEventBytes = 8 << 20
 
-func eventPath(dir, id string, cursor uint64) string {
-	return filepath.Join(dir, fmt.Sprintf("%s.events.%020d", id, (cursor-1)/eventSegmentFrames))
+func eventPath(dir string, id int64, cursor uint64) string {
+	return filepath.Join(dir, fmt.Sprintf("%d.events.%020d", id, (cursor-1)/eventSegmentFrames))
 }
 
 // appendEvents syncs every frame before the corresponding metadata is published.
-func (r *journalRecord) appendEvents(dir, id string) error {
+func (r *journalRecord) appendEvents(dir string, id int64) error {
 	for r.persisted < r.Last {
 		cursor := r.persisted + 1
 		if cursor <= r.Floor {
@@ -79,7 +79,7 @@ func (r *journalRecord) appendEvents(dir, id string) error {
 
 // removeObsolete runs after metadata publication, so removed frames are never
 // advertised as available by the durable metadata.
-func (r *journalRecord) removeObsolete(dir, id string) error {
+func (r *journalRecord) removeObsolete(dir string, id int64) error {
 	for r.removedSegments < r.Floor/eventSegmentFrames {
 		path := eventPath(dir, id, r.removedSegments*eventSegmentFrames+1)
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -92,7 +92,7 @@ func (r *journalRecord) removeObsolete(dir, id string) error {
 
 // loadEvents only recovers the range promised by metadata. A damaged record
 // invalidates that range; no frames on either side are stitched together.
-func (r *journalRecord) loadEvents(dir, id string) error {
+func (r *journalRecord) loadEvents(dir string, id int64) error {
 	r.Events = nil
 	r.bodyBytes = 0
 	for segment := r.Floor / eventSegmentFrames; r.Last > 0 && segment <= (r.Last-1)/eventSegmentFrames; segment++ {

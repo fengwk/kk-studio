@@ -10,14 +10,13 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 
 import java.util.Optional;
-import java.util.UUID;
 
 /** Finds the Local execution snapshot immediately preceding an idle native compaction. */
 public final class LocalCompactionTarget {
 
   private LocalCompactionTarget() {}
 
-  public static Optional<TurnIdentity> find(EntryPath path, UUID threadId) {
+  public static Optional<TurnIdentity> find(EntryPath path, Long threadId) {
     for (Entry entry : path.entries().reversed()) {
       if (!(entry.payload() instanceof HistoryStartPayload start)
           || start instanceof CompactionStartPayload) {

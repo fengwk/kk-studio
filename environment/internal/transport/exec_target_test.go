@@ -53,7 +53,7 @@ func TestExecManagedOutput(t *testing.T) {
 		{"success", "0", 0}, {"nonzero", "19", 19},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			grant.operationID = uuid.New()
+			grant.operationID = nextNumericTestID()
 			var stdout, stderr bytes.Buffer
 			argument := "a b; exit 90"
 			start := &protocol.ExecStart{Workdir: grant.workdir, Argv: []string{
@@ -162,7 +162,7 @@ func TestExecControlReceiptAfterCutDoesNotReplay(t *testing.T) {
 		t.Fatalf("marker = %q, %v", marker, err)
 	}
 	other := grant
-	other.executionID = uuid.New()
+	other.executionID = nextNumericTestID()
 	result = queryExecReceipt(t, ctx, target, other)
 	if result.GetState() != protocol.ExecOutcome_UNKNOWN {
 		t.Fatalf("other execution read receipt: %v", result)
@@ -185,7 +185,7 @@ func TestExecGrantAdmissionStartsWithoutDeadline(t *testing.T) {
 // Grant presence admits an operation independently of wall-clock timestamps.
 func TestExecGrantAdmissionHasNoStartDeadline(t *testing.T) {
 	target := NewExecTarget(nil)
-	key := execKey{uuid.New(), uuid.New(), uuid.New()}
+	key := execKey{nextNumericTestID(), nextNumericTestID(), nextNumericTestID()}
 	admitted, _ := target.reserve(key, time.Unix(1, 0))
 	if !admitted {
 		t.Fatal("grant-authorized operation was rejected based on wall-clock time")
@@ -195,7 +195,7 @@ func TestExecGrantAdmissionHasNoStartDeadline(t *testing.T) {
 func TestExecHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.T) {
 	target := NewExecTarget(nil)
 	for range execCapacity {
-		key := execKey{uuid.New(), uuid.New(), uuid.New()}
+		key := execKey{nextNumericTestID(), nextNumericTestID(), nextNumericTestID()}
 		if got := target.statusOrNotStarted(key, true); got.GetState() != protocol.ExecOutcome_NOT_STARTED {
 			t.Fatalf("initial absent receipt = %v", got)
 		}
@@ -208,13 +208,13 @@ func TestExecHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.
 	}
 	target.mu.Unlock()
 
-	grant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), ControlId: uuid.New()}
+	grant := &protocol.ExecStreamGrant{ExecutionId: nextNumericTestID(), ControlId: nextNumericTestID()}
 	scope, err := proto.Marshal(grant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := execKey{grant.GetExecutionId(), grant.GetControlId(), uuid.New()}
-	if !target.RecordPeerAdmission(key.operationID, scope) {
+	key := execKey{grant.GetExecutionId(), grant.GetControlId(), nextNumericTestID()}
+	if !target.RecordPeerAdmission(decimalReference(key.operationID), scope) {
 		t.Fatal("new operation admission refused after history saturation")
 	}
 	if admitted, _ := target.reserve(key, time.Now()); !admitted {
@@ -225,7 +225,7 @@ func TestExecHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.
 	if admitted, existing := target.reserve(key, time.Now()); admitted || existing.GetState() != protocol.ExecOutcome_EXITED {
 		t.Fatalf("recent duplicate = %v, %v; want existing terminal receipt", admitted, existing)
 	}
-	missing := execKey{uuid.New(), uuid.New(), uuid.New()}
+	missing := execKey{nextNumericTestID(), nextNumericTestID(), nextNumericTestID()}
 	if got := target.statusOrNotStarted(missing, true); got.GetState() != protocol.ExecOutcome_UNKNOWN {
 		t.Fatalf("absence after history saturation = %v; want UNKNOWN", got)
 	}
@@ -233,7 +233,7 @@ func TestExecHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.
 
 func TestExecDuplicateOperationReturnsExistingReceipt(t *testing.T) {
 	target := NewExecTarget(nil)
-	key := execKey{uuid.New(), uuid.New(), uuid.New()}
+	key := execKey{nextNumericTestID(), nextNumericTestID(), nextNumericTestID()}
 	if admitted, _ := target.reserve(key, time.Now()); !admitted {
 		t.Fatal("initial admission rejected")
 	}
@@ -255,7 +255,7 @@ func TestExecFullCapacityDoesNotForgeNotStarted(t *testing.T) {
 	ctx, target, grant := execFixture(t)
 	now := time.Now()
 	for range execCapacity {
-		key := execKey{uuid.New(), uuid.New(), uuid.New()}
+		key := execKey{nextNumericTestID(), nextNumericTestID(), nextNumericTestID()}
 		if admitted, _ := target.reserve(key, now); !admitted {
 			t.Fatal("normal admission failed before receipt capacity was reached")
 		}
@@ -280,7 +280,7 @@ func TestExecRejectsOpenSelfReportedScope(t *testing.T) {
 	}
 	params = protowire.AppendTag(params, 4, protowire.BytesType)
 	params = protowire.AppendString(params, grant.executionID)
-	params, err = proto.Marshal(&protocol.EndToEndOpen{Reference: grant.operationID, Params: params})
+	params, err = proto.Marshal(&protocol.EndToEndOpen{Reference: decimalReference(grant.operationID), Params: params})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,8 @@ func TestExecStartFailureControlReceipt(t *testing.T) {
 }
 
 type execGrant struct {
-	executionID, controlID, operationID, workdir string
+	executionID, controlID, operationID int64
+	workdir                             string
 }
 
 func execGrantMessage(grant execGrant) *protocol.ExecStreamGrant {
@@ -434,7 +435,7 @@ func execFixture(t *testing.T) (context.Context, *ExecTarget, execGrant) {
 			t.Error(err)
 		}
 	})
-	grant := execGrant{executionID: uuid.New(), controlID: uuid.New(), operationID: uuid.New(), workdir: t.TempDir()}
+	grant := execGrant{executionID: nextNumericTestID(), controlID: nextNumericTestID(), operationID: nextNumericTestID(), workdir: t.TempDir()}
 	return ctx, NewExecTarget(processes), grant
 }
 
@@ -489,7 +490,7 @@ func openExecFixture(t *testing.T, ctx context.Context, session *mux.Session, gr
 	if err != nil {
 		t.Fatal(err)
 	}
-	params, err = proto.Marshal(&protocol.EndToEndOpen{Reference: grant.operationID, Params: params})
+	params, err = proto.Marshal(&protocol.EndToEndOpen{Reference: decimalReference(grant.operationID), Params: params})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,13 +530,13 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 
 	// Exhaust well past execCapacity (4096) with early rejections and pre-canceled streams.
 	for i := range execCapacity + 32 {
-		grant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), ControlId: uuid.New(), Workdir: workdir}
+		grant := &protocol.ExecStreamGrant{ExecutionId: nextNumericTestID(), ControlId: nextNumericTestID(), Workdir: workdir}
 		scope, err := proto.Marshal(grant)
 		if err != nil {
 			t.Fatal(err)
 		}
-		opID := uuid.New()
-		if !target.RecordPeerAdmission(opID, scope) {
+		opID := nextNumericTestID()
+		if !target.RecordPeerAdmission(decimalReference(opID), scope) {
 			t.Fatalf("RecordPeerAdmission refused at iteration %d (leaked admitted slots=%d)", i, len(target.admitted))
 		}
 		var (
@@ -565,7 +566,7 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 		if err != nil {
 			t.Fatalf("AcceptStream %d: %v", i, err)
 		}
-		target.ServePeer(serveCtx, in, opID, 0, params, scope)
+		target.ServePeer(serveCtx, in, decimalReference(opID), 0, params, scope)
 		_, _ = out.WaitOpen(ctx)
 		_ = out.Close()
 	}
@@ -578,13 +579,13 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 	}
 
 	// Fresh operation must still be admitted and reserved after > execCapacity early rejections.
-	freshGrant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), ControlId: uuid.New(), Workdir: workdir}
+	freshGrant := &protocol.ExecStreamGrant{ExecutionId: nextNumericTestID(), ControlId: nextNumericTestID(), Workdir: workdir}
 	freshScope, err := proto.Marshal(freshGrant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	freshKey := execKey{freshGrant.ExecutionId, freshGrant.ControlId, uuid.New()}
-	if !target.RecordPeerAdmission(freshKey.operationID, freshScope) {
+	freshKey := execKey{freshGrant.ExecutionId, freshGrant.ControlId, nextNumericTestID()}
+	if !target.RecordPeerAdmission(decimalReference(freshKey.operationID), freshScope) {
 		t.Fatal("fresh operation refused after early rejections")
 	}
 	if admitted, _ := target.reserve(freshKey, time.Now()); !admitted {
@@ -598,22 +599,22 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 		t.Fatalf("duplicate reserve = %v, %v; want false, EXITED", admitted, existing)
 	}
 	// History must not have been polluted into incomplete state by early rejections.
-	unseenKey := execKey{uuid.New(), uuid.New(), uuid.New()}
+	unseenKey := execKey{nextNumericTestID(), nextNumericTestID(), nextNumericTestID()}
 	if got := target.statusOrNotStarted(unseenKey, true); got.GetState() != protocol.ExecOutcome_NOT_STARTED {
 		t.Fatalf("unseen settle after early rejections = %v; want NOT_STARTED", got)
 	}
 
 	// Concurrent same-key admission: Stream A early-rejects must NOT delete Stream B's pending admission.
-	sharedGrant := &protocol.ExecStreamGrant{ExecutionId: uuid.New(), ControlId: uuid.New(), Workdir: workdir}
+	sharedGrant := &protocol.ExecStreamGrant{ExecutionId: nextNumericTestID(), ControlId: nextNumericTestID(), Workdir: workdir}
 	sharedScope, err := proto.Marshal(sharedGrant)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sharedKey := execKey{sharedGrant.ExecutionId, sharedGrant.ControlId, uuid.New()}
-	if !target.RecordPeerAdmission(sharedKey.operationID, sharedScope) {
+	sharedKey := execKey{sharedGrant.ExecutionId, sharedGrant.ControlId, nextNumericTestID()}
+	if !target.RecordPeerAdmission(decimalReference(sharedKey.operationID), sharedScope) {
 		t.Fatal("stream A admission refused")
 	}
-	if !target.RecordPeerAdmission(sharedKey.operationID, sharedScope) {
+	if !target.RecordPeerAdmission(decimalReference(sharedKey.operationID), sharedScope) {
 		t.Fatal("stream B admission refused")
 	}
 	// Pre-handler query while admitted must remain UNKNOWN even with settle=true.
@@ -628,7 +629,7 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target.ServePeer(ctx, inA, sharedKey.operationID, 0, badWorkdirParams, sharedScope)
+	target.ServePeer(ctx, inA, decimalReference(sharedKey.operationID), 0, badWorkdirParams, sharedScope)
 	_, _ = outA.WaitOpen(ctx)
 	_ = outA.Close()
 
@@ -641,7 +642,7 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 	}
 
 	// Reverse order: Stream C arrives for same key AFTER reserve, fails early, must NOT touch receipt.
-	if !target.RecordPeerAdmission(sharedKey.operationID, sharedScope) {
+	if !target.RecordPeerAdmission(decimalReference(sharedKey.operationID), sharedScope) {
 		t.Fatal("stream C admission for active key refused")
 	}
 	outC, err := client.OpenStream(ctx, execStreamType, nil, execPriority)
@@ -652,7 +653,7 @@ func TestExecAdmissionReclaimsSlotsOnEarlyRejectAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target.ServePeer(ctx, inC, sharedKey.operationID, 0, badWorkdirParams, sharedScope)
+	target.ServePeer(ctx, inC, decimalReference(sharedKey.operationID), 0, badWorkdirParams, sharedScope)
 	_, _ = outC.WaitOpen(ctx)
 	_ = outC.Close()
 	if got := target.status(sharedKey); got.GetState() != protocol.ExecOutcome_RUNNING {

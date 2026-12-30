@@ -68,7 +68,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult execute(
-      Execution execution, UUID source, List<String> args, String invocationId) {
+      Execution execution, Long source, List<String> args, String invocationId) {
     if (args.isEmpty()) {
       return ExecutionOperations.invalid();
     }
@@ -82,25 +82,31 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
 
   @Override
   public ExecutionResult receipt(
-      EnvironmentId environment, UUID source, UUID turn, List<String> args) {
-    UUID id = ExecutionOperations.operationId(args);
+      EnvironmentId environment, Long source, Long turn, List<String> args) {
+    Long id = ExecutionOperations.resolveOperationId(ledger, source, args);
     return id != null && ledger.notStarted(id, Kind.COPY, source, environment.value(), turn)
         ? ExecutionOperations.success(json, Map.of("confirmed", true))
         : ExecutionOperations.forbidden();
   }
 
-  private ExecutionResult start(Execution execution, UUID source, List<String> args) {
+  private ExecutionResult start(Execution execution, Long source, List<String> args) {
     if (args.size() != 6) {
       return ExecutionOperations.invalid();
     }
-    UUID id = Uuids.parseCanonicalOrNull(args.get(1));
-    UUID from = Uuids.parseCanonicalOrNull(args.get(2));
-    UUID to = Uuids.parseCanonicalOrNull(args.get(3));
-    if (id == null || from == null || to == null || from.equals(to)) {
+    UUID key = Uuids.parseCanonicalOrNull(args.get(1));
+    Long from = ExecutionOperations.parseId(args.get(2));
+    Long to = ExecutionOperations.parseId(args.get(3));
+    if (key == null || from == null || to == null || from.equals(to)) {
       return ExecutionOperations.invalid();
     }
     if (!canCopy(execution, from, to)) {
       return ExecutionOperations.forbidden();
+    }
+    String requestHash = ExecutionOperations.requestHash(json, "COPY", args);
+    var existing = ledger.findByRequest(source, key).orElse(null);
+    if (existing != null) {
+      return ExecutionOperations.replay(
+          json, ledger, existing, Kind.COPY, source, execution, requestHash);
     }
     var reader = registry.find(EnvironmentId.of(from)).orElse(null);
     var writer = registry.find(EnvironmentId.of(to)).orElse(null);
@@ -120,20 +126,28 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
             dst, writer.readyMetadata().hostInfo().operatingSystem())) {
       return ExecutionOperations.invalid();
     }
-    UUID local = execution.environment();
-    UUID turn = execution.controlId();
+    Long local = execution.environment();
+    Long turn = execution.controlId();
+    PostgresqlEnvOperationLedger.Admission admission;
     try {
-      if (!Boolean.TRUE.equals(
+      admission =
           transactions.execute(
               tx -> {
                 lockEndpoints(execution, from, to);
-                return ledger.register(new Registration(id, source, local, turn, host, from));
-              }))) {
-        return ExecutionOperations.forbidden();
-      }
+                return ledger.register(
+                    new Registration(key, requestHash, source, local, turn, host, from));
+              });
     } catch (DomainException denied) {
       return ExecutionOperations.forbidden();
     }
+    if (admission == null) {
+      return ExecutionOperations.forbidden();
+    }
+    if (!admission.created()) {
+      return ExecutionOperations.replay(
+          json, ledger, admission.operation(), Kind.COPY, source, execution, requestHash);
+    }
+    Long id = admission.operation().key().getOperationId();
     RelayGrants.Target read = null;
     RelayGrants.Target write = null;
     if (!from.equals(local)) {
@@ -154,13 +168,14 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
       }
     }
     Map<String, Object> result = new LinkedHashMap<>();
+    result.put("operationId", id.toString());
     result.put("read", read);
     result.put("write", write);
     return ExecutionOperations.success(json, result);
   }
 
-  private ExecutionResult status(Execution execution, UUID source, List<String> args) {
-    UUID id = ExecutionOperations.operationId(args);
+  private ExecutionResult status(Execution execution, Long source, List<String> args) {
+    Long id = ExecutionOperations.resolveOperationId(ledger, source, args);
     if (id == null) {
       return ExecutionOperations.invalid();
     }
@@ -192,8 +207,8 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     return ExecutionOperations.outcome(json, op);
   }
 
-  private ExecutionResult permitLocalPublish(Execution execution, UUID source, List<String> args) {
-    UUID id = ExecutionOperations.operationId(args);
+  private ExecutionResult permitLocalPublish(Execution execution, Long source, List<String> args) {
+    Long id = ExecutionOperations.operationId(args);
     if (id == null) {
       return ExecutionOperations.invalid();
     }
@@ -226,7 +241,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     }
   }
 
-  private void lockEndpoints(Execution execution, UUID from, UUID to) {
+  private void lockEndpoints(Execution execution, Long from, Long to) {
     access.lockUse(
         execution.actor(),
         execution.space(),
@@ -234,7 +249,7 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
         false);
   }
 
-  private boolean canCopy(Execution execution, UUID from, UUID to) {
+  private boolean canCopy(Execution execution, Long from, Long to) {
     return access.canUseEnv(execution.actor(), from, execution.space())
         && access.canUseEnv(execution.actor(), to, execution.space());
   }

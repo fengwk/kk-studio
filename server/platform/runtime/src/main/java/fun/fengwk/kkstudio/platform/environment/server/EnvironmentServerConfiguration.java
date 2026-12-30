@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService;
@@ -72,7 +73,8 @@ public class EnvironmentServerConfiguration {
       // 执行期命令也会经本服务器调用宿主，收到请求时再解析处理器，保留携带 invocationId 的重载。
       @Lazy ExecutionCallHandler executionCalls,
       Clock clock,
-      @Qualifier("environmentConfigExecutor") ExecutorService environmentConfigExecutor) {
+      @Qualifier("environmentConfigExecutor") ExecutorService environmentConfigExecutor,
+      @Qualifier("deploymentId") UUID deploymentId) {
     var server =
         new EnvironmentDaemonServer(
             environmentRegistry,
@@ -86,7 +88,8 @@ public class EnvironmentServerConfiguration {
             environmentConfigExecutor,
             exitReceiptLookup,
             clock,
-            executionCalls);
+            executionCalls,
+            deploymentId);
     bus.subscribe(
         EnvironmentChangeNotifier.DELETED_TOPIC,
         payload -> server.environmentDeleted(EnvironmentId.parse(payload)),
@@ -95,17 +98,17 @@ public class EnvironmentServerConfiguration {
         "studio_account_disabled",
         payload ->
             server.revokeInvalidRoutes(
-                environmentIdsForOwner(jdbcClient, UUID.fromString(payload))),
+                environmentIdsForOwner(jdbcClient, DecimalLongs.parsePositive(payload, "ownerId"))),
         server::resyncInvalidRoutes);
     return server;
   }
 
-  private static List<EnvironmentId> environmentIdsForOwner(JdbcClient jdbcClient, UUID ownerId) {
+  private static List<EnvironmentId> environmentIdsForOwner(JdbcClient jdbcClient, Long ownerId) {
     return jdbcClient
         .sql(
             "select e.id from environment e join environment_connection c on c.environment_id = e.id where e.owner_user_id = :ownerId")
         .param("ownerId", ownerId)
-        .query(UUID.class)
+        .query(Long.class)
         .list()
         .stream()
         .map(EnvironmentId::of)

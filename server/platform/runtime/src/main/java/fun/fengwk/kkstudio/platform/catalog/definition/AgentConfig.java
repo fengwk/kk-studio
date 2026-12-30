@@ -4,7 +4,6 @@ import lombok.Builder;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
-import java.util.UUID;
 
 /** Mutually exclusive driver configuration stored on one Catalog Agent row. */
 public sealed interface AgentConfig {
@@ -13,7 +12,7 @@ public sealed interface AgentConfig {
 
   @Builder
   record Builtin(
-      @Nullable UUID defaultModelId,
+      @Nullable Long defaultModelId,
       @Nullable String systemPrompt,
       @Nullable String variant,
       List<String> tools)
@@ -31,7 +30,7 @@ public sealed interface AgentConfig {
 
   @Builder
   record Local(
-      @Nullable UUID environmentId,
+      @Nullable Long environmentId,
       @Nullable String runtime,
       @Nullable String model,
       @Nullable String effort,

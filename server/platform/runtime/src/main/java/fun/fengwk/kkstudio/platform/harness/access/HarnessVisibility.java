@@ -11,7 +11,6 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * Read visibility for Harness resources comes from membership in the Chat Space placing the root
@@ -29,29 +28,29 @@ public class HarnessVisibility {
     this.harness = harness;
   }
 
-  public void requireSession(StudioPrincipal principal, UUID sessionId) {
+  public void requireSession(StudioPrincipal principal, Long sessionId) {
     if (access.visiblePlacement(principal.userId(), sessionId).isEmpty()) {
       throw notFound();
     }
   }
 
-  public void requireThread(StudioPrincipal principal, UUID threadId) {
+  public void requireThread(StudioPrincipal principal, Long threadId) {
     requireSession(principal, root(threadId).sessionId());
   }
 
   /** Locks the visible root placement before a read that acquires Harness row locks. */
-  public void lockThread(StudioPrincipal principal, UUID threadId) {
+  public void lockThread(StudioPrincipal principal, Long threadId) {
     access.lockVisiblePlacement(principal.userId(), root(threadId).sessionId());
   }
 
-  private ThreadRoot root(UUID threadId) {
+  private ThreadRoot root(Long threadId) {
     return harness.threadRoots(List.of(threadId)).stream()
         .findFirst()
         .orElseThrow(HarnessVisibility::notFound);
   }
 
-  public Map<UUID, VisibleThread> visibleThreads(
-      StudioPrincipal principal, Collection<UUID> threadIds) {
+  public Map<Long, VisibleThread> visibleThreads(
+      StudioPrincipal principal, Collection<Long> threadIds) {
     if (threadIds.isEmpty()) {
       return Map.of();
     }
@@ -59,7 +58,7 @@ public class HarnessVisibility {
     var placements =
         access.visiblePlacements(
             principal.userId(), roots.stream().map(ThreadRoot::sessionId).distinct().toList());
-    Map<UUID, VisibleThread> visible = new HashMap<>();
+    Map<Long, VisibleThread> visible = new HashMap<>();
     for (ThreadRoot root : roots) {
       var placement = placements.get(root.sessionId());
       if (placement != null) {
@@ -70,7 +69,7 @@ public class HarnessVisibility {
   }
 
   /** Root-scoped event hints must pass the same live placement and membership check as reads. */
-  public boolean canReadExecutionRoot(StudioPrincipal principal, UUID rootThreadId) {
+  public boolean canReadExecutionRoot(StudioPrincipal principal, Long rootThreadId) {
     VisibleThread visible = visibleThreads(principal, List.of(rootThreadId)).get(rootThreadId);
     return visible != null && visible.root().rootId().equals(rootThreadId);
   }

@@ -21,8 +21,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** 意图：唯一权威快照只接受单调 revision，同 revision 内容漂移是协议错误，旧实例快照不能删除新代际绑定。 */
 class IdeViewSnapshotStoreTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("11111111-2222-3333-4444-555555555555");
   private static final UUID BROWSER_SESSION =
       UUID.fromString("66666666-7777-8888-9999-aaaaaaaaaaaa");

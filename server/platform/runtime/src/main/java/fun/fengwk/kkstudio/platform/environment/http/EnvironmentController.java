@@ -42,7 +42,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** Owner-scoped Environment management and one-time Daemon binding HTTP API. */
 @RestController
@@ -79,10 +78,18 @@ public class EnvironmentController {
     return environmentService.list(principal.userId());
   }
 
+  private static EnvironmentId parseEnvironmentId(String value) {
+    try {
+      return EnvironmentId.parse(value);
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation("environmentId", "A positive decimal ID is required");
+    }
+  }
+
   @GetMapping("/api/platform/environments/{environmentId}")
   public EnvironmentDTO getEnvironment(
-      @PathVariable UUID environmentId, StudioPrincipal principal) {
-    return environmentService.get(principal.userId(), EnvironmentId.of(environmentId));
+      @PathVariable String environmentId, StudioPrincipal principal) {
+    return environmentService.get(principal.userId(), parseEnvironmentId(environmentId));
   }
 
   @PostMapping("/api/platform/environments")
@@ -93,28 +100,29 @@ public class EnvironmentController {
 
   @PutMapping("/api/platform/environments/{environmentId}")
   public EnvironmentDTO updateEnvironment(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @RequestBody EnvironmentUpdateDTO request,
       StudioPrincipal principal) {
-    return environmentService.update(principal.userId(), EnvironmentId.of(environmentId), request);
+    return environmentService.update(
+        principal.userId(), parseEnvironmentId(environmentId), request);
   }
 
   @GetMapping("/api/platform/environments/{environmentId}/events")
   public List<EnvironmentEventDTO> listEnvironmentEvents(
-      @PathVariable UUID environmentId, StudioPrincipal principal) {
-    return environmentService.listEvents(principal.userId(), EnvironmentId.of(environmentId));
+      @PathVariable String environmentId, StudioPrincipal principal) {
+    return environmentService.listEvents(principal.userId(), parseEnvironmentId(environmentId));
   }
 
   @PostMapping("/api/platform/environments/{environmentId}/bind-codes")
   public ResponseEntity<EnvironmentBindCodeDTO> issueBindCode(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @RequestBody EnvironmentBindCodeRequestDTO request,
       StudioPrincipal principal) {
     return noStore(
         HttpStatus.OK,
         environmentService.issueBindCode(
             principal.userId(),
-            EnvironmentId.of(environmentId),
+            parseEnvironmentId(environmentId),
             requireExpectedVersion(request.getExpectedVersion())));
   }
 
@@ -122,35 +130,42 @@ public class EnvironmentController {
       value = "/api/platform/environments/{environmentId}/install-script",
       produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> installationScript(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @RequestParam("os") DaemonOperatingSystem operatingSystem,
       HttpServletRequest request) {
     // The shell has no browser session. This script is a pure template with no Environment read.
     String origin = URI.create(request.getRequestURL().toString()).resolve("/").toString();
     return script(
         EnvironmentInstallScripts.install(
-            environmentId, origin, operatingSystem, daemonReleaseVersion));
+            parseEnvironmentId(environmentId).value(),
+            origin,
+            operatingSystem,
+            daemonReleaseVersion));
   }
 
   @GetMapping(
       value = "/api/platform/environments/{environmentId}/uninstall-script",
       produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> uninstallationScript(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @RequestParam("os") DaemonOperatingSystem operatingSystem,
       @RequestParam(name = "deleteCardData", defaultValue = "false") boolean deleteCardData) {
     return script(
         EnvironmentInstallScripts.uninstall(
-            environmentId, operatingSystem, daemonReleaseVersion, deleteCardData));
+            parseEnvironmentId(environmentId).value(),
+            operatingSystem,
+            daemonReleaseVersion,
+            deleteCardData));
   }
 
   @DeleteMapping("/api/platform/environments/{environmentId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteEnvironment(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @RequestParam long expectedVersion,
       StudioPrincipal principal) {
-    environmentService.delete(principal.userId(), EnvironmentId.of(environmentId), expectedVersion);
+    environmentService.delete(
+        principal.userId(), parseEnvironmentId(environmentId), expectedVersion);
   }
 
   /**

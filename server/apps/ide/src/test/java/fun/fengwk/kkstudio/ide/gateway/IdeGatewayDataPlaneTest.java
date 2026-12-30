@@ -21,6 +21,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
@@ -82,10 +84,9 @@ import java.util.function.Supplier;
 
 class IdeGatewayDataPlaneTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
-  private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long USER_ID = 9007199254740993L;
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-1");
@@ -1046,8 +1047,10 @@ class IdeGatewayDataPlaneTest {
    * 表单 POST 的 workspace 校验只读原始 Query String，不调用 getParameter* 吞掉 application/x-www-form-urlencoded
    * 请求体。
    */
-  @Test
-  void formUrlEncodedPostPreservesRequestBodyWithoutTouchingServletParameters() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void formUrlEncodedPostPreservesRequestBodyWithoutTouchingServletParameters(boolean fixedLength)
+      throws Exception {
     EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
@@ -1075,7 +1078,7 @@ class IdeGatewayDataPlaneTest {
     when(req.getHeader("Cookie")).thenReturn("kk_ide_session=token");
     when(req.getQueryString()).thenReturn("workspace=%2Fworkspace");
     when(req.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
-    when(req.getContentLengthLong()).thenReturn((long) formBytes.length);
+    when(req.getContentLengthLong()).thenReturn(fixedLength ? (long) formBytes.length : -1L);
     when(req.getInputStream())
         .thenReturn(
             new ServletInputStream() {
@@ -1130,6 +1133,11 @@ class IdeGatewayDataPlaneTest {
     verify(req, never()).getParameterMap();
     verify(res).setStatus(204);
     assertEquals("folder=%2Fetc&key=value", daemonReceivedBody.get(5, TimeUnit.SECONDS));
+    IdeStreamOpen open = tunnel.exchanges().getFirst().request();
+    assertEquals(fixedLength, open.hasContentLength());
+    if (fixedLength) {
+      assertEquals(formBytes.length, open.getContentLength());
+    }
   }
 
   @Test

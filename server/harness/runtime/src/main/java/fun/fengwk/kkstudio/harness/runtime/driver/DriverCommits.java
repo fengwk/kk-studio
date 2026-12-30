@@ -14,7 +14,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * 把已打开的 store transaction 适配为 Driver 回调使用的 {@link DriverCommit}。
@@ -29,9 +29,9 @@ public final class DriverCommits {
   public static void installAccepted(
       HarnessStore.Transaction tx,
       AgentDriver driver,
-      UUID threadId,
-      UUID startId,
-      UUID headId,
+      Long threadId,
+      Long startId,
+      Long headId,
       TurnResolution.Accepted accepted) {
     List<DriverWorkRequest> requests =
         List.copyOf(
@@ -80,12 +80,20 @@ public final class DriverCommits {
   }
 
   public static DriverCommit of(HarnessStore.Transaction tx, String driverId) {
-    return new Commit(tx, driverId);
+    return new Commit(tx, driverId, invocations -> tx.tools().insert(invocations));
+  }
+
+  /**
+   * Stop consumes a newly materialized batch as history without ever publishing invocation rows.
+   */
+  public static DriverCommit forStopResponse(
+      HarnessStore.Transaction tx, String driverId, Consumer<List<ToolInvocation>> newSiblings) {
+    return new Commit(tx, driverId, newSiblings);
   }
 
   /** 采用 Driver 声明的新 head：公共 Assistant 追加器可能已在同一事务内推进，此时只接受精确相同的 head，不能覆盖其版本。 */
   public static ThreadState adoptHead(
-      HarnessStore.Transaction tx, ThreadState thread, UUID head, Instant now) {
+      HarnessStore.Transaction tx, ThreadState thread, Long head, Instant now) {
     ThreadState current = tx.threads().find(thread.id()).orElseThrow();
     if (current.headEntryId().equals(head)) {
       return current;
@@ -104,9 +112,11 @@ public final class DriverCommits {
     return ((Commit) commit).tx();
   }
 
-  private record Commit(HarnessStore.Transaction tx, String driverId) implements DriverCommit {
+  private record Commit(
+      HarnessStore.Transaction tx, String driverId, Consumer<List<ToolInvocation>> insertTools)
+      implements DriverCommit {
     @Override
-    public UUID nextId() {
+    public long nextId() {
       return tx.nextId();
     }
 
@@ -122,7 +132,7 @@ public final class DriverCommits {
 
     @Override
     public void insertToolInvocations(List<ToolInvocation> invocations) {
-      tx.tools().insert(invocations);
+      insertTools.accept(invocations);
     }
 
     @Override

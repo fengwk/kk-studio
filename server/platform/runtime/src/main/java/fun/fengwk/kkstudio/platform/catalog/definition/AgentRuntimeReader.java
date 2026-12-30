@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** The single current-Agent reader used by admission, planning, limits and tasks. */
 @Component
@@ -27,7 +26,7 @@ public class AgentRuntimeReader {
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
-  public AgentRuntime resolve(UUID agentId, @Nullable ExecutionSelection modelOverride) {
+  public AgentRuntime resolve(Long agentId, @Nullable ExecutionSelection modelOverride) {
     var state = access.find(agentId).orElseThrow(() -> DomainException.notFound("agent"));
     Agent current = repository.getById(state.ownerUserId(), agentId);
     if (current == null || current.deleted()) {
@@ -38,8 +37,8 @@ public class AgentRuntimeReader {
 
   @Transactional(propagation = Propagation.MANDATORY)
   public AgentRuntime resolve(
-      UUID agentId,
-      UUID expectedOwnerId,
+      Long agentId,
+      Long expectedOwnerId,
       long expectedVersion,
       @Nullable ExecutionSelection modelOverride) {
     return agents.resolveRuntime(agentId, expectedOwnerId, expectedVersion, modelOverride);
@@ -47,13 +46,13 @@ public class AgentRuntimeReader {
 
   @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
   public AgentRuntime readCurrent(
-      UUID agentId, UUID authorizedOwnerId, @Nullable ExecutionSelection modelOverride) {
+      Long agentId, Long authorizedOwnerId, @Nullable ExecutionSelection modelOverride) {
     return agents.resolveCurrentRuntime(agentId, authorizedOwnerId, modelOverride);
   }
 
   /** Reads current Agent tools and subagents without resolving its model. */
   @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
-  public AgentRuntime readCurrentAgent(UUID agentId, UUID authorizedOwnerId) {
+  public AgentRuntime readCurrentAgent(Long agentId, Long authorizedOwnerId) {
     return agents.resolveCurrentAgent(agentId, authorizedOwnerId);
   }
 }

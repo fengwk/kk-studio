@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,7 +29,6 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 
 /** release 到零后的提交回调只做快速本地 wake，回滚不 wake，且绝不执行 S3。 */
 class StorageBlobManagerTest {
@@ -45,7 +45,7 @@ class StorageBlobManagerTest {
 
   @Test
   void committedReleaseWakesWithoutS3AndWakeFailureDoesNotEscape() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlobRepository repository = deletingRepository(blobId);
     S3StorageService s3 = mock(S3StorageService.class);
     S3PresignService presign = mock(S3PresignService.class);
@@ -71,7 +71,7 @@ class StorageBlobManagerTest {
 
   @Test
   void releasingSourceToZeroLeavesImageModelViewsToSweep() {
-    UUID sourceBlobId = UUID.randomUUID();
+    Long sourceBlobId = nextId();
     StorageBlobRepository repository = deletingRepository(sourceBlobId);
     StorageMaintenanceWakeup wakeup = mock(StorageMaintenanceWakeup.class);
     StorageBlobManager manager =
@@ -94,9 +94,9 @@ class StorageBlobManagerTest {
 
   @Test
   void deletingSweepDeletesViewsAndReleasesEachViewOnceAfterLockingAll() {
-    UUID blobId = UUID.randomUUID();
-    UUID viewOne = UUID.randomUUID();
-    UUID viewTwo = UUID.randomUUID();
+    Long blobId = nextId();
+    Long viewOne = nextId();
+    Long viewTwo = nextId();
     StorageBlobRepository repository = mock(StorageBlobRepository.class);
     when(repository.listDeletingIds(StorageBlobManager.MAX_SWEEP_BATCH))
         .thenReturn(List.of(blobId));
@@ -134,7 +134,7 @@ class StorageBlobManagerTest {
 
   @Test
   void rolledBackReleaseDoesNotWake() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageMaintenanceWakeup wakeup = mock(StorageMaintenanceWakeup.class);
     StorageBlobManager manager =
         newManager(
@@ -156,7 +156,7 @@ class StorageBlobManagerTest {
   /** 测试意图：DELETING 清扫必须先在同一短事务内登记对象清理记录，提交之后才允许事务外删除对象； 否则对象删除与迟到写入之间会留下无事实残留。 */
   @Test
   void deletingSweepRegistersObjectKeysBeforeDeletingObjects() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlobRepository repository = mock(StorageBlobRepository.class);
     when(repository.listDeletingIds(StorageBlobManager.MAX_SWEEP_BATCH))
         .thenReturn(List.of(blobId));
@@ -192,7 +192,7 @@ class StorageBlobManagerTest {
   /** 复核失败（已非 DELETING 或被并发 retain）时不得登记更不得删除任何对象。 */
   @Test
   void deletingSweepSkipsBlobThatIsNoLongerDeleting() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlobRepository repository = mock(StorageBlobRepository.class);
     when(repository.listDeletingIds(StorageBlobManager.MAX_SWEEP_BATCH))
         .thenReturn(List.of(blobId));
@@ -220,7 +220,7 @@ class StorageBlobManagerTest {
     verify(repository, never()).deleteDeleting(blobId);
   }
 
-  private static StorageBlob deletingBlob(UUID blobId) {
+  private static StorageBlob deletingBlob(Long blobId) {
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setRefCount(0L);
@@ -243,7 +243,7 @@ class StorageBlobManagerTest {
         mock(PlatformTransactionManager.class));
   }
 
-  private static StorageBlobRepository deletingRepository(UUID blobId) {
+  private static StorageBlobRepository deletingRepository(Long blobId) {
     StorageBlobRepository repository = mock(StorageBlobRepository.class);
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);

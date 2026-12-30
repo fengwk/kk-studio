@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
 
@@ -78,7 +77,7 @@ final class ProviderInlineBlobReader {
    * @throws IllegalArgumentException 上限非正、MIME 或大小非法、声明大小超出上限时抛出
    * @throws IllegalStateException 权威内容与声明事实不一致、或读取被中断时抛出
    */
-  String readDataUri(UUID blobId, String mediaType, long sizeBytes, long maxDataUriChars) {
+  String readDataUri(Long blobId, String mediaType, long sizeBytes, long maxDataUriChars) {
     Objects.requireNonNull(blobId, "blobId");
     if (maxDataUriChars <= 0L) {
       throw new IllegalArgumentException("maxDataUriChars must be positive");
@@ -197,8 +196,8 @@ final class ProviderInlineBlobReader {
     return 2L * valueChars + ENTRY_WEIGHT_OVERHEAD_BYTES;
   }
 
-  /** 不可变 Blob 事实：UUID + MIME + 大小，任一变化都对应新的 key。 */
-  private record BlobKey(UUID blobId, String mediaType, long sizeBytes) {}
+  /** 不可变 Blob 事实：Long + MIME + 大小，任一变化都对应新的 key。 */
+  private record BlobKey(Long blobId, String mediaType, long sizeBytes) {}
 
   /** 原图与实际提供给模型的显示尺寸，以及是否缩小。 */
   record ImageDimensions(

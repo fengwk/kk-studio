@@ -41,13 +41,22 @@ func (s *Service) changeDirectory(ctx context.Context, command *protocol.IdeComm
 	if !result.OK {
 		return nil, NewError(result.MessageOr("directory change was rejected"), result.Code)
 	}
-	if !s.isCurrentOpen(view) || result.Directory != directory {
+	s.mu.Lock()
+	// Browser access can be released after the host committed the switch.
+	// Persist the confirmed directory for this view, even if the caller lost access.
+	current := s.views[viewID] == view && view.state == viewOpen && view.bindingEpoch == command.GetBindingEpoch()
+	s.mu.Unlock()
+	if !current || result.Directory != directory {
 		return nil, NewError("view binding changed", "VIEW_GONE")
 	}
 	if err := s.writeManagedWorkspace(view.workspacePath, directory); err != nil {
 		return nil, s.failDirectoryPersistence(view, "managed workspace could not be updated")
 	}
 	s.mu.Lock()
+	if s.views[viewID] != view || view.state != viewOpen || view.bindingEpoch != command.GetBindingEpoch() {
+		s.mu.Unlock()
+		return nil, NewError("view binding changed", "VIEW_GONE")
+	}
 	_, err = s.commitRevisionLocked()
 	var snapshot IdeSnapshot
 	admitted := view.acceptsBindingAccess(command.GetBindingEpoch())
@@ -98,8 +107,5 @@ func (s *Service) reconcileDirectoryChange(viewID string, epoch int64, operation
 
 // A directory persistence failure did not close the native view or authorize discarding it.
 func (s *Service) failDirectoryPersistence(view *viewRecord, message string) error {
-	s.mu.Lock()
-	view.directoryPersistenceFailed = true
-	s.mu.Unlock()
 	return s.cleanupFailed(view, NewError(message, "CLEANUP_FAILED"))
 }

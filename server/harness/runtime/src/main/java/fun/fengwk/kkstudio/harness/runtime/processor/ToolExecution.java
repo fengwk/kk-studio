@@ -69,17 +69,17 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
   private final LocalExecutionLifecycle lifecycle;
   private final RealtimeEventSink realtimeEventSink;
   private final ClaimedWork claim;
-  private final UUID invocationId;
-  private final UUID executionId = UUID.randomUUID();
-  private final UUID threadId;
-  private final UUID turnStartEntryId;
+  private final Long invocationId;
+  private final Long executionId;
+  private final Long threadId;
+  private final Long turnStartEntryId;
   private final int attempt;
 
   /** PREPARED 之后、登记事务提交后由生命周期端口返回的物理句柄。 */
   private volatile LocalExecutionHandle localHandle;
 
   /** 本代次已成功登记的远端事实；发送前写入，确认时直接复用原始 registeredAt，不在确认事务中重新拼接。 */
-  private final ConcurrentMap<UUID, ExecutionExitFact> registeredRemotes =
+  private final ConcurrentMap<Long, ExecutionExitFact> registeredRemotes =
       new ConcurrentHashMap<>();
 
   private final ToolInvocationRequest request;
@@ -106,9 +106,9 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
       HarnessStore store,
       RealtimeEventSink realtimeEventSink,
       ClaimedWork claim,
-      UUID threadId,
+      Long threadId,
       int attempt,
-      UUID turnStartEntryId,
+      Long turnStartEntryId,
       ToolInvocationRequest request,
       ToolProcessorConfig config,
       Clock clock,
@@ -119,6 +119,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
       ExecutionExitConfirmer exitConfirmer,
       ToolResultHistoryMaterializer toolResultHistoryMaterializer) {
     this.store = Objects.requireNonNull(store, "store");
+    this.executionId = store.nextId();
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
     this.exitConfirmer = Objects.requireNonNull(exitConfirmer, "exitConfirmer");
     this.realtimeEventSink = Objects.requireNonNull(realtimeEventSink, "realtimeEventSink");
@@ -141,7 +142,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
     this.terminalWrites = new ToolTerminalWrites(store, toolResultHistoryMaterializer);
   }
 
-  UUID invocationId() {
+  Long invocationId() {
     return invocationId;
   }
 
@@ -153,7 +154,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
   private final class RemoteExecution implements ToolGateway.RemoteExecutionObserver {
     @Override
     public boolean tryStart(
-        UUID remoteExecutionId, EnvironmentId environmentId, String capability) {
+        Long remoteExecutionId, EnvironmentId environmentId, String capability) {
       Objects.requireNonNull(remoteExecutionId, "remoteExecutionId");
       Objects.requireNonNull(environmentId, "environmentId");
       if (abandoned.get()) {
@@ -189,16 +190,16 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
     }
 
     @Override
-    public void confirmExit(UUID remoteExecutionId) {
+    public void confirmExit(Long remoteExecutionId) {
       confirmRemote(remoteExecutionId, ExecutionExitState.REMOTE_ACKNOWLEDGED);
     }
 
     @Override
-    public void confirmNotStarted(UUID remoteExecutionId) {
+    public void confirmNotStarted(Long remoteExecutionId) {
       confirmRemote(remoteExecutionId, ExecutionExitState.NOT_STARTED);
     }
 
-    private void confirmRemote(UUID remoteExecutionId, ExecutionExitState state) {
+    private void confirmRemote(Long remoteExecutionId, ExecutionExitState state) {
       Objects.requireNonNull(remoteExecutionId, "remoteExecutionId");
       LocalExecutionHandle handle = localHandle;
       if (handle == null || !handle.registered()) {
@@ -414,7 +415,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
     }
   }
 
-  private UUID executionId() {
+  private Long executionId() {
     return executionId;
   }
 

@@ -158,7 +158,7 @@ class DaemonMuxControlChannelTest {
   private static Envelope smallEnvelope(String message) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.ERROR)
-        .setEnvironmentId("11111111-2222-3333-4444-555555555555")
+        .setEnvironmentId(9101L)
         .setError(Error.newBuilder().setMessage(message))
         .build();
   }
@@ -166,14 +166,14 @@ class DaemonMuxControlChannelTest {
   private static Envelope largeAnswerEnvelope(int answerLength) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.LOCAL_TURN_CONTROL)
-        .setEnvironmentId("11111111-2222-3333-4444-555555555555")
+        .setEnvironmentId(9101L)
         .setLocalTurnControl(
             LocalTurnControl.newBuilder()
-                .setRunId("turn")
+                .setRunId(9130L)
                 .setRequestId("request")
                 .setAnswer(
                     LocalTurnAnswer.newBuilder()
-                        .setExecutionId("execution")
+                        .setExecutionId(9112L)
                         .setQuestionId("question")
                         .setAnswerJson("\"" + "a".repeat(answerLength) + "\"")))
         .build();

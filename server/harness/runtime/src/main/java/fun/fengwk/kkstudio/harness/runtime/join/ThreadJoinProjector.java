@@ -27,7 +27,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 无状态的只读 ThreadJoin 结果凭据投影器。
@@ -64,7 +63,7 @@ public final class ThreadJoinProjector {
       return Optional.empty();
     }
     ThreadCommand sourceCommand = requireSourceCommand(tx, join);
-    UUID appliedStart = sourceCommand.appliedEntryId();
+    Long appliedStart = sourceCommand.appliedEntryId();
     if (appliedStart == null) {
       return Optional.of(cancelledBeforeExecution(join, sourceCommand));
     }
@@ -117,7 +116,7 @@ public final class ThreadJoinProjector {
 
   /** 终态路径必须仍包含源命令落地的 TURN_START。 */
   private static EntryPath requireTerminalPath(
-      HarnessStore.Transaction tx, ThreadJoin join, UUID appliedStart) {
+      HarnessStore.Transaction tx, ThreadJoin join, Long appliedStart) {
     EntryPath path = tx.entries().loadPath(join.terminalEntryId());
     if (indexOf(path, appliedStart) < 0) {
       throw new IllegalStateException(
@@ -141,7 +140,7 @@ public final class ThreadJoinProjector {
 
   /** 纯控制停止边界没有 TURN_END：按 CANCELLED 投影边界前的部分结果与停止原因。 */
   private static ThreadJoinReceipt toStopReceipt(
-      ThreadJoin join, EntryPath path, UUID appliedStart, StopPayload stop) {
+      ThreadJoin join, EntryPath path, Long appliedStart, StopPayload stop) {
     int startIndex = indexOf(path, appliedStart);
     String lastErrorText = extractLastErrorText(path, startIndex);
     String fallback =
@@ -181,7 +180,7 @@ public final class ThreadJoinProjector {
   private static ThreadJoinReceipt toReceipt(
       ThreadJoin join,
       EntryPath path,
-      UUID appliedStart,
+      Long appliedStart,
       TurnEndOutcome outcome,
       TurnEndReason reason) {
     int startIndex = indexOf(path, appliedStart);
@@ -224,7 +223,7 @@ public final class ThreadJoinProjector {
    * 正常完成只读取 join 冻结的 {@code finalAnswerEntryId}：没有最终回答则返回 null；存在时必须是切片内的 ASSISTANT
    * MESSAGE，文本为空时保留空串，绝不借用更早的助手文本。
    */
-  private static String extractFinalAnswerText(EntryPath path, UUID finalAnswerEntryId) {
+  private static String extractFinalAnswerText(EntryPath path, Long finalAnswerEntryId) {
     if (finalAnswerEntryId == null) {
       return null;
     }
@@ -245,7 +244,7 @@ public final class ThreadJoinProjector {
             + path.head().id());
   }
 
-  private static int indexOf(EntryPath path, UUID entryId) {
+  private static int indexOf(EntryPath path, Long entryId) {
     List<Entry> entries = path.entries();
     for (int i = 0; i < entries.size(); i++) {
       if (entries.get(i).id().equals(entryId)) {

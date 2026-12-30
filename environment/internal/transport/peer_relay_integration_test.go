@@ -26,7 +26,7 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	environmentID := uuid.New()
+	environmentID := nextNumericTestID()
 	initiatorKey, targetKey := grantTestKey(t), grantTestKey(t)
 	initiatorSession, initiatorStudio := peerRelayOuter(t, ctx)
 	targetSession, targetStudio := peerRelayOuter(t, ctx)
@@ -35,7 +35,7 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	defer targetSession.Close()
 	defer targetStudio.Close()
 
-	manager, err := temp.Open(t.TempDir(), environmentID)
+	manager, err := temp.Open(t.TempDir(), testDeploymentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +71,8 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 		{Name: "exec", Version: 1}, {Name: "file", Version: 1},
 	}, "file", "exec")
 
-	fileOperation := uuid.New()
-	fileExecution, fileTurn := uuid.New(), uuid.New()
+	fileOperation := nextNumericTestID()
+	fileExecution, fileTurn := nextNumericTestID(), nextNumericTestID()
 	workdir := t.TempDir()
 	sourcePath := filepath.Join(workdir, "source.bin")
 	destinationPath := filepath.Join(workdir, "received.bin")
@@ -96,8 +96,8 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 		Sequence: 1,
 		Grants: []*protocol.Grant{
 			{Key: &protocol.GrantKey{SubjectKey: initiatorKey.Public}},
-			{Key: &protocol.GrantKey{SubjectKey: initiatorKey.Public, StreamType: "file", Reference: fileOperation}, Params: fileScope},
-			{Key: &protocol.GrantKey{SubjectKey: initiatorKey.Public, StreamType: "exec", Reference: execution.operationID}, Params: execScope},
+			{Key: &protocol.GrantKey{SubjectKey: initiatorKey.Public, StreamType: "file", Reference: decimalReference(fileOperation)}, Params: fileScope},
+			{Key: &protocol.GrantKey{SubjectKey: initiatorKey.Public, StreamType: "exec", Reference: decimalReference(execution.operationID)}, Params: execScope},
 		},
 	}); err != nil {
 		t.Fatal(err)

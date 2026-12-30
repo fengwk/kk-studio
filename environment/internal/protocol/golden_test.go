@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -34,7 +35,7 @@ func TestProtocol_GoldenDecodeReencodeByteIdentical(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(original, got) {
+			if !bytes.Equal(goEnvelopeGolden(t, original), got) {
 				t.Fatalf("byte mismatch: want %x, got %x", original, got)
 			}
 		})
@@ -56,7 +57,7 @@ func TestProtocol_FoundationEnvironmentConfigGolden(t *testing.T) {
 	}
 	want := &Envelope{
 		MessageType:   MessageType_ENVIRONMENT_CONFIG,
-		EnvironmentId: proto.String("3f2a9c1e-7b4d-4e2a-9c6f-1a2b3c4d5e6f"),
+		EnvironmentId: proto.Int64(testEnvironmentID),
 		Payload: &Envelope_EnvironmentConfig{EnvironmentConfig: &EnvironmentConfig{
 			Version: proto.Int64(4),
 			Config: &DaemonConfiguration{
@@ -72,7 +73,7 @@ func TestProtocol_FoundationEnvironmentConfigGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(original, encoded) {
+	if !bytes.Equal(goEnvelopeGolden(t, original), encoded) {
 		t.Fatalf("foundation configuration golden changed: want %x, got %x", original, encoded)
 	}
 }
@@ -100,11 +101,66 @@ func TestProtocol_LocalTurnGoldens(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if got, err := proto.Marshal(msg); err != nil || !bytes.Equal(body, got) {
+			want := body
+			switch msg := msg.(type) {
+			case *Envelope:
+				want = goEnvelopeGolden(t, body)
+			case *AgentTurnEvent:
+				want = moveGoldenIDBeforePayload(t, body, 73, 70)
+				if msg.GetRunId() != 9007199254740994 {
+					t.Fatal("agent turn event lost run ID")
+				}
+			case *AgentTurnOpen:
+				if msg.GetRunId() != 9007199254740994 || msg.GetExecutionId() != 9007199254740995 {
+					t.Fatal("agent turn open lost run or execution ID")
+				}
+			case *AgentTurnAck:
+				if msg.GetRunId() != 9007199254740994 {
+					t.Fatal("agent turn ack lost run ID")
+				}
+			}
+			if got, err := proto.Marshal(msg); err != nil || !bytes.Equal(want, got) {
 				t.Fatalf("golden changed: %v", err)
 			}
 		})
 	}
+}
+
+// protoc writes by tag number, while Go marshals real oneofs after regular fields.
+// Transpose only the migrated ID before its oneof and keep all other golden bytes exact.
+func goEnvelopeGolden(t *testing.T, body []byte) []byte {
+	t.Helper()
+	return moveGoldenIDBeforePayload(t, body, 134, 4)
+}
+
+func moveGoldenIDBeforePayload(t *testing.T, body []byte, idTag, firstPayloadTag protowire.Number) []byte {
+	t.Helper()
+	var prefix, identity, payload []byte
+	for len(body) != 0 {
+		number, typ, n := protowire.ConsumeField(body)
+		if n < 0 {
+			t.Fatal(protowire.ParseError(n))
+		}
+		field := body[:n]
+		switch {
+		case number == idTag:
+			identity = append(identity, field...)
+		case number == 70 && idTag == 134: // Envelope.local_turn_control
+			_, _, tagSize := protowire.ConsumeTag(field)
+			if typ != protowire.BytesType {
+				t.Fatal("local turn control golden has the wrong wire type")
+			}
+			data, _ := protowire.ConsumeBytes(field[tagSize:])
+			payload = append(payload, field[:tagSize]...)
+			payload = protowire.AppendBytes(payload, moveGoldenIDBeforePayload(t, data, 85, 70))
+		case number >= firstPayloadTag:
+			payload = append(payload, field...)
+		default:
+			prefix = append(prefix, field...)
+		}
+		body = body[n:]
+	}
+	return append(append(prefix, identity...), payload...)
 }
 
 func TestProtocol_RawRegisterGoldenDecodeReencodeByteIdentical(t *testing.T) {
@@ -116,7 +172,7 @@ func TestProtocol_RawRegisterGoldenDecodeReencodeByteIdentical(t *testing.T) {
 		{
 			name: "register.bin",
 			want: &Register{
-				EnvironmentId:    "11111111-1111-4111-8111-111111111111",
+				EnvironmentId:    9007199254740993,
 				DaemonInstanceId: "22222222-2222-4222-8222-222222222222",
 				Token:            "synthetic-register-token",
 				ProtocolVersion:  ControlProtocolVersion,
@@ -124,7 +180,7 @@ func TestProtocol_RawRegisterGoldenDecodeReencodeByteIdentical(t *testing.T) {
 		},
 		{
 			name: "register-ack.bin",
-			want: &RegisterAck{RouteGeneration: "golden-route-generation"},
+			want: &RegisterAck{RouteGeneration: "golden-route-generation", DeploymentId: "99999999-9999-4999-8999-999999999999"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

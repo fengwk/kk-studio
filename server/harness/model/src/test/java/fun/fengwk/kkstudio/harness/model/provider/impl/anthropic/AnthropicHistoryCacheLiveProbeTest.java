@@ -173,8 +173,8 @@ class AnthropicHistoryCacheLiveProbeTest {
   private static ProviderRequest request(List<ProviderMessage> messages) {
     return new ProviderRequest(
         new ModelDescriptor(
-            "minimax-anthropic",
-            "MiniMax-M3",
+            9007199254741004L,
+            9007199254741004L,
             MODEL,
             Set.of(ModelInputModality.TEXT),
             true,
@@ -186,7 +186,7 @@ class AnthropicHistoryCacheLiveProbeTest {
         "answer OK only",
         messages,
         List.of(),
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "probe"));
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740995L));
   }
 
   private static ProviderMessage prefix() {
