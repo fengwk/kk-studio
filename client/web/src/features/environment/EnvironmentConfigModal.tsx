@@ -272,8 +272,9 @@ export function EnvironmentConfigModal({
       onClose={onClose}
     >
       <form ref={formRef} className="modal-card-form" onSubmit={submit} onChange={() => setFailure(null)} noValidate>
-        <fieldset className="modal-body env-config-body" disabled={saveMutation.isPending} inert={saveMutation.isPending}
-          style={{ border: 0, margin: 0, minWidth: 0 }}>
+        <div className="env-config-body">
+          <fieldset className="modal-body" disabled={saveMutation.isPending} inert={saveMutation.isPending}
+            style={{ border: 0, margin: 0, minWidth: 0 }}>
           {errorField === 'daemonConfig' && <div data-environment-form-error tabIndex={-1}><FieldError role="alert">{message}</FieldError></div>}
           {environment ? (
             <div className="form-group">
@@ -355,7 +356,8 @@ export function EnvironmentConfigModal({
               {error}
             </p>
           ) : null}
-        </fieldset>
+          </fieldset>
+        </div>
         <div className="modal-footer">
           <Button variant="secondary" onClick={onClose} disabled={saveMutation.isPending}>
             {t('shared.cancel')}

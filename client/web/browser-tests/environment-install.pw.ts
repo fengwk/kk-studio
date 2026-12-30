@@ -436,8 +436,13 @@ for (const width of [1440, 390, 320]) {
     expect(box!.x + box!.width).toBeLessThanOrEqual(width)
     await expectNoHorizontalOverflow(page, width)
 
+    const save = edit.getByRole('button', { name: '保存配置' })
+    expect(await save.evaluate((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    })).toBe(true)
     mock.conflictNext()
-    await edit.getByRole('button', { name: '保存配置' }).click()
+    await save.click()
     const conflict = page.getByRole('alertdialog', { name: '数据已发生变化' })
     await expect(conflict).toBeVisible()
     await expect(edit.getByRole('textbox', { name: '备注' })).toHaveValue("draft 汉字 '$`")
@@ -446,7 +451,17 @@ for (const width of [1440, 390, 320]) {
     await expect(edit.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue(
       'http://127.0.0.1:7890',
     )
-    await edit.getByRole('button', { name: '保存配置' }).click()
+    if (width <= 390) {
+      const concurrency = edit.getByRole('textbox', { name: '本地 Agent 并发上限' })
+      await concurrency.click()
+      await concurrency.press('5')
+      await expect(concurrency).toHaveValue('5')
+      await concurrency.press('Backspace')
+      await expect(concurrency).toHaveValue('')
+      await expect(concurrency).toBeInViewport({ ratio: 1 })
+      await expect(save).toBeInViewport({ ratio: 1 })
+    }
+    await save.click()
     await expect(edit).toHaveCount(0)
     expect(mock.updateBodies).toHaveLength(2)
     expect(mock.updateBodies[0]!.expectedVersion).toBe('7')
