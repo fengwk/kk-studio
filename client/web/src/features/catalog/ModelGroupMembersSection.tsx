@@ -59,7 +59,7 @@ export function ModelGroupMembersSection({
         <span className="inline-hint" role="status">{t('ai.catalog.form.noGroupModels')}</span>
       ) : null}
       {draft.members.length === 0 ? (
-        <span className="field-error">{t('ai.catalog.form.groupMembersRequired')}</span>
+        <span className="field-error">{t('ai.catalog.validation.groupMembers')}</span>
       ) : null}
       <div className="group-member-list">
         {draft.members.map((member, index) => {

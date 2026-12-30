@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError } from '@/shared/api/client'
+import { ApiError, problemError } from '@/shared/api/client'
 import { setLocale } from '@/shared/i18n'
 import { errorDetailMessage, toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 
@@ -59,12 +59,20 @@ describe('toUserFacingErrorMessage', () => {
 
   // 测试意图：重名冲突按 code='duplicate' 与后端真实 detail 前缀区分资源种类。
   it.each([
-    ['model name already exists: M', '已存在同名模型或模型组，请换一个名称'],
-    ['provider name already exists: p', '提供商名称已存在，请换一个名称'],
-    ['Agent name already exists', 'Agent 名称已存在，请换一个名称'],
-  ])('localizes duplicate detail %s', (detail, zh) => {
-    setLocale('zh-CN')
-    expect(toUserFacingErrorMessage(new ApiError('Conflict', 409, 'duplicate', undefined, undefined, detail), 'ai.catalog.validation.saveForm')).toBe(zh)
+    ['model', 'model name already exists: M', '已存在同名模型或模型组，请换一个名称', 'A model or model group with this name already exists. Choose another name.'],
+    ['provider', 'provider name already exists: p', '提供商名称已存在，请换一个名称', 'A Provider with this name already exists. Choose another name.'],
+    ['agent', 'Agent name already exists', 'Agent 名称已存在，请换一个名称', 'An Agent with this name already exists. Choose another name.'],
+    ['environment', 'environment name already exists', '资源冲突，请刷新后重试', 'Resource conflict. Refresh and try again.'],
+  ])('localizes duplicate detail for %s independently of the problem title', async (resource, detail, zh, en) => {
+    for (const title of [`${resource} 已存在。`, `The ${resource} already exists.`]) {
+      const error = await problemError(Response.json({ title, detail, code: 'duplicate', status: 409 }, {
+        status: 409, headers: { 'Content-Type': 'application/problem+json' },
+      }))
+      setLocale('zh-CN')
+      expect(toUserFacingErrorMessage(error, 'ai.catalog.validation.saveForm')).toBe(zh)
+      setLocale('en-US')
+      expect(toUserFacingErrorMessage(error, 'ai.catalog.validation.saveForm')).toBe(en)
+    }
   })
 
   // 测试意图：后端真实存在的工具重名 detail（无 reason）命中冲突文案；同样文本的普通 Error 不冒充后端。

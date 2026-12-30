@@ -27,6 +27,12 @@ export async function copyTextToClipboard(
   if (options?.shouldFallback && !options.shouldFallback()) {
     return false
   }
+  const focused = document.activeElement
+  const selection = document.getSelection()
+  const anchor = selection?.anchorNode
+  const end = selection?.focusNode
+  const anchorOffset = selection?.anchorOffset ?? 0
+  const endOffset = selection?.focusOffset ?? 0
   let area: HTMLTextAreaElement | null = null
   try {
     area = document.createElement('textarea')
@@ -40,6 +46,17 @@ export async function copyTextToClipboard(
   } catch {
     return false
   } finally {
+    const restore = document.activeElement === area
     area?.remove()
+    if (restore) {
+      if (focused instanceof HTMLElement && focused.isConnected && !focused.matches(':disabled')) {
+        focused.focus({ preventScroll: true })
+      }
+      // 文本框重新聚焦时由浏览器恢复内部选区，文档选区则保留原方向。
+      if (selection && anchor?.isConnected && end?.isConnected
+        && !(focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement)) {
+        selection.setBaseAndExtent(anchor, anchorOffset, end, endOffset)
+      }
+    }
   }
 }

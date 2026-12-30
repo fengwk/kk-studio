@@ -225,10 +225,6 @@ export const resourcesCatalog = {
     'en-US': 'No Models yet. Create one on the Models page first.',
     'zh-CN': '暂无模型，请先在模型页创建',
   },
-  'ai.catalog.form.groupMembersRequired': {
-    'en-US': 'Add at least one model',
-    'zh-CN': '请至少添加一个模型',
-  },
   'ai.catalog.form.groupSummaryAbilities': {
     'en-US': 'Shared abilities',
     'zh-CN': '共同能力',

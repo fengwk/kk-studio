@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { AgentDTO } from '@/shared/api/generated/contracts'
 import { ApiError } from '@/shared/api/client'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
-import { emptyModelGroupDraft } from '@/features/catalog/ai-model-group-draft-codec'
+import { createElement } from 'react'
+import { render } from '@testing-library/react'
+import { ModelGroupMembersSection } from '@/features/catalog/ModelGroupMembersSection'
+import { emptyModelGroupDraft, toEditableModelGroup } from '@/features/catalog/ai-model-group-draft-codec'
 import { emptyModelDraft } from '@/features/catalog/ai-model-draft-codec'
 import { newVariantDraft } from '@/features/catalog/ai-resource-draft-primitives'
 import type {
@@ -747,10 +750,24 @@ it('rejects duplicate normalized subagent names and self references before seria
   expect(validateResourceDraft({ kind: 'agent', mode: 'edit', id: 'one', name: 'pi', expectedVersion: '1' }, drafts, agents).fields).toHaveProperty('subagentIds')
 })
 
-it('validates the name and membership of a model group', () => {
+it('validates the name of a model group first', () => {
   const modal = { kind: 'model', mode: 'create', resourceKind: 'GROUP' } as const
   expect(validate(modal, { modelGroupDraft: emptyModelGroupDraft() }).fields).toHaveProperty('name')
-  expect(validate(modal, { modelGroupDraft: { ...emptyModelGroupDraft(), name: 'group' } }).fields).toHaveProperty('group')
+})
+
+it.each([
+  ['zh-CN', '请至少添加一个模型'],
+  ['en-US', 'Add at least one model'],
+] as const)('requires a model inline and on submit (%s)', (locale, message) => {
+  setLocale(locale)
+  const modelGroupDraft = { ...emptyModelGroupDraft(), name: 'group', members: [] }
+  const view = render(createElement(ModelGroupMembersSection, {
+    draft: modelGroupDraft, candidates: [], onChange: () => {},
+  }))
+  expect(view.getByText(message)).toBeInTheDocument()
+  expect(validate({ kind: 'model', mode: 'create', resourceKind: 'GROUP' }, { modelGroupDraft }))
+    .toEqual({ ok: false, message, fields: { group: message } })
+  expect(() => toEditableModelGroup(modelGroupDraft)).toThrow(message)
 })
 
 describe('draft field validation regressions', () => {

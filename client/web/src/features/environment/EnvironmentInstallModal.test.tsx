@@ -92,18 +92,32 @@ describe('EnvironmentInstallModal', () => {
     expect(copyTextToClipboard).not.toHaveBeenCalled()
   })
 
-  it('copies the command containing the newly issued code', async () => {
+  it.each([
+    ['zh-CN', '复制安装命令', '安装命令', '关闭通知', '安装命令已复制。绑定码自签发起 30 分钟内有效。'],
+    ['en-US', 'Copy install command', 'Install command', 'Dismiss notification', 'Install command copied. The bind code is valid for 30 minutes from issuance.'],
+  ] as const)('copies the command containing the newly issued code just before expiry (%s)', async (locale, copy, label, dismiss, message) => {
+    setLocale(locale)
     const user = userEvent.setup()
+    const expiresAt = Date.now() + 1_800_000
+    vi.mocked(environmentService.createBindCode).mockResolvedValueOnce({ code: 'bind-secret', expiresAt })
+    let finish!: (copied: boolean) => void
+    vi.mocked(copyTextToClipboard).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
     open()
-    await user.click(copyInstall())
+    await user.click(screen.getByRole('button', { name: copy }))
     const command = expectedInstallCommand('linux', 'bind-secret')
     expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('30', '7')
     expect(vi.mocked(copyTextToClipboard)).toHaveBeenCalledExactlyOnceWith(command, { shouldFallback: expect.any(Function) })
-    expect(await screen.findByText('安装命令已复制，30 分钟内有效。')).toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(command)
-    await user.click(screen.getByRole('button', { name: '关闭通知' }))
-    expect(screen.queryByText('安装命令已复制，30 分钟内有效。')).not.toBeInTheDocument()
-    expect(screen.getByRole('textbox', { name: commandLabel })).toHaveValue(command)
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt - 1)
+    try {
+      await act(async () => { finish(true) })
+      expect(screen.getByText(message)).toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: label })).toHaveValue(command)
+      await user.click(screen.getByRole('button', { name: dismiss }))
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+      expect(screen.getByRole('textbox', { name: label })).toHaveValue(command)
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it('keeps the command available for inline retry when automatic copying fails', async () => {

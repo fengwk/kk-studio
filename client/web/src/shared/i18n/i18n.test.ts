@@ -14,6 +14,21 @@ import {
 import { SYSTEM_SECTION_LABELS } from '@/shared/lib/system-section-labels'
 import { messageCatalog } from '@/shared/i18n/catalogs'
 
+it('gives each merged message exactly one source catalog', () => {
+  const modules = import.meta.glob<Record<string, object>>(['./catalogs/*.ts', '!./catalogs/index.ts'], { eager: true })
+  const sources = new Map<string, string[]>()
+  for (const [path, exports] of Object.entries(modules)) {
+    for (const [name, catalog] of Object.entries(exports)) {
+      if (!name.endsWith('Catalog')) continue
+      for (const key of Object.keys(catalog)) {
+        sources.set(key, [...(sources.get(key) ?? []), `${path}:${name}`])
+      }
+    }
+  }
+  expect([...sources.keys()].sort()).toEqual(Object.keys(messageCatalog).sort())
+  expect([...sources].filter(([, paths]) => paths.length > 1)).toEqual([])
+})
+
 describe('i18n runtime', () => {
   function storageChanged(key: string | null, storageArea = localStorage) {
     act(() => {
@@ -170,6 +185,7 @@ const dynamicKeys = new Set([
   ...LOCALIZED_TOOL_VERBS.map(value => `ai.runtime.tool.verb.${value}`),
   ...["basics", "limits", "pricing", "execution", "prompt", "capabilities"].map(value => `ai.catalog.section.${value}`),
   ...["1", "2", "3", "4", "5", "6", "7"].map(value => `ai.catalog.form.weekday.${value}`),
+  ...['missingBounds', 'nonIntegerBounds', 'boundsTooLarge'].map(value => `ai.catalog.form.pricingRange.${value}`),
   ...["pricingOverlapTokens", "pricingDuplicateTier", "pricingOverlapTime"].map(value => `ai.catalog.form.${value}`),
   ...["schedules"].map(value => `chatSpace.${value}`),
   ...["agents", "models", "providers"].map(value => `settings.sync.kind.${value}`),
