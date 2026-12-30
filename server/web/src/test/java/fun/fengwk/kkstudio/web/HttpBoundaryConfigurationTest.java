@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -59,6 +60,16 @@ class HttpBoundaryConfigurationTest {
                 new HttpBoundaryConfiguration.CanonicalUuidBinding(),
                 new ProblemAdvice(new MessageService()))
             .build();
+  }
+
+  @Test
+  void methodNotAllowedPreservesAllowAndProblemBody() throws Exception {
+    mvc.perform(get("/probe"))
+        .andExpect(status().isMethodNotAllowed())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(405))
+        .andExpect(jsonPath("$.code").value("validation"))
+        .andExpect(header().string("Allow", "POST"));
   }
 
   @Test

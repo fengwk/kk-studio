@@ -29,13 +29,16 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 /** 事件通道帧的严格 JSON 契约：客户端帧精确字段集、canonical UUID；服务端帧确定性编码。 */
 class EventFrameCodecTest {
@@ -167,6 +170,40 @@ class EventFrameCodecTest {
                 new ChatSpaceTreeEventPublisher.Delta(
                     List.of(), List.of(), List.of(CHAT_GROUP), List.of())),
             DOCUMENT));
+  }
+
+  @Test
+  void subscriptionWireNamesAreStableInTurkish() throws Exception {
+    // 协议名在类初始化时确定，独立 JVM 避免依赖测试顺序或修改共享 Locale。
+    Process process =
+        new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Duser.language=tr",
+                "-Duser.country=TR",
+                "-cp",
+                System.getProperty(
+                    "surefire.test.class.path", System.getProperty("java.class.path")),
+                TurkishProbe.class.getName())
+            .redirectErrorStream(true)
+            .start();
+    try (var output = process.getInputStream()) {
+      assertTrue(process.waitFor(30, TimeUnit.SECONDS));
+      assertEquals(
+          0, process.exitValue(), new String(output.readAllBytes(), StandardCharsets.UTF_8));
+    } finally {
+      if (process.isAlive()) {
+        process.destroyForcibly();
+      }
+    }
+  }
+
+  static class TurkishProbe {
+    public static void main(String[] args) {
+      assertEquals("tr", Locale.getDefault().getLanguage());
+      var test = new EventFrameCodecTest();
+      test.decodesSubscribeAndUnsubscribeFrames();
+      test.encodesThreadAndOpaqueTreeSubscribedCursors();
+    }
   }
 
   @Test

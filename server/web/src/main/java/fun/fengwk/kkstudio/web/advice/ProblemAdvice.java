@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -74,7 +75,7 @@ public class ProblemAdvice {
         && domain.code() == DomainErrorCode.CONFLICT) {
       reason = domain.reason();
     }
-    return framework(error.getStatusCode().value(), error.getReason(), reason);
+    return framework(error, error.getReason(), reason);
   }
 
   @ExceptionHandler(MissingServletRequestParameterException.class)
@@ -121,11 +122,25 @@ public class ProblemAdvice {
   @ExceptionHandler(Exception.class)
   public ResponseEntity<Map<String, Object>> unexpected(Exception error) {
     if (error instanceof ErrorResponse response && response.getStatusCode().value() < 500) {
-      return framework(response.getStatusCode().value(), response.getBody().getDetail(), null);
+      return framework(response, response.getBody().getDetail(), null);
     }
     int status = error instanceof ErrorResponse response ? response.getStatusCode().value() : 500;
     log.error("unexpected HTTP failure status={}", status, error);
     return framework(status, null, null);
+  }
+
+  private ResponseEntity<Map<String, Object>> framework(
+      ErrorResponse error, String detail, String reason) {
+    int status = error.getStatusCode().value();
+    var problem = framework(status, detail, reason);
+    var allow = error.getHeaders().get(HttpHeaders.ALLOW);
+    if (status != HttpStatus.METHOD_NOT_ALLOWED.value() || allow == null) {
+      return problem;
+    }
+    return ResponseEntity.status(status)
+        .headers(problem.getHeaders())
+        .headers(headers -> headers.addAll(HttpHeaders.ALLOW, allow))
+        .body(problem.getBody());
   }
 
   private ResponseEntity<Map<String, Object>> framework(int status, String detail, String reason) {
