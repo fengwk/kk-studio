@@ -2,7 +2,7 @@ import { Check, CircleAlert, Copy } from 'lucide-react'
 import {
   memo,
   useCallback,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -32,40 +32,43 @@ export const CopyButton = memo(function CopyButton({
   const { t } = useI18n()
   const [copyState, setCopyState] = useState<CopyState>('idle')
   const [copying, setCopying] = useState(false)
-  const mountedRef = useRef(true)
-  const copyingRef = useRef(false)
+  const pendingRef = useRef<symbol | null>(null)
   const resetTimerRef = useRef<number | null>(null)
   const effectiveLabel = label ?? t('shared.copy')
   const currentLabel = copyState === 'copied'
     ? t('shared.copied')
     : copyState === 'failed' ? t('shared.copyFailed') : effectiveLabel
 
-  useEffect(() => {
-    mountedRef.current = true
+  useLayoutEffect(() => {
+    setCopying(false)
+    setCopyState('idle')
     return () => {
-      mountedRef.current = false
+      pendingRef.current = null
       if (resetTimerRef.current !== null) {
         window.clearTimeout(resetTimerRef.current)
+        resetTimerRef.current = null
       }
     }
-  }, [])
+  }, [source])
 
   const onCopy = useCallback(async () => {
-    if (disabled || copyingRef.current) {
+    if (disabled || pendingRef.current) {
       return
     }
-    copyingRef.current = true
+    const request = Symbol()
+    pendingRef.current = request
     setCopying(true)
     setCopyState('idle')
     if (resetTimerRef.current !== null) {
       window.clearTimeout(resetTimerRef.current)
       resetTimerRef.current = null
     }
-    const ok = await copyTextToClipboard(source, { shouldFallback: () => mountedRef.current })
-    copyingRef.current = false
-    if (!mountedRef.current) {
+    const isCurrent = () => pendingRef.current === request
+    const ok = await copyTextToClipboard(source, { shouldFallback: isCurrent })
+    if (!isCurrent()) {
       return
     }
+    pendingRef.current = null
     setCopying(false)
     const outcome: Exclude<CopyState, 'idle'> = ok ? 'copied' : 'failed'
     setCopyState(outcome)

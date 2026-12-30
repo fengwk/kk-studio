@@ -148,6 +148,35 @@ describe('CodeBlock copy behavior', () => {
     expect(screen.getByRole('button', { name: '已复制' })).toBeEnabled()
   })
 
+  it.each([true, false])('isolates pending copies across source changes (success=%s)', async (success) => {
+    let finishOld!: () => void
+    let finishNew!: () => void
+    const writeText = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
+        finishOld = success ? resolve : () => reject(new Error('denied'))
+      }))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finishNew = resolve }))
+    const fallback = vi.fn().mockReturnValue(false)
+    setClipboard({ writeText })
+    setExecCommand(fallback)
+    const view = render(<CopyButton source="old" />)
+    const button = screen.getByRole('button')
+    fireEvent.click(button)
+    view.rerender(<CopyButton source="new" />)
+    expect(button).toBeEnabled()
+    fireEvent.click(button)
+    await act(async () => finishOld())
+    expect(fallback).not.toHaveBeenCalled()
+    expect(button).toHaveAccessibleName('复制')
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+    expect(writeText.mock.calls).toEqual([['old'], ['new']])
+    await act(async () => finishNew())
+    expect(button).toHaveAccessibleName('已复制')
+    view.rerender(<CopyButton source="next" />)
+    expect(button).toHaveAccessibleName('复制')
+  })
+
   it('shows failure after a previous success, clears stale failure on retry and leaves no fallback DOM', async () => {
     const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(undefined)
     setClipboard({ writeText })

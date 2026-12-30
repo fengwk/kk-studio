@@ -44,7 +44,7 @@ class ResizeObserverStub {
   }
 
   observe(target: Element) {
-    // React Flow 在 jsdom 中需要立即触发的测量回调。
+    // 同步通知布局和思考内容等依赖容器尺寸的组件。
     this.callback(
       [{
         target,
@@ -99,7 +99,7 @@ if (typeof HTMLCanvasElement !== 'undefined') {
   })
 }
 
-// React Flow 的测量路径会在 jsdom 中构造 DOMMatrixReadOnly。
+// 补齐 jsdom 缺失的矩阵接口；不模拟真实坐标变换。
 if (typeof globalThis.DOMMatrixReadOnly === 'undefined') {
   class DOMMatrixReadOnlyStub {
     a = 1
@@ -155,13 +155,12 @@ if (typeof globalThis.DOMMatrixReadOnly === 'undefined') {
     }
   }
   globalThis.DOMMatrixReadOnly = DOMMatrixReadOnlyStub as unknown as typeof DOMMatrixReadOnly
-  // 一些 RF 代码路径也会访问 DOMMatrix。
   if (typeof globalThis.DOMMatrix === 'undefined') {
     globalThis.DOMMatrix = DOMMatrixReadOnlyStub as unknown as typeof DOMMatrix
   }
 }
 
-// 为 React Flow 提供布局几何，使节点离开 visibility:hidden 且边能够渲染。
+// jsdom 不进行排版，为面板和图表等提供非零测量尺寸。
 const geometry = {
   x: 0,
   y: 0,
@@ -226,7 +225,7 @@ if (typeof Element !== 'undefined' && !('inert' in Element.prototype)) {
   })
 }
 
-// jsdom 缺少 React Flow 使用的 SVG 几何辅助；仅在 SVGElement 存在时打补丁。
+// SVG 默认没有有效测量或屏幕变换；指针交互测试需为目标元素单独提供坐标变换。
 if (typeof SVGElement !== 'undefined') {
   const svgProto = SVGElement.prototype as SVGElement & {
     getBBox?: () => DOMRect

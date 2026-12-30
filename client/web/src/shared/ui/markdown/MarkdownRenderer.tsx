@@ -1,5 +1,7 @@
-import { isValidElement, memo, type ComponentProps, type ReactNode } from 'react'
+import { isValidElement, memo, useMemo, type ComponentProps, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
+import { unified } from 'unified'
+import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
@@ -55,6 +57,7 @@ const REHYPE_RAW_TEXT_SPAN = (() => (tree: HastNode) => {
 }) as unknown as RehypePlugins[number]
 
 const REMARK_PLUGINS: NonNullable<ReactMarkdownProps['remarkPlugins']> = [remarkGfm, remarkMath]
+const REFERENCE_PARSER = unified().use(remarkParse).use(REMARK_PLUGINS).freeze()
 const REHYPE_PLUGINS: RehypePlugins = [
   [rehypeKatex, { throwOnError: false, strict: 'ignore', output: 'html' }],
   rehypeHighlight,
@@ -94,6 +97,15 @@ const MarkdownSegmentView = memo(
   (prev, next) => prev.content === next.content && prev.preserveRawText === next.preserveRawText,
 )
 
+// 与渲染共用语法扩展，避免把公式、代码块里的同形文本或 GFM 脚注当成链接定义。
+function referenceDefinitions(source: string) {
+  if (!source) return ''
+  return REFERENCE_PARSER.parse(source).children.flatMap((node) => {
+    if (node.type !== 'definition' || !node.position) return []
+    return source.slice(node.position.start.offset, node.position.end.offset) + '\n\n'
+  }).join('')
+}
+
 /**
  * 通用 Markdown 渲染器。
  * - 闭合图表 fence 拆成稳定兄弟节点
@@ -113,11 +125,16 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   preserveRawText?: boolean
 }) {
   const text = content ?? ''
+  const segments = splitMarkdownSegments(text)
+  // 普通流式尾段不参与定义收集；定义不变时前缀段仍可命中 memo。
+  const markdown = segments.filter((part) => part.type === 'markdown')
+  const prefix = markdown.slice(0, -1).filter((part) => part.content.includes(']:')).map((part) => part.content).join('\n\n')
+  const tail = markdown.length > 1 ? markdown.at(-1)!.content : ''
+  const prefixDefinitions = useMemo(() => referenceDefinitions(prefix), [prefix])
+  const definitions = prefixDefinitions + (tail.includes(']:') ? referenceDefinitions(tail) : '')
   if (!text.trim()) {
     return null
   }
-
-  const segments = splitMarkdownSegments(text)
 
   return (
     <div className={['md-root', tone === 'muted' ? 'md-tone-muted' : '', className].filter(Boolean).join(' ')}>
@@ -131,7 +148,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
         return (
           <MarkdownSegmentView
             key={segment.key}
-            content={segment.content}
+            content={definitions && segment.content.includes('[') ? definitions + segment.content : segment.content}
             preserveRawText={preserveRawText}
           />
         )
