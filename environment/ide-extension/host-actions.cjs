@@ -13,8 +13,6 @@ const documents = require('./documents.cjs')
 
 const MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
 const MAX_SNAPSHOT_DOCUMENTS = 256
-/** Matches the daemon's per-path limit; a longer path would reject the whole reply. */
-const MAX_SNAPSHOT_PATH_CHARS = 4096
 /** The daemon only ever registers a bounded absolute root; nothing else may become one here. */
 const MAX_DIRECTORY_CHARS = 4096
 const DIRECTORY_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
@@ -42,19 +40,29 @@ function createHostActions(host) {
     const collected = []
     // Bound the encoded documents sent to the bridge; the daemon checks the full on-disk quota.
     let encodedBytes = 0
-    // Every dirty state this backup cannot represent is an omission, never a complete backup: an
-    // editor whose content this extension cannot observe, and any dirty buffer whose path cannot
-    // hold recovery text (untitled, virtual, closed, or a non-absolute/over-long path).
-    const dirty = documents.dirtyDocuments(vscode)
-    let omitted = documents.hasUnobservableSnapshotState(vscode, dirty) ? 1 : 0
-    for (const document of dirty) {
-      if (!documents.isCapturableFileDocument(document) || collected.length >= MAX_SNAPSHOT_DOCUMENTS) {
+    const { drafts, native, omitted: unobservable } = documents.snapshotState(vscode)
+    let omitted = unobservable
+    const add = (entry) => {
+      if (collected.length >= MAX_SNAPSHOT_DOCUMENTS) {
         omitted += 1
-        continue
+        return
       }
-      // JS string length counts UTF-16 code units, the same unit the daemon bounds paths with.
-      const documentPath = document.uri.fsPath
-      if (documentPath.length > MAX_SNAPSHOT_PATH_CHARS) {
+      // Count UTF-8 bytes of both entry types, including their paths and JSON escaping.
+      const encoded = Buffer.byteLength(JSON.stringify(entry), 'utf8')
+      if (encodedBytes + encoded > maxBytes) {
+        omitted += 1
+        return
+      }
+      collected.push(entry)
+      encodedBytes += encoded
+    }
+    for (const draft of drafts) {
+      if (draft !== null) {
+        add(draft)
+      }
+    }
+    for (const document of native) {
+      if (!documents.isCapturableFileDocument(document) || collected.length >= MAX_SNAPSHOT_DOCUMENTS) {
         omitted += 1
         continue
       }
@@ -65,15 +73,11 @@ function createHostActions(host) {
         omitted += 1
         continue
       }
-      // The encoded form includes the path and JSON escaping, so a pathological text cannot expand
-      // past the quota after this check.
-      const encoded = Buffer.byteLength(JSON.stringify({ path: documentPath, text }), 'utf8')
-      if (encodedBytes + encoded > maxBytes) {
+      if (typeof text !== 'string') {
         omitted += 1
         continue
       }
-      collected.push({ path: documentPath, text })
-      encodedBytes += encoded
+      add({ path: document.uri.fsPath, text })
     }
     // Only an explicit, complete empty snapshot can prove there are no drafts.
     await reply(message.id, { ok: true, documents: collected, omitted, complete: omitted === 0 })

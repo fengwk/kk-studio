@@ -3,37 +3,111 @@
 /**
  * Document-state predicates for one code-server window.
  *
- * These helpers use the public VS Code document and tab APIs to back up ordinary text or close a
- * view without assuming renderer-internal state.
+ * Ordinary text comes from the VS Code document API. Shared drafts are only referenced through
+ * the workbench's confirmed tab metadata.
  */
 
 const nodePath = require('node:path')
 
-// Workbench tabs and extension-host documents are separate observations. A dirty text tab
-// missing from the dirty document list (e.g. a lagging mirror) is not proof of a clean editor.
-const hasUnobservableSnapshotState = (vscode, dirty) => {
-  const groups = vscode.window?.tabGroups?.all
-  if (!Array.isArray(groups) || !Array.isArray(vscode.workspace.textDocuments)) {
-    return true
+const PATH_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
+const MAX_SNAPSHOT_PATH_CHARS = 4096 // UTF-16 code units, matching the daemon.
+const isRecoveryPath = (path) => typeof path === 'string' && path.length <= MAX_SNAPSHOT_PATH_CHARS &&
+  nodePath.isAbsolute(path) && !PATH_CONTROL_CHARACTERS.test(path)
+
+// Compare spellings only to detect overlaps, never to supply missing draft evidence or rewrite
+// the canonical path from the workbench. Do not resolve filesystem aliases here.
+const pathKey = (path) => {
+  if (!isRecoveryPath(path)) {
+    return undefined
   }
-  const dirtyUris = new Set(dirty.map((doc) => doc.uri?.toString()))
-  const is = (input, type) => typeof type === 'function' && input instanceof type
-  return groups.some((group) => !Array.isArray(group?.tabs) || group.tabs.some((tab) => {
-    const input = tab?.input
-    if (is(input, vscode.TabInputText)) {
-      return tab.isDirty === true && !dirtyUris.has(input.uri.toString())
-    }
-    if (is(input, vscode.TabInputTextDiff)) {
-      return tab.isDirty === true && !dirtyUris.has(input.modified.toString())
-    }
-    return !is(input, vscode.TabInputTerminal) || tab.isDirty === true
-  }))
+  const resolved = nodePath.resolve(path)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
 }
 
-// A recovery entry is keyed by an absolute on-disk path, so only a buffer with such a path is
-// capturable. Renderer-only buffers and custom editors are not observable and are reported as
-// snapshot omissions.
-const PATH_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
+const snapshotState = (vscode) => {
+  const groups = vscode.window?.tabGroups?.all
+  const textDocuments = vscode.workspace.textDocuments
+  let unobservable = !Array.isArray(groups) || !Array.isArray(textDocuments)
+  const drafts = new Map()
+  const sharedUris = new Map()
+  const sharedPaths = new Set()
+  const unconfirmed = []
+  const is = (input, type) => typeof type === 'function' && input instanceof type
+  for (const group of Array.isArray(groups) ? groups : []) {
+    if (!Array.isArray(group?.tabs)) {
+      unobservable = true
+      continue
+    }
+    for (const tab of group.tabs) {
+      const input = tab?.input
+      const isText = is(input, vscode.TabInputText)
+      const isDiff = is(input, vscode.TabInputTextDiff)
+      if (!isText && !isDiff) {
+        unobservable ||= !is(input, vscode.TabInputTerminal) || tab.isDirty === true
+        continue
+      }
+      const uri = isText ? input.uri : input.modified
+      const draft = tab.kkStudioDraft
+      if (draft === undefined) {
+        if (tab.isDirty === true) {
+          unconfirmed.push(uri)
+        }
+        continue
+      }
+
+      const uriId = uri?.toString()
+      const { path, revision } = draft ?? {}
+      // Even an unusable reference must not fall back to reading a shared mirror as native text.
+      if (uriId) {
+        unobservable ||= sharedUris.has(uriId) && sharedUris.get(uriId) !== path
+        sharedUris.set(uriId, path)
+      }
+      for (const spelling of [path, uri?.fsPath]) {
+        const key = pathKey(spelling)
+        if (key !== undefined) {
+          sharedPaths.add(key)
+        }
+      }
+      if (tab.isDirty !== true || !uriId || uri.scheme === 'untitled' ||
+          !isRecoveryPath(path) || nodePath.resolve(path) !== path ||
+          typeof revision !== 'string' || !/^[1-9][0-9]*$/.test(revision)) {
+        unobservable = true
+        continue
+      }
+      if (!drafts.has(path)) {
+        drafts.set(path, { path, revision })
+      } else if (drafts.get(path)?.revision !== revision) {
+        drafts.set(path, null)
+        unobservable = true
+      }
+    }
+  }
+
+  const native = []
+  const nativeUris = new Set()
+  for (const document of Array.isArray(textDocuments) ? textDocuments : []) {
+    if (!document?.isDirty) {
+      continue
+    }
+    const uriId = document.uri?.toString()
+    if (sharedUris.has(uriId)) {
+      unobservable ||= document.isClosed === true
+    } else if (sharedPaths.has(pathKey(document.uri?.fsPath))) {
+      // A different URI at a shared path is ambiguous, not a second recoverable entry.
+      unobservable = true
+    } else {
+      native.push(document)
+      nativeUris.add(uriId)
+    }
+  }
+  // A shared reference only accounts for the tab that supplied it. Another dirty tab at the
+  // same path remains unproven even if a lagging extension-host mirror still shows it as dirty.
+  unobservable ||= unconfirmed.some((uri) => !uri || !nativeUris.has(uri.toString()) ||
+    sharedPaths.has(pathKey(uri.fsPath)))
+  return { drafts: drafts.values(), native, omitted: unobservable ? 1 : 0 }
+}
+
+// A native recovery entry needs a live ordinary file buffer.
 
 const isCapturableFileDocument = (document) => {
   // A document the workbench already closed is only a lagging mirror; its text is not live work the
@@ -45,14 +119,9 @@ const isCapturableFileDocument = (document) => {
   return Boolean(
     uri &&
       uri.scheme === 'file' &&
-      typeof uri.fsPath === 'string' &&
-      uri.fsPath.length > 0 &&
-      nodePath.isAbsolute(uri.fsPath) &&
-      !PATH_CONTROL_CHARACTERS.test(uri.fsPath),
+      isRecoveryPath(uri.fsPath),
   )
 }
-
-const dirtyDocuments = (vscode) => (vscode.workspace.textDocuments || []).filter((document) => document?.isDirty)
 
 /**
  * True when a dirty document is not represented by any of the tabs the workbench just closed.
@@ -86,8 +155,7 @@ const hasHiddenDirtyDocuments = (vscode, closedTabs) => {
 }
 
 module.exports = {
-  hasUnobservableSnapshotState,
+  snapshotState,
   isCapturableFileDocument,
-  dirtyDocuments,
   hasHiddenDirtyDocuments,
 }
