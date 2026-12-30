@@ -13,10 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.flywaydb.core.Flyway;
@@ -86,6 +88,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -240,6 +243,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         ThreadOperationAdmission.class);
     JdbcTransactionManager transactions = new JdbcTransactionManager(dataSource);
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
+    context.registerBean(CliConfirmations.class, () -> mock(CliConfirmations.class));
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(
         ObjectMapper.class,
@@ -545,9 +549,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     assertEquals(row, schedules.info(actor, row.id()));
     cli.scheduleModify().execute(admitted(execution, change));
     assertEquals("changed", schedules.info(actor, row.id()).title());
+    var confirmations = context.getBean(CliConfirmations.class);
+    var delete = cli.scheduleRemove(confirmations);
     var stale =
         JsonValues.readTree(
-            cli.scheduleRemove()
+            delete
                 .execute(admitted(execution, List.of(id, "--expect-version", "1")))
                 .getResultJson());
     assertEquals("VERSION_CONFLICT", stale.path("code").asString());
@@ -570,8 +576,38 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     var remove = List.of(id, "--expect-version", "4");
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
-        cli.scheduleRemove().execute(admitted(member, remove)).getErrorCode());
-    cli.scheduleRemove().execute(admitted(execution, remove));
+        delete.execute(admitted(member, remove)).getErrorCode());
+    verifyNoInteractions(confirmations);
+    var preview =
+        new ExecutionRequest(execution, nextId(), remove, "schedule.remove", null, () -> true);
+    var action =
+        new CliConfirmations.Action(
+            actor, preview.executionId(), "schedule.remove", row.id(), "changed", 4L, null, null);
+    var requestId = UUID.randomUUID().toString();
+    var pending = new CliConfirmations.Pending(true, requestId, "/confirm-cli/" + requestId);
+    when(confirmations.request(action)).thenReturn(pending);
+    assertEquals(json.valueToTree(pending), json.readTree(delete.execute(preview).getResultJson()));
+    verify(confirmations, never()).consume(any(), any());
+    assertNotNull(workDue(row.id()));
+    var token = UUID.randomUUID().toString();
+    var confirmed = List.of(id, "--expect-version", "4", "--confirmation", token);
+    doAnswer(
+            call -> {
+              assertEquals(
+                  TransactionDefinition.ISOLATION_READ_COMMITTED,
+                  TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+              throw new IllegalArgumentException();
+            })
+        .doNothing()
+        .when(confirmations)
+        .consume(action, token);
+    var request =
+        new ExecutionRequest(execution, preview.executionId(), confirmed, "op", null, () -> true);
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS, delete.execute(request).getErrorCode());
+    assertNotNull(workDue(row.id()));
+    delete.execute(request);
+    verify(confirmations, times(2)).consume(action, token);
     assertTrue(schedules.list(actor).isEmpty());
     var deleted =
         JsonValues.readTree(

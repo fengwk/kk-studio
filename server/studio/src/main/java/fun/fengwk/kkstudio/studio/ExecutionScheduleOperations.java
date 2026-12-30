@@ -8,9 +8,9 @@ import tools.jackson.databind.ObjectMapper;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.platform.account.CliConfirmations;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 
 @Configuration(proxyBeanMethods = false)
 class ExecutionScheduleOperations {
@@ -207,17 +206,28 @@ class ExecutionScheduleOperations {
   }
 
   @Bean
-  Operation scheduleRemove() {
+  Operation scheduleRemove(CliConfirmations confirmations) {
     return new Command(
         "schedule.remove",
         true,
         VERSION,
-        Set.of(),
-        (scope, id, f) ->
-            scope.remove(
-                id,
-                () -> ChatSpaceInput.version(f.get("--expect-version")),
-                removed -> success(Map.of("id", removed))));
+        Set.of("--confirmation"),
+        (scope, id, f) -> {
+          String confirmation = null;
+          if (f.containsKey("--confirmation")) {
+            if (!"--expect-version".equals(f.keySet().iterator().next())) {
+              throw new IllegalArgumentException();
+            }
+            confirmation = DelegationFlags.uuid(f, "--confirmation").toString();
+          }
+          return scope.remove(
+              id,
+              () -> ChatSpaceInput.version(f.get("--expect-version")),
+              confirmations,
+              confirmation,
+              this::success,
+              removed -> success(Map.of("id", removed)));
+        });
   }
 
   private static Long optionalId(Map<String, String> flags, String key) {
@@ -291,11 +301,7 @@ class ExecutionScheduleOperations {
 
     @Override
     public ExecutionResult execute(ExecutionRequest input) {
-      return run(input.execution(), input.args(), input.authorized());
-    }
-
-    private ExecutionResult run(
-        Execution execution, List<String> args, BooleanSupplier authorized) {
+      var args = input.args();
       try {
         if (subject && args.isEmpty()) {
           throw new IllegalArgumentException();
@@ -305,7 +311,7 @@ class ExecutionScheduleOperations {
             DelegationFlags.parse(
                 subject ? args.subList(1, args.size()) : args, required, optional);
         return action
-            .apply(transactions.schedules(execution, authorized), id, flags)
+            .apply(transactions.schedules(input), id, flags)
             .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
       } catch (DomainException failure) {
         return ExecutionOperations.businessFailure(failure, args);

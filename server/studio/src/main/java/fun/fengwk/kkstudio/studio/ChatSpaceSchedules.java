@@ -239,12 +239,20 @@ public class ChatSpaceSchedules {
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public void delete(Long actor, Long id, long expectedVersion) {
+    deleteLocked(lockForDeletion(actor, id, expectedVersion));
+  }
+
+  ScheduleDefinition lockForDeletion(Long actor, Long id, long expectedVersion) {
     ScheduleDefinition locked =
         repository.find(actor, id, true).orElseThrow(ChatSpaceScheduleRules::notFound);
     ChatSpaceScheduleRules.requireVersion(locked, expectedVersion);
-    work.delete(id);
-    repository.delete(id);
-    ChatSpaceScheduleRules.changed(notifications, actor);
+    return locked;
+  }
+
+  void deleteLocked(ScheduleDefinition locked) {
+    work.delete(locked.id());
+    repository.delete(locked.id());
+    ChatSpaceScheduleRules.changed(notifications, locked.ownerUserId());
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
