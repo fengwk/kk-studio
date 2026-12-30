@@ -312,10 +312,12 @@ class HarnessResponseCatalogTest {
     ArgumentCaptor<Collection<Long>> agentIds = ArgumentCaptor.forClass(Collection.class);
     verify(agents, times(1)).findDisplayRows(agentIds.capture());
     assertEquals(2, agentIds.getValue().size());
+    assertEquals(Set.of(AGENT_ID, secondAgent), Set.copyOf(agentIds.getValue()));
     @SuppressWarnings("unchecked")
     ArgumentCaptor<Collection<Long>> modelIds = ArgumentCaptor.forClass(Collection.class);
     verify(models, times(1)).listByIds(modelIds.capture());
     assertEquals(2, modelIds.getValue().size());
+    assertEquals(Set.of(MODEL_ID, SECOND_MODEL_ID), Set.copyOf(modelIds.getValue()));
   }
 
   @Test

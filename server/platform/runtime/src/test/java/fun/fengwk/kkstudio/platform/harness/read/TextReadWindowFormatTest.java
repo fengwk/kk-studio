@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 
@@ -15,6 +17,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -69,8 +72,17 @@ class TextReadWindowFormatTest {
 
   /** 分页窗口：offset/limit 生效，未到 EOF 时给出 line_limit 截断与下一行位置。 */
   @Test
+  @ResourceLock(Resources.LOCALE)
   void offsetAndLimitProduceWindowAndLineLimitTruncation() {
-    String result = format("one\ntwo\nthree\nfour\n", 2, 2, null);
+    String input = "one\ntwo\nthree\nfour\n";
+    String result = format(input, 2, 2, null);
+    Locale previous = Locale.getDefault(Locale.Category.FORMAT);
+    try {
+      Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG-u-nu-arab"));
+      assertEquals(result, format(input, 2, 2, null));
+    } finally {
+      Locale.setDefault(Locale.Category.FORMAT, previous);
+    }
 
     assertEquals(
         String.join(

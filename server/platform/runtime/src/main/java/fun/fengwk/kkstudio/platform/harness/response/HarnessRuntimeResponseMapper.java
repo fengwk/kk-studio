@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -305,6 +306,14 @@ public final class HarnessRuntimeResponseMapper {
     return node;
   }
 
+  private static ObjectNode publicCommandPayload(ThreadCommandPayload command) {
+    var payload = COMMAND_PAYLOADS.encodeNode(command);
+    payload.remove("identity");
+    payload.remove("settings");
+    payload.remove("preparation");
+    return payload;
+  }
+
   static HarnessThreadCommandDTO toCommandDto(ThreadCommand command) {
     Objects.requireNonNull(command, "command");
     HarnessThreadCommandDTO dto = new HarnessThreadCommandDTO();
@@ -313,11 +322,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setType(command.type());
     dto.setState(command.state());
     dto.setIdempotencyKey(command.idempotencyKey().toString());
-    var payload = COMMAND_PAYLOADS.encodeNode(command.payload());
-    payload.remove("identity");
-    payload.remove("settings");
-    payload.remove("preparation");
-    dto.setPayload(payload);
+    dto.setPayload(publicCommandPayload(command.payload()));
     dto.setCancelledAt(command.cancelledAt());
     dto.setCreatedAt(command.createdAt());
     return dto;
@@ -591,11 +596,7 @@ public final class HarnessRuntimeResponseMapper {
     inputDto.setSequence(input.sequence());
     inputDto.setIdempotencyKey(input.idempotencyKey().toString());
     inputDto.setType(input.payload().type());
-    var payload = COMMAND_PAYLOADS.encodeNode(input.payload());
-    payload.remove("identity");
-    payload.remove("settings");
-    payload.remove("preparation");
-    inputDto.setPayload(payload);
+    inputDto.setPayload(publicCommandPayload(input.payload()));
     return inputDto;
   }
 

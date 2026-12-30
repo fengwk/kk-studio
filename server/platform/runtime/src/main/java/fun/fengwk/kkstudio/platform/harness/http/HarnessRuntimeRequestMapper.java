@@ -144,7 +144,7 @@ public final class HarnessRuntimeRequestMapper {
                     questionId,
                     requireRequired(answer.submissionId(), "submissionId"),
                     false,
-                    requireList(answer.answers(), "answers"));
+                    requireNonNull(answer.answers(), "answers"));
               }
               case HarnessToolInputDTO.Decline decline -> new TurnToolInputSubmissionCommand(
                   threadId,
