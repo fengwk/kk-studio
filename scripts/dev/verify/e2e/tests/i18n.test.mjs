@@ -59,8 +59,8 @@ test('localized error case checks Chinese display text, stable codes and languag
     await caseDef.run(ctx)
     assert.equal(requests.length, 8)
     assert.deepEqual(requests.map((request) => request.path), [
-      '/api/chat-spaces/00000000-0000-0000-0000-000000000999/tree',
-      '/api/chat-spaces/00000000-0000-0000-0000-000000000999/tree',
+      '/api/chat-spaces/999/tree',
+      '/api/chat-spaces/999/tree',
       '/api/platform/model-catalog?limit=abc',
       '/api/platform/model-catalog?limit=abc',
       '/api/platform/model-catalog?limit=abc',

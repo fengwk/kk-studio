@@ -13,8 +13,8 @@ import { assertG2aSessionCreateBody } from '../ui/g2a.mjs'
 
 const threadDto = (threadId) => ({
   threadId,
-  sessionId: cid(),
-  headEntryId: cid(),
+  sessionId: '101',
+  headEntryId: '102',
   name: 'main',
   parentThreadId: null,
   version: '1',
@@ -25,19 +25,19 @@ const threadDto = (threadId) => ({
 })
 
 const branchReceipt = (overrides = {}) => ({
-  sessionId: cid(),
-  threadId: cid(),
-  commandSequence: 2,
-  controlId: cid(),
+  sessionId: '103',
+  threadId: '104',
+  commandSequence: '2',
+  controlId: '105',
   ...overrides,
 })
 
 test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute cwd and validates inputs', async () => {
-  const spaceId = cid()
-  const agentId = cid()
-  const environmentId = cid()
-  const sessionId = cid()
-  const threadId = cid()
+  const spaceId = '106'
+  const agentId = '107'
+  const environmentId = '108'
+  const sessionId = '109'
+  const threadId = '110'
   const idempotencyKey = cid()
   const calls = []
   const ctx = {
@@ -46,11 +46,11 @@ test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute
       if (options.method === 'PUT') return { status: 204, json: null }
       return {
         status: 200,
-        json: { sessionId, threadId, initialCommandId: null, treeVersion: '1' },
+        json: { sessionId, threadId },
       }
     },
   }
-  await createChatSpaceSession(ctx, spaceId, {
+  const created = await createChatSpaceSession(ctx, spaceId, {
     idempotencyKey,
     title: 'explicit cwd',
     environmentId,
@@ -59,6 +59,7 @@ test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute
     // Caller cannot override the fixed EXISTING mode through an extra option.
     workspaceMode: 'MANAGED',
   })
+  assert.deepEqual(created, { sessionId, threadId })
   const createCall = calls.at(-1)
   assert.equal(createCall.method, 'POST')
   assert.equal(createCall.path, `/api/chat-spaces/${spaceId}/sessions`)
@@ -84,10 +85,10 @@ test('createChatSpaceSession sends explicit EXISTING workspaceMode with absolute
 })
 
 test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one cut and validates receipt', async () => {
-  const spaceId = cid()
-  const sourceThreadId = cid()
-  const turnEndEntryId = cid()
-  const agentId = cid()
+  const spaceId = '111'
+  const sourceThreadId = '112'
+  const turnEndEntryId = '113'
+  const agentId = '114'
   const idempotencyKey = cid()
   const contents = [{ type: 'TEXT', text: 'branch from here' }]
   const receipt = branchReceipt()
@@ -115,7 +116,7 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
     body: { title: 'branch', turnEndEntryId, agentId, contents, useCurrentFiles: false },
   })
 
-  const headCut = cid()
+  const headCut = '115'
   await createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
     idempotencyKey,
     title: 'head branch',
@@ -134,7 +135,7 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
 
   const before = calls.length
   for (const invalid of [
-    { turnEndEntryId, expectedHeadEntryId: cid() },
+    { turnEndEntryId, expectedHeadEntryId: '116' },
     { turnEndEntryId: null, expectedHeadEntryId: null },
     { turnEndEntryId, title: ' ' },
     { turnEndEntryId, contents: [] },
@@ -147,9 +148,9 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
 
   for (const badReceipt of [
     branchReceipt({ turnId: cid() }),
-    { sessionId: receipt.sessionId, threadId: receipt.threadId, commandSequence: 2, turnId: cid() },
+    { sessionId: receipt.sessionId, threadId: receipt.threadId, commandSequence: '2', turnId: cid() },
     { ...receipt, extra: true },
-    { ...receipt, controlId: 'not-uuid' },
+    { ...receipt, controlId: cid() },
     { ...receipt, commandSequence: 0 },
   ]) {
     await assert.rejects(createChatSpaceBranch(
@@ -171,8 +172,8 @@ test('createChatSpaceBranch always sends useCurrentFiles:false with exactly one 
 })
 
 test('getThreadSnapshot validates activeControlId and rejects legacy activeTurnId without null-field fallback', async () => {
-  const threadId = cid()
-  const controlId = cid()
+  const threadId = '117'
+  const controlId = '118'
   const snapshotWith = (extra) => ({ thread: threadDto(threadId), ...extra })
   for (const valid of [snapshotWith({}), snapshotWith({ activeControlId: null }), snapshotWith({ activeControlId: controlId })]) {
     const ctx = { call: async () => ({ json: valid }) }
@@ -181,15 +182,26 @@ test('getThreadSnapshot validates activeControlId and rejects legacy activeTurnI
   for (const invalid of [
     snapshotWith({ activeTurnId: controlId }),
     snapshotWith({ activeTurnId: controlId, activeControlId: controlId }),
-    snapshotWith({ activeControlId: 'NOT-A-UUID' }),
+    snapshotWith({ activeControlId: cid() }),
   ]) {
     await assert.rejects(getThreadSnapshot({ call: async () => ({ json: invalid }) }, threadId))
   }
 })
 
+test('snapshot validates Job identity by explicit source, not by lexical ID shape', async () => {
+  const threadId = '125'
+  const native = { source: 'NATIVE', jobId: 'runtime:007' }
+  const kk = { source: 'KK', jobId: '9007199254740993', childThreadId: '126' }
+  const snapshot = (jobs) => ({ thread: threadDto(threadId), jobs })
+  const read = (jobs) => getThreadSnapshot({ call: async () => ({ json: snapshot(jobs) }) }, threadId)
+  assert.deepEqual(await read([native, kk]), snapshot([native, kk]))
+  await assert.rejects(read([{ ...native, source: 'KK' }]), /job.jobId must be a canonical positive decimal/)
+  await assert.rejects(read([{ jobId: kk.jobId }]), /job.source must be KK\|NATIVE/)
+})
+
 test('setThreadYolo and stopThread bind controlId strictly and require stopBoundaryEntryId on wire', async () => {
-  const threadId = cid()
-  const controlId = cid()
+  const threadId = '119'
+  const controlId = '120'
   const stopRequestId = cid()
   const yoloCalls = []
   const yoloCtx = {
@@ -204,10 +216,10 @@ test('setThreadYolo and stopThread bind controlId strictly and require stopBound
     path: `/api/harness/threads/${threadId}/yolo`,
     body: { controlId, yoloEnabled: true },
   }])
-  await assert.rejects(setThreadYolo(yoloCtx, threadId, { turnId: controlId, yoloEnabled: true }), /canonical UUID controlId/)
+  await assert.rejects(setThreadYolo(yoloCtx, threadId, { turnId: controlId, yoloEnabled: true }), /controlId must be a canonical positive decimal/)
   assert.equal(yoloCalls.length, 1)
 
-  const receipt = { threadId, stopRequestId, stopBoundaryEntryId: cid(), cancelledCommandCount: 0, cancelledInputs: [] }
+  const receipt = { threadId, stopRequestId, stopBoundaryEntryId: '121', cancelledCommandCount: 0, cancelledInputs: [] }
   const stopBody = (r) => ({ status: 'STOPPED', thread: threadDto(threadId), stoppedThreads: [r] })
   const stopWith = (json) => ({
     call: async (method, path, body) => {
@@ -231,12 +243,12 @@ test('setThreadYolo and stopThread bind controlId strictly and require stopBound
   }
   await assert.rejects(
     stopThread(stopWith(stopBody(receipt)), threadId, { turnId: controlId, stopRequestId, expectedVersion: '1' }),
-    /canonical UUID controlId/,
+    /controlId must be a canonical positive decimal/,
   )
 })
 
 test('assertG2aSessionCreateBody enforces UI EXISTING choice without contents or legacy fields', () => {
-  const body = { title: 'G2a', environmentId: cid(), workspaceMode: 'EXISTING', cwd: '/work/dir', agentId: cid() }
+  const body = { title: 'G2a', environmentId: '122', workspaceMode: 'EXISTING', cwd: '/work/dir', agentId: '123' }
   assert.doesNotThrow(() => assertG2aSessionCreateBody(body, '/work/dir'))
   assert.doesNotThrow(() => assertG2aSessionCreateBody({ ...body, cwd: '/work/dir/' }, '/work/dir'))
   for (const bad of [

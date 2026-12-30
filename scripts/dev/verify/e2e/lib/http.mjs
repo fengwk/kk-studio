@@ -6,7 +6,7 @@ import { loginE2eStudio, sessionCookie } from '../../../../../deploy/reliability
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 import { MuxEventSocket } from './mux-websocket.mjs'
 
-/** Java long 上界：wire 上的 canonical 版本游标只能是这个范围内的非负十进制文本。 */
+/** Java long 上界；wire 用十进制字符串保留完整精度。 */
 const LONG_MAX = 9223372036854775807n
 const STUDIO_BUILD_VERSION = JSON.parse(readFileSync(path.join(REPO_ROOT, 'client/web/package.json'), 'utf8')).version
 
@@ -31,6 +31,15 @@ export function assertExactFields(value, expectedFields, label = 'object') {
     actual.length === expected.length && actual.every((field, index) => field === expected[index]),
     `${label} fields must be ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
   )
+}
+
+export function isCanonicalId(value) {
+  return typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= LONG_MAX
+}
+
+export function canonicalId(value, label = 'id') {
+  assert(isCanonicalId(value), `${label} must be a canonical positive decimal Java long string`)
+  return value
 }
 
 /** canonical 非负十进制字符串（Java long wire）：'0' 或非零开头，拒绝前导零/负数/空白/数字，且不得越过 signed 64-bit 上界。 */

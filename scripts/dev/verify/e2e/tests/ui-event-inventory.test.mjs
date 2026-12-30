@@ -25,7 +25,7 @@ function stubAuthFetch(getUserId) {
 
 test('ChatSpace observer requires a thread ack, ignoring connected and other resources', async () => {
   const page = new EventEmitter()
-  const threadId = '11111111-1111-4111-8111-111111111111'
+  const threadId = '111'
   const socket = (path) => Object.assign(new EventEmitter(), {
     url: () => `ws://127.0.0.1${path}`,
   })
@@ -80,13 +80,13 @@ test('the Thread reload regression is registered once and needs only the free UI
 
 test('IndexedDB draft observer isolates accounts and rejects invalid schemas', async () => {
   const original = globalThis.indexedDB
-  let currentUser = 'user-a'
+  let currentUser = '101'
   const restoreFetch = stubAuthFetch(() => currentUser)
-  const threadId = '11111111-1111-4111-8111-111111111111'
+  const threadId = '111'
   const records = new Map([
-    ['user-b', { threadId, parts: [{ type: 'text', partId: 'part-b', text: 'bob draft' }], appliedStopRequestIds: [] }],
+    ['102', { threadId, parts: [{ type: 'text', partId: 'part-b', text: 'bob draft' }], appliedStopRequestIds: [] }],
   ])
-  let activeUser = 'user-a'
+  let activeUser = '101'
   let reads = 0
   let closed = 0
   let aliceDbPresent = true
@@ -113,7 +113,7 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
       activeUser = dbName.slice('kk-studio.thread-drafts:'.length)
       const request = { result: database, transaction: { abort: () => { upgradeAborted = true } } }
       queueMicrotask(() => {
-        if (activeUser === 'user-a' && !aliceDbPresent) {
+        if (activeUser === '101' && !aliceDbPresent) {
           request.onupgradeneeded?.()
           request.error = new Error('aborted')
           request.onerror()
@@ -134,38 +134,38 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
     async evaluate(predicate, input) { return predicate(input) },
   }
   try {
-    await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /kk-studio\.thread-drafts:user-a/)
-    assert.deepEqual(openedDbNames[0], ['kk-studio.thread-drafts:user-a', 2])
+    await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
+    assert.deepEqual(openedDbNames[0], ['kk-studio.thread-drafts:101', 2])
 
-    records.set('user-a', { threadId, parts: [{ type: 'text', partId: 'part', text: 'older' }], appliedStopRequestIds: [] })
+    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'older' }], appliedStopRequestIds: [] })
     let settled = false
     const pending = expectStorage(page, { threadId }, 'latest').then(() => { settled = true })
     await new Promise(setImmediate)
     assert.equal(settled, false, 'an older committed draft must not release the reload barrier')
-    records.set('user-a', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }], appliedStopRequestIds: [] })
+    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }], appliedStopRequestIds: [] })
     await pending
     assert.ok(reads >= 2)
     assert.equal(closed, reads)
-    assert.ok(openedDbNames.every(([name, version]) => name === 'kk-studio.thread-drafts:user-a' && version === 2))
+    assert.ok(openedDbNames.every(([name, version]) => name === 'kk-studio.thread-drafts:101' && version === 2))
 
     // Extra part fields, other-account databases, and missing rows cannot release the observer.
-    records.set('user-a', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest', extra: true }], appliedStopRequestIds: [] })
-    await assert.rejects(expectStorage(page, { threadId }, 'latest', { timeoutMs: 20 }), /kk-studio\.thread-drafts:user-a/)
-    records.set('user-a', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }] })
-    await assert.rejects(expectStorage(page, { threadId }, 'latest', { timeoutMs: 20 }), /kk-studio\.thread-drafts:user-a/)
-    records.set('user-a', { threadId, parts: [], appliedStopRequestIds: [] })
+    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest', extra: true }], appliedStopRequestIds: [] })
+    await assert.rejects(expectStorage(page, { threadId }, 'latest', { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
+    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }] })
+    await assert.rejects(expectStorage(page, { threadId }, 'latest', { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
+    records.set('101', { threadId, parts: [], appliedStopRequestIds: [] })
     await expectStorage(page, { threadId }, null, { timeoutMs: 20 })
-    records.set('user-a', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }], appliedStopRequestIds: [] })
-    records.set('user-b', { threadId, parts: [{ type: 'text', partId: 'part-b', text: 'bob draft', extra: true }], appliedStopRequestIds: [] })
-    currentUser = 'user-b'
-    await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /kk-studio\.thread-drafts:user-b/)
-    currentUser = 'user-a'
+    records.set('101', { threadId, parts: [{ type: 'text', partId: 'part', text: 'latest' }], appliedStopRequestIds: [] })
+    records.set('102', { threadId, parts: [{ type: 'text', partId: 'part-b', text: 'bob draft', extra: true }], appliedStopRequestIds: [] })
+    currentUser = '102'
+    await assert.rejects(expectStorage(page, { threadId }, 'bob draft', { timeoutMs: 20 }), /kk-studio\.thread-drafts:102/)
+    currentUser = '101'
 
     // 无记录（以及缺库时中止升级）均不得误报通过。
-    records.delete('user-a')
-    await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 20 }), /kk-studio\.thread-drafts:user-a/)
+    records.delete('101')
+    await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
     aliceDbPresent = false
-    await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 20 }), /kk-studio\.thread-drafts:user-a/)
+    await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 20 }), /kk-studio\.thread-drafts:101/)
     assert.equal(upgradeAborted, true)
   } finally {
     restoreFetch()
@@ -176,12 +176,12 @@ test('IndexedDB draft observer isolates accounts and rejects invalid schemas', a
 
 test('clearChatSpaceBrowserState scopes to the authenticated user without scanning', async () => {
   const original = globalThis.localStorage
-  const restoreFetch = stubAuthFetch(() => 'user-a')
-  const spaceId = 'space-1'
-  const bobPanes = `chat-space-panes:${JSON.stringify(['user-b', spaceId])}`
-  const bobSidebar = `chat-space-sidebar:${JSON.stringify(['user-b', spaceId])}`
-  const alicePanes = `chat-space-panes:${JSON.stringify(['user-a', spaceId])}`
-  const aliceSidebar = `chat-space-sidebar:${JSON.stringify(['user-a', spaceId])}`
+  const restoreFetch = stubAuthFetch(() => '101')
+  const spaceId = '103'
+  const bobPanes = `chat-space-panes:${JSON.stringify(['102', spaceId])}`
+  const bobSidebar = `chat-space-sidebar:${JSON.stringify(['102', spaceId])}`
+  const alicePanes = `chat-space-panes:${JSON.stringify(['101', spaceId])}`
+  const aliceSidebar = `chat-space-sidebar:${JSON.stringify(['101', spaceId])}`
   const entries = new Map([
     [bobPanes, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'draft-b' } } })],
     [bobSidebar, '{"width":260}'],
