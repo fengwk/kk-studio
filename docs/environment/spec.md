@@ -9,7 +9,7 @@
 - **选择器**：`<selector>` 为 `<deploymentId>.<environmentId>`。`deploymentId` 为 Studio 部署的规范小写 UUID，不是凭据；`environmentId` 为 `1..9223372036854775807` 的规范十进制，无符号、空白和前导零。官方安装脚本的 `--env` / `-Env` 及 `kk-cli daemon bind --env` 必须使用完整选择器。`daemon start` / `daemon check` 也接受唯一的数字编号或精确卡片名称：找不到时先绑定；多张卡片匹配时拒绝，改用完整选择器。
 - **卡片目录与权限**：单卡目录为 `<card-root>/<selector>/`（下文简称 `<card>`），`--card-root` 默认 `~/.kk-studio/environments/`，POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、字符串 `environmentId`、`deploymentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。注册确认的部署 UUID 必须与卡片一致。
 - **双重锁与发行目录**：外层操作锁为 `<card-root>/install.lock`（官方安装器已持锁时传内部标志 `--install-lock-held` 复用），单卡运行锁为 `<card>/daemon.lock`。受管程序固定在 `<card>/lib/kk-cli(.exe)`，同级包含 `runtime/code-server/`、`ide-extension/` 与 `runtime/localagent/`，不按发行版本建目录。卡片数据不随 `lib/` 的更新替换。
-- **中断清理**：Daemon 持有卡片运行锁后，先清理本卡片的进程状态，再处理 IDE 通信目录、扩展暂存和更新临时目录。系统临时目录区分卡片及其数据路径，不跟随目录链接。仍有活动进程或无法确认时保留目录，清理失败记录警告。TypeScript 语言服务在持有安装锁时清理上次安装的暂存目录。
+- **中断清理**：Daemon 持有卡片运行锁后，先清理本卡片的进程状态，再处理 IDE 通信目录、扩展暂存、受管语言服务暂存和更新临时目录。语言服务只在启动服务前清理本卡片 `<card>/lsp/` 直属的 `.install-<数字>` 和 `.uninstall-<数字>` 暂存目录。系统临时目录区分卡片及其数据路径。清理不跟随目录链接，仍有活动进程或无法确认时保留目录，清理失败记录警告。
 - **卸载与离线删除**：默认卸载移除服务、程序和本卡片的 `skills/`（不跟随符号链接），保留配置、凭据与用户数据。要在外层锁保护下删除整个 `<card>/`，须在受管程序仍在时传入 `--delete-card-data`（Windows `-DeleteCardData`）。缺少受管程序时，脚本无法获取操作锁，拒绝删除剩余数据。离线后可在 Studio 调用 `DELETE /api/platform/environments/{id}?expectedVersion=<n>`（在线返回 **409 `ENVIRONMENT_ONLINE`**）。
 
 新卡片先在同一根目录的私有暂存目录写入元数据与凭据，再发布整个目录。重新绑定已有卡片时，Daemon 在运行锁内复核元数据和凭据未变化，以元数据重命名为提交点；中断后在下次持锁打开卡片时恢复。本地恢复不撤销 Server 已完成的凭据兑换。
