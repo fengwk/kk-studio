@@ -601,12 +601,21 @@ class BackgroundShellPostgresIntegrationTest extends WebPostgresTestSupport {
     awaitTrue(
         () -> runtime.getThreadSnapshot(childId).runtimeStatus() == ThreadRuntimeStatus.WAITING,
         "child waits for its shell");
+    awaitTrue(
+        () ->
+            runtime.getThreadHistory(childId).path().entries().stream()
+                    .map(Entry::payload)
+                    .filter(MessagePayload.class::isInstance)
+                    .map(MessagePayload.class::cast)
+                    .anyMatch(message -> message.toolResultMetadata() != null)
+                && store.readSnapshot(
+                    tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, childId)).isEmpty()),
+        "background shell tool result is materialized and its checkpoint work is complete");
     var identity = activeIdentity(jobId).orElseThrow();
     UUID stopRequestId = UUID.randomUUID();
     try (var client = HttpClient.newHttpClient()) {
-      // Read the CAS boundary only after the child has reached the observable waiting state and
-      // immediately before submitting the stop.  Earlier setup work can legitimately advance the
-      // thread version without changing that state.
+      // WAITING is only the shell-job projection.  The tool result checkpoint must be materialized
+      // first; that is the final child-version transition before stop is admitted.
       var child = runtime.getThreadSnapshot(childId).thread();
       String body =
           HarnessJson.STRICT.writeValueAsString(
