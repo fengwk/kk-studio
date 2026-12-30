@@ -19,7 +19,7 @@ public final class PostgresqlExecutionExitReceiptLookup implements ExecutionExit
             from harness_execution_exit
            where execution_id = ?
              and environment_id = ?
-             and kind = 'REMOTE'
+             and kind in ('REMOTE', 'JOB')
              and status = 'REMOTE_ACKNOWLEDGED'
       )
       """;

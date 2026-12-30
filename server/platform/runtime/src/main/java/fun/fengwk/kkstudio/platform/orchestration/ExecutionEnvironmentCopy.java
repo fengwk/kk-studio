@@ -160,10 +160,11 @@ final class ExecutionEnvironmentCopy implements ExecutionOperations.Operation {
     if (!to.equals(local)) {
       write = grants.issueCopyDaemon(to, new CopyScope(source, turn, id, "upload", dst, from));
       if (write == null) {
+        // Persist the rejection before grant cleanup, which can fail independently.
+        ledger.notStarted(id, Kind.COPY, source, local, turn);
         if (read != null) {
           grants.revokeOperation(read, source, id, "file");
         }
-        ledger.notStarted(id, Kind.COPY, source, local, turn);
         return ExecutionOperations.unavailable();
       }
     }
