@@ -131,9 +131,15 @@ export function validateOpenResponse(
   }
 
   const view = normalizeIdeView(response)
-  const entryUrl = response.requiresResume
-    ? undefined
-    : validateIdeEntryUrl(response.entryUrl, environmentId, viewId).entryUrl
+  let entryUrl: string | undefined
+  if (!response.requiresResume) {
+    try {
+      entryUrl = validateIdeEntryUrl(response.entryUrl, environmentId, viewId).entryUrl
+    } catch (error) {
+      if (!(error instanceof Error)) throw error
+      throw new IdeProtocolError(error.message)
+    }
+  }
   return {
     daemonPublicKey: view.daemonPublicKey,
     p2p: view.p2p,
