@@ -505,11 +505,17 @@ export async function prepareCase(docker, testCase) {
   const targetTest = await docker.runTargetTest(testCase)
   precheck.targetTest = summarizeCommand(targetTest)
   const target = RegExp.escape(testCase.targetTestArgs.at(-1))
-  const frame = new RegExp(`^\\s*(?:❯|at)\\s+(?:.*[/ (])?${target}:\\d+:\\d+`, 'm')
+  const header = new RegExp(`^${target} +> +\\S`)
+  const frame = new RegExp(`^(?:❯|at) +(?:.*[/ (])?${target}:\\d+:\\d+`)
   const assertion = [targetTest.stdout, targetTest.stderr].some((output) => {
-    const text = stripVTControlCharacters(output)
-    const start = text.search(/^\s*AssertionError\b/m)
-    return start !== -1 && frame.test(text.slice(start))
+    const records = stripVTControlCharacters(output).split(/^[ \t]*FAIL[ \t]+/m).slice(1)
+    return records.some((record) => {
+      const [name, error, ...details] = record.split(/\r?\n/).map((line) => line.trim())
+      if (!header.test(name) || !/^AssertionError\b/.test(error)) return false
+      // Only the first frame belongs to the assertion; later frames may just be callers.
+      const origin = details.find((line) => /^(?:❯ |at |\w*Error:)/.test(line))
+      return frame.test(origin)
+    })
   })
   if (targetTest.code !== 1 || targetTest.timedOut || targetTest.signal || !assertion) {
     throw new ReliabilityError('setup', 'repair seed did not produce a target assertion failure')

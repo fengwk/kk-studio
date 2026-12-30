@@ -27,7 +27,8 @@ for (const anchor of ['pi', 'pi-base']) {
   const repair = CASES.find((item) => item.anchor === anchor && item.taskClass === 'repair')
   const target = repair.targetTestArgs.at(-1)
   const ok = { code: 0, stdout: '', stderr: '', timedOut: false, signal: null }
-  const failed = { ...ok, code: 1, stderr: `AssertionError: expected equality\n ❯ ${target}:42:3` }
+  const assertion = `AssertionError: expected equality\n ❯ ${target}:42:3`
+  const failed = { ...ok, code: 1, stderr: ` FAIL  ${target} > fixture\n${assertion}` }
   function docker(result, baseline = ok) {
     let seeded = false
     return {
@@ -52,6 +53,16 @@ for (const anchor of ['pi', 'pi-base']) {
     ['compose error', { ...failed, stderr: 'service is not running' }],
     ['startup error', { ...failed, stderr: `npm test -- ${target}\nError: cannot load module` }],
     ['other assertion', { ...failed, stderr: 'AssertionError: mismatch\n ❯ other.test.ts:42:3' }],
+    ['missing case identity', { ...failed, stderr: assertion }],
+    ['unrelated case file', { ...failed, stderr: ` FAIL  other.test.ts > fixture\n${assertion}` }],
+    ['separate failures', {
+      ...failed,
+      stderr: ` FAIL  other.test.ts > unrelated\nAssertionError: mismatch\n ❯ other.test.ts:42:3\n FAIL  ${target} > startup\nTypeError: broken fixture\n ❯ ${target}:42:3`,
+    }],
+    ['another assertion followed by a target caller', {
+      ...failed,
+      stderr: ` FAIL  ${target} > fixture\nAssertionError: mismatch\n ❯ other.test.ts:42:3\n ❯ ${target}:42:3`,
+    }],
     ['existing failure', failed, failed],
     ['unexpected pass', ok],
   ]) {
