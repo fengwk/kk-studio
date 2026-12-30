@@ -662,7 +662,7 @@ async function setupDistributedHarness(ctx, suffix, options = {}) {
     defaultModelId: model.id,
     variant: 'default',
     tools: ['shell'],
-    cliPermissions: ['READ'],
+    cliPermissions: options.cliPermissions ?? ['READ'],
     subagentIds: [],
     launchArgs: [],
   })
@@ -881,13 +881,14 @@ async function runZ0CliEnvExec(ctx, leaseA, leaseB) {
     allowlistCaptured = true
     harness = await setupDistributedHarness(ctx, suffix, {
       modelId: 'kk-studio-z0-env-exec-cp',
+      cliPermissions: ['COLLABORATE'],
       systemPrompt: 'For the exact Z0 trigger, call the shell tool exactly once with the configured end-to-end check command. Do not modify the command or make other tool calls.',
     })
     session = await createDistributedSession(
       ctx,
       `z0-cli-${suffix}`,
       harness.agent,
-      'KK_STUDIO_Z0_DISTRIBUTED_CLI_ENV_EXEC_CP_TRIGGER: perform the real kk-cli env exec and env cp acceptance check from daemon-a to daemon-b.',
+      'KK_STUDIO_Z0_DISTRIBUTED_CLI_ENV_EXEC_CP_TRIGGER: perform the real kk-cli environment exec and environment copy acceptance check from daemon-a to daemon-b.',
       ENV_A_ID,
     )
 
@@ -932,7 +933,7 @@ async function runZ0CliEnvExec(ctx, leaseA, leaseB) {
       .filter((content) => content.type === 'text')
       .map((content) => content.text ?? '')
       .join('\n')
-    assert(finalAssistantText.includes('Z0 cross-node kk-cli env exec and env cp completed successfully.'),
+    assert(finalAssistantText.includes('Z0 cross-node kk-cli environment exec and environment copy completed successfully.'),
       `mock final response was not received: ${finalAssistantText}`)
     const result = String(invocation.result ?? '')
     for (const expected of [
@@ -972,9 +973,9 @@ async function runZ0CliEnvExec(ctx, leaseA, leaseB) {
 registerCase({
   id: 'distributed.z0_cli_env_exec_cp',
   level: 'L5',
-  title: 'Deterministic cross-node kk-cli env exec and env cp',
+  title: 'Deterministic cross-node kk-cli environment exec and environment copy',
   requires: ['distributed'],
-  docs: '真实 kk-cli 经 A、B 两台不同 READY Daemon 执行 env exec 和 env cp。免费 mock 驱动真实 shell 工具；核对命令只执行一次、复制返回 COMPLETE 回执、目标字节与源文件一致且源文件保留。不推断或断言 P2P/Relay 承载；直接与回落路径由 distributed.z0_browser_daemon_rtc 覆盖。',
+  docs: '真实 kk-cli 经 A、B 两台不同 READY Daemon 执行 environment exec 和 environment copy。免费 mock 驱动真实 shell 工具；核对命令只执行一次、复制返回 COMPLETE 回执、目标字节与源文件一致且源文件保留。不推断或断言 P2P/Relay 承载；直接与回落路径由 distributed.z0_browser_daemon_rtc 覆盖。',
   async run(ctx) {
     assertDistributedContext(ctx)
     const leaseA = readDistributedReadyLease(ENV_A_ID)

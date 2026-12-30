@@ -243,7 +243,7 @@ class ExecutionOperationsTest {
             Map.of(
                 "code", "HEAD_CHANGED",
                 "outcome", "NOT_STARTED",
-                "message", "The thread history head changed. Run kk-cli thread status again.",
+                "message", "The thread history head changed. Review the current branch head.",
                 "key", key.toString())),
         json.readTree(result.getResultJson()));
   }

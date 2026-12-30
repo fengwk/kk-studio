@@ -17,8 +17,8 @@ printf '%s' "$payload" > "$src"
 source_output=$(cat "$src")
 test "$source_output" = "$payload"
 
-"$cli" env exec "$env_b" --cwd /workspace -- sh -c 'mkdir -p "$1" && printf once >> "$1/exec-marker"' -- "$dir"
-cp_json=$("$cli" --json env cp --from "$env_a" --to "$env_b" --src "$src" --dst "$dst")
+"$cli" environment exec "$env_b" --cwd /workspace -- sh -c 'mkdir -p "$1" && printf once >> "$1/exec-marker"' -- "$dir"
+cp_json=$("$cli" --json environment copy --from "$env_a" --to "$env_b" --src "$src" --dst "$dst")
 cp_compact=$(printf '%s' "$cp_json" | node -e '
 let value = ""
 process.stdin.on("data", (chunk) => { value += chunk })
@@ -34,7 +34,7 @@ process.stdin.on("end", () => {
   process.stdout.write(JSON.stringify(result))
 })')
 
-target_bytes=$("$cli" env exec "$env_b" --cwd /workspace -- sh -c '
+target_bytes=$("$cli" environment exec "$env_b" --cwd /workspace -- sh -c '
   test "$(cat "$1/exec-marker")" = once && base64 -w0 "$2"
 ' -- "$dir" "$dst")
 source_bytes=$(base64 -w0 "$src")

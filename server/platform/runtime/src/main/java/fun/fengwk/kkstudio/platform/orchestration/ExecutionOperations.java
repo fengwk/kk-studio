@@ -284,14 +284,14 @@ public class ExecutionOperations implements ExecutionCallHandler {
       case "TURN_HEAD_CHANGED" -> diagnostic(
           "HEAD_CHANGED",
           "NOT_STARTED",
-          "The thread history head changed. Run kk-cli thread status again.",
+          "The thread history head changed. Review the current branch head.",
           args);
       case "TURN_BUSY", "THREAD_OPERATION_CONFLICT", "WORKSPACE_THREAD_BUSY" -> diagnostic(
           reason, "NOT_STARTED", "The target is busy. Check its current status.", args);
       case "TURN_TARGET_INACTIVE" -> diagnostic(
           reason,
           "NOT_STARTED",
-          "The target execution is no longer active. Run kk-cli thread status again.",
+          "The target execution is no longer active. Check its current state.",
           args);
       case "IDEMPOTENCY_KEY_REUSED", "STOP_REQUEST_ID_REUSED" -> diagnostic(
           reason,
