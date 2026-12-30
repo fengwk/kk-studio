@@ -2,4 +2,4 @@ package fun.fengwk.kkstudio.chatspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
-public record ChatSpaceWorkspaceRebuildDTO(@Nullable Boolean confirm) {}
+public record ChatSpaceWorkspaceRebuildDTO(@Nullable String confirmation) {}

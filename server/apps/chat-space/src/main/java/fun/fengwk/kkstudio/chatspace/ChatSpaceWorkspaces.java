@@ -8,6 +8,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCapabilityDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceCheckpointDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildPreviewDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -38,7 +39,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 /** Workspace capability, current state, checkpoint lookup and guarded baseline rebuild. */
 @Service
@@ -63,6 +63,7 @@ public class ChatSpaceWorkspaces {
   // HarnessRuntime 依赖会话查询与 Shell 通道，延迟获取避免装配环。
   private final ObjectProvider<HarnessRuntime> runtimes;
 
+  private final ChatSpaceRebuildConfirmations confirmations;
   private final IdGenerator ids;
 
   public ChatSpaceWorkspaces(
@@ -78,7 +79,9 @@ public class ChatSpaceWorkspaces {
       ObjectProvider<HarnessRuntime> runtimes,
       SpaceRelations relations,
       ChatSpaceRebuildRecovery rebuildRecovery,
+      ChatSpaceRebuildConfirmations confirmations,
       IdGenerator ids) {
+    this.confirmations = confirmations;
     this.ids = ids;
     this.access = access;
     this.workspaces = workspaces;
@@ -106,7 +109,7 @@ public class ChatSpaceWorkspaces {
 
   public ChatSpaceThreadWorkspaceDTO workspace(Long actor, Long spaceId, Long threadId) {
     Resolved target = requireVisible(actor, spaceId, threadId);
-    ChatSpaceThreadWorkspaceDTO status = statusOf(target);
+    ChatSpaceThreadWorkspaceDTO status = statusOf(target, actor, spaceId);
     requireVisible(actor, spaceId, threadId);
     return status;
   }
@@ -126,34 +129,65 @@ public class ChatSpaceWorkspaces {
    * Session with one operationId, arms a one-time host ticket outside database locks, and releases
    * after success or pre-rebuild failure. An ambiguous REBUILD failure requires a host fence first.
    */
-  public ChatSpaceThreadWorkspaceDTO rebuild(Long actor, Long spaceId, Long threadId) {
-    return rebuild(actor, spaceId, threadId, () -> {}, scope -> {});
+  public ChatSpaceThreadWorkspaceDTO rebuild(Long actor, Long spaceId, Long threadId, UUID token) {
+    return rebuild(actor, spaceId, threadId, token, () -> {});
   }
 
-  record RebuildScope(Long actor, Long space, Resolved target, HostStamp stamp, List<Long> roots) {}
+  public ChatSpaceWorkspaceRebuildPreviewDTO preview(Long actor, Long spaceId, Long threadId) {
+    return preview(actor, spaceId, threadId, () -> {});
+  }
 
-  private record Plan(Resolved target, HostStamp stamp, Target hostTarget) {}
+  private void requireOwner(Long actor, Long spaceId) {
+    if (relations.membership(spaceId, actor).orElseThrow(ChatSpaceWorkspaces::notFound)
+        != SpaceRelations.Role.OWNER) {
+      throw DomainException.forbidden(
+          "OWNER_REQUIRED", "Workspace rebuild requires space ownership");
+    }
+  }
+
+  record RebuildScope(
+      Long actor, Long space, Resolved target, HostStamp stamp, String reason, List<Long> roots) {}
+
+  private record Plan(Resolved target, HostStamp stamp, Target hostTarget, String reason) {}
 
   private Plan plan(Long actor, Long spaceId, Long threadId) {
     Resolved target = requireVisible(actor, spaceId, threadId);
+    requireOwner(actor, spaceId);
     if (target.mode() != WorkspaceMode.MANAGED) {
       throw DomainException.conflict(
           "WORKSPACE_REBUILD_NOT_MANAGED", "Only managed workspaces can rebuild a baseline");
     }
     HostStamp stamp = requireCapableHost(target.environmentId());
     Target hostTarget = new Target(stamp, target.sessionId(), target.threadId());
-    if (!invalidated(hostWorkspace.inspect(hostTarget))) {
+    Status status = hostWorkspace.inspect(hostTarget);
+    if (!invalidated(status)) {
       throw DomainException.conflict(
           "WORKSPACE_NOT_INVALIDATED", "Managed workspace history is still available");
     }
 
-    return new Plan(target, stamp, hostTarget);
+    if (!target.cwd().equals(status.directory())) {
+      throw DomainException.conflict("WORKSPACE_PLACEMENT_CHANGED", "Workspace directory changed");
+    }
+    return new Plan(target, stamp, hostTarget, status.unavailableReason());
   }
 
-  RebuildScope preview(Long actor, Long spaceId, Long threadId, Runnable authorize) {
+  ChatSpaceWorkspaceRebuildPreviewDTO preview(
+      Long actor, Long spaceId, Long threadId, Runnable authorize) {
     Plan plan = plan(actor, spaceId, threadId);
     return Objects.requireNonNull(
-        transactions.execute(status -> lockScope(actor, spaceId, plan, authorize)));
+        transactions.execute(
+            status -> {
+              var scope = lockScope(actor, spaceId, plan, authorize);
+              var target = scope.target();
+              return new ChatSpaceWorkspaceRebuildPreviewDTO(
+                  confirmations.issue(scope),
+                  threadId,
+                  target.sessionId(),
+                  target.environmentId(),
+                  target.cwd(),
+                  scope.reason(),
+                  scope.roots());
+            }));
   }
 
   private RebuildScope lockScope(Long actor, Long spaceId, Plan plan, Runnable authorize) {
@@ -165,6 +199,7 @@ public class ChatSpaceWorkspaces {
         spaceId,
         List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
         true);
+    requireOwner(actor, spaceId);
     relations.lockPlacement(spaceId, target.sessionId()).orElseThrow(ChatSpaceWorkspaces::notFound);
     Resolved current = resolveOrNull(actor, spaceId, target.threadId());
     if (!target.equals(current)) {
@@ -184,11 +219,16 @@ public class ChatSpaceWorkspaces {
     }
     authorize.run();
     return new RebuildScope(
-        actor, spaceId, target, plan.stamp(), sessionRoots.stream().sorted().toList());
+        actor,
+        spaceId,
+        target,
+        plan.stamp(),
+        plan.reason(),
+        sessionRoots.stream().sorted().toList());
   }
 
   ChatSpaceThreadWorkspaceDTO rebuild(
-      Long actor, Long spaceId, Long threadId, Runnable authorize, Consumer<RebuildScope> confirm) {
+      Long actor, Long spaceId, Long threadId, UUID token, Runnable authorize) {
     Plan plan = plan(actor, spaceId, threadId);
     Resolved target = plan.target();
     HostStamp stamp = plan.stamp();
@@ -199,7 +239,7 @@ public class ChatSpaceWorkspaces {
             transactions.execute(
                 status -> {
                   RebuildScope scope = lockScope(actor, spaceId, plan, authorize);
-                  confirm.accept(scope);
+                  confirmations.consume(scope, token);
                   List<Long> sessionRoots = scope.roots();
                   rebuildRecovery.register(threadId);
                   threadOperations.acquire(
@@ -223,6 +263,7 @@ public class ChatSpaceWorkspaces {
                 spaceId,
                 List.of(new SpaceAccess.Asset(AssetKind.ENVIRONMENT, target.environmentId())),
                 false);
+            requireOwner(actor, spaceId);
             relations
                 .lockPlacement(spaceId, target.sessionId())
                 .orElseThrow(ChatSpaceWorkspaces::notFound);
@@ -275,7 +316,7 @@ public class ChatSpaceWorkspaces {
         WorkspaceMode.MANAGED, target.cwd(), commit, null, false);
   }
 
-  ChatSpaceThreadWorkspaceDTO statusOf(Resolved target) {
+  ChatSpaceThreadWorkspaceDTO statusOf(Resolved target, Long actor, Long spaceId) {
     if (target.mode() != WorkspaceMode.MANAGED) {
       return new ChatSpaceThreadWorkspaceDTO(
           target.mode(), target.cwd(), null, WorkspaceVersions.REASON_EXISTING_WORKSPACE, false);
@@ -295,7 +336,8 @@ public class ChatSpaceWorkspaces {
         target.cwd(),
         status.commit(),
         status.unavailableReason(),
-        invalidated(status));
+        invalidated(status)
+            && relations.membership(spaceId, actor).orElse(null) == SpaceRelations.Role.OWNER);
   }
 
   ChatSpaceWorkspaceCheckpointDTO checkpointOf(Resolved target, Long entryId) {

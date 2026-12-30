@@ -13,7 +13,7 @@ values ('exact V1 public table inventory',
     (select array_agg(tablename::text order by tablename::text collate "C") = array[
         'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
         'chat_space', 'chat_space_agent', 'chat_space_delegation', 'chat_space_environment', 'chat_space_group',
-        'chat_space_member', 'chat_space_merge', 'chat_space_schedule', 'chat_space_schedule_creation',
+        'chat_space_member', 'chat_space_merge', 'chat_space_rebuild_confirmation', 'chat_space_schedule', 'chat_space_schedule_creation',
         'chat_space_schedule_run', 'chat_space_session', 'chat_space_thread_operation', 'chat_space_thread_workspace', 'chat_space_trash_confirmation',
         'cluster_node', 'durable_work', 'environment',
         'environment_connection', 'harness_control_authorization', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
@@ -52,7 +52,7 @@ values ('worker slot is unique', $$insert into snowflake_id_worker(worker_id) va
 
 values ('only non-business references and the worker token retain UUID types',
     (select array_agg(table_name || '.' || column_name order by table_name collate "C", column_name collate "C") = array[
-        'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key',
+        'chat_space_delegation.command_key', 'chat_space_merge.idempotency_key', 'chat_space_rebuild_confirmation.token',
         'chat_space_schedule_creation.request_key', 'chat_space_trash_confirmation.token',
         'cluster_node.id', 'durable_work.lease_token',
         'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
