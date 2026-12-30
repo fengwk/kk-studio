@@ -90,6 +90,7 @@ import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
@@ -112,14 +113,15 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
+import fun.fengwk.kkstudio.platform.harness.access.WorkspaceThreadHeads;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessThreadTreeActorQuery;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlWorkspaceVersions;
 import fun.fengwk.kkstudio.platform.harness.task.TurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
-import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
@@ -227,6 +229,10 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
         ChatSpaceSessions.class,
         ChatSpaceThreadOperations.class,
         ChatSpaceThreadWorkspaces.class,
+        AgentRepository.class,
+        ChatSpaceShares.class,
+        WorkspaceThreadHeads.class,
+        HarnessThreadTreeActorQuery.class,
         ChatSpaceTreeProjection.class,
         ExecutionScheduleOperations.class,
         ExecutionTransactions.class,
@@ -291,8 +297,6 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     mock(ModelProcessor.class))),
             () -> new CompactionConfig(20_000));
     context.registerBean(HarnessRuntime.class, () -> harness);
-    context.registerBean(
-        SessionDeletionOrchestrator.class, () -> mock(SessionDeletionOrchestrator.class));
     context.registerBean(
         SessionCwdProbe.class,
         () -> {
@@ -1754,7 +1758,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   @Test
   void revocationPausesAScheduleWhosePlacementNoLongerUsesAPersonalEnvironment() {
     var created = create(everyMinute());
-    Long other = user("environment-owner");
+    Long other = user("env-owner");
     Long borrowed = environment(other);
     var shares = context.getBean(EnvironmentShareService.class);
     shares.share(other, borrowed, actor);
@@ -2153,6 +2157,23 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                 () ->
                     schedules.create(
                         actor, UUID.randomUUID(), draft("input", everyMinute(), managed)))
+            .reason());
+    var existing =
+        new ChatSpaceScheduleTargetDTO(
+            ScheduleTargetType.NEW_SESSION,
+            space,
+            null,
+            null,
+            environment,
+            "/schedule-work",
+            WorkspaceMode.EXISTING);
+    assertEquals(
+        "SCHEDULE_OWN_ASSETS_REQUIRED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    schedules.create(
+                        actor, UUID.randomUUID(), draft("input", everyMinute(), existing)))
             .reason());
     assertTrue(schedules.list(actor).isEmpty());
     assertNoTurn();

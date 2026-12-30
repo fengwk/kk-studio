@@ -102,7 +102,7 @@ class ChatSpaceScheduleDispatcherOccurrenceTest {
   }
 
   @Test
-  void replayRejectsTrashedOutputWithoutReservingAgain() {
+  void replayRejectsMissingOutputPlacementWithoutReservingAgain() {
     var run =
         new ScheduleRun(
             209L, Instant.EPOCH, Instant.EPOCH, 201L, ScheduleRunOutcome.SUBMITTED, null, 207L);
