@@ -15,9 +15,9 @@ sequenceDiagram
   participant Lease as 租约存储
   participant Daemon as Env Daemon
 
-  Daemon->>Server: Noise IK + REGISTER(protocolVersion: 1)
+  Daemon->>Server: Noise IK + REGISTER(protocolVersion: 2)
   Server->>Lease: 申请连接租约
-  Server-->>Daemon: AUTH_ACK
+  Server-->>Daemon: AUTH_ACK(RegisterAck)
   Daemon->>Server: OPEN(control)
   Server->>Daemon: ENVIRONMENT_CONFIG
   Daemon->>Server: READY
@@ -39,7 +39,7 @@ sequenceDiagram
 
 ## 11 项原子能力与协议级能力
 
-- **标识与 Schema 唯一源**：`EnvironmentId` 为规范小写 UUID；能力 ID 匹配 `[a-z0-9]+(?:[.-][a-z0-9]+)*`（≤ 128 字符）。全部 11 项原子能力的入参 Schema 与 `agent.context.output.json` 存放于 [`schemas/`](../../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas)，入参 Schema 由自动化脚本同步到 Go Daemon。
+- **标识与 Schema 唯一源**：`EnvironmentId` 包装正 `Long`，文本为规范正十进制字符串，Daemon 协议使用 `int64`。`RegisterAck.deployment_id` 是平台用于隔离不同部署同号实体的 UUID，不是环境 ID、凭据或路由代次，也不进入 Harness 执行身份。能力 ID 匹配 `[a-z0-9]+(?:[.-][a-z0-9]+)*`（≤ 128 字符）。全部 11 项原子能力的入参 Schema 与 `agent.context.output.json` 存放于 [`schemas/`](../../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas)，入参 Schema 由自动化脚本同步到 Go Daemon。
 
 | 类别 | 能力 ID | 默认超时 | 可见性与核心约束 |
 | --- | --- | --- | --- |
@@ -50,13 +50,13 @@ sequenceDiagram
 | 宿主信息 | `agent.context`、`host.directories` | `15s` | 内部；`agent.context` ≤ 128 个选中技能、另可读取 ≤ 128 个项目技能、单规则 ≤ 32 KiB、总详情 ≤ 1 MiB；`host.directories` 每页 ≤ 64 项 |
 | 托管目录 | `host.workspace` | `25s` | 内部；限定 READY 实例，使用 Session 与公开 Thread 定位，不接受任意宿主机目录 |
 
-- **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。`lsp`（版本 3）用于协商启用状态和下发配置，不属于 `invoke` 的原子能力目录；定义查询、符号搜索和 Java 反编译由活跃执行中的 `kk-cli lsp` 在本机 Daemon 处理。`fs.read` 仍返回 LSP 支持标识。
+- **协议级能力注册**：[`server/platform/daemon-server/src/main/protocol`](../../../server/platform/daemon-server/src/main/protocol) 通过 `capability-versions.json` 与 9 个 `.proto` 文件统一注册 6 项协议级能力：`exec`、`file`、`ide`（校验 `codeServerVersion`）、`local-agent`、`lsp` 与 `mcp`，协商版本以该清单为准。`lsp` 用于协商启用状态和下发配置，不属于 `invoke` 的原子能力目录；定义查询、符号搜索和 Java 反编译由活跃执行中的 `kk-cli lsp` 在本机 Daemon 处理。`fs.read` 仍返回 LSP 支持标识。
 
 ## 调用恢复与重放限制
 
 [能力传输接口](../../../server/harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransport.java)只负责发送和转交事件。调用方保存执行状态，并根据是否已发送选择操作：
 
-- **`invoke(...)`**：发起新能力调用，携带 `invocationId`、能力名、参数 JSON、远端超时、可选执行身份（仅 `process.exec`）、`fs.edit` / `fs.write` 可用的文件前置条件 `expectedFile`（`fs.edit` 必须带 SHA-256）与图片档位（Java 字符串 `"720P"` / `"1080P"` / `"ORIGINAL"`）。
+- **`invoke(...)`**：发起新能力调用，携带 `invocationId`、能力名、参数 JSON、远端超时、可选冻结执行身份（仅 `process.exec`，包含数字 `executionId`、`controlId` 和授权 `cwd`，不替换工具 `workdir`）、`fs.edit` / `fs.write` 可用的文件前置条件 `expectedFile`（`fs.edit` 必须带 SHA-256）与图片档位（Java 字符串 `"720P"` / `"1080P"` / `"ORIGINAL"`）。
 - **`attach(...)`**：用原 `invocationId` 和能力标识恢复监听。要求本节点持有该环境的 `READY` 租约，且原能力仍在协商启用集合内。只发 `RECOVER`，不重发 `INVOKE`。返回 `RECOVER_NOT_FOUND` 时按 `SendUncertain` 处理，不能推断原命令未执行。
 
 | 阶段 | 异常或事件 | 精确语义与禁止行为 |
