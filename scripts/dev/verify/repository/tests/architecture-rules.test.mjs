@@ -30,6 +30,63 @@ function diagnostics(root) {
     .map((line) => line.slice(2))
 }
 
+test('HTTP and execution entry points delegate persistence and transaction boundaries', () => {
+  const app = 'server/apps/chat-space/src/main/java/example'
+  const platform = 'server/platform/runtime/src/main/java/example'
+  const root = createRoot({
+    [`${app}/Members.java`]: `@RestController class Members {
+      @Transactional(readOnly = true) void list() {}
+    }`,
+    [`${app}/Commands.java`]: `import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
+      class Commands { Operation create(PlatformTransactionManager manager) { return null; } }`,
+    [`${platform}/Lookup.java`]: `class Lookup implements ExecutionOperations.Operation {
+      String sql = "select id " + /* projection */ "from agent";
+    }`,
+    [`${platform}/Send.java`]: 'class Send extends ExecutionThreadOperation { JdbcClient jdbc; }',
+    [`${app}/Start.java`]: `class Start extends ChatSpaceDelegationOperation {
+      String sql = """
+          insert into jobs (id) values (?)
+          """;
+    }`,
+    [`${app}/Factory.java`]: `class Factory {
+      Object operation = new ExecutionOperations.Operation() { TransactionTemplate tx; };
+    }`,
+    [`${app}/Sql.java`]: `import java.sql.PreparedStatement;
+      @org.springframework.stereotype.Controller class Sql { PreparedStatement stmt; }`,
+    [`${platform}/Http.java`]: `@org.springframework.web.bind.annotation.RestController
+      class Http { DataSource data; }`,
+    [`${app}/Registry.java`]: `class Registry {
+      List<ExecutionOperations.Operation> operations;
+      @Transactional void refresh() {}
+    }`,
+    [`${platform}/Allowed.java`]: `@Controller class Allowed {
+      // @Transactional belongs on the service, not here.
+      String label = "JdbcClient";
+    }`,
+    [`${app}/Service.java`]: `@Transactional class Service {
+      JdbcClient jdbc; String sql = "select id from example";
+      String note = "@RestController implements ExecutionOperations.Operation";
+    }`,
+    'server/web/src/test/java/example/Fake.java': '@RestController class Fake { JdbcClient jdbc; }',
+  })
+  try {
+    const errors = diagnostics(root).filter(line => line.includes('protocol adapters'))
+    const persistence = 'protocol adapters must delegate JDBC and transactions to application services'
+    assert.deepEqual(errors.sort(), [
+      `${app}/Members.java:2: ${persistence}`,
+      `${app}/Commands.java:2: ${persistence}`,
+      `${platform}/Lookup.java:2: protocol adapters must not contain business SQL`,
+      `${platform}/Send.java:1: ${persistence}`,
+      `${app}/Start.java:3: protocol adapters must not contain business SQL`,
+      `${app}/Factory.java:2: ${persistence}`,
+      `${app}/Sql.java:1: ${persistence}`,
+      `${platform}/Http.java:2: ${persistence}`,
+    ].sort())
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 const mavenGroup = 'fun.fengwk.kk-studio'
 const mavenArtifact = (name) => `<artifactId>kk-studio-${name}</artifactId>`
 const mavenParent = (name, relativePath = '') =>

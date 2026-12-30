@@ -49,7 +49,11 @@ const webForbiddenImportPrefixes = [
 
 const webPluginImportPrefix = 'fun.fengwk.kkstudio.plugin.'
 const webControllerSourcePrefix = 'server/web/src/main/java/fun/fengwk/kkstudio/web/controller/'
-const restControllerAnnotation = /@\s*(?:org\.springframework\.web\.bind\.annotation\.)?RestController\b/u
+const controllerAnnotation = /@\s*(?:(?:org\.springframework\.web\.bind\.annotation\.)?RestController|(?:org\.springframework\.stereotype\.)?Controller)\b/u
+const executionOperation = /\bExecutionOperations\s*\.\s*Operation\b/u
+const operationImplementation = /\b(?:implements|new|extends)\s+(?:[\w.]+\s*,\s*)*(?:ExecutionOperations\s*\.\s*)?Operation\b|\bOperation\s+\w+\s*\(/u
+const operationSubclass = /\bextends\s+(?:ExecutionThreadOperation|ChatSpaceDelegationOperation)\b/u
+const persistenceApi = /\b(?:org\.springframework\.(?:jdbc|transaction)|java\.sql\.(?:Connection|DriverManager|\w*Statement)|Transactional|TransactionTemplate|PlatformTransactionManager|JdbcClient|JdbcTemplate|DataSource|DriverManager)\b/u
 const webHarnessProcessorReference = /\bfun\s*\.\s*fengwk\s*\.\s*kkstudio\s*\.\s*harness\s*\.\s*runtime\s*\.\s*processor\s*\./gu
 const webForbiddenPomArtifacts = ['kk-studio-common']
 const webRequiredPomArtifacts = [
@@ -65,21 +69,21 @@ const webRequiredPluginConfigurationLines = [
   'poll-delay: ${KK_STUDIO_PLUGINS_REFRESH_POLL_DELAY:1h}',
   'lease-duration: ${KK_STUDIO_PLUGINS_REFRESH_LEASE_DURATION:2m}',
 ]
-const webBusinessSqlPattern =
+const businessSqlPattern =
   /^\s*(?:select\s+.+?\s+from|insert\s+into|update\s+.+?\s+set|delete\s+from)\s+/isu
 
-function webBusinessSqlLine(source, code) {
+function businessSqlLine(source, code) {
   let previous
   let joined = ''
   let joinedLine
   for (const literal of javaStringLiterals(source)) {
-    if (webBusinessSqlPattern.test(literal.text)) {
+    if (businessSqlPattern.test(literal.text)) {
       return literal.line
     }
     // Only join literal operands adjacent across a real +, ignoring comments and whitespace.
     if (previous && /^\s*\+\s*$/u.test(code.slice(previous.end, literal.start))) {
       joined += literal.text
-      if (webBusinessSqlPattern.test(joined)) {
+      if (businessSqlPattern.test(joined)) {
         return joinedLine
       }
     } else {
@@ -164,17 +168,36 @@ export function checkWebArchitecture(context) {
       }
     }
     const code = stripJavaCommentsAndLiterals(source)
-    if (relativePath.startsWith(webControllerSourcePrefix) || restControllerAnnotation.test(code)) {
+    if (relativePath.startsWith(webControllerSourcePrefix) || controllerAnnotation.test(code)) {
       for (const match of code.matchAll(webHarnessProcessorReference)) {
         context.addError(
           `${relativePath}:${lineNumberAt(code, match.index)}: controllers must not depend on Harness runtime processors`,
         )
       }
     }
-    const sqlLine = webBusinessSqlLine(source, code)
+    const sqlLine = businessSqlLine(source, code)
     if (sqlLine !== null) {
       context.addError(`${relativePath}:${sqlLine}: contains direct business SQL query`)
     }
+  }
+}
+
+/** Both HTTP controllers and execution adapters must delegate persistence and transactions. */
+function checkAdapterBoundary(context, file) {
+  const source = context.read(file)
+  const code = stripJavaCommentsAndLiterals(source)
+  // An operation registry or other consumer can mention the interface without implementing it.
+  const adapter = operationSubclass.test(code) || (executionOperation.test(code) && operationImplementation.test(code))
+  if (!controllerAnnotation.test(code) && !adapter) return
+
+  const persistence = persistenceApi.exec(code)
+  if (persistence) {
+    context.addError(`${file}:${lineNumberAt(code, persistence.index)}: protocol adapters must delegate JDBC and transactions to application services`)
+  }
+  // The Web composition root already checks every production file for SQL.
+  if (!file.startsWith(`${webMainJavaRoot}/`)) {
+    const line = businessSqlLine(source, code)
+    if (line !== null) context.addError(`${file}:${line}: protocol adapters must not contain business SQL`)
   }
 }
 
@@ -207,6 +230,7 @@ export function checkPlatformCompositionBoundary(context) {
     }
   }
   for (const relativePath of mainJavaFiles(context)) {
+    checkAdapterBoundary(context, relativePath)
     for (const { line, text } of fileLines(context, relativePath)) {
       if (
         text.trim().startsWith('import dev.langchain4j.') ||
