@@ -152,24 +152,29 @@ final class RealMcpScenario {
               .header("Cookie", StudioBrowserSession.COOKIE + "=" + login.token());
       var current = http.send(request.GET().build(), HttpResponse.BodyHandlers.ofString());
       assertEquals(200, current.statusCode(), "read fixture Environment version");
+      var definition =
+          Map.of(
+              "name",
+              SERVER,
+              "config",
+              Map.of("type", "http", "url", url, "description", DESCRIPTION, "timeoutSeconds", 5));
+      var created =
+          http.send(
+              request
+                  .copy()
+                  .uri(cli.studio().resolve("/api/platform/mcp-servers"))
+                  .header("Content-Type", "application/json")
+                  .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(definition)))
+                  .build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(201, created.statusCode(), "create personal MCP server");
       var configuration =
           Map.of(
               "expectedVersion", JSON.readTree(current.body()).required("version").asText(),
               "relayOnly", false,
-              "daemonConfig",
-                  Map.of(
-                      "mcpServers",
-                      Map.of(
-                          SERVER,
-                          Map.of(
-                              "type",
-                              "http",
-                              "url",
-                              url,
-                              "description",
-                              DESCRIPTION,
-                              "timeoutSeconds",
-                              5))));
+              "daemonConfig", Map.of(),
+              "mcpServerIds", List.of(JSON.readTree(created.body()).required("id").asText()),
+              "skillPackageIds", List.of());
       var saved =
           http.send(
               request
