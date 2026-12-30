@@ -111,7 +111,7 @@ type singleLineStreamOutcome struct {
 // scanSingleLineStream decodes and matches one file incrementally through textcodec.Reader,
 // stopping immediately on limit, cancellation, deadline, or an oversized regex line.
 func scanSingleLineStream(
-	ctx context.Context,
+	cr *contextReader,
 	decoder *textcodec.Reader,
 	display string,
 	spec patternSpec,
@@ -119,9 +119,9 @@ func scanSingleLineStream(
 	emit func(string) error,
 ) (singleLineStreamOutcome, error) {
 	if spec.literal && !(spec.ignoreCase && !ascii(spec.text)) {
-		return scanLiteralStream(ctx, decoder, display, spec, remaining, emit)
+		return scanLiteralStream(cr.ctx, decoder, display, spec, remaining, emit)
 	}
-	return scanRegexLineStream(ctx, decoder, display, spec, remaining, emit)
+	return scanRegexLineStream(cr, decoder, display, spec, remaining, emit)
 }
 
 func scanLiteralStream(
@@ -308,7 +308,7 @@ func slideLineWindow(lineBuf []byte, overlap int) ([]byte, int) {
 }
 
 func scanRegexLineStream(
-	ctx context.Context,
+	cr *contextReader,
 	decoder *textcodec.Reader,
 	display string,
 	spec patternSpec,
@@ -350,10 +350,10 @@ func scanRegexLineStream(
 		runesSinceCheck++
 		if runesSinceCheck >= ctxCheckInterval {
 			runesSinceCheck = 0
-			if ctxErr := ctx.Err(); ctxErr != nil {
+			if ctxErr := cr.ctx.Err(); ctxErr != nil {
 				if errors.Is(ctxErr, context.DeadlineExceeded) {
 					out.timedOut = true
-					break
+					return out, nil
 				}
 				return out, ctxErr
 			}
@@ -388,7 +388,8 @@ func scanRegexLineStream(
 		lineBuf = utf8.AppendRune(lineBuf, r)
 	}
 
-	if len(lineBuf) > 0 {
+	// contextReader also returns EOF on timeout, which does not end a line.
+	if !cr.timedOut && len(lineBuf) > 0 {
 		if _, matchErr := matchLine(); matchErr != nil {
 			return out, matchErr
 		}

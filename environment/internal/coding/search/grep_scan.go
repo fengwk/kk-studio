@@ -120,7 +120,7 @@ func (s *grepScan) scanSingleLineLease(path, display string) (bool, error) {
 			return s.finishFile(cr.timedOut, true)
 		}
 	}
-	streamRes, err := scanSingleLineStream(s.ctx, decoder, display, s.spec, remaining, s.emitCounted)
+	streamRes, err := scanSingleLineStream(cr, decoder, display, s.spec, remaining, s.emitCounted)
 	if cr.canceled || errors.Is(err, context.Canceled) {
 		return true, context.Canceled
 	}
