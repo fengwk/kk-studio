@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.FakeRun;
 import fun.fengwk.kkstudio.harness.builtin.runtime.processor.ToolProcessorTestSupport.Fixture;
 import fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitJournalStage;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.runtime.execution.MemoryExecutionExitJournal;
 import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
@@ -555,7 +556,7 @@ class ToolProcessorExecutionTest {
                       .filter(fact -> fact.kind() == ExecutionExitKind.TOOL)
                       .findFirst()
                       .orElseThrow());
-      assertEquals(1, journal.loadAll().records().size(), "PREPARED must cover the live body");
+      assertOnlyPrepared(journal, registered);
 
       assertTrue(processor.cancel(fixture.toolInvocationId));
       ToolProcessorTestSupport.awaitTrue(interrupted::get, WAIT);
@@ -565,7 +566,7 @@ class ToolProcessorExecutionTest {
           fixture.store.transaction(
               tx -> tx.exits().find(registered.executionId()).orElseThrow().state()),
           "cancelling admission is not physical exit");
-      assertFalse(journal.loadAll().records().isEmpty());
+      assertOnlyPrepared(journal, registered);
 
       release.countDown();
       assertTrue(run.awaitExited());
@@ -581,6 +582,14 @@ class ToolProcessorExecutionTest {
     } finally {
       ToolProcessorTestSupport.finishRun(fixture, processor, run, release);
     }
+  }
+
+  private static void assertOnlyPrepared(
+      MemoryExecutionExitJournal journal, ExecutionExitFact registered) {
+    var records = journal.loadAll().records();
+    assertEquals(1, records.size());
+    assertEquals(registered.executionId(), records.getFirst().executionId());
+    assertEquals(ExecutionExitJournalStage.PREPARED, records.getFirst().stage());
   }
 
   /** run.close 失败时保留 PREPARED、未确认事实与 journal 锁，不把清理失败当退出。 */

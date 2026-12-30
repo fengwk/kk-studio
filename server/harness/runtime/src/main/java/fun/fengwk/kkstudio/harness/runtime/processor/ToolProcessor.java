@@ -106,10 +106,11 @@ public final class ToolProcessor implements AutoCloseable {
   /**
    * 处理一次 dispatcher 已 claim 的 TOOL Work。
    *
-   * <p>经 {@link ClaimAdmissionGuard} 准入后，prepare 短事务复核状态与所有权，按当前状态处理人工输入、进入 preflight
-   * 或直接执行；恢复与终态分支只收敛持久事实，不重放工具。
+   * <p>经 {@link ClaimAdmissionGuard} 准入后，prepare 短事务复核状态与所有权，按当前状态处理人工输入、进入 preflight 或直接执行；RUNNING
+   * 恢复时重排 TASK、挂接已有远端执行或收敛为 UNKNOWN，终态分支只清理 Work 并确保 THREAD 唤醒。
    *
-   * @return 启动为 STARTED，重排为 RESCHEDULED，本次处理结束（不表示调用终态）为 TERMINATED，失权或重复投递为 LOST_OWNERSHIP
+   * @return 启动执行返回 STARTED，失权或重复投递返回 LOST_OWNERSHIP。重排通常返回 RESCHEDULED，但 RUNNING 的 TASK 恢复为 READY
+   *     并立即重排时返回 TERMINATED。TERMINATED 只表示本次处理结束，不表示调用已到终态。
    */
   public ProcessResult process(ClaimedWork claim) {
     ClaimAdmissionGuard.Ticket<ToolExecution> ticket = executions.admit(claim);
