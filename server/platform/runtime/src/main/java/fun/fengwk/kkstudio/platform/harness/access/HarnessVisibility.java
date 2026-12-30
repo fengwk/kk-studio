@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.access;
 import org.springframework.stereotype.Service;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
@@ -36,6 +37,20 @@ public class HarnessVisibility {
 
   public void requireThread(StudioPrincipal principal, Long threadId) {
     requireSession(principal, root(threadId).sessionId());
+  }
+
+  /** Unlike the Web tree view, an execution command can address only a public root in its space. */
+  public Placement requirePublicPlacement(Long actor, Long threadId, Long spaceId) {
+    ThreadRoot root = root(threadId);
+    if (!root.threadId().equals(threadId)
+        || !root.rootId().equals(threadId)
+        || root.kind() != ThreadKind.USER) {
+      throw notFound();
+    }
+    return access
+        .visiblePlacement(actor, root.sessionId())
+        .filter(placement -> spaceId.equals(placement.spaceId()))
+        .orElseThrow(HarnessVisibility::notFound);
   }
 
   /** Locks the visible root placement before a read that acquires Harness row locks. */

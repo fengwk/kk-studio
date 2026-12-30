@@ -16,8 +16,10 @@ import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -26,9 +28,11 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.harness.AgentRuntimeAdapter;
+import fun.fengwk.kkstudio.platform.harness.access.HarnessThreadExecutionAccess.Target;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalModelsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessLocalRuntimeCapabilitiesDTO;
@@ -358,22 +362,63 @@ public class HarnessThreadService {
     return List.copyOf(responses);
   }
 
+  /** Direct jobs from the same current projection used by the Web snapshot. */
+  public record PublicJobs(@Nullable Long controlId, List<JobView> jobs) {}
+
+  public PublicJobs getJobs(Target scope) {
+    return reads.execute(
+        status -> {
+          scope.requireCurrent();
+          var snapshot = runtime.getCurrentThreadSnapshot(scope.threadId());
+          var turn = snapshot.activeIdentity();
+          Long controlId =
+              (snapshot.runtimeStatus() == ThreadRuntimeStatus.RUNNING
+                          || snapshot.runtimeStatus() == ThreadRuntimeStatus.WAITING)
+                      && turn != null
+                      && scope.owns(turn)
+                  ? turn.controlId()
+                  : null;
+          return new PublicJobs(controlId, snapshot.jobs());
+        });
+  }
+
+  public record PublicSettings(ThreadStatus status, HarnessBranchSettingsDTO branch) {}
+
+  PublicSettings getSettings(Long threadId) {
+    var status = runtime.getThreadStatuses(List.of(threadId)).getFirst();
+    var branch = runtime.findBranchSettings(threadId).orElseThrow(HarnessVisibility::notFound);
+    var catalog = responseCatalog.lookup(List.of(branch), List.of(), List.of());
+    return new PublicSettings(
+        status, HarnessRuntimeResponseMapper.toBranchSettingsDto(branch, catalog));
+  }
+
   /** 显式放弃一个执行代次；与读取快照使用相同的投影语义。 */
   public HarnessThreadSnapshotDTO abandonExecution(
       StudioPrincipal actor, Long threadId, Long executionId, long expectedVersion) {
+    abandon(actor.userId(), threadId, executionId, expectedVersion, null);
+    return getSnapshot(actor, threadId, null);
+  }
+
+  public void abandonExecution(Target scope, Long executionId, long expectedVersion) {
+    scope.requireCurrent();
+    abandon(scope.actor(), scope.threadId(), executionId, expectedVersion, scope);
+  }
+
+  private void abandon(
+      Long actorId, Long threadId, Long executionId, long expectedVersion, @Nullable Target scope) {
     var target =
         runtime
             .findExecutionAbandonmentTarget(threadId, executionId)
             .orElseThrow(HarnessVisibility::notFound);
     withTurnLock(
-        actor,
+        actorId,
         target.rootThreadId(),
         target.identity(),
+        scope,
         () -> {
-          runtime.abandonExecution(threadId, executionId, actor.userId(), target, expectedVersion);
+          runtime.abandonExecution(threadId, executionId, actorId, target, expectedVersion);
           return null;
         });
-    return getSnapshot(actor, threadId, null);
   }
 
   /** 提交手动压缩并回读提交后的当前 Thread。 */
@@ -411,6 +456,12 @@ public class HarnessThreadService {
     return dto;
   }
 
+  /** The execution command submits only the idle form and returns the durable acceptance. */
+  public CompactThreadResult compact(Target scope, Long expectedHead) {
+    scope.requireCurrent();
+    return turnSubmission.compactIdleForExecution(scope, expectedHead);
+  }
+
   private static HarnessManualCompactionDTO disabledCompaction(String reason) {
     var unavailable = new HarnessManualCompactionDTO();
     unavailable.setAvailable(false);
@@ -422,31 +473,104 @@ public class HarnessThreadService {
   public HarnessThreadDTO updateYolo(
       StudioPrincipal actor, SetThreadYoloCommand command, @Nullable Long controlId) {
     Long threadId = command.threadId();
-    ThreadState updated;
-    if (controlId == null) {
-      updated =
-          lockingTransactions.execute(
-              status -> {
-                turnAuthorization.lockStart(actor.userId(), threadId);
-                return runtime.setThreadYolo(threadId, actor.userId(), command.enabled());
-              });
-    } else {
-      updated =
-          withTurnLock(
-              actor,
-              threadId,
-              runtime.requireThreadTurnIdentity(threadId, controlId),
-              () -> runtime.setTurnYolo(threadId, controlId, actor.userId(), command.enabled()));
-    }
+    var turn = controlId == null ? null : runtime.requireThreadTurnIdentity(threadId, controlId);
+    var updated = updateYolo(actor.userId(), command, turn, null, null);
     ThreadSnapshot snapshot = readCurrent(actor, updated.id());
     return withAgentEnvironment(
         HarnessRuntimeResponseMapper.toThreadDto(snapshot, lookup(snapshot)));
   }
 
+  public ThreadState updateYolo(Target scope, boolean enabled, long expectedVersion) {
+    scope.requireCurrent();
+    if (enabled) {
+      // The switch persists on the branch and applies to future turns and descendants, too.
+      throw DomainException.forbidden("YOLO_ENABLE_REQUIRES_USER", "Enable YOLO from the Web UI");
+    }
+    var command = new SetThreadYoloCommand(scope.threadId(), false);
+    return updateYolo(
+        scope.actor(),
+        command,
+        runtime.findActiveTurn(scope.threadId()).orElse(null),
+        expectedVersion,
+        scope);
+  }
+
+  private ThreadState updateYolo(
+      Long actorId,
+      SetThreadYoloCommand command,
+      @Nullable TurnIdentity turn,
+      @Nullable Long expectedVersion,
+      @Nullable Target scope) {
+    Long threadId = command.threadId();
+    if (turn == null) {
+      return lockingTransactions.execute(
+          status -> {
+            if (scope == null) {
+              turnAuthorization.lockStart(actorId, threadId);
+              return runtime.setThreadYolo(threadId, actorId, command.enabled());
+            }
+            turnAuthorization.lockStartInSpace(actorId, threadId, scope.space());
+            scope.lockAndRecheck();
+            threadOperations.requireFree(threadId);
+            return runtime.setThreadYolo(threadId, actorId, command.enabled(), expectedVersion);
+          });
+    }
+    return withTurnLock(
+        actorId,
+        threadId,
+        turn,
+        scope,
+        () -> {
+          if (scope == null) {
+            return runtime.setTurnYolo(threadId, turn.controlId(), actorId, command.enabled());
+          }
+          threadOperations.requireFree(threadId);
+          return runtime.setTurnYolo(
+              threadId, turn.controlId(), actorId, command.enabled(), expectedVersion);
+        });
+  }
+
   public void cancelJob(
       StudioPrincipal actor, Long threadId, JobSource source, String jobId, Long controlId) {
     visibility.requireThread(actor, threadId);
-    runtime.cancelJob(threadId, source, jobId, actor.userId(), controlId);
+    cancelJob(actor.userId(), threadId, source, jobId, controlId, null);
+  }
+
+  public void cancelJob(Target scope, String jobId, Long controlId) {
+    scope.requireCurrent();
+    cancelJob(scope.actor(), scope.threadId(), JobSource.KK, jobId, controlId, scope);
+  }
+
+  private void cancelJob(
+      Long actorId,
+      Long threadId,
+      JobSource source,
+      String jobId,
+      Long controlId,
+      @Nullable Target scope) {
+    Runnable cancel = () -> runtime.cancelJob(threadId, source, jobId, actorId, controlId);
+    if (scope == null) {
+      cancel.run();
+      return;
+    }
+    var turn =
+        runtime
+            .findActiveTurn(threadId)
+            .filter(active -> controlId.equals(active.controlId()))
+            .orElseThrow(
+                () -> DomainException.conflict("TURN_TARGET_INACTIVE", "Turn is not active"));
+    withTurnLock(
+        actorId,
+        threadId,
+        turn,
+        scope,
+        () -> {
+          // Kernel Job cancellation permits some historical no-ops. CLI still requires the
+          // exact live target control at submission, not just an actor-owned old Job.
+          runtime.requireActiveTurnInAdmission(threadId, turn);
+          cancel.run();
+          return null;
+        });
   }
 
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
@@ -470,10 +594,20 @@ public class HarnessThreadService {
   }
 
   private <T> T withTurnLock(
-      StudioPrincipal actor, Long threadId, TurnIdentity target, Supplier<T> action) {
+      Long actorId,
+      Long threadId,
+      TurnIdentity target,
+      @Nullable Target scope,
+      Supplier<T> action) {
+    if (scope != null && !scope.owns(target)) {
+      throw HarnessVisibility.notFound();
+    }
     return lockingTransactions.execute(
         status -> {
-          turnAuthorization.lockActive(actor.userId(), threadId, target);
+          turnAuthorization.lockActive(actorId, threadId, target);
+          if (scope != null) {
+            scope.lockAndRecheck();
+          }
           return action.get();
         });
   }
