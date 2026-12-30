@@ -3114,6 +3114,20 @@ class ChatSpacePostgresIntegrationTest {
     assertFalse(cursors.isEmpty());
     assertTrue(seen.contains(DecimalLongs.parsePositive(cursors.getFirst(), "nextFrom")));
     assertEquals(Set.copyOf(expected), seen);
+    jdbc.sql("update agent set description = repeat('长', 256) where id in (:ids)")
+        .param("ids", expected)
+        .update();
+    var bounded = agentList.execute(execution, List.of("agents", "--limit", "100"));
+    assertTrue(bounded.getResultJson().getBytes(StandardCharsets.UTF_8).length <= 64 * 1024);
+    var page = json.readTree(bounded.getResultJson());
+    assertTrue(page.path("budgetLimited").asBoolean());
+    int count = page.path("items").size();
+    String from = page.path("nextFrom").asString();
+    assertEquals(page.path("items").get(count - 1).path("id").asString(), from);
+    var next = queryPage(agentList, execution, "agents", "--limit", "100", "--from", from);
+    assertEquals(expected.size(), count + next.path("items").size());
+    assertFalse(next.path("budgetLimited").asBoolean());
+    assertTrue(next.path("nextFrom").isNull());
     var result = agentInspect.execute(execution, List.of(shared.toString()));
     assertTrue(result.hasResultJson());
     assertFalse(result.getResultJson().contains("systemPrompt"));
@@ -3202,6 +3216,20 @@ class ChatSpacePostgresIntegrationTest {
 
     spaces.removeMember(owner, space, member);
     assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        personalList.execute(execution, List.of("topics")).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        personalFind
+            .execute(execution, List.of("owned", "--in", session.toString()))
+            .getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        personalInfo.execute(execution, List.of(member.toString())).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        personalFind.execute(execution, List.of()).getErrorCode());
+    assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         agentList.execute(execution, List.of("agents")).getErrorCode());
     assertEquals(
@@ -3278,7 +3306,13 @@ class ChatSpacePostgresIntegrationTest {
         new Execution(
             ChatSpaceTestIds.nextId(), member, session, session, root, space, env, "/work", null);
     var history = context.getBean(ExecutionThreadHistoryOperation.class);
-    var search = context.getBean(ChatSpaceThreadSearch.class);
+    var search = discoveryOperation("thread.search");
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        search.execute(execution, List.of("长".repeat(342))).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        search.execute(execution, List.of("退款", "--in", "root")).getErrorCode());
 
     var recent = queryPage(history, execution, "--limit", "2");
     assertEquals(List.of(nativeInput.toString(), main.toString()), queryIds(recent));
@@ -3328,6 +3362,20 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         search.execute(execution, List.of("no match", "--from", shared.toString())).getErrorCode());
+
+    jdbc.sql(
+            """
+        insert into chat_space_group(id, space_id, parent_group_id, name, position)
+        select 1000 + n, :space, :parent, 'Extra ' || n, n from generate_series(1, :max) n
+        """)
+        .param("space", space)
+        .param("parent", group)
+        .param("max", PublicThreadHistoryQuery.SCOPE_LIMIT)
+        .update();
+    var oversized = queryPage(search, execution, "退款", "--in", group.toString());
+    assertEquals("SCAN_LIMIT", oversized.path("omitted").asString());
+    assertTrue(queryIds(oversized).isEmpty());
+    assertTrue(oversized.path("nextFrom").isNull());
 
     Long head = main;
     String large =
