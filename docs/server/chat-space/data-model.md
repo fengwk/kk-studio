@@ -4,46 +4,23 @@
 
 ## 16 张表结构关系
 
+删除一条记录前，沿箭头反向查谁还依赖它。图中只列成员、目录和排期的主要外键，箭头指向被引用的行。
+
 ```mermaid
 ---
 title: 空间数据
 ---
-block-beta
-  columns 1
-
-  Root["chat_space（协作空间根表）"]
-
-  block:acl["成员与资产共享（3 表）"]
-    columns 3
-    M["chat_space_member"]:::info
-    SE["chat_space_environment"]
-    SA["chat_space_agent"]
-  end
-
-  block:tree["目录与分支操作（9 表）"]
-    columns 2
-    G["chat_space_group"]:::info
-    I["chat_space_session"]:::info
-    OP["chat_space_thread_operation"]
-    WS["chat_space_thread_workspace"]
-    D["chat_space_delegation"]
-    MG["chat_space_merge"]
-    CR["chat_space_creation"]
-    TC["chat_space_trash_confirmation"]
-    RC["chat_space_rebuild_confirmation"]
-  end
-
-  block:sched["定时排期（3 表）"]
-    columns 2
-    SC["chat_space_schedule"]
-    SCC["chat_space_schedule_creation"]
-    SR["chat_space_schedule_run"]
-  end
-
-  Root --> acl
-  Root --> tree
-  Root --> sched
+flowchart TD
+  A[共享环境或智能体] -->|分享人| M[空间成员]
+  M --> S[空间]
+  R[排期运行] --> D[排期定义]
+  D -->|续聊或分支| P[会话放置]
+  W[托管分支目录] --> P
+  P --> G[空间分组]
+  G --> S
 ```
+
+排期创建事实不依赖定义行，会话创建预约也不依赖结果会话行。删除结果不会释放原请求键。分支操作、确认凭据等其余关系按下表查。
 
 ## 表清单与关键约束
 
@@ -134,7 +111,14 @@ block-beta
 
 ### `chat_space_creation`
 
-`kind` 限 `SESSION`、`FORK`、`BRANCH`、`SCHEDULE`。前两种以目标空间为 `scope_id`，后两种分别以来源分支、排期为作用域。同键异摘要拒绝；准备租期过期不自动重做宿主操作。仅在重新核对权限且目标仍可用时，已接纳的重放才返回原结果。
+`kind` 限 `SESSION`、`FORK`、`BRANCH`、`SCHEDULE`。前两种以目标空间为 `scope_id`，后两种分别以来源分支、排期为作用域。[预约判定](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceCreations.java)在取得当前资格、锁定同键记录后先比摘要，不符返回 `409 IDEMPOTENCY_KEY_REUSED`。摘要一致才按状态处理：
+
+| 状态 | 同键请求的结果 |
+| --- | --- |
+| `PREPARING` | 仅在数据库租期届满、已记准备意图、环境及适用的原会话匹配时换发两分钟核实票据，不重做宿主写入；否则 `409 CREATION_IN_PROGRESS` |
+| `ACCEPTED` | 在放置行上取共享锁，目标仍在本空间且不在垃圾箱才重放，否则 404 |
+| `ABORTED` | `409 CREATION_ABORTED`，不重新准备 |
+| `DELETED` | 404，不重建目标 |
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -268,6 +252,8 @@ block-beta
 
 ### `chat_space_schedule`
 
+[触发时间计算](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ScheduleTiming.java)用 Java 的 `ZoneId.of` 解析 `time_zone`。填写地区时区（如 `Asia/Shanghai`）时，按该地区的时区规则解释触发时刻。
+
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 定时排期唯一标识 |
@@ -292,7 +278,7 @@ block-beta
 
 ### `chat_space_schedule_creation`
 
-`schedule_id` 保存首次创建分配的数字排期 ID；客户端的 UUID 写入 `request_key`，用于在账号和空间范围内判定重放。
+`schedule_id` 保存首次创建分配的数字排期 ID；客户端的 UUID 写入 `request_key`，用于在账号和空间范围内判定重放。[创建服务](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceSchedules.java)对首次接纳的草稿计算 `request_hash`，不是对原始 HTTP 字节计算。省略 `catchUpMinutes` 和显式填写默认值 10 得到相同摘要；后续编辑不更新该摘要。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |

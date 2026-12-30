@@ -4,7 +4,7 @@
 
 ## 事前准入与固定锁序
 
-平台的准入服务 `SpaceAccess` 负责判断能否操作。它通过 `SpaceRelations` 查询成员、共享与会话位置，由 ChatSpace 实现查询。这样，平台不必直接依赖空间业务代码。
+平台的准入服务 [SpaceAccess](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/access/SpaceAccess.java) 负责判断能否操作。它通过 `SpaceRelations` 查询成员、共享与会话位置，由 ChatSpace 实现查询。这样，平台不必直接依赖空间业务代码。
 
 ### 资格判定规则
 
@@ -30,7 +30,24 @@
 
 目录检查、规则准备和临时附件（Temp）传输在数据库事务外完成。提交时在短事务内重新核对资格与相关版本。若加锁后发现资产所有者与准备加锁时不同，返回 `409 ASSET_OWNER_CHANGED`，可重新发起请求。
 
-例如提交与取消共享并发时，若提交先锁住共享记录，撤回要等提交事务结束，再处理已获准的运行；若撤回先完成，提交找不到共享记录，不能沿用之前的查询结果。
+提交与取消共享并发时，工作台上的选择还有效吗？对借用者来说，结果取决于提交锁内复核时共享是否仍存在。
+
+```mermaid
+---
+title: 撤回时序
+---
+sequenceDiagram
+  participant T as 回合提交
+  participant S as 空间数据库
+  participant R as 取消共享
+  T->>S: 锁定空间与共享并核验
+  R->>S: 请求空间写锁，等待
+  T->>S: 接纳回合并提交
+  S-->>R: 获得空间写锁
+  R->>S: 删除共享并提交
+```
+
+图中回合已经获准，[撤权处理](../../../server/apps/chat-space/src/main/java/fun/fengwk/kkstudio/chatspace/ChatSpaceRevocations.java)会触发执行期复核。反过来，若撤回先完成，提交时找不到共享记录，不能沿用预检结果。锁等待与已排队回合的停止分别见[空间并发测试](../../../server/apps/chat-space/src/test/java/fun/fengwk/kkstudio/chatspace/ChatSpacePostgresIntegrationTest.java)。
 
 ## 执行期 CLI 与公开分支委派
 
