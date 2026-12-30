@@ -131,6 +131,13 @@ public class SpaFallbackTest extends WebPostgresTestSupport {
   @Test
   public void shouldNotFallbackForNonGetOnSpaRoute() throws Exception {
     mockMvc.perform(post("/chats/123")).andExpect(status().is4xxClientError());
+    String route = "/chats/98765";
+    mockMvc.perform(head(route)).andExpect(status().isNotFound());
+    mockMvc
+        .perform(get(route))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString(INDEX_BODY_FRAGMENT)));
+    mockMvc.perform(head(route)).andExpect(status().isNotFound());
   }
 
   /** 带内容 hash 的构建产物可以按文件名永久缓存，重新部署不会改变同名文件的内容。 */

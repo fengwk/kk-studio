@@ -339,10 +339,25 @@
                                                 </not>
                                             </condition>
                                         </fail>
-                                        <fail message="distribution profile requires -Dkk-studio.ide.static=&lt;dir&gt; (run scripts/dev/package-distribution.sh)">
+                                        <loadfile property="ide.version" srcFile="${project.build.outputDirectory}/kk-studio-managed-runtime.json" encoding="UTF-8">
+                                            <filterchain>
+                                                <tokenfilter>
+                                                    <filetokenizer/>
+                                                    <replaceregex pattern='(?s).*"codeServerVersion"\s*:\s*"([^"]+)".*' replace="\1"/>
+                                                </tokenfilter>
+                                            </filterchain>
+                                        </loadfile>
+                                        <fail message="distribution profile requires -Dkk-studio.ide.static=&lt;dir&gt; with nonempty IDE entries for ${ide.version} (run scripts/dev/package-distribution.sh)">
                                             <condition>
                                                 <not>
-                                                    <available file="${kk-studio.ide.static}" type="dir"/>
+                                                    <resourcecount count="3">
+                                                        <fileset dir="${kk-studio.ide.static}/${ide.version}/lib/vscode/out" erroronmissingdir="false">
+                                                            <include name="vs/code/browser/workbench/workbench.js"/>
+                                                            <include name="vs/code/browser/workbench/workbench.css"/>
+                                                            <include name="nls.messages.js"/>
+                                                            <size value="0" when="more"/>
+                                                        </fileset>
+                                                    </resourcecount>
                                                 </not>
                                             </condition>
                                         </fail>

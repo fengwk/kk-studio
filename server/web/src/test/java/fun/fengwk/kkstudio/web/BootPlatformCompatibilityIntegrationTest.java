@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.servlet.ServletContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
@@ -17,7 +18,11 @@ import java.net.URI;
 import java.net.URL;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
@@ -95,12 +100,15 @@ class BootPlatformCompatibilityIntegrationTest extends WebPostgresTestSupport {
    */
   @Test
   void resolvedNettyArtifactsShareCentralPlatformVersion() throws Exception {
-    Map<String, String> artifactVersions = readResolvedNettyArtifactVersions();
+    var artifactVersions =
+        readResolvedNettyArtifactVersions(
+            getClass().getClassLoader().getResources(NETTY_VERSION_MANIFEST));
     assertFalse(
         artifactVersions.isEmpty(),
         "dependency management must resolve Netty for its direct users (AWS SDK netty-nio-client);"
             + " delete this assertion with the last Netty consumer");
-    Set<String> distinctVersions = new TreeSet<>(artifactVersions.values());
+    Set<String> distinctVersions = new TreeSet<>();
+    artifactVersions.values().forEach(distinctVersions::addAll);
     assertEquals(
         1,
         distinctVersions.size(),
@@ -112,13 +120,29 @@ class BootPlatformCompatibilityIntegrationTest extends WebPostgresTestSupport {
         "Boot 4.0.8 manages Netty 4.2.x, actual=" + nettyVersion + " for " + artifactVersions);
   }
 
+  @Test
+  void repeatedArtifactKeepsEveryVersion(@TempDir Path dir) throws Exception {
+    URL first =
+        Files.writeString(dir.resolve("first"), "netty-common.version=4.2.1.Final").toUri().toURL();
+    URL second =
+        Files.writeString(dir.resolve("second"), "netty-common.version=4.2.2.Final")
+            .toUri()
+            .toURL();
+    for (var order :
+        List.of(List.of(first, second), List.of(second, first), List.of(first, first))) {
+      var versions = readResolvedNettyArtifactVersions(Collections.enumeration(order));
+      assertEquals(
+          order.getFirst().equals(order.getLast())
+              ? Set.of("4.2.1.Final")
+              : Set.of("4.2.1.Final", "4.2.2.Final"),
+          versions.get("netty-common"));
+    }
+  }
+
   /** 汇总 classpath 上每个 Netty 构件自带清单里的 artifactId 与版本。 */
-  private static Map<String, String> readResolvedNettyArtifactVersions() throws Exception {
-    Map<String, String> artifactVersions = new TreeMap<>();
-    Enumeration<URL> manifests =
-        BootPlatformCompatibilityIntegrationTest.class
-            .getClassLoader()
-            .getResources(NETTY_VERSION_MANIFEST);
+  private static Map<String, Set<String>> readResolvedNettyArtifactVersions(
+      Enumeration<URL> manifests) throws Exception {
+    Map<String, Set<String>> artifactVersions = new TreeMap<>();
     while (manifests.hasMoreElements()) {
       Properties manifest = new Properties();
       try (InputStream in = manifests.nextElement().openStream()) {
@@ -126,9 +150,10 @@ class BootPlatformCompatibilityIntegrationTest extends WebPostgresTestSupport {
       }
       for (String key : manifest.stringPropertyNames()) {
         if (key.endsWith(NETTY_VERSION_SUFFIX)) {
-          artifactVersions.put(
-              key.substring(0, key.length() - NETTY_VERSION_SUFFIX.length()),
-              manifest.getProperty(key));
+          String artifact = key.substring(0, key.length() - NETTY_VERSION_SUFFIX.length());
+          artifactVersions
+              .computeIfAbsent(artifact, ignored -> new TreeSet<>())
+              .add(manifest.getProperty(key));
         }
       }
     }
