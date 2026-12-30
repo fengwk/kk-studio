@@ -4,7 +4,7 @@
 
 ## 实体关系与所有权规则
 
-配置一个 Agent 需要哪些已有资产？箭头指向被引用的配置。图中只画个人目录内的依赖，本地 Agent 还要绑定执行环境。
+配置一个 Agent 需要哪些已有资产？箭头指向被引用的配置。图中配置均属于同一用户。
 
 ```mermaid
 ---
@@ -14,9 +14,9 @@ flowchart TD
   A["内置 Agent"] -->|默认模型| M["单模型或模型组"]
   M -->|直接或经成员| P["上游服务"]
   A -->|可选| D["子 Agent"]
-  A -->|可选| S["个人技能"]
-  L["本地 Agent"] -->|可选| S
-  S --> R["技能仓库"]
+  L["本地 Agent"] --> E["执行环境"]
+  E -->|有序选择| S["技能包"]
+  E -->|有序选择| C["MCP 服务"]
 ```
 
 从空目录开始配置内置 Agent，先建 Provider，再建单模型，最后选择单模型或把多个成员编成组。模型组不保存自己的 Provider，每次调用使用所选成员绑定的服务。
@@ -48,36 +48,40 @@ Provider 仍绑定模型、模型仍被 Agent 或模型组引用时，删除返�
 
 ## Agent 定义、委派与直接删除
 
-- `builtin` 指定本人名下的 `defaultModelId`（单模型或模型组），可配置变体、系统提示词、工具、技能和子 Agent。
-- `local` 绑定本人的 `environmentId` 与主机上的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和技能，没有目录默认模型或系统提示词。`pi`、`dsh`、`bottega` 不接受非空 `launchArgs`。绑定不授予环境使用权。环境软删除后保留绑定，所有者需重新绑定才能继续使用。即使 Agent 已软删除，外键仍阻止物理删除其绑定的环境。
+- `builtin` 指定本人名下的 `defaultModelId`（单模型或模型组），可配置变体、系统提示词、工具和子 Agent。
+- `local` 绑定本人的 `environmentId` 与主机上的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs`，没有目录默认模型或系统提示词。`pi`、`dsh`、`bottega` 不接受非空 `launchArgs`。绑定不授予环境使用权。环境软删除后保留绑定，所有者需重新绑定才能继续使用。即使 Agent 已软删除，外键仍阻止物理删除其绑定的环境。
 
-**技能与工具分开选择。** 两种驱动都按顺序引用个人技能 ID，项目技能默认关闭，开启后同名时项目优先。即使未启用工具，内置 Agent 也会将宿主返回的非空技能清单加入系统提示词，只列名称、说明和位置，不预载正文或指定读取工具。本地 Agent 使用技能要求运行时支持追加系统提示词，`codebuddy`、`devin` 在保存时拒绝该配置。
+**共享只给指定用户。** `/api/platform/agents/{id}/shares` 与 `/api/platform/environments/{id}/shares` 由所有者 `GET` 列出受领人、`PUT /{userId}` 共享、`DELETE /{userId}` 撤销。受领人用 `DELETE /me` 退出。ID 必须为正，不能共享给自己；新增要求双方启用（否则 `ACCOUNT_UNAVAILABLE`），重复共享报 `409 ALREADY_SHARED`，删除不存在的关系报 `404`。用户工作台（Workbench）可选择借用资产，不能修改或转授。借用 Agent 使用其所有者的模型，不改变执行用户，也不附送环境资格。
+
+**CLI 权限分别设置。** `cliPermissions` 是不重复的 `READ`、`COLLABORATE`、`ORGANIZE`、`MANAGE_AGENT`、`MANAGE_SCHEDULE`、`MANAGE_RESOURCE`、`SHARE`、`DELETE` 子集，可为空，默认 `READ`。Agent 所有者设置上限；受领人在工作台用 Agent 共享路径下的 `GET /me/cli-permissions` 查有效集合，`PUT` 提交 `{cliPermissions}`。没有当前共享或超出上限不能写入（`CLI_NOT_GRANTED`）。运行时取两者交集，不从写权限推导读权限。
+
+**技能由环境选择。** Agent 只配置自身工具或原生运行时，不选择个人技能。内置 Agent 从宿主上下文取得技能清单，本地 Agent 保留原生发现。
 
 **委派按 ID 执行。** 父 Agent 只能选择同一所有者的子 Agent，不能引用自身，模型可见的子 Agent 名称必须唯一。保存时检查可确定的环境冲突，实际委派时再次检查本地子 Agent 的绑定与父执行环境是否一致，不一致返回 `LOCAL_ENVIRONMENT_MISMATCH`。模型从冻结的名称列表选择，执行目标由冻结的 Agent ID 确定。更新时只增删变化的关系，仅对移除的关系发布 `AgentDelegationRemoved`。
 
-**列表与线程展示。** `environmentReady` 表示绑定环境有可用路由。环境软删除后列表保留绑定 ID，不再填入环境名称和就绪值。活跃共享空间数由协作空间（ChatSpace）通过只读接口提供。线程按 Agent ID 读取当前名称，按当前模型配置和模型 ID 解析展示名与上下文上限。所有者停用不会隐藏名称。线程的环境名称取自执行身份中的环境 ID，尚无执行身份时为空。
+**列表与线程展示。** `environmentReady` 表示绑定环境有可用路由。环境软删除后列表保留绑定 ID，不再填入环境名称和就绪值。线程按 Agent ID 读取当前名称，按当前模型配置和模型 ID 解析展示名与上下文上限。所有者停用不会隐藏名称。线程的环境名称取自执行身份中的环境 ID，尚无执行身份时为空。
 
 ### 删除 Agent
 
 [Agent 服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentService.java)处理删除请求（`DELETE /api/platform/agents/{id}?expectedVersion=`）：
 
-1. 按所有者和 ID 锁定记录，记录不存在或已删除时返回 `404`。先检查版本，再检查入向委派；仍被其他活跃 Agent 引用为子代理时返回 `409 IN_USE`。通过后记录共享空间 ID，供删除后刷新。
-2. 在短事务内建立保存点，尝试物理删除。若外键阻止删除（例如定时任务或会话仍有引用），回滚到保存点，改写 `deleted_at`，清空 `default_model_id`，删除技能引用和出向委派关系。
-3. 活跃行的部分唯一索引释放名称。提交后 `AssetUnavailable(AGENT)` 的监听器清理共享、暂停定时任务并停止失权运行。
+1. 按所有者和 ID 锁定记录，记录不存在或已删除时返回 `404`。先检查版本，再检查入向委派；仍被其他活跃 Agent 引用为子代理时返回 `409 IN_USE`。通过后清除直接共享。
+2. 在短事务内建立保存点，尝试物理删除。若外键阻止删除（例如定时任务或会话仍有引用），回滚到保存点，改写 `deleted_at`，清空 `default_model_id`，删除出向委派关系。
+3. 活跃行的部分唯一索引释放名称。提交后 `AssetUnavailable(AGENT)` 的监听器暂停定时任务并停止失权运行。
 
-验证引用是否保留时，用[模型改名测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/model/ModelRenameIntegrationTest.java)检查组成员仍能解析原 ID，用 [Agent 集成测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentServicePostgresIntegrationTest.java)区分入向引用阻止删除、软删除释放出向关系和技能选择。
+验证引用是否保留时，用[模型改名测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/model/ModelRenameIntegrationTest.java)检查组成员仍能解析原 ID，用 [Agent 集成测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentServicePostgresIntegrationTest.java)区分入向引用阻止删除、软删除释放出向关系。
 
 ## 个人技能库
 
-Studio 从用户指定的 Git 仓库预览技能，只保存用户选中的路径。一个仓库的所有技能来自同一次提交，每个技能包持有一个存储引用。更新同一路径保留 ID，因此改名不会丢失 Agent 的选择。
+每位用户在同一 Git 仓库上只建一个技能包。预览后按 `SKILL.md` 中的名称选择技能，保存时固定同一提交，手动更新才读取新版本。环境按包 ID 引用，更新包无需重选。
 
-删除路径前展示引用它的 Agent。确认后，在同一事务中先由 Agent 仓储移除技能引用、递增受影响 Agent 的版本，再删除技能行并释放旧包。删除整个仓库不需要再访问上游。
+删除包前先从所有环境解除绑定。删除不访问上游，版本检查与存储引用释放在同一事务内完成。
 
-Server 只从公网 HTTPS 地址读取提交树，不检出工作区或执行仓库脚本。私有仓库的令牌只交给 Server，Daemon 只收到技能包。技能脚本会在使用它的环境中运行；共享 Agent 时也允许把所选技能安装到该空间的环境。`SKILL.md` 的 `name` 拒绝 U+0000，`description` 入库前将 U+0000 替换为 U+FFFD。具体请求和限制见[技能库与同步规格](l3-harness-platform-spec.md)。
+Server 只从公网 HTTPS 地址读取提交树，不检出工作区或执行仓库脚本。私有仓库令牌只交给 Server。技能脚本在宿主中运行，借用环境也能使用所选包，不能把包变量视为对执行用户保密。具体请求和限制见[技能库与同步规格](l3-harness-platform-spec.md#技能库与同步)。
 
 ## 运行时工具目录契约与 HTTP 入口
 
-以下路径以 `/api/platform` 为前缀。`/providers`、`/models`、`/agents` 提供个人资产列表、新建、更新与删除，`/skill-repositories` 管理个人技能库。配置模型时要区分三种查询：
+以下路径以 `/api/platform` 为前缀。`/providers`、`/models`、`/agents` 提供个人资产列表、新建、更新与删除，`/skill-packages` 管理个人技能库。配置模型时要区分三种查询：
 
 - **上游实际列表**：`GET /providers/{name}/remote-models` 按出站安全策略请求该 Provider。参数错误按校验错误处理，远端请求失败按上游错误处理。
 - **草稿能力和价格**：`GET /models/capabilities` 根据 `providerName` 对应的协议、地址与 `modelId` 在本地推导提示缓存选项，不要求已保存模型，也不探测上游。`POST /models/pricing-preview` 预览计价。
@@ -93,7 +97,7 @@ Server 只从公网 HTTPS 地址读取提交树，不检出工作区或执行仓
 
 ## 目录导入与导出
 
-`/api/me/config-sync` 只处理当前用户的配置，用于把选定目录迁移到另一账号或部署。`GET` 列出可选项，`POST /export` 把选择及所需依赖导出为 `kk-studio-user-config-v1` YAML。文件按业务名称引用目录（插件按 `pluginId`），不带数据库 ID、并发版本、运行状态或秘密值。选中模型组会纳入成员与 Provider；选中 Agent 会纳入其模型、环境和子 Agent 等依赖。技能按名称匹配目标账号已有的技能库，不随文件安装。
+`/api/me/config-sync` 只处理当前用户的配置，用于把选定目录迁移到另一账号或部署。`GET` 列出可选项，`POST /export` 把选择及所需依赖导出为 `kk-studio-user-config-v1` YAML。文件按业务名称引用目录（插件按 `pluginId`），不带数据库 ID、并发版本、运行状态或秘密值。选中模型组会纳入成员与 Provider；选中 Agent 会纳入其模型、环境和子 Agent 等依赖。环境按名称引用 MCP 服务和技能包；导入新包时重新获取仓库内容。
 
 先用 `POST /check-import` 预检，再用 `POST /import` 提交。导入不覆盖同名资产：有冲突时须以 `keepExisting: true` 确认保留，并原样提交当前 `confirmedConflicts` 集合；集合已变时返回 `409 CONFIG_SYNC_CONFLICTS`，须重新预检。冲突识别按归一化业务名称（插件 ID 精确匹配）；手工编辑 YAML 时，Provider 和模型引用使用目标目录或同一文件中的确切名称拼写，不要依赖大小写或 Unicode 写法差异仍能解析依赖。
 

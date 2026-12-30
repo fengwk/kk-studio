@@ -1,6 +1,6 @@
 # Platform
 
-用户在协作空间（ChatSpace）里发消息时，谁决定能否使用共享 Agent？ChatSpace 保存成员与共享关系，Platform 核对账号、Agent 和执行环境（Environment）的使用资格，再把消息交给 Harness 执行内核推进。
+用户在协作空间（Space）里发消息时，Studio 模块核实空间成员关系，Platform 管理账号、Agent 和执行环境（Environment），检查本人所有权或面向本人的直接共享，再把消息交给 Harness 执行内核推进。
 
 在 Server 的五层架构中，**整个 Platform 位于第三层**。下图的 L1、L2、L3 只表示 [`platform-runtime`](../../../server/platform/runtime/pom.xml) 内部的层次，箭头指向被依赖的一方。
 
@@ -28,7 +28,7 @@ flowchart TD
 
 Harness 决定对话分支（Thread）下一步应做什么。平台把命令和历史写入数据库，分发任务，接通模型、工具和宿主机，并把进展推给订阅者。平台还负责子任务、人工交互，以及浏览器与宿主机之间的数据授权和中继。会话既可使用已有宿主目录，也可由宿主管理工作区；后者按分支解析实际目录，而不是读取会话的共享目录。
 
-**能看到会话、能发起回合、能继续原回合是三个不同的问题。** 例如，空间成员可以查看同一分支，但不能替另一位发起人审批工具；执行期 CLI 也按实际执行用户和目标空间检查业务权限，不因来自 Agent 或 Shell 而获得额外权限。发起回合要分别取得 Agent 和环境的使用权，撤销后重新共享不会让失权的旧回合继续。
+**能看到会话、能发起回合、能继续原回合是三个不同的问题。** 例如，空间成员可以查看同一分支，但不能替另一位发起人审批工具；执行期 CLI 也按实际执行用户和目标空间检查业务权限，不因来自 Agent 或 Shell 而获得额外权限。发起回合要分别取得 Agent 和环境的使用权，继续执行按复核时的授权判断。
 
 - [回合从接纳到停止](l3-harness-platform.md)解释任务在哪个节点执行、断线后从哪里恢复、撤权后如何确认退出。
 - [执行适配规格](l3-harness-platform-spec.md)列出 HTTP 接口、事务锁序、任务类型、传输限额与授权复核规则。
@@ -45,16 +45,16 @@ Server 在取得数据库发号资格后才分配业务 ID；发号资格与跨�
 | --- | --- |
 | 账号是否启用、登录是否有效 | 账号域的 `user_account` 和 `user_login_session` |
 | 部署设置是否保存、运行时是否采用 | `system_setting` 的版本与各节点的本地快照 |
-| 共享 Agent 是否可用 | 目录中的定义与所有者状态，加上 ChatSpace 提供的空间关系 |
+| 共享 Agent 是否可用 | 目录中的定义、双方账号状态与所有者对发起人的直接共享 |
 | 任务能否送到宿主 | 数据库中的节点和连接租约，以及持有节点内存中的连接句柄 |
 
 执行进度持久化，并发槽位留在节点内存中，宿主进程是否退出还要看退出证据。各层的写入归属、字段和索引见 [Platform 数据模型](data-model.md)。
 
 ## 服务如何装配
 
-Spring Boot 通过 [自动配置声明](../../../server/platform/runtime/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports)加载 [PlatformAutoConfiguration](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/PlatformAutoConfiguration.java)，扫描平台包。[WebApplication](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/WebApplication.java) 在应用入口导入 ChatSpace、环境集群和 Daemon 中继配置。
+Spring Boot 通过 [自动配置声明](../../../server/platform/runtime/src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports)加载 [PlatformAutoConfiguration](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/PlatformAutoConfiguration.java)，扫描平台包。[WebApplication](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/WebApplication.java) 在应用入口导入 Studio 模块、环境集群和 Daemon 中继配置。
 
-例如，平台定义查询空间关系的接口，由 ChatSpace 提供实现。这样平台可以检查共享资格，无需依赖 `apps/*`。[仓库结构检查](../../../scripts/dev/verify/repository/check.mjs)禁止底层依赖上层，也禁止 Java 包之间形成循环。
+例如，平台定义查询成员关系的接口，由 Studio 模块提供实现。这样平台可以检查空间资格，无需依赖上层实现。[仓库结构检查](../../../scripts/dev/verify/repository/check.mjs)禁止底层依赖上层，也禁止 Java 包之间形成循环。
 
 ---
 

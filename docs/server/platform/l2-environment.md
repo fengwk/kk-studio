@@ -29,7 +29,7 @@ flowchart TD
 
 租约有效的 `CONNECTING` 和 `READY` 都返回 `409`（`reason = ENVIRONMENT_ONLINE`），须先断开。离线后，[删除事务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java)先通过 Work 只读接口查 `durable_work.route_key`，因为它没有环境外键。尝试物理删除时，只有历史会话、定时任务、临时上传等导致的外键冲突（`23503`）才转软删除。
 
-两种删除都返回 `204`。软删除保留行，清空注册令牌摘要、绑定码摘要与期限，隐藏卡片并释放名称。事务内登记 `environment_deleted` 通知并发布环境失效事件；提交后断开残留连接、通知 IDE，监听器清理共享、暂停定时任务并停止失权运行。
+两种删除都返回 `204`。软删除保留行，清空注册令牌摘要、绑定码摘要与期限，隐藏卡片并释放名称。事务内登记 `environment_deleted` 通知并发布环境失效事件；同一事务清除直接共享。提交后断开残留连接、通知 IDE，监听器暂停定时任务并停止失权运行。
 
 ## 在线路由租约、账号停用与宿主配置
 
@@ -58,7 +58,9 @@ flowchart TD
 
 卡片的备注与 Daemon 配置分别存储在 `description` 和 `config`。所有者通过 `PUT /api/platform/environments/{id}` 提交 `expectedVersion`，也可设置 `relayOnly`：非所有者使用该卡片时，受此策略检查的文件直连和环境间直连禁用，仍可使用中继；涉及两张卡片的直连分别检查源和目标。它不改变执行权、管理权或连接租约。
 
-- **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
+- **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、普通变量与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。`variables` 按键提交 `KEEP`、`SET`、`CLEAR`，读取只返回配置状态。
+- **有序绑定**：创建和更新以 `mcpServerIds`、`skillPackageIds` 提交完整列表，分别按 ID 升序共享锁定本人的 MCP 服务和技能包，再写卡片与选择顺序。拒绝重复或非正十进制 ID，找不到本人资产报 `404`。普通变量可被包变量覆盖，同名时后选的包优先，系统保留变量优先级最高。MCP 进程不继承技能包变量或其他服务的私有变量。
+- **个人 MCP 目录**：`/api/platform/mcp-servers` 支持 `GET` 列表、`POST {name,config,secretPatch?}` 创建；`/{mcpServerId}` 支持 `GET`、`PUT`（另带 `expectedVersion`）和 `DELETE ?expectedVersion=`。`secretPatch` 单独修改环境变量与请求头，读取只给出 `env.<key>`、`headers.<key>` 配置状态。更新同步刷新引用环境的配置，仍有引用时删除报 `409 MCP_SERVER_IN_USE`。借用环境可运行其服务，但不获得目录管理权。
 - **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
 
@@ -73,7 +75,7 @@ flowchart TD
 
 ## 主机软件与平台技能
 
-Environment 根据本机软件和随包实现提供 Runtime。平台的类型目录只限定可以适配哪些程序；Server 不建 Runtime 表，不把探测结果当作持续有效的执行资格。访问以下接口需要当前环境的有效所有者身份，空间共享的执行权不包含管理权。路径相对 `/api/platform/environments/{environmentId}`。
+Environment 根据本机软件和随包实现提供 Runtime。平台的类型目录只限定可以适配哪些程序；Server 不建 Runtime 表，不把探测结果当作持续有效的执行资格。访问以下接口需要当前环境的有效所有者身份，直接共享的执行权不包含管理权。路径相对 `/api/platform/environments/{environmentId}`。
 
 | 请求 | 内容 |
 | --- | --- |
@@ -82,9 +84,9 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 | `GET /local-runtimes` | 查询安装状态、版本、支持状态与原生角色能力，不安装或升级软件。 |
 | `POST /local-runtimes/{runtime}/inventory` | 指定绝对 `cwd` 和 `kind`（`models`、`skills`、`commands`、`tools` 或 `mcpServers`）。显式发起，可能加载原生插件。结果区分 `ok`、`unsupported`、`unavailable`，`partial` 标识不完整；最多 256 项，不下发原生配置或凭据。 |
 | `GET /installed-skills` | 只读查看当前安装清单，每项含 `id`、`name` 和 `sha256`。 |
-| `POST /sync-skills` | 无请求体。更新已安装且仍允许的技能，删除其余安装项，返回实际清单。 |
+| `POST /sync-skills` | 无请求体。安装或更新已选包，删除其余安装项，返回实际清单。 |
 
-环境所有者才能管理该环境的技能副本。每轮有宿主的消息在读取 Agent 上下文前同步选中的技能；手动同步和仓库更新只刷新已安装项，不预装。上线、取消勾选、删除和共享关系变更会触发清理，只对在线（READY）的环境执行。通知可能丢失，每次同步都从数据库重新计算保留名单。共享 Agent 不会让该 Agent 所有者的其他技能自动获得保留资格。精确范围和同步失败处理见[技能库与同步](l3-harness-platform-spec.md#技能库与同步)。
+环境所有者管理技能包副本。更新包或更改绑定后，提交后的后台任务尝试刷新 `READY` 环境；上线和手动同步也按当前环境选择重新计算安装清单。共享 Agent 不影响清单。精确范围和同步失败处理见[技能库与同步](l3-harness-platform-spec.md#技能库与同步)。
 
 ## 一次性绑定码、安装卸载脚本与在线升级
 
@@ -107,7 +109,7 @@ Environment 根据本机软件和随包实现提供 Runtime。平台的类型目
 
 ## 受管 IDE 的连接边界
 
-受管 IDE 需要当前 `READY` 的 Daemon、匹配的 `ide` 能力和受管版本，以及独立的 IDE Origin。打开视图时核对环境使用权（包括当前空间中的有效共享），建立与本次 Studio 登录会话及视图绑定关联的授权；这不授予卡片配置或升级权。IDE 静态资源由 Server 在 IDE Origin 提供，页面及宿主动态接口转发给持有连接的 Daemon，编辑器数据走单独的数据通道。
+受管 IDE 需要当前 `READY` 的 Daemon、匹配的 `ide` 能力和受管版本，以及独立的 IDE Origin。打开视图时核对环境使用权（包括对本人的有效直接共享），建立与本次 Studio 登录会话及视图绑定关联的授权；这不授予卡片配置或升级权。IDE 静态资源由 Server 在 IDE Origin 提供，页面及宿主动态接口转发给持有连接的 Daemon，编辑器数据走单独的数据通道。
 
 打开视图收到 `409 IDE_ORIGIN_UNAVAILABLE` 时，先核对 `kk-studio.ide.origin` 与浏览器实际访问的 Studio 地址。HTTPS 要求同站点、不同主机名的 HTTPS Origin；本地或局域网 HTTP 要求同主机、不同端口。默认本地部署用 `127.0.0.1`，不要混用 `localhost` 和该 IP。
 
