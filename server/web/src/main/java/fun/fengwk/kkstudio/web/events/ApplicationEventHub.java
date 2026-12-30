@@ -88,7 +88,6 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.EnvironmentChanged,
           Signal.ChatSpaceChanged,
           Signal.ChatSpaceTreeSnapshot,
-          Signal.ChatSpaceTreeSnapshotFailed,
           Signal.ChatSpaceTreeDelta,
           Signal.ChatSpaceTreeChanged,
           Signal.ChatSpacesChanged,
@@ -136,8 +135,6 @@ final class ApplicationEventHub implements AutoCloseable {
     record ChatSpaceChanged() implements Signal {}
 
     record ChatSpaceTreeSnapshot(ChatSpaceTreeDTO snapshot) implements Signal {}
-
-    record ChatSpaceTreeSnapshotFailed() implements Signal {}
 
     record ChatSpaceTreeDelta(ChatSpaceTreeEventPublisher.Delta delta) implements Signal {}
 

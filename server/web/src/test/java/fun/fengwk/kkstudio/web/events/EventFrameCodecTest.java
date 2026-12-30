@@ -69,8 +69,13 @@ class EventFrameCodecTest {
   private static final String PUBLIC_KEY = "A".repeat(43);
 
   private static String event(ResourceKey key, Signal signal) {
+    return event(key, signal, null);
+  }
+
+  private static String event(ResourceKey key, Signal signal, String subscriptionId) {
     return new String(
-        EventFrameBuffer.encode(Integer.MAX_VALUE, CODEC.event(key, signal)).orElseThrow(),
+        EventFrameBuffer.encode(Integer.MAX_VALUE, CODEC.event(key, signal, subscriptionId))
+            .orElseThrow(),
         StandardCharsets.UTF_8);
   }
 
@@ -135,32 +140,33 @@ class EventFrameCodecTest {
   }
 
   @Test
-  void chatSpaceTreeDeltaUsesTheDurableCursorEnvelope() {
+  void directoryDeltaCarriesOnlyItsSubscriptionIdentity() {
     assertEquals(
         new EventFrameCodec.SubscriptionFrame(
             EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACE_TREE_KEY, null, "17", null),
         CODEC.decode(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
                 + CHAT_SPACE
-                + "\"},\"afterTreeVersion\":\"17\"}"));
+                + "\"},\"subscriptionId\":\"17\"}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             CODEC.decode(
                 "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
                     + CHAT_SPACE
-                    + "\"},\"afterTreeVersion\":\"017\"}"));
+                    + "\"},\"afterTreeVersion\":\"17\"}"));
     assertEquals(
         "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
             + CHAT_SPACE
-            + "\"},\"name\":\"delta\",\"cursor\":\"18\",\"data\":{\"fromCursor\":\"17\",\"groups\":[],\"sessions\":[],\"removedGroupIds\":[\""
+            + "\"},\"name\":\"delta\",\"subscriptionId\":\"17\",\"data\":{\"groups\":[],\"sessions\":[],\"removedGroupIds\":[\""
             + CHAT_GROUP
             + "\"],\"removedSessionIds\":[]}}",
         event(
             CHAT_SPACE_TREE_KEY,
             new Signal.ChatSpaceTreeDelta(
                 new ChatSpaceTreeEventPublisher.Delta(
-                    "18", "17", List.of(), List.of(), List.of(CHAT_GROUP), List.of()))));
+                    List.of(), List.of(), List.of(CHAT_GROUP), List.of())),
+            "17"));
   }
 
   @Test
@@ -385,19 +391,13 @@ class EventFrameCodecTest {
         IllegalArgumentException.class, () -> CODEC.p2pAnswer(signal, "answer", "failure"));
   }
 
-  /** 测试意图：游标在 wire 上是 canonical 十进制字符串；极值（long 上限、超过 double 精确整数范围的值）逐字符保留， 不经任何浮点往返。 */
   @Test
-  void chatSpaceTreeRetainsExactExtremeCursorStrings() {
-    String expectedMaxCursor =
-        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
-            + CHAT_SPACE
-            + "\"},\"cursor\":\"9223372036854775807\"}";
-    assertEquals(expectedMaxCursor, CODEC.subscribed(CHAT_SPACE_TREE_KEY, Long.MAX_VALUE));
+  void directoryAckDoesNotCarryACursor() {
     assertEquals(
         "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space-tree\",\"id\":\""
             + CHAT_SPACE
-            + "\"},\"cursor\":\"9007199254740993\"}",
-        CODEC.subscribed(CHAT_SPACE_TREE_KEY, 9007199254740993L));
+            + "\"},\"subscriptionId\":\"3\"}",
+        CODEC.directorySubscribed(CHAT_SPACE_TREE_KEY, "3"));
   }
 
   @Test

@@ -1,22 +1,21 @@
 import { queryOptions } from '@tanstack/react-query'
-import type { ChatSpaceTreeDelta } from '@/platform/app-events/chat-space-protocol'
+import type { ChatSpaceTreeDelta, ChatSpaceTreeSnapshot } from '@/platform/app-events/chat-space-protocol'
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import type { TreeRow } from './resource-tree'
 import { chatSpaceKeys } from './queries'
 import { getChatSpaceTree } from './chat-space-api'
 
 export function applyChatSpaceTreeDelta(
-  current: ChatSpaceTreeDTO,
+  current: ChatSpaceTreeSnapshot,
   delta: ChatSpaceTreeDelta,
-  cursor: string,
-): ChatSpaceTreeDTO {
+): ChatSpaceTreeSnapshot {
   const groups = new Map(current.groups.map(group => [group.id, group]))
   const sessions = new Map(current.sessions.map(item => [item.id, item]))
   for (const id of delta.removedGroupIds) groups.delete(id)
   for (const id of delta.removedSessionIds) sessions.delete(id)
   for (const group of delta.groups) groups.set(group.id, group)
   for (const item of delta.sessions) sessions.set(item.id, item)
-  return { treeVersion: cursor, groups: [...groups.values()], sessions: [...sessions.values()] }
+  return { groups: [...groups.values()], sessions: [...sessions.values()] }
 }
 
 /** Reflect a confirmed rename immediately before the WebSocket tree delta arrives. */

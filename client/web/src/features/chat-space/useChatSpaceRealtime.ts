@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
+import { isNotFoundError } from '@/shared/api/client'
 import { useApplicationEvents } from '@/platform/app-events'
 import { useResourceSync } from '@/platform/app-events/useResourceSync'
-import type { ChatSpaceTreeDelta } from '@/platform/app-events/chat-space-protocol'
+import type { ChatSpaceTreeDelta, ChatSpaceTreeSnapshot } from '@/platform/app-events/chat-space-protocol'
 import { chatSpaceKeys } from './queries'
 import { applyChatSpaceTreeDelta } from './chat-space-tree-query'
 import { getChatSpaceTree } from './chat-space-api'
 
-type SnapshotRecovery = { controller: AbortController; through?: string; needsFollowUp: boolean }
+type SnapshotRecovery = { controller: AbortController; needsFollowUp: boolean }
 type RecoveryStatus = 'idle' | 'failed' | 'retrying'
 
 /** ChatSpace metadata remains a separate resource; the directory is projected from its tree stream. */
@@ -16,30 +16,28 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
   const query = useQueryClient()
   const events = useApplicationEvents()
   const treeResource = { kind: 'chat-space-tree', id: spaceId } as const
-  const restartingRef = useRef(false)
-  const awaitingRestartSnapshotRef = useRef(false)
-  const restartBaseVersionRef = useRef<string | null | undefined>(undefined)
+  const mode = useRef<'awaiting' | 'live' | 'http'>('awaiting')
   const snapshotRecoveryRef = useRef<SnapshotRecovery | undefined>(undefined)
   const accessLostRef = useRef(false)
   const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus>('idle')
-  const abortSnapshotRecovery = useCallback(() => {
+  const resetSubscription = useCallback(() => {
+    mode.current = 'awaiting'
     snapshotRecoveryRef.current?.controller.abort()
     snapshotRecoveryRef.current = undefined
   }, [])
+  const clearTree = () => query.resetQueries({ queryKey: chatSpaceKeys.tree(spaceId), exact: true })
   const reportAccessLost = () => {
     if (accessLostRef.current) return
     accessLostRef.current = true
-    abortSnapshotRecovery()
+    resetSubscription()
+    void clearTree()
     onAccessLost?.()
   }
   useEffect(() => {
-    restartingRef.current = false
-    awaitingRestartSnapshotRef.current = false
-    restartBaseVersionRef.current = undefined
     accessLostRef.current = false
     setRecoveryStatus('idle')
-    return abortSnapshotRecovery
-  }, [abortSnapshotRecovery, spaceId])
+    return resetSubscription
+  }, [resetSubscription, spaceId])
 
   const invalidateMetadata = () => query.invalidateQueries({
     queryKey: chatSpaceKeys.space(spaceId),
@@ -54,95 +52,68 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
     },
   })
 
-  const restartBaseline = useCallback(() => {
-    const cached = query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))
-    restartingRef.current = true
-    awaitingRestartSnapshotRef.current = true
-    restartBaseVersionRef.current = cached?.treeVersion ?? null
-    events.restartResource({ kind: 'chat-space-tree', id: spaceId })
-  }, [events, query, spaceId])
   const restartTree = useCallback(() => {
-    if (restartingRef.current) return
-    restartBaseline()
-  }, [restartBaseline])
-  const saveSnapshot = useCallback((snapshot: ChatSpaceTreeDTO, cursor: string, allowOlder = awaitingRestartSnapshotRef.current) => {
-    const cached = query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))
-    if (cached != null && BigInt(cursor) < BigInt(cached.treeVersion)) {
-      const canReplaceRestartBaseline = allowOlder && cached.treeVersion === restartBaseVersionRef.current
-      if (!canReplaceRestartBaseline) return
-    }
-    restartingRef.current = false
-    awaitingRestartSnapshotRef.current = false
-    restartBaseVersionRef.current = undefined
-    query.setQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId), snapshot)
-  }, [query, spaceId])
-  const recoverSnapshot = useCallback(function recoverSnapshot() {
-    if (snapshotRecoveryRef.current != null) return
+    if (accessLostRef.current) return
+    resetSubscription()
+    events.restartResource({ kind: 'chat-space-tree', id: spaceId })
+  }, [events, resetSubscription, spaceId])
+  const saveSnapshot = ({ groups, sessions }: ChatSpaceTreeSnapshot) => {
+    query.setQueryData<ChatSpaceTreeSnapshot>(chatSpaceKeys.tree(spaceId), { groups, sessions })
+  }
+  const recoverSnapshot = () => {
+    if (snapshotRecoveryRef.current != null || accessLostRef.current) return
     const recovery: SnapshotRecovery = { controller: new AbortController(), needsFollowUp: false }
     snapshotRecoveryRef.current = recovery
-    const { signal } = recovery.controller
-    void getChatSpaceTree(spaceId, signal).then(snapshot => {
-      if (signal.aborted) return
-      saveSnapshot(snapshot, snapshot.treeVersion, false)
-      setRecoveryStatus('idle')
-      const latest = query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))
-      if (recovery.through != null && BigInt(latest?.treeVersion ?? snapshot.treeVersion) < BigInt(recovery.through)) restartTree()
+    void getChatSpaceTree(spaceId, recovery.controller.signal).then(snapshot => {
+      if (snapshotRecoveryRef.current !== recovery) return
+      if (!recovery.needsFollowUp) {
+        saveSnapshot(snapshot)
+        setRecoveryStatus('idle')
+      }
     }, error => {
-      if (!signal.aborted) {
-        console.error('ChatSpace tree snapshot recovery failed', error)
-        restartingRef.current = false
-        awaitingRestartSnapshotRef.current = false
-        restartBaseVersionRef.current = undefined
+      if (snapshotRecoveryRef.current !== recovery) return
+      if (isNotFoundError(error)) reportAccessLost()
+      else {
+        void clearTree()
         setRecoveryStatus('failed')
       }
     }).finally(() => {
       if (snapshotRecoveryRef.current !== recovery) return
       snapshotRecoveryRef.current = undefined
-      if (!signal.aborted && recovery.needsFollowUp) recoverSnapshot()
+      if (recovery.needsFollowUp) recoverSnapshot()
     })
-  }, [query, spaceId, saveSnapshot, restartTree])
+  }
   const retrySnapshotRecovery = useCallback(() => {
-    abortSnapshotRecovery()
     setRecoveryStatus('retrying')
-    restartBaseline()
-  }, [abortSnapshotRecovery, restartBaseline])
+    restartTree()
+  }, [restartTree])
 
   useResourceSync(treeResource, {
     sync: () => undefined,
     syncOnSubscribed: false,
-    getAfterTreeVersion: () => query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))?.treeVersion,
-    onSubscribed: () => {
-      abortSnapshotRecovery()
-      restartingRef.current = false
-      setRecoveryStatus('idle')
-    },
-    onEvent: (name, data, cursor) => {
-      if (name === 'snapshot' && cursor != null) {
-        abortSnapshotRecovery()
-        saveSnapshot(data as ChatSpaceTreeDTO, cursor)
+    onSubscriptionReset: resetSubscription,
+    onEvent: (name, data) => {
+      if (accessLostRef.current) return
+      if (name === 'snapshot' && mode.current === 'awaiting') {
+        mode.current = 'live'
+        saveSnapshot(data as ChatSpaceTreeSnapshot)
         setRecoveryStatus('idle')
-      } else if (name === 'delta' && cursor != null) {
-        const recovery = snapshotRecoveryRef.current
-        if (recovery != null && !recovery.controller.signal.aborted) {
-          recovery.through = cursor
-          return
-        }
-        if (restartingRef.current) return
-        const delta = data as ChatSpaceTreeDelta
-        const current = query.getQueryData<ChatSpaceTreeDTO>(chatSpaceKeys.tree(spaceId))
-        const currentCursor = current?.treeVersion
-        if (currentCursor != null && BigInt(cursor) <= BigInt(currentCursor)) return
-        if (current == null || currentCursor == null || delta.fromCursor !== currentCursor) {
+      } else if (name === 'delta' && mode.current !== 'http') {
+        const key = chatSpaceKeys.tree(spaceId)
+        const current = query.getQueryData<ChatSpaceTreeSnapshot>(key)
+        if (mode.current !== 'live' || current == null) {
           restartTree()
           return
         }
-        awaitingRestartSnapshotRef.current = false
-        restartBaseVersionRef.current = undefined
-        query.setQueryData(chatSpaceKeys.tree(spaceId), applyChatSpaceTreeDelta(current, delta, cursor))
+        query.setQueryData(key, applyChatSpaceTreeDelta(current, data as ChatSpaceTreeDelta))
       }
     },
-    onResync: restartTree,
+    onResync: () => {
+      void clearTree()
+      restartTree()
+    },
     onSnapshotRef: () => {
+      mode.current = 'http'
       const recovery = snapshotRecoveryRef.current
       if (recovery != null) recovery.needsFollowUp = true
       else recoverSnapshot()
@@ -150,10 +121,7 @@ export function useChatSpaceRealtime(spaceId: string, onAccessLost?: () => void)
     onError: code => {
       if (code === 'RESOURCE_NOT_FOUND') reportAccessLost()
       else {
-        abortSnapshotRecovery()
-        restartingRef.current = false
-        awaitingRestartSnapshotRef.current = false
-        restartBaseVersionRef.current = undefined
+        void clearTree()
         setRecoveryStatus('failed')
       }
     },

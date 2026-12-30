@@ -36,6 +36,8 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceTreeProjection;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -154,6 +156,7 @@ class ClientWebSocketHandlerTest {
   private ScheduledExecutorService snapshotScheduler;
   private HarnessThreadService treeThreadService;
   private ThreadTreeEventPublisher threadTreePublisher;
+  private ChatSpaceTreeProjection directoryProjection;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
@@ -245,6 +248,7 @@ class ClientWebSocketHandlerTest {
     doReturn(mock(ScheduledFuture.class))
         .when(heartbeatScheduler)
         .scheduleAtFixedRate(any(Runnable.class), anyLong(), anyLong(), any(TimeUnit.class));
+    directoryProjection = mock(ChatSpaceTreeProjection.class);
     accounts = mock(StudioAccountService.class);
     treeThreadService = mock(HarnessThreadService.class);
     when(treeThreadService.getTree(any(StudioPrincipal.class), any(UUID.class)))
@@ -282,7 +286,7 @@ class ClientWebSocketHandlerTest {
             chatSpaceAccess,
             harnessVisibility,
             relays,
-            null,
+            new ChatSpaceTreeEventPublisher(directoryProjection),
             threadTreePublisher,
             treeExecutor,
             Runnable::run);
@@ -1125,6 +1129,206 @@ class ClientWebSocketHandlerTest {
     assertEquals(1, recorder.sent.size());
     assertTrue(recorder.sent.getFirst().contains("RESOURCE_NOT_FOUND"));
     verify(executionTree, never()).subscribe(any(), any());
+  }
+
+  @Test
+  void directoryReadsAfterListeningAndCoalescesHintsDuringProjection() throws Exception {
+    var tasks = new ArrayDeque<Runnable>();
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, tasks::add);
+    var second = directory("second");
+    when(directoryProjection.project(EVENT_NODE, THREAD))
+        .thenAnswer(
+            ignored -> {
+              chatSpaceNotifications.onNotification(THREAD.toString());
+              return directory("initial");
+            })
+        .thenAnswer(
+            ignored -> {
+              chatSpaceNotifications.onNotification(THREAD.toString());
+              chatSpaceNotifications.onNotification(THREAD.toString());
+              return directory("first");
+            })
+        .thenReturn(second);
+    connection = openEvents();
+    subscribeDirectory("1");
+    assertDirectoryFrame(0, "subscribed", "1");
+    recorder.complete(0);
+    assertDirectoryEvent(1, "snapshot", "1", "initial");
+    recorder.complete(1);
+    assertEquals(1, tasks.size());
+    tasks.remove().run();
+    assertTrue(tasks.isEmpty());
+    assertDirectoryEvent(2, "delta", "1", "first");
+    recorder.complete(2);
+    assertDirectoryEvent(3, "delta", "1", "second");
+  }
+
+  @Test
+  void directoryInterruptionAndProjectionFailureRequireNewSnapshots() throws Exception {
+    var before = directory("before");
+    var afterInterruption = directory("after interruption");
+    var afterFailure = directory("after failure");
+    when(directoryProjection.project(EVENT_NODE, THREAD))
+        .thenReturn(before, afterInterruption)
+        .thenThrow(new IllegalStateException("projection failed"))
+        .thenReturn(afterFailure);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    recorder.complete(1);
+    chatSpaceNotifications.onResync();
+    assertDirectoryFrame(2, "resync", "1");
+    recorder.complete(2);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    verify(directoryProjection, times(1)).project(EVENT_NODE, THREAD);
+    subscribeDirectory("2");
+    recorder.complete(3);
+    assertDirectoryEvent(4, "snapshot", "2", "after interruption");
+    recorder.complete(4);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertDirectoryFrame(5, "resync", "2");
+    recorder.complete(5);
+    subscribeDirectory("3");
+    recorder.complete(6);
+    assertDirectoryEvent(7, "snapshot", "3", "after failure");
+  }
+
+  @Test
+  void oldDirectoryProjectionCannotDeliverAfterResubscribe() throws Exception {
+    var tasks = new ArrayDeque<Runnable>();
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, tasks::add);
+    var before = directory("old baseline");
+    var late = directory("late old delta");
+    var fresh = directory("new baseline");
+    when(directoryProjection.project(EVENT_NODE, THREAD))
+        .thenReturn(before)
+        .thenAnswer(
+            ignored -> {
+              handleMessage(
+                  textMessage(
+                      "{\"type\":\"unsubscribe\",\"resource\":" + directoryResource() + "}"));
+              subscribeDirectory("2");
+              return late;
+            })
+        .thenReturn(fresh);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    recorder.complete(1);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    tasks.remove().run();
+    assertDirectoryFrame(2, "subscribed", "2");
+    recorder.complete(2);
+    assertDirectoryEvent(3, "snapshot", "2", "new baseline");
+    recorder.complete(3);
+    assertEquals(4, recorder.sent.size());
+  }
+
+  @Test
+  void directoryRevocationDiscardsQueuedDeltaAndTerminatesSubscription() throws Exception {
+    var before = directory("before");
+    var next = directory("must not be sent");
+    when(directoryProjection.project(EVENT_NODE, THREAD)).thenReturn(before, next);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertEquals(1, recorder.pending.size());
+    when(chatSpaceAccess.isMember(EVENT_NODE, THREAD)).thenReturn(false);
+    recorder.complete(1);
+    assertEquals("RESOURCE_NOT_FOUND", assertDirectoryFrame(2, "error", "1").get("code").asText());
+    recorder.complete(2);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertEquals(3, recorder.sent.size());
+    verify(directoryProjection, times(2)).project(EVENT_NODE, THREAD);
+  }
+
+  @Test
+  void directoryBackpressureClosesInsteadOfSkippingDelta() throws Exception {
+    rebuildHandler(2);
+    var before = directory("before");
+    var first = directory("first");
+    var second = directory("second");
+    var third = directory("third");
+    when(directoryProjection.project(EVENT_NODE, THREAD)).thenReturn(before, first, second, third);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    recorder.complete(1);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertEquals(1, recorder.pending.size());
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertTrue(connection.isClosed());
+    assertTrue(recorder.pending.isEmpty());
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    verify(directoryProjection, times(4)).project(EVENT_NODE, THREAD);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void oversizedDirectorySwitchesToInvalidationOnlyUntilResubscribed(boolean oversizedBaseline)
+      throws Exception {
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, 1024);
+    var oversized = directory("x".repeat(2048));
+    var small = directory("small");
+    when(directoryProjection.project(EVENT_NODE, THREAD))
+        .thenReturn(
+            oversizedBaseline ? oversized : small, oversizedBaseline ? small : oversized, small);
+    connection = openEvents();
+    subscribeDirectory("1");
+    recorder.complete(0);
+    int index = 1;
+    if (!oversizedBaseline) {
+      assertDirectoryEvent(index, "snapshot", "1", "small");
+      recorder.complete(index++);
+      chatSpaceNotifications.onNotification(THREAD.toString());
+    }
+    assertDirectoryFrame(index, "snapshot-ref", "1");
+    recorder.complete(index++);
+    chatSpaceNotifications.onNotification(THREAD.toString());
+    assertDirectoryFrame(index, "snapshot-ref", "1");
+    recorder.complete(index++);
+    verify(directoryProjection, times(oversizedBaseline ? 1 : 2)).project(EVENT_NODE, THREAD);
+    subscribeDirectory("2");
+    recorder.complete(index++);
+    assertDirectoryEvent(index, "snapshot", "2", "small");
+  }
+
+  private static ChatSpaceTreeDTO directory(String name) {
+    return ChatSpaceTreeEventPublisherTest.tree(
+        List.of(new ChatSpaceTreeDTO.Group(THREAD, null, name, 0)), List.of());
+  }
+
+  private static String directoryResource() {
+    return "{\"kind\":\"chat-space-tree\",\"id\":\"" + THREAD + "\"}";
+  }
+
+  private void subscribeDirectory(String id) {
+    handleMessage(
+        textMessage(
+            "{\"type\":\"subscribe\",\"resource\":"
+                + directoryResource()
+                + ",\"subscriptionId\":\""
+                + id
+                + "\"}"));
+  }
+
+  private JsonNode assertDirectoryFrame(int index, String type, String id) {
+    var frame = JsonMapper.builder().build().readTree(recorder.sent.get(index));
+    assertEquals(type, frame.get("type").asText());
+    assertEquals(id, frame.get("subscriptionId").asText());
+    assertFalse(frame.has("cursor"));
+    return frame;
+  }
+
+  private void assertDirectoryEvent(int index, String name, String id, String groupName) {
+    var frame = assertDirectoryFrame(index, "event", id);
+    assertEquals(name, frame.get("name").asText());
+    var data = frame.get("data");
+    assertEquals(groupName, data.get("groups").get(0).get("name").asText());
+    assertFalse(data.has("treeVersion"));
+    assertFalse(data.has("fromCursor"));
   }
 
   @Test

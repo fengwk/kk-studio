@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -28,8 +27,8 @@ import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.util.UUID;
 
-/** Verifies directory cursor resume against the real HTTP tree and PostgreSQL projection. */
-class ChatSpaceTreeCursorPostgresIntegrationTest extends WebPostgresTestSupport {
+/** Verifies the directory event projection against the PostgreSQL-backed HTTP tree. */
+class ChatSpaceTreeProjectionPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final String BASE = "/api/chat-spaces";
   private static final String ORIGIN = "http://localhost";
 
@@ -46,7 +45,7 @@ class ChatSpaceTreeCursorPostgresIntegrationTest extends WebPostgresTestSupport 
   @BeforeEach
   void setUpActor() {
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
-    String username = "tree-cursor-actor";
+    String username = "tree-projection-actor";
     accounts.create(username, "password-123", StudioRole.USER);
     String token = accounts.login(username, "password-123").token();
     actorCookie = new Cookie(StudioBrowserSession.COOKIE, token);
@@ -54,20 +53,19 @@ class ChatSpaceTreeCursorPostgresIntegrationTest extends WebPostgresTestSupport 
   }
 
   @Test
-  void resumesFromTheHttpTreeCursorAndResyncsAnUnknownGap() throws Exception {
+  void projectsTheCurrentDirectoryAndDiffsById() throws Exception {
     JsonNode createdSpace =
         requestJson(
             post(BASE)
                 .cookie(actorCookie)
                 .header("Origin", ORIGIN)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"title\":\"Tree cursor space\"}"));
+                .content("{\"title\":\"Tree projection space\"}"));
     UUID spaceId = UUID.fromString(createdSpace.get("id").asText());
     String treePath = BASE + "/" + spaceId + "/tree";
     JsonNode httpBaseline = requestJson(get(treePath).cookie(actorCookie));
-    ChatSpaceTreeEventPublisher.Initial baseline =
-        publisher.initialize(actor.userId(), spaceId, null);
-    assertEquals(httpBaseline.get("treeVersion").asText(), baseline.current().treeVersion());
+    var baseline = publisher.project(actor.userId(), spaceId);
+    assertEquals(httpBaseline.get("groups").size(), baseline.groups().size());
 
     JsonNode createdGroup =
         requestJson(
@@ -77,23 +75,15 @@ class ChatSpaceTreeCursorPostgresIntegrationTest extends WebPostgresTestSupport 
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"parentId\":null,\"name\":\"Resumed group\",\"expectedTreeVersion\":\""
-                        + baseline.current().treeVersion()
+                        + httpBaseline.get("treeVersion").asText()
                         + "\"}"));
     JsonNode currentHttpTree = requestJson(get(treePath).cookie(actorCookie));
-    ChatSpaceTreeEventPublisher.Initial resumed =
-        publisher.initialize(actor.userId(), spaceId, baseline.current().treeVersion());
-
-    assertFalse(resumed.resync());
-    assertEquals(currentHttpTree.get("treeVersion").asText(), resumed.delta().cursor());
-    assertEquals(baseline.current().treeVersion(), resumed.delta().fromCursor());
-    assertTrue(
-        resumed.delta().groups().stream()
-            .anyMatch(group -> group.id().toString().equals(createdGroup.get("id").asText())));
-
-    ChatSpaceTreeEventPublisher.Initial gap =
-        publisher.initialize(actor.userId(), spaceId, "999999");
-    assertTrue(gap.resync());
-    assertEquals(currentHttpTree.get("treeVersion").asText(), gap.current().treeVersion());
+    var current = publisher.project(actor.userId(), spaceId);
+    var delta = ChatSpaceTreeEventPublisher.diff(baseline, current);
+    assertEquals(currentHttpTree.get("groups").size(), current.groups().size());
+    assertEquals(1, delta.groups().size());
+    assertEquals(createdGroup.get("id").asText(), delta.groups().getFirst().id().toString());
+    assertTrue(delta.removedGroupIds().isEmpty());
   }
 
   private JsonNode requestJson(MockHttpServletRequestBuilder request) throws Exception {

@@ -1,73 +1,24 @@
 import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
 import { hasOnlyFields, isRecord } from '@/shared/lib/value'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
-import { CANONICAL_DECIMAL } from '@/shared/lib/decimal'
-import {
-  hasExactFields,
-  isUuidList,
-  parseCursor,
-} from './protocol-fields'
+import { hasExactFields, isUuidList } from './protocol-fields'
 
-export type ChatSpaceTreeDelta = Pick<ChatSpaceTreeDTO, 'groups' | 'sessions'> & {
-  fromCursor: string
+export type ChatSpaceTreeSnapshot = Pick<ChatSpaceTreeDTO, 'groups' | 'sessions'>
+export type ChatSpaceTreeDelta = ChatSpaceTreeSnapshot & {
   removedGroupIds: string[]
   removedSessionIds: string[]
 }
 
-export interface ValidatedChatSpaceTreeSnapshot {
-  cursor: string
-  data: ChatSpaceTreeDTO
+export function isChatSpaceTreeDelta(data: unknown): data is ChatSpaceTreeDelta {
+  return isRecord(data)
+    && hasExactFields(data, ['groups', 'sessions', 'removedGroupIds', 'removedSessionIds'])
+    && isChatSpaceTreeSnapshot({ groups: data.groups, sessions: data.sessions })
+    && isUuidList(data.removedGroupIds)
+    && isUuidList(data.removedSessionIds)
 }
 
-export interface ValidatedChatSpaceTreeDelta {
-  cursor: string
-  data: ChatSpaceTreeDelta
-}
-
-export function validateChatSpaceTreeSnapshot(
-  data: unknown,
-  cursor: unknown,
-): ValidatedChatSpaceTreeSnapshot | null {
-  if (!isChatSpaceTree(data)) {
-    return null
-  }
-  const parsedCursor = parseCursor(cursor)
-  if (parsedCursor == null || parsedCursor !== data.treeVersion) {
-    return null
-  }
-  return { cursor: parsedCursor, data }
-}
-
-export function validateChatSpaceTreeDelta(
-  data: unknown,
-  cursor: unknown,
-): ValidatedChatSpaceTreeDelta | null {
-  if (!isRecord(data) || !hasExactFields(data, ['fromCursor', 'groups', 'sessions', 'removedGroupIds', 'removedSessionIds'])) {
-    return null
-  }
-  const parsedCursor = parseCursor(cursor)
-  const fromCursor = parseCursor(data.fromCursor)
-  const { removedGroupIds, removedSessionIds } = data
-  const tree = { treeVersion: parsedCursor, groups: data.groups, sessions: data.sessions }
-  if (
-    parsedCursor == null
-    || fromCursor == null
-    || BigInt(parsedCursor) <= BigInt(fromCursor)
-    || !isChatSpaceTree(tree)
-    || !isUuidList(removedGroupIds)
-    || !isUuidList(removedSessionIds)
-  ) {
-    return null
-  }
-  return {
-    cursor: parsedCursor,
-    data: { fromCursor, groups: tree.groups, sessions: tree.sessions, removedGroupIds, removedSessionIds },
-  }
-}
-
-function isChatSpaceTree(value: unknown): value is ChatSpaceTreeDTO {
-  if (!isRecord(value) || !hasExactFields(value, ['treeVersion', 'groups', 'sessions'])
-    || typeof value.treeVersion !== 'string' || !CANONICAL_DECIMAL.test(value.treeVersion)
+export function isChatSpaceTreeSnapshot(value: unknown): value is ChatSpaceTreeSnapshot {
+  if (!isRecord(value) || !hasExactFields(value, ['groups', 'sessions'])
     || !Array.isArray(value.groups) || !Array.isArray(value.sessions)) {
     return false
   }

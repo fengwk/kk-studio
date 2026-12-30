@@ -104,15 +104,15 @@ describe('ApplicationEventConnection', () => {
       type: 'event',
       resource: { kind: 'chat-space-tree', id: SPACE_ID },
       name: 'snapshot',
-      data: { groups: [], sessions: [], treeVersion: '2' },
-      cursor: '2',
+      data: { groups: [], sessions: [] },
+      subscriptionId: '2',
     })
     expect(onMessage).toHaveBeenLastCalledWith({
       type: 'event',
       resource: { kind: 'chat-space-tree', id: SPACE_ID },
       name: 'snapshot',
-      data: { groups: [], sessions: [], treeVersion: '2' },
-      cursor: '2',
+      data: { groups: [], sessions: [] },
+      subscriptionId: '2',
     })
     // 合法服务端帧仍刷新活性基线（出现过坏载荷不会被误当失联）。
     vi.advanceTimersByTime(2 * HEARTBEAT_INTERVAL_MS)

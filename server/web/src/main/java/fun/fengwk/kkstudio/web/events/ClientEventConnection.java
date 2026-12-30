@@ -198,7 +198,7 @@ final class ClientEventConnection {
           subscriptions.subscribe(
               resource,
               subscription.afterEntryId(),
-              subscription.afterTreeVersion(),
+              subscription.subscriptionId(),
               subscription.afterTreeCursor());
         } else {
           subscriptions.unsubscribe(resource);
