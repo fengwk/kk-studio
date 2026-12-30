@@ -40,13 +40,13 @@ erDiagram
 | 单模型、模型组 | 逻辑名称，可含 `/` | 可改，保留 ID 和已有引用 |
 | Agent | ID | 不可改 |
 
-三类资产的更新和删除均校验 `expectedVersion`。多表互斥写入按 `Agent → Provider → 单模型（UUID 升序）→ 模型组 → 成员与冷却记录` 的顺序加锁，避免逆序等待。
+三类资产的更新和删除均校验 `expectedVersion`。多表互斥写入按 `Agent → Provider → 单模型（数字 ID 升序）→ 模型组 → 成员与冷却记录` 的顺序加锁，避免逆序等待。
 
 ## Provider、Model 与 Model Group
 
-Provider 支持 `openai`、`openai_responses`、`anthropic`、`google`。创建、更新或导入时，`baseUrl` 可留空；非空时必须是包含主机的 HTTP 或 HTTPS 地址，不得包含用户信息、查询参数或片段。端口可省略，显式端口范围为 1–65535。如果更改地址会使已有模型的提示缓存档位失效，Server 拒绝更新。
+Provider 支持 `openai`、`openai_responses`、`anthropic`、`google`。创建、更新或导入时，`baseUrl` 可留空；非空时必须是包含主机的 HTTP 或 HTTPS 地址，不得包含用户信息、查询参数或片段。地址最多 512 字符。端口可省略，显式端口范围为 1–65535。如果更改地址会使已有模型的提示缓存档位失效，Server 拒绝更新。
 
-- **调用策略**：总超时与空闲超时为 `null` 时使用产品默认值。HTTP 重试状态码白名单为 `null` 时继承系统设置，空数组表示不按 HTTP 状态码重试。
+- **调用策略**：创建或导入时，`modelCallTimeoutMillis`（总超时）和 `modelCallIdleTimeoutMillis`（空闲超时）可省略并使用产品默认值；更新时两项必填，均为正毫秒数。HTTP 重试状态码白名单为 `null` 时继承系统设置，空数组表示不按 HTTP 状态码重试。
 - **凭据**：通过 `SecretUpdate` 的 `KEEP`、`SET`、`CLEAR` 保留、设置或清除。读取只返回 `configured` 布尔值。
 - **单模型（`MODEL`）**：绑定本人的 Provider 和上游 `modelId`。上游标识独立于逻辑名称。模型配置保存推理、工具和模态能力、有序变体与默认变体、提示缓存档位及[多档价格规则](../harness/model.md#用量与计价)。
 - **模型组（`GROUP`）**：不直接绑定 Provider，只能按顺序选择本人的单模型。允许同一模型的不同变体，禁止重复组合或嵌套组。能力摘要取成员交集，只读；成员必须有共同输入模态。
@@ -58,7 +58,7 @@ Provider 支持 `openai`、`openai_responses`、`anthropic`、`google`。创建�
 ## Agent 定义、委派与直接删除
 
 - `builtin` 指定本人名下的 `defaultModelId`（单模型或模型组），可配置变体、系统提示词、工具、技能和子 Agent。
-- `local` 绑定本人的 `environmentId` 与主机上的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和技能，没有目录默认模型或系统提示词。绑定不授予环境使用权。环境软删除后保留绑定，所有者需重新绑定才能继续使用。即使 Agent 已软删除，外键仍阻止物理删除其绑定的环境。
+- `local` 绑定本人的 `environmentId` 与主机上的 `runtime`，可配置模型、思考强度、`nativeAgent`（仅 `claude`）、`launchArgs` 和技能，没有目录默认模型或系统提示词。`pi`、`dsh`、`bottega` 不接受非空 `launchArgs`。绑定不授予环境使用权。环境软删除后保留绑定，所有者需重新绑定才能继续使用。即使 Agent 已软删除，外键仍阻止物理删除其绑定的环境。
 
 **技能与工具分开选择。** 两种驱动都按顺序引用个人技能 ID，项目技能默认关闭，开启后同名时项目优先。即使未启用工具，内置 Agent 也会将宿主返回的非空技能清单加入系统提示词，只列名称、说明和位置，不预载正文或指定读取工具。本地 Agent 使用技能要求运行时支持追加系统提示词，`codebuddy`、`devin` 在保存时拒绝该配置。
 
@@ -88,9 +88,19 @@ Server 只从公网 HTTPS 地址读取提交树，不检出工作区或执行仓
 - **草稿能力和价格**：`GET /models/capabilities` 根据 `providerName` 对应的协议、地址与 `modelId` 在本地推导提示缓存选项，不要求已保存模型，也不探测上游。`POST /models/pricing-preview` 预览计价。
 - **公共候选目录**：登录用户通过 `GET /model-catalog` 按 `query`、`cursor` 和 `limit`（默认 20，最多 50）分页查询 models.dev 的候选项，不会自动添加个人模型。输入能力同时识别类别名（如 `image`）和具体媒体类型（如 `image/png`），无法识别的值在候选项中提示。节点按需加载，内存缓存 6 小时，并发加载共用一次下载。只有管理员可 `POST /model-catalog/refresh`，接口发起或复用下载后返回当前页。加载失败保留上次成功快照，在页面的 `error` 字段报告错误。
 
-其他配置冲突返回 `409`：`PROVIDER_TYPE_IMMUTABLE` 表示不能更换 Provider 协议，应新建 Provider；`MODEL_CHANGED` 表示更新期间模型组已变化，应重新读取；`SKILL_REPOSITORY_ADDRESS_IMMUTABLE` 表示不能更换技能仓库地址；`AGENT_REFERENCE_UNAVAILABLE` 表示 Agent 引用的模型或子代理已不可用，应修改 Agent。
+其他配置冲突返回 `409`：`MODEL_CHANGED` 表示更新期间模型组已变化，应重新读取；`SKILL_REPOSITORY_ADDRESS_IMMUTABLE` 表示不能更换技能仓库地址；`AGENT_REFERENCE_UNAVAILABLE` 表示 Agent 引用的模型或子代理已不可用，应修改 Agent。
 
-登录用户可通过 `GET /tools` 查看工具名称 `name` 和说明 `description`。工具目录是进程内固定的 `HarnessCatalog`，与插件快照无关。可见不代表有权调用：执行前按当前 Agent 复核工具与子 Agent 权限，并核对冻结的工具定义及环境要求，避免按失效参数执行。
+`GET /tools` 返回内置 Agent 可勾选的工具 `name` 与 `description`：固定的可选内置工具，以及当前用户可用的 Direct Tool。Direct Tool 名称以字母开头，只含 ASCII 字母、数字、`_`、`-`，最多 64 字符；与任一内置工具同名的插件贡献不采用，多个可用插件的同名贡献都不进入候选。个人 MCP 和环境 MCP 不在此清单中，通过 `kk-cli mcp` 发现和调用。
+
+保存 Agent 时校验选择；调用前复核当前工具或子 Agent 权限、冻结定义和环境要求。Direct Tool 根据发起人而不是 Agent 所有者解析。回合冻结 Direct Tool 的插件来源、插件版本、配置版本和工具定义；执行前后的授权复核还检查插件凭据与冻结定义。共享 Agent 的发起人不能借用所有者的插件；工具不可用或定义变化时，检查本人的插件配置和授权，再发起新回合。调用已经开始后失权不会交付结果，也不能据此认定远端未执行。
+
+## 目录导入与导出
+
+`/api/me/config-sync` 只处理当前用户的配置，用于把选定目录迁移到另一账号或部署。`GET` 列出可选项，`POST /export` 把选择及所需依赖导出为 `kk-studio-user-config-v1` YAML。文件按业务名称引用目录（插件按 `pluginId`），不带数据库 ID、并发版本、运行状态或秘密值。选中模型组会纳入成员与 Provider；选中 Agent 会纳入其模型、环境和子 Agent 等依赖。技能按名称匹配目标账号已有的技能库，不随文件安装。
+
+先用 `POST /check-import` 预检，再用 `POST /import` 提交。导入不覆盖同名资产：有冲突时须以 `keepExisting: true` 确认保留，并原样提交当前 `confirmedConflicts` 集合；集合已变时返回 `409 CONFIG_SYNC_CONFLICTS`，须重新预检。冲突识别按归一化业务名称（插件 ID 精确匹配）；手工编辑 YAML 时，Provider 和模型引用使用目标目录或同一文件中的确切名称拼写，不要依赖大小写或 Unicode 写法差异仍能解析依赖。
+
+缺少依赖、Direct Tool 不可用或歧义、插件未安装等会列为 `skipped`；继续需显式设置 `allowPartial: true`。已声明字段的非法值不是可确认跳过的缺项。可导入项整批提交。按 `credentialsRequired` 提示检查 Provider 密钥、环境 MCP 秘密或插件凭据。若 Agent 依赖个人 Direct Tool，先确认目标部署已安装对应插件，并用目标账号配置和授权；工具可见后再重试被跳过的 Agent。
 
 ## 参考文档
 

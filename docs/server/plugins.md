@@ -1,6 +1,6 @@
 # Plugins
 
-Server 按发起人隔离插件配置和凭据。OpenCLI 提供 Hub 连接检查，MiniMax Mavis 提供 Agent 在活跃回合中调用的工具。
+Server 按发起人隔离插件配置和凭据。OpenCLI 提供 Hub 连接检查，MiniMax Mavis 提供个人 MCP 服务 `user:minimax-mavis`。两者都不贡献可在内置 Agent 配置中勾选的 Direct Tool。
 
 [插件模块](../../server/plugins/pom.xml)使用 Platform Plugin API 实现插件，在启动时通过自动配置注册。[Web 的运行时依赖](../../server/web/pom.xml)决定发行包包含哪些插件。
 
@@ -8,7 +8,7 @@ Server 按发起人隔离插件配置和凭据。OpenCLI 提供 Hub 连接检查
 
 [`opencli`](../../server/plugins/opencli/pom.xml) 只提供 Hub 配置、静态密钥管理与只读连接检查，不向 Agent 注册工具。
 
-`enabled` 默认 `false`。启用时必须配置 `baseUrl` 并通过出站目标检查。只接受 HTTP(S) 源地址，可带端口和末尾 `/`，不能带其他路径、用户信息、查询或片段。`StaticKey` 的 `apiKey` 只通过秘密补丁管理。更换地址须确认重置已有凭据。
+`enabled` 默认 `false`。启用时必须配置 `baseUrl` 并通过出站目标检查。只接受 HTTP(S) 源地址，可带端口和末尾 `/`，不能带其他路径、用户信息、查询或片段。在个人插件设置中录入 `apiKey`；静态密钥只通过秘密补丁管理，不需要 OAuth 登录，也不自动续期。更换地址须确认重置已有凭据并重新录入密钥。
 
 每次检查都重新读取 `apiKey`，通过 Bearer 认证。收到 401 或 403 时只作废本次使用的凭据快照。
 
@@ -23,9 +23,9 @@ Server 按发起人隔离插件配置和凭据。OpenCLI 提供 Hub 连接检查
 
 ## 执行期插件工具机制
 
-Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cli plugin call` 发起调用：
+仅在持有有效执行句柄的活跃执行内，先用 `kk-cli mcp list` 查看可用服务，再用 `kk-cli mcp list user:minimax-mavis` 查看工具和参数，通过 `kk-cli mcp call user:minimax-mavis --tool <工具名>` 调用。`user:` 服务在 Server 执行；环境设置中的 MCP 在 Daemon 执行，它的程序、网络和密钥都取自所在环境。
 
-- **选择实例**：Server 核对执行、回合、工作目录和来源环境，从执行开始时固定的记录取得发起人与会话，只租用发起人的插件实例。按插件筛选时，未安装的插件返回空列表。
+- **选择实例**：Server 核对执行、回合、工作目录和来源环境，从执行开始时固定的记录取得发起人与会话，只租用发起人的插件实例。目标未安装或未贡献该服务时不可用；凭据不可用的个人服务不进入总览，按服务查询会提示需要有效凭据。
 - **复核权限**：调用工具前和工具正常返回后都要检查执行授权。中途失权时返回 `EXECUTION_FORBIDDEN`，不交付工具结果；这不代表远端操作已经撤销。
 - **有界文件直传与落盘**：文本/枚举参数支持有界 UTF-8 文件读取。文件类参数先经签名 PUT 流式直传并校验大小与 SHA-256 后改写为操作级资源引用。返回的文件产物经签名 GET 校验并原子发布到冻结工作区受管 Temp，仅输出绝对路径而不暴露签名地址。
 - **失败说明回传**：插件工具以 `error=true` 结果报告的失败正文原样回传给 Agent，Studio 判定的失败（例如工具不存在或输入文件校验失败）以 `issue` 说明；失败结果中超过 64 KiB 的文本与二进制同样写入受管 Temp 并输出绝对路径。
@@ -33,13 +33,13 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
 
 ## MiniMax Mavis
 
-[`minimax-mavis`](../../server/plugins/minimax-mavis/pom.xml) 的普通配置只有 `enabled`（默认 `true`）。启用后即可发现工具，**能列出工具不代表已经授权**。禁用后不提供工具。
+[`minimax-mavis`](../../server/plugins/minimax-mavis/pom.xml) 的普通配置只有 `enabled`（默认 `true`）。需要启用且凭据有效才能通过 CLI 发现和调用服务；成功列出不代表网关提供全部工具对应的能力。
 
-1. 用户选择 `CN` 或 `EN` 发起深链授权，登录后提交同一区域的回调。两区分别使用 `minimax-cn://auth-callback` 和 `minimax://auth-callback`，不得带路径或片段。回调最多 16384 字符、32 个查询字段，必须恰有一个非空 `accessToken`（最多 8192 字符）。回调含凭据，不得写入日志。首次登录和续期后，取凭据有效期中点与取得后第 7 天中较早者作为下次刷新时间。
+1. 用户在个人插件设置中选择 `CN` 或 `EN`，登录后粘贴同一区域的深链回调；Mavis 不走 OAuth 浏览器自动回调。授权失败或尝试失效时重新发起登录。两区分别使用 `minimax-cn://auth-callback` 和 `minimax://auth-callback`，不得带路径或片段。回调最多 16384 字符、32 个查询字段，必须恰有一个非空 `accessToken`（最多 8192 字符）。回调含凭据，不得写入日志。首次登录和续期后，取凭据有效期中点与取得后第 7 天中较早者作为下次刷新时间。
 2. 工具定义来自本地资源，启动不访问网关。调用时先核对网关能力目录，实例按区域缓存目录 5 分钟。网关缺少该能力时返回 `MAVIS_CAPABILITY_UNAVAILABLE`，不提交请求，也不修改工具列表。
-3. 读取目录和发送能力请求前分别取凭据。取不到则返回 `MAVIS_CREDENTIAL_<原因>`，不发对应请求。网关拒绝认证时只作废该请求使用的凭据快照，再次调用若提示 `MAVIS_CREDENTIAL_REAUTH_REQUIRED`，须重新授权。
+3. 读取目录和发送能力请求前分别取凭据。取不到则返回 `MAVIS_CREDENTIAL_<原因>`，不发对应请求。网关拒绝认证时只作废该请求使用的凭据快照。若 CLI 报凭据不可用，回插件设置检查授权状态；需要重新授权时再发起登录。
 
-工具参数按网关请求结构提交。URL 字段接受公开 HTTP(S) 地址或 `resource://files/<uuid>`，后者在发送前由宿主核实会话持有权或本次上传记录，换成短期 HTTPS 地址。网关请求使用 HTTPS，连接固定到获准的 IP，不跟随重定向，不重放结果不明的请求。
+工具参数按网关请求结构提交。URL 字段可使用公开 HTTP(S) 地址。发送前会递归检查以 `resource:` 或 `blob-upload:` 开头的字符串（不限于 URL 字段）；宿主将有效的 `resource://files/<fileToken>` 或本次调用已校验的上传引用换成短期 HTTPS 地址，无效引用会使命令失败。普通文本不要误用这些前缀。网关请求使用 HTTPS，连接固定到获准的 IP，不跟随重定向，不重放结果不明的请求。
 
 ### 工具与结果
 
@@ -60,8 +60,8 @@ Agent 在活跃回合内通过 `kk-cli plugin list` 发现工具、通过 `kk-cl
 
 ## 参考文档
 
-- [Platform Plugin API](platform-plugin-api.md)：构建期插件纯 SPI，包含身份注册、配置凭据隔离与受控端口
-- [kk-cli 命令参考](../environment/kk-cli.md)：Environment Daemon 唯一可执行文件的运维与执行期命令参考
+- [Platform Plugin API](platform-plugin-api.md)：构建期 Plugin SDK、能力声明、授权与受控端口
+- [kk-cli 命令参考](../environment/kk-cli.md)：Environment Daemon 的运维与执行期命令参考
 
 ---
 
