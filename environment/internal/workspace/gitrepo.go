@@ -33,7 +33,7 @@ func isPermissionError(err error) bool {
 		strings.Contains(strings.ToLower(err.Error()), "operation not permitted")
 }
 
-func (m *Manager) ensureSessionStorage(sessionID string) error {
+func (m *Manager) ensureSessionStorage(sessionID int64) error {
 	for _, dir := range []string{m.root, m.sessionDir(sessionID)} {
 		if err := ensureRealDir(dir, 0o700); err != nil {
 			return err
@@ -42,7 +42,7 @@ func (m *Manager) ensureSessionStorage(sessionID string) error {
 	return ensureRealDir(filepath.Join(m.sessionDir(sessionID), "threads"), 0o700)
 }
 
-func (m *Manager) checkSessionStorage(sessionID string) error {
+func (m *Manager) checkSessionStorage(sessionID int64) error {
 	for _, dir := range []string{
 		m.root,
 		m.sessionDir(sessionID),
@@ -64,7 +64,7 @@ func (m *Manager) checkSessionStorage(sessionID string) error {
 	return nil
 }
 
-func (m *Manager) checkConfigFile(ctx context.Context, sessionID, path string) error {
+func (m *Manager) checkConfigFile(ctx context.Context, sessionID int64, path string) error {
 	if _, err := readRegularFile(path, 4<<20); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("%w: missing Git config: %w", ErrRepositoryCorrupt, err)
@@ -146,7 +146,7 @@ func looksLikeCorruptGitError(err error) bool {
 	return false
 }
 
-func (m *Manager) checkBare(ctx context.Context, sessionID string) error {
+func (m *Manager) checkBare(ctx context.Context, sessionID int64) error {
 	if err := m.checkSessionStorage(sessionID); err != nil {
 		return err
 	}
@@ -306,7 +306,7 @@ func isHexObjectID(value string) bool {
 	return true
 }
 
-func (m *Manager) resolveCommit(ctx context.Context, sessionID, commit string) (string, error) {
+func (m *Manager) resolveCommit(ctx context.Context, sessionID int64, commit string) (string, error) {
 	if !isHexObjectID(commit) {
 		return "", fmt.Errorf("%w: commit must be a full hexadecimal object ID", ErrInvalidArgument)
 	}
@@ -325,7 +325,7 @@ func (m *Manager) resolveCommit(ctx context.Context, sessionID, commit string) (
 	return resolved, nil
 }
 
-func (m *Manager) optionalRef(ctx context.Context, sessionID, ref string) (string, bool, error) {
+func (m *Manager) optionalRef(ctx context.Context, sessionID int64, ref string) (string, bool, error) {
 	out, err := m.runGit(ctx, m.root, nil, nil, 4096,
 		m.bareArgs(sessionID, "rev-parse", "--verify", "--quiet", ref)...)
 	if err != nil {
@@ -342,7 +342,7 @@ func (m *Manager) optionalRef(ctx context.Context, sessionID, ref string) (strin
 }
 
 // managedAdminDir validates the gitfile and its back-pointers before Git reads them.
-func (m *Manager) managedAdminDir(sessionID, wt string) (string, error) {
+func (m *Manager) managedAdminDir(sessionID int64, wt string) (string, error) {
 	info, err := os.Lstat(wt)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return "", fmt.Errorf("%w: worktree directory is missing or unsafe", ErrWorkspaceUnhealthy)
@@ -440,7 +440,7 @@ func classifyAdminReadError(component string, err error) error {
 	return err
 }
 
-func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID string) (string, string) {
+func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID int64) (string, string) {
 	if _, err := m.readThreadOwner(sessionID, threadID); err != nil {
 		return "", "WORKTREE_OWNERSHIP_UNVERIFIED"
 	}
@@ -472,7 +472,7 @@ func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID string
 	return head, ""
 }
 
-func (m *Manager) emptyTree(ctx context.Context, sessionID string) (string, error) {
+func (m *Manager) emptyTree(ctx context.Context, sessionID int64) (string, error) {
 	out, err := m.runGit(ctx, m.root, nil, strings.NewReader(""), 4096, m.bareArgs(sessionID, "mktree")...)
 	if err != nil {
 		return "", err
@@ -480,7 +480,7 @@ func (m *Manager) emptyTree(ctx context.Context, sessionID string) (string, erro
 	return strings.TrimSpace(string(out)), nil
 }
 
-func (m *Manager) commitTree(ctx context.Context, sessionID, tree, parent, message string) (string, error) {
+func (m *Manager) commitTree(ctx context.Context, sessionID int64, tree, parent, message string) (string, error) {
 	identity := []string{
 		"GIT_AUTHOR_NAME=KK Studio",
 		"GIT_AUTHOR_EMAIL=workspace@localhost",
@@ -503,7 +503,7 @@ func (m *Manager) commitTree(ctx context.Context, sessionID, tree, parent, messa
 	return commit, nil
 }
 
-func (m *Manager) initBareRepository(ctx context.Context, sessionID, threadID string) error {
+func (m *Manager) initBareRepository(ctx context.Context, sessionID, threadID int64) error {
 	if err := m.ensureSessionStorage(sessionID); err != nil {
 		return err
 	}
@@ -538,7 +538,7 @@ func (m *Manager) initBareRepository(ctx context.Context, sessionID, threadID st
 	return os.Rename(staged, repo)
 }
 
-func (m *Manager) initBare(ctx context.Context, sessionID, threadID string) (string, error) {
+func (m *Manager) initBare(ctx context.Context, sessionID, threadID int64) (string, error) {
 	if err := m.initBareRepository(ctx, sessionID, threadID); err != nil {
 		return "", err
 	}

@@ -60,8 +60,8 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 	outputCWD := workdir // Direct capability calls have no frozen session placement.
 	var outputSecret []byte
 	spec := processSpec(capability.Config.BashExecutable, command, workdir)
-	if capability.Execution.ExecutionID != "" || capability.Execution.ControlID != "" {
-		if capability.Execution.ExecutionID == "" || capability.Execution.ControlID == "" || capability.ExecutionRegistry == nil || capability.ExecutionIPCAddress == "" || capability.CLIExecutable == "" {
+	if capability.Execution.ExecutionID != 0 || capability.Execution.ControlID != 0 {
+		if capability.Execution.ExecutionID <= 0 || capability.Execution.ControlID <= 0 || capability.ExecutionRegistry == nil || capability.ExecutionIPCAddress == "" || capability.CLIExecutable == "" {
 			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
 		}
 		handle, revoke, issueErr := capability.ExecutionRegistry.Issue(ctx,

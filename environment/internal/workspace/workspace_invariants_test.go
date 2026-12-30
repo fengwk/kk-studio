@@ -271,6 +271,26 @@ func TestOwnershipMarkersCheckedByCheckBareAndVerifyWorktree(t *testing.T) {
 		}
 	})
 
+	t.Run("noncanonical session ID never owns an existing baseline", func(t *testing.T) {
+		m, _ := testManager(t)
+		initial := prepareThread(t, m, sessionA, threadA)
+		path := m.repoOwnerPath(sessionA)
+		marker := readFile(t, path)
+		canonical := `"sessionId":"9007199254740993"`
+		if !strings.Contains(marker, canonical) {
+			t.Fatalf("missing canonical session ID in %s", marker)
+		}
+		for _, alias := range []string{`"sessionId":9007199254740993`, `"sessionId":"09007199254740993"`, `"sessionId":"11111111-1111-4111-8111-111111111111"`, `"sessionId":"1",` + canonical} {
+			writeFile(t, path, strings.Replace(marker, canonical, alias, 1))
+			if _, err := m.Snapshot(t.Context(), sessionA, threadA, "bad-owner"); !errors.Is(err, ErrWorkspaceUnhealthy) {
+				t.Fatalf("Snapshot with alias %s = %v", alias, err)
+			}
+			if head := m.lastBranchCommit(t, sessionA, threadA); head != initial.Commit {
+				t.Fatalf("invalid ownership changed baseline to %s", head)
+			}
+		}
+	})
+
 	t.Run("missing thread marker rejects verifyWorktree and rebuild", func(t *testing.T) {
 		m, _ := testManager(t)
 		prepareThread(t, m, sessionA, threadA)

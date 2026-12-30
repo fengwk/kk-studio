@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -18,7 +19,7 @@ func validName(name string) bool {
 }
 
 func (m *Manager) relative(id, name string) string {
-	return filepath.Join(".kk-studio", "temp", m.environment, id, name)
+	return filepath.Join(".kk-studio", "temp", m.deployment, strconv.FormatInt(m.environment, 10), id, name)
 }
 
 // Open one real directory at a time. Root operations confine traversal even if
@@ -79,7 +80,7 @@ func (m *Manager) openEnvironment(cwd string, create bool) (*os.Root, error) {
 		root.Close()
 		return nil, fmt.Errorf("temp: working directory %s changed while opening", cwd)
 	}
-	for _, name := range []string{".kk-studio", "temp", m.environment} {
+	for _, name := range []string{".kk-studio", "temp", m.deployment, strconv.FormatInt(m.environment, 10)} {
 		if create {
 			if err := writable(root); err != nil {
 				root.Close()

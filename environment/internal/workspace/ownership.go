@@ -1,13 +1,15 @@
 package workspace
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+
+	jsonv2 "encoding/json/v2"
 )
 
 const ownershipVersion = 1
@@ -20,18 +22,18 @@ type ownershipMarker struct {
 	InitialCommit string `json:"initialCommit,omitempty"`
 }
 
-func sessionOwnerMarker(sessionID string) ownershipMarker {
-	return ownershipMarker{Version: ownershipVersion, Scope: "session", SessionID: sessionID}
+func sessionOwnerMarker(sessionID int64) ownershipMarker {
+	return ownershipMarker{Version: ownershipVersion, Scope: "session", SessionID: strconv.FormatInt(sessionID, 10)}
 }
 
-func repoOwnerMarker(sessionID string) ownershipMarker {
-	return ownershipMarker{Version: ownershipVersion, Scope: "repository", SessionID: sessionID}
+func repoOwnerMarker(sessionID int64) ownershipMarker {
+	return ownershipMarker{Version: ownershipVersion, Scope: "repository", SessionID: strconv.FormatInt(sessionID, 10)}
 }
 
-func threadOwnerMarker(sessionID, threadID, initialCommit string) ownershipMarker {
+func threadOwnerMarker(sessionID, threadID int64, initialCommit string) ownershipMarker {
 	return ownershipMarker{
-		Version: ownershipVersion, Scope: "thread", SessionID: sessionID,
-		ThreadID: threadID, InitialCommit: initialCommit,
+		Version: ownershipVersion, Scope: "thread", SessionID: strconv.FormatInt(sessionID, 10),
+		ThreadID: strconv.FormatInt(threadID, 10), InitialCommit: initialCommit,
 	}
 }
 
@@ -86,9 +88,7 @@ func requireOwnership(path string, want ownershipMarker) (ownershipMarker, error
 		return ownershipMarker{}, err
 	}
 	var got ownershipMarker
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&got); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+	if err := jsonv2.Unmarshal(data, &got, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return ownershipMarker{}, fmt.Errorf("%w: invalid ownership marker", ErrUnsafeContent)
 	}
 	if got.Version != want.Version || got.Scope != want.Scope || got.SessionID != want.SessionID || got.ThreadID != want.ThreadID {
@@ -104,24 +104,24 @@ func requireOwnership(path string, want ownershipMarker) (ownershipMarker, error
 	return got, nil
 }
 
-func (m *Manager) sessionOwnerPath(sessionID string) string {
+func (m *Manager) sessionOwnerPath(sessionID int64) string {
 	return filepath.Join(m.sessionDir(sessionID), ".kk-studio-workspace.json")
 }
 
-func (m *Manager) repoOwnerPath(sessionID string) string {
+func (m *Manager) repoOwnerPath(sessionID int64) string {
 	return filepath.Join(m.repoDir(sessionID), "kk-studio-workspace.owner.json")
 }
 
-func (m *Manager) threadOwnerPath(sessionID, threadID string) string {
-	return filepath.Join(m.sessionDir(sessionID), "threads", threadID+".managed.json")
+func (m *Manager) threadOwnerPath(sessionID, threadID int64) string {
+	return filepath.Join(m.sessionDir(sessionID), "threads", strconv.FormatInt(threadID, 10)+".managed.json")
 }
 
-func (m *Manager) requireSessionOwner(sessionID string) error {
+func (m *Manager) requireSessionOwner(sessionID int64) error {
 	_, err := requireOwnership(m.sessionOwnerPath(sessionID), sessionOwnerMarker(sessionID))
 	return err
 }
 
-func (m *Manager) ensureSessionOwner(sessionID string) error {
+func (m *Manager) ensureSessionOwner(sessionID int64) error {
 	path := m.sessionOwnerPath(sessionID)
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return writeNewJSON(path, sessionOwnerMarker(sessionID))
@@ -131,11 +131,11 @@ func (m *Manager) ensureSessionOwner(sessionID string) error {
 	return m.requireSessionOwner(sessionID)
 }
 
-func (m *Manager) requireRepoOwner(sessionID string) error {
+func (m *Manager) requireRepoOwner(sessionID int64) error {
 	_, err := requireOwnership(m.repoOwnerPath(sessionID), repoOwnerMarker(sessionID))
 	return err
 }
 
-func (m *Manager) readThreadOwner(sessionID, threadID string) (ownershipMarker, error) {
+func (m *Manager) readThreadOwner(sessionID, threadID int64) (ownershipMarker, error) {
 	return requireOwnership(m.threadOwnerPath(sessionID, threadID), threadOwnerMarker(sessionID, threadID, ""))
 }
