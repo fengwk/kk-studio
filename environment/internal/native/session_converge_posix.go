@@ -58,6 +58,7 @@ func scopeConvergenceBudget(grace time.Duration) time.Duration {
 func convergeSessionWithAPI(ctx context.Context, sid int, grace time.Duration, excludedPID int, api posixConvergenceAPI) error {
 	deadline := api.now().Add(scopeConvergenceBudget(grace))
 	started := api.now()
+	finalCheck := false
 	for {
 		members, err := api.members(sid)
 		if err != nil {
@@ -66,6 +67,9 @@ func convergeSessionWithAPI(ctx context.Context, sid int, grace time.Duration, e
 		active := selectScopeMembers(members, excludedPID)
 		if len(active) == 0 {
 			return nil
+		}
+		if finalCheck {
+			return errors.New("process scope did not converge within its deadline")
 		}
 		active, err = parentsBeforeChildren(active)
 		if err != nil {
@@ -86,9 +90,7 @@ func convergeSessionWithAPI(ctx context.Context, sid int, grace time.Duration, e
 		if err := api.wait(ctx, interval); err != nil {
 			return err
 		}
-		if deadlineWait {
-			return errors.New("process scope did not converge within its deadline")
-		}
+		finalCheck = deadlineWait
 	}
 }
 

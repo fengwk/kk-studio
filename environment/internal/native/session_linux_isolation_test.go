@@ -337,7 +337,21 @@ func TestLinuxSupervisor_TerminateReclaimsEnvScrubbedDetachedDescendantUnderLive
 	}
 }
 
-// Stress-tests concurrent Start, Terminate, Suspend, Resume, Close alongside unrelated children.
+func TestLinuxOwnedScopeFinalWait(t *testing.T) {
+	testFinalScopeWait(t, true, func(api posixConvergenceAPI) error {
+		scope := newLinuxOwnedScope(200, 200, "helper", "token-a")
+		return scope.converge(context.Background(), 0, 0, linuxOwnedScopeAPI{
+			ownerPID:    func() int { return 1 },
+			ownerSID:    func(int) (int, error) { return 1, nil },
+			snapshot:    func() ([]sessionMember, error) { return api.members(42) },
+			readEnviron: func(int) ([]byte, error) { return []byte(ProcessScopeEnvVar + "=token-a\x00"), nil },
+			wait4:       func(int, *unix.WaitStatus, int, *unix.Rusage) (int, error) { return 0, nil },
+			kill:        api.kill, now: api.now, wait: api.wait,
+		})
+	})
+}
+
+// Stress-tests concurrent Start, Terminate, Suspend and Resume followed by Close alongside unrelated children.
 func TestLinuxSupervisor_ConcurrentLifecycleStress(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

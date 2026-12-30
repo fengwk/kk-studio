@@ -427,6 +427,7 @@ func (s *linuxOwnedScope) converge(ctx context.Context, grace time.Duration, exc
 	}
 	started := api.now()
 	deadline := started.Add(scopeConvergenceBudget(grace))
+	finalCheck := false
 	for {
 		all, err := api.snapshot()
 		if err != nil {
@@ -454,6 +455,9 @@ func (s *linuxOwnedScope) converge(ctx context.Context, grace time.Duration, exc
 		if len(active) == 0 && !hasUnreapedZombie {
 			return nil
 		}
+		if finalCheck {
+			return errors.New("process scope did not converge within its deadline")
+		}
 		if len(active) > 0 {
 			active, err = parentsBeforeChildren(active)
 			if err != nil {
@@ -475,9 +479,7 @@ func (s *linuxOwnedScope) converge(ctx context.Context, grace time.Duration, exc
 		if err := api.wait(ctx, interval); err != nil {
 			return err
 		}
-		if deadlineWait {
-			return errors.New("process scope did not converge within its deadline")
-		}
+		finalCheck = deadlineWait
 	}
 }
 

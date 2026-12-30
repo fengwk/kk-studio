@@ -75,6 +75,14 @@ func TestPOSIXSupervisor_SuspendTerminatesRejectsAndResumes(t *testing.T) {
 
 // Suspension waits for an in-flight Start to register before draining its process.
 func TestPOSIXSupervisor_SuspendWaitsForInFlightStart(t *testing.T) {
+	testInFlightStart(t, false)
+}
+
+func TestPOSIXSupervisor_CloseRejectsInFlightStart(t *testing.T) {
+	testInFlightStart(t, true)
+}
+
+func testInFlightStart(t *testing.T, closeSupervisor bool) {
 	supervisor, err := NewSupervisor()
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +119,25 @@ func TestPOSIXSupervisor_SuspendWaitsForInFlightStart(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	if closeSupervisor {
+		if err := posix.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		close(release)
+		select {
+		case err := <-startResult:
+			if !errors.Is(err, errSupervisorClosed) || errors.Is(err, ErrScopeNotConverged) {
+				t.Fatalf("Start after Close = %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+		awaitProcessGone(t, pid, 5*time.Second)
+		if tracked := trackedProcesses(supervisor); tracked != 0 {
+			t.Fatalf("closed supervisor still tracks %d processes", tracked)
+		}
+		return
+	}
 	suspendResult := make(chan error, 1)
 	go func() { suspendResult <- posix.Suspend(ctx) }()
 	awaitInFlightSuspension(t, posix)

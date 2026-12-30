@@ -17,11 +17,11 @@ import (
 // These cases exercise helper readiness errors without waiting on process timing.
 func TestPOSIXAwaitScopeFailsClosed(t *testing.T) {
 	tests := []struct {
-		name  string
-		setup func(*testing.T, *posixProcess) context.Context
+		name, want string
+		setup      func(*testing.T, *posixProcess) context.Context
 	}{
 		{
-			name: "untrusted scope",
+			name: "untrusted scope", want: "published an untrusted scope",
 			setup: func(t *testing.T, p *posixProcess) context.Context {
 				if err := publishText(p.stateDir, scopeFile, "999999"); err != nil {
 					t.Fatal(err)
@@ -30,18 +30,16 @@ func TestPOSIXAwaitScopeFailsClosed(t *testing.T) {
 			},
 		},
 		{
-			name: "helper is not the session leader",
+			name: "helper is not the session leader", want: "is not the session leader",
 			setup: func(t *testing.T, p *posixProcess) context.Context {
-				p.sid = os.Getpid()
 				if err := publishText(p.stateDir, scopeFile, strconv.Itoa(p.sid)); err != nil {
 					t.Fatal(err)
 				}
-				p.pid = p.sid + 1
 				return context.Background()
 			},
 		},
 		{
-			name: "invalid scope record",
+			name: "invalid scope record", want: "private file path is not a real file",
 			setup: func(t *testing.T, p *posixProcess) context.Context {
 				if err := os.Mkdir(filepath.Join(p.stateDir, scopeFile), 0700); err != nil {
 					t.Fatal(err)
@@ -50,7 +48,7 @@ func TestPOSIXAwaitScopeFailsClosed(t *testing.T) {
 			},
 		},
 		{
-			name: "helper exits with phase",
+			name: "helper exits with phase", want: "helper failed: helper-posix-failure",
 			setup: func(t *testing.T, p *posixProcess) context.Context {
 				if err := publishText(p.stateDir, errorFile, "helper-posix-failure"); err != nil {
 					t.Fatal(err)
@@ -60,7 +58,7 @@ func TestPOSIXAwaitScopeFailsClosed(t *testing.T) {
 			},
 		},
 		{
-			name: "helper exits without phase",
+			name: "helper exits without phase", want: "helper exited before establishing the scope",
 			setup: func(t *testing.T, p *posixProcess) context.Context {
 				close(p.done)
 				return context.Background()
@@ -69,6 +67,9 @@ func TestPOSIXAwaitScopeFailsClosed(t *testing.T) {
 		{
 			name: "cancelled while awaiting scope",
 			setup: func(t *testing.T, p *posixProcess) context.Context {
+				if err := publishText(p.stateDir, scopeFile, strconv.Itoa(p.sid)); err != nil {
+					t.Fatal(err)
+				}
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()
 				return ctx
@@ -80,8 +81,18 @@ func TestPOSIXAwaitScopeFailsClosed(t *testing.T) {
 			dir := stateTestDir(t)
 			p := &posixProcess{pid: 42, sid: 42, stateDir: dir, done: make(chan struct{})}
 			ctx := test.setup(t, p)
-			if err := p.awaitScope(ctx); err == nil {
-				t.Fatal("awaitScope unexpectedly accepted invalid readiness state")
+			err := p.awaitScopeWithMembers(ctx, func(sid int) ([]sessionMember, error) {
+				if ctx.Err() != nil {
+					t.Fatal("queried members after cancellation")
+				}
+				return []sessionMember{{PID: 43, Session: sid, Identity: "other"}}, nil
+			})
+			if ctx.Err() != nil {
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("awaitScope = %v, want cancellation", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("awaitScope = %v, want %q", err, test.want)
 			}
 		})
 	}
