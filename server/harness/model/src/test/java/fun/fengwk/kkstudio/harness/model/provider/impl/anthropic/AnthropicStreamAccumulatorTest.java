@@ -970,12 +970,13 @@ class AnthropicStreamAccumulatorTest {
     accumulator.handleEvent(
         "message_start", "{\"type\":\"message_start\",\"message\":{\"usage\":{}}}");
     accumulator.handleEvent(
+        "message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}");
+    accumulator.handleEvent(
         "content_block_start",
         "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"unclosed\"}}");
 
-    // message_stop while index 0 is still active
-    assertThrows(
-        ProviderException.class,
+    assertInvalidResponse(
+        "message_stop received while content block still active",
         () -> accumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}"));
   }
 

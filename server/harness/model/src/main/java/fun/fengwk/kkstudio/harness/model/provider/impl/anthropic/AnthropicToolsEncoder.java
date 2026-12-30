@@ -58,32 +58,14 @@ final class AnthropicToolsEncoder {
     if (nativeTools != null) {
       for (int i = 0; i < nativeTools.size(); i++) {
         JsonNode nativeTool = nativeTools.get(i);
-        if (nativeTool.has("cache_control")) {
-          throw new ProviderException(
-              ProviderErrorKind.INVALID_REQUEST,
-              "protocolOptions must not override runtime field: tools[" + i + "].cache_control");
-        }
-        JsonNode type = nativeTool.path("type");
-        JsonNode name = nativeTool.path("name");
-        if (!nativeTool.isObject()
-            || !type.isString()
-            || !type.stringValue().matches("(web_search|web_fetch|code_execution)_[0-9]{8}")
-            || !name.isString()
-            || name.stringValue().isBlank()) {
-          throw new ProviderException(
-              ProviderErrorKind.INVALID_REQUEST,
-              "protocolOptions tools["
-                  + i
-                  + "] must be a supported hosted tool; bind client tools through runtime"
-                  + " ProviderToolDefinition");
-        }
-        if (!names.add(name.stringValue())) {
+        String name = validateHostedTool(nativeTool, "protocolOptions", "tools[" + i + "]");
+        if (!names.add(name)) {
           throw new ProviderException(
               ProviderErrorKind.INVALID_REQUEST,
               "protocolOptions tools[" + i + "] duplicates a tool name");
         }
         for (ProviderToolDefinition runtimeTool : runtimeTools) {
-          if (name.stringValue().equals(runtimeTool.name())) {
+          if (name.equals(runtimeTool.name())) {
             throw new ProviderException(
                 ProviderErrorKind.INVALID_REQUEST,
                 "protocolOptions tools[" + i + "] name conflicts with runtime tool");
@@ -185,12 +167,34 @@ final class AnthropicToolsEncoder {
     return addition;
   }
 
+  private static String validateHostedTool(JsonNode definition, String source, String field) {
+    if (definition.has("cache_control")) {
+      throw new ProviderException(
+          ProviderErrorKind.INVALID_REQUEST,
+          source + " must not override runtime field: " + field + ".cache_control");
+    }
+    JsonNode type = definition.path("type");
+    JsonNode name = definition.path("name");
+    if (!definition.isObject()
+        || !type.isString()
+        || !type.stringValue().matches("(web_search|web_fetch|code_execution)_[0-9]{8}")
+        || !name.isString()
+        || name.stringValue().isBlank()) {
+      throw new ProviderException(
+          ProviderErrorKind.INVALID_REQUEST,
+          source
+              + " "
+              + field
+              + " must be a supported hosted tool; bind client tools through runtime ProviderToolDefinition");
+    }
+    return name.stringValue();
+  }
+
   private static ObjectNode parseHostedToolDefinition(String definitionJson) {
     try {
       JsonNode definition = JsonCodecSupport.readTree(OBJECT_MAPPER, definitionJson);
-      if (definition.isObject() && definition.path("name").isString()) {
-        return (ObjectNode) definition;
-      }
+      validateHostedTool(definition, "hosted tool", "definition");
+      return (ObjectNode) definition;
     } catch (JacksonException ignored) {
       // The durable source is validated as an object when materialized.
     }
