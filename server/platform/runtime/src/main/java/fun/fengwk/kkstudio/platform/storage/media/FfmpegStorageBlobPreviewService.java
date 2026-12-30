@@ -96,7 +96,8 @@ public class FfmpegStorageBlobPreviewService implements StorageBlobPreviewServic
     if (remaining.toMillis() <= 0L) {
       throw new StorageReadTimeoutException("blob preview deadline exceeded before ffmpeg");
     }
-    Duration configured = Duration.ofMillis(storageMedia().mediaProcessTimeoutMillis());
+    SystemSettings.StorageMedia media = snapshot.get().storageMedia();
+    Duration configured = Duration.ofMillis(media.mediaProcessTimeoutMillis());
     Duration processTimeout = remaining.compareTo(configured) < 0 ? remaining : configured;
     Path preview = workDir.resolve("preview.webp");
     Path stdout = workDir.resolve("ffmpeg.out");
@@ -108,16 +109,16 @@ public class FfmpegStorageBlobPreviewService implements StorageBlobPreviewServic
         List.of(
             "-vf",
             "scale="
-                + storageMedia().thumbnailMaxDimension()
+                + media.thumbnailMaxDimension()
                 + ":"
-                + storageMedia().thumbnailMaxDimension()
+                + media.thumbnailMaxDimension()
                 + ":force_original_aspect_ratio=decrease",
             "-frames:v",
             "1",
             "-c:v",
             "libwebp",
             "-quality",
-            Integer.toString(storageMedia().thumbnailQuality()),
+            Integer.toString(media.thumbnailQuality()),
             "-an"));
     command.add(preview.toString());
     processRunner.run(command, stdout, stderr, processTimeout);
@@ -125,10 +126,6 @@ public class FfmpegStorageBlobPreviewService implements StorageBlobPreviewServic
       throw new IllegalArgumentException("ffmpeg did not create preview.webp");
     }
     return preview;
-  }
-
-  private SystemSettings.StorageMedia storageMedia() {
-    return snapshot.get().storageMedia();
   }
 
   private static void requirePositiveOperationTimeout(Duration timeout) {

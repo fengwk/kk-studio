@@ -11,15 +11,21 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.harness.model.TestImages;
@@ -37,6 +43,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardWatchEventKinds;
@@ -45,6 +52,8 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 class FfmpegStorageMediaProbeTest {
 
@@ -53,18 +62,67 @@ class FfmpegStorageMediaProbeTest {
 
   @TempDir Path tempDir;
 
-  /** 测试意图：媒体临时目录缺失是部署错配，探针必须回退 HEAD 元数据而不是让整条上传确认失败。 */
   @Test
-  void missingTempDirectoryFallsBackToHeadMetadata() {
+  void blockedTempDirectoryFailsWithoutFallback() throws IOException {
+    Files.createFile(tempDir.resolve("absent-media-temp"));
+    var error = assertThrows(UncheckedIOException.class, () -> probeWithoutBinary(false));
+    assertEquals("failed to read S3 object for media probe", error.getMessage());
+    assertInstanceOf(FileAlreadyExistsException.class, error.getCause());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void lazyWalkFailurePreservesProbeOutcome(boolean truncated) {
+    AtomicBoolean closed = new AtomicBoolean();
+    Logger logger = (Logger) LoggerFactory.getLogger(MediaScratchFiles.class);
+    ListAppender<ILoggingEvent> logs = new ListAppender<>();
+    logs.start();
+    logger.addAppender(logs);
+    try (var files =
+        mockStatic(
+            Files.class,
+            call -> {
+              if (!call.getMethod().getName().equals("walk")) {
+                return call.callRealMethod();
+              }
+              Path root = call.getArgument(0);
+              Stream<?> walk = (Stream<?>) call.callRealMethod();
+              return walk.peek(
+                      path -> {
+                        if (!root.equals(path)) {
+                          throw new UncheckedIOException(new IOException("directory read failed"));
+                        }
+                      })
+                  .onClose(() -> closed.set(true));
+            })) {
+      if (truncated) {
+        var error = assertThrows(IllegalArgumentException.class, () -> probeWithoutBinary(true));
+        assertTrue(error.getMessage().startsWith("probe size mismatch:"));
+      } else {
+        assertEquals(
+            new StorageMediaFacts("text/plain", null, null, null), probeWithoutBinary(false));
+      }
+    } finally {
+      logger.detachAppender(logs);
+      logs.stop();
+    }
+    assertTrue(closed.get());
+    assertEquals(1, logs.list.size());
+    assertEquals(Level.WARN, logs.list.getFirst().getLevel());
+    assertTrue(
+        logs.list.getFirst().getFormattedMessage().contains("failed to walk temp path " + tempDir));
+  }
+
+  private StorageMediaFacts probeWithoutBinary(boolean truncated) {
     StorageMediaProperties properties = new StorageMediaProperties();
     properties.setTempDir(tempDir.resolve("absent-media-temp"));
-    // 不存在的二进制：即使临时目录可用，探测也会在内层 try 内失败并走回退分支。
-    properties.setFfprobeBinary("kk-studio-absent-ffprobe");
+    properties.setFfprobeBinary(tempDir.resolve("absent-ffprobe").toString());
     byte[] content = "plain-text-payload".getBytes(StandardCharsets.UTF_8);
     S3ObjectMetadata head = new S3ObjectMetadata(content.length, "text/plain");
     S3StorageService storageService = mock(S3StorageService.class);
     when(storageService.readObject(eq("blobs/probe.txt"), any(ReadDeadline.class)))
-        .thenReturn(new S3ObjectStream(new ByteArrayInputStream(content), head));
+        .thenReturn(
+            new S3ObjectStream(new ByteArrayInputStream(truncated ? new byte[0] : content), head));
     FfmpegStorageMediaProbe probe =
         new FfmpegStorageMediaProbe(
             properties,
@@ -72,8 +130,13 @@ class FfmpegStorageMediaProbeTest {
             storageService,
             JsonMapper.builder().build());
 
-    StorageMediaFacts facts =
-        probe.probe("blobs/probe.txt", head, ReadDeadline.after(Duration.ofSeconds(10)));
+    return probe.probe("blobs/probe.txt", head, ReadDeadline.after(Duration.ofSeconds(10)));
+  }
+
+  @Test
+  void missingProbeBinaryFallsBackToHeadMetadata() {
+    StorageMediaFacts facts = probeWithoutBinary(false);
+    assertTrue(Files.isDirectory(tempDir.resolve("absent-media-temp")));
 
     assertEquals(
         "text/plain", facts.mediaType(), "probe failure must fall back to HEAD media type");
