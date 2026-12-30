@@ -1,7 +1,8 @@
 package fun.fengwk.kkstudio.chatspace;
 
-import org.springframework.beans.factory.DisposableBean;
-import org.springframework.beans.factory.InitializingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -16,17 +17,21 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Repairs persistent dependencies independently of best-effort post-commit delivery. */
 @Component
-final class ChatSpaceAssetReconciliation implements InitializingBean, DisposableBean {
+@ConditionalOnProperty(
+    prefix = "kk-studio.harness.runtime",
+    name = "workers-enabled",
+    havingValue = "true")
+final class ChatSpaceAssetReconciliation implements SmartLifecycle {
   private static final Logger LOGGER =
       System.getLogger(ChatSpaceAssetReconciliation.class.getName());
   private static final int PAGE = 128;
-  private final ScheduledExecutorService timer =
-      Executors.newSingleThreadScheduledExecutor(
-          Thread.ofPlatform().daemon().name("chat-space-asset-reconciliation").factory());
+  private final ScheduledExecutorService timer;
+  private ScheduledFuture<?> task;
   private final JdbcClient jdbc;
   private final SpaceDirectoryInputs assets;
   private final ChatSpaceRevocations revocations;
@@ -34,31 +39,51 @@ final class ChatSpaceAssetReconciliation implements InitializingBean, Disposable
   private long environmentCursor;
   private long scheduleCursor;
 
+  @Bean(destroyMethod = "shutdown")
+  static ScheduledExecutorService chatSpaceReconciliationTimer() {
+    return Executors.newSingleThreadScheduledExecutor(
+        Thread.ofPlatform().daemon().name("chat-space-asset-reconciliation").factory());
+  }
+
   ChatSpaceAssetReconciliation(
-      JdbcClient jdbc, SpaceDirectoryInputs assets, ChatSpaceRevocations revocations) {
+      JdbcClient jdbc,
+      SpaceDirectoryInputs assets,
+      ChatSpaceRevocations revocations,
+      ScheduledExecutorService chatSpaceReconciliationTimer) {
+    this.timer = chatSpaceReconciliationTimer;
     this.jdbc = jdbc;
     this.assets = assets;
     this.revocations = revocations;
   }
 
   @Override
-  public void afterPropertiesSet() {
-    timer.scheduleWithFixedDelay(
-        () -> {
-          try {
-            sweep();
-          } catch (RuntimeException failure) {
-            LOGGER.log(Level.WARNING, "ChatSpace asset reconciliation failed", failure);
-          }
-        },
-        1,
-        1,
-        TimeUnit.MINUTES);
+  public synchronized void start() {
+    if (!isRunning()) {
+      task = timer.scheduleWithFixedDelay(this::tick, 1, 1, TimeUnit.MINUTES);
+    }
+  }
+
+  private synchronized void tick() {
+    if (isRunning()) {
+      try {
+        sweep();
+      } catch (RuntimeException failure) {
+        LOGGER.log(Level.WARNING, "ChatSpace asset reconciliation failed", failure);
+      }
+    }
   }
 
   @Override
-  public void destroy() {
-    timer.shutdownNow();
+  public synchronized void stop() {
+    if (task != null) {
+      task.cancel(false);
+      task = null;
+    }
+  }
+
+  @Override
+  public synchronized boolean isRunning() {
+    return task != null && !task.isDone();
   }
 
   private record Dependency(long id, long agentId, long environmentId) {}
