@@ -10,13 +10,35 @@
 
 每个 Server 进程（包括单节点）在数据库初始化后从同一权威 PostgreSQL 写库认领一个 `snowflake_id_worker` 槽位。数据库预置 256 个槽位（0–255）：按数据库时钟选取已到排他上界的槽位，跳过正在加锁的行。认领生成新的 owner UUID；续期须核对相同槽位、owner UUID、已确认上界，且只能在尚未到期时推进上界。时间窗长 45 秒，每次维护结束后隔 15 秒再执行；认领与续期用独立短事务，确认提交后才采用新窗口。该槽位与 `cluster_node` 无关。
 
-[发号器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/persistence/id/SnowflakeIdGenerator.java)在本机内存发号，不逐次查库：42 位毫秒差以 `2026-01-01T00:00:00Z` 为起点，后接 8 位槽位和 9 位同毫秒序号，跳过零值。时间由数据库采样并以本机单调时钟推进；往返耗时计入有效期，本机时钟前跳只会缩短窗口。序号耗尽时最多等待 50 毫秒预算；窗口失效或等待耗尽就拒绝发号，不改用随机值。续期提交结果不明时不能使用新上界；停机也不提前释放已提交的上界。启动拿不到可用窗口会失败：检查写库连接、数据库时钟和槽位占用，不应手工重置槽位。不同部署可能分配相同数字，跨部署的宿主数据须使用部署 UUID 隔离。
+### 取得槽位后如何发号
+
+[发号器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/persistence/id/SnowflakeIdGenerator.java)在本机内存发号，不逐次查库：42 位毫秒差以 `2026-01-01T00:00:00Z` 为起点，后接 8 位槽位和 9 位同毫秒序号，跳过零值。
+
+时间由数据库采样并以本机单调时钟推进；往返耗时计入有效期，本机时钟前跳只会缩短窗口。序号耗尽时最多等待 50 毫秒预算；窗口失效或等待耗尽就拒绝发号，不改用随机值。续期提交结果不明时不能使用新上界；停机也不提前释放已提交的上界。
+
+启动拿不到可用窗口会失败：检查写库连接、数据库时钟和槽位占用，不应手工重置槽位。不同部署可能分配相同数字，跨部署的宿主数据须使用部署 UUID 隔离。
 
 ## 集群节点租约与心跳回收
 
-- **按配置开启集群模式**：节点启动时，仅当同时配置了 `kk-studio.cluster.internal-url` 与 `kk-studio.cluster.secret` 时才向 `cluster_node` 注册本机内部地址；缺省保持单节点模式，绝不从 HTTP `Host` 头猜测节点地址。
-- **注册与节点续租**：启用跨节点路由时，`heartbeat-interval`（默认 15 秒）至少为 1 毫秒且必须短于 `node-lease`（默认 45 秒）。首次注册失败只记录警告，下一次心跳重试。启用后由 2 个守护线程（`cluster-lease-*`）的定时池按固定间隔触发心跳。每次心跳先同步续约本机节点（记录不存在则重新注册）；续约失败记警告并跳过本轮订阅维护。节点续租不等待订阅维护与回收。
-- **异步订阅维护与回收**：节点续约成功后，仅当上一轮维护已结束才提交新一轮订阅维护；上一轮未完成时合并本次触发，不堆积任务。维护内先批量续租本机实时订阅，仅当整体续租成功才尝试到期回收。回收与停机释放互斥执行：租约到期即不能作为远端路由，删除节点记录则要等到过期时间超过一个 `node-lease`。回收在独立短事务内先清理过期订阅再回收离线节点；启动后首次维护即可清理，此后两次尝试至少间隔 60 秒，每批最多删除 128 个节点并跳过已锁定的行。
+**按配置开启集群模式**：节点启动时，仅当同时配置了 `kk-studio.cluster.internal-url` 与 `kk-studio.cluster.secret` 时才向 `cluster_node` 注册本机内部地址；缺省保持单节点模式，绝不从 HTTP `Host` 头猜测节点地址。
+
+节点心跳遇到慢订阅时，下一次续租会被拖住吗？
+
+```mermaid
+---
+title: 心跳维护
+---
+flowchart TD
+  A["节点续租或补登"] -->|成功| B{"上轮维护结束？"}
+  B -->|是| C["异步续租本机订阅"]
+  B -->|否| D["不追加维护任务"]
+  C -->|全部成功| E["检查是否到回收时间"]
+```
+
+[节点生命周期](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterNodeLifecycle.java)只通过接口调度订阅维护，订阅状态由 L3 的 [实时订阅服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime/RealtimeSubscriptionService.java)管理。下一次节点心跳不等待维护完成。
+
+- **注册与节点续租**：启用跨节点路由时，`heartbeat-interval`（默认 15 秒）至少为 1 毫秒且必须短于 `node-lease`（默认 45 秒）。首次注册失败只记录警告，下一次心跳重试。启用后由 2 个守护线程（`cluster-lease-*`）的定时池按固定间隔触发心跳。每次心跳先同步续约本机节点（记录不存在则重新注册）；续约失败记警告并跳过本轮订阅维护。
+- **回收时机**：回收与停机释放互斥执行：租约到期即不能作为远端路由，删除节点记录则要等到过期时间超过一个 `node-lease`。回收在独立短事务内先清理过期订阅再回收离线节点；启动后首次维护即可清理，此后两次尝试至少间隔 60 秒，每批最多删除 128 个节点并跳过已锁定的行。
 - **停机先后顺序**：集群生命周期相位为 `Integer.MAX_VALUE - 2`（低于执行内核排空相位 `Integer.MAX_VALUE - 1`），保证启动时先注册节点、停机时先排空执行再释放订阅与注销节点。停机先停止心跳触发并关闭定时池，再与在途回收互斥地释放本机全部订阅租约并注销节点；注销失败仍依赖租约自然到期。
 
 ### 实时订阅租约的批量续租与并发边界
@@ -30,7 +52,9 @@
 - **远端订阅查询**：远端订阅判定使用 1 秒 LRU 缓存（上限 4096 条）。缓存只在独立的短锁内读写，SQL 查询在锁外执行，慢查询不阻塞本机注册、注销或续租。查询返回写缓存前会确认本机订阅未停止且缓存中没有更新结果；SQL 异常向上抛出，不退化为「没有远端订阅」。
 - **停机释放**：释放本机订阅时按固定顺序锁住全部分段锁，排空在途批次 SQL 与并发注册/释放后标记已释放，再清空本地表和远端缓存，最后删除数据库中本节点的全部订阅租约；此后迟到的注册或续租均为空操作。
 
-**节点租约和环境连接租约分开判断。** `cluster_node.id` 标识节点实例，环境连接和实时订阅通过 `cluster_node_id` 引用它。注册与心跳更新 `updated_at`，但节点是否有效取决于 `lease_until` 是否晚于数据库语句开始时间。
+### 节点租约和环境连接租约分开判断
+
+`cluster_node.id` 标识节点实例，环境连接和实时订阅通过 `cluster_node_id` 引用它。注册与心跳更新 `updated_at`，但节点是否有效取决于 `lease_until` 是否晚于数据库语句开始时间。
 
 L1 提供有效节点的内部地址，回收节点时不锁定或删除 `environment_connection`。L2 环境域在一条 SQL 中读取连接并左连节点。本机连接不要求节点注册；远端节点以同一 ID 重新注册后，仍满足连接租约和账号要求的环境才可重新路由。
 
@@ -68,7 +92,7 @@ L1 提供有效节点的内部地址，回收节点时不锁定或删除 `enviro
 
 ## 双通道通知总线（`notification`）
 
-- **发布与投递。** `NotificationBus` 在调用方的 JDBC 事务内执行 `pg_notify`。PostgreSQL 在提交后才投递，回滚则不投递。通知可能丢失，不能用是否收到了通知判断账号是否有效。
+- **发布与投递。** `NotificationBus` 在调用方的 JDBC 事务内执行 `pg_notify`。每条载荷最多 7999 个 UTF-8 字节，超出时[通知总线](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/notification/PostgresNotificationBus.java)拒绝发布。PostgreSQL 在提交后才投递，回滚则不投递。通知可能丢失，不能用是否收到了通知判断账号是否有效。
 - **订阅与恢复。** 首次订阅或重连时先完成 `LISTEN`，再调用订阅方的 `resync`，避免先读取再监听而漏掉中间的变化。同批通知中回调抛出异常的订阅者各补一次 `resync`。订阅方按需重读状态或唤醒调度器，通知总线不重放历史消息。监听连接归还连接池前执行 `UNLISTEN *` 并清空 JDBC 待投递通知；清理失败则中止该连接。
 - **双 `LISTEN` 物理隔离**：高频执行流（`harness_realtime`、`harness_stream_catchup`）独占一条数据库连接；控制通知（系统设置、环境、插件、登出、空间权限、Work 唤醒等）共用另一条连接，减少高频文本流对控制消息的影响。控制回调在该监听线程执行，耗时回调可能延迟同通道其他通知；Job 等待提醒是内核登记的持久任务，不是通知总线的定时器。
 - **通用分发原语**：提供进程内订阅登记与失效通知，供各层直接复用。
@@ -78,6 +102,11 @@ L1 提供有效节点的内部地址，回收节点时不锁定或删除 `enviro
 - **数据库异常翻译（`persistence`）**：固定面向 PostgreSQL 的 Spring `SQLErrorCodeSQLExceptionTranslator`（数据库故障时不额外取连接读元数据，将唯一键冲突映射为 `DuplicateKeyException`），并提供外键冲突分类器（`23503`）与 `timestamptz ↔ Instant` 显式类型转换。
 - **凭据更新原语（`secret`）**：提供全平台统一的凭据修改三态（`KEEP` / `SET` / `CLEAR`）与脱敏投影结构。
 - **多语言提示（`i18n`）**：按请求语言环境解析用户可见消息与领域错误标题，内置中英文资源包。
+
+## 并发回归入口
+
+- 改心跳调度时，用 [ClusterNodeLifecycleTest](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/cluster/ClusterNodeLifecycleTest.java) 检查慢订阅不阻塞节点续租、续租失败跳过回收、停机先释放订阅再注销节点。
+- 改订阅批次或锁序时，沿 [RealtimeSubscriptionServiceTest](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/realtime/RealtimeSubscriptionServiceTest.java) 检查续租和注销并发时旧快照的处理。
 
 ## 参考文档
 

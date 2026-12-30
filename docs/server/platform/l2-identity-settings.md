@@ -8,11 +8,21 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 
 - **首次管理员初始化**：空库首次启动通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建首个 `ADMIN`（默认用户名 `kkstudio`，密码 8–128 字符且禁止测试密码 `kkstudio`）。库内已有启用管理员时不覆盖；已有用户但无任何启用管理员时拒绝启动。
 - **登录**：`POST /api/auth/login` 凭据无效时返回 `401 INVALID_CREDENTIALS`。成功时以 `Set-Cookie` 签发有效期 30 天的随机令牌，数据库只存 SHA-256 摘要。HTTPS 使用 `__Host-studio_session`、HTTP 使用 `studio_session`，均设 `HttpOnly`、`SameSite=Strict`、`Path=/`。选中的 Cookie 名重复出现时按未登录处理。
-- **请求身份**：写请求和实时 WebSocket 握手须声明精确同源的 `Origin`，否则返回 `403 INVALID_ORIGIN`。除登录外，浏览器写请求用 `X-Studio-Account` 声明十进制账号 ID，必须与 Cookie 身份相同。自动化登录带 `X-Studio-Client: automation` 签发以 `automation.` 开头的 Cookie 令牌，前缀计入摘要，不能事后添加；这类会话可省略账号头，但仍检查同源，若带账号头也必须匹配。会话失效或账号不匹配返回 `401 NOT_AUTHENTICATED`，应重新登录或用当前账号刷新页面。实时连接绑定握手时的账号和会话，不能随页面 Cookie 切换身份。规则见[HTTP 边界规格](../web/http-boundary-spec.md#认证与角色路径规则)。
+
+### 请求如何绑定登录账号
+
+写请求和实时 WebSocket 握手须声明精确同源的 `Origin`，否则返回 `403 INVALID_ORIGIN`。除登录外，浏览器写请求用 `X-Studio-Account` 声明十进制账号 ID，必须与 Cookie 身份相同。
+
+自动化登录带 `X-Studio-Client: automation` 签发以 `automation.` 开头的 Cookie 令牌，前缀计入摘要，不能事后添加；这类会话可省略账号头，但仍检查同源，若带账号头也必须匹配。
+
+会话失效或账号不匹配返回 `401 NOT_AUTHENTICATED`，应重新登录或用当前账号刷新页面。实时连接绑定握手时的账号和会话，不能随页面 Cookie 切换身份。规则见[HTTP 边界规格](../web/http-boundary-spec.md#认证与角色路径规则)。
+
+### 哪些操作会吊销会话
+
 - **个人操作**：`GET /api/auth/me` 查看当前账号。`POST /api/auth/logout` 只删除当前会话。`PUT /api/auth/password` 校验当前密码，错误时返回 `WRONG_PASSWORD`；修改成功保留当前会话，吊销其余会话。
 - **管理员操作**：`GET/POST /api/users` 列出或创建账号，`PATCH /api/users/{id}` 修改账号。用户名重复返回 `409 USERNAME_EXISTS`，停用或降级最后一个启用的管理员返回 `409 LAST_ADMIN`。重置密码或停用账号会吊销目标账号全部会话。
 
-账号服务锁定目标账号后更新状态。停用时更新授权代次，发布 `studio_account_disabled` 通知与 `UserDisabled` 事件。重新启用时记录 `reenabled_at`，发布 `studio_account_enabled` 通知与 `PlatformAccountEnabledEvent`。主动登出、修改密码或管理员改密时发布 `studio_account_logout`。
+管理员修改账号时，[账号服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/StudioAccountService.java)先串行化管理员变更，再锁定目标账号，检查是否会移除最后一位启用的管理员。停用时更新授权代次，发布 `studio_account_disabled` 通知与 `UserDisabled` 事件。重新启用时记录 `reenabled_at`，发布 `studio_account_enabled` 通知与 `PlatformAccountEnabledEvent`。主动登出、修改密码或管理员改密时，按被吊销的会话发布 `studio_account_logout`。改密后的会话范围见[密码吊销集成测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/account/StudioAccountPasswordRevocationPostgresIntegrationTest.java)。
 
 ### 账号恢复与旧执行的授权判定
 
@@ -37,13 +47,22 @@ KK Studio 在 PostgreSQL 中维护内置账号（`studio_user`）与登录会话
 | `tool` | `maxOutputMib`（默认 16，范围 1–100，限制单次工具实际返回给 Studio 的内容大小，不限制落盘至 Temp 的原始输出总量）、工具网关过载重试间隔和有序权限规则（`allow`、`ask`、`deny`）。默认 `write`、`edit`、`shell` 各有一条匹配 `*` 的 `ask` 规则 |
 | `environment` | Daemon 心跳超时 `heartbeatTimeoutMillis`（默认 60000 ms，最小 30000 ms），决定连接租约时长与调用终态交付恢复窗口 |
 | `backendNetwork` | 私网白名单 `allowedPrivateDestinations`（必填，空串表示无白名单；精确主机名或 CIDR）、无认证代理 `proxyUrl` 与 `noProxyHosts`（默认 `localhost,127.*,::1`） |
-| `storageMedia` | 上传过期秒数（`uploadExpiresSeconds`，1 至 2147483647）、S3 预签名默认和最大有效期、缩略图尺寸与质量、默认图片档位（`1080P`）、单请求最多图片数（默认 20）与媒体处理超时（`mediaProcessTimeoutMillis`，正整数毫秒，默认 30000） |
+| `storageMedia` | 上传有效期（`uploadExpiresSeconds`，默认 86400 秒，范围 1–2147483647 秒）、S3 预签名有效期（默认值与上限均为正秒数，默认值不得超过上限）、缩略图尺寸与质量、默认图片档位（`1080P`）、单请求最多图片数（默认 20）与媒体处理超时（`mediaProcessTimeoutMillis`，正整数毫秒，默认 30000） |
 | `mux` | `daemonUdpPort`（默认 0，范围 0–65535，0 由宿主选择 UDP 端口）、`stunUrls`（最多 16 个，默认 `stun:stun.cloudflare.com:3478`，空数组禁用公网 STUN）。这两项配置直连的网络发现，不授予访问权 |
 | `advanced` | 浏览器事件队列容量（默认 512）等高级运行参数 |
 
 **P2P 设置**：直连建不起来时仍使用中继。浏览器 IDE 在 STUN 列表为空时不取得 P2P 配置；环境间操作在 STUN 列表为空且 UDP 端口为 `0` 时不下发 P2P 配置。
 
-**设置何时生效？** 全局设置存于 `system_setting` 单行。保存与导入先锁定该行并核对版本，即使内容相同也拒绝过期版本。版本匹配且归一化内容相同时，不更新时间、递增版本或发送通知。写入节点仅在事务提交成功后采用事务内读回的记录。`system_settings_changed` 通知随事务提交投递；其他节点收到通知或监听连接重连时回读该行。运行时使用本地快照，旧版本不能覆盖新版本。工具预检按本次取得的快照匹配权限，路径规则的编译结果只在该快照内复用。
+### 从表单到运行时：上传有效期
+
+1. [表单定义](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings/StorageMediaSettingsSchema.java)与[设置对象](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings/SystemSettings.java)共用上传秒数上限。即使绕过表单，提交 `2147483648` 也会在访问仓储前失败；`2147483647` 合法。边界和回滚行为见 [SystemSettingsServiceTest](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/settings/SystemSettingsServiceTest.java)。
+2. [上传清理服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadExpiryService.java)扫描时取一次有效期，认领前再取一次，在事务中重读记录并复查。创建时间不晚于「当前时间减有效期」即过期。因此调短设置也会影响已有上传；已经开始清理的记录不会因调长设置而重新等待过期。
+
+### 设置何时生效
+
+全局设置存于 `system_setting` 单行。保存与导入先锁定该行并核对版本，即使内容相同也拒绝过期版本。版本匹配且归一化内容相同时，不更新时间、递增版本或发送通知。
+
+写入节点仅在事务提交成功后采用事务内读回的记录。`system_settings_changed` 通知随事务提交投递；其他节点收到通知或监听连接重连时回读该行。运行时使用本地快照，旧版本不能覆盖新版本。工具预检按本次取得的快照匹配权限，路径规则的编译结果只在该快照内复用。
 
 为避免漏通知导致长期不一致，各节点通过 PostgreSQL 通知监听循环约每分钟查询一次版本，仅数据库版本较新时读取完整配置。查询失败时保留当前快照，等待下次检查。
 
@@ -67,7 +86,11 @@ Builtin 回合结束且分支进入 `WAITING` 时，内核按进入等待时的�
 
 1. **选取和导出**：`GET` 列出可选项，`POST /export` 在只读快照中按业务名称生成 YAML。选择 Agent 会递归补齐子代理、环境、模型与 Provider，插件按 ID 单独选择。文件不交换内部业务编号、部署身份、运行态、Provider 密钥、环境注册令牌、MCP 秘密或插件凭据。插件只交换符合其 Schema 的普通配置。
 2. **预检**：`POST /check-import` 列出拟创建项 `created`、冲突 `conflicts`、跳过项 `skipped` 和需补凭据的条目 `credentialsRequired`。预检不锁定目标目录。
-3. **确认**：`POST /import` 重新核对冲突。存在冲突时必须指定 `keepExisting: true`，保留已有配置；`confirmedConflicts` 必须与当前冲突集合一致，否则返回 `409 CONFIG_SYNC_CONFLICTS`。另有跳过项时必须指定 `allowPartial: true`。宿主在事务外检查启用插件的出站目标，再以一个事务写入获准导入的配置。
+3. **确认**：`POST /import` 重新核对冲突。存在冲突时必须指定 `keepExisting: true`，保留已有配置；`confirmedConflicts` 必须与当前冲突集合一致，否则返回 `409 CONFIG_SYNC_CONFLICTS`。另有跳过项时必须指定 `allowPartial: true`。
+
+[同步服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncService.java)在核对冲突后重新规划，宿主在事务外检查启用插件的出站目标。确认保留的冲突也会出现在结果的 `skipped` 中，但单凭这些冲突不要求 `allowPartial`。
+
+有待写入项时，[导入服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncApplier.java)在同一事务内取得共用的 PostgreSQL 咨询锁，先锁定依赖的已有 Agent，再处理 Provider、模型、环境、Agent 和插件配置。即使两次导入只创建新资产，写入阶段也会[串行执行](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/configsync/ConfigSyncImportLockPostgresIntegrationTest.java)。
 
 ### Agent 与技能如何按名称匹配
 
