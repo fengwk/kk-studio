@@ -271,10 +271,15 @@ export function useThreadDraftRecord({
           setWriteConflict(false)
         }
       } catch {
-        allApplied = false
         if (isStillBound(boundThreadId, epoch)) {
+          // 等待事务时另一通道可能已恢复当前分支；同请求号的后代仍需独立恢复。
+          if (receipt.threadId === boundThreadId && observedStopRequestIdsRef.current.includes(receipt.stopRequestId)) {
+            failedReceiptsRef.current.delete(key)
+            continue
+          }
           failedReceiptsRef.current.set(key, receipt)
         }
+        allApplied = false
       }
     }
     if (isStillBound(boundThreadId, epoch)) {
