@@ -54,7 +54,7 @@ func TestCompiledSpaceShowUsesRevocableExecutionIPC(t *testing.T) {
 
 	output, stderr, err := runCLI(handle)
 	if err != nil {
-		t.Fatalf("compiled kk-cli space show failed: %v, output=%q", err, output)
+		t.Fatalf("compiled kk-cli space profile show failed: %v, output=%q", err, output)
 	}
 	if string(output) != "[{\"id\":\"9007199254740995\",\"name\":\"Local\"}]\n" || len(stderr) != 0 {
 		t.Fatalf("compiled kk-cli output = %q", output)
