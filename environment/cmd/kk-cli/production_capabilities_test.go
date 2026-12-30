@@ -78,7 +78,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 	for index, declaration := range underTest.declarations {
 		declaration := declaration
 		t.Run(declaration.ID, func(t *testing.T) {
-			invocation := fmt.Sprintf("capability-exit-%03d", index)
+			invocation := fmt.Sprintf("%d", index+1)
 			argumentsJSON := arguments[declaration.ID]
 			if argumentsJSON == "" {
 				argumentsJSON = "{}"
@@ -113,7 +113,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 func TestProductionFindRequiresPattern(t *testing.T) {
 	underTest := newProductionRuntimeUnderTest(t)
 	fixture := prepareProductionCapabilityFixture(t)
-	unknown := invokeProductionCapability(t, underTest, "unknown-find", "fs.find", productionArguments(t, map[string]any{
+	unknown := invokeProductionCapability(t, underTest, "302", "fs.find", productionArguments(t, map[string]any{
 		"path": fixture.root, "pattern": "read.txt",
 	}))
 	var rejection string
@@ -122,11 +122,11 @@ func TestProductionFindRequiresPattern(t *testing.T) {
 			rejection = failed.GetMessage()
 		}
 	}
-	if rejection != "unknown Environment capability: fs.find" || countInvocationFrames(unknown, "unknown-find", protocol.MessageType_STARTED, protocol.MessageType_COMPLETED) != 0 {
+	if rejection != "unknown Environment capability: fs.find" || countInvocationFrames(unknown, "302", protocol.MessageType_STARTED, protocol.MessageType_COMPLETED) != 0 {
 		t.Fatalf("unknown capability was not rejected before execution: %v", unknown)
 	}
 
-	for _, tc := range []struct {
+	for index, tc := range []struct {
 		name string
 		args map[string]any
 		want string
@@ -137,7 +137,7 @@ func TestProductionFindRequiresPattern(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.args["path"] = fixture.root
-			frames := invokeProductionCapability(t, underTest, "find-"+tc.name, "fs.find-files", productionArguments(t, tc.args))
+			frames := invokeProductionCapability(t, underTest, fmt.Sprintf("%d", index+101), "fs.find-files", productionArguments(t, tc.args))
 			for _, frame := range frames {
 				if completed := frame.GetCompleted(); completed != nil {
 					result := completed.GetResult()
@@ -165,7 +165,7 @@ func TestProductionCapabilitiesCancel(t *testing.T) {
 
 	t.Run("process.exec", func(t *testing.T) {
 		requireBash(t, underTest.bash)
-		const invocation = "capability-cancel-process"
+		const invocation = "303"
 		arguments := productionArguments(t, map[string]any{
 			"command": "printf started; while :; do :; done",
 			"workdir": root,
@@ -179,7 +179,7 @@ func TestProductionCapabilitiesCancel(t *testing.T) {
 	})
 
 	t.Run("fs.grep", func(t *testing.T) {
-		const invocation = "capability-cancel-grep"
+		const invocation = "304"
 		// A file large enough that the content scan cannot finish before the CANCEL frame
 		// queued right behind the INVOKE is processed.
 		large := filepath.Join(root, "large.txt")
@@ -271,7 +271,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(dataDir, distribution, e2eEnvironmentID, "https://studio.example", "studio-test-key")
+	initial, err := config.LoadCardConfig(dataDir, distribution, e2eEnvironmentID, e2eDeploymentID, "https://studio.example", "studio-test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 		t.Fatal(err)
 	}
 	t.Cleanup(environmentConfig.Close)
-	temporaryResources, err := temp.Open(dataDir, e2eEnvironmentID)
+	temporaryResources, err := temp.Open(dataDir, e2eDeploymentID, e2eEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,11 +365,11 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 		}
 	})
 	connection.send(&protocol.Envelope{
-		MessageType: protocol.MessageType_SETTINGS, EnvironmentId: proto.String(e2eEnvironmentID),
+		MessageType: protocol.MessageType_SETTINGS, EnvironmentId: proto.Int64(e2eEnvironmentID),
 		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
 	})
 	connection.send(&protocol.Envelope{
-		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.String(e2eEnvironmentID),
+		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: proto.Int64(e2eEnvironmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{
 			Version: proto.Int64(1), Config: &protocol.DaemonConfiguration{},
 		}},
@@ -405,7 +405,7 @@ func invokeProductionCapability(t *testing.T, underTest *productionRuntimeUnderT
 func invokeProductionCapabilityAsync(t *testing.T, underTest *productionRuntimeUnderTest, invocation, capabilityID, arguments string) {
 	t.Helper()
 	underTest.connection.send(&protocol.Envelope{
-		MessageType: protocol.MessageType_INVOKE, EnvironmentId: proto.String(e2eEnvironmentID), InvocationId: proto.String(invocation),
+		MessageType: protocol.MessageType_INVOKE, EnvironmentId: proto.Int64(e2eEnvironmentID), InvocationId: proto.String(invocation),
 		Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{
 			CapabilityId: proto.String(capabilityID), ArgumentsJson: proto.String(arguments),
 			TimeoutMillis: proto.Int64(0), MaxOutputBytes: proto.Int64(10 << 20),
@@ -417,7 +417,7 @@ func invokeProductionCapabilityAsync(t *testing.T, underTest *productionRuntimeU
 func cancelProductionInvocation(t *testing.T, underTest *productionRuntimeUnderTest, invocation string) {
 	t.Helper()
 	underTest.connection.send(&protocol.Envelope{
-		MessageType: protocol.MessageType_CANCEL, EnvironmentId: proto.String(e2eEnvironmentID), InvocationId: proto.String(invocation),
+		MessageType: protocol.MessageType_CANCEL, EnvironmentId: proto.Int64(e2eEnvironmentID), InvocationId: proto.String(invocation),
 		Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}},
 	})
 }

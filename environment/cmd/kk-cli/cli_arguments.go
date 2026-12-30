@@ -15,9 +15,9 @@ import (
 )
 
 var localSyntax = map[string]executionipc.ExecutionSyntax{
-	"daemon.bind":           {Subject: "", Options: "studio:ORIGIN env:UUID card-root:ABS_PATH? install-lock-held:SWITCH?", Summary: "Bind a host card using a Studio binding code."},
-	"daemon.start":          {Subject: "CARD", Options: "card-root:ABS_PATH? runtime-dir:ABS_PATH?", Summary: "Start the selected host card by name or ID."},
-	"daemon.check":          {Subject: "CARD", Options: "card-root:ABS_PATH?", Summary: "Check the selected host card by name or ID."},
+	"daemon.bind":           {Subject: "", Options: "studio:ORIGIN env:DEPLOYMENT_UUID.ENVIRONMENT_ID card-root:ABS_PATH? install-lock-held:SWITCH?", Summary: "Bind a host card using a Studio binding code."},
+	"daemon.start":          {Subject: "CARD", Options: "card-root:ABS_PATH? runtime-dir:ABS_PATH?", Summary: "Start the selected host card by name or DEPLOYMENT_UUID.ENVIRONMENT_ID."},
+	"daemon.check":          {Subject: "CARD", Options: "card-root:ABS_PATH?", Summary: "Check the selected host card by name or DEPLOYMENT_UUID.ENVIRONMENT_ID."},
 	"daemon.ide-recovery":   {Subject: "ACTION", Options: "data-dir:ABS_PATH draft:HANDLE? output:ABS_PATH?", Summary: "Inspect, export or archive local IDE drafts. ACTION is list, export or archive; export and archive require --draft and --output."},
 	"env.cp":                {Options: "from:ID to:ID src:ABS_PATH dst:ABS_PATH", Summary: "Copy one file between distinct environments without overwriting."},
 	"env.exec":              {Subject: "ID", Options: "cwd:ABS_PATH", Summary: "Run a command on another environment. Arguments and streams pass through unchanged. No --json."},

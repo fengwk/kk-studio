@@ -12,7 +12,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 )
 
-func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks *networkRuntimeStore, mcpServers *hostmcp.Manager, lspFacade *lsp.Facade, storage *temp.Manager, environmentID string) {
+func (r productionRuntime) attachExecutionTools(core *runtime.Runtime, networks *networkRuntimeStore, mcpServers *hostmcp.Manager, lspFacade *lsp.Facade, storage *temp.Manager, environmentID int64) {
 	mcpServers.SetAuthority(func() hostmcp.AuthorityStatus {
 		status := core.AuthorityStatus()
 		return hostmcp.AuthorityStatus{Ready: status.Ready, DisconnectedAt: status.DisconnectedAt, Epoch: status.Epoch, Changed: status.Changed}
