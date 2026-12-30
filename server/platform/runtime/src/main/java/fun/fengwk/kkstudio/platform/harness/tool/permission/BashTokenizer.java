@@ -72,6 +72,15 @@ final class BashTokenizer {
         i++;
         continue;
       }
+      if (input.startsWith("$'", i)) {
+        int end = BashCommandText.ansiCQuoteEnd(input, i);
+        if (end < 0) {
+          end = input.length() - 1;
+        }
+        current.append(input, i, end + 1);
+        i = end;
+        continue;
+      }
       if (ch == '\'') {
         quote = Quote.SINGLE;
         current.append(ch);
