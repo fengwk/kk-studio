@@ -33,6 +33,14 @@ function functionBody(name) {
   return match[1]
 }
 
+test('Windows ACL sandbox keeps the synthetic tar result separate from the string Archive parameter', () => {
+  const probe = readFileSync(new URL('./install-windows-acl.ps1', import.meta.url), 'utf8')
+  const result = probe.match(/\$(\w+)\s*=\s*Invoke-NativeProcess -Executable \$tar\b/i)
+  assert.ok(result, 'missing synthetic archive creation')
+  // PowerShell variable names are case-insensitive, even for an omitted parameter.
+  assert.notEqual(result[1].toLowerCase(), 'archive')
+})
+
 describe('Windows installer surface: public entry, UUID helper and PowerShell 5.1 compatibility', () => {
   it('declares the strict Windows PowerShell 5.1 contract', () => {
     const text = scriptText()
