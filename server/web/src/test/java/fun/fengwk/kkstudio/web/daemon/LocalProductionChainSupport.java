@@ -65,6 +65,11 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
     http.close();
   }
 
+  static String fakeClaudeScript(Path repo) throws Exception {
+    return Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs"))
+        .replace("kk-cli space show", "kk-cli --help");
+  }
+
   LocalFixture registerLocalFixture(String name) throws Exception {
     Long environment = nextId();
     Long actor =
@@ -85,7 +90,7 @@ abstract class LocalProductionChainSupport extends WebPostgresTestSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","tools":[],"subagentIds":[],"launchArgs":[]}
+        {"name":"%s","driver":"local","environmentId":"%s","runtime":"claude","nativeAgent":"fixture-profile","cliPermissions":["READ","COLLABORATE"],"tools":[],"subagentIds":[],"launchArgs":[]}
         """
                     .formatted(name, environment),
                 null,

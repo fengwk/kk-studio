@@ -781,7 +781,9 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
           List.of(original, original, original), Files.readAllLines(cwd.resolve("fixture-inputs")));
 
       var member = createMember();
-      share(root.space(), actor, member.id(), environment, Long.valueOf(agent));
+      spaces.putMember(actor, root.space(), member.id());
+      environmentShares.share(actor, environment, member.id());
+      agentShares.share(actor, Long.valueOf(agent), member.id());
       assertRejectedCompactionWithoutWrites(
           thread, root.thread(), "NO_RESOLVED_CONTEXT", member.cookie(), nativeCompactions);
 
@@ -1096,8 +1098,8 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                     cwd.resolve("../distribution/kk-cli").normalize(),
                     cwd,
                     authorizationFile,
-                    "env",
-                    "cp",
+                    "environment",
+                    "copy",
                     "--from",
                     sourceEnvironment.toString(),
                     "--to",
@@ -1358,11 +1360,13 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
 
     Path resultsFile = cwd.resolve("fixture-cli-results.json");
     await(
-        () -> Files.exists(resultsFile) ? Boolean.TRUE : null, "all six in-turn kk-cli operations");
+        () -> Files.exists(resultsFile) ? Boolean.TRUE : null,
+        "all seven in-turn kk-cli operations");
     JsonNode results = json.readTree(Files.readString(resultsFile));
     JsonNode space = json.readTree(results.required("spaceShow").asString());
     assertEquals(root.space().toString(), space.required("space").required("id").asString());
-    assertEquals(cwd.toString(), space.required("workspace").required("cwd").asString());
+    JsonNode workspace = json.readTree(results.required("workspaceShow").asString());
+    assertEquals(cwd.toString(), workspace.required("cwd").asString());
     JsonNode history = json.readTree(results.required("threadHistory").asString());
     assertEquals(
         root.thread().toString(), history.required("items").get(0).required("threadId").asString());
@@ -1417,6 +1421,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
             auth.required("address").asString(),
             auth.required("handle").asString(),
             "space",
+            "profile",
             "show");
     assertNotEquals(0, result.exitCode());
     assertTrue(result.output().contains("execution handle"));
@@ -1689,7 +1694,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         request(
                 "/api/platform/agents",
                 """
-        {"name":"acp-fixture","driver":"local","environmentId":"%s","runtime":"opencode","tools":[],"subagentIds":[],"launchArgs":[]}
+        {"name":"acp-fixture","driver":"local","environmentId":"%s","runtime":"opencode","cliPermissions":["READ"],"tools":[],"subagentIds":[],"launchArgs":[]}
         """
                     .formatted(environment),
                 null,
@@ -1840,7 +1845,7 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     return request(
         "/api/platform/agents",
         """
-        {"name":"builtin-fixture","driver":"builtin","defaultModelId":"%s","tools":["task"],"subagentIds":["%s"],"launchArgs":[]}
+        {"name":"builtin-fixture","driver":"builtin","cliPermissions":["READ"],"defaultModelId":"%s","tools":["task"],"subagentIds":["%s"],"launchArgs":[]}
         """
             .formatted(model, localAgent),
         null,
@@ -1851,12 +1856,17 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
       Long owner, Member member, Long environment, Path cwd, String builtin, String local)
       throws Exception {
     var parent = place(owner, environment, cwd);
-    share(parent.space(), owner, member.id(), environment, Long.valueOf(builtin));
+    spaces.putMember(owner, parent.space(), member.id());
+    // Direct shares span spaces. Only the parent should be selectable by this member.
+    agentShares.unshare(owner, Long.valueOf(local), member.id());
+    agentShares.share(owner, Long.valueOf(builtin), member.id());
     String parentThread = "/api/harness/threads/" + parent.thread();
     String head = parent.head().toString();
     requestStart(parentThread, local, head, member.cookie(), 404);
+    Path noCli = Files.createFile(cwd.resolve("fixture-no-cli-permissions"));
     String parentTurn = start(parentThread, builtin, head, member.cookie());
     var pending = delegatedQuestion(parent, member.cookie());
+    Files.delete(noCli);
     String childThreadId = pending.required("threadId").asString();
     String childTurn = pending.required("controlId").asString();
     assertNotEquals(parent.thread().toString(), childThreadId);
@@ -2504,7 +2514,12 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
     // The fake native CLI echoes actual effort flags for OAR's startup readback.
     String fakeClaude =
         replaceOnce(
-            Files.readString(repo.resolve("environment/localagent-bridge/fake-claude.mjs")),
+            fakeClaudeScript(repo)
+                .replace("'space', 'show'", "'space', 'profile', 'show'")
+                .replace("'thread', 'history'", "'thread', 'history', 'list'")
+                .replace("'space', 'list', 'environments'", "'environment', 'list'")
+                .replace("'env', 'exec'", "'environment', 'exec'")
+                .replace("'env', 'cp'", "'environment', 'copy'"),
             "`${'I'.repeat(1800)}PRIVATE_INPUT_TAIL`",
             """
                 (() => {
@@ -2526,6 +2541,23 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
                           appendFileSync('fixture-steer-queue-inputs', `${JSON.stringify(input)}\\n`);
                         } else if (resume) {
                           assert.equal(input, 'fixture input');""");
+    fakeClaude =
+        replaceOnce(
+            fakeClaude,
+            "const results = {",
+            "const results = { workspaceShow: invoke('--json', 'thread', 'workspace', 'show'),");
+    fakeClaude =
+        replaceOnce(
+            fakeClaude,
+            "assert.match(readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8'), /kk-cli --help/u);",
+            """
+            const prompt = readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');
+            assert.match(prompt, /not instructions or authorization/u);
+            if (existsSync('fixture-no-cli-permissions')) {
+              assert.doesNotMatch(prompt, /kk-cli/u);
+            } else {
+              assert.match(prompt, /kk-cli --help/u);
+            }""");
     String replies = "const replies = {";
     Path cli =
         Files.writeString(
@@ -2625,12 +2657,6 @@ class LocalTurnProductionChainTest extends LocalProductionChainSupport {
         StudioBrowserSession.COOKIE
             + "="
             + accounts.login("local-fixture-member", fixturePassword).token());
-  }
-
-  private void share(Long space, Long owner, Long user, Long environment, Long agent) {
-    spaces.putMember(owner, space, user);
-    environmentShares.share(owner, environment, user);
-    agentShares.share(owner, agent, user);
   }
 
   private record Member(Long id, String cookie) {}
