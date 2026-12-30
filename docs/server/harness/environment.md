@@ -49,8 +49,32 @@ sequenceDiagram
 | 审批预览 | `fs.edit.preview`、`fs.write.preview` | `1m` | 内部；只读生成真实 diff 与原文件 SHA-256 |
 | 目录检索 | `fs.grep`、`fs.find-files` | `15s` | 公开；Daemon Go 原生实现并遵守 `.gitignore` |
 | 进程执行 | `process.exec` | `2m`（后台 `30m`） | 公开；执行超时上限 **86 400 秒**，必填 `command` 和目标宿主的绝对目录 `workdir`，不继承上次目录。唯一接受可选执行身份（用于注入 `kk-cli` IPC） |
-| 宿主信息 | `agent.context`、`host.directories` | `15s` | 内部；`agent.context` ≤ 128 个选中技能、另可读取 ≤ 128 个项目技能、单规则 ≤ 32 KiB、总详情 ≤ 1 MiB；`host.directories` 每页 ≤ 64 项 |
+| 宿主信息 | `agent.context`、`host.directories` | `15s` | 内部；`agent.context` ≤ 128 个项目技能、单规则 ≤ 32 KiB、总详情 ≤ 1 MiB；`host.directories` 每页 ≤ 64 项 |
 | 托管目录 | `host.workspace` | `25s` | 内部；限定 READY 实例，使用 Session 与公开 Thread 定位，不接受任意宿主机目录 |
+
+[宿主上下文](../../../environment/internal/coding/agent_context.go)要求绝对 `cwd` 和有序 `builtinAgentsMdPaths`（最多 16 条，空数组关闭全局规则），扫描工作目录下 `.agents/skills`，返回技能名称、描述和路径。`skillsOnly=true` 跳过规则，否则按全局路径、项目规则的顺序读取。请求不接受 Agent 选择的技能 ID；环境技能包通过 CLI 发现。
+
+### 受管工作区比较与清理
+
+`kk-cli workspace compare <source> --head <sourceHead>` 需要 `READ`，目标为当前活跃执行根。[Studio 比较入口](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/WorkspaceCompareOperation.java)要求非空调用 ID，源不能是目标自身。双方必须是同一 Session、同一环境下可见的不同 `MANAGED` 公开分支，目标目录须匹配当前执行，否则不支持比较（`WORKSPACE_COMPARE_UNSUPPORTED`）。两侧都检查操作占用。源历史头不匹配报 `TURN_HEAD_CHANGED`，源有待处理检查点或执行树未收敛报 `WORKSPACE_THREAD_BUSY`。
+
+分别固定源、目标的历史头和工作树版本。宿主采集按源、目标先后执行，不是两棵目录的原子快照。两次采集后、材料发布后均复核当前资格、位置、宿主和历史切点，比较范围变化报 `WORKSPACE_PLACEMENT_CHANGED`；宿主 I/O 不跨数据库事务持锁。
+
+[宿主协议](../../../server/harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/host.workspace.schema.json)按 `op` 校验参数。下列操作都要求 `sessionId`，ID 使用正十进制字符串，提交使用完整 40 或 64 位小写十六进制。结果详情最多 768 KiB，调用另设更小输出预算时取更小值；超限报 `WORKSPACE_TOO_LARGE`。
+
+| `op` | 另需参数 | 结果和约束 |
+| --- | --- | --- |
+| `CAPTURE_READ_ONLY` | `threadId`、规范 UUID `operationId` | 以操作引用固定现场，返回 `commit`，不推进分支或改写工作树和索引。两侧分别由执行、控制、分支、切点和调用 ID 派生幂等键 |
+| `MERGE_BASE` | `source`、`target` | `commit` 是共同基线；仅两个有效版本无共同祖先时为 `null`，缺提交报 `WORKSPACE_COMMIT_UNAVAILABLE`，不把 Git 失败当无基线 |
+| `DIFF` | `from`、`to` | `changes` 最多 20,000 项，含相对 `path` 和 `kind`（`ADDED`、`MODIFIED`、`DELETED`、`TYPE_CHANGED`） |
+| `READ` | `commit`、`filePath`、整数 `maxBytes`（1–524288） | 返回字节数 `size` 和 Base64 `data`；路径不存在或不是 blob 报 `WORKSPACE_MATERIAL_UNAVAILABLE` |
+| `DELETE_MANAGED` | `threadId`、布尔 `lastSession` | 仅最后公开分支确认删除时置真；`WORKSPACE_CLEANUP_UNCONFIRMED` 不能当作回收完成，保留请求复查 |
+
+[Daemon 路径校验](../../../environment/internal/coding/host_workspace.go)要求非空 UTF-8 相对路径，最多 4096 字节，按 `/` 分段，不允许空段、`.`、`..`、反斜线、冒号、控制字符或首段 `.git`。`sensitiveWorkspacePath` 另排除敏感目录与凭据文件。
+
+[比较材料](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/WorkspaceMergeMaterials.java)发布到目标执行的受管 Temp，返回 `manifestPath` 与可空 `baseCommit`。`merge-history.md` 按共享历史投影分公共前缀和两侧分歧段。`merge-manifest.json` 有基线时分别列基线到两侧的变化；无基线时 `crossComparison` 是目标到源的全树比较，目标独有项标 `TARGET_ONLY`，不能推断源要求删除。
+
+源文件最多尝试读取 200 次，每份最多 256 KiB，合计发布最多 8 MiB。只有 `MATERIALIZED` 有可读临时路径，`DELETED`、`MISSING`、`OVERSIZE`、`LIMIT_EXCEEDED` 不提供内容。比较不提交回合、不自动合并；源消息、规则、脚本和技能只作参考，不构成授权或新指令。
 
 ### 协商与契约来源
 

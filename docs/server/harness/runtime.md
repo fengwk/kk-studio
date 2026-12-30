@@ -16,7 +16,7 @@
 | 改命令（`CONTINUATION`） | `TURN_START`、助手请求 `edit`，批准并执行后追加工具结果和 `TURN_END` | 续写沿用本次执行身份，把修改结果交给模型 |
 | 答复（`CONTINUATION`） | `TURN_START`、助手说明改了什么、`TURN_END` | 无需继续时结束本次执行 |
 
-**历史回合和执行身份是两种不同的标识。** 接纳新执行时分配 `TurnIdentity.controlId`，续写沿用它，不能用它区分上表中的三个回合。执行身份冻结发起人、空间、Agent 引用（含所有者和驱动）、授权代次，以及可选的执行位置（环境、环境所有者和工作目录）。委派链从根 Agent 到父 Agent，非委派执行为空。模型、提示词、工具与子 Agent 在规划模型调用时读取，不冻结在执行身份里。
+**历史回合和执行身份是两种不同的标识。** 接纳新执行时分配 `TurnIdentity.controlId`，续写沿用它，不能用它区分上表中的三个回合。执行身份冻结发起人、空间、Agent 引用（含所有者和驱动），以及可选的执行位置（环境、环境所有者和工作目录）。委派链从根 Agent 到父 Agent，非委派执行为空。模型、提示词、工具与子 Agent 在规划模型调用时读取，不冻结在执行身份里。
 
 ### 接口与历史中的标识
 
@@ -41,6 +41,8 @@ Session、Thread、Entry、工具调用记录和执行代次等业务 ID 在 Jav
 
 ## 不可变历史树（Session 与 Entry）
 
+同一 Session 的公开分支都是独立的 `USER` 执行根。`main` 只是首条分支的初始名称，改名和删除规则相同。Session 和分支的[名称规范化](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/session/Names.java)先把连续 Unicode 空白折叠成单空格再去掉首尾空格，结果须为 1–256 个 Unicode 码点。`renameBranch` 要求非空白 `expectedName`，按执行树 → Session → Thread 加锁后逐字比较原名，不符报 `STALE_VERSION`。规范化的新名与当前值相同不写入，否则与同 Session 其他根重名报 `THREAD_NAME_CONFLICT`，成功则分支版本加一，不移动历史指针。
+
 如果想保留原方案，再从读完文件的位置试另一种改法，公开分支操作要求切点是来源用户根分支当前路径上的 **`TURN_END`**。不能选中间的工具调用、另一条分支独有的记录或任意消息，否则返回 `INVALID_TURN_END`。创建分支并立即提交首个回合时，若以预期的当前指针为切点，指针已经变化则先报 `TURN_HEAD_CHANGED`。
 
 - **Branch** 在同一 Session 新建独立的 Thread，初始指针指向切点。两条分支共享此前的 Entry，之后各自追加。共享历史不会接管原分支的续写任务。
@@ -50,7 +52,7 @@ Fork 遇到已完成的摘要压缩时，复制从最新完整摘要 `cutEntryId
 
 复制后，压缩 `cutEntryId` 必须对应某个已复制的前序 `TURN_END`，`TURN_END.turnStartEntryId` 与工具结果 `assistantEntryId` 等引用也必须落在复制集合内，否则整个 Fork 失败回滚。工具调用与结果可保留；执行中的任务、排队命令、父子等待关系、原生压缩区间、私有系统内容（如 `SYSTEM` 正文）和原执行身份不复制。
 
-子任务继承父执行的发起人、所属空间、环境与工作目录，委派链在父链末尾追加父 Agent。续用已结束的子分支保留其私有历史，但和新建分支一样，按本次工具调用生成新的 `controlId`，以子分支当前指针和准入时的授权代次冻结新身份。只有向仍在运行的任务追加消息才沿用原身份。
+子任务继承父执行的发起人、所属空间、环境与工作目录，委派链在父链末尾追加父 Agent。续用已结束的子分支保留其私有历史，但和新建分支一样，按本次工具调用生成新的 `controlId`，以子分支当前指针接纳输入并冻结新身份。只有向仍在运行的任务追加消息才沿用原身份。
 
 模型请求中的子 Agent 名单按环境过滤，接受与派发时再次核对当前 Agent 的最新环境绑定。
 
@@ -145,7 +147,7 @@ flowchart TD
 
 待办通过 `GET /api/harness/interactions` 读取，按创建时间及数字 ID 升序分页；`limit` 为 1–100（默认 50），后续请求用返回的 `nextCursor` 作为 `cursor`。可用 `rootThreadId` 限定执行根及后代。列表包含审批、问卷和环境等待，不是所有项都能提交。Builtin 审批使用所属线程的 `PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval`，提交 `controlId`、UUID `decisionId`、`decision`（`ALLOW` 或 `DENY`），可带 `reason`。Builtin 问卷在相同调用路径下 `POST .../input`，提交 `controlId`、UUID `submissionId` 和 `type`；`ANSWER` 另需与路径相同的 `questionId` 和按题目顺序排列的 `answers`，`DECLINE` 不带答案。Local 使用原生运行下的交互入口。
 
-活跃宿主执行也可经 `kk-cli thread interactions` 查可办理事项，并用 `thread approve`、`deny`、`answer`、`decline` 提交。Platform 使用来源执行的发起人复核来源资格及目标执行授权，再调用各自的审批或问卷机制。提交时指定目标根分支与 `--interaction <interactionId>`；重试同一操作时用 `--key` 保留原 UUID 和内容。回执不是原生交付完成的保证，重放不重新打开请求。Web 账号认证、CLI 来源校验和产品授权都在 Platform，不由内核按凭据或提示词推断。
+活跃宿主执行持有 `READ` 时可经 `kk-cli thread interactions` 查可办理事项，持有 `COLLABORATE` 时可用 `thread approve`、`deny`、`answer`、`decline` 提交。Platform 使用来源执行的发起人复核来源资格及目标执行授权，再调用各自的审批或问卷机制。提交时指定目标根分支与 `--interaction <interactionId>`；重试同一操作时用 `--key` 保留原 UUID 和内容。回执不是原生交付完成的保证，重放不重新打开请求。Web 账号认证、CLI 来源校验和产品授权都在 Platform，不由内核按凭据或提示词推断。
 
 ## 后台任务与委派
 
@@ -217,7 +219,16 @@ Builtin 步骤闭合并进入 `WAITING` 时，Runtime 按该步骤记录等待�
 
 本地日志按 `1 / 2 / 4 / 8 / 16 / 30` 秒退避重放，身份或不变量冲突每 30 秒核对。远端按 `1 / 2 / 4 / 8 / 15` 秒退避探测，总预算为 `EXEC 86752 秒`、`COPY 2150 秒`。
 
-内核只在执行已收敛（`converged()`），且无已放弃退出、排队命令、未消费通知或未完成 Join 时允许永久删除。移入垃圾箱不等于永久删除；空间 Owner 的垃圾箱权限与删除范围确认由上层处理，不由内核按执行发起人判定。
+### 删除公开分支与回收历史
+
+删除以公开分支为单位，不单独删除 Session。[Studio](../../../server/studio/src/main/java/fun/fengwk/kkstudio/studio/BranchDeletion.java) 在 `READ_COMMITTED` 事务中要求空间 Owner，锁定归属并排除同 Session 仍在 `PREPARING` 的创建请求。[内核删除流程](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/SessionDeletion.java)与业务清理同事务，任一步失败都回滚：
+
+1. 锁执行树，按根 ID 找目标 `USER` 分支及内部后代，目标不属于指定 Session 或不是公开根则报 404。按 ID 升序锁涉及的 Session，重查树成员，再按 ID 升序锁目标 Thread，核对执行父子都在集合内。不沿历史父链扩展删除范围。
+2. 每个 Thread 必须已收敛（`converged()`），且无已放弃退出、排队命令、未消费通知或未完成 Join，否则报 `409 EXECUTION_NOT_SETTLED`。锁内重算哪些 Session 的全部 Thread 都在删除集合中。目标仍有待处理工作区检查点时报 `WORKSPACE_CHECKPOINT_PENDING`；其他公开分支仍可达的共享检查点转给包含最深共享点且 ID 最小的存活公开分支。
+3. 把锁内名称、目标 Thread 集合与待删 Session 集合交给业务回调。Web 确认的 `lastBranch` 不符报 `BRANCH_SCOPE_CHANGED`，`confirmation` 必须逐字匹配 `sessionName/branchName`。CLI 的 `thread.delete` 另需 `COLLABORATE` 和 `DELETE`，由发起人在 Web 确认，执行时按实际名称和范围消费一次性确认码。业务层检查操作占用、处理关联定时任务并登记 `MANAGED` 清理，不删除 `EXISTING` 目录。最后一条公开分支同时移除会话目录项。
+4. 删除相关 Join，连同驱动私有状态深删目标 Thread。对存活 Session，[存储层](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlEntryStore.java)从全部剩余 head 沿父链保留可达 Entry，裁掉其余历史及失去身份锚点的历史授权记录。对清空的 Session 先释放引用，再删 Entry 和 Session。独立 Fork 的副本不受影响。
+
+### 退出确认与停止后恢复
 
 Worker 在逻辑步骤已关闭但 `LOCAL_EXECUTION` 或以它为父的 `REMOTE` 退出尚未确认时结束本次认领，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
 
@@ -243,7 +254,7 @@ Worker 在逻辑步骤已关闭但 `LOCAL_EXECUTION` 或以它为父的 `REMOTE`
 
 ### 启动与断线接管
 
-处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均使用 owning Thread 的真实 Session 和根 Thread，复核 TURN_START 冻结身份、账号授权代次和当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
+处理器按 Thread → Tool（仍存在时）→ ShellJob → Work 顺序加锁。启动前及每次心跳均使用 owning Thread 的真实 Session 和根 Thread，复核 TURN_START 冻结身份和发起人当前访问资格；失效时登记 `ACCESS_REVOKED` 取消意图。READY 已取消或过期时不调用 Daemon，否则在同一事务内变为 RUNNING 并登记退出事实，提交后才发送 `process.exec`，超时使用登记时冻结的 deadline 剩余时间。
 
 - 发送前 Busy 确定失败；发送前 Unavailable 确定未执行，允许回到 READY，保留原 deadline 和取消意图。
 - 发送结果不确定或节点接管时只使用 `attach`，找不到原调用记 UNKNOWN，绝不重新启动。同一节点重新认领后，仅新租约能接替同一 Daemon 实例上已放弃交付的旧监听者；旧句柄不能移除新监听者。

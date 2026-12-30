@@ -18,7 +18,7 @@ flowchart TD
 
 ## 逐层职责
 
-Platform 接入请求、复核访问权，提供持久化和后台调度。内核知道[执行身份](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnIdentity.java)中的发起人、空间、Agent 及所有者、授权代次、委派链和可选执行位置，但不接收登录账号主体、部署身份或宿主命令行凭据，也不自行判断空间成员资格。
+Platform 接入请求、按发起人的当前资格复核访问权，提供持久化和后台调度。内核知道[执行身份](../../../server/harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnIdentity.java)中的发起人、空间、Agent 及所有者、委派链和可选执行位置，但不接收登录账号主体、部署身份或宿主命令行凭据，也不自行判断空间成员资格。
 
 ### 执行驱动层
 
