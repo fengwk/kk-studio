@@ -579,7 +579,12 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
                 tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node2))
             .isEmpty());
     jdbc.update(
-        "update environment_connection set owner_authorization_epoch = 1 where environment_id = ?",
+        """
+        update environment_connection
+        set last_seen_at = statement_timestamp() - interval '61 seconds',
+            lease_until = statement_timestamp() - interval '1 second'
+        where environment_id = ?
+        """,
         env.value());
     assertTrue(
         store
@@ -587,7 +592,11 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
                 tx -> tx.work().claimNext(WorkTargetType.TOOL, UUID.randomUUID(), LEASE_30S, node1))
             .isEmpty());
     jdbc.update(
-        "update environment_connection set owner_authorization_epoch = 0 where environment_id = ?",
+        """
+        update environment_connection
+        set last_seen_at = statement_timestamp(), lease_until = statement_timestamp() + interval '60 seconds'
+        where environment_id = ?
+        """,
         env.value());
     jdbc.update(
         "update user_account set disabled_at = current_timestamp where id = (select owner_user_id from environment where id = ?)",

@@ -76,6 +76,7 @@ import fun.fengwk.kkstudio.platform.harness.store.HarnessExecutionEligibility;
 import fun.fengwk.kkstudio.platform.harness.store.LiveJobThreads;
 import fun.fengwk.kkstudio.platform.harness.task.HarnessExecutionEligibilitySweep;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
+import fun.fengwk.kkstudio.platform.testing.PostgresSpaces;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -242,36 +243,36 @@ class LocalAppendPostgresqlTest {
   }
 
   @Test
-  void archiveBeforeRegistrationRejectsLaunchWithoutExitFact() {
+  void shareRevokedBeforeRegistrationRejectsLaunchWithoutExitFact() {
     setup(true, false);
     useStoredAuthorization();
-    archive(true);
+    revokeEnvironment();
 
     assertNull(journal.prepare(claim, route));
     assertTrue(store.<Boolean>readSnapshot(tx -> tx.exits().find(run).isEmpty()));
-    assertRejection("SPACE_ARCHIVED");
+    assertRejection("TURN_AUTHORIZATION_CHANGED");
     verify(preparation, never()).prepare(any(), any(), any(), any(), any());
   }
 
   @Test
-  void archiveAfterRegistrationStillAllowsAttachButNotFirstStart() {
+  void shareRevokedAfterRegistrationStillAllowsAttachButNotFirstStart() {
     setup(true, false);
     useStoredAuthorization();
     assertNotNull(journal.prepare(claim, route));
-    archive(true);
+    revokeEnvironment();
 
     assertNotNull(journal.prepare(claim, route));
     assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
-    assertRejection("SPACE_ARCHIVED");
+    assertRejection("TURN_AUTHORIZATION_CHANGED");
     assertEquals(
         ExecutionExitState.NOT_STARTED,
         store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
   }
 
   @Test
-  void archivedRunningTurnReconcilesOfferedSteerAndCommitsTerminalHistory() {
+  void shareRevokedDuringRunningTurnReconcilesOfferedSteerAndCommitsTerminalHistory() {
     useStoredAuthorization();
-    archive(true);
+    revokeEnvironment();
     clearInvocations(preparation);
     assertNull(journal.reserveSteer(claim, route, snapshot("")));
     verify(preparation, never()).lockAuthorization(any(), any());
@@ -279,10 +280,10 @@ class LocalAppendPostgresqlTest {
     assertNull(journal.reserveSteer(claim, route, snapshot("")));
     verify(preparation, never()).input(any(), any());
 
-    archive(false);
+    shareEnvironment();
     var offered = journal.reserveSteer(claim, route, snapshot(""));
     assertNotNull(offered);
-    archive(true);
+    revokeEnvironment();
     clearInvocations(preparation);
 
     var receipt = journal.reserveSteer(claim, route, snapshot(""));
@@ -327,7 +328,7 @@ class LocalAppendPostgresqlTest {
     revokeMembership();
     jdbc()
         .update(
-            "insert into space_member (space_id, user_id, role) values (?, ?, 'MEMBER')",
+            "insert into space_member (space_id, user_id) values (?, ?)",
             identity().spaceId(),
             seed.actor());
 
@@ -361,7 +362,7 @@ class LocalAppendPostgresqlTest {
 
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
-  void archivedOrRevokedTurnBlocksFreshControlsButSettlesAnOfferedAnswer(boolean revoke) {
+  void revokedMembershipOrShareBlocksFreshControlsButSettlesAnOfferedAnswer(boolean revoke) {
     useStoredAuthorization();
     var offeredAnswer = seedControls();
     journal.beforeControl(claim, route, offeredAnswer);
@@ -369,7 +370,7 @@ class LocalAppendPostgresqlTest {
     if (revoke) {
       revokeMembership();
     } else {
-      archive(true);
+      revokeEnvironment();
     }
 
     assertNull(journal.reserveJobStop(claim, route));
@@ -377,7 +378,7 @@ class LocalAppendPostgresqlTest {
     assertThrows(ClaimLostSignal.class, () -> journal.beforeControl(claim, route, nextAnswer));
     assertEquals("PENDING", turnJournal().path("jobStops").path("native/a").asString());
     assertEquals(
-        revoke ? "TURN_AUTHORIZATION_CHANGED" : "SPACE_ARCHIVED",
+        "TURN_AUTHORIZATION_CHANGED",
         turnJournal().at("/answerAttempts/" + nextAnswer.requestId() + "/resultCode").asString());
     assertTrue(
         journal.recordAnswer(claim, route, offeredAnswer, snapshot("{\"kind\":\"answered\"}")));
@@ -437,13 +438,22 @@ class LocalAppendPostgresqlTest {
         });
   }
 
-  private void archive(boolean archived) {
+  private void revokeEnvironment() {
+    assertEquals(
+        1,
+        jdbc()
+            .update(
+                "delete from environment_share where environment_id = ? and user_id = ?",
+                environment.value(),
+                seed.actor()));
+  }
+
+  private void shareEnvironment() {
     jdbc()
         .update(
-            "update space set archived_at = "
-                + (archived ? "statement_timestamp()" : "null")
-                + " where id = ?",
-            identity().spaceId());
+            "insert into environment_share(environment_id, user_id) values (?, ?)",
+            environment.value(),
+            seed.actor());
   }
 
   private void revokeMembership() {
@@ -461,60 +471,48 @@ class LocalAppendPostgresqlTest {
     var owner = id.placement().environmentOwnerId();
     var session =
         store.readSnapshot(tx -> tx.threads().find(seed.threadId()).orElseThrow().sessionId());
-    jdbc().update("insert into space (id, title) values (?, 'fixture')", space);
-    jdbc()
-        .update(
-            "insert into space_member (space_id, user_id, role) values (?, ?, 'MEMBER'), (?, ?, 'OWNER')",
-            space,
-            actor,
-            space,
-            owner);
-    jdbc()
-        .update(
-            "insert into space_environment (space_id, environment_id, shared_by_user_id) values (?, ?, ?)",
-            space,
-            environment.value(),
-            owner);
-    // ChatSpace owns these relations in the application module. Adapt the fixture's real rows
-    // here instead of substituting a grant decision for the platform authorization code.
-    var relations = mock(SpaceRelations.class);
     var jdbc = JdbcClient.create(jdbc());
+    PostgresSpaces.insert(jdbc, space, "fixture", owner);
+    jdbc.sql("insert into space_member(space_id, user_id) values (?, ?)")
+        .params(space, actor)
+        .update();
+    shareEnvironment();
+    var relations = mock(SpaceRelations.class);
+    String member = "select user_id from space_member where space_id = ? and user_id = ?";
     when(relations.membership(space, actor))
         .thenAnswer(
             call ->
-                jdbc.sql("select role from space_member where space_id = ? and user_id = ?")
+                jdbc.sql(member)
                     .params(space, actor)
-                    .query(SpaceRelations.Role.class)
-                    .optional());
+                    .query(Long.class)
+                    .optional()
+                    .map(user -> SpaceRelations.Role.MEMBER));
     when(relations.isActive(space))
         .thenAnswer(
             call ->
-                jdbc.sql("select archived_at is null from space where id = ?")
+                jdbc.sql("select id from space where id = ?")
                     .param(space)
-                    .query(Boolean.class)
-                    .single());
+                    .query(Long.class)
+                    .optional()
+                    .isPresent());
     when(relations.lockMembership(space, actor, false))
         .thenAnswer(
             call ->
                 jdbc.sql(
-                        """
-        select m.role, s.archived_at is not null from space s join space_member m on m.space_id = s.id
-        where s.id = ? and m.user_id = ? for share of s, m
-        """)
+                        "select m.user_id from space s join space_member m on s.id = m.space_id where s.id = ? and m.user_id = ? for share of s, m")
                     .params(space, actor)
-                    .query(
-                        (rs, row) ->
-                            new SpaceRelations.Membership(
-                                SpaceRelations.Role.valueOf(rs.getString(1)), rs.getBoolean(2)))
-                    .optional());
+                    .query(Long.class)
+                    .optional()
+                    .map(user -> new SpaceRelations.Membership(SpaceRelations.Role.MEMBER, false)));
+    String share =
+        "select environment_id from environment_share where user_id = ? and environment_id = ?";
     when(relations.lockShare(
             space, SpaceRelations.AssetKind.ENVIRONMENT, environment.value(), owner))
         .thenAnswer(
             call ->
-                jdbc.sql(
-                        "select 1 from space_environment where space_id = ? and environment_id = ? and shared_by_user_id = ? for share")
-                    .params(space, environment.value(), owner)
-                    .query(Integer.class)
+                jdbc.sql(share + " for share")
+                    .params(actor, environment.value())
+                    .query(Long.class)
                     .optional()
                     .isPresent());
     when(relations.grants(anySet()))
@@ -525,14 +523,12 @@ class LocalAppendPostgresqlTest {
               for (var key : keys) {
                 var grant =
                     switch (key.kind()) {
-                      case MEMBER -> jdbc.sql(
-                              "select 1 from space_member where space_id = ? and user_id = ?")
+                      case MEMBER -> jdbc.sql(member)
                           .params(key.space(), key.subject())
                           .query(Long.class)
                           .optional();
-                      case ENVIRONMENT -> jdbc.sql(
-                              "select 1 from space_environment where space_id = ? and environment_id = ?")
-                          .params(key.space(), key.subject())
+                      case ENVIRONMENT -> jdbc.sql(share)
+                          .params(actor, key.subject())
                           .query(Long.class)
                           .optional();
                       default -> throw new AssertionError("unexpected grant " + key.kind());

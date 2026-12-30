@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -34,6 +35,7 @@ import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Reference;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.Registration;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
+import fun.fengwk.kkstudio.platform.testing.PostgresSpaces;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -79,7 +81,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     jdbc.update(
         "insert into user_account(id, username, password_hash, role) values (?, 'uploader', 'x', 'USER')",
         owner);
-    jdbc.update("insert into space(id, title) values (?, 'Target')", space);
+    PostgresSpaces.insert(JdbcClient.create(jdbc), space, "Target", owner);
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'target', '{}'::jsonb)",
         env,
@@ -87,16 +89,12 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
     jdbc.update(
         "insert into harness_session(id, title, created_at) values (?, 'Target session', now())",
         session);
-    Long group = nextId();
-    jdbc.update(
-        "insert into space_folder(id,space_id,kind,name) values (?,?,'ROOT','Root')", group, space);
     jdbc.update(
         """
-        insert into space_session(workspace_mode, space_id, group_id, position, session_id, created_by_user_id, environment_id, cwd)
-        values ('EXISTING',?, ?, 0, ?, ?, ?, ?)
+        insert into space_session(workspace_mode, space_id, position, session_id, created_by_user_id, environment_id, cwd)
+        values ('EXISTING', ?, 0, ?, ?, ?, ?)
         """,
         space,
-        group,
         session,
         owner,
         env,

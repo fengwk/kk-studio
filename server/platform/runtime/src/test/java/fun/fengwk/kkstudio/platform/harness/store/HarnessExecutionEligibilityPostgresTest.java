@@ -66,6 +66,7 @@ import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.account.PostgresAccounts;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.harness.access.RevokedDependencies;
@@ -793,18 +794,11 @@ class HarnessExecutionEligibilityPostgresTest {
   }
 
   private void disable(Long userId) {
-    jdbc.update(
-        """
-        update user_account set disabled_at = '2025-01-02T00:00:00Z',
-            authorization_epoch = nextval('account_disable_sequence') where id = ?
-        """,
-        userId);
+    PostgresAccounts.setEnabled(jdbc, userId, false);
   }
 
   private void restore(Long userId) {
-    jdbc.update(
-        "update user_account set reenabled_at = disabled_at, disabled_at = null where id = ?",
-        userId);
+    PostgresAccounts.setEnabled(jdbc, userId, true);
   }
 
   private Long openTurn() {

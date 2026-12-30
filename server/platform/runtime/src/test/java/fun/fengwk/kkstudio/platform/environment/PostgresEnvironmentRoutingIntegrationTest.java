@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.account.PostgresAccounts;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
@@ -347,7 +348,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         LeaseBindResult.Rejected.class,
         tryAcquire(registryNode2, DEV, "wrong-token", LEASE_DURATION));
 
-    jdbcTemplate.update("update user_account set disabled_at = null where id = ?", OWNER_ID);
+    PostgresAccounts.setEnabled(jdbcTemplate, OWNER_ID, true);
     assertOwnerRouteInvalid(oldLeaseToken);
     EnvironmentConnection offline = registryNode1.find(DEV).orElseThrow();
     assertEquals(oldLeaseToken, offline.leaseToken());
@@ -375,9 +376,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   }
 
   private void disableOwner() {
-    jdbcTemplate.update(
-        "update user_account set disabled_at = clock_timestamp(), authorization_epoch = nextval('account_disable_sequence') where id = ?",
-        OWNER_ID);
+    PostgresAccounts.setEnabled(jdbcTemplate, OWNER_ID, false);
   }
 
   private void assertOwnerRouteInvalid(UUID leaseToken) {

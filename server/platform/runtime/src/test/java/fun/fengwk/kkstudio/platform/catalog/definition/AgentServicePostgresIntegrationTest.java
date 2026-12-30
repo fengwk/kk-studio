@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
+import fun.fengwk.kkstudio.platform.testing.PostgresSpaces;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -244,11 +245,10 @@ class AgentServicePostgresIntegrationTest {
             """
         insert into environment_connection(environment_id, cluster_node_id, lease_token,
           daemon_instance_id, route_generation, daemon_public_key, status, last_seen_at,
-          lease_until, owner_authorization_epoch)
+          lease_until)
         select e.id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
-          decode(repeat('01', 32), 'hex'), 'READY', now(), now() + interval '1 hour',
-          u.authorization_epoch
-        from environment e join user_account u on u.id = e.owner_user_id where e.id = :environment
+          decode(repeat('01', 32), 'hex'), 'READY', now(), now() + interval '1 hour'
+        from environment e where e.id = :environment
         """)
         .param("environment", otherOwnerEnvironment)
         .update();
@@ -491,9 +491,12 @@ class AgentServicePostgresIntegrationTest {
     var parent = service.createAgent(owner, parentInput);
     Long spaceId = TestIds.next();
     Long envId = TestIds.next();
+    PostgresSpaces.insert(jdbcClient, spaceId, "schedule-space", owner);
+    Long scheduleId = TestIds.next();
     jdbcClient
-        .sql("insert into space(id,title) values (:id,'schedule-space')")
-        .param("id", spaceId)
+        .sql(
+            "insert into schedule_creation(schedule_id,owner_user_id,request_key,request_hash) values (?,?,gen_random_uuid(),repeat('0',64))")
+        .params(scheduleId, owner)
         .update();
     jdbcClient
         .sql(
@@ -504,14 +507,13 @@ class AgentServicePostgresIntegrationTest {
         .update();
     jdbcClient
         .sql(
-            "insert into schedule(id,space_id,title,message,enabled,trigger,"
-                + "time_zone,owner_user_id,version,target_kind,agent_id,"
+            "insert into schedule(id,root_space_id,title,message,enabled,trigger,"
+                + "time_zone,version,target_kind,agent_id,"
                 + "environment_id,workspace_mode,cwd) values (:id,:space,'daily','ping',false,"
                 + "'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"time\":\"09:00\"}'::jsonb,"
-                + "'UTC',:owner,1,'NEW_SESSION',:agent,:env,'EXISTING','/work')")
-        .param("id", TestIds.next())
+                + "'UTC',1,'NEW_SESSION',:agent,:env,'EXISTING','/work')")
+        .param("id", scheduleId)
         .param("space", spaceId)
-        .param("owner", owner)
         .param("agent", parent.getId())
         .param("env", envId)
         .update();

@@ -32,9 +32,9 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.testing.PostgresSpaces;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 
 class HarnessThreadSettingsQueryPostgresTest {
@@ -66,7 +66,13 @@ class HarnessThreadSettingsQueryPostgresTest {
       local(sql, actor, environment(sql, actor), "wrong-host");
 
       var relations = mock(SpaceRelations.class);
-      when(relations.sharedAgentIdsInSpace(space)).thenReturn(List.of(owned, shared));
+      PostgresSpaces.insert(jdbc, space, "settings", actor);
+      sql.update("insert into agent_share(agent_id, user_id) values (?, ?)", shared, actor);
+      when(relations.sharedAgentIdsInSpace(space))
+          .thenAnswer(
+              call ->
+                  sql.queryForList(
+                      "select agent_id from agent_share where user_id = ?", Long.class, actor));
       when(relations.isActive(space)).thenReturn(true);
       when(relations.membership(space, actor)).thenReturn(Optional.of(SpaceRelations.Role.OWNER));
       var access =
@@ -137,11 +143,15 @@ class HarnessThreadSettingsQueryPostgresTest {
           .isEqualTo("LOCAL_MODEL_CATALOG_REQUIRES_WEB");
       assertThat(settings.truncated()).isFalse();
 
-      when(relations.isActive(space)).thenReturn(false);
-      var archived = query.get(target);
-      assertThat(archived.selectionUnavailableReason()).isEqualTo("SPACE_ARCHIVED");
-      assertThat(archived.agents()).isEmpty();
-      assertThat(archived.builtinModels()).isEmpty();
+      sql.update("delete from agent_share where agent_id = ? and user_id = ?", shared, actor);
+      assertThat(query.get(target).agents())
+          .extracting(HarnessThreadSettingsQuery.AgentOption::name)
+          .containsExactly("local", "owned");
+      sql.update("update environment set deleted_at = current_timestamp where id = ?", environment);
+      var unavailable = query.get(target);
+      assertThat(unavailable.selectionUnavailableReason()).isEqualTo("ENVIRONMENT_UNAVAILABLE");
+      assertThat(unavailable.agents()).isEmpty();
+      assertThat(unavailable.builtinModels()).isEmpty();
     }
   }
 
