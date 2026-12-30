@@ -16,7 +16,7 @@ import java.util.UUID;
 /** {@link PluginCredentialRow} 的租约判定、持久状态校验与去敏输出。 */
 class PluginCredentialRowTest {
 
-  private static final UUID OWNER = UUID.randomUUID();
+  private static final Long OWNER = 701L;
   private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");
 
   /** 只有尚未过期的租约才算刷新在途；过期租约在投影上直接降级为结果未知。 */

@@ -34,7 +34,7 @@ public final class DatabasePluginCredentialStore implements PluginCredentialStor
   }
 
   @Override
-  public PluginCredentialAccess scope(UUID ownerUserId, Plugin plugin, PluginConfig config) {
+  public PluginCredentialAccess scope(Long ownerUserId, Plugin plugin, PluginConfig config) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Objects.requireNonNull(plugin, "plugin");
     Objects.requireNonNull(config, "config");
@@ -114,7 +114,7 @@ public final class DatabasePluginCredentialStore implements PluginCredentialStor
   }
 
   @Override
-  public boolean rejectUsed(UUID ownerUserId, PluginCredentialSnapshot snapshot, String error) {
+  public boolean rejectUsed(Long ownerUserId, PluginCredentialSnapshot snapshot, String error) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     Objects.requireNonNull(snapshot, "snapshot");
     return repository.rejectUsed(

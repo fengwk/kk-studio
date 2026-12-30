@@ -52,7 +52,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -97,18 +96,18 @@ public final class PluginManagementService {
   }
 
   /** 已安装 Plugin 的安全投影；每个插件独立租用其所有者的当前快照。 */
-  public List<PluginDTO> listPlugins(UUID ownerUserId) {
+  public List<PluginDTO> listPlugins(Long ownerUserId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     return registry.plugins().stream().map(plugin -> describe(ownerUserId, plugin)).toList();
   }
 
-  public PluginDTO getPlugin(UUID ownerUserId, String pluginId) {
+  public PluginDTO getPlugin(Long ownerUserId, String pluginId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     return describe(ownerUserId, requirePlugin(pluginId));
   }
 
   public PluginDTO updateConfiguration(
-      UUID ownerUserId,
+      Long ownerUserId,
       String pluginId,
       long expectedVersion,
       String valuesJson,
@@ -164,7 +163,7 @@ public final class PluginManagementService {
     return patch;
   }
 
-  public PluginAuthPrepareDTO prepareAuth(UUID ownerUserId, String pluginId, String region) {
+  public PluginAuthPrepareDTO prepareAuth(Long ownerUserId, String pluginId, String region) {
     PluginAuthSpec.Interactive spec = requireInteractive(requirePlugin(pluginId));
     if (!spec.acceptsRegion(region)) {
       throw DomainException.validation(RESOURCE, "region must match the declared candidates");
@@ -199,7 +198,7 @@ public final class PluginManagementService {
     return response;
   }
 
-  public PluginAuthStatus authStatus(UUID owner, String pluginId, String attemptId) {
+  public PluginAuthStatus authStatus(Long owner, String pluginId, String attemptId) {
     requireInteractive(requirePlugin(pluginId));
     return attempt(owner, pluginId, attemptId)
         .map(PluginAuthAttemptRow::status)
@@ -207,7 +206,7 @@ public final class PluginManagementService {
   }
 
   public PluginAuthStatus completeAuth(
-      UUID owner, String pluginId, String attemptId, String callbackUrl) {
+      Long owner, String pluginId, String attemptId, String callbackUrl) {
     AuthProvider provider = requireInteractive(requirePlugin(pluginId)).provider();
     return attempt(owner, pluginId, attemptId)
         .map(row -> complete(row, provider, callbackUrl))
@@ -287,7 +286,7 @@ public final class PluginManagementService {
         .orElse(PluginAuthStatus.INACTIVE);
   }
 
-  private Optional<PluginAuthAttemptRow> attempt(UUID owner, String pluginId, String attemptId) {
+  private Optional<PluginAuthAttemptRow> attempt(Long owner, String pluginId, String attemptId) {
     if (!PluginAuthNonce.isValidHandle(attemptId)) {
       throw DomainException.validation(
           RESOURCE, "authAttemptId must be a canonical attempt handle");
@@ -317,14 +316,14 @@ public final class PluginManagementService {
     return DomainException.validation(RESOURCE, "plugin rejected the auth callback");
   }
 
-  public void disconnect(UUID ownerUserId, String pluginId) {
+  public void disconnect(Long ownerUserId, String pluginId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     configurationService.disconnect(ownerUserId, pluginId);
   }
 
   /** 对本节点当前实例执行一次显式只读连接检查；请求版本必须等于本节点已应用的版本。 */
   public PluginConnectionCheckDTO checkConnection(
-      UUID ownerUserId, String pluginId, long expectedVersion) {
+      Long ownerUserId, String pluginId, long expectedVersion) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     requirePlugin(pluginId);
     try (PluginCatalogRuntime.Lease lease = catalogRuntime.acquire(ownerUserId, pluginId)) {
@@ -356,7 +355,7 @@ public final class PluginManagementService {
     }
   }
 
-  private PluginDTO describe(UUID ownerUserId, Plugin plugin) {
+  private PluginDTO describe(Long ownerUserId, Plugin plugin) {
     String pluginId = plugin.descriptor().pluginId();
     PluginConfigurationRow desired = configuration(ownerUserId, plugin);
     PluginCatalogRuntime runtime = catalogRuntime;
@@ -378,7 +377,7 @@ public final class PluginManagementService {
 
   /** 安全投影：配置取自所有者的数据库当前行，能力与已应用版本取自其运行快照；秘密只以说明与布尔出现。 */
   private PluginDTO describe(
-      UUID ownerUserId,
+      Long ownerUserId,
       Plugin plugin,
       PluginConfigurationRow desired,
       PluginCatalogSnapshot snapshot) {
@@ -466,7 +465,7 @@ public final class PluginManagementService {
         .findFirst();
   }
 
-  private PluginConfigurationRow configuration(UUID ownerUserId, Plugin plugin) {
+  private PluginConfigurationRow configuration(Long ownerUserId, Plugin plugin) {
     PluginDescriptor descriptor = plugin.descriptor();
     String pluginId = descriptor.pluginId();
     return configurations

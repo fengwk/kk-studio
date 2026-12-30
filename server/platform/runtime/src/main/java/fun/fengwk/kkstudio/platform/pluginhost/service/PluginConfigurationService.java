@@ -89,7 +89,7 @@ public final class PluginConfigurationService {
    * @return 保存后的配置版本
    */
   public long configure(
-      UUID ownerUserId,
+      Long ownerUserId,
       String pluginId,
       long expectedVersion,
       String valuesJson,
@@ -164,7 +164,7 @@ public final class PluginConfigurationService {
   }
 
   void prepareAuth(
-      UUID ownerUserId,
+      Long ownerUserId,
       String pluginId,
       String nonceHash,
       String region,
@@ -191,7 +191,7 @@ public final class PluginConfigurationService {
         });
   }
 
-  Optional<PluginAuthAttemptRow> findAuth(UUID owner, String plugin, String nonceHash) {
+  Optional<PluginAuthAttemptRow> findAuth(Long owner, String plugin, String nonceHash) {
     return authAttempts.find(owner, plugin, nonceHash);
   }
 
@@ -212,7 +212,7 @@ public final class PluginConfigurationService {
 
   /** Persist the attempt-specific receipt atomically with the new credential. */
   void completeAuth(PluginAuthAttemptRow claim, PluginCredentialMaterial material) {
-    UUID ownerUserId = claim.ownerUserId();
+    Long ownerUserId = claim.ownerUserId();
     String pluginId = claim.pluginId();
     transactions.executeWithoutResult(
         status -> {
@@ -246,7 +246,7 @@ public final class PluginConfigurationService {
   }
 
   /** 断连：同时作废认证尝试与现有凭据；凭据变化时推进配置修订。 */
-  public void disconnect(UUID ownerUserId, String pluginId) {
+  public void disconnect(Long ownerUserId, String pluginId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
     requirePlugin(pluginId);
     transactions.executeWithoutResult(
@@ -261,13 +261,13 @@ public final class PluginConfigurationService {
         });
   }
 
-  private PluginConfigurationRow lockConfiguration(UUID ownerUserId, String pluginId) {
+  private PluginConfigurationRow lockConfiguration(Long ownerUserId, String pluginId) {
     return configurations
         .lock(ownerUserId, pluginId)
         .orElseThrow(() -> DomainException.notFound(RESOURCE));
   }
 
-  private void bumpRevision(UUID ownerUserId, PluginConfigurationRow current) {
+  private void bumpRevision(Long ownerUserId, PluginConfigurationRow current) {
     if (!configurations.update(
         ownerUserId, current.pluginId(), current.version(), current.valuesJson())) {
       throw conflict(
@@ -279,7 +279,7 @@ public final class PluginConfigurationService {
     }
   }
 
-  private void publishChanged(UUID ownerUserId) {
+  private void publishChanged(Long ownerUserId) {
     notificationBus.publish(CHANGED_TOPIC, ownerUserId.toString());
   }
 

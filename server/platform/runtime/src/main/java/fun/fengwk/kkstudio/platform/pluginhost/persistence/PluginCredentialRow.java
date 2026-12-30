@@ -10,7 +10,7 @@ import java.util.UUID;
 
 /** {@code plugin_credential} 的一行；{@code payloadJson} 是秘密，任何投影都不得返回。 */
 public record PluginCredentialRow(
-    UUID ownerUserId,
+    Long ownerUserId,
     UUID generation,
     String pluginId,
     String payloadJson,

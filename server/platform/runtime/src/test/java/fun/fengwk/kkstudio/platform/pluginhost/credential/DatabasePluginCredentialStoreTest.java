@@ -33,7 +33,7 @@ import java.util.UUID;
 /** {@link DatabasePluginCredentialStore} 按状态、刷新租约与本地时限判定凭据可用性。 */
 class DatabasePluginCredentialStoreTest {
 
-  private static final UUID OWNER_USER_ID = new UUID(0, 2);
+  private static final Long OWNER_USER_ID = 701L;
   private static final UUID GENERATION = new UUID(0, 1);
   private static final String PLUGIN_ID = "test.plugin";
   private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");

@@ -65,7 +65,7 @@ import java.util.UUID;
 /** {@link PluginConfigurationService} 的配置 CAS、秘密补丁、候选校验与提交后唤醒。 */
 class PluginConfigurationServiceTest {
 
-  private static final UUID OWNER_USER_ID = UUID.randomUUID();
+  private static final Long OWNER_USER_ID = 701L;
   private static final String STATIC_ID = "static.plugin";
   private static final String DEEPLINK_ID = "deeplink.plugin";
   private static final String VALUES_A = "{\"endpoint\":\"https://a.example\"}";

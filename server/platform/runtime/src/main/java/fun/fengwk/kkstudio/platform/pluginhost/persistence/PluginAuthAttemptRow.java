@@ -2,11 +2,9 @@ package fun.fengwk.kkstudio.platform.pluginhost.persistence;
 
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
 
-import java.util.UUID;
-
 /** Server-only authorization attempt. Never print the hashes or verifier. */
 public record PluginAuthAttemptRow(
-    UUID ownerUserId,
+    Long ownerUserId,
     String pluginId,
     String nonceHash,
     String claimHash,

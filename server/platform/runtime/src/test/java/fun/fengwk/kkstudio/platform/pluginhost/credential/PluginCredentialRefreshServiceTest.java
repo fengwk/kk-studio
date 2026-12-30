@@ -283,7 +283,7 @@ class PluginCredentialRefreshServiceTest {
 
   private static PluginCredentialRow claimed() {
     return new PluginCredentialRow(
-        UUID.randomUUID(),
+        701L,
         UUID.randomUUID(),
         PLUGIN_ID,
         OLD_PAYLOAD,

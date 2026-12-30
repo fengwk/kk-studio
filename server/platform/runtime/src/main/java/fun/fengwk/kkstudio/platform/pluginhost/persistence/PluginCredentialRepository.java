@@ -26,7 +26,7 @@ public class PluginCredentialRepository {
   private static final RowMapper<PluginCredentialRow> ROW_MAPPER =
       (rs, row) ->
           new PluginCredentialRow(
-              rs.getObject("owner_user_id", UUID.class),
+              rs.getObject("owner_user_id", Long.class),
               rs.getObject("generation", UUID.class),
               rs.getString("plugin_id"),
               JsonValues.write(JsonValues.readTree(rs.getString("payload"))),
@@ -47,16 +47,16 @@ public class PluginCredentialRepository {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  public Optional<PluginCredentialRow> find(UUID ownerUserId, String pluginId) {
+  public Optional<PluginCredentialRow> find(Long ownerUserId, String pluginId) {
     return find(ownerUserId, pluginId, false);
   }
 
   /** 在已锁定配置行的事务中读取并锁定已有凭据，防止刷新并发更新。 */
-  public Optional<PluginCredentialRow> lock(UUID ownerUserId, String pluginId) {
+  public Optional<PluginCredentialRow> lock(Long ownerUserId, String pluginId) {
     return find(ownerUserId, pluginId, true);
   }
 
-  private Optional<PluginCredentialRow> find(UUID ownerUserId, String pluginId, boolean lock) {
+  private Optional<PluginCredentialRow> find(Long ownerUserId, String pluginId, boolean lock) {
     return jdbc.sql(
             """
             select credential.* from plugin_credential credential
@@ -71,7 +71,7 @@ public class PluginCredentialRepository {
   }
 
   /** 一条语句取得该所有者的配置和凭据，不能组合两个不同提交时刻的数据。 */
-  public Optional<ConfiguredCredential> findConfigured(UUID ownerUserId, String pluginId) {
+  public Optional<ConfiguredCredential> findConfigured(Long ownerUserId, String pluginId) {
     return jdbc.sql(
             """
             select credential.*, configuration.config, configuration.version as config_version
@@ -98,7 +98,7 @@ public class PluginCredentialRepository {
 
   /** 写入一份新的已连接凭据：没有行时插入，有行时整体替换认证策略与载荷、重置代次并清空刷新租约。 */
   public void upsertConnected(
-      UUID ownerUserId,
+      Long ownerUserId,
       String pluginId,
       String payloadJson,
       PluginCredentialKind authKind,
@@ -135,7 +135,7 @@ public class PluginCredentialRepository {
         .update();
   }
 
-  public void delete(UUID ownerUserId, String pluginId) {
+  public void delete(Long ownerUserId, String pluginId) {
     jdbc.sql(
             "delete from plugin_credential where owner_user_id = :ownerUserId and plugin_id = :pluginId")
         .param("ownerUserId", ownerUserId)
@@ -145,7 +145,7 @@ public class PluginCredentialRepository {
 
   /** 调用期确定性拒绝：只作废同一所有者、同一代、同一版本的凭据。 */
   public boolean rejectUsed(
-      UUID ownerUserId, String pluginId, UUID generation, long version, String error) {
+      Long ownerUserId, String pluginId, UUID generation, long version, String error) {
     return jdbc.sql(
                 """
                 update plugin_credential
@@ -164,7 +164,7 @@ public class PluginCredentialRepository {
   }
 
   /** 配置变化但凭据保留时切换其代际，使所有已发出的凭据句柄失效。若刷新租约仍在行上， 远端结果可能已发生，故将凭据标为结果未知而不允许立即重放。 */
-  public void advanceGeneration(UUID ownerUserId, String pluginId) {
+  public void advanceGeneration(Long ownerUserId, String pluginId) {
     jdbc.sql(
             """
             update plugin_credential

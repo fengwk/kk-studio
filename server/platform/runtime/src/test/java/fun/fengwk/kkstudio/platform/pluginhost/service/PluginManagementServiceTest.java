@@ -74,7 +74,7 @@ class PluginManagementServiceTest {
   private static final String DEEPLINK_ID = "deeplink.plugin";
   private static final String NONE_ID = "none.plugin";
   private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");
-  private static final UUID OWNER_USER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final Long OWNER_USER_ID = 701L;
 
   private final PluginConfigurationRepository configurations =
       mock(PluginConfigurationRepository.class);

@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthStatus;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Attempt writers hold the owner's plugin configuration lock. Expiry uses the database clock. */
 @Repository
@@ -19,7 +18,7 @@ public class PluginAuthAttemptRepository {
       (rs, row) -> {
         String outcome = rs.getString("outcome");
         return new PluginAuthAttemptRow(
-            rs.getObject("owner_user_id", UUID.class),
+            rs.getObject("owner_user_id", Long.class),
             rs.getString("plugin_id"),
             rs.getString("nonce_hash"),
             rs.getString("claim_hash"),
@@ -72,7 +71,7 @@ public class PluginAuthAttemptRepository {
         .update();
   }
 
-  public Optional<PluginAuthAttemptRow> find(UUID owner, String plugin, String nonceHash) {
+  public Optional<PluginAuthAttemptRow> find(Long owner, String plugin, String nonceHash) {
     return jdbc.sql(ACTIVE + " and a.owner_user_id = :owner and a.nonce_hash = :hash")
         .param("pluginId", plugin)
         .param("owner", owner)
@@ -129,7 +128,7 @@ public class PluginAuthAttemptRepository {
         == 1;
   }
 
-  public void delete(UUID ownerUserId, String pluginId) {
+  public void delete(Long ownerUserId, String pluginId) {
     jdbc.sql(
             "delete from plugin_auth_attempt where owner_user_id = :ownerUserId and plugin_id = :pluginId")
         .param("ownerUserId", ownerUserId)

@@ -293,7 +293,7 @@ class MiniMaxMavisToolExecutionTest {
   private static final class NoopGateway implements PluginResourceGateway {
 
     @Override
-    public URI resolveSessionResource(UUID sessionId, String resourceUri) {
+    public URI resolveSessionResource(Long sessionId, String resourceUri) {
       return URI.create("https://stage.example/resource");
     }
 
@@ -302,7 +302,7 @@ class MiniMaxMavisToolExecutionTest {
         URI remoteUri, PluginMediaFamily family, String name, Runnable beforeRequest) {
       beforeRequest.run();
       return new ResourceRef(
-          "blob-upload:11111111-2222-3333-4444-555555555555",
+          "blob-upload:901",
           "application/octet-stream",
           name,
           1L,

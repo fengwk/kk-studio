@@ -94,8 +94,8 @@ import java.util.stream.IntStream;
 /** 插件配置、凭据与认证 attempt 三个仓储在真实 PostgreSQL 上的 SQL 契约。 */
 class PluginPersistencePostgresIntegrationTest {
 
-  private static final UUID OWNER_1 = UUID.fromString("71000000-0000-4000-8000-000000000001");
-  private static final UUID OWNER_2 = UUID.fromString("71000000-0000-4000-8000-000000000002");
+  private static final Long OWNER_1 = 701L;
+  private static final Long OWNER_2 = 702L;
   private static final String PLUGIN = "alpha.plugin";
   private static final String OTHER = "beta.plugin";
   private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");
@@ -526,7 +526,7 @@ class PluginPersistencePostgresIntegrationTest {
     assertEquals(0, credentials.markExpiredLeasesUncertain(List.of(PLUGIN), "lost"));
   }
 
-  private void disableOwner(UUID ownerUserId) {
+  private void disableOwner(Long ownerUserId) {
     jdbc.sql("update studio_user set disabled_at = statement_timestamp() where id = ?")
         .params(ownerUserId)
         .update();
@@ -702,7 +702,7 @@ class PluginPersistencePostgresIntegrationTest {
     when(plugin.descriptor()).thenReturn(new PluginDescriptor(PLUGIN, "Fixture", "1.0"));
     when(plugin.authenticationSpec()).thenReturn(new PluginAuthSpec.None());
     when(plugin.configurationSchema()).thenReturn(TestPluginFixtures.EMPTY_SCHEMA);
-    List<UUID> credentialRequestOwners = new ArrayList<>();
+    List<Long> credentialRequestOwners = new ArrayList<>();
     PluginContextFactory contexts =
         new PluginContextFactory(
             new DatabasePluginCredentialStore(credentials, Clock.fixed(NOW, ZoneOffset.UTC)),

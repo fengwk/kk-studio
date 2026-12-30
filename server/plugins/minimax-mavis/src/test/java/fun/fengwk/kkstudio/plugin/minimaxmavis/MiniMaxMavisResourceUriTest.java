@@ -5,26 +5,29 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginResourceGateway;
 
 import java.net.URI;
-import java.util.UUID;
 
 class MiniMaxMavisResourceUriTest {
 
   /** 顶层与嵌套数组中的 Resource URI 都经网关授权解析，其他取值原样保留。 */
-  @Test
-  void resolvesNestedResourcesAndKeepsPlainValues() {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "resource://files/12345678-1234-1234-1234-123456789abc",
+        "blob-upload:9007199254740993"
+      })
+  void resolvesNestedResourcesAndKeepsPlainValues(String resource) {
     PluginResourceGateway gateway = mock(PluginResourceGateway.class);
     MiniMaxMavisResourceAccess access = new MiniMaxMavisResourceAccess(gateway);
     JsonMapper mapper = JsonMapper.builder().build();
-    UUID session = UUID.fromString("11111111-2222-3333-4444-555555555555");
-    String id = "12345678-1234-1234-1234-123456789abc";
-    String resource = "resource://files/" + id;
+    Long session = 701L;
     when(gateway.resolveSessionResource(session, resource))
         .thenReturn(URI.create("https://example.com/blob"));
 

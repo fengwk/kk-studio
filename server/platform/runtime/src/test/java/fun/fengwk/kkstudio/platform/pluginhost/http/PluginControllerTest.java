@@ -32,13 +32,12 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** {@link PluginController} 的委托、状态码与 no-store 边界；错误映射由 web 的统一 advice 负责。 */
 class PluginControllerTest {
 
   private static final String VALUES_JSON = "{\"enabled\":true}";
-  private static final UUID OWNER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final Long OWNER_ID = 701L;
   private static final StudioPrincipal OWNER = new StudioPrincipal(OWNER_ID, StudioRole.USER);
 
   private PluginManagementService pluginManagementService;
