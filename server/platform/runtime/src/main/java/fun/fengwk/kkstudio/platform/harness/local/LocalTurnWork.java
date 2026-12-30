@@ -229,7 +229,7 @@ final class LocalTurnWork {
   }
 
   LocalStepProjector projector() {
-    return new LocalStepProjector(turn.id(), decodePlan().runtime());
+    return new LocalStepProjector(decodePlan().runtime());
   }
 
   void writeProjection(LocalStepProjector.Projection projection) {
@@ -252,7 +252,8 @@ final class LocalTurnWork {
                           .orElseThrow(),
                   null,
                   TurnEndReason.USER_STOP,
-                  runtime);
+                  runtime,
+                  data);
       thread = result.thread();
       turn = local.find(turn.id()).orElseThrow();
     }
@@ -283,7 +284,7 @@ final class LocalTurnWork {
   }
 
   void terminateWithoutPlan(String code, String message, String runtime) {
-    terminateWithProjector(code, message, new LocalStepProjector(turn.id(), runtime), runtime);
+    terminateWithProjector(code, message, new LocalStepProjector(runtime), runtime);
   }
 
   private void terminateWithProjector(String code, String message, LocalStepProjector projector) {
