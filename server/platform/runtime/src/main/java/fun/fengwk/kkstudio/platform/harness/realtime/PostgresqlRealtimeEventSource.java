@@ -255,7 +255,6 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
     private final Runnable onResync;
     private final ReentrantLock callbackLock = new ReentrantLock();
     private final Condition callbacksChanged = callbackLock.newCondition();
-    private final ThreadLocal<Integer> callbackDepth = ThreadLocal.withInitial(() -> 0);
 
     private boolean closed;
     private int activeCallbacks;
@@ -316,7 +315,6 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
           return false;
         }
         activeCallbacks++;
-        callbackDepth.set(callbackDepth.get() + 1);
         PostgresqlRealtimeEventSource.this.callbackStarted();
         return true;
       } finally {
@@ -327,12 +325,6 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
     private void finishCallback() {
       callbackLock.lock();
       try {
-        int depth = callbackDepth.get() - 1;
-        if (depth == 0) {
-          callbackDepth.remove();
-        } else {
-          callbackDepth.set(depth);
-        }
         activeCallbacks--;
         callbacksChanged.signalAll();
       } finally {
@@ -355,7 +347,8 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
       callbackLock.lock();
       try {
         closed = true;
-        if (callbackDepth.get() == 0) {
+        // 背压解绑可能互关其他订阅；同源回调内只停投，回调外仍等待在途调用结束。
+        if (sourceCallbackDepth.get() == 0) {
           while (activeCallbacks > 0) {
             try {
               callbacksChanged.await();
