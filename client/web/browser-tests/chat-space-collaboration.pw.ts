@@ -650,7 +650,7 @@ test('invites a member, receives a direct environment grant, and enforces member
     await expect(memberPage.getByText(OWNER_ENVIRONMENT, { exact: true })).toHaveCount(0)
 
     state.shared = true
-    notifySubscribers(state, 'chat-space', SPACE_ID)
+    notifySubscribers(state, 'assets')
     const sharedEnvironment = memberPage.getByText(OWNER_ENVIRONMENT, { exact: true })
     await expect(sharedEnvironment).toBeVisible()
     await expect(memberPage.getByRole('listitem').filter({ has: sharedEnvironment }).getByText('Shared', { exact: true })).toBeVisible()

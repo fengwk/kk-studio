@@ -1,7 +1,7 @@
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import type { ComponentType } from 'react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 
 /**
@@ -16,10 +16,31 @@ export type PaneTarget =
   | { kind: 'thread'; threadId: string }
   | { kind: 'vscode'; environmentId: string; viewId: string; directory?: string }
 
+type IdeTarget = Extract<PaneTarget, { kind: 'vscode' }>
+const freshViews = new WeakSet<IdeTarget>()
+
+export function createIdeTarget(environmentId: string, directory?: string): IdeTarget {
+  const target: IdeTarget = { kind: 'vscode', environmentId, viewId: createUuid() }
+  if (directory !== undefined) target.directory = directory
+  freshViews.add(target)
+  return target
+}
+
+/** Only the original local object may start a create, and only once. */
+export function consumeFreshView(target: IdeTarget) {
+  return freshViews.delete(target) ? { directory: target.directory } : undefined
+}
+
 export type PaneOpenTarget = Exclude<PaneTarget, { kind: 'empty' }>
 export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null, placement?: 'beside') => void
 
 type PaneTargetKind = PaneTarget['kind']
+
+export function isIdeBinding(value: unknown): value is Omit<IdeTarget, 'viewId'> {
+  return isRecord(value) && value.kind === 'vscode' && isCanonicalPositiveSigned64(value.environmentId)
+    && (hasExactKeys(value, ['kind', 'environmentId'])
+      || (hasExactKeys(value, ['kind', 'environmentId', 'directory']) && typeof value.directory === 'string' && !!value.directory.trim()))
+}
 
 export function isPaneTarget(value: unknown): value is PaneTarget {
   if (!isRecord(value)) return false
@@ -28,10 +49,10 @@ export function isPaneTarget(value: unknown): value is PaneTarget {
       return hasExactKeys(value, ['kind'])
     case 'thread':
       return hasExactKeys(value, ['kind', 'threadId']) && isCanonicalPositiveSigned64(value.threadId)
-    case 'vscode':
-      return (hasExactKeys(value, ['kind', 'environmentId', 'viewId'])
-        || (hasExactKeys(value, ['kind', 'environmentId', 'viewId', 'directory']) && typeof value.directory === 'string' && !!value.directory.trim()))
-        && isCanonicalPositiveSigned64(value.environmentId) && isCanonicalUuid(value.viewId)
+    case 'vscode': {
+      const { viewId, ...binding } = value
+      return isCanonicalUuid(viewId) && isIdeBinding(binding)
+    }
     default:
       return false
   }
