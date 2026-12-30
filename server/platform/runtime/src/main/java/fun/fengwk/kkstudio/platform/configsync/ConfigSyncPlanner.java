@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -63,7 +64,8 @@ public final class ConfigSyncPlanner {
         modelPlanning.plan(document, snapshot, skipped, imported);
     // 模型池就绪后、外部准备前：Agent 显式 variant 必须由导入后将生效的 Model config 声明，GROUP 不得带 variant。
     ConfigSyncAgentPlanning.rejectUnknownModelVariants(document.agents(), models.available());
-    List<ConfigSyncParser.EnvironmentSpec> environments = planEnvironments(document, imported);
+    List<ConfigSyncParser.EnvironmentSpec> environments =
+        planEnvironments(document, snapshot, imported, skipped);
     Set<String> availableEnvironmentNames = new LinkedHashSet<>();
     for (Environment environment : snapshot.availableEnvironments()) {
       availableEnvironmentNames.add(environment.getName());
@@ -110,15 +112,49 @@ public final class ConfigSyncPlanner {
         environments,
         agents,
         pluginImports,
+        document.mcpServers(),
+        document.skillPackages(),
         imported,
         skipped);
   }
 
-  /** Environment 无导入期依赖：条目全部进入计划并登记导入引用。 */
   private static List<ConfigSyncParser.EnvironmentSpec> planEnvironments(
-      ConfigSyncParser.ParsedDocument document, List<ConfigSyncRef> imported) {
-    List<ConfigSyncParser.EnvironmentSpec> environments = new ArrayList<>(document.environments());
-    for (ConfigSyncParser.EnvironmentSpec spec : environments) {
+      ConfigSyncParser.ParsedDocument document,
+      ConfigSyncSnapshot snapshot,
+      List<ConfigSyncRef> imported,
+      List<ConfigSyncSkipped> skipped) {
+    Set<String> servers = new LinkedHashSet<>(),
+        packages = new LinkedHashSet<>(),
+        repos = new LinkedHashSet<>();
+    snapshot.mcpServers().forEach(a -> servers.add(a.name()));
+    snapshot
+        .skillPackages()
+        .forEach(
+            a -> {
+              packages.add(a.name());
+              repos.add(a.repository());
+            });
+    for (var server : document.mcpServers()) {
+      servers.add(server.name());
+      imported.add(ConfigSyncRefs.ref(ConfigSyncKind.MCP_SERVERS, server.name()));
+    }
+    for (var pkg : document.skillPackages()) {
+      if (!repos.add(pkg.repository())) {
+        throw DomainException.validation("config_sync", "skill package repository already used");
+      }
+      packages.add(pkg.name());
+      imported.add(ConfigSyncRefs.ref(ConfigSyncKind.SKILL_PACKAGES, pkg.name()));
+    }
+    List<ConfigSyncParser.EnvironmentSpec> environments = new ArrayList<>();
+    for (var spec : document.environments()) {
+      if (!servers.containsAll(spec.mcpServerNames())
+          || !packages.containsAll(spec.skillPackageNames())) {
+        skipped.add(
+            new ConfigSyncSkipped(
+                ConfigSyncKind.ENVIRONMENTS, spec.name(), "missing MCP server or skill package"));
+        continue;
+      }
+      environments.add(spec);
       imported.add(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, spec.name()));
     }
     return environments;

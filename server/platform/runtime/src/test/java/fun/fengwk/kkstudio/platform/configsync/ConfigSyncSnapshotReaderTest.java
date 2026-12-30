@@ -14,11 +14,15 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository.Selection;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Verify that the personal snapshot contains only owner facts and portable Environment projections.
@@ -43,7 +47,9 @@ class ConfigSyncSnapshotReaderTest {
           pluginConfigurationRepository,
           ConfigSyncFixtures.registry(
               new ConfigSyncFixtures.LabelPlugin("acme.plugin"),
-              new ConfigSyncFixtures.LabelPlugin("beta.plugin")));
+              new ConfigSyncFixtures.LabelPlugin("beta.plugin")),
+          mock(McpServerService.class),
+          mock(SkillPackageService.class));
 
   private void stubEmptyOwnerFacts() {
     when(providerRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
@@ -60,6 +66,8 @@ class ConfigSyncSnapshotReaderTest {
     var ownerProvider = provider("p");
     var ownerModel = model("p", "m");
     var ownerEnvironment = environment("env");
+    when(environmentRepository.selectedNames(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(Map.of(ownerEnvironment.getId(), new Selection(List.of("tools"), List.of())));
     when(providerRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(List.of(ownerProvider));
     when(modelRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of(ownerModel));
@@ -74,6 +82,7 @@ class ConfigSyncSnapshotReaderTest {
     assertEquals(List.of(ownerProvider), snapshot.providers());
     assertEquals(List.of(ownerModel), snapshot.models());
     assertEquals(List.of(ownerEnvironment), snapshot.environments());
+    assertEquals(List.of("tools"), snapshot.selection(ownerEnvironment).mcpServerNames());
     assertNull(snapshot.environments().getFirst().getRegistrationTokenHash());
     assertTrue(snapshot.agents().isEmpty());
     assertTrue(snapshot.plugins().isEmpty());

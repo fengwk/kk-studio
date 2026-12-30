@@ -39,9 +39,11 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.BuiltinModelSpec;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDefinitionDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 
 import java.time.Instant;
@@ -80,7 +82,9 @@ class ConfigSyncApplierTest {
           agents,
           agentService,
           environments,
-          plugins);
+          plugins,
+          mock(McpServerService.class),
+          mock(EnvironmentRepository.class));
 
   @BeforeEach
   void configureTransactionLock() {
@@ -130,10 +134,11 @@ class ConfigSyncApplierTest {
     modelProperties.setConfig(ConfigSyncFixtures.modelConfig());
     ConfigSyncParser.ModelSpec model =
         new ConfigSyncParser.ModelSpec("portable-model", null, modelProperties);
-    DaemonConfigDTO daemonConfig = new DaemonConfigDTO();
+    EnvironmentDefinitionDTO daemonConfig = new EnvironmentDefinitionDTO();
     daemonConfig.setProxyUrl("http://127.0.0.1:7890");
     ConfigSyncParser.EnvironmentSpec environment =
-        new ConfigSyncParser.EnvironmentSpec("portable-env", "note", daemonConfig);
+        new ConfigSyncParser.EnvironmentSpec(
+            "portable-env", "note", daemonConfig, List.of(), List.of(), false);
 
     AgentEditablePropertiesDTO properties = editableProperties();
     ConfigSyncParser.AgentSpec leaf =
@@ -328,7 +333,15 @@ class ConfigSyncApplierTest {
       List<ConfigSyncParser.AgentSpec> agents,
       List<ConfigSyncPlan.PluginImport> plugins) {
     return new ConfigSyncPlan(
-        providers, models, environments, agents, plugins, List.of(), List.of());
+        providers,
+        models,
+        environments,
+        agents,
+        plugins,
+        List.of(),
+        List.of(),
+        List.of(),
+        List.of());
   }
 
   private static ProviderCreateDTO providerProperties(String name) {

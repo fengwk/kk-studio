@@ -410,6 +410,8 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         plan.environments(),
         plan.agents(),
         plugins,
+        plan.mcpServers(),
+        plan.skillPackages(),
         plan.imported(),
         plan.skipped());
   }

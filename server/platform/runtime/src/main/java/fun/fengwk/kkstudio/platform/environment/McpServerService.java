@@ -132,6 +132,10 @@ public class McpServerService {
     jdbc.sql("delete from mcp_server where owner_user_id=? and id=?").params(owner, id).update();
   }
 
+  public static McpServerConfigDTO validateDefinition(String name, McpServerConfigDTO definition) {
+    return publicConfig(configure(name, definition, null, null));
+  }
+
   static DaemonMcpServerConfiguration configure(
       String name,
       McpServerConfigDTO definition,
@@ -159,10 +163,15 @@ public class McpServerService {
     }
   }
 
+  private static McpServerConfigDTO publicConfig(DaemonMcpServerConfiguration server) {
+    var result = new McpServerConfigDTO();
+    BeanUtils.copyProperties(server, result);
+    return result;
+  }
+
   static McpServerDTO view(
       long id, String name, DaemonMcpServerConfiguration server, long version) {
-    var config = new McpServerConfigDTO();
-    BeanUtils.copyProperties(server, config);
+    var config = publicConfig(server);
     Map<String, Boolean> status = new LinkedHashMap<>();
     if (server.getEnv() != null) {
       server.getEnv().keySet().forEach(key -> status.put("env." + key, true));

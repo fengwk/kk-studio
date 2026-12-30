@@ -169,7 +169,7 @@ final class ConfigSyncCatalogEntries {
     BuiltinModelSpec modelSelection = null;
     String variant = entry.optString("variant");
     String systemPrompt = entry.optString("systemPrompt");
-    List<String> tools = optStringList(entry, "tools");
+    List<String> tools = ConfigSyncEntrySupport.optStringList(entry, "tools");
     List<String> subagents = portableSubagents(entry);
     properties.setSystemPrompt(systemPrompt);
     properties.setVariant(variant);
@@ -178,13 +178,13 @@ final class ConfigSyncCatalogEntries {
       if (entry.node("cliPermissions") == null) {
         throw DomainException.validation(RESOURCE, entry.path() + ".cliPermissions must be a list");
       }
-      properties.setCliPermissions(optStringList(entry, "cliPermissions"));
+      properties.setCliPermissions(ConfigSyncEntrySupport.optStringList(entry, "cliPermissions"));
     }
     properties.setRuntime(entry.contains("runtime") ? entry.reqString("runtime") : null);
     properties.setModel(entry.optString("model"));
     properties.setEffort(entry.optString("effort"));
     properties.setNativeAgent(entry.optString("nativeAgent"));
-    properties.setLaunchArgs(optStringList(entry, "launchArgs"));
+    properties.setLaunchArgs(ConfigSyncEntrySupport.optStringList(entry, "launchArgs"));
     String environmentName = null;
     if ("builtin".equals(driver)) {
       String modelName = entry.reqName("defaultModelName");
@@ -242,25 +242,5 @@ final class ConfigSyncCatalogEntries {
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(RESOURCE, "invalid subagent reference");
     }
-  }
-
-  private List<String> optStringList(ConfigSyncEntry entry, String key) {
-    Object value = entry.node(key);
-    if (value == null) {
-      return List.of();
-    }
-    if (!(value instanceof List<?> list)) {
-      throw DomainException.validation(
-          RESOURCE, entry.path() + "." + key + " must be a list of strings");
-    }
-    List<String> result = new ArrayList<>(list.size());
-    for (Object item : list) {
-      if (!(item instanceof String text)) {
-        throw DomainException.validation(
-            RESOURCE, entry.path() + "." + key + " must be a list of strings");
-      }
-      result.add(text);
-    }
-    return List.copyOf(result);
   }
 }

@@ -76,11 +76,20 @@ public final class ConfigSyncGraph {
       }
     }
     for (Environment env : snapshot.availableEnvironments()) {
-      edges.put(environmentRef(env), List.of());
+      List<ConfigSyncRef> deps = new ArrayList<>();
+      var selection = snapshot.selection(env);
+      selection
+          .mcpServerNames()
+          .forEach(n -> deps.add(ConfigSyncRefs.ref(ConfigSyncKind.MCP_SERVERS, n)));
+      selection
+          .skillPackageNames()
+          .forEach(n -> deps.add(ConfigSyncRefs.ref(ConfigSyncKind.SKILL_PACKAGES, n)));
+      edges.put(environmentRef(env), List.copyOf(deps));
     }
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
       edges.put(pluginRef(plugin), List.of());
     }
+    assets(snapshot).forEach(ref -> edges.put(ref, List.of()));
     return new Graph(edges, unavailable);
   }
 
@@ -93,6 +102,18 @@ public final class ConfigSyncGraph {
         .forEach(agent -> refs.add(agentRef(agent, snapshot)));
     snapshot.availableEnvironments().forEach(env -> refs.add(environmentRef(env)));
     snapshot.plugins().forEach(plugin -> refs.add(pluginRef(plugin)));
+    refs.addAll(assets(snapshot));
+    return refs;
+  }
+
+  private static List<ConfigSyncRef> assets(ConfigSyncSnapshot snapshot) {
+    List<ConfigSyncRef> refs = new ArrayList<>();
+    snapshot
+        .mcpServers()
+        .forEach(a -> refs.add(ConfigSyncRefs.ref(ConfigSyncKind.MCP_SERVERS, a.name())));
+    snapshot
+        .skillPackages()
+        .forEach(a -> refs.add(ConfigSyncRefs.ref(ConfigSyncKind.SKILL_PACKAGES, a.name())));
     return refs;
   }
 

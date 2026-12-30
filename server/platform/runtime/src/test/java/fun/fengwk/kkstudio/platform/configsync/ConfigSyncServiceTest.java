@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
 import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckRequestDTO;
@@ -82,7 +83,8 @@ class ConfigSyncServiceTest {
         planner,
         applier,
         ConfigSyncFixtures.registry(),
-        outboundValidation);
+        outboundValidation,
+        mock(SkillPackageService.class));
   }
 
   private ConfigSyncSnapshot richSnapshot() {
@@ -448,9 +450,9 @@ class ConfigSyncServiceTest {
     verify(applier, never()).apply(any(), any());
   }
 
-  // Only the Environment with an MCP server is listed as needing credential setup.
+  // Reconfigure credentials on each imported asset, not just the consuming environment.
   @Test
-  void checkImportReportsEnvironmentCredentialsOnlyForMcpServers() {
+  void checkImportReportsCredentialsOnPortableAssets() {
     when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
     ConfigSyncImportCheckRequestDTO request = new ConfigSyncImportCheckRequestDTO();
     request.setYaml(ConfigSyncFixtures.resourceYaml("environment-credentials.yaml"));
@@ -459,9 +461,13 @@ class ConfigSyncServiceTest {
 
     var withMcp = new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "with-mcp");
     assertEquals(
-        List.of(withMcp, new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "plain")),
+        List.of(
+            new ConfigSyncRef(ConfigSyncKind.MCP_SERVERS, "search"),
+            new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "toolkit"),
+            withMcp,
+            new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "plain")),
         result.getCreated());
-    assertEquals(List.of(withMcp), result.getCredentialsRequired());
+    assertEquals(result.getCreated().subList(0, 3), result.getCredentialsRequired());
     verify(applier, never()).apply(any(), any());
   }
 

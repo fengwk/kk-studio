@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import lombok.AllArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,7 +24,9 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
@@ -54,9 +57,19 @@ public class ConfigSyncApplier {
   private final AgentService agentService;
   private final EnvironmentService environmentService;
   private final PluginConfigurationService pluginConfigurationService;
+  private final McpServerService servers;
+  private final EnvironmentRepository environments;
 
   @Transactional
   public void apply(Long ownerUserId, ConfigSyncPlan plan) {
+    if (!plan.skillPackages().isEmpty()) {
+      throw new IllegalArgumentException("skill packages must be staged before import");
+    }
+    apply(ownerUserId, plan, null);
+  }
+
+  @Transactional
+  public void apply(Long ownerUserId, ConfigSyncPlan plan, @Nullable Runnable createPackages) {
     jdbcClient
         .sql("select true from pg_advisory_xact_lock(?::int, ?::int)")
         .param(IMPORT_LOCK_NAMESPACE)
@@ -69,11 +82,19 @@ public class ConfigSyncApplier {
     for (var spec : plan.models()) {
       modelService.createModel(ownerUserId, spec.properties());
     }
+    if (createPackages != null) {
+      createPackages.run();
+    }
+    for (var server : plan.mcpServers()) {
+      servers.create(ownerUserId, server);
+    }
     for (var spec : plan.environments()) {
       EnvironmentCreateDTO create = new EnvironmentCreateDTO();
       create.setName(spec.name());
       create.setNote(spec.note());
       create.setDaemonConfig(spec.daemonConfig());
+      create.setMcpServerIds(environments.lockServerIds(ownerUserId, spec.mcpServerNames()));
+      create.setSkillPackageIds(environments.lockPackageIds(ownerUserId, spec.skillPackageNames()));
       environmentService.create(ownerUserId, create);
     }
     applyAgents(ownerUserId, plan.agents());

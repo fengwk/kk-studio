@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -93,10 +94,34 @@ public final class ConfigSyncExporter {
     }
     putIfNotEmpty(document, ConfigSyncKind.AGENTS, agents);
 
+    List<Object> servers = new ArrayList<>();
+    for (var server : snapshot.mcpServers()) {
+      if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.MCP_SERVERS, server.name()))) {
+        var item = new LinkedHashMap<String, Object>();
+        item.put("name", server.name());
+        item.put("config", yaml.toMap(server.config(), "config"));
+        servers.add(item);
+      }
+    }
+    putIfNotEmpty(document, ConfigSyncKind.MCP_SERVERS, servers);
+    List<Object> packages = new ArrayList<>();
+    for (var pkg : snapshot.skillPackages()) {
+      if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.SKILL_PACKAGES, pkg.name()))) {
+        var item = new LinkedHashMap<String, Object>();
+        item.put("name", pkg.name());
+        item.put("description", pkg.description());
+        item.put("repository", pkg.repository());
+        item.put("branch", pkg.branch());
+        item.put("commitId", pkg.commitId());
+        item.put("includePatterns", pkg.includePatterns());
+        packages.add(item);
+      }
+    }
+    putIfNotEmpty(document, ConfigSyncKind.SKILL_PACKAGES, packages);
     List<Object> environments = new ArrayList<>();
     for (Environment env : snapshot.availableEnvironments()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, env.getName()))) {
-        environments.add(exportEnvironment(env));
+        environments.add(exportEnvironment(env, snapshot));
       }
     }
     putIfNotEmpty(document, ConfigSyncKind.ENVIRONMENTS, environments);
@@ -217,21 +242,19 @@ public final class ConfigSyncExporter {
     return map;
   }
 
-  private Map<String, Object> exportEnvironment(Environment env) {
+  private Map<String, Object> exportEnvironment(Environment env, ConfigSyncSnapshot snapshot) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", env.getName());
     putIfNotNull(map, "note", env.getNote());
-    Map<String, Object> daemonConfig =
-        yaml.toMap(DaemonConfigCodec.read(env.getConfigJson()), "daemonConfig");
-    Object mcpServersNode = daemonConfig.get("mcpServers");
-    if (mcpServersNode instanceof Map<?, ?> mcpServers) {
-      for (Object serverNode : mcpServers.values()) {
-        if (serverNode instanceof Map<?, ?> server) {
-          server.remove("env");
-          server.remove("headers");
-        }
-      }
+    var config = DaemonConfigCodec.read(env.getConfigJson());
+    if (!config.getEnvironmentVariables().isEmpty()) {
+      map.put("variablesRequired", true);
     }
+    Map<String, Object> daemonConfig =
+        yaml.toMap(EnvironmentService.definitionOf(config), "daemonConfig");
+    var selection = snapshot.selection(env);
+    map.put("mcpServerNames", selection.mcpServerNames());
+    map.put("skillPackageNames", selection.skillPackageNames());
     map.put("daemonConfig", daemonConfig);
     return map;
   }

@@ -22,11 +22,15 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.io.ByteArrayInputStream;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
-/** 仅手动预览和保存访问 Git。暂存后在短事务内复核版本、替换包和转移引用。 */
+/** 仅手动预览、保存和确认导入访问 Git。暂存后在短事务内复核版本、替换包和转移引用。 */
 @Service
 public class SkillPackageService {
   private static final String RESOURCE = "skill_package";
@@ -85,6 +89,81 @@ public class SkillPackageService {
   }
 
   public SkillPackageDTO save(Long owner, SkillPackageSaveRequestDTO request) {
+    return withStaged(
+        owner,
+        List.of(request),
+        items ->
+            tx.execute(
+                status -> {
+                  store.lockOwner(owner);
+                  return items.getFirst().persist().get();
+                }));
+  }
+
+  /** 只校验、规范化可移植的创建参数；不访问 Git。 */
+  public static SkillPackageSaveRequestDTO portableDefinition(SkillPackageSaveRequestDTO request) {
+    validateMetadata(request);
+    if (request.packageId() != null
+        || request.expectedVersion() != null
+        || request.accessToken() != null
+        || request.env() != null
+        || request.branch() == null) {
+      throw DomainException.validation(RESOURCE, "invalid portable package");
+    }
+    return new SkillPackageSaveRequestDTO(
+        null,
+        SkillSourceAddress.parse(request.repository()).url(),
+        SkillSourceAddress.requireBranch(request.branch()),
+        null,
+        SkillSelection.of(request.includePatterns(), null).patterns(),
+        request.name(),
+        request.description(),
+        request.commitId(),
+        null,
+        null);
+  }
+
+  /** 仅创建：先读取 Git、暂存，调用方在导入事务取得全局锁后执行写入。 */
+  public void withStagedImports(
+      Long owner, List<SkillPackageSaveRequestDTO> requests, Consumer<Runnable> apply) {
+    withStaged(
+        owner,
+        requests.stream().map(SkillPackageService::portableDefinition).toList(),
+        items -> {
+          apply.accept(
+              () -> {
+                store.lockOwner(owner);
+                for (var item : items) {
+                  item.persist().get();
+                }
+              });
+          return null;
+        });
+  }
+
+  private record Staged(Long upload, Supplier<SkillPackageDTO> persist) {}
+
+  private <T> T withStaged(
+      Long owner, List<SkillPackageSaveRequestDTO> requests, Function<List<Staged>, T> finish) {
+    List<Staged> staged = new ArrayList<>();
+    try {
+      for (var request : requests) {
+        staged.add(stage(owner, request));
+      }
+      return finish.apply(staged);
+    } catch (RuntimeException failure) {
+      for (var item : staged) {
+        try {
+          uploads.delete(item.upload());
+        } catch (RuntimeException cleanup) {
+          failure.addSuppressed(cleanup);
+        }
+      }
+      throw failure;
+    }
+  }
+
+  private static void validateMetadata(SkillPackageSaveRequestDTO request) {
     String name = request.name();
     try {
       AgentSkillNames.require(name);
@@ -98,6 +177,12 @@ public class SkillPackageService {
         || !request.commitId().matches("[0-9a-f]{40}([0-9a-f]{24})?")) {
       throw DomainException.validation(RESOURCE, "invalid description or commitId");
     }
+  }
+
+  private Staged stage(Long owner, SkillPackageSaveRequestDTO request) {
+    validateMetadata(request);
+    String name = request.name();
+    String description = request.description() == null ? "" : request.description();
     boolean create = request.packageId() == null;
     if (create != (request.expectedVersion() == null)) {
       throw DomainException.validation(RESOURCE, "expectedVersion required only for updates");
@@ -122,52 +207,48 @@ public class SkillPackageService {
             .stage(
                 "skill-package.zip", "application/zip", new ByteArrayInputStream(data), data.length)
             .uploadId();
-    try {
-      return tx.execute(
-          status -> {
-            store.lockOwner(owner);
-            if (!create) {
-              requireVersion(owner, id, request.expectedVersion(), true);
-            }
-            Long blob = uploads.lockReady(upload).blobId();
-            blobs.lockBlobs(
-                current == null || blob.equals(current.blobId())
-                    ? List.of(blob)
-                    : List.of(blob, current.blobId()));
-            SkillPackageDTO saved;
-            try {
-              saved =
-                  store.write(
-                      owner,
-                      id,
-                      create,
-                      name,
-                      description,
-                      snapshot,
-                      token,
-                      selection.patterns(),
-                      env,
-                      blob);
-            } catch (DuplicateKeyException duplicate) {
-              throw DomainException.duplicate(
-                  RESOURCE, "skill package name or repository already exists", null);
-            }
-            blobs.retain(blob);
-            uploads.delete(upload);
-            if (current != null) {
-              blobs.release(current.blobId());
-              events.publishEvent(new SkillLibraryChanged(owner, id));
-            }
-            return saved;
-          });
-    } catch (RuntimeException failure) {
-      try {
-        uploads.delete(upload);
-      } catch (RuntimeException cleanup) {
-        failure.addSuppressed(cleanup);
-      }
-      throw failure;
-    }
+    String repository = snapshot.repository(),
+        branch = snapshot.branch(),
+        commit = snapshot.commit();
+    return new Staged(
+        upload,
+        () -> {
+          if (!create) {
+            requireVersion(owner, id, request.expectedVersion(), true);
+          }
+          Long blob = uploads.lockReady(upload).blobId();
+          blobs.lockBlobs(
+              current == null || blob.equals(current.blobId())
+                  ? List.of(blob)
+                  : List.of(blob, current.blobId()));
+          SkillPackageDTO saved;
+          try {
+            saved =
+                store.write(
+                    owner,
+                    id,
+                    create,
+                    name,
+                    description,
+                    repository,
+                    branch,
+                    commit,
+                    token,
+                    selection.patterns(),
+                    env,
+                    blob);
+          } catch (DuplicateKeyException duplicate) {
+            throw DomainException.duplicate(
+                RESOURCE, "skill package name or repository already exists", null);
+          }
+          blobs.retain(blob);
+          uploads.delete(upload);
+          if (current != null) {
+            blobs.release(current.blobId());
+            events.publishEvent(new SkillLibraryChanged(owner, id));
+          }
+          return saved;
+        });
   }
 
   public void delete(Long owner, Long id, long expectedVersion) {

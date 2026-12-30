@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerCreateDTO;
 
 import java.util.List;
 
@@ -12,6 +14,8 @@ public record ConfigSyncPlan(
     List<ConfigSyncParser.EnvironmentSpec> environments,
     List<ConfigSyncParser.AgentSpec> agents,
     List<PluginImport> plugins,
+    List<McpServerCreateDTO> mcpServers,
+    List<SkillPackageSaveRequestDTO> skillPackages,
     List<ConfigSyncRef> imported,
     List<ConfigSyncSkipped> skipped) {
 
@@ -20,6 +24,8 @@ public record ConfigSyncPlan(
     models = List.copyOf(models);
     environments = List.copyOf(environments);
     agents = List.copyOf(agents);
+    mcpServers = List.copyOf(mcpServers);
+    skillPackages = List.copyOf(skillPackages);
     plugins = List.copyOf(plugins);
     imported = List.copyOf(imported);
     skipped = List.copyOf(skipped);

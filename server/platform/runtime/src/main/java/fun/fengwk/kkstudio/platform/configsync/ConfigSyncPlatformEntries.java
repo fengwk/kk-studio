@@ -4,16 +4,20 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.RES
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.requireObject;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageService;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackageSaveRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.EnvironmentSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
-import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.McpServerService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDefinitionDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.McpServerCreateDTO;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
-/** Environment 条目的读取与预校验；只承载可移植的普通 Daemon 配置。 */
+/** 环境及独立资产只接受可移植字段。 */
 final class ConfigSyncPlatformEntries {
 
   private final ConfigSyncYaml yaml;
@@ -27,41 +31,73 @@ final class ConfigSyncPlatformEntries {
     String name = entry.reqName("name");
     declared.add(name);
     String note = entry.optString("note");
-    Object configNode = requireObject(entry, "daemonConfig");
-    if (!entry.unknownKeys().isEmpty()) {
-      throw DomainException.validation(RESOURCE, "environment entry contains unsupported fields");
-    }
-    rejectMcpSecrets(configNode);
-    List<String> removed = new ArrayList<>();
-    Object cleanedConfig =
-        yaml.removeUnknownProperties(
-            DaemonConfigDTO.class, configNode, entry.path() + ".daemonConfig", removed);
-    if (!removed.isEmpty()) {
-      throw DomainException.validation(
-          RESOURCE, "environment daemonConfig contains unsupported fields");
-    }
-    DaemonConfigDTO config =
-        yaml.convert(cleanedConfig, DaemonConfigDTO.class, entry.path() + ".daemonConfig");
+    boolean variablesRequired = entry.optBoolean("variablesRequired");
+    var servers = names(entry, "mcpServerNames");
+    var packages = names(entry, "skillPackageNames");
+    var config = definition(entry, "daemonConfig", EnvironmentDefinitionDTO.class);
     EnvironmentService.validateName(name);
-    note = EnvironmentService.validateNote(note);
-    config = EnvironmentService.validateDaemonConfig(config);
-    return new EnvironmentSpec(name, note, config);
+    return new EnvironmentSpec(
+        name,
+        EnvironmentService.validateNote(note),
+        EnvironmentService.validateDefinition(config),
+        servers,
+        packages,
+        variablesRequired);
   }
 
-  private static void rejectMcpSecrets(Object configNode) {
-    if (!(configNode instanceof Map<?, ?> configMap)) {
-      return;
+  McpServerCreateDTO parseServer(
+      ConfigSyncEntry entry, List<ConfigSyncSkipped> skipped, List<String> declared) {
+    String name = entry.reqName("name");
+    declared.add(name);
+    var config = definition(entry, "config", McpServerConfigDTO.class);
+    return new McpServerCreateDTO(name, McpServerService.validateDefinition(name, config), null);
+  }
+
+  SkillPackageSaveRequestDTO parsePackage(
+      ConfigSyncEntry entry, List<ConfigSyncSkipped> skipped, List<String> declared) {
+    String name = entry.reqName("name");
+    declared.add(name);
+    var request =
+        new SkillPackageSaveRequestDTO(
+            null,
+            entry.reqName("repository"),
+            entry.reqName("branch"),
+            null,
+            ConfigSyncEntrySupport.optStringList(entry, "includePatterns"),
+            name,
+            entry.optString("description"),
+            entry.reqString("commitId"),
+            null,
+            null);
+    requireKnown(entry);
+    return SkillPackageService.portableDefinition(request);
+  }
+
+  private static List<String> names(ConfigSyncEntry entry, String key) {
+    var names = ConfigSyncEntrySupport.optStringList(entry, key);
+    if ((entry.contains(key) && entry.node(key) == null)
+        || names.stream().anyMatch(n -> n.isBlank() || !n.equals(n.strip()))
+        || names.stream().distinct().count() != names.size()) {
+      throw DomainException.validation(RESOURCE, "expected distinct asset names");
     }
-    Object mcpServers = configMap.get("mcpServers");
-    if (!(mcpServers instanceof Map<?, ?> servers)) {
-      return;
+    return names;
+  }
+
+  private static void requireKnown(ConfigSyncEntry entry) {
+    if (!entry.unknownKeys().isEmpty()) {
+      throw DomainException.validation(RESOURCE, "entry contains unsupported fields");
     }
-    for (Object serverNode : servers.values()) {
-      if (serverNode instanceof Map<?, ?> server
-          && (server.containsKey("env") || server.containsKey("headers"))) {
-        throw DomainException.validation(
-            RESOURCE, "environment MCP secret maps cannot be imported");
-      }
+  }
+
+  private <T> T definition(ConfigSyncEntry entry, String key, Class<T> type) {
+    Object node = requireObject(entry, key);
+    requireKnown(entry);
+    List<String> removed = new ArrayList<>();
+    String path = entry.path() + "." + key;
+    var cleaned = yaml.removeUnknownProperties(type, node, path, removed);
+    if (!removed.isEmpty()) {
+      throw DomainException.validation(RESOURCE, "configuration contains unsupported fields");
     }
+    return yaml.convert(cleaned, type, path);
   }
 }

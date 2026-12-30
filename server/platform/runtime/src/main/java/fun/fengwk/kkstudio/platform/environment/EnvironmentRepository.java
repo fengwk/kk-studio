@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** Environment persistence. Owner management writes hold the asset row's exclusive lock. */
@@ -136,6 +137,67 @@ public class EnvironmentRepository {
       }
     }
     return List.copyOf(selected);
+  }
+
+  public record Selection(List<String> mcpServerNames, List<String> skillPackageNames) {}
+
+  public Map<Long, Selection> selectedNames(Long owner) {
+    return jdbc.sql(
+            """
+            select e.id,
+                   array(select a.name from environment_mcp_server s
+                         join mcp_server a on a.id=s.mcp_server_id and a.owner_user_id=e.owner_user_id
+                         where s.environment_id=e.id order by s.position),
+                   array(select a.name from environment_skill_package s
+                         join skill_package a on a.id=s.skill_package_id and a.owner_user_id=e.owner_user_id
+                         where s.environment_id=e.id order by s.position)
+            from environment e where e.owner_user_id=? and e.deleted_at is null
+            """)
+        .param(owner)
+        .query(
+            rs -> {
+              Map<Long, Selection> result = new LinkedHashMap<>();
+              while (rs.next()) {
+                result.put(
+                    rs.getLong(1),
+                    new Selection(
+                        List.of((String[]) rs.getArray(2).getArray()),
+                        List.of((String[]) rs.getArray(3).getArray())));
+              }
+              return result;
+            });
+  }
+
+  public List<String> lockServerIds(Long owner, List<String> names) {
+    return lockNamed(owner, names, Asset.MCP);
+  }
+
+  public List<String> lockPackageIds(Long owner, List<String> names) {
+    return lockNamed(owner, names, Asset.SKILL);
+  }
+
+  private List<String> lockNamed(Long owner, List<String> names, Asset asset) {
+    if (names.isEmpty()) {
+      return List.of();
+    }
+    var ids = new LinkedHashMap<String, String>();
+    jdbc.sql(
+            "select name,id from "
+                + asset.table
+                + " where owner_user_id=:owner and name in (:names) order by id for share")
+        .param("owner", owner)
+        .param("names", names)
+        .query(
+            rs -> {
+              while (rs.next()) {
+                ids.put(rs.getString(1), rs.getString(2));
+              }
+              return ids;
+            });
+    if (ids.size() != names.size()) {
+      throw DomainException.notFound(asset.table);
+    }
+    return names.stream().map(ids::get).toList();
   }
 
   List<String> selectedIds(Long environment, Asset asset) {

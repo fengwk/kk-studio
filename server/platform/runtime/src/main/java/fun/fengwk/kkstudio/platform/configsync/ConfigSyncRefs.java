@@ -29,6 +29,8 @@ public final class ConfigSyncRefs {
               + agentNamePart(name.substring(separator + 1));
     }
     return kind == ConfigSyncKind.PLUGINS
+            || kind == ConfigSyncKind.MCP_SERVERS
+            || kind == ConfigSyncKind.SKILL_PACKAGES
         ? name
         : Normalizer.normalize(name, Normalizer.Form.NFKC).trim().toLowerCase(Locale.ROOT);
   }
