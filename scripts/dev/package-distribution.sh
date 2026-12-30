@@ -10,6 +10,8 @@
 #   IDE_ARCHIVE_DIR    可选本地 code-server 归档目录（离线环境透传给 stage-ide-static.mjs）
 set -euo pipefail
 
+die() { echo "ERROR: $*" >&2; exit 1; }
+
 SCRIPT_HOME=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$SCRIPT_HOME/lib/repo-root.sh"
 resolve_repo_root "$SCRIPT_HOME"
@@ -73,8 +75,7 @@ fi
 
 # 2) 构建或复用 Client Web 前端静态产物
 if [ -n "${FRONTEND_DIST_DIR:-}" ] && [ ! -f "$FRONTEND_DIST_DIR/index.html" ]; then
-  echo "ERROR: FRONTEND_DIST_DIR does not contain index.html: $FRONTEND_DIST_DIR" >&2
-  exit 1
+  die "FRONTEND_DIST_DIR does not contain index.html: $FRONTEND_DIST_DIR"
 fi
 
 # --clean 会删除 Maven target；在其之外暂存本次打包的输入（包括调用方提供的 target 产物）。

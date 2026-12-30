@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -98,7 +98,7 @@ done
     )
     chmodSync(path.join(bin, 'mvn'), 0o755)
 
-    const runOnce = (args = [], frontendDist = '') =>
+    const runOnce = (args = [], frontendDist = '', env = {}) =>
       spawnSync('bash', [path.join(repo, 'scripts/dev/package-distribution.sh'), ...args], {
         cwd: repo,
         encoding: 'utf8',
@@ -110,8 +110,16 @@ done
           KK_STUDIO_REPO_ROOT: repo,
           FRONTEND_DIST_DIR: frontendDist,
           IDE_STATIC_DIR: '',
+          ...env,
         },
       })
+
+    const missingJdk = runOnce([], '', { JAVA_HOME_21: '', JAVA_HOME: '' })
+    assert.equal(missingJdk.status, 1, missingJdk.stdout + missingJdk.stderr)
+    assert.equal(missingJdk.stderr.trim(), 'ERROR: JAVA_HOME_21 or JAVA_HOME must point to JDK 21')
+    assert.equal(missingJdk.stdout, '')
+    assert.equal(existsSync(log), false, 'must not invoke npm or Maven')
+    assert.equal(existsSync(path.join(repo, 'runtime')), false, 'must not stage IDE assets')
 
     const first = runOnce(['--all-modules'])
     assert.equal(first.status, 0, first.stdout + first.stderr)
