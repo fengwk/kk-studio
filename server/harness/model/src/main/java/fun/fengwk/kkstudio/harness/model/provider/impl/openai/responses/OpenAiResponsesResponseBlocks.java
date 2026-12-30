@@ -120,11 +120,12 @@ final class OpenAiResponsesResponseBlocks {
   private void addReasoningBlocks(List<ProviderContentBlock> blocks, JsonNode item) {
     JsonNode summary = item.path("summary");
     JsonNode content = item.get("content");
+    boolean hasSummary =
+        !OpenAiResponsesReasoningText.readBlocks(summary, "summary_text").isBlank();
     boolean useContent =
-        OpenAiResponsesReasoningText.readBlocks(summary, "summary_text").isBlank()
+        !hasSummary
             && !OpenAiResponsesReasoningText.readBlocks(content, "reasoning_text").isBlank();
-    if (useContent
-        || (summary.isArray() && !summary.isEmpty() && hasOnlyTextSummaryParts(summary))) {
+    if (useContent || (hasSummary && summary.isArray() && hasOnlyTextSummaryParts(summary))) {
       String arrayField = useContent ? "content" : "summary";
       String contentType = useContent ? "reasoning_text" : "summary_text";
       ObjectNode itemFields = copyFields(item, Set.of(arrayField));
