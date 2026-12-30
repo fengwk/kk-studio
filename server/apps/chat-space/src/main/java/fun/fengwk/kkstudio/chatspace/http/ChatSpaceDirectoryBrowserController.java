@@ -7,26 +7,18 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectoryBrowser;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryPage;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostDirectoryQuery;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
-/**
- * Shares and membership may change during the host round trip. Do not hold a transaction while
- * waiting.
- */
+/** HTTP adapter for ChatSpace directory browsing. */
 @RestController
 public class ChatSpaceDirectoryBrowserController {
-  private final SpaceAccess access;
-  private final EnvironmentHostQueries hosts;
+  private final ChatSpaceDirectoryBrowser browser;
 
-  public ChatSpaceDirectoryBrowserController(SpaceAccess access, EnvironmentHostQueries hosts) {
-    this.access = access;
-    this.hosts = hosts;
+  public ChatSpaceDirectoryBrowserController(ChatSpaceDirectoryBrowser browser) {
+    this.browser = browser;
   }
 
   @PostMapping("/api/chat-spaces/{spaceId}/environments/{environmentId}/directories")
@@ -35,20 +27,7 @@ public class ChatSpaceDirectoryBrowserController {
       @PathVariable Long spaceId,
       @PathVariable Long environmentId,
       @RequestBody HostDirectoryQuery query) {
-    requireAccess(actor.userId(), spaceId, environmentId);
-    var stamp =
-        hosts
-            .ready(EnvironmentId.of(environmentId))
-            .orElseThrow(
-                () -> DomainException.conflict("ENVIRONMENT_OFFLINE", "Environment is offline"));
-    var page = hosts.directories(stamp, query);
-    requireAccess(actor.userId(), spaceId, environmentId);
+    var page = browser.directories(actor.userId(), spaceId, environmentId, query);
     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(page);
-  }
-
-  private void requireAccess(Long user, Long space, Long environment) {
-    if (!access.canUseEnv(user, environment, space)) {
-      throw DomainException.notFound("environment", "Environment not available in this space");
-    }
   }
 }
