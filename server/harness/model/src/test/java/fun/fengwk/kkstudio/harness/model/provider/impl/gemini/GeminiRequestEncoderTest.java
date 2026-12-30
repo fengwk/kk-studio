@@ -161,6 +161,30 @@ class GeminiRequestEncoderTest {
     assertEquals("Second message", contents.get(2).path("parts").get(0).path("text").asString(""));
   }
 
+  @Test
+  void rejectsMidConversationSystemMessage() {
+    var request =
+        new ProviderRequest(
+            model(false),
+            DEFAULT_VARIANT,
+            1024,
+            "Baseline instruction",
+            List.of(
+                new ProviderMessage(
+                    ProviderMessageRole.USER, List.of(new ProviderTextBlock("First question"))),
+                new ProviderMessage(
+                    ProviderMessageRole.ASSISTANT, List.of(new ProviderTextBlock("First answer"))),
+                new ProviderMessage(
+                    ProviderMessageRole.SYSTEM,
+                    List.of(new ProviderTextBlock("Updated guidance")))),
+            List.of(),
+            ProviderCacheControl.none());
+
+    var error = assertThrows(ProviderException.class, () -> encoder.encode(request, descriptor()));
+    assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
+    assertEquals("mid-conversation system messages are unsupported by Gemini", error.getMessage());
+  }
+
   /** 验证请求的系统指令映射为顶层 systemInstruction 的唯一个 parts[0].text，且不进入 contents。 */
   @Test
   void encodesSingleSystemInstructionPartFromRequestInstruction() throws Exception {

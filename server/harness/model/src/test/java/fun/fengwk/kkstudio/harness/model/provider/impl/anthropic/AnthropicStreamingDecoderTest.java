@@ -12,6 +12,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -189,6 +191,54 @@ class AnthropicStreamingDecoderTest {
     assertEquals(5, usage.outputTokens());
     assertNull(usage.providerTotalTokens());
     assertNull(usage.reasoningTokens());
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {
+        "{\"type\":\" \"}|content_block missing type",
+        "{\"type\":\"redacted_thinking\",\"data\":\" \"}|redacted_thinking data must be a non-blank string"
+      },
+      delimiter = '|')
+  void invalidContentBlockReportsOneInvalidResponse(String block, String expectedError)
+      throws Exception {
+    String payload =
+        """
+        event: message_start
+        data: {"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":1}}}
+
+        event: content_block_start
+        data: {"type":"content_block_start","index":0,"content_block":%s}
+
+        event: content_block_stop
+        data: {"type":"content_block_stop","index":0}
+
+        event: message_delta
+        data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}
+
+        event: message_stop
+        data: {"type":"message_stop"}
+
+        """
+            .formatted(block);
+    server.createContext(
+        "/v1/messages",
+        exchange -> {
+          exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+          exchange.sendResponseHeaders(200, 0);
+          try (OutputStream os = exchange.getResponseBody()) {
+            os.write(payload.getBytes(StandardCharsets.UTF_8));
+          }
+        });
+    var handler = new RecordingStreamHandler();
+    var descriptor = sampleDescriptor("http://127.0.0.1:" + port);
+    new SseModelProviderFactory(transport)
+        .create(descriptor, "test-key").stream(sampleRequest(), handler);
+
+    assertTrue(handler.completions().isEmpty());
+    assertEquals(1, handler.errors().size());
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, handler.errors().getFirst().kind());
+    assertEquals(expectedError, handler.errors().getFirst().getMessage());
   }
 
   /** 测试意图：未知 block 收到不可安全组装的 delta 时，解析器必须显式失败而不是把 delta 猜测性合并进 raw block， 也不允许静默丢弃该 delta。 */
