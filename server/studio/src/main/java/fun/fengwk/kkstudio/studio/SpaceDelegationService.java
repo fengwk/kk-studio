@@ -329,7 +329,7 @@ public class SpaceDelegationService {
             checks.execute(
                 status -> {
                   access.lockUse(execution.actor(), execution.space(), List.of(), false);
-                  requireAuthorized(authorized);
+                  recheckHandle(authorized);
                   verifySourceControl(execution);
                   return requirePublicTarget(execution, request.threadId(), true).thread();
                 }));

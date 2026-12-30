@@ -346,7 +346,12 @@ class HarnessTurnSubmissionServiceTest {
     var target = mock(Target.class);
     when(target.actor()).thenReturn(ACTOR);
     when(target.threadId()).thenReturn(THREAD);
-    when(target.space()).thenReturn(SPACE_ID);
+    when(target.space())
+        .thenAnswer(
+            call -> {
+              assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+              return SPACE_ID;
+            });
     when(authorization.lockStart(ACTOR, THREAD, AGENT_ID, SPACE_ID))
         .thenReturn(new HarnessTurnAuthorization.Grant(ACTOR, PLACEMENT, SPACE_ID));
     var revoked = new AtomicBoolean();
@@ -373,6 +378,7 @@ class HarnessTurnSubmissionServiceTest {
         assertThrows(DomainException.class, () -> service.compactIdleForExecution(target, HEAD));
     assertEquals("source", rejected.resource());
     var order = inOrder(authorization, target, runtime, turnPreparation);
+    order.verify(target).space();
     order.verify(authorization).lockStart(ACTOR, THREAD, AGENT_ID, SPACE_ID);
     order.verify(target).lockAndRecheck();
     order.verify(runtime).checkManualCompactionStart(eq(THREAD), eq(HEAD), any());

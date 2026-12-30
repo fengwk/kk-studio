@@ -182,6 +182,8 @@ public class HarnessTurnSubmissionService {
 
   private CompactThreadResult compactIdle(
       Long actorId, Long threadId, Long expectedHead, @Nullable Target target) {
+    // Resolve the public placement in a snapshot, then lock this exact space in both admissions.
+    Long expectedSpace = target == null ? null : target.space();
     var history = runtime.getThreadHistory(threadId);
     Long selectionHead = history.thread().headEntryId();
     var localTarget = LocalCompactionTarget.find(history.path(), threadId).orElse(null);
@@ -202,6 +204,7 @@ public class HarnessTurnSubmissionService {
                         localTarget,
                         priorAgentId,
                         selectionHead,
+                        expectedSpace,
                         target)));
     var prepared = turnPreparation.prepare(selected);
     return Objects.requireNonNull(
@@ -215,6 +218,7 @@ public class HarnessTurnSubmissionService {
                       localTarget,
                       priorAgentId,
                       selectionHead,
+                      expectedSpace,
                       target);
               threadOperations.requireFree(threadId);
               String preparation = turnPreparation.freeze(prepared, current);
@@ -237,6 +241,7 @@ public class HarnessTurnSubmissionService {
       @Nullable TurnIdentity localTarget,
       @Nullable Long priorAgentId,
       Long selectionHead,
+      @Nullable Long expectedSpace,
       @Nullable Target target) {
     Long agentId;
     if (localTarget != null) {
@@ -250,7 +255,8 @@ public class HarnessTurnSubmissionService {
     Grant grant =
         target == null
             ? authorization.lockStart(actorId, threadId, agentId)
-            : authorization.lockStart(actorId, threadId, agentId, target.space());
+            : authorization.lockStart(
+                actorId, threadId, agentId, Objects.requireNonNull(expectedSpace));
     if (target != null) {
       target.lockAndRecheck();
     }
