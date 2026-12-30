@@ -70,11 +70,17 @@ describe('MarkdownRenderer table copy', () => {
         content={[
           RICH_TABLE,
           '',
+          '[docs]: /first',
+          '',
           '```mermaid',
           'graph TD; A-->B',
           '```',
           '',
           SECOND_TABLE,
+          '',
+          '[guide][docs]',
+          '',
+          '[docs]: /second',
         ].join('\n')}
       />,
     )
@@ -89,6 +95,7 @@ describe('MarkdownRenderer table copy', () => {
     await flushPromises()
     expect(writeText).toHaveBeenLastCalledWith(RICH_TABLE)
 
+    expect(screen.getByRole('link', { name: 'guide' })).toHaveAttribute('href', '/first')
     // 第二张表在前一段之后的 segment 里：offset 重置，不能沿用整条消息的位置。
     fireEvent.click(buttons[1])
     await flushPromises()

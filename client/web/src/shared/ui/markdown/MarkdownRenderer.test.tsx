@@ -1,3 +1,4 @@
+import ReactMarkdown from 'react-markdown'
 import { render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { installVizThemeFixture } from '@/test-support/viz-theme-fixture'
@@ -11,6 +12,8 @@ const kchart = vi.hoisted(() => ({
 }))
 
 vi.mock('@fengwk/kchart', () => kchart)
+
+vi.mock('react-markdown', { spy: true })
 
 installVizThemeFixture()
 
@@ -101,13 +104,33 @@ describe('MarkdownRenderer', () => {
     expect(kchart.diagram).toHaveBeenCalledWith('graph TD; A-->B', expect.anything())
   })
 
-  it('does not re-parse markdown when the same content rerenders', () => {
-    // 流式追加时前缀段 content 不变：memo 比较器短路，跳过整段 re-parse。
-    const view = render(<MarkdownRenderer content="stable **text**" />)
-    expect(view.container.querySelector('.md-root')?.children).toHaveLength(1)
+  it('only parses the growing tail after a closed diagram', async () => {
+    const prefix = 'stable **text**\n'
+    const content = `${prefix}\`\`\`mermaid\ngraph TD; A-->Z\n\`\`\`\ntail`
+    const parser = vi.mocked(ReactMarkdown).mockClear()
+    const inputs = () => parser.mock.calls.map(([props]) => props.children)
+    const view = render(<MarkdownRenderer content={content} />)
+    await waitFor(() => expect(view.container.querySelector('.md-viz svg')).toBeInTheDocument())
+    expect(inputs()).toEqual([prefix, '\ntail'])
+    view.rerender(<MarkdownRenderer content={`${content} grows`} />)
+    expect(inputs()).toEqual([prefix, '\ntail', '\ntail grows'])
+    expect(screen.getByText('tail grows')).toBeInTheDocument()
+  })
 
-    view.rerender(<MarkdownRenderer content="stable **text**" />)
-    expect(view.container.querySelector('.md-root')?.children).toHaveLength(1)
+  it('shares reference definitions across a closed diagram without remounting it', async () => {
+    const content = ['[guide][ref]', '', '```mermaid', 'graph TD; X-->Z', '```', '', '```', '[ref]: /fake', '```'].join('\n')
+    const view = render(<MarkdownRenderer content={content} />)
+    const diagram = await waitFor(() => {
+      const svg = view.container.querySelector('.md-viz svg')
+      expect(svg).toBeInTheDocument()
+      return svg
+    })
+    expect(screen.queryByRole('link')).toBeNull()
+    view.rerender(<MarkdownRenderer content={`${content}\n\n[REF]: /guide\n\n[local][ref]`} />)
+    expect(screen.getByRole('link', { name: 'guide' })).toHaveAttribute('href', '/guide')
+    expect(screen.getByRole('link', { name: 'local' })).toHaveAttribute('href', '/guide')
+    expect(view.container.querySelector('.md-viz svg')).toBe(diagram)
+    expect(kchart.diagram).toHaveBeenCalledTimes(1)
   })
 
   it('renders adjacent closed fences and skips blank md segments', async () => {
