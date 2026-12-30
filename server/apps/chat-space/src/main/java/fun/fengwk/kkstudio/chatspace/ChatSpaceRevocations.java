@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.platform.orchestration.skill.EnvironmentSkillRefresh.
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.util.List;
-import java.util.UUID;
 
 /** ChatSpace access refresh and permanent schedule revocation. */
 @Component
@@ -61,7 +60,7 @@ public class ChatSpaceRevocations {
 
   private void revokeAsset(PlatformAccessRevokedEvent.AssetUnavailable event) {
     boolean environment = event.type() == AssetType.ENVIRONMENT;
-    List<UUID> spaces = discoverAssetSpaces(event.ownerId(), environment, event.assetId());
+    List<Long> spaces = discoverAssetSpaces(event.ownerId(), environment, event.assetId());
     deleteShare(environment, event.assetId());
     suspend(lockAssetSchedules(environment, event.assetId()));
     notifications.publish(
@@ -75,7 +74,7 @@ public class ChatSpaceRevocations {
     submit(
         "ChatSpace.onAgentDelegationRemoved",
         () -> {
-          List<UUID> spaces = discoverAssetSpaces(event.ownerId(), false, event.parentAgentId());
+          List<Long> spaces = discoverAssetSpaces(event.ownerId(), false, event.parentAgentId());
           notifications.publish(ACCESS_TOPIC, "agent-delegation:" + event.parentAgentId());
           publishChanged(spaces);
         });
@@ -87,7 +86,7 @@ public class ChatSpaceRevocations {
     submit(
         "ChatSpace.onUserDisabled",
         () -> {
-          UUID userId = event.userId();
+          Long userId = event.userId();
           notifications.publish(ACCESS_TOPIC, "disabled:" + userId);
           publishChanged(discoverAccountSpaces(userId));
         });
@@ -103,14 +102,14 @@ public class ChatSpaceRevocations {
     dispatcher.submit(listener, () -> transactions.executeWithoutResult(status -> action.run()));
   }
 
-  void sharingChanged(UUID spaceId) {
+  void sharingChanged(Long spaceId) {
     events.publishEvent(new SharingChanged(spaceId));
   }
 
   /** Caller holds the single space lock; share IDs must be captured before member cascade. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void removedMember(
-      UUID spaceId, UUID memberId, List<UUID> environments, List<UUID> agents) {
+      Long spaceId, Long memberId, List<Long> environments, List<Long> agents) {
     StringBuilder sql =
         new StringBuilder(
             "select s.id from chat_space_schedule s "
@@ -134,7 +133,7 @@ public class ChatSpaceRevocations {
     if (!agents.isEmpty()) {
       query = query.param("agents", agents);
     }
-    suspend(query.query(UUID.class).list());
+    suspend(query.query(Long.class).list());
     notifications.publish(ACCESS_TOPIC, spaceId + ":member:" + memberId);
     events.publishEvent(
         new PlatformAccessRevokedEvent.ScopeAccessChanged(
@@ -143,9 +142,9 @@ public class ChatSpaceRevocations {
 
   /** Caller holds the single space lock and has deleted the selected sharing row. */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void unshared(UUID spaceId, boolean environment, UUID assetId, UUID ownerId) {
+  public void unshared(Long spaceId, boolean environment, Long assetId, Long ownerId) {
     String dependency = assetDependency(environment);
-    List<UUID> schedules =
+    List<Long> schedules =
         jdbc.sql(
                 "select s.id from chat_space_schedule s where s.space_id=:space"
                     + " and s.enabled and s.owner_user_id<>:owner and "
@@ -154,7 +153,7 @@ public class ChatSpaceRevocations {
             .param("space", spaceId)
             .param("owner", ownerId)
             .param("asset", assetId)
-            .query(UUID.class)
+            .query(Long.class)
             .list();
     suspend(schedules);
     notifications.publish(
@@ -168,7 +167,7 @@ public class ChatSpaceRevocations {
             environment ? List.of(assetId) : List.of()));
   }
 
-  private List<UUID> discoverAssetSpaces(UUID ownerId, boolean environment, UUID assetId) {
+  private List<Long> discoverAssetSpaces(Long ownerId, boolean environment, Long assetId) {
     String relation = environment ? "chat_space_environment" : "chat_space_agent";
     String dependency = assetDependency(environment);
     return jdbc.sql(
@@ -187,7 +186,7 @@ public class ChatSpaceRevocations {
                 + ")) affected order by space_id")
         .param("asset", assetId)
         .param("owner", ownerId)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
@@ -199,20 +198,20 @@ public class ChatSpaceRevocations {
         : "s.agent_id=:asset";
   }
 
-  private List<UUID> lockAssetSchedules(boolean environment, UUID assetId) {
+  private List<Long> lockAssetSchedules(boolean environment, Long assetId) {
     String dependency = assetDependency(environment);
     return jdbc.sql(
             "select s.id from chat_space_schedule s where s.enabled and ("
                 + dependency
                 + ") order by s.id for update of s")
         .param("asset", assetId)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
-  private List<UUID> discoverAccountSpaces(UUID userId) {
+  private List<Long> discoverAccountSpaces(Long userId) {
     // Both share tables require membership. Only placements can outlive that membership.
-    List<UUID> environments = assets.ownedEnvironments(userId);
+    List<Long> environments = assets.ownedEnvironments(userId);
     var query =
         jdbc.sql(
                 "select space_id from chat_space_member where user_id=:user"
@@ -224,10 +223,10 @@ public class ChatSpaceRevocations {
     if (!environments.isEmpty()) {
       query = query.param("environments", environments);
     }
-    return query.query(UUID.class).list();
+    return query.query(Long.class).list();
   }
 
-  private void deleteShare(boolean environment, UUID assetId) {
+  private void deleteShare(boolean environment, Long assetId) {
     String table = environment ? "chat_space_environment" : "chat_space_agent";
     String column = environment ? "environment_id" : "agent_id";
     jdbc.sql("delete from " + table + " where " + column + "=:asset")
@@ -235,14 +234,14 @@ public class ChatSpaceRevocations {
         .update();
   }
 
-  private void publishChanged(List<UUID> spaces) {
-    for (UUID spaceId : spaces) {
+  private void publishChanged(List<Long> spaces) {
+    for (Long spaceId : spaces) {
       notifications.publish(ChatSpaceService.CHANGED_TOPIC, spaceId.toString());
     }
   }
 
-  private void suspend(List<UUID> scheduleIds) {
-    for (UUID scheduleId : scheduleIds) {
+  private void suspend(List<Long> scheduleIds) {
+    for (Long scheduleId : scheduleIds) {
       jdbc.sql(
               "update chat_space_schedule set updated_at = current_timestamp, enabled=false, version=version+1 where id=:id and enabled")
           .param("id", scheduleId)

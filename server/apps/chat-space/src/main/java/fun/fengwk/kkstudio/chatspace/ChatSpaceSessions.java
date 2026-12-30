@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.DeletionScope;
@@ -17,6 +18,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.Session
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationGuard;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
@@ -25,19 +27,20 @@ import java.util.stream.Collectors;
 /** Serializes Session metadata changes with ChatSpace directory edits. */
 @Service
 public class ChatSpaceSessions {
-  private record Placement(UUID sessionId, UUID groupId, int position) {}
+  private record Placement(Long sessionId, Long groupId, int position) {}
 
-  public record Remove(UUID sessionId, @Nullable UUID expectedGroupId) {}
+  public record Remove(Long sessionId, @Nullable Long expectedGroupId) {}
 
-  public record ConfirmedDelete(UUID sessionId, UUID confirmation) {}
+  public record ConfirmedDelete(Long sessionId, UUID confirmation) {}
 
   public record DeletePreview(
       UUID confirmation, List<SessionTitle> sessions, List<DeletionThread> threads) {}
 
-  public record TrashItem(UUID sessionId, String title, int position) {}
+  public record TrashItem(Long sessionId, String title, int position) {}
 
-  public record Restore(UUID sessionId, @Nullable UUID parentId) {}
+  public record Restore(Long sessionId, @Nullable Long parentId) {}
 
+  private final ChatSpaceCreations creations;
   private final ChatSpaceService spaces;
   private final ChatSpaceDirectory directory;
   private final JdbcClient jdbc;
@@ -53,7 +56,9 @@ public class ChatSpaceSessions {
       HarnessRuntime harness,
       HarnessPlacementQuery harnessQueries,
       SessionDeletionOrchestrator deletion,
-      ThreadOperationGuard threadOperations) {
+      ThreadOperationGuard threadOperations,
+      ChatSpaceCreations creations) {
+    this.creations = creations;
     this.spaces = spaces;
     this.directory = directory;
     this.jdbc = jdbc;
@@ -64,9 +69,9 @@ public class ChatSpaceSessions {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void rename(UUID actor, UUID space, ChatSpaceDirectory.Rename command) {
+  public void rename(Long actor, Long space, ChatSpaceDirectory.Rename command) {
     spaces.lockDirectoryMember(actor, space);
-    UUID session = command.id();
+    Long session = command.id();
     if (command.expectedValue() == null) {
       throw DomainException.validation("expectedTitle", "Original title is required");
     }
@@ -77,7 +82,7 @@ public class ChatSpaceSessions {
         """)
         .param("space", space)
         .param("session", session)
-        .query(UUID.class)
+        .query(Long.class)
         .optional()
         .orElseThrow(ChatSpaceService::notFound);
     String current = harnessQueries.lockSessionTitle(session);
@@ -96,12 +101,12 @@ public class ChatSpaceSessions {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<TrashItem> trash(UUID actor, UUID space, @Nullable UUID from, int limit) {
+  public List<TrashItem> trash(Long actor, Long space, @Nullable Long from, int limit) {
     spaces.requireTrashOwner(actor, space);
     if (limit < 1 || limit > 100) {
       throw DomainException.validation("limit", "Expected a limit between 1 and 100");
     }
-    UUID trash = ChatSpaceGroups.trash(jdbc, space);
+    Long trash = ChatSpaceGroups.trash(jdbc, space);
     int after =
         from == null
             ? -1
@@ -114,7 +119,7 @@ public class ChatSpaceSessions {
                 .query(Integer.class)
                 .optional()
                 .orElseThrow(ChatSpaceService::notFound);
-    record Item(UUID sessionId, int position) {}
+    record Item(Long sessionId, int position) {}
     var items =
         jdbc.sql(
                 """
@@ -135,10 +140,10 @@ public class ChatSpaceSessions {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void restore(UUID actor, UUID space, Restore command) {
+  public void restore(Long actor, Long space, Restore command) {
     spaces.lockTrashOwner(actor, space);
-    UUID trash = ChatSpaceGroups.trash(jdbc, space);
-    UUID target = ChatSpaceGroups.resolve(jdbc, space, command.parentId());
+    Long trash = ChatSpaceGroups.trash(jdbc, space);
+    Long target = ChatSpaceGroups.resolve(jdbc, space, command.parentId());
     directory.lockParents(space, trash, target, false);
     ChatSpaceGroups.resolve(jdbc, space, command.parentId());
     movePlacement(command.sessionId(), trash, target, lockPosition(command.sessionId(), trash));
@@ -154,7 +159,7 @@ public class ChatSpaceSessions {
     spaces.trashChanged(space);
   }
 
-  private int lockPosition(UUID session, UUID source) {
+  private int lockPosition(Long session, Long source) {
     return jdbc.sql(
             """
         select position from chat_space_session where session_id = :session and group_id = :source
@@ -167,7 +172,7 @@ public class ChatSpaceSessions {
         .orElseThrow(ChatSpaceService::notFound);
   }
 
-  private void movePlacement(UUID session, UUID source, UUID target, int previous) {
+  private void movePlacement(Long session, Long source, Long target, int previous) {
     jdbc.sql(
             """
         update chat_space_session set updated_at = current_timestamp, group_id = :target,
@@ -180,7 +185,7 @@ public class ChatSpaceSessions {
     compact(source, previous);
   }
 
-  private void compact(UUID group, int after) {
+  private void compact(Long group, int after) {
     jdbc.sql(
             """
         update chat_space_session set updated_at = current_timestamp, position = position - 1
@@ -192,12 +197,33 @@ public class ChatSpaceSessions {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void remove(UUID actor, UUID space, Remove command) {
+  public void remove(Long actor, Long space, Remove command) {
     spaces.lockDirectoryMember(actor, space);
-    UUID source = ChatSpaceGroups.resolve(jdbc, space, command.expectedGroupId());
-    UUID trash = ChatSpaceGroups.trash(jdbc, space);
+    Long source = ChatSpaceGroups.resolve(jdbc, space, command.expectedGroupId());
+    removeFrom(space, command.sessionId(), source);
+  }
+
+  /** The CLI remove command targets the visible session itself, without a parent argument. */
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public void removeCurrent(Long actor, Long space, Long session) {
+    spaces.lockDirectoryMember(actor, space);
+    Long source =
+        jdbc.sql(
+                """
+        select i.group_id from chat_space_session i join chat_space_group g on g.id=i.group_id
+        where i.space_id=:space and i.session_id=:session and g.kind <> 'TRASH'
+        """)
+            .param("space", space)
+            .param("session", session)
+            .query(Long.class)
+            .optional()
+            .orElseThrow(ChatSpaceService::notFound);
+    removeFrom(space, session, source);
+  }
+
+  private void removeFrom(Long space, Long session, Long source) {
+    Long trash = ChatSpaceGroups.trash(jdbc, space);
     directory.lockParents(space, source, trash, false);
-    UUID session = command.sessionId();
     var current =
         jdbc.sql(
                 """
@@ -225,9 +251,24 @@ public class ChatSpaceSessions {
     spaces.trashChanged(space);
   }
 
+  public record DeleteScope(List<SessionTitle> sessions, List<DeletionThread> threads) {}
+
+  /** An execution may inspect the scope but cannot mint its own user confirmation. */
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public DeletePreview prepareDelete(UUID actor, UUID space, UUID session) {
-    UUID trash = lockTrashForDeletion(actor, space);
+  public DeleteScope inspectDelete(Long actor, Long space, Long session) {
+    Long trash = lockTrashForDeletion(actor, space);
+    lockPosition(session, trash);
+    return harness.withSettledSessionDeletionScope(
+        session,
+        scope -> {
+          requireTrashScope(scope, trash);
+          return new DeleteScope(titles(scope), scope.threads());
+        });
+  }
+
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public DeletePreview prepareDelete(Long actor, Long space, Long session) {
+    Long trash = lockTrashForDeletion(actor, space);
     lockPosition(session, trash);
     return harness.withSettledSessionDeletionScope(
         session,
@@ -251,16 +292,16 @@ public class ChatSpaceSessions {
               .param("hash", scopeHash(trash, scope, titles, placed))
               .param(
                   "placed",
-                  new SqlArrayValue("uuid", placed.stream().map(Placement::sessionId).toArray()))
+                  new SqlArrayValue("bigint", placed.stream().map(Placement::sessionId).toArray()))
               .update();
           return new DeletePreview(token, titles, scope.threads());
         });
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void deletePermanently(UUID actor, UUID space, ConfirmedDelete command) {
-    UUID trash = lockTrashForDeletion(actor, space);
-    UUID session = command.sessionId();
+  public void deletePermanently(Long actor, Long space, ConfirmedDelete command) {
+    Long trash = lockTrashForDeletion(actor, space);
+    Long session = command.sessionId();
     lockPosition(session, trash);
     String expected =
         jdbc.sql(
@@ -287,15 +328,15 @@ public class ChatSpaceSessions {
     spaces.trashChanged(space);
   }
 
-  private UUID lockTrashForDeletion(UUID actor, UUID space) {
+  private Long lockTrashForDeletion(Long actor, Long space) {
     spaces.lockTrashOwner(actor, space);
-    UUID trash = ChatSpaceGroups.trash(jdbc, space);
+    Long trash = ChatSpaceGroups.trash(jdbc, space);
     directory.lockParents(space, trash, trash, false);
     // Hold placement locks before taking any execution-tree locks.
     jdbc.sql(
             "select session_id from chat_space_session where group_id = :trash order by session_id for update")
         .param("trash", trash)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
     return trash;
   }
@@ -322,7 +363,7 @@ public class ChatSpaceSessions {
         .list();
   }
 
-  private List<Placement> requireTrashScope(DeletionScope scope, UUID trash) {
+  private List<Placement> requireTrashScope(DeletionScope scope, Long trash) {
     var placed = checkScope(scope);
     if (placed.stream().anyMatch(placement -> !trash.equals(placement.groupId()))) {
       throw scopeConflict();
@@ -337,7 +378,7 @@ public class ChatSpaceSessions {
   }
 
   private static String scopeHash(
-      UUID trash, DeletionScope scope, List<SessionTitle> titles, List<Placement> placed) {
+      Long trash, DeletionScope scope, List<SessionTitle> titles, List<Placement> placed) {
     var text = new StringBuilder(trash.toString()).append(scope.threads()).append('|');
     for (var item : titles) {
       text.append(item.id())
@@ -346,8 +387,11 @@ public class ChatSpaceSessions {
           .append(':')
           .append(item.title());
     }
-    return ChatSpaceSessionCreation.sha256(
-        text.append('|').append(placed.stream().map(Placement::sessionId).toList()).toString());
+    return Sha256.hex(
+        text.append('|')
+            .append(placed.stream().map(Placement::sessionId).toList())
+            .toString()
+            .getBytes(StandardCharsets.UTF_8));
   }
 
   private static DomainException confirmationRequired() {
@@ -360,7 +404,7 @@ public class ChatSpaceSessions {
         "SESSION_DELETION_SCOPE", "Deletion scope includes another independently placed session");
   }
 
-  private void deletePlacements(UUID trash, List<UUID> sessionIds) {
+  private void deletePlacements(Long trash, List<Long> sessionIds) {
     var positions =
         jdbc.sql(
                 """
@@ -371,6 +415,7 @@ public class ChatSpaceSessions {
             .param("ids", sessionIds)
             .query(Integer.class)
             .list();
+    creations.markDeleted(sessionIds);
     jdbc.sql("delete from chat_space_thread_workspace where session_id in (:ids)")
         .param("ids", sessionIds)
         .update();

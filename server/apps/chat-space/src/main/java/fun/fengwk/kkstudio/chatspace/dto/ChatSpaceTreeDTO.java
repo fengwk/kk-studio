@@ -5,21 +5,20 @@ import org.jspecify.annotations.Nullable;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 
 import java.util.List;
-import java.util.UUID;
 
 public record ChatSpaceTreeDTO(List<Group> groups, List<Session> sessions) {
-  public record Group(UUID id, @Nullable UUID parentId, String name, int position) {}
+  public record Group(Long id, @Nullable Long parentId, String name, int position) {}
 
-  public record Thread(UUID id, String title, String cwd) {}
+  public record Thread(Long id, String title, String cwd) {}
 
   public record Session(
-      UUID id,
-      @Nullable UUID groupId,
+      Long id,
+      @Nullable Long groupId,
       int position,
       String title,
       List<Thread> threads,
-      UUID environmentId,
+      Long environmentId,
       WorkspaceMode workspaceMode,
       @Nullable String cwd,
-      UUID createdByUserId) {}
+      Long createdByUserId) {}
 }

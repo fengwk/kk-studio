@@ -107,7 +107,7 @@ public class ChatSpaceController {
 
   @PatchMapping("/{spaceId}")
   public ChatSpaceDTO rename(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @RequestBody ChatSpacePatchDTO request) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @RequestBody ChatSpacePatchDTO request) {
     return toDto(
         spaces.rename(
             actor.userId(),
@@ -118,7 +118,7 @@ public class ChatSpaceController {
 
   @PutMapping("/{spaceId}/archive")
   public ChatSpaceDTO archive(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @RequestBody ChatSpaceArchiveDTO request) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @RequestBody ChatSpaceArchiveDTO request) {
     return toDto(
         spaces.setArchived(
             actor.userId(),
@@ -129,9 +129,9 @@ public class ChatSpaceController {
 
   @GetMapping("/{spaceId}/members")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<ChatSpaceMemberDTO> members(StudioPrincipal actor, @PathVariable UUID spaceId) {
+  public List<ChatSpaceMemberDTO> members(StudioPrincipal actor, @PathVariable Long spaceId) {
     var members = spaces.members(actor.userId(), spaceId);
-    Map<UUID, String> usernames =
+    Map<Long, String> usernames =
         directoryInputs
             .usersByIds(members.stream().map(ChatSpaceService.Member::userId).toList())
             .stream()
@@ -149,27 +149,29 @@ public class ChatSpaceController {
   @PutMapping("/{spaceId}/members/{userId}")
   public void putMember(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID userId,
+      @PathVariable Long spaceId,
+      @PathVariable Long userId,
       @RequestBody ChatSpaceMemberRequestDTO request) {
+    ChatSpaceInput.requireId(userId);
     spaces.putMember(actor.userId(), spaceId, userId, request.role());
   }
 
   @DeleteMapping("/{spaceId}/members/{userId}")
   public void removeMember(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID userId) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long userId) {
+    ChatSpaceInput.requireId(userId);
     spaces.removeMember(actor.userId(), spaceId, userId);
   }
 
   @DeleteMapping("/{spaceId}/membership")
-  public void leave(StudioPrincipal actor, @PathVariable UUID spaceId) {
+  public void leave(StudioPrincipal actor, @PathVariable Long spaceId) {
     spaces.removeMember(actor.userId(), spaceId, actor.userId());
   }
 
   @GetMapping("/{spaceId}/user-directory")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<SpaceDirectoryInputs.User> userDirectory(
-      StudioPrincipal actor, @PathVariable UUID spaceId) {
+      StudioPrincipal actor, @PathVariable Long spaceId) {
     spaces.requireMember(actor.userId(), spaceId);
     return directoryInputs.enabledUsers();
   }
@@ -177,8 +179,8 @@ public class ChatSpaceController {
   @GetMapping("/{spaceId}/environments")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceEnvironmentDTO> environments(
-      StudioPrincipal actor, @PathVariable UUID spaceId) {
-    List<UUID> shared = shares.sharedEnvironments(actor.userId(), spaceId);
+      StudioPrincipal actor, @PathVariable Long spaceId) {
+    List<Long> shared = shares.sharedEnvironments(actor.userId(), spaceId);
     var sharedIds = Set.copyOf(shared);
     return directoryInputs.environments(actor.userId(), shared).stream()
         .map(
@@ -200,9 +202,9 @@ public class ChatSpaceController {
 
   @GetMapping("/{spaceId}/agents")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<ChatSpaceAgentDTO> agents(StudioPrincipal actor, @PathVariable UUID spaceId) {
-    List<UUID> shared = shares.sharedAgents(actor.userId(), spaceId);
-    Set<UUID> sharedIds = Set.copyOf(shared);
+  public List<ChatSpaceAgentDTO> agents(StudioPrincipal actor, @PathVariable Long spaceId) {
+    List<Long> shared = shares.sharedAgents(actor.userId(), spaceId);
+    Set<Long> sharedIds = Set.copyOf(shared);
     var candidates = directoryInputs.agentCandidates(actor.userId(), shared);
     return agentService.sharedProjections(candidates).stream()
         .map(
@@ -223,36 +225,40 @@ public class ChatSpaceController {
 
   @PutMapping("/{spaceId}/environments/{id}")
   public void shareEnvironment(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID id) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long id) {
+    ChatSpaceInput.requireId(id);
     shares.share(actor.userId(), spaceId, AssetKind.ENVIRONMENT, id);
   }
 
   @DeleteMapping("/{spaceId}/environments/{id}")
   public void unshareEnvironment(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID id) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long id) {
+    ChatSpaceInput.requireId(id);
     shares.unshare(actor.userId(), spaceId, AssetKind.ENVIRONMENT, id);
   }
 
   @PutMapping("/{spaceId}/agents/{id}")
-  public void shareAgent(StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID id) {
+  public void shareAgent(StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long id) {
+    ChatSpaceInput.requireId(id);
     shares.share(actor.userId(), spaceId, AssetKind.AGENT, id);
   }
 
   @DeleteMapping("/{spaceId}/agents/{id}")
   public void unshareAgent(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID id) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long id) {
+    ChatSpaceInput.requireId(id);
     shares.unshare(actor.userId(), spaceId, AssetKind.AGENT, id);
   }
 
   @GetMapping("/{spaceId}/tree")
-  public ChatSpaceTreeDTO tree(StudioPrincipal actor, @PathVariable UUID spaceId) {
+  public ChatSpaceTreeDTO tree(StudioPrincipal actor, @PathVariable Long spaceId) {
     return treeProjection.project(actor.userId(), spaceId);
   }
 
   @PostMapping("/{spaceId}/groups")
   public ChatSpaceGroupCreatedDTO createGroup(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable Long spaceId,
       @RequestBody ChatSpaceGroupCreateDTO request) {
     var created =
         directory.createGroup(
@@ -266,9 +272,10 @@ public class ChatSpaceController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void renameGroup(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID groupId,
+      @PathVariable Long spaceId,
+      @PathVariable Long groupId,
       @RequestBody ChatSpaceGroupPatchDTO request) {
+    ChatSpaceInput.requireId(groupId);
     directory.renameGroup(
         actor.userId(),
         spaceId,
@@ -278,7 +285,8 @@ public class ChatSpaceController {
   @DeleteMapping("/{spaceId}/groups/{groupId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteGroup(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID groupId) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long groupId) {
+    ChatSpaceInput.requireId(groupId);
     directory.deleteGroup(actor.userId(), spaceId, groupId);
   }
 
@@ -286,9 +294,10 @@ public class ChatSpaceController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void moveGroup(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID groupId,
+      @PathVariable Long spaceId,
+      @PathVariable Long groupId,
       @RequestBody ChatSpaceGroupPositionDTO request) {
+    ChatSpaceInput.requireId(groupId);
     directory.moveGroup(
         actor.userId(),
         spaceId,
@@ -304,9 +313,10 @@ public class ChatSpaceController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void moveSession(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestBody ChatSpaceSessionPositionDTO request) {
+    ChatSpaceInput.requireId(id);
     directory.moveSession(
         actor.userId(),
         spaceId,
@@ -321,7 +331,7 @@ public class ChatSpaceController {
   @PostMapping("/{spaceId}/sessions")
   public ChatSpaceSessionCreatedDTO createSession(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable Long spaceId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody ChatSpaceSessionCreateDTO request) {
     return sessionCreation.create(actor.userId(), spaceId, ChatSpaceInput.uuid(key), request);
@@ -330,10 +340,11 @@ public class ChatSpaceController {
   @PostMapping("/{spaceId}/threads/{sourceId}/branches")
   public HarnessTurnReceiptDTO createBranch(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID sourceId,
+      @PathVariable Long spaceId,
+      @PathVariable Long sourceId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody ChatSpaceBranchCreateDTO request) {
+    ChatSpaceInput.requireId(sourceId);
     var receipt =
         sessionCreation.branch(
             actor.userId(), spaceId, sourceId, ChatSpaceInput.uuid(key), request);
@@ -348,9 +359,10 @@ public class ChatSpaceController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void renameSession(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestBody ChatSpaceSessionPatchDTO request) {
+    ChatSpaceInput.requireId(id);
     sessions.rename(
         actor.userId(),
         spaceId,
@@ -361,16 +373,18 @@ public class ChatSpaceController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeSession(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestParam String expectedGroupId) {
-    UUID group = expectedGroupId.equals("root") ? null : ChatSpaceInput.uuid(expectedGroupId);
+    ChatSpaceInput.requireId(id);
+    Long group = expectedGroupId.equals("root") ? null : ChatSpaceInput.id(expectedGroupId);
     sessions.remove(actor.userId(), spaceId, new ChatSpaceSessions.Remove(id, group));
   }
 
   @PostMapping("/{spaceId}/trash/{id}/delete-confirmation")
   public ChatSpaceSessions.DeletePreview prepareTrashDelete(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID id) {
+      StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long id) {
+    ChatSpaceInput.requireId(id);
     return sessions.prepareDelete(actor.userId(), spaceId, id);
   }
 
@@ -378,9 +392,10 @@ public class ChatSpaceController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteTrash(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestHeader("Trash-Confirmation") UUID confirmation) {
+    ChatSpaceInput.requireId(id);
     sessions.deletePermanently(
         actor.userId(), spaceId, new ChatSpaceSessions.ConfirmedDelete(id, confirmation));
   }
@@ -388,21 +403,23 @@ public class ChatSpaceController {
   @GetMapping("/{spaceId}/trash")
   public List<ChatSpaceSessions.TrashItem> trash(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @RequestParam(required = false) UUID from,
+      @PathVariable Long spaceId,
+      @RequestParam(required = false) String from,
       @RequestParam(defaultValue = "20") int limit) {
-    return sessions.trash(actor.userId(), spaceId, from, limit);
+    return sessions.trash(
+        actor.userId(), spaceId, from == null ? null : ChatSpaceInput.id(from), limit);
   }
 
-  public record TrashRestoreDTO(@JsonProperty(required = true) @Nullable UUID parentId) {}
+  public record TrashRestoreDTO(@JsonProperty(required = true) @Nullable Long parentId) {}
 
   @PostMapping("/{spaceId}/trash/{id}/restore")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void restore(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID id,
+      @PathVariable Long spaceId,
+      @PathVariable Long id,
       @RequestBody TrashRestoreDTO request) {
+    ChatSpaceInput.requireId(id);
     sessions.restore(
         actor.userId(), spaceId, new ChatSpaceSessions.Restore(id, request.parentId()));
   }
