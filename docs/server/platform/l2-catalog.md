@@ -4,40 +4,29 @@
 
 ## 实体关系与所有权规则
 
-先看模型如何关联上游服务，再看 Agent 如何选择模型、技能和子代理。图中的 `USER` 表示资产所有者，`MODEL` 同时表示单模型和模型组。
+配置一个 Agent 需要哪些已有资产？箭头指向被引用的配置。图中只画个人目录内的依赖，本地 Agent 还要绑定执行环境。
 
 ```mermaid
 ---
-title: 模型关系
+title: 目录依赖
 ---
-erDiagram
-  USER ||--o{ PROVIDER : 拥有
-  USER ||--o{ MODEL : 拥有
-  PROVIDER |o--o{ MODEL : 单模型绑定
-  MODEL ||--o{ GROUP_MEMBER : 组与成员
-  MODEL ||--o{ GROUP_COOLDOWN : 组内冷却
+flowchart TD
+  A["内置 Agent"] -->|默认模型| M["单模型或模型组"]
+  M -->|直接或经成员| P["上游服务"]
+  A -->|可选| D["子 Agent"]
+  A -->|可选| S["个人技能"]
+  L["本地 Agent"] -->|可选| S
+  S --> R["技能仓库"]
 ```
 
-```mermaid
----
-title: 代理关系
----
-erDiagram
-  MODEL |o--o{ AGENT : 默认模型
-  USER ||--o{ AGENT : 拥有
-  AGENT ||--o{ AGENT_SUBAGENT : 委派
-  USER ||--o{ SKILL_REPOSITORY : 拥有
-  SKILL_REPOSITORY ||--o{ SKILL : 提供
-  AGENT ||--o{ AGENT_SKILL : 勾选
-  SKILL ||--o{ AGENT_SKILL : 引用
-```
+从空目录开始配置内置 Agent，先建 Provider，再建单模型，最后选择单模型或把多个成员编成组。模型组不保存自己的 Provider，每次调用使用所选成员绑定的服务。
 
 同一用户的 Provider 和模型分别按归一化名称去重，单模型与模型组共用名称。Agent 名称在同一用户的同一环境内唯一，内置 Agent 的空环境单独成组。表间用 ID 关联，复合外键要求两端属于同一用户。
 
 | 资产 | 更新和删除时如何定位 | 创建后能否改名 |
 | --- | --- | --- |
 | Provider | 名称 | 名称和协议类型均不可改 |
-| 单模型、模型组 | 逻辑名称，可含 `/` | 可改，保留 ID 和已有引用 |
+| 单模型、模型组 | 逻辑名称，可含 `/` | 可改，保留 ID 和已有引用；不能在单模型与组之间转换 |
 | Agent | ID | 不可改 |
 
 三类资产的更新和删除均校验 `expectedVersion`。多表互斥写入按 `Agent → Provider → 单模型（数字 ID 升序）→ 模型组 → 成员与冷却记录` 的顺序加锁，避免逆序等待。
@@ -53,7 +42,9 @@ Provider 支持 `openai`、`openai_responses`、`anthropic`、`google`。创建�
 
 组策略包括触发切换的 `fallbackStatusCodes`（400–599）和 `cooldownSeconds`（0 表示仅本次切换，不写冷却）。只有有序的「成员模型、变体」列表改变时才重建成员行。冷却按组、成员和变体记录，只对同一组版本生效。组版本变化使旧冷却失效，删除成员行才级联删除对应冷却。
 
-**哪些引用会阻止变更？** Provider 仍绑定模型、模型仍被 Agent 或模型组引用时，删除返回 `409 IN_USE`。修改单模型若删除仍被引用的变体，或使所属组失去共同输入模态，也返回 `409 IN_USE`，不保存修改。删除未被引用的组会级联清除成员关系与冷却，不删除成员模型。
+### 修改和删除前的引用检查
+
+Provider 仍绑定模型、模型仍被 Agent 或模型组引用时，删除返回 `409 IN_USE`。修改单模型若删除仍被引用的变体，或使所属组失去共同输入模态，也返回 `409 IN_USE`，不保存修改。删除未被引用的组会级联清除成员关系与冷却，不删除成员模型。
 
 ## Agent 定义、委派与直接删除
 
@@ -66,11 +57,15 @@ Provider 支持 `openai`、`openai_responses`、`anthropic`、`google`。创建�
 
 **列表与线程展示。** `environmentReady` 表示绑定环境有可用路由。环境软删除后列表保留绑定 ID，不再填入环境名称和就绪值。活跃共享空间数由协作空间（ChatSpace）通过只读接口提供。线程按 Agent ID 读取当前名称，按当前模型配置和模型 ID 解析展示名与上下文上限。所有者停用不会隐藏名称。线程的环境名称取自执行身份中的环境 ID，尚无执行身份时为空。
 
-**删除 Agent**（`DELETE /api/platform/agents/{id}?expectedVersion=`）：
+### 删除 Agent
 
-1. 仍被其他活跃 Agent 引用为子代理时返回 `409 IN_USE`。
+[Agent 服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentService.java)处理删除请求（`DELETE /api/platform/agents/{id}?expectedVersion=`）：
+
+1. 按所有者和 ID 锁定记录，记录不存在或已删除时返回 `404`。先检查版本，再检查入向委派；仍被其他活跃 Agent 引用为子代理时返回 `409 IN_USE`。通过后记录共享空间 ID，供删除后刷新。
 2. 在短事务内建立保存点，尝试物理删除。若外键阻止删除（例如排期或会话仍有引用），回滚到保存点，改写 `deleted_at`，清空 `default_model_id`，删除技能引用和出向委派关系。
 3. 活跃行的部分唯一索引释放名称。提交后 `AssetUnavailable(AGENT)` 的监听器清理共享、暂停排期并停止失权运行。
+
+验证引用是否保留时，用[模型改名测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/model/ModelRenameIntegrationTest.java)检查组成员仍能解析原 ID，用 [Agent 集成测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/catalog/definition/AgentServicePostgresIntegrationTest.java)区分入向引用阻止删除、软删除释放出向关系和技能选择。
 
 ## 个人技能库
 
@@ -89,6 +84,8 @@ Server 只从公网 HTTPS 地址读取提交树，不检出工作区或执行仓
 - **公共候选目录**：登录用户通过 `GET /model-catalog` 按 `query`、`cursor` 和 `limit`（默认 20，最多 50）分页查询 models.dev 的候选项，不会自动添加个人模型。输入能力同时识别类别名（如 `image`）和具体媒体类型（如 `image/png`），无法识别的值在候选项中提示。节点按需加载，内存缓存 6 小时，并发加载共用一次下载。只有管理员可 `POST /model-catalog/refresh`，接口发起或复用下载后返回当前页。加载失败保留上次成功快照，在页面的 `error` 字段报告错误。
 
 其他配置冲突返回 `409`：`MODEL_CHANGED` 表示更新期间模型组已变化，应重新读取；`SKILL_REPOSITORY_ADDRESS_IMMUTABLE` 表示不能更换技能仓库地址；`AGENT_REFERENCE_UNAVAILABLE` 表示 Agent 引用的模型或子代理已不可用，应修改 Agent。
+
+### 工具列表与执行授权
 
 `GET /tools` 返回内置 Agent 可勾选的工具 `name` 与 `description`：固定的可选内置工具，以及当前用户可用的 Direct Tool。Direct Tool 名称以字母开头，只含 ASCII 字母、数字、`_`、`-`，最多 64 字符；与任一内置工具同名的插件贡献不采用，多个可用插件的同名贡献都不进入候选。个人 MCP 和环境 MCP 不在此清单中，通过 `kk-cli mcp` 发现和调用。
 
