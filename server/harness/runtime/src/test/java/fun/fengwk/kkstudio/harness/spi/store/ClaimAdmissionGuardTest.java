@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -227,6 +228,31 @@ class ClaimAdmissionGuardTest {
     assertFalse(ticket.attach(new FakeExecution(claim)));
     assertFalse(guard.hasActiveExecution());
     assertNull(guard.getExecution(id));
+  }
+
+  @Test
+  void closeBetweenFinalCheckAndPublicationPreventsAttachAndTicketReleasesSlot() throws Exception {
+    var guard = new ClaimAdmissionGuard<FakeExecution>();
+    Long id = TestIds.id(1);
+    var claim = claimedWork(id, UUID.randomUUID());
+    // 仅在测试中截获发布点，精确插入 close 的空快照，不依赖线程调度。
+    var entries = ClaimAdmissionGuard.class.getDeclaredField("entries");
+    entries.setAccessible(true);
+    entries.set(
+        guard,
+        new ConcurrentHashMap<Long, Object>() {
+          @Override
+          public Object put(Long key, Object value) {
+            assertTrue(guard.close().isEmpty());
+            return super.put(key, value);
+          }
+        });
+    try (var ticket = guard.tryAdmit(claim, () -> true)) {
+      assertTrue(guard.isClosed());
+      assertFalse(ticket.attach(new FakeExecution(claim)));
+      assertNull(guard.getExecution(id));
+    }
+    assertFalse(guard.cancel(id));
   }
 
   @Test

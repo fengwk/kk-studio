@@ -213,7 +213,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
                 environment_id, cluster_node_id, lease_token, daemon_instance_id, route_generation,
                 daemon_public_key, status, ready_metadata, last_seen_at, lease_until
             ) values (
-                ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+                ?, ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
                 decode(repeat('01', 32), 'hex'), 'READY', '{}'::jsonb,
                 statement_timestamp(), statement_timestamp() + interval '1 hour'
             )
@@ -228,7 +228,8 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
                 last_seen_at = excluded.last_seen_at,
                 lease_until = excluded.lease_until
             """,
-            environmentId.value()));
+            environmentId.value(),
+            routeNode));
   }
 
   @Override

@@ -3,7 +3,9 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -24,7 +26,10 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 class PostgresqlJobWaitWorkTest {
   @Test
@@ -119,6 +124,43 @@ class PostgresqlJobWaitWorkTest {
           assertTrue(tx.work().find(target).isEmpty());
           assertTrue(tx.work().find(new WorkTarget(WorkTargetType.THREAD, thread)).isPresent());
         });
+  }
+
+  @Test
+  void jobWaitViewRejectsForeignAndClosedAccessBeforeJdbc() {
+    PostgresqlHarnessStoreFixture.resetAndCreate();
+    var queries = new AtomicInteger();
+    var store =
+        PostgresqlHarnessStoreFixture.create(
+            PostgresqlEntryPathCteCounter.countingDataSource(
+                PostgresqlHarnessStoreFixture.dataSource(),
+                queries,
+                sql -> sql.contains("harness_job_wait")));
+    var baseline = seedTurnBaseline(store);
+    Long thread = baseline.threadId();
+    var wait = new JobWait(baseline.turnStartEntryId(), store.nextId(), Instant.EPOCH);
+    var view =
+        store.transaction(
+            tx -> {
+              tx.threads().lockTree(thread);
+              tx.threads().lock(thread).orElseThrow();
+              var work = tx.work();
+              assertTrue(work.findJobWait(thread).isEmpty());
+              assertEquals(1, queries.get());
+              CompletableFuture.runAsync(
+                      () ->
+                          assertAll(
+                              () ->
+                                  assertThrows(
+                                      IllegalStateException.class, () -> work.findJobWait(thread)),
+                              () -> assertEquals(1, queries.get())))
+                  .join();
+              return work;
+            });
+    assertAll(
+        () -> assertThrows(IllegalStateException.class, () -> view.findJobWait(thread)),
+        () -> assertThrows(IllegalStateException.class, () -> view.putJobWait(thread, wait)),
+        () -> assertEquals(1, queries.get()));
   }
 
   @Test

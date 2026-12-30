@@ -135,11 +135,13 @@ final class InMemoryWorkStore implements WorkStore {
 
   @Override
   public Optional<JobWait> findJobWait(Long threadId) {
+    tx.checkOpen();
     return Optional.ofNullable(state.jobWaits.get(threadId));
   }
 
   @Override
   public void putJobWait(Long threadId, JobWait wait) {
+    tx.checkOpen();
     tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(threadId));
     state.jobWaits.put(threadId, wait);
   }

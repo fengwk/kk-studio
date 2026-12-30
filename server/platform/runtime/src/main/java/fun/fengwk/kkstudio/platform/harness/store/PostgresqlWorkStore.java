@@ -256,6 +256,7 @@ final class PostgresqlWorkStore implements WorkStore {
 
   @Override
   public Optional<JobWait> findJobWait(Long threadId) {
+    tx.checkOpen();
     return tx.queryOne(
         "select turn_start_entry_id, control_id, started_at from harness_job_wait where thread_id = ?",
         (rs, row) ->
@@ -268,6 +269,7 @@ final class PostgresqlWorkStore implements WorkStore {
 
   @Override
   public void putJobWait(Long threadId, JobWait wait) {
+    tx.checkOpen();
     tx.requireLocked(LockKey.thread(threadId));
     tx.updateJdbc(
         """

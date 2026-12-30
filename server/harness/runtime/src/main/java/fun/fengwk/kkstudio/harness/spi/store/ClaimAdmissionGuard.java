@@ -22,7 +22,7 @@ import java.util.function.BooleanSupplier;
  *   <li>内部复核 DB claim ownership：准入前在 stripe 锁内复核 DB 所有权，确认当前 claim 为有效 owner。
  *   <li>失权无取消副作用：DB 复核失权时绝不取消或干扰正在运行的合法 execution。
  *   <li>代际替换：新 claim 证实持有 DB 所有权后，原子捕获旧 execution，并在锁外 abandon，使旧 claim 安全退场。
- *   <li>close 守卫：close 期间及关闭后的迟到准入不创建 slot、不执行 verifier，旧 ticket 拒绝 attach。
+ *   <li>close 后新准入不创建 slot、不执行 verifier。已通过末次检查的在途准入可能随后发布空 slot，由 ticket 关闭时释放；关闭后不可 attach。
  * </ul>
  */
 public final class ClaimAdmissionGuard<E extends ClaimAdmissionGuard.GuardedExecution> {

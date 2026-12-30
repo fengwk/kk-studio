@@ -40,7 +40,7 @@ public interface WorkStore {
   /** 请求一次立即可处理的 wake；要求 owning Thread 已锁定。 */
   void request(WorkTarget target);
 
-  /** 请求一次带环境亲和性的 TOOL 或 AGENT wake。 */
+  /** 请求一次 wake；仅当目标类型声明 {@code environmentAffinity()} 时可指定所需环境。 */
   void request(WorkTarget target, EnvironmentId requiredEnvironmentId);
 
   /** First scheduled wake, or an earlier deadline for an existing wake; owning Thread locked. */
