@@ -53,6 +53,8 @@ Local Turn 的跨环境 COPY 撤权验收保持 relay 数据暂停，并在释�
 
 [`IdeSharedDocumentsProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeSharedDocumentsProductionChainAcceptanceTest.java) 在两个独立 Chromium 工作台中编辑同一文件，验证共享草稿先于通知落盘，保存前宿主文件不变，另一端显式保存保留 BOM。再次编辑并关闭两个工作台后，用原卡片重启 Daemon，在第三个工作台从未保存入口取回草稿并保存。测试还从 IDE 独立源读取差异模块，与发行包逐字节核对。
 
+[`ChatSpaceCollaborationAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceCollaborationAcceptanceTest.java) 使用同一打包 SPA、真实 Jetty 和两个独立的 Chromium 用户上下文。它验证跨用户改名时草稿与焦点不丢、旧名称提交返回 409、离线期间的改动在重连后恢复，以及垃圾箱仅对空间所有者可用。
+
 生产链脚本将 Studio SPA 构建到独立临时目录，通过 `kk-studio.it.ide.studio-dist` 激活 Maven 测试资源配置，排除回退首页并将真实 SPA 复制到测试类路径，保留正常 `test` 生命周期。失败时，job 上传三类 IDE records 目录及 Surefire 报告到 `production-interop-diagnostics`，保留浏览器错误、截图、trace 和 Daemon 日志。
 
 - **真实 code-server 端到端验收**：[`IdeProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 组合真实 Docker PostgreSQL、Go Daemon 与受管 code-server（CI 由上述脚本配置，本地单独执行须显式传参）：
@@ -67,7 +69,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl web -am test \
   [-Dkk-studio.it.ide.studio-ui=true -Dkk-studio.it.ide.studio-dist=<abs-spa-dir>] [-Dkk-studio.it.ide.studio-ui.lan-ipv4=<lan-ip>]
 ```
 
-[`IdeLeaseExpiryAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeLeaseExpiryAcceptanceTest.java) 需要 Playwright 和 `kk-studio.it.ide.lease-expiry=true`。它等待 10 分钟租约实际到期，再检查草稿备份、旧 Cookie 失效和旧视图恢复被拒。生产互操作脚本仅在 IDE 验收中使用两个 Surefire JVM，按类名字母序尽早启动租约测试。每个 JVM 使用独立的 PostgreSQL 容器；同一 JVM 内的用例会重建共享 Schema，因此按顺序运行。
+[`IdeLeaseExpiryAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeLeaseExpiryAcceptanceTest.java) 需要 Playwright 和 `kk-studio.it.ide.lease-expiry=true`。它等待 10 分钟租约实际到期，再检查草稿备份、旧 Cookie 失效和旧视图恢复被拒。生产互操作脚本在 IDE 和目录协作联合验收中使用两个 Surefire JVM，按类名字母序尽早启动租约测试。每个 JVM 使用独立的 PostgreSQL 容器；同一 JVM 内的用例会重建共享 Schema，因此按顺序运行。
 
 单独运行时也要按脚本准备受管主题、Chromium 和 `server/web/target/test-classes/ide-static/`。启用 `studio-ui=true` 时先用 `npm --prefix client/web run build -- --outDir <abs-spa-dir>` 构建前端，再将该目录传给 `studio-dist`，由 Maven 复制到测试类路径。LAN 非安全源浏览器探针位于 [`scripts/dev/verify/l1-lan-probe/run.sh`](../../scripts/dev/verify/l1-lan-probe/run.sh)。
 

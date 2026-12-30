@@ -148,9 +148,16 @@ block-beta
 | `thread_id` | `bigint` | `NOT NULL`，唯一，正数 | 无外键：接纳前首次预留的目标 Thread ID，永久删除后保留墓碑 |
 | `owner_token` | `uuid` | 可空 | 准备持有者的随机票据 |
 | `lease_until` | `timestamptz(3)` | 可空 | 准备租期上界；过期不能自动重做 |
+| `checkout_environment_id` | `bigint` | 可空，正数 | 无外键：准备时托管目标环境，环境撤除后仍保留未知证据 |
+| `checkout_daemon_instance_id` | `uuid` | 可空 | 无外键：准备时受信 Daemon 代次，只用于同代核实，不绑定连接行生命周期 |
+| `checkout_source_head` | `bigint` | 可空，正数 | 准备时来源头；无外键：保留历史证据，不绑定来源条目生命周期 |
+| `checkout_from_commit` | `varchar(64)` | 可空，40 或 64 位小写十六进制 | 发出托管 checkout 时选定的提交；非从版本分叉时为空 |
+| `checkout_current_files` | `boolean` | 可空 | 是否按当前文件快照准备，接纳时仍需复核来源空闲 |
 | `state` | `varchar(16)` | `NOT NULL`；`PREPARING`、`ACCEPTED`、`ABORTED` 或 `DELETED` | 准备中、已接纳、已终止、已永久删除 |
 | `created_at` | `timestamptz(3)` | `NOT NULL`，默认 `current_timestamp` | 预约时间 |
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认 `current_timestamp` | 状态更新时间 |
+
+仅 `PREPARING` 持有成对的票据和租期。五个 `checkout_*` 字段全空表示没有记录托管目录准备意图；记录时必须处于 `PREPARING`，同时填写环境、宿主代次和当前文件标志。`SESSION` 不带来源头和选定提交；`FORK` 和 `BRANCH` 必须有来源头。使用当前文件快照时必须有来源头和选定提交。进入终态时清空全部准备字段。
 
 ### `chat_space_session`
 
