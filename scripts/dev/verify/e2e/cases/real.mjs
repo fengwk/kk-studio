@@ -530,15 +530,20 @@ async function createRealChatSpaceSession(ctx, title, agent, message, { environm
     ?? environments.find((candidate) => candidate.status === 'READY')
   assert(environment, 'ChatSpace session creation requires a READY Environment')
   const space = { id: await ctx.createSpace(title) }
-  const session = await createChatSpaceSession(ctx, space.id, {
-    idempotencyKey: cid(),
-    title,
-    environmentId: environment.id,
-    cwd: realWorkspaceRoot(),
-    agentId: agent.id,
-    contents: [{ type: 'TEXT', text: message }],
-  })
-  return { space, session }
+  try {
+    const session = await createChatSpaceSession(ctx, space.id, {
+      idempotencyKey: cid(),
+      title,
+      environmentId: environment.id,
+      cwd: realWorkspaceRoot(),
+      agentId: agent.id,
+      contents: [{ type: 'TEXT', text: message }],
+    })
+    return { space, session }
+  } catch (error) {
+    await cleanupChatSpaceSession(ctx, space.id)
+    throw error
+  }
 }
 
 async function cleanupAgent(ctx, agent) {

@@ -8,6 +8,8 @@ import {
   stopThreadForCleanup,
   submitTurn,
 } from '../lib/harness.mjs'
+import { cleanupMockCatalog } from '../lib/mock-catalog.mjs'
+import { cleanupG2aSession } from '../ui/g2a.mjs'
 import { cid, HttpError, httpJson, setStudioCookie } from '../lib/http.mjs'
 
 const threadDto = (threadId, { status = 'IDLE', executionControl = 'RUNNABLE', headEntryId } = {}) => ({
@@ -249,6 +251,79 @@ test('cleanup reconciles a returned STALE_VERSION with a fresh snapshot and reje
     }
   }
 })
+
+test('mock catalog reports other conflicts without retry or premature session removal', async () => {
+  const calls = []
+  const error = await cleanupMockCatalog({
+    async call(method, path) {
+      calls.push([method, path])
+      if (method === 'GET') return { status: 200, json: {
+        thread: threadDto('124', { status: 'RUNNING' }), activeControlId: '125',
+      } }
+      return { status: 409, json: { code: 'conflict', reason: 'TURN_TARGET_INACTIVE' } }
+    },
+    writeArtifact() {},
+  }, { mock: { close: () => calls.push('close') } }, { spaceId: '120', sessionId: '101', threadId: '124' })
+  assert.match(error.message, /TURN_TARGET_INACTIVE/)
+  assert.deepEqual(calls, [['GET', '/api/harness/threads/124'], ['POST', '/api/harness/threads/124/stop'], 'close'])
+})
+
+for (const target of ['mock catalog', 'G2a']) {
+  test(`${target} waits for stable idle before session cleanup`, async () => {
+    const threadId = '124'
+    const sessionId = '101'
+    const spaceId = '120'
+    const events = []
+    const stops = []
+    const states = target === 'G2a' ? ['EXIT_PENDING'] : ['RUNNING', 'RUNNING']
+    states.push('EXIT_PENDING', 'IDLE', 'IDLE')
+    const ctx = {
+      async call(method, path, body) {
+        if (path.endsWith(`/threads/${threadId}`)) {
+          const status = states.shift()
+          assert.ok(status)
+          events.push(status)
+          return { status: 200, json: {
+            thread: { ...threadDto(threadId, { status, executionControl: status === 'RUNNING' ? 'RUNNABLE' : 'STOPPED' }),
+              version: status === 'RUNNING' ? String(stops.length + 1) : '3' },
+            activeControlId: status === 'IDLE' ? null : '125', queuedCommands: [], activeAssistantOutput: null,
+          } }
+        }
+        if (path.endsWith('/stop')) {
+          stops.push(body)
+          if (stops.length === 1) return { status: 409, json: { code: 'conflict', reason: 'STALE_VERSION' } }
+          return { status: 202, json: {
+            status: 'STOPPED', thread: threadDto(threadId, { executionControl: 'STOPPED', status: 'EXIT_PENDING' }),
+            stoppedThreads: [{ threadId, stopRequestId: body.stopRequestId, stopBoundaryEntryId: '126', cancelledCommandCount: 0, cancelledInputs: [] }],
+          } }
+        }
+        if (path.endsWith('/tree')) return { status: 200, json: { groups: [], sessions: [{ id: sessionId }] } }
+        if (method === 'POST') return { status: 200, json: { confirmation: cid() } }
+        events.push(path)
+        return { status: 204 }
+      },
+      async request(path) { events.push(path); return { status: 204 } },
+    }
+    const expected = [...states, '/api/chat-spaces/120/sessions/101?expectedGroupId=root', '/api/chat-spaces/120/trash/101']
+    if (target === 'G2a') {
+      const errors = []
+      await cleanupG2aSession(ctx, { space: { id: spaceId }, sessionId, threadId }, errors)
+      assert.deepEqual(errors, [])
+      assert.deepEqual(stops, [])
+    } else {
+      const error = await cleanupMockCatalog(ctx, {
+        mock: { close: () => events.push('close') },
+        provider: { name: 'mock', version: '1' },
+      }, { spaceId, sessionId, threadId })
+      assert.equal(error, null)
+      assert.deepEqual(stops.map(stop => stop.expectedVersion), ['1', '2'])
+      assert.equal(stops[0].stopRequestId, stops[1].stopRequestId)
+      expected.splice(-2, 0, 'close')
+      expected.push('/api/platform/providers/mock?expectedVersion=1')
+    }
+    assert.deepEqual(events, expected)
+  })
+}
 
 test('stopThread validates per-thread receipts', async () => {
   // 测试意图：Stop 结果的权威形状是每个受影响 Thread 一条回执。

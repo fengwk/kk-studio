@@ -185,7 +185,6 @@ cleanup_owned_stack() {
       kill -9 "$pid" 2>/dev/null || true
     fi
   done
-  rm -f "$WORK_DIR/backend.pid" "$WORK_DIR/frontend.pid" "$WORK_DIR/daemon.pid"
   if [ "$STACK_STARTED" = true ]; then
     compose_stack down --volumes --remove-orphans
   fi
@@ -255,7 +254,6 @@ start_backend() {
     >"$log_file" 2>&1 &
   local pid=$!
   OWNED_BACKEND_PID=$pid
-  echo "$pid" >"$WORK_DIR/backend.pid"
   wait_http_process \
     "$BACKEND_URL/actuator/health" \
     backend \
@@ -274,8 +272,9 @@ start_frontend() {
   log_file=$(runtime_log_target frontend)
   : >"$log_file"
   step "Starting frontend $FRONTEND_URL proxy->$BACKEND_URL"
-  (
-    cd "$REPO_ROOT/client/web"
+  local pid
+  pid=$(
+    cd "$REPO_ROOT/client/web" || exit 1
     local -a test_env_unsets=()
     mapfile -d '' -t test_env_unsets < <(test_env_unset_args)
     local -a vite_args=()
@@ -293,10 +292,8 @@ start_frontend() {
       --port "$FRONTEND_PORT" \
       --strictPort \
       >>"$log_file" 2>&1 &
-    echo $! >"$WORK_DIR/frontend.pid"
+    echo $!
   )
-  local pid
-  pid=$(cat "$WORK_DIR/frontend.pid")
   OWNED_FRONTEND_PID=$pid
   wait_http_process "$FRONTEND_URL/" frontend "$pid" "$log_file"
   # 额外确认代理已打到当前 backend 契约（结构化 config）
@@ -331,7 +328,6 @@ start_daemon() {
     "$DAEMON_BINARY" daemon start "$selector" --card-root "$DAEMON_CARD_ROOT" \
     >"$log_file" 2>&1 &
   OWNED_DAEMON_PID=$!
-  echo "$OWNED_DAEMON_PID" >"$WORK_DIR/daemon.pid"
   local _ env_status=""
   # Disconnect retains the default 60s route grace lease; leave takeover headroom.
   for _ in $(seq 1 180); do

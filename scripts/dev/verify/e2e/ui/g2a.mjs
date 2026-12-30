@@ -7,6 +7,7 @@ import {
   createChatSpace,
   deleteChatSpaceSession,
   stopThreadForCleanup,
+  waitForQuiescentThread,
 } from '../lib/harness.mjs'
 import { deleteCatalogResource, resolveSessionPlacement, UI_LABELS, waitForComposer } from './chat-space-helpers.mjs'
 import { waitForSettledAssistantText } from './assertions.mjs'
@@ -226,6 +227,20 @@ async function chooseOption(dialog, label, assetName) {
   await option.click()
 }
 
+export async function cleanupG2aSession(apiCtx, state, cleanupErrors) {
+  if (state.threadId) {
+    try { await stopThreadForCleanup(apiCtx, state.threadId) } catch (error) { cleanupErrors.push(`stop thread: ${error.message}`) }
+  }
+  if (state.space?.id && state.sessionId) {
+    try {
+      if (state.threadId) await waitForQuiescentThread(apiCtx, state.threadId)
+      await deleteChatSpaceSession(apiCtx, state.space.id, state.sessionId)
+    } catch (error) {
+      cleanupErrors.push(`delete session: ${error.message}`)
+    }
+  }
+}
+
 /**
  * Execute Y5 round 2 G2a using two independent, UI-authenticated browser contexts.
  *
@@ -400,12 +415,7 @@ export async function runG2a({
     primaryError = error
   } finally {
     const cleanupErrors = []
-    if (state.threadId) {
-      try { await stopThreadForCleanup(apiCtx, state.threadId) } catch (error) { cleanupErrors.push(`stop thread: ${error.message}`) }
-    }
-    if (state.space?.id && state.sessionId) {
-      try { await deleteChatSpaceSession(apiCtx, state.space.id, state.sessionId) } catch (error) { cleanupErrors.push(`delete session: ${error.message}`) }
-    }
+    await cleanupG2aSession(apiCtx, state, cleanupErrors)
     if (state.space?.id) {
       try { await archiveChatSpace(apiCtx, state.space.id) } catch (error) { cleanupErrors.push(`archive space: ${error.message}`) }
     }

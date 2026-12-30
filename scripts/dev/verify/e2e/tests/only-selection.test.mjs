@@ -8,7 +8,7 @@ import test from 'node:test'
 import { REPOSITORY_ROOT } from '../../../tests/support/shell.mjs'
 
 // 在隔离的 shell fixture 中记录两个 runner 的实参，不启动服务或触碰真实报告。
-function runEntry(args, matrixExit = 0, syncExit = 0) {
+function runEntry(args, matrixExit = 0, syncExit = 0, customRoot = false) {
   const root = mkdtempSync(path.join(tmpdir(), 'e2e-selection-'))
   try {
     const entry = path.join(root, 'run.sh')
@@ -42,7 +42,11 @@ node() {
       fi
       printf '%s\\n' "$@" > "$STUB_ROOT/api-args"
       mkdir -p "$STUB_ROOT/reports/e2e/latest"
-      printf 'API report\\n' > "$STUB_ROOT/reports/e2e/latest/report.md"
+      local reports="\${E2E_REPORT_ROOT:-$STUB_ROOT/reports/e2e}"
+      mkdir -p "$reports/latest" "$reports/run"
+      echo old > "$STUB_ROOT/reports/e2e/latest/report.md"
+      echo "$reports/run" > "$reports/LATEST_RUN.txt"
+      echo API > "$reports/latest/report.md"
       return "$STUB_MATRIX_EXIT"
       ;;
     */lib/json-probe.mjs)
@@ -53,13 +57,15 @@ node() {
       ;;
     */ui-smoke.mjs)
       printf '%s\\n' "$@" > "$STUB_ROOT/ui-args"
+      while [[ $1 != --report-dir ]]; do shift || return 1; done
+      echo UI > "$2/ui-report.md"
       ;;
     *) return 1 ;;
   esac
 }
 `)
     const result = spawnSync('bash', [entry, ...args], {
-      env: { PATH: process.env.PATH, STUB_ROOT: root, STUB_MATRIX_EXIT: String(matrixExit),
+      env: { PATH: process.env.PATH, STUB_ROOT: root, ...(customRoot && { E2E_REPORT_ROOT: path.join(root, 'custom reports') }), STUB_MATRIX_EXIT: String(matrixExit),
         STUB_SYNC_EXIT: String(syncExit), FIXTURE_CREDENTIAL: 'synthetic' },
       encoding: 'utf8',
     })
@@ -71,11 +77,46 @@ node() {
         throw error
       }
     }
+    if (customRoot) {
+      assert.deepEqual(readArgs('reports/e2e/latest/report.md'), ['old'])
+      assert.deepEqual(readArgs('custom reports/run/report.md'), ['API', '', '---', '', 'UI'])
+    }
     return { ...result, api: readArgs('api-args'), ui: readArgs('ui-args'), sync: readArgs('sync-args'), probe: readArgs('probe-args') }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 }
+
+test('ordinary UI attaches only to the custom matrix report', () => {
+  const result = runEntry(['--ui'], 0, 0, true)
+  assert.equal(result.status, 0, result.stderr)
+})
+
+test('frontend ownership survives another run writing shared pid files', (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'frontend-owner-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const result = spawnSync('bash', ['-c', `
+    source scripts/dev/verify/e2e/lib.sh
+    lsof() { return 1; }
+    test_env_unset_args() { :; }
+    mkfifo "$WORK_DIR/ready"
+    nohup() { echo "$BASHPID" > "$WORK_DIR/ready"; }
+    wait_http_process() { read -r started < "$WORK_DIR/ready"; echo "$started" > "$WORK_DIR/started"; }
+    e2e_studio_get() { :; }
+    node() { :; }
+    kill() { echo "$*" >> "$WORK_DIR/stops"; return 1; }
+    other_run() { for name in backend daemon frontend; do echo 777 > "$WORK_DIR/$name.pid"; done; }
+    cat() { other_run; command cat "$@"; }
+    start_frontend
+    other_run
+    cleanup_owned_stack
+  `], { cwd: REPOSITORY_ROOT, timeout: 5000, encoding: 'utf8', env: { PATH: process.env.PATH,
+    E2E_WORK_DIR: root, E2E_STUDIO_COOKIE: 'fixture', DAEMON_ENV_NAME: 'fixture', BACKEND_JAR: 'fixture' } })
+  assert.equal(result.status, 0, result.stderr)
+  const read = name => readFileSync(path.join(root, name), 'utf8').trim()
+  assert.equal(read('stops'), `-0 ${read('started')}`)
+  for (const name of ['backend', 'daemon', 'frontend']) assert.equal(read(`${name}.pid`), '777')
+})
 
 test('only forwards UI ids to UI and supports mixed, UI-only, and API-only selection', () => {
   // 显式选择必须收窄两个矩阵，不能运行未请求的 UI 用例。

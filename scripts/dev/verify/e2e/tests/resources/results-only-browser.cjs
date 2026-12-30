@@ -1,6 +1,7 @@
-const { writeFileSync } = require('node:fs')
+const { appendFileSync, writeFileSync } = require('node:fs')
 
 function newPage() {
+  if (process.env.FAIL_PAGE === 'true') throw new Error('newPage failed')
   const handlers = new Map()
   let url
   let echo
@@ -51,6 +52,8 @@ function newPage() {
 exports.chromium = {
   launch: async () => ({
     newContext: async () => ({ newPage: async () => newPage() }),
-    close: async () => {},
+    close: async () => {
+      if (process.env.CLOSED_LOG) appendFileSync(process.env.CLOSED_LOG, 'closed')
+    },
   }),
 }
