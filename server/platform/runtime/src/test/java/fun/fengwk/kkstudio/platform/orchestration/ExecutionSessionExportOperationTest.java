@@ -1,15 +1,23 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
-import static fun.fengwk.kkstudio.platform.orchestration.ExecutionTestRequests.admitted;
 import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -28,10 +36,15 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
-import fun.fengwk.kkstudio.platform.harness.history.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionSessionHistory.FixedThreadHistory;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher;
 import fun.fengwk.kkstudio.platform.temp.ExecutionTempPublisher.Publication;
@@ -44,13 +57,101 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 class ExecutionSessionExportOperationTest {
+  private final Execution execution = new Execution(2L, 3L, 4L, 5L, 6L, 7L, 8L, "/work", null);
+  private final Long targetSession = 9L;
+  private final ExecutionLookup lookup = mock(ExecutionLookup.class);
+  private final ExecutionSessionHistory histories = mock(ExecutionSessionHistory.class);
+  private final ExecutionTempPublisher temp = mock(ExecutionTempPublisher.class);
+  private final JsonMapper json = JsonMapper.builder().build();
+
+  private ExecutionResult export(ExecutionTempPublisher publisher, String... args) {
+    var operation =
+        new ExecutionSessionExportOperation(new SessionExportService(histories, publisher), json);
+    var call =
+        ExecutionCall.newBuilder()
+            .setOperation("session.export")
+            .setExecution(
+                ExecutionIdentity.newBuilder()
+                    .setExecutionId(1)
+                    .setControlId(execution.controlId())
+                    .setCwd(execution.cwd()))
+            .addAllArgs(List.of(args))
+            .build();
+    return new ExecutionOperations(lookup, List.of(operation))
+        .handle(EnvironmentId.of(execution.environment()), call);
+  }
+
+  @Test
+  void invalidArgumentsOrRevocationAfterAdmissionCannotReadHistory() {
+    when(lookup.find(1L)).thenReturn(Optional.of(execution));
+    assertThat(export(temp, "0").getErrorCode())
+        .isEqualTo(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+    assertThat(export(temp, "9", "10").getErrorCode())
+        .isEqualTo(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+    when(lookup.find(1L)).thenReturn(Optional.of(execution)).thenReturn(Optional.empty());
+    assertThat(export(temp).getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    verifyNoInteractions(histories, temp);
+  }
+
+  @Test
+  void lostExecutionAfterCaptureDoesNotOpenTemp() {
+    when(lookup.find(1L)).thenReturn(Optional.of(execution));
+    when(histories.fixedSessionHistories(execution, targetSession))
+        .thenAnswer(
+            inv -> {
+              when(lookup.find(1L)).thenReturn(Optional.empty());
+              return List.of();
+            });
+    when(histories.visibleSession(execution, targetSession)).thenReturn(true);
+    assertThat(export(temp, "9").getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    verify(histories).fixedSessionHistories(execution, targetSession);
+    verifyNoInteractions(temp);
+  }
+
+  @Test
+  void hiddenTargetAfterCaptureDoesNotOpenTemp() {
+    when(lookup.find(1L)).thenReturn(Optional.of(execution));
+    when(histories.fixedSessionHistories(execution, targetSession)).thenReturn(List.of());
+    when(histories.visibleSession(execution, targetSession)).thenReturn(false);
+    assertThat(export(temp, "9").getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    verify(histories).visibleSession(execution, targetSession);
+    verifyNoInteractions(temp);
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void losingExecutionOrTargetAtEofAbortsBeforeCommitWithoutRetry(boolean loseExecution) {
+    when(lookup.find(1L)).thenReturn(Optional.of(execution));
+    when(histories.fixedSessionHistories(execution, targetSession)).thenReturn(List.of());
+    when(histories.visibleSession(execution, targetSession)).thenReturn(true);
+    when(temp.publish(
+            eq(execution.tempTarget()), eq("session-9-history.md"), any(), anyLong(), any(), any()))
+        .thenAnswer(
+            inv -> {
+              InputStream stream = inv.getArgument(2);
+              long size = inv.getArgument(3);
+              assertThat(stream.readNBytes(Math.toIntExact(size))).hasSize(Math.toIntExact(size));
+              if (loseExecution) {
+                when(lookup.find(1L)).thenReturn(Optional.empty());
+              } else {
+                when(histories.visibleSession(execution, targetSession)).thenReturn(false);
+              }
+              throw assertThrows(DomainException.class, stream::read);
+            });
+    var result = export(temp, "9");
+    assertThat(result.getErrorCode()).isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    assertThat(result.getResultJson()).isEmpty();
+    verify(temp).publish(any(), any(), any(), anyLong(), any(), any());
+  }
+
   @Test
   void markdownUsesVisiblePayloadAndContainsOnlyTheCapturedPrefix() {
-    Long session = nextId();
-    Long threadId = nextId();
+    Long session = execution.rootSession();
+    Long threadId = execution.rootThread();
     Entry root = new Entry(nextId(), session, null, new RootPayload(settings()), Instant.EPOCH);
     Entry system =
         new Entry(
@@ -128,10 +229,8 @@ class ExecutionSessionExportOperationTest {
             Instant.EPOCH,
             Instant.EPOCH);
 
-    var execution =
-        new Execution(
-            nextId(), nextId(), nextId(), session, threadId, nextId(), nextId(), "/work", null);
-    var histories = mock(ExecutionSessionHistory.class);
+    when(lookup.find(1L)).thenReturn(Optional.of(execution));
+    when(histories.visibleSession(execution, session)).thenReturn(true);
     when(histories.fixedSessionHistories(execution, session))
         .thenReturn(
             List.of(
@@ -149,7 +248,10 @@ class ExecutionSessionExportOperationTest {
         (placement, name, content, size, sha256, mediaType) -> {
           assertThat(placement).isEqualTo(target);
           assertThat(name).isEqualTo("session-" + session + "-history.md");
-          assertThat(new String(readAll(content), StandardCharsets.UTF_8))
+          byte[] bytes = readAll(content);
+          assertThat(size).isEqualTo(bytes.length);
+          assertThat(sha256).isEqualTo(Sha256.hex(bytes));
+          assertThat(new String(bytes, StandardCharsets.UTF_8))
               .contains(
                   "visible text",
                   "reply",
@@ -162,20 +264,15 @@ class ExecutionSessionExportOperationTest {
           assertThat(mediaType).isEqualTo("application/octet-stream");
           return new Publication(UUID.randomUUID(), name, path);
         };
-    @SuppressWarnings("unchecked")
-    ObjectProvider<ExecutionTempPublisher> publishers = mock(ObjectProvider.class);
-    when(publishers.getObject()).thenReturn(publisher);
-    var materializer = new HistoryTempMaterializer(mock(ObjectProvider.class), publishers);
-    var json = JsonMapper.builder().build();
-    var result =
-        new ExecutionSessionExportOperation(histories, materializer, json)
-            .execute(admitted(execution, List.of()));
+    var result = export(publisher);
     assertThat(json.readTree(result.getResultJson()).path("path").asString()).isEqualTo(path);
   }
 
   private static byte[] readAll(InputStream input) {
     try {
-      return input.readAllBytes();
+      var bytes = input.readAllBytes();
+      assertThat(input.read()).isEqualTo(-1);
+      return bytes;
     } catch (IOException error) {
       throw new UncheckedIOException(error);
     }

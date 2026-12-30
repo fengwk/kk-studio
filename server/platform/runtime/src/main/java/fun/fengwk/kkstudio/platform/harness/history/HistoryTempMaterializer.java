@@ -48,8 +48,7 @@ public class HistoryTempMaterializer {
 
   /** Call only with fixed cuts whose source read access has already been checked. */
   public Publication publish(TempExecutionTarget execution, String name, List<Section> sections) {
-    return temp.getObject()
-        .publish(execution, name, render(sections).getBytes(StandardCharsets.UTF_8));
+    return temp.getObject().publish(execution, name, render(sections));
   }
 
   public record Section(String title, List<Entry> entries) {
@@ -58,7 +57,8 @@ public class HistoryTempMaterializer {
     }
   }
 
-  private static String render(List<Section> sections) {
+  /** Shared Markdown projection of authorized, fixed history cuts. */
+  public static byte[] render(List<Section> sections) {
     var output = new StringBuilder("# Session history\n");
     for (Section section : sections) {
       output.append("\n## ").append(section.title()).append('\n');
@@ -80,7 +80,7 @@ public class HistoryTempMaterializer {
         }
       }
     }
-    return output.toString();
+    return output.toString().getBytes(StandardCharsets.UTF_8);
   }
 
   private static void appendMessage(StringBuilder output, AgentMessage message) {
