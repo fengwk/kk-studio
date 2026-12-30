@@ -656,11 +656,10 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
   })
 
   it('reports success only after cleanup and the diagnostic record succeed', () => {
-    // 与 Unix 版同序：命令本身不打印成功文案，由 Complete-LockedSuccess 在清理与固定记录都成功后输出。
-    for (const name of ['Invoke-Install', 'Invoke-Update']) {
+    for (const name of ['Invoke-Install', 'Invoke-Update', 'Invoke-Uninstall']) {
       const body = functionBody(name)
       assert.doesNotMatch(body, /Write-(?:Host|Output)[^\n]*(?:完成|READY)/u, `${name} must not print success itself`)
-      assert.ok(body.includes('$script:SuccessOutput'), `${name} must hand the success text to the locked completion handler`)
+      assert.ok(body.includes('$script:SuccessOutput'), `${name} must hand the success text to Invoke-Main`)
     }
     assertInOrder(functionBody('Invoke-Main'), 'if ($script:HelperHeld -and $Command -ne "recover") {', 'Complete-LockedSuccess -Code $code')
     const success = functionBody('Complete-LockedSuccess')
@@ -669,10 +668,18 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'if ($script:CleanupFailed) {',
       'if ($script:CardDeleted -and $Code -eq 0) {',
       'if (-not (Write-LastOperation -Result "succeeded" -ErrorCode $null)) {',
-      'if ($null -ne $script:SuccessOutput) {',
+      'return 1',
+    )
+    assert.ok(!success.includes('$script:SuccessOutput'))
+    assertInOrder(
+      functionBody('Invoke-Main'),
+      'Complete-LockedSuccess -Code $code',
+      'Stop-InstallLockHelper',
+      'Remove-ManagedTemporaryDirectory -Path $script:DownloadDirectory',
+      'throw [System.InvalidOperationException]::new($failure)',
+      'if ($code -eq 0 -and $null -ne $script:SuccessOutput) {',
       'foreach ($line in $script:SuccessOutput) { Write-Host $line }',
     )
-    assertInOrder(success, 'if (-not (Write-LastOperation -Result "succeeded" -ErrorCode $null)) {', 'return 1', 'foreach ($line in $script:SuccessOutput) { Write-Host $line }')
   })
 
   it('records one bounded last-operation entry with fixed fields', () => {
