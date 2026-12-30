@@ -80,6 +80,9 @@ export function DateInput({ id, value, onChange, placeholder, disabled, required
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
       choose(active)
+    } else if (event.key === 'Delete' && !required) {
+      event.preventDefault()
+      choose(null)
     } else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
@@ -109,7 +112,7 @@ export function DateInput({ id, value, onChange, placeholder, disabled, required
         return <div key={iso} id={`${panelId}-${iso}`} className={`ui-date-day${date.getMonth() !== active.getMonth() ? ' is-outside' : ''}${iso === today ? ' is-today' : ''}${iso === isoDate(active) ? ' is-active' : ''}`} role="gridcell" aria-selected={iso === value} aria-disabled={isBlocked || undefined} aria-label={formatDate(date, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(date)}>{date.getDate()}</div>
       })}</div>)}
     </div>
-    <div className="ui-date-foot"><button type="button" className="ui-date-link" disabled={blocked(new Date())} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(new Date())}>{t('controls.today')}</button>{!required && <button type="button" className="ui-date-link" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(null)}>{t('controls.clear')}</button>}</div>
+    <div className="ui-date-foot"><button type="button" className="ui-date-link" disabled={blocked(new Date())} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(new Date())}>{t('controls.today')}</button>{!required && <button type="button" className="ui-date-link" aria-keyshortcuts="Delete" tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(null)}>{t('controls.clear')}</button>}</div>
   </div>
 
   return <>

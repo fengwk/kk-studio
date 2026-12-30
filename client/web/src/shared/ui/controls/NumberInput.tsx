@@ -45,7 +45,9 @@ export function NumberInput({
   const nudge = (direction: 1 | -1) => {
     const parsed = value.trim() === '' ? Number.NaN : Number(value)
     const base = Number.isFinite(parsed) ? parsed : direction > 0 ? (min ?? 0) - step : (max ?? 0) + step
-    let next = base + direction * step
+    let next = Number.isInteger(step) && /^[+-]?\d+$/.test(value.trim())
+      ? BigInt(value) + BigInt(direction * step)
+      : base + direction * step
     if (min != null && next < min) {
       next = min
     }

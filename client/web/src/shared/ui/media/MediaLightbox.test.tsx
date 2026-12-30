@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -24,7 +24,7 @@ function LightboxHarness({ kind = 'image' as const, onClose }: { kind?: 'image' 
           url="https://example.test/photo.png"
           ariaLabel="预览 photo.png"
           closeLabel="关闭预览"
-          openLabel="打开原件 photo.png"
+          openLabel={kind === 'image' ? '打开原件 photo.png' : undefined}
           onClose={() => {
             onClose()
             setOpen(false)
@@ -36,6 +36,29 @@ function LightboxHarness({ kind = 'image' as const, onClose }: { kind?: 'image' 
 }
 
 describe('MediaLightbox', () => {
+  it('allows native video navigation, wraps Tab and restores focus on Escape without a link', async () => {
+    const user = userEvent.setup()
+    render(<LightboxHarness kind="video" onClose={vi.fn()} />)
+    const opener = screen.getByRole('button', { name: '打开预览' })
+    await user.tab()
+    await user.keyboard('{Enter}')
+    const close = screen.getByRole('button', { name: '关闭预览' })
+    expect(close).toHaveFocus()
+    // user-event 不模拟浏览器对原生视频的顺向 Tab，验证 Dialog 未取消默认行为。
+    expect(fireEvent.keyDown(close, { key: 'Tab' })).toBe(true)
+    const video = screen.getByRole('dialog').querySelector('video')!
+    // jsdom 不支持 controls 默认聚焦；验证原生选择器后补上浏览器隐含的 Tab 顺序。
+    video.tabIndex = 0
+    await user.tab({ shift: true })
+    expect(video).toHaveFocus()
+    await user.tab()
+    expect(close).toHaveFocus()
+    await user.tab({ shift: true })
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  })
+
   it('portals the media into the shared modal layer and keeps the original-file entry', () => {
     render(
       <MediaLightbox

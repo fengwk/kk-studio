@@ -240,6 +240,8 @@ describe('Dialog', () => {
           <button type="button">惰性动作</button>
         </div>
         <button type="button">最后一个</button>
+        <video controls tabIndex={-1} />
+        <button type="button" tabIndex={-1}>仅程序聚焦</button>
       </Dialog>,
     )
 
