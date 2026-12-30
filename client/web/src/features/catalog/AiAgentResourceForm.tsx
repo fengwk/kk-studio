@@ -352,11 +352,12 @@ export function AgentForm({
           <CatalogEditorSection name="execution">
             <div className="form-grid-2">
               <div className={`form-group${fieldErrors.defaultModelId ? ' is-error' : ''}`}>
-                <FieldLabel htmlFor={modelId}>{t('ai.catalog.form.defaultModel')}</FieldLabel>
+                <FieldLabel required htmlFor={modelId}>{t('ai.catalog.form.defaultModel')}</FieldLabel>
                 <Select
                   id={modelId}
+                  required
                   value={draft.defaultModelId}
-                  options={[{ value: '', label: t('ai.catalog.form.noDefaultModel') }, ...modelOptions]}
+                  options={modelOptions}
                   placeholder={t('ai.catalog.form.defaultModel')}
                   onChange={(defaultModelId) => onChange({ ...draft, defaultModelId, variant: '' })}
                   aria-invalid={Boolean(fieldErrors.defaultModelId) || modelUnavailable}

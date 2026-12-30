@@ -96,7 +96,25 @@ function provider(overrides: Partial<ProviderDTO> = {}): ProviderDTO {
   }
 }
 
+vi.mock('@/features/environment/local-resources', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/features/environment/local-resources')>(),
+  listLocalRuntimes: async () => [{ runtime: 'claude', permissionMode: 'bypass' }],
+}))
+
 describe('AI resource cards', () => {
+  it('hides offline probe results but retains explicit permissions', async () => {
+    const card = (environmentReady: boolean, launchArgs: string[]) => (
+      <AgentResourceCard onEdit={vi.fn()} onDelete={vi.fn()} deletePending={false}
+        agent={agent({ driver: 'local', environmentId: '1', runtime: 'claude', environmentReady, launchArgs })} />
+    )
+    const { rerender } = render(card(true, []))
+    expect(await screen.findByText('直接执行，不询问')).toBeVisible()
+    rerender(card(false, []))
+    expect(screen.queryByText('直接执行，不询问')).not.toBeInTheDocument()
+    rerender(card(false, ['--dangerously-skip-permissions']))
+    expect(screen.getByText('直接执行，不询问')).toBeVisible()
+  })
+
   it('opens and closes sharing from the agent card', async () => {
     const user = userEvent.setup()
     render(<AgentResourceCard agent={agent()} onEdit={vi.fn()} onDelete={vi.fn()} deletePending={false} />)

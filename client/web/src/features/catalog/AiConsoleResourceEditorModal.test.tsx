@@ -47,6 +47,13 @@ function CreateModelHarness({ onKindChange }: { onKindChange?: (kind: ModelKind)
 }
 
 describe('model create kind tabs', () => {
+  it('blocks switching kinds and resubmitting during creation', () => {
+    setLocale('zh-CN')
+    render(<ResourceEditorModal {...baseProps()} pending modal={{ kind: 'model', mode: 'create', resourceKind: 'MODEL' }} />)
+    expect(screen.getByRole('tab', { name: '模型组' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled()
+  })
+
   it('shows tabs only in create mode and keeps edit pinned to the existing kind', () => {
     setLocale('zh-CN')
     const view = render(

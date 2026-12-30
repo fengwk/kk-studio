@@ -51,7 +51,7 @@ it('shows loading during retry after a refetch failure and does not cancel an in
   let resolveRetry!: (value: Array<{ runtime: string }>) => void
   let aborted = false
   list
-    .mockResolvedValueOnce([{ runtime: 'claude' }])
+    .mockResolvedValueOnce([{ runtime: 'claude', permissionMode: 'bypass' }])
     .mockRejectedValueOnce(new Error('probe failed'))
     .mockImplementationOnce((_env: string, signal?: AbortSignal) => new Promise((resolve) => {
       signal?.addEventListener('abort', () => { aborted = true })
@@ -63,6 +63,7 @@ it('shows loading during retry after a refetch failure and does not cancel an in
     return (
       <div>
         <span data-testid="status">{probe.status}:{probe.runtimes.length}</span>
+        <Mode environment="env-retry" runtime="claude" />
         <button type="button" onClick={probe.retry}>Retry</button>
       </div>
     )
@@ -73,11 +74,13 @@ it('shows loading during retry after a refetch failure and does not cancel an in
   render(<QueryClientProvider client={queryClient}><ProbeView /></QueryClientProvider>)
 
   expect(await screen.findByText('ready:1')).toBeInTheDocument()
+  expect(screen.getByText('claude:bypass')).toBeVisible()
   await act(async () => {
     await queryClient.refetchQueries({ queryKey: environmentResourceQueryKeys.localRuntimes('env-retry') })
   })
   expect(await screen.findByText('error:0')).toBeInTheDocument()
   expect(list).toHaveBeenCalledTimes(2)
+  expect(screen.getByText('claude:none')).toBeVisible()
 
   await user.click(screen.getByRole('button', { name: 'Retry' }))
   expect(screen.getByTestId('status')).toHaveTextContent('loading:0')

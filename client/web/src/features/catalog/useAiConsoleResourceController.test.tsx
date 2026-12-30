@@ -270,7 +270,7 @@ describe('useAiConsoleResourceController', () => {
     await waitFor(() => {
       expect(agentService.updateAgent).toHaveBeenCalledWith(
         '16',
-        expect.objectContaining({ description: 'updated agent', expectedVersion: '0' }),
+        expect.objectContaining({ description: 'updated agent', defaultModelId: '32', expectedVersion: '0' }),
       )
       expect(screen.getByTestId('modal-open')).toHaveTextContent('closed')
     })
@@ -504,7 +504,7 @@ describe('useAiConsoleResourceController', () => {
     expect(screen.getByTestId('delete-confirm-error')).toHaveTextContent('')
   })
 
-  it('shows invalid provider baseUrl under the baseUrl field without sending create or update requests', async () => {
+  async function renderProviderModal() {
     setLocale('zh-CN')
     const user = userEvent.setup()
     const queryClient = new QueryClient({
@@ -541,6 +541,29 @@ describe('useAiConsoleResourceController', () => {
     )
     await waitFor(() => expect(screen.getByTestId('modal-harness-ready')).toHaveTextContent('ready'))
 
+    return user
+  }
+
+  it('freezes the edited provider until the update closes the dialog', async () => {
+    const user = await renderProviderModal()
+    let finish!: (result: ProviderDTO) => void
+    vi.mocked(agentService.updateProvider).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    await user.click(screen.getByRole('button', { name: 'open-edit-provider' }))
+    const input = screen.getByRole('textbox', { name: '基础 URL' })
+    const save = screen.getByRole('button', { name: '保存修改' })
+    await user.type(input, '/new')
+    await user.click(save)
+    await waitFor(() => expect(save).toBeDisabled())
+    await user.type(input, '/late')
+    await user.click(save)
+    expect(input).toHaveValue('http://stub.local/v1/new')
+    expect(agentService.updateProvider).toHaveBeenCalledOnce()
+    await act(async () => finish({ ...provider(), version: '1', baseUrl: 'http://stub.local/v1/new' }))
+    await waitFor(() => expect(save).not.toBeInTheDocument())
+  })
+
+  it('shows invalid provider baseUrl under the baseUrl field without sending create or update requests', async () => {
+    const user = await renderProviderModal()
     const expectedError = '请输入 http 或 https 地址，不要包含用户名、密码、查询参数或片段'
     await user.click(screen.getByRole('button', { name: 'open-create-provider' }))
     await user.type(screen.getByRole('textbox', { name: '名称' }), 'bad-provider')
@@ -574,6 +597,7 @@ describe('useAiConsoleResourceController', () => {
   })
 })
 
+/** 直接驱动控制器回调，包含真实弹窗在保存中禁止的重提、编辑和页签切换。 */
 function ResourceControllerHarness() {
   const controller = useAiConsoleResourceController({
     providers: true,

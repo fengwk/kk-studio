@@ -361,7 +361,6 @@ export const resourcesCatalog = {
     'en-US': 'Default Model',
     'zh-CN': '默认模型',
   },
-  'ai.catalog.form.noDefaultModel': { 'en-US': 'No default model', 'zh-CN': '不设置默认模型' },
   'ai.catalog.form.agentDriver': { 'en-US': 'Driver', 'zh-CN': '驱动' },
   'ai.catalog.form.agentDriverBuiltin': { 'en-US': 'Built-in', 'zh-CN': '内置' },
   'ai.catalog.form.agentDriverLocal': { 'en-US': 'Local runtime', 'zh-CN': '本地运行时' },

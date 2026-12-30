@@ -318,20 +318,14 @@ export function findPricingConflicts(definition: PricingDefinitionDraft): Pricin
   const conflicts: PricingConflict[] = []
   for (let left = 0; left < definition.inputTokenRanges.length; left++) {
     const a = definition.inputTokenRanges[left]!
-    const aMinText = a.minInputTokens.trim()
-    const aMaxText = a.maxInputTokensExclusive.trim()
-    const aMin = aMinText ? Number(aMinText) : 0
-    const aMax = aMaxText ? Number(aMaxText) : Number.POSITIVE_INFINITY
-    if ((!aMinText && !aMaxText) || !isValidTokenBound(aMin) || aMin < 0
-      || (aMaxText && (!isValidTokenBound(aMax) || aMin >= aMax))) continue
+    const parsedA = parseRangeBounds(a)
+    if ('issue' in parsedA) continue
+    const { minInputTokens: aMin = 0, maxInputTokensExclusive: aMax = Infinity } = parsedA.bounds
     for (let right = left + 1; right < definition.inputTokenRanges.length; right++) {
       const b = definition.inputTokenRanges[right]!
-      const bMinText = b.minInputTokens.trim()
-      const bMaxText = b.maxInputTokensExclusive.trim()
-      const bMin = bMinText ? Number(bMinText) : 0
-      const bMax = bMaxText ? Number(bMaxText) : Number.POSITIVE_INFINITY
-      if ((!bMinText && !bMaxText) || !isValidTokenBound(bMin) || bMin < 0
-        || (bMaxText && (!isValidTokenBound(bMax) || bMin >= bMax))) continue
+      const parsedB = parseRangeBounds(b)
+      if ('issue' in parsedB) continue
+      const { minInputTokens: bMin = 0, maxInputTokensExclusive: bMax = Infinity } = parsedB.bounds
       if (overlap(aMin, aMax, bMin, bMax)) {
         conflicts.push({ group: 'inputTokenRanges', keys: [a.draftKey, b.draftKey] })
       }

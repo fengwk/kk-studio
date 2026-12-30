@@ -317,14 +317,6 @@ describe('ai-model-draft-codec', () => {
     expect(create.config).toEqual(config)
   })
 
-  /** 通过不可变数组切换时，永远不会丢失最后一个 input modality。 */
-  it('keeps at least one input modality when toggling', () => {
-    const base = emptyModelDraft()
-    const onlyText = base.inputModalities.filter((m) => m !== 'TEXT')
-    const toggled = onlyText.length > 0 ? onlyText : ['TEXT']
-    expect(toggled).toEqual<ModelInputModality[]>(['TEXT'])
-  })
-
   /** Persisted flat rules load into fixed editor groups and serialize without editor-only keys. */
   it('round-trips base rates, fixed rules and UTC price changes', () => {
     const definition: Pick<ModelPricingDTO, 'base' | 'rules'> = {

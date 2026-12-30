@@ -382,15 +382,19 @@ describe('AgentForm flat catalog contract', () => {
     expect(screen.getByText('review')).toBeInTheDocument()
   })
 
-  it('selects default Models by stable UUID and edits the override', async () => {
+  it.each(['create', 'edit'] as const)('requires a stable default Model and edits the override in %s', async (mode) => {
     const user = userEvent.setup()
-    render(<Harness />)
-    expect(screen.getByRole('button', { name: '默认模型' })).toHaveAttribute('data-value', modelId)
+    render(<Harness mode={mode} />)
+    const selector = screen.getByRole('button', { name: '默认模型' })
+    expect(selector).toHaveAttribute('aria-required', 'true')
+    expect(selector).toHaveAttribute('data-value', modelId)
     await user.click(screen.getByLabelText('模型预设覆盖'))
     await user.click(screen.getByRole('option', { name: 'standard' }))
     expect(screen.getByLabelText('模型预设覆盖')).toHaveAttribute('data-value', 'standard')
-    await user.click(screen.getByRole('button', { name: '默认模型' }))
-    expect(screen.getByRole('option', { name: '不设置默认模型' })).toBeInTheDocument()
+    await user.click(selector)
+    expect(screen.getAllByRole('option')).toHaveLength(1)
+    await user.click(screen.getByRole('option', { name: /model-name/ }))
+    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', modelId)
   })
 
   it('stores direct tool names and subagent IDs in separate selections', async () => {
