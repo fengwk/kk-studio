@@ -7,7 +7,7 @@
 title: 命令入口
 ---
 flowchart TD
-  H["服务账号终端"] --> M["本机检查、草稿恢复"]
+  H["服务账号终端"] --> M["本机检查"]
   M --> C["卡片目录"]
   S["系统服务"] --> D["常驻 Daemon"]
   D --> C
@@ -16,7 +16,7 @@ flowchart TD
   D --> L["工具、语言服务器、IDE"]
 ```
 
-`daemon check` 和 `daemon ide-recovery` 不需要执行句柄。`kk-cli lsp` 则要从内置 Agent 的 Bash 或 Local Agent 执行中通过本机进程间通信（IPC）调用，不能在普通管理终端模拟，也不是直接请求 Studio。远程 `env exec` 接收参数向量，不把整行当 Shell 命令解释。
+`daemon check` 不需要执行句柄。异常视图备份由用户在 Web 的[环境列表恢复](../docs/operations/environment-daemon.md#本地-ide-草稿恢复)。`kk-cli lsp` 则要从内置 Agent 的 Bash 或 Local Agent 执行中通过本机进程间通信（IPC）调用，不能在普通管理终端模拟，也不是直接请求 Studio。远程 `environment exec` 接收参数向量，不把整行当 Shell 命令解释。
 
 ## Development
 
@@ -87,13 +87,13 @@ IDE 桥接只发送固定的 `refreshExplorer` 操作。扩展在支持的受管
 | `runtime` | 会话、配置就绪与热更新、心跳、能力调用、取消与重放、结果编码和宿主信息 |
 | `coding` | 文件、检索、图片解码与命令执行，含 image、keylock、search；内置 Shell 用配置或进程 PATH 中的 Bash 执行 `bash -lc` |
 | `ide` | 受管工作台生命周期与网关；documents 协调客户端，documentstore 保存共享草稿 |
-| `workspace` | 受管 Git 工作区创建、快照、检查和重建 |
+| `workspace` | 受管 Git 工作区创建、快照、检查、重建与托管目录删除 |
 | `temp` | 工作区临时目录、2 GiB 配额回收、租约与删除标记 |
 | `localagent` | 桥接进程监管、逐回合记录持久化和重连核对 |
 | `hostmcp` | 组合 lsp、native、toolcli，运行宿主 stdio/HTTP MCP |
 | `lsp` | 受管发行包、服务器发现、进程会话池、本地查询与文件支持报告 |
 | `skillset` | 限定范围发现项目技能，限量解析 SKILL.md 并校验元数据 |
-| `skillstore` | 校验并替换当前卡片的平台技能包，清理中断的暂存目录 |
+| `skillstore` | 安装内置 kk-cli 技能，校验、替换并列出当前卡片的技能包，清理中断的暂存目录 |
 | `protocol` | Go protobuf 生成消息，不直接编辑 |
 | `id` | 规范正十进制业务 ID |
 

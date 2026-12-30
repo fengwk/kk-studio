@@ -14,7 +14,7 @@
 
 1. **在工作台**创建执行环境卡片，**在执行任务的机器**按 [Daemon 安装与运行](environment-daemon.md)安装并绑定。已有卡片但在目标空间找不到时，先核对成员资格，再请所有者确认共享范围。
 2. 卡片离线时，在执行机核对卡片对应的部署与环境编号、常驻服务和连接。首次部署还要[准备 Agent](../../README.md#准备-agent)。已有可用 Agent 且环境就绪后，[创建会话](../../README.md#创建会话)验证能否在指定目录开展工作。
-3. 只有编辑器或语言服务异常时，分别检查 [IDE 与草稿恢复](environment-daemon.md#本地-ide-草稿恢复)和 [LSP 状态](environment-daemon.md#可选-lsp)。
+3. 只有编辑器或语言服务异常时，分别检查 [IDE 与 Web 草稿恢复](environment-daemon.md#本地-ide-草稿恢复)和 [LSP 状态](environment-daemon.md#可选-lsp)。
 
 ## 维护已有部署
 
