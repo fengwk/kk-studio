@@ -53,7 +53,8 @@ test('Config Sync test inventory covers non-overwrite and no-secret guarantees',
 
   const environment = getCase('config_sync.environment_identity_and_token').docs
   assert.match(environment, /只携带 name、note 和 daemonConfig/)
-  assert.match(environment, /不含 UUID/)
+  assert.match(environment, /不含数字 ID 或 MCP 凭据/)
+  assert.match(environment, /LSP 不属于 Environment 卡片配置/)
 
   const system = getCase('config_sync.system_settings_separate_admin_contract').docs
   assert.match(system, /kk-studio-system-settings-v1/)
@@ -62,8 +63,8 @@ test('Config Sync test inventory covers non-overwrite and no-secret guarantees',
 
 /** Runs the missing-skill case for an owner with an empty skill library. */
 async function runMissingSkillCase({ dropAgent = false, reportSkipped = true } = {}) {
-  const agentId = '00000000-0000-4000-8000-000000000001'
-  const environmentId = '00000000-0000-4000-8000-000000000002'
+  const agentId = '9007199254740993'
+  const environmentId = '9007199254740994'
   let agent = null
   let environment = null
   const deletes = []
@@ -106,19 +107,85 @@ async function runMissingSkillCase({ dropAgent = false, reportSkipped = true } =
 
 test('missing skill case requires the kept Agent and every missing skill name in the report', async () => {
   assert.deepEqual(await runMissingSkillCase(), [
-    '/api/platform/agents/00000000-0000-4000-8000-000000000001?expectedVersion=0',
-    '/api/platform/environments/00000000-0000-4000-8000-000000000002?expectedVersion=0',
+    '/api/platform/agents/9007199254740993?expectedVersion=0',
+    '/api/platform/environments/9007199254740994?expectedVersion=0',
   ])
   await assert.rejects(runMissingSkillCase({ dropAgent: true }), /must still be importable/)
   await assert.rejects(runMissingSkillCase({ reportSkipped: false }), /deep-equal/)
 })
 
-test('hard invalid Config Sync probe uses generic unknown category and field names', async () => {
+test('Environment sync imports portable MCP and rejects an export that contains a credential', async () => {
+  const sourceId = '9007199254740993'
+  const targetId = '9007199254740994'
+  const run = async ({ leak }) => {
+    let card
+    let yaml
+    let ref
+    const deleted = []
+    const actor = (id) => ({
+      async call(method, path, body) {
+        if (method === 'POST' && path === '/api/platform/environments') {
+          assert.equal(id, sourceId)
+          assert.deepEqual(Object.keys(body.daemonConfig), ['mcpServers'])
+          const { fixture: server } = body.daemonConfig.mcpServers
+          const entries = Object.entries(body.mcpSecretPatch.fixture.env)
+          assert.equal(entries.length, 1)
+          const [[key, { operation, value }]] = entries
+          assert.equal(operation, 'SET')
+          card = { id, name: body.name, note: body.note, version: '0', daemonConfig: {
+            mcpServers: { fixture: { ...server, secretConfigured: { [`env.${key}`]: true } } },
+          } }
+          ref = { kind: 'environments', name: card.name }
+          yaml = `format: kk-studio-user-config-v1\nenvironments:\n- name: ${card.name}\n  note: ${card.note}\n  daemonConfig:\n    mcpServers:\n      fixture:\n        type: stdio\n        command: mcp-test\n        enabled: false\n`
+          if (leak) yaml += `        env:\n          ${key}: ${value}\n`
+          return { json: card }
+        }
+        if (path.endsWith('/export')) {
+          assert.equal(id, sourceId)
+          assert.deepEqual(body, { items: [ref] })
+          return { json: { yaml } }
+        }
+        if (path.endsWith('/check-import') || path.endsWith('/import')) {
+          assert.equal(id, targetId)
+          const check = path.endsWith('/check-import')
+          assert.deepEqual(body, check ? { yaml } : { yaml, allowPartial: false })
+          return { json: { ...(check ? { created: [ref], conflicts: [] } : { imported: [ref] }),
+            skipped: [], credentialsRequired: [ref] } }
+        }
+        if (path === '/api/platform/environments') {
+          assert.equal(id, targetId)
+          const imported = structuredClone(card)
+          imported.id = id
+          imported.daemonConfig.mcpServers.fixture.secretConfigured = {}
+          return { json: [imported] }
+        }
+        if (method === 'GET') {
+          assert.equal(path, `/api/platform/environments/${id}`)
+          return { json: { version: '0' } }
+        }
+        assert.equal(method, 'DELETE')
+        assert.equal(path, `/api/platform/environments/${id}?expectedVersion=0`)
+        deleted.push(id)
+        return { status: 204, json: null }
+      },
+    })
+    const users = [actor(sourceId), actor(targetId)]
+    const scenario = getCase('config_sync.environment_identity_and_token').run({ createUser: async () => users.shift() })
+    if (leak) await assert.rejects(scenario, /MCP credentials must not be exported/)
+    else await scenario
+    assert.deepEqual(deleted, leak ? [sourceId] : [targetId, sourceId])
+  }
+  await run({ leak: false })
+  await run({ leak: true })
+})
+
+test('hard invalid Config Sync probes unknown fields, retired LSP card config and raw MCP secrets', async () => {
   // Generic unknown names prove the current rule instead of pinning retired field/category names.
   const documents = []
   const owner = {
     async call(method, path, body) {
       if (method === 'GET') return { status: 200, json: [] }
+      assert.deepEqual(Object.keys(body).sort(), path.endsWith('/check-import') ? ['yaml'] : ['allowPartial', 'yaml'])
       documents.push(JSON.parse(body.yaml))
       throw new HttpError(400, JSON.stringify({ code: 'validation' }), path)
     },
@@ -134,4 +201,9 @@ test('hard invalid Config Sync probe uses generic unknown category and field nam
   )))
   assert.ok(environmentKeys.has('unknownField'), JSON.stringify([...environmentKeys]))
   assert.ok(!environmentKeys.has('installConfig') && !environmentKeys.has('operatingSystem'), JSON.stringify([...environmentKeys]))
+  const configs = documents.flatMap((doc) => doc.environments?.[0]?.daemonConfig ?? [])
+  assert.equal(configs.filter((config) => Object.hasOwn(config, 'lsp')).length, 2)
+  for (const field of ['env', 'headers']) {
+    assert.equal(configs.filter((config) => Object.hasOwn(config.mcpServers?.fixture ?? {}, field)).length, 2)
+  }
 })

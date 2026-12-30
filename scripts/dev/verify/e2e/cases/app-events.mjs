@@ -1,4 +1,4 @@
-import { assert } from '../lib/http.mjs'
+import { assert, assertDecimalVersion } from '../lib/http.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -8,7 +8,7 @@ registerCase({
   id: 'events.heartbeat_keepalive',
   level: 'L1',
   title: '应用事件 Mux 流周期 heartbeat 保活',
-  docs: '通过 /ws/client 建立明文 Mux events 流，不建立资源订阅；验证 connected 身份与 heartbeatIntervalMillis，再等待严格 heartbeat 帧且连接保持打开',
+  docs: '通过 /ws/client 建立明文 Mux events 流，不建立资源订阅；验证 connected 的节点/连接 UUID 与正十进制 heartbeatIntervalMillis，再等待严格 heartbeat 帧且连接保持打开',
   async run(ctx) {
     const socket = ctx.openWebSocket('/ws/client')
     const startedAt = Date.now()
@@ -67,14 +67,22 @@ async function waitForHeartbeat(socket, timeoutMs) {
     }, timeoutMs)
     const handleMessage = ({ data }) => {
       let frame
-      try { frame = JSON.parse(String(data)) } catch { return }
+      try {
+        frame = JSON.parse(String(data))
+      } catch (error) {
+        cleanup()
+        reject(new Error('application event frame is not JSON', { cause: error }))
+        return
+      }
       if (!connected) {
         try {
           assertExactKeys(frame, ['type', 'eventNodeId', 'connectionId', 'heartbeatIntervalMillis'], 'connected')
           const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-          assert(frame.type === 'connected' && uuid.test(frame.eventNodeId) && uuid.test(frame.connectionId), 'invalid connected identity')
-          assert(typeof frame.heartbeatIntervalMillis === 'string' && /^[1-9][0-9]*$/.test(frame.heartbeatIntervalMillis),
-            `invalid connected heartbeatIntervalMillis: ${JSON.stringify(frame.heartbeatIntervalMillis)}`)
+          assert(frame.type === 'connected'
+            && typeof frame.eventNodeId === 'string' && uuid.test(frame.eventNodeId)
+            && typeof frame.connectionId === 'string' && uuid.test(frame.connectionId), 'invalid connected identity')
+          assertDecimalVersion(frame.heartbeatIntervalMillis, 'connected heartbeatIntervalMillis')
+          assert(frame.heartbeatIntervalMillis !== '0', 'connected heartbeatIntervalMillis must be positive')
           connected = true
         } catch (error) { cleanup(); reject(error) }
         return

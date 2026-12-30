@@ -1024,10 +1024,9 @@ async function createChatSpaceHoldingQueueFixture(
       environmentId: placement.environmentId,
       cwd: placement.cwd,
       agentId: state.agent.id,
-      contents: null,
     })
-    state.threadId = String(created.threadId)
-    state.sessionId = String(created.sessionId)
+    state.threadId = created.threadId
+    state.sessionId = created.sessionId
     state.threadIds.push(state.threadId)
     state.sessionIds.push(state.sessionId)
 
@@ -1093,10 +1092,9 @@ async function createTwoChatSpaceHoldingFixture(apiCtx, { title, firstMessage, s
       environmentId: fixture.placement.environmentId,
       cwd: fixture.placement.cwd,
       agentId: fixture.agent.id,
-      contents: null,
     })
-    fixture.secondSessionId = String(second.sessionId)
-    fixture.secondThreadId = String(second.threadId)
+    fixture.secondSessionId = second.sessionId
+    fixture.secondThreadId = second.threadId
     fixture.sessionIds.push(fixture.secondSessionId)
     fixture.threadIds.push(fixture.secondThreadId)
 
@@ -1138,10 +1136,9 @@ async function createEmptySessionFixture(apiCtx, { title }) {
       environmentId: placement.environmentId,
       cwd: placement.cwd,
       agentId: target.agent.id,
-      contents: null,
     })
-    state.sessionId = String(created.sessionId)
-    state.threadId = String(created.threadId)
+    state.sessionId = created.sessionId
+    state.threadId = created.threadId
     return {
       ...state,
       dispose: () => cleanupChatSpaceFixtureState(state),
@@ -1176,11 +1173,10 @@ async function createChatSpaceDurableHistoryFixture(
       environmentId: placement.environmentId,
       cwd: placement.cwd,
       agentId: target.agent.id,
-      contents: [{ type: 'TEXT', text: messages[0] }],
     })
-    state.threadId = String(created.threadId)
-    state.sessionId = String(created.sessionId)
-    for (const message of messages.slice(1)) {
+    state.threadId = created.threadId
+    state.sessionId = created.sessionId
+    for (const message of messages) {
       const idle = await waitForQuiescentThread(apiCtx, state.threadId, {
         timeoutMs: 30_000,
         intervalMs: 50,

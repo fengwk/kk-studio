@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { cid } from '../lib/http.mjs'
 import { getCase } from '../run-matrix.mjs'
 import { problemError } from './fixtures/problem.mjs'
 
-const id = (n) => String(n)
+const id = (n) => (9007199254740992n + BigInt(n)).toString()
 const userId = id(90)
 const otherUserId = id(91)
 
@@ -44,6 +43,8 @@ test('seed case reads the flat Agent contract and checks its decimal Model refer
   assert.equal(ctx.vars.agent.defaultModelId, id(12))
   agent.defaultModelId = id(13)
   await assert.rejects(getCase('seed.agent_and_provider').run(ctx), /must reference the seeded Model/)
+  agent.defaultModelId = '00000000-0000-0000-0000-000000000012'
+  await assert.rejects(getCase('seed.agent_and_provider').run(ctx), /canonical non-negative decimal/)
   agent.defaultModelId = id(12)
   agent.model = 'fixture-model'
   await assert.rejects(getCase('seed.agent_and_provider').run(ctx), /AgentDTO/)
@@ -82,8 +83,9 @@ function requestSummaryFixture() {
   let active = false
   let stopped = false
   let memberAdded = false
-  const confirmation = cid()
   let trashed = false
+  let sessionTitle
+  const confirmation = '00000000-0000-4000-8000-000000000001'
   const handle = async (method, path, body, headers, actorId) => {
     requests.push({ method, path, body, headers, actorId })
     const pathname = new URL(path, 'http://fixture.local').pathname
@@ -145,17 +147,19 @@ function requestSummaryFixture() {
       return { status: 200, json: null }
     }
     if (method === 'POST' && pathname === `/api/chat-spaces/${space?.id}/sessions`) {
+      assert.match(headers['Idempotency-Key'], /^[\da-f-]{36}$/)
       assert.equal(body.title.startsWith('request-summary-'), true)
+      sessionTitle = body.title
+      const { groupId, ...request } = body
+      assert.equal(groupId ?? null, null)
       assert.deepEqual(
-        { ...body, title: 'fixture' },
+        { ...request, title: 'fixture' },
         {
           title: 'fixture',
-          groupId: null,
           environmentId: env.id,
           workspaceMode: 'EXISTING',
           cwd: env.homeDirectory,
           agentId: agent.id,
-          contents: null,
         },
       )
       session = { sessionId: id(3), threadId: id(4) }
@@ -232,7 +236,11 @@ function requestSummaryFixture() {
       assert.equal(body.expectedVersion, '2')
       active = false
       stopped = true
-      return { status: 202, json: {} }
+      return { status: 202, json: {
+        status: 'STOPPED', thread: { ...thread, headEntryId: id(56), version: '3' },
+        stoppedThreads: [{ threadId: thread.threadId, stopRequestId: body.stopRequestId,
+          stopBoundaryEntryId: id(56), cancelledCommandCount: 0, cancelledInputs: [] }],
+      } }
     }
     if (pathname === `/api/harness/builtin/threads/${thread?.threadId}/request-summary`) {
       if (method !== 'GET') {
@@ -253,25 +261,29 @@ function requestSummaryFixture() {
       throw problemError(404, 'not_found', 'Thread not found', pathname, 'RESOURCE_NOT_FOUND')
     }
     if (method === 'GET' && pathname === `/api/chat-spaces/${space?.id}/tree`) {
-      return { status: 200, json: { groups: [], sessions: session && !trashed ? [{ id: session.sessionId }] : [] } }
+      return { status: 200, json: { groups: [], sessions: session && !trashed ? [{ id: session.sessionId, groupId: null }] : [] } }
     }
     if (method === 'DELETE' && pathname === `/api/chat-spaces/${space?.id}/sessions/${session?.sessionId}`) {
       assert.equal(actorId, ownerId)
       assert.equal(path, `${pathname}?expectedGroupId=root`)
       trashed = true
-      return { status: 204 }
+      return { status: 204, json: null }
     }
     const trash = `/api/chat-spaces/${space?.id}/trash/${session?.sessionId}`
     if (method === 'POST' && pathname === `${trash}/delete-confirmation`) {
       assert.equal(actorId, ownerId)
       assert.ok(trashed)
-      return { status: 200, json: { confirmation } }
+      return { status: 200, json: {
+        confirmation,
+        sessions: [{ id: session.sessionId, title: sessionTitle }],
+        threads: [{ id: thread.threadId, sessionId: session.sessionId, rootId: thread.threadId, headId: id(56) }],
+      } }
     }
     if (method === 'DELETE' && pathname === trash) {
       assert.equal(actorId, ownerId)
       assert.equal(headers['Trash-Confirmation'], confirmation)
       session = null
-      return { status: 204 }
+      return { status: 204, json: null }
     }
     throw new Error(`unexpected call ${method} ${pathname}`)
   }
@@ -305,7 +317,7 @@ function requestSummaryFixture() {
   return {
     ctx,
     requests,
-    state: () => ({ provider, model, agent, session, active, stopped, memberAdded }),
+    state: () => ({ provider, model, agent, active, stopped, memberAdded, session }),
   }
 }
 
@@ -319,7 +331,7 @@ test('request summary case executes owner-scoped idle/in-progress snapshots with
   assert.equal(state.provider, null)
   assert.equal(state.model, null)
   assert.equal(state.agent, null)
-  assert.equal(state.session, null)
+  assert.equal(state.session, null, 'cleanup must permanently delete its fixture from Trash')
   const summaryReads = fake.requests.filter(
     (request) => request.method === 'GET' && request.path.endsWith('/request-summary'),
   )

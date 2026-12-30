@@ -248,7 +248,7 @@ test('setThreadYolo and stopThread bind controlId strictly and require stopBound
 })
 
 test('assertG2aSessionCreateBody enforces UI EXISTING choice without contents or legacy fields', () => {
-  const body = { title: 'G2a', environmentId: '122', workspaceMode: 'EXISTING', cwd: '/work/dir', agentId: '123' }
+  const body = { title: 'G2a', environmentId: '9007199254740993', workspaceMode: 'EXISTING', cwd: '/work/dir', agentId: '9223372036854775807' }
   assert.doesNotThrow(() => assertG2aSessionCreateBody(body, '/work/dir'))
   assert.doesNotThrow(() => assertG2aSessionCreateBody({ ...body, cwd: '/work/dir/' }, '/work/dir'))
   for (const bad of [
@@ -257,6 +257,10 @@ test('assertG2aSessionCreateBody enforces UI EXISTING choice without contents or
     { ...body, cwd: '/work/other' },
     { ...body, contents: null },
     { ...body, turnId: cid() },
+    { ...body, environmentId: cid() },
+    { ...body, agentId: '0' },
+    { ...body, agentId: '9223372036854775808' },
+    { ...body, groupId: null },
   ]) {
     assert.throws(() => assertG2aSessionCreateBody(bad, '/work/dir'))
   }
