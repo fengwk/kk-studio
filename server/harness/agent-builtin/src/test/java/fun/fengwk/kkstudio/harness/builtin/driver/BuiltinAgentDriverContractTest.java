@@ -580,14 +580,7 @@ class BuiltinAgentDriverContractTest {
     return spec(
         ProviderType.ANTHROPIC,
         new ModelDescriptor(
-            "anthropic",
-            "model",
-            "model",
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            true,
-            false),
+            id(302), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, true, false),
         variant,
         1024,
         List.of(tool),
@@ -623,7 +616,7 @@ class BuiltinAgentDriverContractTest {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ModelUsage usage() {

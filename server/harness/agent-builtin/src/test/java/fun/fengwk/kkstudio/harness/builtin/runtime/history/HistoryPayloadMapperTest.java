@@ -114,7 +114,7 @@ class HistoryPayloadMapperTest {
     ProviderResponse response =
         new ProviderResponse(
             "text", "", List.of(), GenerationStopReason.COMPLETE, usage(), "req", "priority");
-    ModelSelection model = new ModelSelection("model-a", "default");
+    ModelSelection model = new ModelSelection(id(211), "default");
     Instant requestedAt = NOW.minusSeconds(1);
 
     AssistantMessageMetadata metadata =

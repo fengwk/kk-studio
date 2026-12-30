@@ -466,8 +466,8 @@ class AnthropicRequestProjectionWireTest {
       ProviderCacheControl cacheControl) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            id(302),
+            id(108),
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,
@@ -536,8 +536,8 @@ class AnthropicRequestProjectionWireTest {
     return spec(
         ProviderType.ANTHROPIC,
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            id(302),
+            id(108),
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,

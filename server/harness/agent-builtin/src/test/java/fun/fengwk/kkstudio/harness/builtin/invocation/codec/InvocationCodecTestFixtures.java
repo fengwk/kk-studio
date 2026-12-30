@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.builtin.invocation.codec;
 
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
@@ -73,8 +74,8 @@ public final class InvocationCodecTestFixtures {
     }
     return new ProviderRequest(
         new ModelDescriptor(
-            "provider",
-            "model",
+            id(301),
+            id(102),
             "model",
             Set.of(ModelInputModality.TEXT),
             tools.length > 0,

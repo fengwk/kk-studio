@@ -51,6 +51,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -188,7 +189,7 @@ class ModelRequestMaterializerTest {
     List<ModelGroupMemberExecution> members = new ArrayList<>();
     members.add(new ModelGroupMemberExecution(ProviderType.OPENAI, descriptor(), none));
     members.add(new ModelGroupMemberExecution(ProviderType.OPENAI, descriptor(), shortCache));
-    ModelGroupExecution group = new ModelGroupExecution("group", 1L, members, Set.of(429), 30);
+    ModelGroupExecution group = new ModelGroupExecution(id(201), 1L, members, Set.of(429), 30);
     ModelRequestSpec spec =
         spec(ProviderType.OPENAI, descriptor(), none, 1024, "system", List.of(), List.of(), group);
     EntryPath path = new EntryPath(List.of(entry(1, 0, new RootPayload(SETTINGS))));
@@ -198,8 +199,7 @@ class ModelRequestMaterializerTest {
     ProviderRequest second = MATERIALIZER.materialize(path, spec.forMember(1));
     assertEquals(ProviderCacheControl.none(), first.cacheControl());
     assertEquals(
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, id(100L).toString()),
-        second.cacheControl());
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, id(100L)), second.cacheControl());
     assertEquals(shortCache, second.variant());
     assertEquals(first, MATERIALIZER.materialize(path, spec.forMember(0)));
   }
@@ -267,8 +267,8 @@ class ModelRequestMaterializerTest {
         spec(
             ProviderType.ANTHROPIC,
             new ModelDescriptor(
-                "anthropic",
-                "model",
+                id(302),
+                id(102),
                 "model",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -367,8 +367,8 @@ class ModelRequestMaterializerTest {
         spec(
             ProviderType.ANTHROPIC,
             new ModelDescriptor(
-                "anthropic",
-                "model",
+                id(302),
+                id(102),
                 "model",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -454,8 +454,8 @@ class ModelRequestMaterializerTest {
         spec(
             ProviderType.ANTHROPIC,
             new ModelDescriptor(
-                "anthropic",
-                "model",
+                id(302),
+                id(102),
                 "model",
                 Set.of(ModelInputModality.TEXT),
                 true,
@@ -515,7 +515,7 @@ class ModelRequestMaterializerTest {
             assistantWithModelAndEffort("model", "old", "high"),
             assistantWithModelAndEffort("other", "old", "high"),
             assistantWithModelAndEffort("model", "missing", "high"),
-            assistantWithModel("model", "unset"),
+            assistantWithModel(id(102), "unset"),
             assistant("unknown"));
     long previous = 1;
     for (int i = 0; i < replies.size(); i++) {
@@ -540,7 +540,7 @@ class ModelRequestMaterializerTest {
     assertEquals(Arrays.asList("high", null, "high", null, null), assistantEfforts);
   }
 
-  private static MessagePayload assistantWithModel(String model, String variant) {
+  private static MessagePayload assistantWithModel(Long model, String variant) {
     return assistantWithModelAndEffort(model, variant, null);
   }
 
@@ -581,7 +581,7 @@ class ModelRequestMaterializerTest {
                 entry(1, 0, new RootPayload(SETTINGS)),
                 entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(3, 2, user("removed")),
-                entry(4, 3, assistantWithModel("model", "old")),
+                entry(4, 3, assistantWithModel(id(102), "old")),
                 entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null)),
                 entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)),
                 entry(7, 6, user("retained")),
@@ -804,14 +804,7 @@ class ModelRequestMaterializerTest {
     return spec(
         ProviderType.ANTHROPIC,
         new ModelDescriptor(
-            "anthropic",
-            "model",
-            "model",
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            true,
-            false),
+            id(302), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, true, false),
         variant,
         1024,
         "Test system instruction.",
@@ -889,7 +882,7 @@ class ModelRequestMaterializerTest {
             GenerationStopReason.COMPLETE,
             null,
             null,
-            new ModelSelection("model", "v1"),
+            new ModelSelection(id(102), "v1"),
             T0,
             null,
             null,
@@ -1220,7 +1213,7 @@ class ModelRequestMaterializerTest {
 
   private static ModelDescriptor descriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ModelVariant variant() {
@@ -1263,7 +1256,7 @@ class ModelRequestMaterializerTest {
     String original = SystemReminder.wrap("subagent execution completed");
     var receipt =
         new JobReceipt(
-            "job",
+            "701",
             JobKind.SUBAGENT,
             JobStatus.COMPLETED,
             "Check",
@@ -1271,7 +1264,8 @@ class ModelRequestMaterializerTest {
             id(98L),
             original,
             null,
-            null);
+            null,
+            JobSource.KK);
     var notification =
         new NotificationPayload(key(99L), NotificationKind.JOB_RESULT, id(98L), receipt, null);
     Entry entry = entry(3L, 2L, notification);
@@ -1401,7 +1395,7 @@ class ModelRequestMaterializerTest {
                 NotificationKind.JOB_RESULT,
                 id(92L),
                 new JobReceipt(
-                    "job",
+                    "701",
                     JobKind.SUBAGENT,
                     JobStatus.COMPLETED,
                     "agent",
@@ -1409,7 +1403,8 @@ class ModelRequestMaterializerTest {
                     null,
                     null,
                     null,
-                    null),
+                    null,
+                    JobSource.KK),
                 null)));
     entries.add(entry(15, 14, assistant("notification reply")));
     entries.add(entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null)));
@@ -1428,8 +1423,8 @@ class ModelRequestMaterializerTest {
         spec(
             ProviderType.ANTHROPIC,
             new ModelDescriptor(
-                "anthropic",
-                "claude-sonnet-4-6",
+                id(302),
+                id(215),
                 "claude-sonnet-4-6",
                 Set.of(ModelInputModality.TEXT),
                 true,

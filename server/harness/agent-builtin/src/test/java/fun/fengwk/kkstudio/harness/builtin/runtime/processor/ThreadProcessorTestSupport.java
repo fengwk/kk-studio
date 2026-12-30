@@ -93,7 +93,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -959,12 +958,8 @@ public final class ThreadProcessorTestSupport {
   // payload builders（payload 构造器）
   // -----------------------------------------------------------------------------------------------
 
-  static String builtinModelId(String name) {
-    return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8)).toString();
-  }
-
   static ModelSelection builtinExecutionModel() {
-    return ModelSelection.model(builtinModelId("model"), "v1");
+    return ModelSelection.model(TEST_MODEL_ID, "v1");
   }
 
   static ModelSelection builtinExecution(BranchSettings settings) {
@@ -972,7 +967,7 @@ public final class ThreadProcessorTestSupport {
       return builtinExecutionModel();
     }
     BuiltinExecution.Selection selection = BuiltinExecution.parse(settings.execution());
-    return ModelSelection.model(selection.modelId().toString(), selection.variant());
+    return ModelSelection.model(selection.modelId(), selection.variant());
   }
 
   static final Long TEST_MODEL_ID = id(102);
@@ -1064,7 +1059,7 @@ public final class ThreadProcessorTestSupport {
   static ModelRequestSpec requestWithBindings(List<ToolBinding> bindings) {
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", TEST_MODEL_ID.toString()),
+        modelDescriptor(TEST_MODEL_ID),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -1092,10 +1087,10 @@ public final class ThreadProcessorTestSupport {
 
   private static ModelRequestSpec requestFor(BranchSettings settings, Long owner) {
     ModelSelection execution = builtinExecution(settings);
-    String encoded = execution.modelRef();
+    Long modelRef = execution.modelRef();
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", encoded),
+        modelDescriptor(modelRef),
         new ModelVariant(execution.variant(), null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -1111,7 +1106,7 @@ public final class ThreadProcessorTestSupport {
   static ModelRequestSpec compactionRequest(ModelSelection model) {
     return spec(
         ProviderType.OPENAI,
-        modelDescriptor("provider", model.modelRef()),
+        modelDescriptor(model.modelRef()),
         new ModelVariant(model.variant(), null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
@@ -1120,7 +1115,7 @@ public final class ThreadProcessorTestSupport {
   }
 
   static ModelRequestSpec compactionRequest(CompactionPreparation preparation) {
-    return compactionRequest(ModelSelection.model("compactor-model", "v1"));
+    return compactionRequest(ModelSelection.model(id(214), "v1"));
   }
 
   /**
@@ -1292,14 +1287,14 @@ public final class ThreadProcessorTestSupport {
   }
 
   private static ModelDescriptor modelDescriptor() {
-    return modelDescriptor("provider", "model");
+    return modelDescriptor(TEST_MODEL_ID);
   }
 
-  private static ModelDescriptor modelDescriptor(String providerName, String modelName) {
+  private static ModelDescriptor modelDescriptor(Long modelRef) {
     return new ModelDescriptor(
-        providerName,
-        modelName,
-        modelName,
+        id(301),
+        modelRef,
+        modelRef.toString(),
         Set.of(ModelInputModality.TEXT),
         true,
         true,

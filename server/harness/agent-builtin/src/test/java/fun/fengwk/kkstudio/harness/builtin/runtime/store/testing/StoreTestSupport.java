@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.T2;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.askUserBinding;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.hostBinding;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -148,7 +149,7 @@ public final class StoreTestSupport {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static ModelSelection actualSelection(ModelRequestSpec requestSpec) {

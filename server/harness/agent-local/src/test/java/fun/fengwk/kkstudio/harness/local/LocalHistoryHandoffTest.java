@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -184,7 +185,8 @@ class LocalHistoryHandoffTest {
                 null,
                 "artifact ready",
                 null,
-                null),
+                null,
+                JobSource.NATIVE),
             null);
     Long sessionId = id(1026);
     Long rootId = id(1027);

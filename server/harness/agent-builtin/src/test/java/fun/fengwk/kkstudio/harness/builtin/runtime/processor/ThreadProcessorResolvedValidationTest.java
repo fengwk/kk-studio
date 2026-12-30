@@ -150,9 +150,9 @@ class ThreadProcessorResolvedValidationTest extends ThreadProcessorTestBase {
     return spec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "provider",
+            id(301),
             builtinExecution(settings).modelRef(),
-            builtinExecution(settings).modelRef(),
+            builtinExecution(settings).modelRef().toString(),
             Set.of(ModelInputModality.TEXT),
             true,
             true,

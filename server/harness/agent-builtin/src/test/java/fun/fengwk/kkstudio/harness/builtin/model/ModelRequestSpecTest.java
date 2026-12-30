@@ -5,6 +5,7 @@ import static fun.fengwk.kkstudio.harness.builtin.model.InvocationTestData.ENV_I
 import static fun.fengwk.kkstudio.harness.builtin.model.InvocationTestData.environment;
 import static fun.fengwk.kkstudio.harness.builtin.model.InvocationTestData.host;
 import static fun.fengwk.kkstudio.harness.builtin.model.InvocationTestData.modelDescriptor;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,7 +44,7 @@ class ModelRequestSpecTest {
             List.of(new SubagentBinding("reviewer", "Review changes")));
 
     assertEquals(ProviderType.OPENAI, spec.providerType());
-    assertEquals("provider", spec.model().providerRef());
+    assertEquals(id(301), spec.model().providerRef());
     assertEquals("v1", spec.variant().id());
     assertEquals(List.of("bash", "fs"), names(spec.toolBindings()));
     assertEquals(List.of("reviewer"), subagentNames(spec.subagentBindings()));

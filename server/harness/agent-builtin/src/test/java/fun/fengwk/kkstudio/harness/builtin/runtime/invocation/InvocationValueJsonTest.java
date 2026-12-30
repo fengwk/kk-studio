@@ -141,14 +141,14 @@ class InvocationValueJsonTest {
             7,
             "partial",
             "thinking",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             new ModelInvocationError(ProviderErrorKind.TRANSIENT, "provider unavailable"),
             Instant.parse("2026-01-01T00:00:00.123Z"),
             Instant.parse("2026-01-01T00:00:02.123Z"));
     String json =
         "[{\"attempt\":1,\"sequence\":7,\"text\":\"partial\",\"thinking\":\"thinking\","
-            + "\"model\":{\"modelRef\":\"model\",\"variant\":\"v1\"},\"requestedAt\":null,"
+            + "\"model\":{\"modelRef\":\"102\",\"variant\":\"v1\"},\"requestedAt\":null,"
             + "\"error\":{\"kind\":\"TRANSIENT\",\"message\":\"provider unavailable\","
             + "\"httpStatus\":null,\"metadata\":null},"
             + "\"failedAt\":\"2026-01-01T00:00:00.123Z\","

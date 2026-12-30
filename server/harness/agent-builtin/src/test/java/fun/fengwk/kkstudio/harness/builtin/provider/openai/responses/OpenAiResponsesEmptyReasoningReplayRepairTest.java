@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.provider.openai.responses;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -60,14 +61,7 @@ class OpenAiResponsesEmptyReasoningReplayRepairTest {
     ProviderDescriptor descriptor = descriptor();
     return new ProviderRequest(
         new ModelDescriptor(
-            descriptor.providerName(),
-            MODEL,
-            MODEL,
-            Set.of(ModelInputModality.TEXT),
-            true,
-            true,
-            false,
-            false),
+            id(303), id(216), MODEL, Set.of(ModelInputModality.TEXT), true, true, false, false),
         VARIANT,
         1024,
         "Test system instruction.",

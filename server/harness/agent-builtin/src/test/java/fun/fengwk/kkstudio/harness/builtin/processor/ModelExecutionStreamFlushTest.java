@@ -644,7 +644,7 @@ class ModelExecutionStreamFlushTest {
                           0L,
                           "",
                           "",
-                          ModelSelection.model("model", "v1"),
+                          ModelSelection.model(id(102), "v1"),
                           null,
                           error,
                           NOW,
@@ -1493,7 +1493,7 @@ class ModelExecutionStreamFlushTest {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   private static Baseline seedBaseline(HarnessStore store, Instant now) {

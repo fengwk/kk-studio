@@ -4,7 +4,6 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProces
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.NOW;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.RESOLVE_FAILURE_DELAY;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.builtinExecution;
-import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.builtinModelId;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.claimThreadWork;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.command;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.processor.ThreadProcessorTestSupport.path;
@@ -58,6 +57,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
@@ -309,7 +309,9 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(Map.of("system", "Test system instruction."), system.sections());
     TurnStartPayload turnStart = (TurnStartPayload) path.entries().get(2).payload();
     assertEquals(TurnStartReason.INPUT, turnStart.reason());
-    assertEquals(builtinModelId("model"), builtinExecution(turnStart.settings()).modelRef());
+    assertEquals(
+        ThreadProcessorTestSupport.TEST_MODEL_ID,
+        builtinExecution(turnStart.settings()).modelRef());
     MessagePayload userPayload = (MessagePayload) path.entries().get(3).payload();
     assertEquals(AgentMessageRole.USER, userPayload.message().role());
     assertEquals("hi", ((TextMessageContent) userPayload.message().contents().get(0)).text());
@@ -534,7 +536,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                 id(1002),
                 kind == NotificationKind.JOB_RESULT
                     ? new JobReceipt(
-                        "job",
+                        "701",
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "task",
@@ -542,7 +544,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         null,
                         null,
                         null,
-                        null)
+                        null,
+                        JobSource.KK)
                     : null,
                 kind == NotificationKind.TASK_BUDGET ? new TaskBudget(2, 5) : null)));
     requestThreadWork(fixture.store, baseline.threadId());
@@ -579,7 +582,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                 NotificationKind.JOB_RESULT,
                 id(1005),
                 new JobReceipt(
-                    "job",
+                    "701",
                     JobKind.SUBAGENT,
                     JobStatus.CANCELLED,
                     "task",
@@ -587,7 +590,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                     null,
                     null,
                     null,
-                    null),
+                    null,
+                    JobSource.KK),
                 null)));
     seedCommand(
         fixture.store,
@@ -619,7 +623,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                     NotificationKind.JOB_RESULT,
                     id(1007),
                     new JobReceipt(
-                        "job",
+                        "701",
                         JobKind.SUBAGENT,
                         JobStatus.COMPLETED,
                         "agent",
@@ -627,7 +631,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                         null,
                         null,
                         null,
-                        null),
+                        null,
+                        JobSource.KK),
                     null)));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
@@ -689,7 +694,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                               NotificationKind.JOB_RESULT,
                               id(1009),
                               new JobReceipt(
-                                  "job",
+                                  "701",
                                   JobKind.SUBAGENT,
                                   JobStatus.COMPLETED,
                                   "agent",
@@ -697,7 +702,8 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                                   null,
                                   null,
                                   null,
-                                  null),
+                                  null,
+                                  JobSource.KK),
                               null),
                           NOW));
               Long forkedId = tx.nextId();

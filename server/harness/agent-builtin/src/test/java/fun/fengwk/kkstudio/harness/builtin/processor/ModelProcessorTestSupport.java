@@ -953,7 +953,7 @@ abstract class ModelProcessorTestSupport {
 
   static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider", "model", "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), id(102), "model", Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   static ProviderResponse response(String text, GenerationStopReason stopReason) {
@@ -1011,7 +1011,7 @@ abstract class ModelProcessorTestSupport {
         .assistantPayload(
             response("ok", GenerationStopReason.COMPLETE),
             requestWithTool().toolBindings(),
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             NOW,
             null);
   }

@@ -377,7 +377,7 @@ public abstract class HarnessStoreInvocationContract {
             7,
             "partial",
             "thinking",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             new ModelInvocationError(ProviderErrorKind.TRANSIENT, "provider unavailable"),
             T3,
@@ -1364,7 +1364,7 @@ public abstract class HarnessStoreInvocationContract {
                                       0,
                                       "",
                                       "",
-                                      ModelSelection.model("model", "v1"),
+                                      ModelSelection.model(id(102), "v1"),
                                       null,
                                       new ModelInvocationError(
                                           ProviderErrorKind.TRANSIENT, "provider unavailable"),

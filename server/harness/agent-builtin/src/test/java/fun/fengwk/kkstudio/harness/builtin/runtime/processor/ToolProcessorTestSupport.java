@@ -987,8 +987,8 @@ public final class ToolProcessorTestSupport {
 
   private static ModelDescriptor modelDescriptor() {
     return new ModelDescriptor(
-        "provider",
-        "model",
+        id(301),
+        id(102),
         "model",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE),
         true,

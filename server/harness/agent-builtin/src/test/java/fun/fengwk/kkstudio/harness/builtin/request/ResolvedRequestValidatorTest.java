@@ -83,15 +83,13 @@ class ResolvedRequestValidatorTest {
         () ->
             ResolvedRequestValidator.validate(
                 normalPath(SETTINGS),
-                new TurnResolver.Resolved(
-                    normalSpec(MODEL_ID.toString(), "v1", List.of(), List.of()))));
+                new TurnResolver.Resolved(normalSpec(MODEL_ID, "v1", List.of(), List.of()))));
     assertThrows(
         IllegalStateException.class,
         () ->
             ResolvedRequestValidator.validate(
                 normalPath(SETTINGS),
-                new TurnResolver.Resolved(
-                    normalSpec(id(103).toString(), "v1", List.of(), List.of()))));
+                new TurnResolver.Resolved(normalSpec(id(103), "v1", List.of(), List.of()))));
   }
 
   @Test
@@ -164,17 +162,17 @@ class ResolvedRequestValidatorTest {
   private static ModelRequestSpec normalSpec(
       BranchSettings settings, List<ToolBinding> tools, List<SubagentBinding> subagents) {
     BuiltinExecution.Selection selection = BuiltinExecution.parse(settings.execution());
-    return normalSpec(selection.modelId().toString(), selection.variant(), tools, subagents);
+    return normalSpec(selection.modelId(), selection.variant(), tools, subagents);
   }
 
   private static ModelRequestSpec normalSpec(
-      String modelId, String variant, List<ToolBinding> tools, List<SubagentBinding> subagents) {
+      Long modelRef, String variant, List<ToolBinding> tools, List<SubagentBinding> subagents) {
     return spec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "provider",
-            modelId,
-            modelId,
+            id(301),
+            modelRef,
+            modelRef.toString(),
             Set.of(ModelInputModality.TEXT),
             true,
             true,

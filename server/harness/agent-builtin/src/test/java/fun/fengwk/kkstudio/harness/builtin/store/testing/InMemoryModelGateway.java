@@ -7,7 +7,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 /** Test model gateway with catalog group-version setup for private-store cooldown tests. */
 public abstract class InMemoryModelGateway implements ModelGateway {
 
-  public void setGroupVersion(HarnessStore.Transaction transaction, String group, long version) {
+  public void setGroupVersion(HarnessStore.Transaction transaction, Long group, long version) {
     if (!(transaction instanceof InMemoryHarnessTransaction memory)) {
       throw new IllegalArgumentException("expected in-memory transaction");
     }

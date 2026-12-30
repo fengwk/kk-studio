@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.builtin.processor;
 import static fun.fengwk.kkstudio.harness.builtin.ModelRequestSpecTestSupport.spec;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtin;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.cooldowns;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -43,38 +44,39 @@ import java.util.Set;
 class ModelProcessorGroupTest extends ModelProcessorTestSupport {
   /** 两成员模型组冻结请求：成员逻辑名用于断言真实 gateway 身份，而非仅顶层组名。 */
   private static ModelRequestSpec groupSpec(Set<Integer> fallbackStatusCodes, int cooldownSeconds) {
-    List<ModelGroupMemberExecution> members = List.of(groupMember("model"), groupMember("model2"));
+    List<ModelGroupMemberExecution> members =
+        List.of(groupMember(id(102), "model"), groupMember(id(202), "model2"));
     return spec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "group", "group", "group", Set.of(ModelInputModality.TEXT), true, true, false, false),
+            id(201), id(201), "group", Set.of(ModelInputModality.TEXT), true, true, false, false),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
         List.of(),
         List.of(),
-        new ModelGroupExecution("group", 7L, members, fallbackStatusCodes, cooldownSeconds));
+        new ModelGroupExecution(id(201), 7L, members, fallbackStatusCodes, cooldownSeconds));
   }
 
-  private static ModelGroupMemberExecution groupMember(String name) {
+  private static ModelGroupMemberExecution groupMember(Long modelRef, String name) {
     return new ModelGroupMemberExecution(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "provider", name, name, Set.of(ModelInputModality.TEXT), true, true, false, false),
+            id(301), modelRef, name, Set.of(ModelInputModality.TEXT), true, true, false, false),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null));
   }
 
-  private static void freezeGroupMember(Fixture fixture, String member, Instant until) {
+  private static void freezeGroupMember(Fixture fixture, Long member, Instant until) {
     fixture.store.transaction(
         tx -> {
-          cooldowns(tx).lock("group", 7L, member, "v1").orElseThrow().freeze(until);
+          cooldowns(tx).lock(id(201), 7L, member, "v1").orElseThrow().freeze(until);
           return null;
         });
   }
 
   /** 在 fixture 当前时钟下该成员是否仍处于组冷却。 */
-  private static boolean cooling(Fixture fixture, String member) {
-    return fixture.store.transaction(tx -> cooldowns(tx).isCooling("group", 7L, member, "v1"));
+  private static boolean cooling(Fixture fixture, Long member) {
+    return fixture.store.transaction(tx -> cooldowns(tx).isCooling(id(201), 7L, member, "v1"));
   }
 
   private static ModelGroupProgress groupProgress(ModelInvocation invocation) {
@@ -86,14 +88,14 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
   @Test
   void groupSkipsCoolingFirstMemberAndStartsSecond() {
     Fixture fixture = fixture(NO_RETRY, groupSpec(Set.of(), 30));
-    freezeGroupMember(fixture, "model", NOW.plusSeconds(30));
+    freezeGroupMember(fixture, id(102), NOW.plusSeconds(30));
     fixture.gateway.queueControlled();
 
     assertEquals(
         ProcessResult.STARTED,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
 
-    assertEquals("model2", fixture.gateway.executions.getFirst().request().model().modelRef());
+    assertEquals(id(202), fixture.gateway.executions.getFirst().request().model().modelRef());
     ModelInvocation running = model(fixture.store, fixture.invocationId);
     assertEquals(ModelInvocationStatus.RUNNING, running.status());
     assertEquals(1, running.attempt());
@@ -104,8 +106,8 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
   @Test
   void groupAllMembersCoolingFailsLocallyWithoutGatewayOrRetry() {
     Fixture fixture = fixture(NO_RETRY, groupSpec(Set.of(), 30));
-    freezeGroupMember(fixture, "model", NOW.plusSeconds(30));
-    freezeGroupMember(fixture, "model2", NOW.plusSeconds(30));
+    freezeGroupMember(fixture, id(102), NOW.plusSeconds(30));
+    freezeGroupMember(fixture, id(202), NOW.plusSeconds(30));
 
     assertEquals(
         ProcessResult.TERMINATED,
@@ -140,16 +142,16 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     assertEquals(1, advanced.attempt());
     assertEquals(1, groupProgress(advanced).memberIndex());
     assertEquals(0, groupProgress(advanced).memberAttempts());
-    assertEquals(ModelSelection.model("model", "v1"), advanced.failedAttempts().getFirst().model());
+    assertEquals(ModelSelection.model(id(102), "v1"), advanced.failedAttempts().getFirst().model());
     assertEquals(NOW, advanced.failedAttempts().getFirst().requestedAt());
-    assertTrue(cooling(fixture, "model"));
-    assertFalse(cooling(fixture, "model2"));
+    assertTrue(cooling(fixture, id(102)));
+    assertFalse(cooling(fixture, id(202)));
 
     fixture.gateway.queueControlled();
     assertEquals(
         ProcessResult.STARTED,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
-    assertEquals("model2", fixture.gateway.executions.get(1).request().model().modelRef());
+    assertEquals(id(202), fixture.gateway.executions.get(1).request().model().modelRef());
   }
 
   /** 非 fallback 的可重试错误先消耗当前成员预算；预算耗尽后才冻结并推进，失败审计逐次指向真实成员。 */
@@ -176,7 +178,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     assertEquals(ModelInvocationStatus.READY, retried.status());
     assertEquals(0, groupProgress(retried).memberIndex());
     assertEquals(1, groupProgress(retried).memberAttempts());
-    assertFalse(cooling(fixture, "model"));
+    assertFalse(cooling(fixture, id(102)));
 
     fixture.clock.advance(Duration.ofSeconds(5));
     fixture.gateway.queueControlled();
@@ -191,8 +193,8 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     ModelInvocation advanced = model(fixture.store, fixture.invocationId);
     assertEquals(1, groupProgress(advanced).memberIndex());
     assertEquals(2, advanced.failedAttempts().size());
-    assertEquals(ModelSelection.model("model", "v1"), advanced.failedAttempts().getLast().model());
-    assertTrue(cooling(fixture, "model"));
+    assertEquals(ModelSelection.model(id(102), "v1"), advanced.failedAttempts().getLast().model());
+    assertTrue(cooling(fixture, id(102)));
   }
 
   /** cooldown=0 只推进不写跨调用冷却；所有成员失败后保留最后一次真实上游错误。 */
@@ -210,7 +212,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
 
     ModelInvocation advanced = model(fixture.store, fixture.invocationId);
     assertEquals(1, groupProgress(advanced).memberIndex());
-    assertFalse(cooling(fixture, "model"));
+    assertFalse(cooling(fixture, id(102)));
 
     fixture.gateway.queueControlled();
     assertEquals(
@@ -226,7 +228,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     assertEquals(ProviderErrorKind.AUTHENTICATION, failed.error().kind());
     assertEquals(401, failed.error().httpStatus());
     assertEquals(2, failed.failedAttempts().size());
-    assertEquals(ModelSelection.model("model2", "v1"), failed.failedAttempts().getLast().model());
+    assertEquals(ModelSelection.model(id(202), "v1"), failed.failedAttempts().getLast().model());
   }
 
   /** 上下文溢出在组内仍走专用终止：不冻结、不推进成员、不追加降级审计，原样交给压缩路径。 */
@@ -248,7 +250,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     assertEquals(ProviderErrorKind.CONTEXT_LIMIT, failed.error().kind());
     assertTrue(failed.failedAttempts().isEmpty());
     assertEquals(0, groupProgress(failed).memberIndex());
-    assertFalse(cooling(fixture, "model"));
+    assertFalse(cooling(fixture, id(102)));
   }
 
   /** 租约丢失恢复只消耗当前成员预算：允许时留在原成员，耗尽时原成员失败，绝不冻结或切换成员。 */
@@ -273,8 +275,8 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     assertEquals(ModelInvocationStatus.READY, retried.status());
     assertEquals(0, groupProgress(retried).memberIndex());
     assertEquals(1, groupProgress(retried).memberAttempts());
-    assertEquals(ModelSelection.model("model", "v1"), retried.failedAttempts().getLast().model());
-    assertFalse(cooling(fixture, "model"));
+    assertEquals(ModelSelection.model(id(102), "v1"), retried.failedAttempts().getLast().model());
+    assertFalse(cooling(fixture, id(102)));
 
     // 同一成员第二次租约丢失：成员预算耗尽，直接 FAILED，仍不冻结、不切到 model2。
     fixture.clock.advance(Duration.ofSeconds(5));
@@ -291,7 +293,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     assertEquals(0, groupProgress(failed).memberIndex());
     assertEquals(ProviderErrorKind.TRANSIENT, failed.error().kind());
     assertEquals(2, failed.failedAttempts().size());
-    assertFalse(cooling(fixture, "model"));
+    assertFalse(cooling(fixture, id(102)));
     assertEquals(0, fixture.gateway.admitCalls);
   }
 
@@ -376,13 +378,13 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
     return spec(
         ProviderType.OPENAI,
         new ModelDescriptor(
-            "group", "group", "group", Set.of(ModelInputModality.TEXT), true, true, false, false),
+            id(201), id(201), "group", Set.of(ModelInputModality.TEXT), true, true, false, false),
         new ModelVariant("v1", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",
         List.of(),
         List.of(),
-        new ModelGroupExecution("group", 7L, List.of(groupMember("model")), Set.of(), 30));
+        new ModelGroupExecution(id(201), 7L, List.of(groupMember(id(102), "model")), Set.of(), 30));
   }
 
   private static long threadWorkVersion(Fixture fixture) {

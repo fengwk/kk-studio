@@ -635,16 +635,16 @@ class ModelAttemptMaterializationTest {
     if (group) {
       groupExecution =
           new ModelGroupExecution(
-              "group",
+              id(201),
               1,
               List.of(
                   new ModelGroupMemberExecution(
                       ProviderType.OPENAI,
-                      modelDescriptor("first"),
+                      modelDescriptor(id(102), "first"),
                       new ModelVariant("first", "medium", PromptCacheRetention.NONE, null)),
                   new ModelGroupMemberExecution(
                       ProviderType.OPENAI,
-                      modelDescriptor("second"),
+                      modelDescriptor(id(202), "second"),
                       new ModelVariant("second", "high", PromptCacheRetention.NONE, null))),
               Set.of(),
               0);
@@ -653,7 +653,7 @@ class ModelAttemptMaterializationTest {
     ModelRequestSpec request =
         new ModelRequestSpec(
             ProviderType.OPENAI,
-            modelDescriptor(group ? "group" : "model"),
+            modelDescriptor(group ? id(201) : id(102), group ? "group" : "model"),
             selectedVariant,
             1024,
             List.of(),
@@ -767,7 +767,7 @@ class ModelAttemptMaterializationTest {
         3,
         "retry partial",
         "retry thinking",
-        ModelSelection.model("model", "v1"),
+        ModelSelection.model(id(102), "v1"),
         null,
         new ModelInvocationError(ProviderErrorKind.TRANSIENT, "temporary outage"),
         T3,
@@ -852,12 +852,12 @@ class ModelAttemptMaterializationTest {
   }
 
   private static ModelDescriptor modelDescriptor() {
-    return modelDescriptor("model");
+    return modelDescriptor(id(102), "model");
   }
 
-  private static ModelDescriptor modelDescriptor(String name) {
+  private static ModelDescriptor modelDescriptor(Long modelRef, String name) {
     return new ModelDescriptor(
-        "provider", name, name, Set.of(ModelInputModality.TEXT), true, true, false, false);
+        id(301), modelRef, name, Set.of(ModelInputModality.TEXT), true, true, false, false);
   }
 
   /**
@@ -940,7 +940,7 @@ class ModelAttemptMaterializationTest {
             1,
             "retry partial",
             "retry thinking",
-            ModelSelection.model("model", "v1"),
+            ModelSelection.model(id(102), "v1"),
             null,
             new ModelInvocationError(ProviderErrorKind.TRANSIENT, "temporary outage"),
             T3,
@@ -965,7 +965,7 @@ class ModelAttemptMaterializationTest {
   private static AssistantMessageMetadata assistantMetadata(GenerationStopReason stopReason) {
     // Direct terminal fixtures have no confirmed RUNNING timestamp or provider-reported tier.
     return new AssistantMessageMetadata(
-        stopReason, usage(), null, ModelSelection.model("model", "v1"), null, null);
+        stopReason, usage(), null, ModelSelection.model(id(102), "v1"), null, null);
   }
 
   /** call-1 的 assistant head，允许自定义完整 payload（供 payload 漂移场景）。 */
