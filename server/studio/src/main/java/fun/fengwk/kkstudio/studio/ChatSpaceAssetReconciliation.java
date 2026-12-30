@@ -99,8 +99,8 @@ final class ChatSpaceAssetReconciliation implements SmartLifecycle {
     List<Dependency> schedules =
         jdbc.sql(
                 """
-        select s.id, s.agent_id, coalesce(s.environment_id, i.environment_id) as environment_id
-        from schedule s left join schedule_thread_placement i on i.thread_id=s.thread_id
+        select s.id, s.agent_id, coalesce(s.environment_id, p.environment_id) as environment_id
+        from schedule s left join space_session p on p.session_id=s.session_id
         where s.enabled and s.id > :cursor order by s.id limit :size
         """)
             .param("cursor", scheduleCursor)

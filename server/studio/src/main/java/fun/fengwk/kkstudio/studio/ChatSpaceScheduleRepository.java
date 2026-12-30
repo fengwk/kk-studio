@@ -33,7 +33,7 @@ class ChatSpaceScheduleRepository {
 
   private static final int RETAINED_RUNS = 100;
   private static final String SCHEDULE_COLUMNS =
-      "s.id,coalesce(s.root_space_id,f.space_id,i.space_id) space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
+      "s.id,coalesce(s.root_space_id,f.space_id,p.space_id) space_id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,"
           + "c.owner_user_id,s.agent_id,s.target_kind,s.thread_id,s.folder_id,s.environment_id,"
           + "s.workspace_mode,s.cwd,"
           + "s.version,w.available_at next_due_at";
@@ -41,7 +41,7 @@ class ChatSpaceScheduleRepository {
   private static final String SCHEDULE_FROM =
       " from schedule s join schedule_creation c on c.schedule_id=s.id "
           + "left join space_folder f on f.id=s.folder_id "
-          + "left join schedule_thread_placement i on i.thread_id=s.thread_id left join "
+          + "left join space_session p on p.session_id=s.session_id left join "
           + DurableWorkQueries.DUE_VIEW
           + " w on w.target_kind='SCHEDULE' and w.target_id=s.id";
 
@@ -110,13 +110,13 @@ class ChatSpaceScheduleRepository {
         == 1;
   }
 
-  void insert(ScheduleDefinition schedule) {
+  void insert(ScheduleDefinition schedule, @Nullable Long sessionId) {
     jdbc.sql(
             "insert into schedule(id,root_space_id,title,message,enabled,trigger,time_zone,"
-                + "version,target_kind,agent_id,thread_id,folder_id,environment_id,"
+                + "version,target_kind,agent_id,session_id,thread_id,folder_id,environment_id,"
                 + "workspace_mode,cwd)"
                 + " values(:id,:space,:title,:message,:enabled,cast(:trigger as jsonb),:zone,1,"
-                + ":type,:agent,:thread,:group,:environment,:workspaceMode,:cwd)")
+                + ":type,:agent,:session,:thread,:group,:environment,:workspaceMode,:cwd)")
         .param("id", schedule.id())
         .param(
             "space",
@@ -129,6 +129,7 @@ class ChatSpaceScheduleRepository {
         .param("trigger", StrictJson.standard().write(schedule.trigger(), "schedule trigger"))
         .param("zone", schedule.timeZone())
         .param("agent", schedule.agentId())
+        .param("session", sessionId)
         .param("thread", schedule.target().threadId())
         .param("type", schedule.target().type().name())
         .param("group", schedule.target().groupId())
@@ -138,11 +139,11 @@ class ChatSpaceScheduleRepository {
         .update();
   }
 
-  void update(ScheduleDefinition schedule) {
+  void update(ScheduleDefinition schedule, @Nullable Long sessionId) {
     int updated =
         jdbc.sql(
                 "update schedule set updated_at = current_timestamp, title=:title,message=:message,enabled=:enabled,"
-                    + "trigger=cast(:trigger as jsonb),time_zone=:zone,agent_id=:agent,thread_id=:thread,"
+                    + "trigger=cast(:trigger as jsonb),time_zone=:zone,agent_id=:agent,session_id=:session,thread_id=:thread,"
                     + "root_space_id=:space,target_kind=:type,folder_id=:group,environment_id=:environment,"
                     + "workspace_mode=:workspaceMode,cwd=:cwd,"
                     + "version=version+1 where id=:id and version=:previous")
@@ -152,6 +153,7 @@ class ChatSpaceScheduleRepository {
             .param("trigger", StrictJson.standard().write(schedule.trigger(), "schedule trigger"))
             .param("zone", schedule.timeZone())
             .param("agent", schedule.agentId())
+            .param("session", sessionId)
             .param("thread", schedule.target().threadId())
             .param("type", schedule.target().type().name())
             .param("group", schedule.target().groupId())

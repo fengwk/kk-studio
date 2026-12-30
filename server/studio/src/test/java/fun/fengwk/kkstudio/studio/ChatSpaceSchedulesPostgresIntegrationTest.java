@@ -1320,6 +1320,11 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     "--cwd",
                     "/work")));
     var moved = schedules.info(actor, row.id());
+    assertTrue(
+        jdbc.sql("select session_id is null and thread_id is null from schedule where id=?")
+            .param(row.id())
+            .query(Boolean.class)
+            .single());
     assertEquals(other, moved.target().spaceId());
     assertNull(moved.target().threadId());
     var tx = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
@@ -1415,7 +1420,19 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
           status.setRollbackOnly();
         });
     assertTrue(schedules.info(actor, created.id()).enabled());
+    assertEquals(
+        harness.findThreadState(thread).orElseThrow().sessionId(),
+        jdbc.sql(
+                "select session_id from schedule where id=? and thread_id=? and created_at is not null")
+            .params(created.id(), thread)
+            .query(Long.class)
+            .single());
     tx.executeWithoutResult(status -> revocations.beforeThreadDelete(thread));
+    assertTrue(
+        jdbc.sql("select session_id is null and thread_id is null from schedule where id=?")
+            .param(created.id())
+            .query(Boolean.class)
+            .single());
     dispatcher.dispatch(claim);
     var detached = schedules.info(actor, created.id());
     assertNull(detached.target().threadId());
@@ -2832,7 +2849,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
                     actor, key, draft("default replay", explicitZeroTrigger, continueTarget())));
     assertEquals("IDEMPOTENCY_KEY_REUSED", reused.reason());
 
-    jdbc.sql("update schedule set trigger=trigger-'catchUpMinutes' where id=:id")
+    jdbc.sql(
+            "update schedule set updated_at=current_timestamp, trigger=trigger-'catchUpMinutes' where id=:id")
         .param("id", omittedDefault.id())
         .update();
     assertThrows(RuntimeException.class, () -> schedules.list(actor));

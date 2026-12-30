@@ -126,8 +126,8 @@ public class ChatSpaceRevocations {
                 """
         select s.id,c.owner_user_id from schedule s join schedule_creation c on c.schedule_id=s.id
         left join space_folder f on f.id=s.folder_id
-        left join schedule_thread_placement i on i.thread_id=s.thread_id
-        where c.owner_user_id=:member and s.enabled and coalesce(s.root_space_id,f.space_id,i.space_id)=:space
+        left join space_session p on p.session_id=s.session_id
+        where c.owner_user_id=:member and s.enabled and coalesce(s.root_space_id,f.space_id,p.space_id)=:space
         order by s.id for update of s
         """)
             .param("member", memberId)
@@ -176,9 +176,9 @@ public class ChatSpaceRevocations {
 
   private static String assetDependency(boolean environment) {
     return environment
-        ? "(s.environment_id=:asset or exists (select 1 from schedule_thread_placement i"
-            + " where i.thread_id=s.thread_id"
-            + " and i.environment_id=:asset))"
+        ? "(s.environment_id=:asset or exists (select 1 from space_session p"
+            + " where p.session_id=s.session_id"
+            + " and p.environment_id=:asset))"
         : "s.agent_id=:asset";
   }
 
@@ -251,7 +251,7 @@ public class ChatSpaceRevocations {
             .list();
     for (var row : rows) {
       jdbc.sql(
-              "update schedule set enabled=false,root_space_id=null,folder_id=null,thread_id=null,version=version+1,updated_at=current_timestamp where id=:id")
+              "update schedule set enabled=false,root_space_id=null,folder_id=null,session_id=null,thread_id=null,version=version+1,updated_at=current_timestamp where id=:id")
           .param("id", row.id())
           .update();
       scheduleWork.delete(row.id());

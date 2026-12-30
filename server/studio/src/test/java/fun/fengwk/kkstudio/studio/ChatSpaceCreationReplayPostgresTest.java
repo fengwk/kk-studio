@@ -1031,7 +1031,9 @@ class ChatSpaceCreationReplayPostgresTest {
         () -> dispatcher.run(actor, schedule.id(), request));
     var reserved = target(key, "PREPARING");
     expire(key);
-    jdbc.sql("update schedule set version=version+1 where id=?").param(schedule.id()).update();
+    jdbc.sql("update schedule set updated_at=current_timestamp,version=version+1 where id=?")
+        .param(schedule.id())
+        .update();
     try (var peer = newNode()) {
       assertReason(
           "IDEMPOTENCY_KEY_REUSED",

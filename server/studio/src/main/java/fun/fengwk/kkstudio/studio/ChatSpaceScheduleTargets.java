@@ -153,7 +153,10 @@ class ChatSpaceScheduleTargets {
         .orElseThrow(ChatSpaceScheduleRules::notFound);
   }
 
-  Long requireTarget(Long actor, @Nullable Long spaceId, Long agentId, ScheduleTarget target) {
+  record TargetPlacement(Long spaceId, @Nullable Long sessionId) {}
+
+  TargetPlacement requireTarget(
+      Long actor, @Nullable Long spaceId, Long agentId, ScheduleTarget target) {
     if (agentId == null
         || agentId <= 0
         || target == null
@@ -204,7 +207,7 @@ class ChatSpaceScheduleTargets {
         throw DomainException.conflict(
             "LOCAL_ENVIRONMENT_MISMATCH", "Local Agent is bound to another Environment");
       }
-      return spaceId;
+      return new TargetPlacement(spaceId, null);
     }
     Long session = source == null ? null : source.sessionId();
     if (session != null) {
@@ -214,7 +217,7 @@ class ChatSpaceScheduleTargets {
     var grant = lockTarget(actor, spaceId, session, agentId, target, false);
     var agent = resolveAgent(agentId, grant);
     TurnPreparation.requireBoundEnvironment(agent, grant.placement());
-    return spaceId;
+    return new TargetPlacement(spaceId, session);
   }
 
   @Nullable ThreadState source(ScheduleTarget target) {

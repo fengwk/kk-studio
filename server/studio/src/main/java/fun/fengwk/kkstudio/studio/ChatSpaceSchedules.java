@@ -120,12 +120,12 @@ public class ChatSpaceSchedules {
               .find(actor, saved.scheduleId(), false)
               .orElseThrow(ChatSpaceSchedules::deletedSchedule));
     }
-    Long spaceId = targets.requireTarget(actor, draft.target().spaceId(), draft.agentId(), target);
+    var placement = targets.requireTarget(actor, draft.target().spaceId(), draft.agentId(), target);
     Instant due = draft.enabled() ? requireFuture(trigger, draft.timeZone(), initialNext) : null;
     var result =
         new ScheduleDefinition(
             id,
-            spaceId,
+            placement.spaceId(),
             ChatSpaceScheduleRules.title(draft.title()),
             draft.message(),
             draft.enabled(),
@@ -136,7 +136,7 @@ public class ChatSpaceSchedules {
             target,
             due,
             1);
-    repository.insert(result);
+    repository.insert(result, placement.sessionId());
     refreshWork(result);
     ChatSpaceScheduleRules.changed(notifications, actor);
     return ScheduleMappings.toDto(result);
@@ -197,7 +197,7 @@ public class ChatSpaceSchedules {
         patch.target() != null
             ? patch.target().spaceId()
             : target.type() == ScheduleTargetType.NEW_SESSION ? snapshot.chatSpaceId() : null;
-    Long spaceId = targets.requireTarget(actor, requestedSpace, agentId, target);
+    var placement = targets.requireTarget(actor, requestedSpace, agentId, target);
     ScheduleDefinition locked =
         repository.find(actor, id, true).orElseThrow(ChatSpaceScheduleRules::notFound);
     ChatSpaceScheduleRules.requireVersion(locked, expectedVersion);
@@ -220,7 +220,7 @@ public class ChatSpaceSchedules {
     var updated =
         new ScheduleDefinition(
             id,
-            spaceId,
+            placement.spaceId(),
             newTitle,
             message,
             enabled,
@@ -231,7 +231,7 @@ public class ChatSpaceSchedules {
             target,
             due,
             locked.version() + 1);
-    repository.update(updated);
+    repository.update(updated, placement.sessionId());
     refreshWork(updated);
     ChatSpaceScheduleRules.changed(notifications, actor);
     return ScheduleMappings.toDto(updated);
