@@ -91,6 +91,7 @@ class GeminiProviderGoldenTest {
     }
     RecordingStreamHandler handler =
         ScriptedProvider.call(descriptor(), plainRequest(), sse.toArray(new ServerSentEvent[0]));
+    assertEquals(1, handler.errors().size() + handler.completions().size(), name);
     if (!handler.errors().isEmpty()) {
       ProviderException error = handler.errors().get(0);
       out.append("error ").append(error.kind()).append(' ').append(error.getMessage()).append('\n');

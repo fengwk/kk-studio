@@ -41,6 +41,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -225,64 +226,70 @@ class GeminiModelProviderIntegrationTest {
   @Test
   void clientCancellationMidStreamStopsDelivery() throws Exception {
     CountDownLatch clientCancelled = new CountDownLatch(1);
-    CountDownLatch serverAttemptedLateFrames = new CountDownLatch(1);
+    CompletableFuture<Void> lateFrames = new CompletableFuture<>();
     server.createContext(
         "/models/gemini-2.5-flash:streamGenerateContent",
         exchange -> {
-          exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
-          exchange.sendResponseHeaders(200, 0);
-          try (OutputStream os = exchange.getResponseBody()) {
+          try (exchange) {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            OutputStream os = exchange.getResponseBody();
             os.write(
                 "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"first\"}]}}]}\n\n"
                     .getBytes(StandardCharsets.UTF_8));
             os.flush();
 
             // 等服务端确认客户端已取消，再补发后续帧：这些帧必须被静默丢弃
-            clientCancelled.await(5, TimeUnit.SECONDS);
-            os.write(
-                ("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"second\"}]},"
-                        + "\"finishReason\":\"STOP\"}]}\n\n")
-                    .getBytes(StandardCharsets.UTF_8));
-            os.flush();
-            os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
-            os.flush();
-          } catch (Exception ignored) {
-            // 取消导致连接提前断开属于预期行为
-          } finally {
-            serverAttemptedLateFrames.countDown();
+            assertTrue(clientCancelled.await(5, TimeUnit.SECONDS), "client did not cancel");
+            try {
+              os.write(
+                  ("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"second\"}]},"
+                          + "\"finishReason\":\"STOP\"}]}\n\n")
+                      .getBytes(StandardCharsets.UTF_8));
+              os.flush();
+              os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+              os.flush();
+            } catch (IOException disconnected) {
+              // 仅取消后的晚帧允许因断流写入失败。
+            }
+          } catch (Throwable failure) {
+            lateFrames.completeExceptionally(failure);
+            return;
           }
+          lateFrames.complete(null);
         });
 
     List<ProviderStreamEvent> deltas = new CopyOnWriteArrayList<>();
     AtomicInteger terminals = new AtomicInteger();
     GeminiModelProvider provider = new GeminiModelProvider(transport, createDescriptor(), "k");
-    provider.stream(
-        createRequest(),
-        new ProviderStreamHandler() {
-          @Override
-          public void onEvent(ProviderStreamEvent event) {
-            deltas.add(event);
-            // 取消即中断调用线程：传输器关闭连接并以 CANCELLED 静默返回。
-            Thread.currentThread().interrupt();
-            clientCancelled.countDown();
-          }
+    boolean interrupted;
+    try {
+      provider.stream(
+          createRequest(),
+          new ProviderStreamHandler() {
+            @Override
+            public void onEvent(ProviderStreamEvent event) {
+              deltas.add(event);
+              // 取消即中断调用线程：传输器关闭连接并以 CANCELLED 静默返回。
+              Thread.currentThread().interrupt();
+              clientCancelled.countDown();
+            }
 
-          @Override
-          public void onError(ProviderException error) {
-            terminals.incrementAndGet();
-          }
+            @Override
+            public void onError(ProviderException error) {
+              terminals.incrementAndGet();
+            }
 
-          @Override
-          public void onComplete(ProviderCompletion completion) {
-            terminals.incrementAndGet();
-          }
-        });
-
-    assertTrue(Thread.interrupted(), "cancellation must leave the interrupt flag for the caller");
-    assertTrue(clientCancelled.await(5, TimeUnit.SECONDS));
-    assertTrue(
-        serverAttemptedLateFrames.await(5, TimeUnit.SECONDS),
-        "server must have attempted to deliver frames after cancel");
+            @Override
+            public void onComplete(ProviderCompletion completion) {
+              terminals.incrementAndGet();
+            }
+          });
+    } finally {
+      interrupted = Thread.interrupted();
+    }
+    lateFrames.get(5, TimeUnit.SECONDS);
+    assertTrue(interrupted, "cancellation must leave the interrupt flag for the caller");
     assertEquals(1, deltas.size());
     assertEquals("first", ((ProviderStreamEvent.TextDelta) deltas.get(0)).text());
     assertEquals(0, terminals.get());

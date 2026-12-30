@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.model.provider.impl.gemini;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.AfterEach;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelProvider;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderEndpoint;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
@@ -186,10 +188,18 @@ class GeminiSecurityTest {
         assertThrows(
             ProviderException.class,
             () -> accumulator.handleEvent("invalid_json_with_secret_" + sensitiveData));
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, sseEx.kind());
+    assertNull(sseEx.getCause());
     assertEquals("malformed SSE data JSON", sseEx.getMessage());
     assertFalse(sseEx.getMessage().contains(sensitiveData));
 
-    // 3. Media URI 解析异常脱敏
+    assertMediaFailure(
+        desc, "ftp://secret_" + sensitiveData, "media fileUri scheme must be http, https or gs");
+    assertMediaFailure(
+        desc, "https://example.invalid/%zz" + sensitiveData, "invalid media source URI");
+  }
+
+  private static void assertMediaFailure(ProviderDescriptor desc, String source, String message) {
     ProviderRequest reqInvalidMedia =
         new ProviderRequest(
             dummyModel(),
@@ -199,14 +209,15 @@ class GeminiSecurityTest {
             List.of(
                 new ProviderMessage(
                     ProviderMessageRole.USER,
-                    List.of(new ProviderImageBlock("image/png", "ftp://secret_" + sensitiveData)))),
+                    List.of(new ProviderImageBlock("image/png", source)))),
             List.of(),
             ProviderCacheControl.none());
     GeminiRequestEncoder encoder = new GeminiRequestEncoder();
     ProviderException mediaEx =
         assertThrows(ProviderException.class, () -> encoder.encode(reqInvalidMedia, desc));
-    assertEquals("media fileUri scheme must be http, https or gs", mediaEx.getMessage());
-    assertFalse(mediaEx.getMessage().contains(sensitiveData));
+    assertEquals(ProviderErrorKind.INVALID_REQUEST, mediaEx.kind());
+    assertEquals(message, mediaEx.getMessage());
+    assertNull(mediaEx.getCause());
   }
 
   private static ModelProvider createProvider(

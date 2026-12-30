@@ -333,18 +333,25 @@ class GeminiModelProviderUnitTest {
   @Test
   void handlerFailureIsTerminalAndPropagates() {
     Recording deltaFailure = new Recording();
-    deltaFailure.failOnEvent = true;
-    assertThrows(
-        ProviderException.class,
-        () ->
-            new GeminiModelProvider(
-                    ScriptedSseTransport.events(
-                        new ServerSentEvent(
-                            null,
-                            "{\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"x\"}]}}]}")),
-                    descriptor,
-                    "k")
-                .stream(request, deltaFailure));
+    ProviderException failure =
+        new ProviderException(ProviderErrorKind.INVALID_REQUEST, "handler failed");
+    deltaFailure.eventFailure = failure;
+    ProviderException thrown =
+        assertThrows(
+            ProviderException.class,
+            () ->
+                new GeminiModelProvider(
+                        ScriptedSseTransport.events(
+                            new ServerSentEvent(null, CHUNK_HI),
+                            new ServerSentEvent(
+                                null,
+                                "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"next\"}]},\"finishReason\":\"STOP\"}]}")),
+                        descriptor,
+                        "k")
+                    .stream(request, deltaFailure));
+    assertSame(failure, thrown);
+    assertEquals(1, deltaFailure.eventCount);
+    assertNull(deltaFailure.completion);
     assertTrue(deltaFailure.errors.isEmpty());
   }
 
@@ -416,12 +423,14 @@ class GeminiModelProviderUnitTest {
   private static final class Recording implements ProviderStreamHandler {
     final List<ProviderException> errors = new ArrayList<>();
     ProviderCompletion completion;
-    boolean failOnEvent;
+    ProviderException eventFailure;
+    int eventCount;
 
     @Override
     public void onEvent(ProviderStreamEvent event) {
-      if (failOnEvent) {
-        throw new ProviderException(ProviderErrorKind.INVALID_REQUEST, "handler failed");
+      eventCount++;
+      if (eventFailure != null) {
+        throw eventFailure;
       }
     }
 

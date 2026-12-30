@@ -133,6 +133,7 @@ class GeminiPrecisionRegressionTest {
             .get(0)
             .path("vendor_opaque");
     assertExactNumber(replayed.path("big"), "1e309");
+    assertExactNumber(replayed.path("tiny"), "1e-324");
     assertExactNumber(replayed.path("exact"), "0.1234567890123456789012345678");
     assertPreservedScale(replayed.path("ratio"), "1.10");
   }

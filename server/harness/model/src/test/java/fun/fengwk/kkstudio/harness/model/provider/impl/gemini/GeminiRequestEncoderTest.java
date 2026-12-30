@@ -1369,6 +1369,22 @@ class GeminiRequestEncoderTest {
     assertEquals(20, resp.get("result").get(1).asInt(0));
   }
 
+  @Test
+  void wrapsBooleanToolResultWithoutCoercion() {
+    for (boolean error : List.of(false, true)) {
+      ArrayNode parts = MAPPER.createArrayNode();
+      GeminiContentEncoder.encodeToolResultBlock(
+          parts,
+          new ProviderToolResultBlock(
+              "1", "fn1", List.of(new ProviderJsonBlock("false")), error, "{}"));
+      ObjectNode expected = MAPPER.createObjectNode().put("result", false);
+      if (error) {
+        expected.put("error", true);
+      }
+      assertEquals(expected, parts.get(0).path("functionResponse").path("response"));
+    }
+  }
+
   /** 验证包含多个 text 与 JSON 块的工具结果按原有顺序组织在有序 results 数组中。 */
   @Test
   void encodesToolResultBlocks_multipleTextAndJson_usesOrderedResultsArray() throws Exception {

@@ -135,6 +135,17 @@ class GeminiAssistantReplayTest {
     assertEquals("answer", parts.get(1).path("text").asString(""));
     assertEquals("kept", parts.get(1).path("extra").asString(""));
     assertEquals("sig-1", parts.get(1).path("thoughtSignature").asString(""));
+
+    textFields.putObject("functionCall").put("name", "t").putObject("args");
+    ProviderTextBlock conflicting =
+        new ProviderTextBlock("answer", data("sig-1", null, textFields));
+    ProviderException failure =
+        assertThrows(
+            ProviderException.class,
+            () ->
+                GeminiAssistantReplay.buildParts(
+                    descriptor(), MODEL_ID, List.of(thinking, conflicting)));
+    assertEquals(ProviderErrorKind.INVALID_REQUEST, failure.kind());
   }
 
   /** tool call 的 functionCall 扩展字段原位回放，id/name/args 来自 durable 事实。 */
@@ -219,11 +230,15 @@ class GeminiAssistantReplayTest {
     assertFalse(
         GeminiAssistantReplay.validateReplayPayload(
             payloadWithFunctionCall("t", NODES.objectNode()),
-            List.of(new ProviderToolCallBlock(new ProviderToolCall("c1", "other", "{}")))));
+            List.of(new ProviderToolCallBlock(new ProviderToolCall("1", "other", "{}")))));
+    List<ProviderContentBlock> calls =
+        List.of(new ProviderToolCallBlock(new ProviderToolCall("1", "t", "{\"x\":1.00}")));
+    assertTrue(
+        GeminiAssistantReplay.validateReplayPayload(
+            payloadWithFunctionCall("t", NODES.objectNode().put("x", 1.0)), calls));
     assertFalse(
         GeminiAssistantReplay.validateReplayPayload(
-            payloadWithFunctionCall("t", NODES.objectNode()),
-            List.of(new ProviderToolCallBlock(new ProviderToolCall("c1", "t", "{\"x\":1}")))));
+            payloadWithFunctionCall("t", NODES.objectNode().put("x", 2.0)), calls));
     assertFalse(
         GeminiAssistantReplay.validateReplayPayload(
             payloadWithFunctionCall("t", NODES.objectNode()), List.of()));
@@ -286,7 +301,7 @@ class GeminiAssistantReplayTest {
   }
 
   private static ObjectNode payloadWithFunctionCall(String name, JsonNode args) {
-    ObjectNode functionCall = NODES.objectNode().put("name", name);
+    ObjectNode functionCall = NODES.objectNode().put("name", name).put("id", "1");
     functionCall.set("args", args);
     return payloadWithPart(NODES.objectNode().set("functionCall", functionCall));
   }
