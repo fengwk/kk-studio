@@ -210,7 +210,7 @@ class HttpBoundaryConfigurationTest {
     for (String id : List.of("9007199254740992", "9007199254740993", "9223372036854775807")) {
       mvc.perform(get("/entities/" + id))
           .andExpect(status().isOk())
-          .andExpect(content().string(id));
+          .andExpect(content().string("\"" + id + "\""));
     }
     for (String invalid : List.of("0", "01", "+1", "-1", "1e3", "１", "9223372036854775808")) {
       mvc.perform(get("/entities/" + invalid)).andExpect(status().isBadRequest());
