@@ -29,7 +29,9 @@ final class ExecutionThreadRenameOperation implements Operation {
 
   @Override
   public ExecutionResult execute(ExecutionRequest request) {
-    var scope = transactions.directory(request.execution(), request.authorized());
+    var scope =
+        transactions.directory(
+            request.execution(), request.execution().space(), request.authorized());
     if (scope.isEmpty()) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }

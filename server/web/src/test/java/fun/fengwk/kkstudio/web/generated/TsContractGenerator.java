@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.model.ModelPricing;
 import fun.fengwk.kkstudio.platform.catalog.dto.DecimalStringSerializer;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingRuleDTOSerializer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleRunOutcome;
 import fun.fengwk.kkstudio.studio.schedule.ScheduleTargetType;
@@ -830,9 +829,6 @@ final class TsContractGenerator {
     if (type == SpaceDirectoryInputs.User.class) {
       return "ChatSpaceDirectoryInputsUser";
     }
-    if (type == SpaceRelations.Role.class) {
-      return "ChatSpaceRelationsRole";
-    }
     if (type == ScheduleTargetType.class) {
       return "ChatSpaceScheduleTargetType";
     }
@@ -883,9 +879,6 @@ final class TsContractGenerator {
   private static String artifactSourceName(Class<?> type) {
     if (type == SpaceDirectoryInputs.User.class) {
       return SpaceDirectoryInputs.class.getPackageName() + ".ChatSpaceDirectoryInputs.User";
-    }
-    if (type == SpaceRelations.Role.class) {
-      return SpaceRelations.class.getPackageName() + ".ChatSpaceRelations.Role";
     }
     return javaName(type);
   }

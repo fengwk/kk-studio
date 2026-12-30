@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalDTO;
+import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillPackagePreviewDTO;
 import fun.fengwk.kkstudio.studio.dto.ChatSpaceScheduleDTO;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.generated.fixture.FixtureDTO;
@@ -180,15 +180,15 @@ class TsContractGeneratorTest {
                     "fun.fengwk.kkstudio.platform.harness.access",
                     "fun.fengwk.kkstudio.platform.catalog.skill.dto"),
                 List.of(ContractController.class),
-                List.of(SkillRemovalDTO.class))
+                List.of(SkillPackagePreviewDTO.class))
             .generate();
 
     assertTrue(generated.contains("export interface FixtureView"));
     assertTrue(generated.contains("export interface ChatSpaceScheduleDTO"));
     assertTrue(generated.contains("export interface ChatSpaceScheduleTargetDTO"));
     assertTrue(generated.contains("export type ChatSpaceScheduleTargetType"));
-    assertTrue(generated.contains("export interface SkillRemovalDTO"));
-    assertTrue(generated.contains("export interface SkillAgentDTO"));
+    assertTrue(generated.contains("export interface SkillPackagePreviewDTO"));
+    assertTrue(generated.contains("export interface SkillPreviewDTO"));
   }
 
   /** 测试意图：未标 Nullable 必填非空；ALWAYS 可空必出现；其余可空可缺省；Long 写成字符串，Instant 写成 epoch 毫秒。 */

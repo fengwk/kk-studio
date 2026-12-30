@@ -14,7 +14,6 @@ import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.bind.annotation.RestController;
 
-import fun.fengwk.kkstudio.platform.catalog.skill.dto.SkillRemovalDTO;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
 import java.io.IOException;
@@ -37,9 +36,6 @@ class TsContractArtifactTest {
   static final String ARTIFACT_RELATIVE_PATH = "client/web/src/shared/api/generated/contracts.ts";
 
   private static final List<String> CONTRACT_PACKAGES = List.of("fun.fengwk.kkstudio");
-
-  /** 嵌在错误响应 {@code errors} 上下文里、无法从处理方法签名发现的结构化载荷。 */
-  private static final List<Class<?>> ERROR_PAYLOAD_TYPES = List.of(SkillRemovalDTO.class);
 
   private static final boolean UPDATE = Boolean.getBoolean("kkstudio.contract.generation.update");
 
@@ -88,10 +84,7 @@ class TsContractArtifactTest {
 
   private static String generate() {
     return new TsContractGenerator(
-            StrictHttpJsonMapperTestSupport.get(),
-            CONTRACT_PACKAGES,
-            controllers(),
-            ERROR_PAYLOAD_TYPES)
+            StrictHttpJsonMapperTestSupport.get(), CONTRACT_PACKAGES, controllers(), List.of())
         .generate();
   }
 
