@@ -768,13 +768,14 @@ async function acceptSharedDocuments(browser, firstPage, first, lines, expect) {
   emit({ event: 'shared-recovery-draft-dirty' })
   await proceed()
 
-  for (const [label, view] of [['first', left], ['second', right]]) {
-    stage(`shared-close-dirty-${label}`)
-    await view.page.bringToFront()
-    await view.tab.hover()
-    await view.tab.locator('.tab-actions .codicon-close-small').click({ timeout: EDITOR_TIMEOUT })
-    await expect(view.tab).toHaveCount(0, { timeout: EDITOR_TIMEOUT })
-  }
+  stage('shared-close-dirty-first')
+  // The normal view close was issued by Studio while this peer's shared tab was still dirty.
+  await expect(left.tab).toHaveCount(0, { timeout: EDITOR_TIMEOUT })
+  stage('shared-close-dirty-second')
+  await right.page.bringToFront()
+  await right.tab.hover()
+  await right.tab.locator('.tab-actions .codicon-close-small').click({ timeout: EDITOR_TIMEOUT })
+  await expect(right.tab).toHaveCount(0, { timeout: EDITOR_TIMEOUT })
   await Promise.all([left.page.context().close(), right.page.context().close()])
   emit({ event: 'shared-old-workbenches-closed' })
 
@@ -1055,33 +1056,46 @@ async function run(config, lines) {
 
     if (config.scenario === 'dirty-close') {
       stage('dirty-editor')
-      const editor = await openEditableEditor(page, fileRow)
+      // Shared file edits can be acknowledged by the Daemon while the tab stays dirty.
+      // An untitled buffer is local for both close attempts, regardless of timing.
+      await page.locator('.part.editor').click({ position: { x: 12, y: 40 }, timeout: WORKBENCH_TIMEOUT })
+      await page.keyboard.press('F1')
+      const picker = page.locator('.quick-input-widget')
+      await picker.locator('input').fill('>File: New Untitled Text File', { timeout: EDITOR_TIMEOUT })
+      await picker.getByText('File: New Untitled Text File', { exact: true }).click({ timeout: EDITOR_TIMEOUT })
+      const tab = page.locator('.tab.active', { hasText: /^Untitled-1$/ })
+      await expect(tab).toBeVisible({ timeout: EDITOR_TIMEOUT })
+      await expect(page.locator('.tab')).toHaveCount(1, { timeout: EDITOR_TIMEOUT })
+      const editor = page.locator('.editor-group-container.active .editor-instance .view-lines:visible')
+      await expect(editor).toBeVisible({ timeout: EDITOR_TIMEOUT })
       emit({ event: 'editor-ready' })
       const ready = await lines.next()
       if (ready.done || JSON.parse(ready.value).continue !== true) throw namedError('ProtocolError')
       await focusEditor(page, editor)
-      await page.keyboard.press('End')
-      await page.keyboard.type(' dirty acceptance')
-      await waitForEditorText(page, 'dirty acceptance')
-      try {
-        await page.locator('.tab.dirty').first().waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
-      } catch (error) {
-        process.stderr.write(`tab classes: ${JSON.stringify(await page.locator('.tab').evaluateAll((tabs) => tabs.map((tab) => ({ class: tab.className, label: tab.getAttribute('aria-label') }))))}\n`)
-        throw error
+      await page.keyboard.type('dirty acceptance')
+      async function expectLocalDirty() {
+        await expect(editor).toContainText('dirty acceptance', { timeout: EDITOR_TIMEOUT })
+        await expect(tab).toHaveClass(/\bdirty\b/, { timeout: EDITOR_TIMEOUT })
       }
+      await expectLocalDirty()
       const cookies = await context.cookies()
       const cookie = cookies.find((item) => item.name === 'kk_ide_session')
       if (!cookie) throw namedError('MissingSessionCookie')
       emit({ event: 'dirty-ready', cookie: cookie.value })
       for (const choice of ['Cancel', "Don't Save"]) {
         stage('native-close-dialog')
-        const dialog = page.locator('.monaco-dialog-box').filter({ hasText: 'editable.txt' }).first()
+        const dialog = page.locator('.monaco-dialog-box').filter({ hasText: 'Untitled-1' })
         await dialog.waitFor({ state: 'visible', timeout: WORKBENCH_TIMEOUT })
         emit({ event: 'close-prompt' })
         const next = await lines.next()
         if (next.done || JSON.parse(next.value).continue !== true) throw namedError('ProtocolError')
         await dialog.getByRole('button', { name: choice, exact: true }).click()
         emit({ event: 'dialog-answered' })
+        if (choice === 'Cancel') {
+          await expect(dialog).toBeHidden({ timeout: EDITOR_TIMEOUT })
+          await expectLocalDirty()
+          emit({ event: 'dirty-retained' })
+        }
       }
       const next = await lines.next()
       if (next.done || JSON.parse(next.value).continue !== true) throw namedError('ProtocolError')
