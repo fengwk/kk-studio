@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.chatspace;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 
@@ -24,9 +23,9 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
-import java.util.function.Supplier;
 
 @Configuration(proxyBeanMethods = false)
 class ExecutionScheduleOperations {
@@ -47,15 +46,16 @@ class ExecutionScheduleOperations {
           "--workspace-mode",
           "--cwd",
           "--parent");
-  private final ChatSpaceSchedules schedules;
   private final ObjectMapper json;
   private final ExecutionTransactions transactions;
 
-  ExecutionScheduleOperations(
-      ChatSpaceSchedules schedules, ObjectMapper json, PlatformTransactionManager transactions) {
-    this.schedules = schedules;
+  ExecutionScheduleOperations(ExecutionTransactions transactions, ObjectMapper json) {
     this.json = json;
-    this.transactions = new ExecutionTransactions(transactions);
+    this.transactions = transactions;
+  }
+
+  private ExecutionResult success(Object value) {
+    return ExecutionOperations.success(json, value);
   }
 
   @Bean
@@ -63,37 +63,30 @@ class ExecutionScheduleOperations {
     return new Command(
         "schedule.list",
         false,
-        false,
         Set.of(),
         Set.of("--from", "--limit"),
-        (e, id, f) -> {
-          long limit = DecimalLongs.parsePositive(f.getOrDefault("--limit", "20"), "limit");
-          if (limit > 100) {
-            throw new IllegalArgumentException();
-          }
-          Long from = optionalId(f, "--from");
-          var rows =
-              schedules.list(e.actor(), e.space()).stream()
-                  .filter(s -> from == null || s.id() > from)
-                  .limit(limit + 1)
-                  .toList();
-          if (rows.size() <= limit) {
-            return Map.of("items", rows);
-          }
-          return Map.of(
-              "items", rows.subList(0, (int) limit), "nextFrom", rows.get((int) limit - 1).id());
-        });
+        (scope, id, f) ->
+            scope.list(
+                () -> page(f),
+                page ->
+                    success(
+                        page.nextFrom() == null
+                            ? Map.of("items", page.items())
+                            : Map.of("items", page.items(), "nextFrom", page.nextFrom()))));
+  }
+
+  private static ExecutionTransactions.SchedulePageRequest page(Map<String, String> f) {
+    long limit = DecimalLongs.parsePositive(f.getOrDefault("--limit", "20"), "limit");
+    if (limit > 100) {
+      throw new IllegalArgumentException();
+    }
+    return new ExecutionTransactions.SchedulePageRequest(optionalId(f, "--from"), (int) limit);
   }
 
   @Bean
   Operation scheduleInfo() {
     return new Command(
-        "schedule.info",
-        true,
-        false,
-        Set.of(),
-        Set.of(),
-        (e, id, f) -> schedules.info(e.actor(), e.space(), id));
+        "schedule.info", true, Set.of(), Set.of(), (scope, id, f) -> scope.info(id, this::success));
   }
 
   @Bean
@@ -101,29 +94,28 @@ class ExecutionScheduleOperations {
     return new Command(
         "schedule.create",
         false,
-        true,
         Set.of("--key", "--title", "--message", "--trigger", "--time-zone", "--agent", "--target"),
         Set.of("--enabled", "--thread", "--parent", "--environment", "--workspace-mode", "--cwd"),
-        (e, id, f) -> {
-          boolean enabled =
-              switch (f.getOrDefault("--enabled", "true")) {
-                case "true" -> true;
-                case "false" -> false;
-                default -> throw new IllegalArgumentException();
-              };
-          return schedules.create(
-              e.actor(),
-              e.space(),
-              ChatSpaceInput.uuid(f.get("--key")),
-              new ChatSpaceScheduleDraftDTO(
-                  f.get("--title"),
-                  f.get("--message"),
-                  enabled,
-                  trigger(f),
-                  f.get("--time-zone"),
-                  optionalId(f, "--agent"),
-                  target(f)));
-        });
+        (scope, id, f) -> scope.create(() -> creation(f), this::success));
+  }
+
+  private static ExecutionTransactions.ScheduleCreation creation(Map<String, String> f) {
+    boolean enabled =
+        switch (f.getOrDefault("--enabled", "true")) {
+          case "true" -> true;
+          case "false" -> false;
+          default -> throw new IllegalArgumentException();
+        };
+    return new ExecutionTransactions.ScheduleCreation(
+        ChatSpaceInput.uuid(f.get("--key")),
+        new ChatSpaceScheduleDraftDTO(
+            f.get("--title"),
+            f.get("--message"),
+            enabled,
+            trigger(f),
+            f.get("--time-zone"),
+            optionalId(f, "--agent"),
+            target(f)));
   }
 
   @Bean
@@ -131,27 +123,24 @@ class ExecutionScheduleOperations {
     return new Command(
         "schedule.modify",
         true,
-        true,
         VERSION,
         EDIT,
-        (e, id, f) -> {
-          if (f.size() == 1) {
-            throw new IllegalArgumentException();
-          }
-          return schedules.patch(
-              e.actor(),
-              e.space(),
-              id,
-              new ChatSpaceSchedulePatchDTO(
-                  f.get("--expect-version"),
-                  f.get("--title"),
-                  f.get("--message"),
-                  null,
-                  trigger(f),
-                  f.get("--time-zone"),
-                  optionalId(f, "--agent"),
-                  target(f)));
-        });
+        (scope, id, f) -> scope.patch(id, () -> patch(f), this::success));
+  }
+
+  private static ChatSpaceSchedulePatchDTO patch(Map<String, String> f) {
+    if (f.size() == 1) {
+      throw new IllegalArgumentException();
+    }
+    return new ChatSpaceSchedulePatchDTO(
+        f.get("--expect-version"),
+        f.get("--title"),
+        f.get("--message"),
+        null,
+        trigger(f),
+        f.get("--time-zone"),
+        optionalId(f, "--agent"),
+        target(f));
   }
 
   @Bean
@@ -168,16 +157,15 @@ class ExecutionScheduleOperations {
     return new Command(
         name,
         true,
-        true,
         VERSION,
         Set.of(),
-        (e, id, f) ->
-            schedules.patch(
-                e.actor(),
-                e.space(),
+        (scope, id, f) ->
+            scope.patch(
                 id,
-                new ChatSpaceSchedulePatchDTO(
-                    f.get("--expect-version"), null, null, enabled, null, null, null, null)));
+                () ->
+                    new ChatSpaceSchedulePatchDTO(
+                        f.get("--expect-version"), null, null, enabled, null, null, null, null),
+                this::success));
   }
 
   @Bean
@@ -185,14 +173,13 @@ class ExecutionScheduleOperations {
     return new Command(
         "schedule.remove",
         true,
-        true,
         VERSION,
         Set.of(),
-        (e, id, f) -> {
-          schedules.delete(
-              e.actor(), e.space(), id, ChatSpaceInput.version(f.get("--expect-version")));
-          return Map.of("id", id);
-        });
+        (scope, id, f) ->
+            scope.remove(
+                id,
+                () -> ChatSpaceInput.version(f.get("--expect-version")),
+                removed -> success(Map.of("id", removed))));
   }
 
   private static Long optionalId(Map<String, String> flags, String key) {
@@ -234,27 +221,21 @@ class ExecutionScheduleOperations {
   }
 
   private interface Action {
-    Object apply(Execution execution, Long id, Map<String, String> flags);
+    Optional<ExecutionResult> apply(
+        ExecutionTransactions.Schedules scope, Long id, Map<String, String> flags);
   }
 
   private final class Command implements Operation {
     private final String name;
     private final boolean subject;
-    private final boolean write;
     private final Set<String> required;
     private final Set<String> optional;
     private final Action action;
 
     Command(
-        String name,
-        boolean subject,
-        boolean write,
-        Set<String> required,
-        Set<String> optional,
-        Action action) {
+        String name, boolean subject, Set<String> required, Set<String> optional, Action action) {
       this.name = name;
       this.subject = subject;
-      this.write = write;
       this.required = required;
       this.optional = optional;
       this.action = action;
@@ -294,15 +275,9 @@ class ExecutionScheduleOperations {
         var flags =
             DelegationFlags.parse(
                 subject ? args.subList(1, args.size()) : args, required, optional);
-        Supplier<ExecutionResult> command =
-            () -> ExecutionOperations.success(json, action.apply(execution, id, flags));
-        if (write) {
-          return transactions.write(authorized, command);
-        }
-        ExecutionResult result = transactions.read(authorized, command);
-        return authorized.getAsBoolean()
-            ? result
-            : ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+        return action
+            .apply(transactions.schedules(execution, authorized), id, flags)
+            .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
       } catch (DomainException failure) {
         return ExecutionOperations.businessFailure(failure, args);
       } catch (IllegalArgumentException invalid) {

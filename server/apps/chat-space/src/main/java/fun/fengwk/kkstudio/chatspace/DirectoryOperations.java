@@ -3,14 +3,12 @@ package fun.fengwk.kkstudio.chatspace;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
-import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
@@ -18,30 +16,20 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Protocol adapters only. No operation accepts an actor or a space from the command line. */
 @Configuration(proxyBeanMethods = false)
 class DirectoryOperations {
-  private final ChatSpaceDirectory directory;
-  private final ChatSpaceSessions sessions;
-  private final ExecutionLookup executions;
   private final ExecutionTransactions transactions;
   private final ObjectMapper json;
 
-  DirectoryOperations(
-      ChatSpaceDirectory directory,
-      ChatSpaceSessions sessions,
-      ExecutionLookup executions,
-      PlatformTransactionManager transactions,
-      ObjectMapper json) {
-    this.directory = directory;
-    this.sessions = sessions;
-    this.executions = executions;
-    this.transactions = new ExecutionTransactions(transactions);
+  DirectoryOperations(ExecutionTransactions transactions, ObjectMapper json) {
+    this.transactions = transactions;
     this.json = json;
   }
 
@@ -104,41 +92,45 @@ class DirectoryOperations {
 
       @Override
       public ExecutionResult execute(Execution execution, List<String> args) {
-        return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+        return execute(execution, null, args, null);
       }
 
       @Override
       public ExecutionResult execute(
           Execution execution, Long executionId, List<String> args, String invocationId) {
-        if (executionId == null
-            || executionId <= 0
-            || execution.space() == null
-            || execution.actor() == null) {
-          return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-        }
-        Supplier<Object> action;
-        try {
-          action = parse(name, execution.actor(), execution.space(), args);
-        } catch (IllegalArgumentException invalid) {
-          return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
-        }
-        BooleanSupplier authorized =
-            () -> executions.find(executionId).filter(execution::equals).isPresent();
-        Supplier<ExecutionResult> command = () -> ExecutionOperations.success(json, action.get());
-        return name.equals("trash.list")
-            ? transactions.read(authorized, command)
-            : transactions.write(authorized, command);
+        return transactions
+            .directory(execution, executionId)
+            .flatMap(scope -> dispatch(name, scope, args))
+            .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
       }
     };
   }
 
-  private Supplier<Object> parse(String name, Long actor, Long space, List<String> args) {
+  private Optional<ExecutionResult> dispatch(
+      String name, ExecutionTransactions.Directory scope, List<String> args) {
+    Supplier<Optional<ExecutionResult>> action;
+    try {
+      action = parse(name, scope, args);
+    } catch (IllegalArgumentException invalid) {
+      return Optional.of(
+          ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS));
+    }
+    return action.get();
+  }
+
+  private Supplier<Optional<ExecutionResult>> parse(
+      String name, ExecutionTransactions.Directory scope, List<String> args) {
+    boolean group = name.startsWith("group.");
+    Function<Long, ExecutionResult> receipt =
+        id ->
+            ExecutionOperations.success(
+                json, Map.of(group ? "groupId" : "sessionId", id.toString()));
     if (name.equals("group.create")) {
       var options = options(args, Set.of("--name", "--parent"));
       var command =
           new ChatSpaceDirectory.CreateGroup(
               parent(options.getOrDefault("--parent", "root")), required(options, "--name"));
-      return () -> Map.of("groupId", directory.createGroup(actor, space, command).id().toString());
+      return () -> scope.createGroup(command, receipt);
     }
     if (name.equals("trash.list")) {
       var options = options(args, Set.of("--from", "--limit"));
@@ -148,27 +140,31 @@ class DirectoryOperations {
         throw new IllegalArgumentException();
       }
       return () ->
-          Map.of(
-              "sessions",
-              sessions.trash(actor, space, from, (int) limit).stream()
-                  .map(
-                      item ->
-                          Map.of(
-                              "sessionId",
-                              item.sessionId().toString(),
-                              "title",
-                              item.title(),
-                              "position",
-                              item.position()))
-                  .toList());
+          scope.trash(
+              from,
+              (int) limit,
+              items ->
+                  ExecutionOperations.success(
+                      json,
+                      Map.of(
+                          "sessions",
+                          items.stream()
+                              .map(
+                                  item ->
+                                      Map.of(
+                                          "sessionId",
+                                          item.sessionId().toString(),
+                                          "title",
+                                          item.title(),
+                                          "position",
+                                          item.position()))
+                              .toList())));
     }
     if (args.isEmpty()) {
       throw new IllegalArgumentException();
     }
     Long id = DecimalLongs.parsePositive(args.getFirst(), "id");
     var flags = args.subList(1, args.size());
-    boolean group = name.startsWith("group.");
-    Runnable action;
     switch (name) {
       case "group.rename", "session.rename" -> {
         String field = group ? "name" : "title";
@@ -176,10 +172,7 @@ class DirectoryOperations {
         var command =
             new ChatSpaceDirectory.Rename(
                 id, required(values, "--" + field), required(values, "--expect-" + field));
-        action =
-            group
-                ? () -> directory.renameGroup(actor, space, command)
-                : () -> sessions.rename(actor, space, command);
+        return () -> scope.rename(group, command, receipt);
       }
       case "group.move", "session.move" -> {
         var values = options(flags, Set.of("--to", "--expect-parent", "--before", "--after"));
@@ -193,28 +186,23 @@ class DirectoryOperations {
                 parent(required(values, "--expect-parent")),
                 optionalId(values.get("--before")),
                 optionalId(values.get("--after")));
-        action =
-            group
-                ? () -> directory.moveGroup(actor, space, command)
-                : () -> directory.moveSession(actor, space, command);
+        return () -> scope.move(group, command, receipt);
       }
       case "group.remove", "session.remove" -> {
         if (!flags.isEmpty()) {
           throw new IllegalArgumentException();
         }
-        action =
-            group
-                ? () -> directory.deleteGroup(actor, space, id)
-                : () -> sessions.removeCurrent(actor, space, id);
+        return () -> scope.remove(group, id, receipt);
       }
       case "trash.restore" -> {
         var values = options(flags, Set.of("--to"));
         var command = new ChatSpaceSessions.Restore(id, parent(required(values, "--to")));
-        action = () -> sessions.restore(actor, space, command);
+        return () -> scope.restore(command, receipt);
       }
       case "trash.delete" -> {
         if (flags.isEmpty()) {
-          return () -> preview(sessions.inspectDelete(actor, space, id));
+          return () ->
+              scope.inspectDelete(id, value -> ExecutionOperations.success(json, preview(value)));
         }
         UUID token =
             Uuids.parseCanonicalOrNull(
@@ -222,17 +210,10 @@ class DirectoryOperations {
         if (token == null) {
           throw new IllegalArgumentException();
         }
-        action =
-            () ->
-                sessions.deletePermanently(
-                    actor, space, new ChatSpaceSessions.ConfirmedDelete(id, token));
+        return () -> scope.delete(new ChatSpaceSessions.ConfirmedDelete(id, token), receipt);
       }
       default -> throw new IllegalArgumentException();
     }
-    return () -> {
-      action.run();
-      return Map.of(group ? "groupId" : "sessionId", id.toString());
-    };
   }
 
   private static Object preview(ChatSpaceSessions.DeleteScope preview) {
