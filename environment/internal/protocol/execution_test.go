@@ -39,7 +39,7 @@ func TestInvokeExecutionCWDValidation(t *testing.T) {
 
 func TestExecutionEnvelopeValidation(t *testing.T) {
 	identity := &ExecutionIdentity{ExecutionId: 9007199254740995, ControlId: 9007199254740996, Cwd: "/workspace"}
-	valid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{Execution: identity, Operation: "env.list"}})
+	valid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{Execution: identity, Operation: "space.show"}})
 	if _, err := MarshalEnvelope(valid); err != nil {
 		t.Fatalf("valid execution call rejected: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestPluginTransferExecutionValidation(t *testing.T) {
 		{name: "invalid operation id", transfer: &PluginTransfer{OperationId: "not-a-uuid", Phase: PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}, operation: "mcp.call", args: validArgs},
 		{name: "invalid phase", transfer: &PluginTransfer{OperationId: transfer.OperationId, Phase: PluginTransferPhase(99)}, operation: "mcp.call", args: validArgs},
 		{name: "missing reserve metadata", transfer: transfer, operation: "mcp.call", args: []string{"user:team.server", "--tool", "send"}},
-		{name: "non plugin operation", transfer: transfer, operation: "env.list", args: validArgs},
+		{name: "non plugin operation", transfer: transfer, operation: "space.show"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

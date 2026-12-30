@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/fengwk/kk-studio/environment/internal/capability"
 	"github.com/fengwk/kk-studio/environment/internal/config"
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/lsp"
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/native"
@@ -32,13 +33,6 @@ import (
 )
 
 func TestProductionExecutionOperationRegistration(t *testing.T) {
-	seenOperations := make(map[string]bool)
-	for _, operation := range studioExecutionOperations {
-		if seenOperations[operation] {
-			t.Fatalf("duplicate Studio execution operation registration %q", operation)
-		}
-		seenOperations[operation] = true
-	}
 	registrations := productionRegistrations(
 		config.DaemonConfig{},
 		productionAssembly{},
@@ -60,17 +54,24 @@ func TestProductionExecutionOperationRegistration(t *testing.T) {
 			t.Errorf("%s advertised version = %d, want registered %d", name, got, version)
 		}
 	}
-	for _, operation := range []string{"space.list", "user.inspect", "thread.status"} {
-		for _, name := range []string{"local-agent", "process.exec"} {
-			if !slices.Contains(byName[name].Operations, operation) {
-				t.Errorf("%s must register %s", name, operation)
-			}
+	studio := append(executionipc.StudioExecutionOperations(), "mcp.call", "mcp.list")
+	want := map[string][]string{
+		"local-agent":  studio,
+		"process.exec": studio,
+		"exec":         {"env.exec"},
+		"file":         {"env.cp", "resource.download"},
+	}
+	for _, registration := range registrations {
+		got, expected := slices.Clone(registration.Operations), slices.Clone(want[registration.Name])
+		slices.Sort(got)
+		slices.Sort(expected)
+		if !slices.Equal(got, expected) {
+			t.Errorf("%s execution operations = %v, want %v", registration.Name, got, expected)
 		}
-		for _, name := range []string{"exec", "file"} {
-			if slices.Contains(byName[name].Operations, operation) {
-				t.Errorf("%s must not register %s", name, operation)
-			}
-		}
+		delete(want, registration.Name)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing execution capability registrations: %v", want)
 	}
 }
 

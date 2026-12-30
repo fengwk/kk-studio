@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
-	"github.com/fengwk/kk-studio/environment/internal/id"
 	"io"
 	"os"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/capability"
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/localagent"
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
@@ -88,6 +88,8 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		Skills:          skills,
 		Register: func(c *ControlConnection) []capability.Registration {
 			switch mode {
+			case "execution-studio", "execution-env":
+				return executionInteropRegistrations(mode)
 			case "grant-replay", "grant-renewal":
 				return []capability.Registration{{Name: "file", Version: capability.Version("file")}}
 			case "local-turn-reject", "local-turn-drop":
@@ -176,6 +178,10 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	}
 	writePeerFile(t, os.Getenv("DAEMON_REGISTRATION_READY_FILE"), []byte("accepted"))
 
+	if mode == "execution-studio" || mode == "execution-env" {
+		checkExecutionInterop(t, ctx, connection, environmentID, mode)
+		return
+	}
 	if localTurns != nil {
 		serveRejectedLocalTurns(t, ctx, connection, mode == "local-turn-drop")
 		return

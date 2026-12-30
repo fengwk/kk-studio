@@ -60,6 +60,10 @@ func TestDelegateExecutionContract(t *testing.T) {
 		{[]string{"session", "fork", "4", "--at", "6", "--title", "Fork", "--environment", "2", "--workspace-mode", "EXISTING", "--cwd", identity.CWD, "--key", key}, []string{"4", "--at", "6", "--cwd", identity.CWD, "--environment", "2", "--key", key, "--title", "Fork", "--workspace-mode", "EXISTING"}, false},
 		{[]string{"thread", "branch", "10", "--at", "11", "--name", "Alternative", "--message", "one\r\n\ttwo", "--key", key}, []string{"10", "--at", "11", "--key", key, "--message", "one\r\n\ttwo", "--name", "Alternative"}, false},
 		{[]string{"thread", "wait", "10", "--key", key, "--timeout", "0"}, []string{"10", "--key", key, "--timeout", "0"}, false},
+		{[]string{"thread", "approve", "10", "--interaction", "11"}, []string{"10", "--interaction", "11", "--key", "GENERATED"}, true},
+		{[]string{"thread", "deny", "10", "--interaction", "11", "--key", key}, []string{"10", "--interaction", "11", "--key", key}, false},
+		{[]string{"thread", "answer", "10", "--interaction", "11", "--answers", `{"answers":[]}`}, []string{"10", "--answers", `{"answers":[]}`, "--interaction", "11", "--key", "GENERATED"}, true},
+		{[]string{"thread", "decline", "10", "--key", key, "--interaction", "11"}, []string{"10", "--interaction", "11", "--key", key}, false},
 		{[]string{"group", "move", "10", "--to", "root", "--expect-parent", "11", "--before", "12"}, []string{"10", "--before", "12", "--expect-parent", "11", "--to", "root"}, false},
 		{[]string{"trash", "delete", "10", "--confirmation", "server-token"}, []string{"10", "--confirmation", "server-token"}, false},
 	} {
@@ -82,6 +86,8 @@ func TestDelegateExecutionContract(t *testing.T) {
 
 	before := calls.Load()
 	for _, args := range [][]string{
+		{"thread", "answer", "10", "--interaction", "11", "--answers", `{"question":"unwrapped"}`},
+		{"thread", "approve", "10", "--interaction", "11", "--key", "invalid"},
 		{"workspace", "inspect", "0"}, {"workspace", "inspect", "01"}, {"workspace", "inspect", "+1"},
 		{"workspace", "inspect", "9223372036854775808"}, {"workspace", "inspect", " 1"},
 		{"workspace", "inspect", key}, {"workspace", "checkpoint", "10"},
