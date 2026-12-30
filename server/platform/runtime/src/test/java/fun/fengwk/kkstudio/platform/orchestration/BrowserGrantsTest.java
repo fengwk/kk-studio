@@ -48,7 +48,7 @@ class BrowserGrantsTest {
     var registry = mock(DaemonGrantRegistry.class);
     when(server.grantRegistry()).thenReturn(registry);
     var grants = new BrowserGrants(accounts, provider);
-    var owner = new Owner(nextId(), nextId(), UUID.randomUUID());
+    var owner = new Owner(nextId(), UUID.randomUUID(), UUID.randomUUID());
     var apply = mock(Runnable.class);
     assertThrows(
         DomainException.class,
@@ -73,11 +73,11 @@ class BrowserGrantsTest {
     var registry = mock(DaemonGrantRegistry.class);
     when(server.grantRegistry()).thenReturn(registry);
     Long user = nextId();
-    Long login = nextId();
+    UUID login = UUID.randomUUID();
     var file = new Owner(user, login, UUID.randomUUID());
     var ide = new Owner(user, login, UUID.randomUUID());
-    var active = new Owner(user, nextId(), file.holderId());
-    var other = new Owner(nextId(), nextId(), file.holderId());
+    var active = new Owner(user, UUID.randomUUID(), file.holderId());
+    var other = new Owner(nextId(), UUID.randomUUID(), file.holderId());
     var studio = new Owner(user, null, file.holderId());
     var env = new EnvironmentId(nextId());
     var first = new Entry(env, "first", file, grant("file"));
@@ -125,8 +125,8 @@ class BrowserGrantsTest {
     var accounts = mock(StudioAccountService.class);
     var registry = mock(DaemonGrantRegistry.class);
     var grants = new BrowserGrants(accounts, mock(ObjectProvider.class));
-    var failed = new Owner(nextId(), nextId(), UUID.randomUUID());
-    var active = new Owner(nextId(), nextId(), UUID.randomUUID());
+    var failed = new Owner(nextId(), UUID.randomUUID(), UUID.randomUUID());
+    var active = new Owner(nextId(), UUID.randomUUID(), UUID.randomUUID());
     var env = EnvironmentId.of(nextId());
     grants.reconcile(
         registry,

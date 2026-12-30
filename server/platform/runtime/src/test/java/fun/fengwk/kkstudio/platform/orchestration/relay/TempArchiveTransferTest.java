@@ -102,13 +102,7 @@ class TempArchiveTransferTest {
     when(file.input()).thenReturn(new ByteArrayInputStream(content));
     StorageUploadService uploads = mock(StorageUploadService.class);
     StagedUpload staged =
-        new StagedUpload(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            "archive.txt",
-            "text/plain",
-            content.length,
-            sha256);
+        new StagedUpload(nextId(), nextId(), "archive.txt", "text/plain", content.length, sha256);
     when(uploads.stageTemp(
             source.filename(),
             source.mediaType(),

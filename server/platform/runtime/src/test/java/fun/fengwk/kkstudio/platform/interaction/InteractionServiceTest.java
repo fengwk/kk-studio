@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /** 人工交互写入必须先锁 Chat Space 回合授权，再调用 turn-scoped Runtime API。 */
 class InteractionServiceTest {
@@ -62,11 +63,17 @@ class InteractionServiceTest {
   void submitsTurnScopedInputAfterAuthorization() {
     TurnToolInputSubmissionCommand command =
         new TurnToolInputSubmissionCommand(
-            id(100), id(999), id(103), id(101), id(102), false, List.of(List.of("ans")));
+            id(100), id(999), id(103), id(101), new UUID(0, 102), false, List.of(List.of("ans")));
     ToolInputAcceptance expected = mock(ToolInputAcceptance.class);
     TurnToolInputSubmissionCommand authenticated =
         new TurnToolInputSubmissionCommand(
-            id(100), PRINCIPAL.userId(), id(103), id(101), id(102), false, List.of(List.of("ans")));
+            id(100),
+            PRINCIPAL.userId(),
+            id(103),
+            id(101),
+            new UUID(0, 102),
+            false,
+            List.of(List.of("ans")));
     when(runtime.submitTurnToolInput(authenticated)).thenReturn(expected);
 
     assertSame(expected, service.submitInput(PRINCIPAL, command));
@@ -79,11 +86,13 @@ class InteractionServiceTest {
   @Test
   void decidesTurnScopedApproval() {
     ToolApprovalCommand approval =
-        new ToolApprovalCommand(id(100), id(101), ToolApprovalDecision.DENIED, id(102), "rejected");
+        new ToolApprovalCommand(
+            id(100), id(101), ToolApprovalDecision.DENIED, new UUID(0, 102), "rejected");
     TurnToolApprovalCommand command = new TurnToolApprovalCommand(id(999), id(103), approval);
     ToolInvocation expected = mock(ToolInvocation.class);
     ToolApprovalCommand authenticatedApproval =
-        new ToolApprovalCommand(id(100), id(101), ToolApprovalDecision.DENIED, id(102), "rejected");
+        new ToolApprovalCommand(
+            id(100), id(101), ToolApprovalDecision.DENIED, new UUID(0, 102), "rejected");
     when(runtime.decideTurnToolApproval(
             new TurnToolApprovalCommand(PRINCIPAL.userId(), id(103), authenticatedApproval)))
         .thenReturn(expected);
@@ -103,7 +112,7 @@ class InteractionServiceTest {
     when(runtime.findRootThreadId(threadId)).thenReturn(Optional.empty());
     TurnToolInputSubmissionCommand submit =
         new TurnToolInputSubmissionCommand(
-            threadId, id(1), id(103), id(101), id(102), true, List.of());
+            threadId, id(1), id(103), id(101), new UUID(0, 102), true, List.of());
 
     assertThrows(DomainException.class, () -> service.submitInput(PRINCIPAL, submit));
 

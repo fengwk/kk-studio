@@ -57,7 +57,7 @@ class RelayRouterTest {
     Long userId = nextId();
     Daemon target =
         new Daemon(
-            UUID.randomUUID(),
+            nextId(),
             UUID.randomUUID(),
             UUID.randomUUID(),
             RelayTypes.encodePublicKey(new byte[32]));
@@ -327,7 +327,7 @@ class RelayRouterTest {
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var connections = mock(RelayConnections.class);
     var destination = spy(new RelayTarget(connections, grants, null, null, null));
-    doReturn(new RelayTarget.RelayAuthorization(target, UUID.randomUUID(), null))
+    doReturn(new RelayTarget.RelayAuthorization(target, nextId(), null))
         .when(destination)
         .authorizeRelay(any());
     MuxStream targetStream = mock(MuxStream.class);
@@ -521,7 +521,7 @@ class RelayRouterTest {
         .thenReturn(Optional.of(ClusterOwnerRoute.local(localNode)));
     var connections = mock(RelayConnections.class);
     var destination = spy(new RelayTarget(connections, grants, null, null, null));
-    doReturn(new RelayTarget.RelayAuthorization(target, UUID.randomUUID(), null))
+    doReturn(new RelayTarget.RelayAuthorization(target, nextId(), null))
         .when(destination)
         .authorizeRelay(any());
     RelayRouter router = router(grants, nodes, mock(RelayNodeClient.class), destination);
