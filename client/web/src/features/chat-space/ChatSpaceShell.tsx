@@ -1,3 +1,4 @@
+import { scopedStorageKey } from '@/shared/deployment-scope'
 import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -118,7 +119,7 @@ function ChatSpaceBody({ userId, space, spaces, tree, realtime, selectSpace, goT
   const navigate = useNavigate()
   const roots = useMemo(() => adaptChatSpaceTree(tree, t('chatSpace.session')), [t, tree])
   const index = useMemo(() => indexRows(roots), [roots])
-  const key = `chat-space-sidebar:${JSON.stringify([userId, space.id])}`
+  const key = scopedStorageKey(`chat-space-sidebar:${JSON.stringify([userId, space.id])}`)
   const [stored] = useState(() => loadSidebar(key))
   const [expanded, expand] = useState(() => new Set(stored.expanded ?? roots.map(row => row.id)))
   const [collapsed, setCollapsed] = useState(false)

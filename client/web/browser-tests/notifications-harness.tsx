@@ -1,3 +1,4 @@
+import '@/test-support/deployment-fixture'
 import type { HarnessActorThreadDTO } from '@/shared/api/generated/contracts'
 import { createRoot } from 'react-dom/client'
 import { NotificationPreference } from '@/app/NotificationPreference'

@@ -1,3 +1,4 @@
+import '@/test-support/deployment-fixture'
 import { expect, test, type Page } from './fixture'
 import { networkInterfaces } from 'node:os'
 import { spawn } from 'node:child_process'
@@ -166,12 +167,12 @@ async function mockIde(page: Page, options: {
         testChatSpaceEnvironment({
           id: ENV,
           name: envName,
-          ownerId: options.environmentOwnerId ?? 'u-harness',
+          ownerId: options.environmentOwnerId ?? '88',
           sharedInSpace: options.sharedInSpace ?? false,
           capabilities: options.capabilities ?? [],
         }),
-        testChatSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: 'u-harness', status: 'CONNECTING' }),
-        testChatSpaceEnvironment({ id: '2701131776000000003', name: 'spare-node', ownerId: 'u-harness', status: 'OFFLINE' }),
+        testChatSpaceEnvironment({ id: '2701131776000000002', name: 'remote-node', ownerId: '88', status: 'CONNECTING' }),
+        testChatSpaceEnvironment({ id: '2701131776000000003', name: 'spare-node', ownerId: '88', status: 'OFFLINE' }),
       ]
       await route.fulfill({ json: environments })
       return
@@ -188,7 +189,7 @@ async function mockIde(page: Page, options: {
       const storedPending = await request.frame().page().evaluate(([key, viewId]) => {
         const pending = JSON.parse(sessionStorage.getItem(key) ?? '{}').recoveryByView?.[viewId]?.pending
         return { claimId: pending?.claimId, intentRevision: pending?.intentRevision }
-      }, [ideSessionStorageKey('u-harness'), id] as const)
+      }, [ideSessionStorageKey('88'), id] as const)
       opens.push({
         viewId: id,
         action: String(body.action),
@@ -577,7 +578,8 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { allTabs: true })
-  await context.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
+  await context.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } }))
+  await context.route('**/api/auth/me', route => route.fulfill({ json: { id: '88', username: 'tester', role: 'USER', profile: {} } }))
   await context.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   await context.route('**/api/chat-spaces', route => route.fulfill({ json: [{ id: CHAT_SPACE_ID, title: 'IDE space', version: '1', treeVersion: '1' }] }))
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -622,7 +624,7 @@ test('opens independent IDE panes and browser tabs, then restores only the reloa
   // Model Chromium's Duplicate Tab by seeding only the two copied tab-local records.
   const copied = await page.evaluate(({ paneKey, sessionKey }) => [
     [paneKey, sessionStorage.getItem(paneKey)], [sessionKey, sessionStorage.getItem(sessionKey)],
-  ], { paneKey: `chat-space-panes:${JSON.stringify(['u-harness', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('u-harness') })
+  ], { paneKey: `kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify(['88', CHAT_SPACE_ID])}`, sessionKey: ideSessionStorageKey('88') })
   const duplicate = await context.newPage()
   await duplicate.addInitScript(records => {
     for (const [key, value] of records) if (key && value) sessionStorage.setItem(key, value)
@@ -650,7 +652,8 @@ test('blocks editor input during membership recheck without reloading the iframe
     await route.fulfill({ response: entry })
   })
   const mock = await mockIde(page, { environmentOwnerId: 'u-shared-owner', sharedInSpace: true })
-  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
+  await page.route('**/api/auth/deployment', route => route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } }))
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: '88', username: 'tester', role: 'USER', profile: {} } }))
   await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
   let holdMembership = false
   let verifyMembership!: () => void

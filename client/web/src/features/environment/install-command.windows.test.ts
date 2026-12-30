@@ -1,3 +1,4 @@
+const deploymentId = 'abc00000-0000-4000-8000-000000000001'
 import { expect, it } from 'vitest'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -19,10 +20,10 @@ it.skipIf(process.platform !== 'win32').each(['powershell.exe', 'pwsh.exe'])(
     const dir = mkdtempSync(join(tmpdir(), 'kk-command-'))
     const recordPath = join(dir, 'record.json')
     const scriptPath = join(dir, 'command.ps1')
-    const environmentId = "env/汉字'\"$`$(New-Item NEVER)"
+    const environmentId = '9007199254740993'
     const bindCode = "code-'’\"$`$(Get-Date)"
-    const install = generateInstallCommand(origin, environmentId, 'windows', bindCode)
-    const uninstall = generateUninstallCommand(origin, environmentId, 'windows')
+    const install = generateInstallCommand(origin, deploymentId, environmentId, 'windows', bindCode)
+    const uninstall = generateUninstallCommand(origin, deploymentId, environmentId, 'windows')
     function run(command: string, mode: 'ok' | 'download' | 'script') {
       rmSync(recordPath, { force: true })
       const payload = mode === 'script'

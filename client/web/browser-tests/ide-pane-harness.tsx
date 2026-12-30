@@ -1,3 +1,4 @@
+import '@/test-support/deployment-fixture'
 /* eslint-disable react-refresh/only-export-components */
 import { createRoot } from 'react-dom/client'
 import { useMemo, useRef, useState } from 'react'
@@ -94,7 +95,7 @@ function PaneHarness() {
   return <IdePaneCloseContext.Provider value={closeContext}>
     <main className="ide-harness">
       <aside className="ide-harness-sidebar">
-        <EnvironmentList spaceId={CHAT_SPACE_ID} environments={environments} userId="u-harness" open={open} />
+        <EnvironmentList spaceId={CHAT_SPACE_ID} environments={environments} userId="88" open={open} />
       </aside>
       <div className="ide-harness-stage">
         <PaneLayout
@@ -158,10 +159,10 @@ function PaneHarness() {
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
-    <AccountContext.Provider value={{ user: { id: 'u-harness', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
+    <AccountContext.Provider value={{ user: { id: '88', username: 'harness', role: 'USER' }, refresh: async () => {}, signOut: async () => {} }}>
       <ApplicationEventProvider>
-        <IdeBrowserSessionProvider userId="u-harness">
-          <IdeWorkspaceProvider userId="u-harness" chatSpaceId={CHAT_SPACE_ID}><PaneHarness /></IdeWorkspaceProvider>
+        <IdeBrowserSessionProvider userId="88">
+          <IdeWorkspaceProvider userId="88" chatSpaceId={CHAT_SPACE_ID}><PaneHarness /></IdeWorkspaceProvider>
         </IdeBrowserSessionProvider>
       </ApplicationEventProvider>
     </AccountContext.Provider>

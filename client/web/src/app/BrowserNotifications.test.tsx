@@ -47,7 +47,7 @@ it('ignores initial/recovery snapshots; sends fresh hints once and navigates', a
     mocks.listeners.onSubscribed(); mocks.listeners.onResync(); mocks.listeners.onError()
     window.dispatchEvent(new Event('notification-preference-changed'))
     window.dispatchEvent(new StorageEvent('storage', { key: 'unrelated' }))
-    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:notifications:me' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:abc00000-0000-4000-8000-000000000001:notifications:me' }))
     window.dispatchEvent(new StorageEvent('storage', { key: null }))
   })
   await act(async () => {})
@@ -149,7 +149,7 @@ it('does not trigger HTTP baseline reads while disconnected and rebuilds indepen
   await act(async () => {
     mocks.connection({ status: 'backoff' })
     mocks.connection({ status: 'connecting' })
-    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:notifications:me' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'kk-studio:abc00000-0000-4000-8000-000000000001:notifications:me' }))
   })
   expect(mocks.list).not.toHaveBeenCalled()
   expect(mocks.request).not.toHaveBeenCalled()

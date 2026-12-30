@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { scopedStorageKey } from '@/shared/deployment-scope'
 import { isRecord } from '@/shared/lib/value'
 import { initialPaneState, MAX_PANES, paneIds, type Layout, type PaneState } from './model'
 
@@ -35,7 +36,7 @@ export function deserializePaneState<T>(raw: string | null, isTarget: (value: un
 }
 
 export function discardClonedPaneLayouts(userId: string): void {
-  const prefix = `chat-space-panes:[${JSON.stringify(userId)},`
+  const prefix = scopedStorageKey(`chat-space-panes:[${JSON.stringify(userId)},`)
   try {
     for (let index = sessionStorage.length - 1; index >= 0; index--) {
       const key = sessionStorage.key(index)
@@ -47,7 +48,7 @@ export function discardClonedPaneLayouts(userId: string): void {
 export function usePaneState<T>(userId: string, spaceId: string, isTarget: (value: unknown) => value is T,
   initial?: { target: T; consume: () => void }):
   [PaneState<T>, Dispatch<SetStateAction<PaneState<T>>>] {
-  const key = `chat-space-panes:${JSON.stringify([userId, spaceId])}`
+  const key = scopedStorageKey(`chat-space-panes:${JSON.stringify([userId, spaceId])}`)
   const load = () => {
     let raw: string | null = null
     try { raw = sessionStorage.getItem(key) } catch { /* Storage may be unavailable. */ }

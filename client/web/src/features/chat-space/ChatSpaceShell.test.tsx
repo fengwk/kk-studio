@@ -356,7 +356,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   // Exercise restoration via the shell's storage boundary, not just the pane target decoder.
   it('restores a saved Thread pane and resolves its title by Thread ID', async () => {
     const paneId = clientId(34)
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
       version: 2, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
@@ -368,20 +368,20 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   it('restores one IDE renderer for a duplicated view ID and retains the focused slot', async () => {
     const first = clientId(34)
     const focused = clientId(35)
-    const target = { kind: 'vscode', environmentId: id(40), viewId: id(41) }
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+    const target = { kind: 'vscode', environmentId: id(40), viewId: clientId(41) }
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
       version: 2, layout: { splitId: clientId(36), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: focused } },
       focusedPaneId: focused, bindings: { [first]: target, [focused]: target },
     }))
     setup()
-    expect((await screen.findByTestId(`vscode-${id(41)}`)).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', focused)
-    expect(screen.getAllByTestId(`vscode-${id(41)}`)).toHaveLength(1)
+    expect((await screen.findByTestId(`vscode-${clientId(41)}`)).closest('[data-pane-id]')).toHaveAttribute('data-pane-id', focused)
+    expect(screen.getAllByTestId(`vscode-${clientId(41)}`)).toHaveLength(1)
   })
 
   // A stale binding keeps its slot and uses an unavailable header instead of a generic title.
   it('renders an unavailable pane for a saved Thread absent from this space', async () => {
     const paneId = clientId(34)
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
       version: 2, layout: { paneId }, focusedPaneId: paneId,
       bindings: { [paneId]: { kind: 'thread', threadId: reviewThreadId } },
     }))
@@ -922,7 +922,7 @@ describe('ChatSpaceShell with ChatSpace data', () => {
   // 意图：验证空窗格不渲染「浏览目录」按钮，且在分屏 B 选择与窗格 A 相同的 Thread 时保留窗格 A 不变。
   it('hides Browse directory on empty panes and allows opening the same Thread in two panes', async () => {
     const first = clientId(71), second = clientId(72)
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify([id(1), spaceId])}`, JSON.stringify({
       version: 2,
       layout: { splitId: clientId(73), axis: 'X', ratio: 0.5, first: { paneId: first }, second: { paneId: second } },
       focusedPaneId: second,

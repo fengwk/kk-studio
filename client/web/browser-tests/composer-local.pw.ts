@@ -150,6 +150,7 @@ test('renders the active Local turn and forks a completed turn to an online envi
     const { pathname } = new URL(request.url())
     const method = request.method()
 
+    if (pathname === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
     if (method === 'GET' && pathname === '/api/auth/me') {
       await route.fulfill({ json: account })
       return

@@ -110,7 +110,8 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '0', groups: [], sessions: [] }
     spaces = [summary(first, 'First'), summary(recent, 'Recent')]
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-      if (path === '/api/auth/me') return json({ id: 'member', username: 'member', role })
+      if (path === '/api/auth/deployment') return json({ deploymentId: 'abc00000-0000-4000-8000-000000000001' })
+      if (path === '/api/auth/me') return json({ id: '11', username: 'member', role })
       if (path === '/api/chat-spaces') return json(spaces)
       if (path === `/api/chat-spaces/${first}/tree`) return json(tree)
       if (path === `/api/chat-spaces/${recent}/tree`) return json({ treeVersion: '0', groups: [], sessions: [] })
@@ -135,7 +136,7 @@ describe('ChatSpace routes', () => {
   })
 
   it('restores the last assigned active space without creating a resource', async () => {
-    localStorage.setItem('chat-space-last-active:member', recent)
+    localStorage.setItem('kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-last-active:11', recent)
     const router = renderApp('/')
     await screen.findByRole('button', { name: 'Recent' })
     expect(router.state.location.pathname).toBe(`/spaces/${recent}`)
@@ -144,7 +145,7 @@ describe('ChatSpace routes', () => {
 
   // A stale or foreign link is not a waiting state: it opens the account's own default space.
   it('replaces an unavailable space link with the default space without a notice', async () => {
-    spaces = [summary(first, 'First'), { ...summary(recent, 'Home'), defaultForUserId: 'member' }]
+    spaces = [summary(first, 'First'), { ...summary(recent, 'Home'), defaultForUserId: '11' }]
     const router = renderApp(`/spaces/${id(20)}`)
     await screen.findByRole('button', { name: 'Home' })
     expect(router.state.location.pathname).toBe(`/spaces/${recent}`)
@@ -197,7 +198,7 @@ describe('ChatSpace routes', () => {
         return json(space)
       }
       if (path === `/api/chat-spaces/${created}/tree`) return json(tree)
-      if (path === `/api/chat-spaces/${created}/members`) return json([{ userId: 'member', role: 'OWNER', username: 'member' }])
+      if (path === `/api/chat-spaces/${created}/members`) return json([{ userId: '11', role: 'OWNER', username: 'member' }])
       if (path === `/api/chat-spaces/${created}` || path === `/api/chat-spaces/${created}/archive`) {
         const body = JSON.parse(String(init?.body))
         const space = spaces.find(item => item.id === created)!
@@ -294,7 +295,7 @@ describe('ChatSpace routes', () => {
     fireEvent.click(screen.getByRole('link', { name: 'First' }))
     await screen.findByRole('button', { name: 'First' })
     expect(router.state.location.pathname).toBe(`/spaces/${first}`)
-    expect(localStorage.getItem('chat-space-last-active:member')).toBeNull()
+    expect(localStorage.getItem('kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-last-active:11')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'member' }))
     expect(screen.getByRole('menuitem', { name: 'Change password' })).toBeVisible()
   })
@@ -305,7 +306,7 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(11) },
     ] }
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify(['11', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane,
       bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
@@ -331,7 +332,7 @@ describe('ChatSpace routes', () => {
   // A same-actor list may be cached. Drive the socket only after HTTP membership verification.
   it('does not open a cached space when the initial membership read fails', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    query.setQueryData(chatSpaceKeys.spaces('member'), [summary(first, 'Previous space title')])
+    query.setQueryData(chatSpaceKeys.spaces('11'), [summary(first, 'Previous space title')])
     const sockets = fakeChannels()
     const router = createMemoryRouter([{ path: '/spaces/:spaceId', element: <ChatSpaceRoute /> }], { initialEntries: [`/spaces/${first}?thread=${thread}`] })
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
@@ -340,7 +341,7 @@ describe('ChatSpace routes', () => {
       ? Promise.resolve(new Response(null, { status: 503 }))
       : fetchCurrent(path, init))
     render(<QueryClientProvider client={query}>
-      <AccountContext.Provider value={{ user: { id: 'member', username: 'member', role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
+      <AccountContext.Provider value={{ user: { id: '11', username: 'member', role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
         <ApplicationEventProvider channelFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>)
@@ -353,7 +354,7 @@ describe('ChatSpace routes', () => {
     failing = false
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     // Wait for the retry to authorize the space before the subscription ACK can trigger another read.
-    await waitFor(() => expect(localStorage.getItem('chat-space-last-active:member')).toBe(first))
+    await waitFor(() => expect(localStorage.getItem('kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-last-active:11')).toBe(first))
     expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/chat-spaces')).toHaveLength(2)
     connect(sockets.latest!)
     expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
@@ -368,13 +369,13 @@ describe('ChatSpace routes', () => {
     const env = id(6), pane = clientId(8)
     const ideOrigin = `${window.location.protocol}//ide.example.test`
     let view = ''
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify(['11', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: {},
     }))
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (path, init) => {
       const url = String(path)
-      if (path === `/api/chat-spaces/${first}/environments`) return json([testChatSpaceEnvironment({ id: env, name: 'Dev', ownerId: 'member' })])
+      if (path === `/api/chat-spaces/${first}/environments`) return json([testChatSpaceEnvironment({ id: env, name: 'Dev', ownerId: '11' })])
       if (url.startsWith(`/api/ide/environments/${env}/views/`)) {
         view = url.slice(`/api/ide/environments/${env}/views/`.length)
         const claim = JSON.parse(String(init?.body))
@@ -492,7 +493,7 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(63) },
     ] }
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify(['11', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
     renderApp(`/spaces/${first}`, sockets)
@@ -524,7 +525,7 @@ describe('ChatSpace routes', () => {
         <ApplicationEventProvider channelFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>
-    const view = render(wrap('member'))
+    const view = render(wrap('11'))
     connect(sockets.latest!)
     await screen.findByRole('button', { name: 'First' })
     // Drop the previous account's subscriptions before measuring the new account's initial read.
@@ -546,7 +547,7 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(9) },
     ] }
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify(['11', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
     const router = renderApp(`/spaces/${first}`, sockets)
@@ -603,7 +604,7 @@ describe('ChatSpace routes', () => {
   it('preserves browserSessionId, recovery state and single WS across SpaceMenu ChatSpace switches', async () => {
     const user = userEvent.setup()
     const sockets = fakeChannels()
-    const envId = id(20), viewId = clientId(21), daemonId = clientId(22), sessionKey = ideSessionStorageKey('member')
+    const envId = id(20), viewId = clientId(21), daemonId = clientId(22), sessionKey = ideSessionStorageKey('11')
     const browserSessionId = clientId(23)
     sessionStorage.setItem(sessionKey, JSON.stringify({
       browserSessionId,
@@ -614,7 +615,7 @@ describe('ChatSpace routes', () => {
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], sessions: [
       { workspaceMode: 'EXISTING', id: sessionId, groupId, position: 0, title: 'Session', threads: [{ id: thread, title: 'Main', cwd: '/work' }], environmentId: id(90), cwd: '/work', createdByUserId: id(27) },
     ] }
-    sessionStorage.setItem(`chat-space-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+    sessionStorage.setItem(`kk-studio:abc00000-0000-4000-8000-000000000001:chat-space-panes:${JSON.stringify(['11', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
     }))
 

@@ -225,7 +225,7 @@ describe('EnvironmentsPage', () => {
   it('renders status, note, version and ordered actions on every environment card', async () => {
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
       environment({
-        id: 'env-1',
+        id: '30',
         name: 'local-dev',
         note: 'dev workstation',
         daemonVersion: '1.2.3',
@@ -258,7 +258,7 @@ describe('EnvironmentsPage', () => {
     // 备注是副标题；UUID 与最近活动只在诊断详情里出现，能力以友好状态标签展示。
     const localDev = await cardFor('local-dev')
     expect(within(localDev).getByText('dev workstation')).toBeInTheDocument()
-    expect(within(localDev).queryByText('env-1')).toBeNull()
+    expect(within(localDev).queryByText('30')).toBeNull()
     expect(within(localDev).queryByText('process.exec')).toBeNull()
     expect(within(localDev).queryByRole('group', { name: '能力支持' })).toBeInTheDocument()
     expect(screen.queryByText(/最近活动/u)).toBeNull()
@@ -360,7 +360,7 @@ describe('EnvironmentsPage', () => {
     // 测试意图：环境事实（注册表/租约）变化只由服务端事件提示回读：一次 changed 恰好触发一次权威回读，
     // 因此页面不需要固定轮询就能保持状态闭环。
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'local-dev' }),
+      environment({ id: '30', name: 'local-dev' }),
     ])
     const { sockets } = renderPage()
     expect(await screen.findByText('local-dev')).toBeInTheDocument()
@@ -385,7 +385,7 @@ describe('EnvironmentsPage', () => {
 
   it('updates the open install dialog after a registry change event', async () => {
     const user = userEvent.setup()
-    const fresh = environment({ id: 'env-1', name: 'fresh-box', version: '7', status: 'OFFLINE', lastSeenAt: null })
+    const fresh = environment({ id: '30', name: 'fresh-box', version: '7', status: 'OFFLINE', lastSeenAt: null })
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([fresh])
     vi.mocked(environmentService.createBindCode).mockResolvedValue({ code: 'fresh-code', expiresAt: Date.now() + 1_800_000 })
     const { sockets } = renderPage()
@@ -401,7 +401,7 @@ describe('EnvironmentsPage', () => {
     await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('已连接'))
     expect(within(dialog).getByText('重新安装会中断这台电脑上正在执行的工具调用。')).toBeVisible()
     await user.click(within(dialog).getByRole('button', { name: '复制安装命令' }))
-    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('env-1', '8')
+    expect(environmentService.createBindCode).toHaveBeenCalledExactlyOnceWith('30', '8')
   })
 
   it('creates a full card, then opens the install command without showing credentials', async () => {
@@ -409,7 +409,7 @@ describe('EnvironmentsPage', () => {
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([])
     vi.mocked(environmentService.createEnvironment).mockResolvedValue(
       environment({
-        id: 'env-new',
+        id: '31',
         name: 'new-env',
         status: 'CONNECTING',
       }),
@@ -472,7 +472,7 @@ describe('EnvironmentsPage', () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
       environment({
-        id: 'env-1',
+        id: '30',
         name: 'my-box',
         note: 'before',
         version: '3',
@@ -486,10 +486,10 @@ describe('EnvironmentsPage', () => {
       .mockRejectedValueOnce(
         new ApiError('conflict', 409, 'version_conflict', undefined, undefined, 'card changed'),
       )
-      .mockResolvedValue(environment({ id: 'env-1', name: 'my-box', version: '5' }))
+      .mockResolvedValue(environment({ id: '30', name: 'my-box', version: '5' }))
     vi.mocked(environmentService.getEnvironment).mockResolvedValue(
       environment({
-        id: 'env-1',
+        id: '30',
         name: 'my-box',
         version: '4',
         daemonConfig: testDaemonConfig(),
@@ -506,7 +506,7 @@ describe('EnvironmentsPage', () => {
     await user.type(proxy, 'http://127.0.0.1:7890')
     await user.click(within(modal).getByRole('button', { name: '保存配置' }))
 
-    expect(environmentService.updateEnvironment).toHaveBeenCalledWith('env-1', {
+    expect(environmentService.updateEnvironment).toHaveBeenCalledWith('30', {
       expectedVersion: '3',
       note: 'after',
       relayOnly: false,
@@ -610,7 +610,7 @@ describe('EnvironmentsPage', () => {
 
   it('ignores a stale configuration error once the current version is applied', async () => {
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'stale-error-box', version: '4' }),
+      environment({ id: '30', name: 'stale-error-box', version: '4' }),
     ])
     vi.mocked(environmentService.getEnvironmentRuntime).mockResolvedValue(
       testRuntimeStatus({
@@ -657,7 +657,7 @@ describe('EnvironmentsPage', () => {
   it('starts a managed Daemon update from the management modal after confirmation and applies the returned runtime snapshot', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'my-box', daemonVersion: '1.2.0', version: '1' }),
+      environment({ id: '30', name: 'my-box', daemonVersion: '1.2.0', version: '1' }),
     ])
     const started = runtimeStatus(
       '1.2.0',
@@ -690,13 +690,13 @@ describe('EnvironmentsPage', () => {
     const confirmBtn = within(modal).getByRole('button', { name: '更新 Daemon' })
     await user.click(confirmBtn)
 
-    expect(environmentService.startEnvironmentUpdate).toHaveBeenCalledWith('env-1')
+    expect(environmentService.startEnvironmentUpdate).toHaveBeenCalledWith('30')
     await waitFor(() => expect(screen.queryByRole('alertdialog', { name: '更新 Daemon' })).toBeNull())
     await waitFor(() => expect(environmentService.listEnvironments).toHaveBeenCalledTimes(2))
     expect(
       await within(card).findByText('正在更新至 1.3.0 · 已下载 0 B · 总大小未知'),
     ).toBeInTheDocument()
-    expect(queryClient.getQueryData(queryKeys.environments.runtime('env-1'))).toEqual(started)
+    expect(queryClient.getQueryData(queryKeys.environments.runtime('30'))).toEqual(started)
   })
 
   it.each([
@@ -706,7 +706,7 @@ describe('EnvironmentsPage', () => {
     // 无进度的 HTTP 回执与后续权威快照是两条独立事实。
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'my-box' }),
+      environment({ id: '30', name: 'my-box' }),
       environment({ id: 'env-2', name: 'other-box' }),
     ])
     const beforeProgress = runtimeStatus('1.2.0')
@@ -720,7 +720,7 @@ describe('EnvironmentsPage', () => {
     const modal = await screen.findByRole('alertdialog', { name: '更新 Daemon' })
     await user.click(within(modal).getByRole('button', { name: '更新 Daemon' }))
 
-    expect(environmentService.startEnvironmentUpdate).toHaveBeenCalledWith('env-1')
+    expect(environmentService.startEnvironmentUpdate).toHaveBeenCalledWith('30')
     expect(await within(card).findByText(message)).toBeVisible()
     expect(within(card).queryByText('无进行中的更新')).not.toBeInTheDocument()
     expect(within(await cardFor('other-box')).getByText('无进行中的更新')).toBeVisible()
@@ -733,7 +733,7 @@ describe('EnvironmentsPage', () => {
       expect(screen.queryByRole('dialog', { name: '管理环境：my-box' })).toBeNull(),
     )
 
-    const key = queryKeys.environments.runtime('env-1')
+    const key = queryKeys.environments.runtime('30')
     const progress = runtimeStatus('1.2.0', { targetVersion: '1.3.0', downloadedBytes: '0', totalBytes: null }, '2')
     vi.mocked(environmentService.getEnvironmentRuntime).mockResolvedValue(progress)
     await act(async () => { await queryClient.invalidateQueries({ queryKey: key }) })
@@ -750,7 +750,7 @@ describe('EnvironmentsPage', () => {
   it('closes the update confirmation without starting a command when canceled', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'cancel-box', daemonVersion: '1.2.0' }),
+      environment({ id: '30', name: 'cancel-box', daemonVersion: '1.2.0' }),
     ])
     renderPage()
 
@@ -767,7 +767,7 @@ describe('EnvironmentsPage', () => {
   it('shows the live Daemon version and known download progress without treating 100% download as success', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'live-box', daemonVersion: '1.2.0' }),
+      environment({ id: '30', name: 'live-box', daemonVersion: '1.2.0' }),
     ])
     vi.mocked(environmentService.getEnvironmentRuntime).mockResolvedValue(
       runtimeStatus('1.2.1', {
@@ -792,7 +792,7 @@ describe('EnvironmentsPage', () => {
 
   it('shows downloaded bytes without fabricating a percentage when total size is unknown', async () => {
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'unknown-total-box', daemonVersion: '1.2.0' }),
+      environment({ id: '30', name: 'unknown-total-box', daemonVersion: '1.2.0' }),
     ])
     vi.mocked(environmentService.getEnvironmentRuntime).mockResolvedValue(
       runtimeStatus('1.2.0', {
@@ -832,7 +832,7 @@ describe('EnvironmentsPage', () => {
     vi.useFakeTimers()
     try {
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-        environment({ id: 'env-1', name: 'progress-box', daemonVersion: '1.2.0' }),
+        environment({ id: '30', name: 'progress-box', daemonVersion: '1.2.0' }),
       ])
       vi.mocked(environmentService.getEnvironmentRuntime)
         .mockResolvedValueOnce(
@@ -878,7 +878,7 @@ describe('EnvironmentsPage', () => {
 
   it('marks runtime unavailable after a refetch failure instead of inferring update success or failure', async () => {
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'disconnecting-box', daemonVersion: '1.2.0' }),
+      environment({ id: '30', name: 'disconnecting-box', daemonVersion: '1.2.0' }),
     ])
     vi.mocked(environmentService.getEnvironmentRuntime)
       .mockResolvedValueOnce(
@@ -897,7 +897,7 @@ describe('EnvironmentsPage', () => {
 
     await act(async () => {
       await queryClient.refetchQueries({
-        queryKey: queryKeys.environments.runtime('env-1'),
+        queryKey: queryKeys.environments.runtime('30'),
       })
     })
 
@@ -909,7 +909,7 @@ describe('EnvironmentsPage', () => {
   it('keeps the update modal open with the unavailable message instead of presenting a data conflict', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'offline-box', version: '1' }),
+      environment({ id: '30', name: 'offline-box', version: '1' }),
     ])
     vi.mocked(environmentService.startEnvironmentUpdate).mockRejectedValueOnce(
       runtimeUnavailableError(),
@@ -932,7 +932,7 @@ describe('EnvironmentsPage', () => {
   it('shows visible error on update failure and handles 409 conflict refresh', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'busy-box', version: '1' }),
+      environment({ id: '30', name: 'busy-box', version: '1' }),
     ])
     vi.mocked(environmentService.startEnvironmentUpdate).mockRejectedValueOnce(
       new Error('release artifact fetch failed'),
@@ -1001,7 +1001,7 @@ describe('EnvironmentsPage', () => {
     expect(screen.queryByRole('button', { name: '新建环境' })).toBeNull()
 
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'recovered-box' }),
+      environment({ id: '30', name: 'recovered-box' }),
     ])
     await user.click(screen.getByRole('button', { name: '重试' }))
 
@@ -1017,7 +1017,7 @@ describe('EnvironmentsPage', () => {
   it('keeps the cached list in place and retries a failed refresh without a skeleton', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValueOnce([
-      environment({ id: 'env-1', name: 'box-cached', daemonVersion: '1.2.0' }),
+      environment({ id: '30', name: 'box-cached', daemonVersion: '1.2.0' }),
     ])
     const { queryClient } = renderPage()
 
@@ -1040,7 +1040,7 @@ describe('EnvironmentsPage', () => {
     expect(screen.getAllByRole('button', { name: '重试' })).toHaveLength(2)
 
     vi.mocked(environmentService.listEnvironments).mockResolvedValueOnce([
-      environment({ id: 'env-1', name: 'box-cached', daemonVersion: '1.2.1' }),
+      environment({ id: '30', name: 'box-cached', daemonVersion: '1.2.1' }),
     ])
     await user.click(screen.getAllByRole('button', { name: '重试' })[0]!)
 
@@ -1056,7 +1056,7 @@ describe('EnvironmentsPage', () => {
    */
   it('downgrades a card to unavailable on OFFLINE while keeping only the last reported version', async () => {
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'flaky-box', daemonVersion: '1.2.0' }),
+      environment({ id: '30', name: 'flaky-box', daemonVersion: '1.2.0' }),
     ])
     vi.mocked(environmentService.getEnvironmentRuntime).mockResolvedValue(runtimeStatus('1.2.1'))
     const { queryClient } = renderPage()
@@ -1067,7 +1067,7 @@ describe('EnvironmentsPage', () => {
 
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
       environment({
-        id: 'env-1',
+        id: '30',
         name: 'flaky-box',
         status: 'OFFLINE',
         daemonVersion: '1.2.0',
@@ -1090,7 +1090,7 @@ describe('EnvironmentsPage', () => {
   it('shows visible error on delete failure and handles 409 conflict refresh', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-      environment({ id: 'env-1', name: 'to-delete', version: '1', status: 'OFFLINE' }),
+      environment({ id: '30', name: 'to-delete', version: '1', status: 'OFFLINE' }),
     ])
     vi.mocked(environmentService.deleteEnvironment).mockRejectedValueOnce(
       new ApiError('conflict', 409, 'conflict', undefined, 'ENVIRONMENT_ONLINE', 'Environment is currently online'),
@@ -1188,7 +1188,7 @@ describe('EnvironmentsPage', () => {
     try {
       vi.setSystemTime(new Date('2026-07-20T00:00:00.000Z'))
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-        environment({ id: 'env-1', name: 'later-box', statusExpiresAt: 1784505660000 }),
+        environment({ id: '30', name: 'later-box', statusExpiresAt: 1784505660000 }),
         environment({ id: 'env-2', name: 'sooner-box', statusExpiresAt: 1784505610000 }),
       ])
       renderPage()
@@ -1228,7 +1228,7 @@ describe('EnvironmentsPage', () => {
     try {
       vi.setSystemTime(new Date('2026-07-20T00:00:00.000Z'))
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-        environment({ id: 'env-1', name: 'lease-box', statusExpiresAt }),
+        environment({ id: '30', name: 'lease-box', statusExpiresAt }),
       ])
       renderPage()
       await flushUntil(() => screen.queryByText('lease-box') != null)
@@ -1244,7 +1244,7 @@ describe('EnvironmentsPage', () => {
       // 静默死亡：越过截止点后恰好回读一次，服务端此时已派生 OFFLINE（statusExpiresAt 为空）。
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
         environment({
-          id: 'env-1',
+          id: '30',
           name: 'lease-box',
           status: 'OFFLINE',
           statusExpiresAt: null,
@@ -1278,7 +1278,7 @@ describe('EnvironmentsPage', () => {
     try {
       vi.setSystemTime(new Date('2026-07-20T00:00:00.000Z'))
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-        environment({ id: 'env-1', name: 'local-dev', statusExpiresAt: initial }),
+        environment({ id: '30', name: 'local-dev', statusExpiresAt: initial }),
       ])
       const { sockets } = renderPage()
       await flushUntil(() => screen.queryByText('local-dev') != null)
@@ -1288,7 +1288,7 @@ describe('EnvironmentsPage', () => {
 
       // 续租提交后推送 changed：权威数据把截止点推后 70s。
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-        environment({ id: 'env-1', name: 'local-dev', statusExpiresAt: renewed }),
+        environment({ id: '30', name: 'local-dev', statusExpiresAt: renewed }),
       ])
       await act(async () => {
         socket.emitServer({
@@ -1326,7 +1326,7 @@ describe('EnvironmentsPage', () => {
     try {
       vi.setSystemTime(new Date('2026-07-20T00:00:00.000Z'))
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-        environment({ id: 'env-1', name: 'dying-box', statusExpiresAt: 1784505610000 }),
+        environment({ id: '30', name: 'dying-box', statusExpiresAt: 1784505610000 }),
       ])
       renderPage()
       await flushUntil(() => screen.queryByText('dying-box') != null)
@@ -1335,7 +1335,7 @@ describe('EnvironmentsPage', () => {
       // 静默死亡：没有关闭帧，只有服务端在租约结束后派生的 OFFLINE。
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
         environment({
-          id: 'env-1',
+          id: '30',
           name: 'dying-box',
           status: 'OFFLINE',
           statusExpiresAt: null,
@@ -1362,7 +1362,7 @@ describe('EnvironmentsPage', () => {
     try {
       vi.setSystemTime(new Date('2026-07-20T00:00:00.000Z'))
       vi.mocked(environmentService.listEnvironments).mockResolvedValue([
-        environment({ id: 'env-1', name: 'local-dev', statusExpiresAt: 1784505610000 }),
+        environment({ id: '30', name: 'local-dev', statusExpiresAt: 1784505610000 }),
       ])
       const { view } = renderPage()
       await flushUntil(() => screen.queryByText('local-dev') != null)

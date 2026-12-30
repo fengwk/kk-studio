@@ -15,6 +15,8 @@ import type { StudioAccountDTO, StudioUserDTO } from '@/shared/api/generated/con
 import { pageIdentity, releasePageAccount, sessionExpiry } from '@/shared/api/session-expiry'
 import { chooseSelectOption } from '@/test-support/chooseSelectOption'
 
+vi.mock('@/shared/api/deployment', () => ({ readDeployment: async () => 'abc00000-0000-4000-8000-000000000001' }))
+
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
   return { ...actual, request: vi.fn() }
@@ -23,14 +25,14 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
 const mockedRequest = vi.mocked(request)
 
 const ADMIN_ACCOUNT: StudioAccountDTO = {
-  id: 'u-admin',
+  id: '1',
   username: 'admin',
   role: 'ADMIN',
 }
 
 const USER_LIST: StudioUserDTO[] = [
-  { id: 'u-admin', username: 'admin', role: 'ADMIN', enabled: true, createdAt: 0 },
-  { id: 'u-bob', username: 'bob', role: 'USER', enabled: false, createdAt: 0 },
+  { id: '1', username: 'admin', role: 'ADMIN', enabled: true, createdAt: 0 },
+  { id: '2', username: 'bob', role: 'USER', enabled: false, createdAt: 0 },
 ]
 
 function renderWithQuery(ui: React.ReactElement) {
@@ -128,7 +130,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
 
   it.each([
     ['a rejected session', async () => { throw new ApiError('unauthorized', 401, 'NOT_AUTHENTICATED', undefined, 'NOT_AUTHENTICATED') }],
-    ['another account', async () => ({ id: 'u-bob', username: 'bob', role: 'USER' as const })],
+    ['another account', async () => ({ id: '2', username: 'bob', role: 'USER' as const })],
   ])('rechecking a restored page ignores network failures but locks on %s', async (_case, readAccount) => {
     mockedRequest.mockResolvedValueOnce(ADMIN_ACCOUNT)
     renderWithQuery(<AccountProvider><span>content</span></AccountProvider>)
@@ -201,7 +203,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     })
 
     const BOB_ACCOUNT: StudioAccountDTO = {
-      id: 'u-bob',
+      id: '2',
       username: 'bob',
       role: 'USER',
     }
@@ -415,7 +417,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     // Successful create refreshes list
     mockedRequest.mockImplementation((async (endpoint: string) => {
       if (endpoint === 'POST /api/users') {
-        return { id: 'u-alice', username: 'alice', role: 'USER', enabled: true, createdAt: 0 }
+        return { id: '3', username: 'alice', role: 'USER', enabled: true, createdAt: 0 }
       }
       if (endpoint === 'GET /api/users') return USER_LIST
       if (endpoint === 'PATCH /api/users/{id}') {
@@ -437,7 +439,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     // Successful self-update calls refresh()
     mockedRequest.mockImplementation((async (endpoint: string) => {
       if (endpoint === 'PATCH /api/users/{id}') {
-        return { id: 'u-admin', username: 'admin', role: 'ADMIN', enabled: true, createdAt: 0 }
+        return { id: '1', username: 'admin', role: 'ADMIN', enabled: true, createdAt: 0 }
       }
       if (endpoint === 'GET /api/users') return USER_LIST
       return {}
@@ -570,7 +572,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       configurable: true,
       value: { ...originalLocation, reload },
     })
-    const BOB_ACCOUNT: StudioAccountDTO = { id: 'u-bob', username: 'bob', role: 'USER' }
+    const BOB_ACCOUNT: StudioAccountDTO = { id: '2', username: 'bob', role: 'USER' }
     let currentAccount: StudioAccountDTO | null = ADMIN_ACCOUNT
     mockedRequest.mockImplementation(async (endpoint: string) => {
       if (endpoint === 'GET /api/auth/me') {

@@ -140,6 +140,7 @@ async function mockHistorySpace(context: BrowserContext) {
     const method = request.method()
     const json = (value: unknown) => route.fulfill({ json: value })
 
+    if (path === '/api/auth/deployment') return route.fulfill({ json: { deploymentId: 'abc00000-0000-4000-8000-000000000001' } })
     if (path === '/api/auth/me' && method === 'GET') return json({ id: USER_ID, username: 'tester', role: 'USER' })
     if (path === '/api/chat-spaces' && method === 'GET') return json([
       { id: SPACE_ID, title: 'Research room', version: '1', treeVersion: '1', archivedAt: null },
