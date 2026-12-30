@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,6 +48,8 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
   private static final Long OTHER_THREAD = 4473924L;
   private static final String SECRET = "test-cluster-secret-0123456789abcdef";
 
+  private Connection physical;
+  private SingleConnectionDataSource dataSource;
   private JdbcClient jdbc;
 
   @BeforeEach
@@ -55,12 +58,21 @@ class RealtimeSubscriptionServiceIntegrationTest extends PostgresSchemaSupport {
       resetDatabase(conn);
       applyBaseline(conn);
     }
-    jdbc =
-        JdbcClient.create(
-            new SingleConnectionDataSource(
-                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true));
+    physical = newConnection();
+    dataSource = new SingleConnectionDataSource(physical, true);
+    jdbc = JdbcClient.create(dataSource);
     seedThread();
     seedNode(NODE_A, Duration.ofSeconds(45).toMillis());
+  }
+
+  @AfterEach
+  void tearDown() throws SQLException {
+    try (var acquired = physical) {
+      if (dataSource != null) {
+        dataSource.destroy();
+        assertTrue(acquired.isClosed());
+      }
+    }
   }
 
   /** 无订阅行时，其它节点不得为该 Thread 发布 realtime。 */
