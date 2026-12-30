@@ -9,10 +9,11 @@ import { JobReceiptCard } from './JobReceiptCard'
 import { JobViewsContext, jobAnchorId } from './JobViewsContext'
 import { ThreadNavigationContext } from '../../panes/thread-navigation-context'
 import type { HarnessJobDTO } from '@/shared/api/generated/contracts'
+import type { JobIdentity } from '@/shared/api/job-identity'
 
-const cancel = vi.fn<(jobId: string) => Promise<void>>()
+const cancel = vi.fn<(job: JobIdentity) => Promise<void>>()
 const call: ToolDialogueMessage = { id: 'call', subjectEntryId: 'entry', callIdentity: 'entry:0', createdAt: 100, role: 'tool', phase: 'call', toolCallId: 'tool', toolName: 'task', rendererKey: 'task', arguments: '{"prompt":"Inspect workspace"}', contents: [] }
-const job: JobCardView = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, deadlineAt: null, endedAt: null, report: null, error: null, stoppable: true }
+const job: JobCardView = { waitingJobs: null, source: 'KK', jobId: '101', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, deadlineAt: null, endedAt: null, report: null, error: null, stoppable: true }
 function mount(view = job) {
   return render(<JobViewsContext.Provider value={{ byToolCall: new Map(), anchoredReceipts: new Set(), receiptTargets: new Map(), jobs: [], threadId: 'thread', controlId: 'turn', onCancelJob: cancel }}><JobCard job={view} call={call} identity="entry:0" /></JobViewsContext.Provider>)
 }
@@ -55,7 +56,7 @@ describe('JobCard', () => {
     fireEvent.click(stop)
     fireEvent.click(stop)
     expect(cancel).toHaveBeenCalledTimes(1)
-    expect(cancel).toHaveBeenCalledWith('job')
+    expect(cancel).toHaveBeenCalledWith({ source: 'KK', jobId: '101' })
     await act(async () => reject(new Error('Cannot stop')))
     expect(screen.getByRole('alert')).toHaveTextContent('Cannot stop')
     cancel.mockResolvedValue()
@@ -92,15 +93,15 @@ describe('JobCard', () => {
     expect(container.querySelector('[aria-live]')).toHaveTextContent('已完成')
   })
   it('shows the live Agent while running and the receipt Agent after completion', () => {
-    const started: ToolDialogueMessage = { ...call, id: 'result', phase: 'result', details: { kind: 'job.started', jobId: 'job', jobKind: 'SUBAGENT', title: 'Inspect' } }
-    const live: HarnessJobDTO = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, deadlineAt: null, stoppable: true }
+    const started: ToolDialogueMessage = { ...call, id: 'result', phase: 'result', details: { kind: 'job.started', jobId: '101', jobKind: 'SUBAGENT', title: 'Inspect' } }
+    const live: HarnessJobDTO = { waitingJobs: null, source: 'KK', jobId: '101', kind: 'SUBAGENT', status: 'RUNNING', title: 'Inspect', toolCallId: 'tool', agent: 'Coder', model: 'model', activity: 'Reading', turns: 2, toolCalls: 3, childThreadId: null, startedAt: 0, deadlineAt: null, stoppable: true }
     const running = resolveJobViews([call, started], [live]).byToolCall.get('entry:0')!
     const runtime = { jobs: [], threadId: 'thread', controlId: 'turn', onCancelJob: cancel }
     const { rerender } = render(<JobViewsContext.Provider value={{ ...resolveJobViews([call, started], [live]), ...runtime }}><JobCard job={running} call={call} identity="entry:0" /></JobViewsContext.Provider>)
     expect(screen.getByText('Coder')).toBeVisible()
     expect(screen.getByText('Inspect')).toBeVisible()
     expect(screen.getByRole('button', { name: '停止' })).toBeVisible()
-    const receipt: DialogueMessage = { id: 'receipt', subjectEntryId: 'receipt', createdAt: 300, role: 'entry', kind: 'notification', title: '任务结果', text: '', notification: { kind: 'JOB_RESULT', sourceThreadId: null, waitReminder: null, job: { jobId: 'job', kind: 'SUBAGENT', status: 'COMPLETED', title: 'Inspect', toolCallId: 'tool', agent: 'Reviewer', childThreadId: null, report: 'Done', error: null } } }
+    const receipt: DialogueMessage = { id: 'receipt', subjectEntryId: 'receipt', createdAt: 300, role: 'entry', kind: 'notification', title: '任务结果', text: '', notification: { kind: 'JOB_RESULT', sourceThreadId: null, waitReminder: null, job: { source: 'KK', jobId: '101', kind: 'SUBAGENT', status: 'COMPLETED', title: 'Inspect', toolCallId: 'tool', agent: 'Reviewer', childThreadId: null, report: 'Done', error: null } } }
     const completed = resolveJobViews([call, started, receipt], [])
     const terminal = completed.byToolCall.get('entry:0')!
     rerender(<JobViewsContext.Provider value={{ ...completed, ...runtime }}><JobCard job={terminal} call={call} identity="entry:0" /></JobViewsContext.Provider>)
@@ -119,7 +120,7 @@ describe('JobCard', () => {
     const element = document.createElement('div')
     element.id = jobAnchorId('entry:0'); element.tabIndex = -1; element.scrollIntoView = scroll
     document.body.append(element)
-    const { unmount } = render(<JobViewsContext.Provider value={{ jobs: [], byToolCall: new Map(), anchoredReceipts: new Set(['receipt']), receiptTargets: new Map([['receipt', 'entry:0']]) }}><JobReceiptCard messageId="receipt" job={{ jobId: 'job', kind: 'SHELL', status: 'COMPLETED', title: 'Done', toolCallId: 'tool', agent: null, childThreadId: null, report: 'Hidden', error: null }} /></JobViewsContext.Provider>)
+    const { unmount } = render(<JobViewsContext.Provider value={{ jobs: [], byToolCall: new Map(), anchoredReceipts: new Set(['receipt']), receiptTargets: new Map([['receipt', 'entry:0']]) }}><JobReceiptCard messageId="receipt" job={{ source: 'KK', jobId: '101', kind: 'SHELL', status: 'COMPLETED', title: 'Done', toolCallId: 'tool', agent: null, childThreadId: null, report: 'Hidden', error: null }} /></JobViewsContext.Provider>)
     fireEvent.click(screen.getByRole('button'))
     expect(scroll).toHaveBeenCalledOnce()
     expect(document.activeElement).toBe(element)

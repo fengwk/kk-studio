@@ -44,6 +44,6 @@ export function JobReceiptCard({ job, messageId }: { job: JobReceipt; messageId?
     </> : undefined}
     actions={job.childThreadId ? <ThreadInspectionButton className="thread-job-receipt-source" threadId={job.childThreadId}>
       <ArrowUpRight aria-hidden="true" /><span>{t('ai.runtime.notification.entry.viewSubagentExecution')}</span>
-    </ThreadInspectionButton> : job.kind === 'SHELL' ? undefined : <LocalSubagentButton toolCallId={job.toolCallId} jobId={job.jobId} />}
+    </ThreadInspectionButton> : job.source === 'NATIVE' && job.kind !== 'SHELL' ? <LocalSubagentButton toolCallId={job.toolCallId} jobId={job.jobId} /> : undefined}
   />
 }

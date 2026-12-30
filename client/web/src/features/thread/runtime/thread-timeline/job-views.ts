@@ -1,9 +1,9 @@
 import type { HarnessJobDTO } from '@/shared/api/generated/contracts'
+import { jobIdentityKey, type JobIdentity } from '@/shared/api/job-identity'
 import type { DialogueMessage, ToolDialogueMessage } from './thread-timeline-types'
-import { parseJobStarted, type JobReceipt } from './job-facts'
+import { parseJobStarted } from './job-facts'
 
-export interface JobCardView {
-  jobId: string
+export interface JobCardView extends JobIdentity {
   kind: HarnessJobDTO['kind']
   status: HarnessJobDTO['status']
   title: string
@@ -32,52 +32,58 @@ export function resolveJobViews(messages: readonly DialogueMessage[], jobs: read
   const byToolCall = new Map<string, JobCardView>()
   const anchoredReceipts = new Set<string>()
   const receiptTargets = new Map<string, string>()
-  const snapshotByCall = new Map(jobs.filter((job) => job.toolCallId).map((job) => [job.toolCallId!, job]))
+  const snapshotByJob = new Map(jobs.map(job => [jobIdentityKey(job), job]))
   const calls = new Map<string, ToolDialogueMessage>()
-  const latest = new Map<string, string>()
-  const position = new Map<string, number>()
-  function associate(call: ToolDialogueMessage, key: string) {
-    const previous = latest.get(call.toolCallId)
-    if (!previous || position.get(key)! > position.get(previous)!) latest.set(call.toolCallId, key)
-  }
+  const nativeCalls = new Map<string, string>()
+  const dispatchByJob = new Map<string, string>()
   const terminal = new Set<string>()
-  const blank = (call: ToolDialogueMessage, job: { jobId: string; kind: JobCardView['kind']; title: string; agent?: string | null; childThreadId?: string | null }): JobCardView => ({
-    jobId: job.jobId, kind: job.kind, status: 'UNKNOWN', title: job.title, agent: job.agent ?? null,
+  function dispatchKey(job: JobIdentity & { toolCallId: string | null }): string | undefined {
+    if (!job.toolCallId) return undefined
+    const id = jobIdentityKey(job)
+    const key = dispatchByJob.get(id) ?? (job.source === 'NATIVE' ? nativeCalls.get(job.toolCallId) : undefined)
+    if (key == null || calls.get(key)?.toolCallId !== job.toolCallId) return undefined
+    const prior = byToolCall.get(key)
+    return prior == null || jobIdentityKey(prior) === id ? key : undefined
+  }
+  const blank = (call: ToolDialogueMessage, job: JobIdentity & { kind: JobCardView['kind']; title: string; agent?: string | null; childThreadId?: string | null }): JobCardView => ({
+    source: job.source, jobId: job.jobId, kind: job.kind, status: 'UNKNOWN', title: job.title, agent: job.agent ?? null,
     childThreadId: job.childThreadId ?? null, startedAt: call.createdAt, deadlineAt: null, endedAt: null,
     model: null, activity: null, waitingJobs: null, turns: null, toolCalls: null, report: null, error: null, stoppable: false,
   })
   for (const message of messages) {
     if (message.role === 'tool' && message.phase === 'call') {
       const key = jobCallKey(message)
-      position.set(key, calls.size)
       calls.set(key, message)
-      if (message.rendererKey === 'native') associate(message, key)
+      if (message.rendererKey === 'native') nativeCalls.set(message.toolCallId, key)
     } else if (message.role === 'tool' && message.phase === 'result') {
       const started = parseJobStarted(message.details)
       const key = jobCallKey(message)
       const call = calls.get(key)
       if (started && call) {
-        associate(call, key)
-        byToolCall.set(key, blank(call, { ...started, kind: started.jobKind, childThreadId: started.threadId }))
+        const job = { ...started, source: 'KK' as const, kind: started.jobKind, childThreadId: started.threadId }
+        dispatchByJob.set(jobIdentityKey(job), key)
+        byToolCall.set(key, blank(call, job))
       }
     } else if (message.role === 'entry' && message.kind === 'notification') {
-      const receipt: JobReceipt | null = message.notification.job
-      const key = receipt?.toolCallId ? latest.get(receipt.toolCallId) : undefined
+      const receipt = message.notification.job
+      const key = receipt ? dispatchKey(receipt) : undefined
       const call = key ? calls.get(key) : undefined
       if (receipt && key && call) {
-        const snapshot = snapshotByCall.get(call.toolCallId)
-        const prior = snapshot?.jobId === receipt.jobId ? { ...blank(call, receipt), ...snapshot } : byToolCall.get(key) ?? blank(call, receipt)
+        const id = jobIdentityKey(receipt)
+        const snapshot = snapshotByJob.get(id)
+        const prior = snapshot ? { ...blank(call, receipt), ...snapshot } : byToolCall.get(key) ?? blank(call, receipt)
         byToolCall.set(key, { ...prior, ...receipt, endedAt: message.createdAt, stoppable: false })
-        terminal.add(key)
+        dispatchByJob.set(id, key)
+        terminal.add(id)
         anchoredReceipts.add(message.id)
         receiptTargets.set(message.id, key)
       }
     }
   }
   for (const job of jobs) {
-    const key = job.toolCallId ? latest.get(job.toolCallId) : undefined
+    const key = dispatchKey(job)
     const call = key ? calls.get(key) : undefined
-    if (!key || !call || terminal.has(key)) continue
+    if (!key || !call || terminal.has(jobIdentityKey(job))) continue
     byToolCall.set(key, { ...blank(call, job), ...job, report: null, error: null, endedAt: null })
   }
   return { byToolCall, anchoredReceipts, receiptTargets }

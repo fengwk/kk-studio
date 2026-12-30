@@ -1,4 +1,5 @@
 import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { parseJobIdentity } from '@/shared/api/job-identity'
 import {
   ENTRY_TYPE_VALUES,
   EXECUTION_EXIT_KIND_VALUES,
@@ -342,12 +343,12 @@ function isActiveContent(value: unknown): boolean {
 
 function isJob(value: unknown): boolean {
   if (!isRecord(value) || !hasDtoFields<HarnessJobDTO>(value, {
-    jobId: 'required', kind: 'required', status: 'required', title: 'required', toolCallId: 'required',
+    jobId: 'required', source: 'required', kind: 'required', status: 'required', title: 'required', toolCallId: 'required',
     agent: 'required', model: 'required', activity: 'required', waitingJobs: 'required', turns: 'required',
     toolCalls: 'required', childThreadId: 'required', startedAt: 'required', deadlineAt: 'required',
     stoppable: 'required',
   })) return false
-  return typeof value.jobId === 'string' && typeof value.title === 'string'
+  return parseJobIdentity(value.source, value.jobId) != null && typeof value.title === 'string'
     && JOB_KIND_VALUES.includes(value.kind as typeof JOB_KIND_VALUES[number])
     && JOB_STATUS_VALUES.includes(value.status as typeof JOB_STATUS_VALUES[number])
     && ['toolCallId', 'agent', 'model', 'activity'].every((key) => nullableString(value[key]))

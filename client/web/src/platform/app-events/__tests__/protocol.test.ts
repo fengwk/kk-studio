@@ -101,8 +101,8 @@ it('accepts a live thread update with null execution and rejects old settings sh
 
 it('validates native tool contents, jobs and estimated cost', () => {
   const tool = { toolCallId: 'call', toolName: 'Read', rendererKey: 'native', argumentsJson: '{}', status: null, resultText: null, detailsJson: '{}' }
-  const job = { waitingJobs: null, jobId: 'job', kind: 'SUBAGENT', status: 'RUNNING', title: 'test', toolCallId: null, agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, stoppable: true }
-  const snapshot = { ...threadSnapshot(), jobs: [job], activeAssistantOutput: {
+  const job = { waitingJobs: null, source: 'NATIVE', jobId: 'native/a?b', kind: 'SUBAGENT', status: 'RUNNING', title: 'test', toolCallId: null, agent: null, model: null, activity: null, turns: null, toolCalls: null, childThreadId: null, startedAt: 1, deadlineAt: null, stoppable: true }
+  const snapshot = { ...threadSnapshot(), jobs: [job, { ...job, source: 'KK', jobId: '9007199254740993' }], activeAssistantOutput: {
     generationId: HEAD_ID, turnStartEntryId: HEAD_ID, requestHeadEntryId: HEAD_ID, status: 'RUNNING', attempt: 1, sequence: '0',
     contents: [{ type: 'tool', tool }, { type: 'text', text: 'hello' }], error: null, resultEntryId: null, createdAt: 1, updatedAt: 1,
   }, entries: [{ entryId: HEAD_ID, sessionId: SESSION_ID, parentEntryId: null, entryType: 'MESSAGE', payload: {}, createdAt: 1, usageCost: { currency: 'USD', amount: '1', estimated: true } }] }
@@ -110,7 +110,8 @@ it('validates native tool contents, jobs and estimated cost', () => {
   expect(decodeServerMessage(JSON.stringify(frame))).toEqual(frame)
   const badContents = [{ type: 'tool' }, { type: 'text' }, { type: 'thinking', text: null }, { type: 'tool', tool: { ...tool, status: 'BAD' } }, { type: 'tool', tool: { ...tool, resultText: 1 } }, { type: 'tool', tool: { ...tool, detailsJson: 1 } }]
   for (const content of badContents) expect(decodeServerMessage(JSON.stringify({ ...frame, data: { ...snapshot, activeAssistantOutput: { ...snapshot.activeAssistantOutput, contents: [content] } } }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
-  for (const invalid of [{ kind: 'BAD' }, { status: 'BAD' }, { turns: -1 }, { childThreadId: 'bad' }, { deadlineAt: 'bad' }, { stoppable: null }, { agent: 1 }]) {
+  for (const invalid of [{ source: undefined }, { source: 'BAD' }, { source: 'KK' }, { source: 'KK', jobId: '01' }, { jobId: ' ' },
+    { kind: 'BAD' }, { status: 'BAD' }, { turns: -1 }, { childThreadId: 'bad' }, { deadlineAt: 'bad' }, { stoppable: null }, { agent: 1 }]) {
     expect(decodeServerMessage(JSON.stringify({ ...frame, data: { ...snapshot, jobs: [{ ...job, ...invalid }] } }))).toEqual(invalidPayload(threadResource, 'thread', 'snapshot'))
   }
 })

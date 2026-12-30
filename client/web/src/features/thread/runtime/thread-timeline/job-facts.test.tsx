@@ -7,7 +7,7 @@ import { ThreadNavigationContext } from '../panes/thread-navigation-context'
 import { NotificationEntryBlock } from '../thread-panel/messages/NotificationEntryBlock'
 import { setLocale } from '@/shared/i18n'
 
-const receipt: JobReceipt = { jobId: 'job', kind: 'SUBAGENT', status: 'COMPLETED', title: 'Inspect workspace', toolCallId: 'call', agent: 'Coder', childThreadId: 'child', report: '**Report**', error: null }
+const receipt: JobReceipt = { source: 'KK', jobId: '101', kind: 'SUBAGENT', status: 'COMPLETED', title: 'Inspect workspace', toolCallId: 'call', agent: 'Coder', childThreadId: 'child', report: '**Report**', error: null }
 describe('job facts', () => {
   it('projects structured receipt facts independently of model-visible text', () => {
     const entry = { entryId: 'entry', entryType: 'NOTIFICATION' as const, sessionId: 'session', parentEntryId: null, payload: {}, createdAt: 1, usageCost: null }
@@ -19,16 +19,16 @@ describe('job facts', () => {
   })
   it('parses receipts and all terminal states', () => {
     for (const status of ['COMPLETED', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'UNKNOWN'] as const) expect(parseJobReceipt({ ...receipt, status })).toEqual({ ...receipt, status })
-    expect(parseJobReceipt({ jobId: 'job', kind: 'SHELL', status: 'COMPLETED', title: 'Done' })).toEqual({ jobId: 'job', kind: 'SHELL', status: 'COMPLETED', title: 'Done', toolCallId: null, agent: null, childThreadId: null, report: null, error: null })
+    expect(parseJobReceipt({ source: 'NATIVE', jobId: 'job/x', kind: 'SHELL', status: 'COMPLETED', title: 'Done' })).toEqual({ source: 'NATIVE', jobId: 'job/x', kind: 'SHELL', status: 'COMPLETED', title: 'Done', toolCallId: null, agent: null, childThreadId: null, report: null, error: null })
     expect(parseJobReceipt({ ...receipt, error: undefined })?.error).toBeNull()
     expect(parseJobReceipt({ ...receipt, agent: undefined })?.agent).toBeNull()
     expect(parseJobReceipt({ ...receipt, toolCallId: null, childThreadId: null, report: null })).not.toBeNull()
   })
   it('rejects invalid receipt fields and active states', () => {
-    for (const value of [null, [], '', ...Object.keys(receipt).map((key) => ({ ...receipt, [key]: 42 })), { ...receipt, jobId: ' ' }, { ...receipt, title: '' }, { ...receipt, status: 'RUNNING' }, { ...receipt, status: 'STOPPING' }, { ...receipt, status: 'BAD' }, { ...receipt, kind: 'BAD' }]) expect(parseJobReceipt(value)).toBeNull()
+    for (const value of [null, [], '', ...Object.keys(receipt).map((key) => ({ ...receipt, [key]: 42 })), { ...receipt, jobId: ' ' }, { ...receipt, jobId: '001' }, { ...receipt, source: undefined }, { ...receipt, title: '' }, { ...receipt, status: 'RUNNING' }, { ...receipt, status: 'STOPPING' }, { ...receipt, status: 'BAD' }, { ...receipt, kind: 'BAD' }]) expect(parseJobReceipt(value)).toBeNull()
   })
   it('parses started jobs with optional fields and rejects wrong types', () => {
-    const started = { kind: 'job.started', jobId: 'job', jobKind: 'SHELL', title: 'Tests' }
+    const started = { kind: 'job.started', jobId: '101', jobKind: 'SHELL', title: 'Tests' }
     expect(parseJobStarted(started)).toEqual(started)
     expect(parseJobStarted({ ...started, agent: 'Coder', threadId: '9007199254740993', deadlineAt: 100 })).toEqual({ ...started, threadId: '9007199254740993', deadlineAt: 100 })
     for (const value of [null, {}, { ...started, kind: 'other' }, { ...started, jobId: '' }, { ...started, title: '' }, { ...started, jobKind: 'BAD' }, { ...started, threadId: 1 }, { ...started, deadlineAt: '1' }, { ...started, deadlineAt: Infinity }]) expect(parseJobStarted(value)).toBeNull()

@@ -7,7 +7,7 @@ import type {
 } from '@/shared/api/generated/contracts'
 
 const jobReceipt = {
-  jobId: 'job-1',
+  source: 'KK', jobId: '101',
   kind: 'SUBAGENT',
   status: 'COMPLETED',
   title: 'child finished',
@@ -96,7 +96,7 @@ describe('NOTIFICATION timeline projection', () => {
         sourceThreadId: 'child-thread-1',
         waitReminder: null,
         job: {
-          jobId: 'job-1',
+          source: 'KK', jobId: '101',
           kind: 'SUBAGENT',
           status: 'COMPLETED',
           title: 'child finished',
@@ -129,8 +129,8 @@ describe('NOTIFICATION timeline projection', () => {
   it('keeps two receipts from the same source thread as separate entries', () => {
     const timeline = buildThreadTimeline(
       [
-        notificationEntry('JOB_RESULT', { job: { ...jobReceipt, jobId: 'first', report: 'first report' } }, 'entry-a'),
-        notificationEntry('JOB_RESULT', { job: { ...jobReceipt, jobId: 'second', report: 'second report' } }, 'entry-b'),
+        notificationEntry('JOB_RESULT', { job: { ...jobReceipt, jobId: '102', report: 'first report' } }, 'entry-a'),
+        notificationEntry('JOB_RESULT', { job: { ...jobReceipt, jobId: '103', report: 'second report' } }, 'entry-b'),
       ],
       [],
       [],
@@ -139,7 +139,7 @@ describe('NOTIFICATION timeline projection', () => {
     const notifications = notificationMessages(timeline.messages)
     expect(notifications).toHaveLength(2)
     expect(notifications.map((message) => message.subjectEntryId)).toEqual(['entry-a', 'entry-b'])
-    expect(notifications.map((message) => message.notification.job?.jobId)).toEqual(['first', 'second'])
+    expect(notifications.map((message) => message.notification.job?.jobId)).toEqual(['102', '103'])
   })
 
   it('does not assume an unknown notification kind is a subagent result', () => {
