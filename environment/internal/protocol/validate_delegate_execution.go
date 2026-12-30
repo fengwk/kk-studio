@@ -17,6 +17,9 @@ func ValidExecutionValue(kind, value string) bool {
 	switch kind {
 	case "ID", "LINE", "CHARACTER":
 		return id.Valid(value)
+	case "CURSOR":
+		millis, interaction, ok := strings.Cut(value, ":")
+		return ok && nonNegativeInt64(millis) && id.Valid(interaction)
 	case "VERSION":
 		return nonNegativeInt64(value)
 	case "SPACE_TARGET":

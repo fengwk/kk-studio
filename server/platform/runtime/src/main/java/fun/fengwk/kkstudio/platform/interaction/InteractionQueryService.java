@@ -91,9 +91,13 @@ public class InteractionQueryService {
 
   /** Caller supplies the execution snapshot; only actionable human interactions are listed. */
   InteractionPageDTO listForExecution(
-      StudioPrincipal principal, Long root, Long space, ExecutionFilter canHandle) {
+      StudioPrincipal principal,
+      Long root,
+      Long space,
+      @Nullable String cursor,
+      ExecutionFilter canHandle) {
     requireVisiblePublicRoot(principal, root, space);
-    return new Scan(runtime, principal, root, parseCursor(null), MAX_LIMIT, canHandle).page();
+    return new Scan(runtime, principal, root, parseCursor(cursor), MAX_LIMIT, canHandle).page();
   }
 
   void requireVisiblePublicRoot(StudioPrincipal principal, Long root, Long space) {

@@ -69,15 +69,25 @@ class ExecutionThreadInteractionOperations {
       var executionId = input.executionId();
       var args = input.args();
       try {
-        Long root = args.isEmpty() ? execution.rootThread() : parseId(args.getFirst());
+        boolean implicitRoot =
+            args.isEmpty() || (action == Action.LIST && "--cursor".equals(args.getFirst()));
+        Long root = implicitRoot ? execution.rootThread() : parseId(args.getFirst());
         if (root == null) {
           return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
         }
         if (action == Action.LIST) {
-          return args.size() <= 1
-              ? ExecutionOperations.success(
-                  json, listing(root, service.list(execution, executionId, root)))
-              : ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+          int offset = implicitRoot ? 0 : 1;
+          String cursor = null;
+          if (args.size() != offset) {
+            if (args.size() != offset + 2
+                || !"--cursor".equals(args.get(offset))
+                || args.getLast().isBlank()) {
+              return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
+            }
+            cursor = args.getLast();
+          }
+          return ExecutionOperations.success(
+              json, listing(root, service.list(execution, executionId, root, cursor)));
         }
         var parsed = parse(args, action == Action.ANSWER);
         if (parsed == null) {
@@ -173,13 +183,15 @@ class ExecutionThreadInteractionOperations {
   }
 
   private static Map<String, Object> listing(Long root, InteractionPageDTO page) {
-    return Map.of(
-        "rootThreadId",
-        root.toString(),
-        "items",
-        page.getItems().stream().map(ExecutionThreadInteractionOperations::item).toList(),
-        "hasMore",
-        page.getNextCursor() != null);
+    var result = new HashMap<String, Object>();
+    result.put("rootThreadId", root.toString());
+    result.put(
+        "items", page.getItems().stream().map(ExecutionThreadInteractionOperations::item).toList());
+    result.put("hasMore", page.getNextCursor() != null);
+    if (page.getNextCursor() != null) {
+      result.put("nextCursor", page.getNextCursor());
+    }
+    return result;
   }
 
   private static Map<String, Object> item(InteractionDTO row) {

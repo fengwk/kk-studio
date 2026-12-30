@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.interaction;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -79,6 +80,9 @@ class InteractionServiceTest {
 
     assertSame(expected, service.submitInput(PRINCIPAL, command));
 
+    var order = inOrder(authorization, runtime);
+    order.verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
+    order.verify(runtime).submitTurnToolInput(authenticated);
     verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
     verify(runtime).submitTurnToolInput(authenticated);
   }
@@ -94,16 +98,17 @@ class InteractionServiceTest {
     ToolApprovalCommand authenticatedApproval =
         new ToolApprovalCommand(
             id(100), id(101), ToolApprovalDecision.DENIED, REQUEST_KEY, "rejected");
-    when(runtime.decideTurnToolApproval(
-            new TurnToolApprovalCommand(PRINCIPAL.userId(), id(103), authenticatedApproval)))
-        .thenReturn(expected);
+    var authenticated =
+        new TurnToolApprovalCommand(PRINCIPAL.userId(), id(103), authenticatedApproval);
+    when(runtime.decideTurnToolApproval(authenticated)).thenReturn(expected);
 
     assertSame(expected, service.decideApproval(PRINCIPAL, command));
 
+    var order = inOrder(authorization, runtime);
+    order.verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
+    order.verify(runtime).decideTurnToolApproval(authenticated);
     verify(authorization).lockActive(PRINCIPAL.userId(), id(100), identity);
-    verify(runtime)
-        .decideTurnToolApproval(
-            new TurnToolApprovalCommand(PRINCIPAL.userId(), id(103), authenticatedApproval));
+    verify(runtime).decideTurnToolApproval(authenticated);
   }
 
   /** Missing resources fail before acquiring authorization locks or invoking the Runtime write. */

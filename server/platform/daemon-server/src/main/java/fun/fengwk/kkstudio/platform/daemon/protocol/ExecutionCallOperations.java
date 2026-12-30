@@ -50,7 +50,7 @@ public final class ExecutionCallOperations {
           studio("thread.search", "QUERY", "in:THREAD_SCOPE? from:ID? limit:LIMIT?"),
           studio("thread.settings", "ID?", ""),
           studio("thread.jobs", "ID?", ""),
-          studio("thread.interactions", "ID?", ""),
+          studio("thread.interactions", "ID?", "cursor:CURSOR?"),
           studio(
               "thread.send",
               "ID",
@@ -214,6 +214,12 @@ public final class ExecutionCallOperations {
     }
     return switch (kind) {
       case "ID" -> positiveId(value);
+      case "CURSOR" -> {
+        int separator = value.indexOf(':');
+        yield separator > 0
+            && inRange(value.substring(0, separator), 0, Long.MAX_VALUE)
+            && positiveId(value.substring(separator + 1));
+      }
       case "VERSION" -> inRange(value, 0, Long.MAX_VALUE);
       case "LIMIT" -> inRange(value, 1, 100);
       case "SECONDS" -> inRange(value, 0, 15);

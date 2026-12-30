@@ -79,6 +79,8 @@ class ControlProtocolDelegateExecutionTest {
                 "1,2"),
             call("thread.stop", ID, "--key", KEY, "--control", OTHER),
             call("thread.wait", ID, "--key", KEY, "--timeout", "0"),
+            call("thread.interactions", "--cursor", "0:1"),
+            call("thread.interactions", ID, "--cursor", "1234:101"),
             call("thread.wait", ID, "--key", KEY, "--timeout", "15"),
             call("thread.approve", ID, "--interaction", OTHER, "--key", KEY),
             call(
@@ -248,6 +250,9 @@ class ControlProtocolDelegateExecutionTest {
             call("thread.history", "--from", ID, "--around", OTHER),
             call("thread.history", "--detail", "false"),
             call("thread.history", "--limit", "101"),
+            call("thread.interactions", ID, "--cursor", "1:0"),
+            call("thread.interactions", "--cursor", "-1:1"),
+            call("thread.interactions", "--cursor", "1:1", "--cursor", "1:2"),
             call(
                 "group.move",
                 ID,
