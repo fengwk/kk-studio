@@ -682,8 +682,7 @@ class ChatSpaceCreationReplayPostgresTest {
                           space,
                           new TurnIdentity.AgentRef(agent, actor, "builtin"),
                           new TurnIdentity.Placement(environment, actor, CWD),
-                          List.of(),
-                          t.freezeAuthorizationEpoch());
+                          List.of());
                   var entry =
                       new Entry(
                           t.nextId(),

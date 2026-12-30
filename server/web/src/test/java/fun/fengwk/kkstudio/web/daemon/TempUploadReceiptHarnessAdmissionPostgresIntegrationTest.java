@@ -495,8 +495,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
                   scope.space(),
                   agent,
                   new TurnIdentity.Placement(scope.environment(), scope.actor(), CWD),
-                  List.of(),
-                  0L);
+                  List.of());
           tx.entries()
               .insert(
                   new Entry(

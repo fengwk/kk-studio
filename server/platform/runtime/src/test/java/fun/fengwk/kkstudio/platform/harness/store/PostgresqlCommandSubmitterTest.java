@@ -230,8 +230,7 @@ class PostgresqlCommandSubmitterTest {
             TestIds.id(999),
             start.agent(),
             start.placement(),
-            List.of(),
-            0L),
+            List.of()),
         initial.identity());
 
     assertEquals(
@@ -265,7 +264,7 @@ class PostgresqlCommandSubmitterTest {
     assertEquals(initial.identity(), persisted.identity());
     var appendAuthorization = runtime.findAcceptedAppendAuthorization(append).orElseThrow();
     assertEquals(start.spaceId(), appendAuthorization.spaceId());
-    assertEquals(initial.identity().authorizationEpoch(), appendAuthorization.authorizationEpoch());
+    assertEquals(initial.identity(), appendAuthorization);
     assertEquals(appended, runtime.submitTurn(append, AcceptancePreflight.IDENTITY));
     assertEquals(
         "TURN_HEAD_CHANGED",
@@ -628,7 +627,7 @@ class PostgresqlCommandSubmitterTest {
             Integer.MAX_VALUE,
             Integer.MAX_VALUE,
             Integer.MAX_VALUE,
-            (thread, epoch) -> new UserMessageCommandPayload(message("child"))));
+            thread -> new UserMessageCommandPayload(message("child"))));
     // 持有子 Work 的租约但不运行它；随后唤醒的父 Work 可以确定性地立即执行。
     var held =
         store

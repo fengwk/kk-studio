@@ -262,8 +262,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends HarnessPostgresSp
         nextTestId(),
         new TurnIdentity.AgentRef(nextTestId(), owner, "builtin"),
         null,
-        List.of(),
-        0L);
+        List.of());
   }
 
   private Long createModelForOwner(
@@ -318,8 +317,7 @@ class DatabaseProviderResolutionServiceIntegrationTest extends HarnessPostgresSp
         nextTestId(),
         new TurnIdentity.AgentRef(nextTestId(), ownerUserId, "builtin"),
         null,
-        List.of(),
-        0L);
+        List.of());
   }
 
   private ProviderDTO createProvider(

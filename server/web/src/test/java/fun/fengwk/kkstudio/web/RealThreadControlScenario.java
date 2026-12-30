@@ -382,8 +382,7 @@ final class RealThreadControlScenario {
                   new TurnIdentity.AgentRef(agent, AGENT_OWNER, "builtin"),
                   new TurnIdentity.Placement(
                       cli.environment().value(), fixture.actor(), cli.workdir().toString()),
-                  List.of(),
-                  tx.freezeAuthorizationEpoch());
+                  List.of());
           var now = tx.now();
           Long start = tx.nextId();
           Long user = tx.nextId();

@@ -33,8 +33,7 @@ class ModelGatewayTest {
           id(3L),
           new TurnIdentity.AgentRef(id(4L), id(5L), "builtin"),
           null,
-          List.of(),
-          0L);
+          List.of());
 
   @Test
   void executionFreezesTheKeyAndTheRequest() {

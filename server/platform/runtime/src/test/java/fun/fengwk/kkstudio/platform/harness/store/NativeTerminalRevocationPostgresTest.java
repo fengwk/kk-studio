@@ -67,8 +67,7 @@ class NativeTerminalRevocationPostgresTest {
             nextFixtureId(),
             new TurnIdentity.AgentRef(settings.agentId(), ownerUser, "local"),
             null,
-            List.of(),
-            0);
+            List.of());
     var newIdentity =
         new TurnIdentity(
             newControlId,
@@ -76,8 +75,7 @@ class NativeTerminalRevocationPostgresTest {
             nextFixtureId(),
             new TurnIdentity.AgentRef(settings.agentId(), ownerUser, "local"),
             null,
-            List.of(),
-            0);
+            List.of());
 
     store.transaction(
         tx -> {

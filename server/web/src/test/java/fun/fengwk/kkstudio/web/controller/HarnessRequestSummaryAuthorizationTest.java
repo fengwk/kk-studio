@@ -144,8 +144,7 @@ class HarnessRequestSummaryAuthorizationTest extends WebPostgresTestSupport {
                   space,
                   new TurnIdentity.AgentRef(settings.agentId(), agentOwner, "builtin"),
                   new TurnIdentity.Placement(environment, owner, "/workspace"),
-                  List.of(),
-                  tx.freezeAuthorizationEpoch());
+                  List.of());
           var now = tx.now();
           Long start = tx.nextId();
           Long user = tx.nextId();

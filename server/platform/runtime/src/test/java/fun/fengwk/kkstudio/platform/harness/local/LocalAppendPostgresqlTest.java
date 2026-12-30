@@ -320,7 +320,7 @@ class LocalAppendPostgresqlTest {
   }
 
   @Test
-  void rejoiningAfterPreparationDoesNotRestoreTheGrantOrStartAProcess() {
+  void rejoiningAfterPreparationAllowsStartWithTheSameClaim() {
     setup(true, false);
     useStoredAuthorization();
     assertNotNull(journal.prepare(claim, route));
@@ -332,10 +332,9 @@ class LocalAppendPostgresqlTest {
             seed.actor());
 
     assertNotNull(journal.prepare(claim, route));
-    assertThrows(ClaimLostSignal.class, () -> journal.beforeStart(claim, route));
-    assertRejection("TURN_AUTHORIZATION_CHANGED");
+    journal.beforeStart(claim, route);
     assertEquals(
-        ExecutionExitState.NOT_STARTED,
+        ExecutionExitState.UNCONFIRMED,
         store.readSnapshot(tx -> tx.exits().find(run).orElseThrow().state()));
   }
 
@@ -465,14 +464,14 @@ class LocalAppendPostgresqlTest {
     jdbc().update("insert into space (id, title) values (?, 'fixture')", space);
     jdbc()
         .update(
-            "insert into space_member (space_id, user_id, role, authorization_epoch) values (?, ?, 'MEMBER', 0), (?, ?, 'OWNER', 0)",
+            "insert into space_member (space_id, user_id, role) values (?, ?, 'MEMBER'), (?, ?, 'OWNER')",
             space,
             actor,
             space,
             owner);
     jdbc()
         .update(
-            "insert into space_environment (space_id, environment_id, shared_by_user_id, authorization_epoch) values (?, ?, ?, 0)",
+            "insert into space_environment (space_id, environment_id, shared_by_user_id) values (?, ?, ?)",
             space,
             environment.value(),
             owner);
@@ -518,29 +517,31 @@ class LocalAppendPostgresqlTest {
                     .query(Integer.class)
                     .optional()
                     .isPresent());
-    when(relations.grantEpochs(anySet()))
+    when(relations.grants(anySet()))
         .thenAnswer(
             call -> {
               Set<SpaceRelations.GrantKey> keys = call.getArgument(0);
-              var epochs = new HashMap<SpaceRelations.GrantKey, Long>();
+              var grants = new HashSet<SpaceRelations.GrantKey>();
               for (var key : keys) {
-                var epoch =
+                var grant =
                     switch (key.kind()) {
                       case MEMBER -> jdbc.sql(
-                              "select authorization_epoch from space_member where space_id = ? and user_id = ?")
+                              "select 1 from space_member where space_id = ? and user_id = ?")
                           .params(key.space(), key.subject())
                           .query(Long.class)
                           .optional();
                       case ENVIRONMENT -> jdbc.sql(
-                              "select authorization_epoch from space_environment where space_id = ? and environment_id = ?")
+                              "select 1 from space_environment where space_id = ? and environment_id = ?")
                           .params(key.space(), key.subject())
                           .query(Long.class)
                           .optional();
                       default -> throw new AssertionError("unexpected grant " + key.kind());
                     };
-                epoch.ifPresent(value -> epochs.put(key, value));
+                if (grant.isPresent()) {
+                  grants.add(key);
+                }
               }
-              return epochs;
+              return grants;
             });
     var placement =
         Optional.of(new SpaceRelations.Placement(space, environment.value(), "/fixture"));

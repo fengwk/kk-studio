@@ -170,10 +170,7 @@ class ChatSpaceWorkspacesPostgresTest {
               SPACE,
               new TurnIdentity.AgentRef(agent, OTHER_OWNER, "local"),
               new TurnIdentity.Placement(ENV, OTHER_OWNER, cwd(THREAD)),
-              List.of(),
-              jdbc.sql("select last_value from studio_authorization_epoch")
-                  .query(Long.class)
-                  .single());
+              List.of());
       var active = new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV));
       when(runtime.findActiveExecution(executionId))
           .thenAnswer(

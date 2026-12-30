@@ -65,8 +65,7 @@ public class HarnessExecutionEligibility {
                       check(
                           TurnAuthorizationStore.mapRow(rs, "auth_"),
                           rs.getObject("destination_id", Long.class),
-                          rs.getObject("source_id", Long.class),
-                          rs.getObject("epoch", Long.class)));
+                          rs.getObject("source_id", Long.class)));
                 })
             .list();
     if (dependencies.isEmpty()) {
@@ -84,10 +83,8 @@ public class HarnessExecutionEligibility {
 
   private record Dependency(Long root, Check check) {}
 
-  private static Check check(TurnIdentity turn, Long destination, Long source, Long epoch) {
-    return destination == null
-        ? new Check(turn)
-        : new Check(turn, destination, source, epoch == null ? turn.authorizationEpoch() : epoch);
+  private static Check check(TurnIdentity turn, Long destination, Long source) {
+    return destination == null ? new Check(turn) : new Check(turn, destination, source);
   }
 
   // Follow only the page's head suffixes, stopping at the nearest turn boundary. Surviving
@@ -98,18 +95,18 @@ public class HarnessExecutionEligibility {
           select id, session_id, root_thread_id, head_entry_id, execution_control
           from harness_thread where root_thread_id = any(:roots)
       ), %s, identities as (
-          select root_thread_id, source_thread_id, turn_ref, null::bigint as destination_id, null::bigint as source_id, null::bigint as epoch
+          select root_thread_id, source_thread_id, turn_ref, null::bigint as destination_id, null::bigint as source_id
           from active
           union all
           select t.root_thread_id, t.id, cast(e.payload ->> 'identity' as bigint),
-                 case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id, o.authorization_epoch
+                 case when x.kind = 'REMOTE' then x.environment_id end, o.copy_from_environment_id
           from candidate_threads t join harness_execution_exit x on x.thread_id = t.id
           join harness_entry e on e.id = x.turn_start_entry_id and e.kind in ('TURN_START','COMPACTION_START','NATIVE_LAUNCH')
               and e.session_id = t.session_id and e.payload ->> 'ownerThreadId' = t.id::text
           left join harness_env_operation_exit o on x.kind = 'REMOTE' and o.execution_id = x.execution_id
           where x.status in ('UNCONFIRMED','ABANDONED') and x.access_revoked_at is null
       )
-      select i.root_thread_id, i.destination_id, i.source_id, i.epoch, %s,
+      select i.root_thread_id, i.destination_id, i.source_id, %s,
              case when anchor.id is not null and source_t.id is not null
                     and anchor.root_thread_id = i.root_thread_id
                     and (anchor.id = i.source_thread_id
@@ -178,12 +175,11 @@ public class HarnessExecutionEligibility {
     var destination = fact.environmentId().value();
     var check =
         jdbc.sql(
-                "select copy_from_environment_id, authorization_epoch from harness_env_operation_exit where execution_id=:id")
+                "select copy_from_environment_id from harness_env_operation_exit where execution_id=:id")
             .param("id", fact.executionId())
-            .query(
-                (rs, row) -> check(turn, destination, rs.getObject(1, Long.class), rs.getLong(2)))
+            .query((rs, row) -> check(turn, destination, rs.getObject(1, Long.class)))
             .optional()
-            .orElseGet(() -> check(turn, destination, null, null));
+            .orElseGet(() -> check(turn, destination, null));
     return access.revoked(check);
   }
 }

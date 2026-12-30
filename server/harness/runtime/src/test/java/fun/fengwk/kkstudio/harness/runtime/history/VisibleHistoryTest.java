@@ -164,8 +164,7 @@ class VisibleHistoryTest {
             uuid(79),
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(80), uuid(78), "/other"),
-            List.of(),
-            0);
+            List.of());
     TurnIdentity differentEnvironmentOwner =
         new TurnIdentity(
             uuid(100),
@@ -173,8 +172,7 @@ class VisibleHistoryTest {
             uuid(79),
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(80), "/"),
-            List.of(),
-            0);
+            List.of());
     TurnIdentity differentSpace =
         new TurnIdentity(
             uuid(100),
@@ -182,8 +180,7 @@ class VisibleHistoryTest {
             uuid(80),
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
-            List.of(),
-            0);
+            List.of());
     TurnIdentity differentDelegationPath =
         new TurnIdentity(
             uuid(100),
@@ -191,8 +188,7 @@ class VisibleHistoryTest {
             uuid(79),
             new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
             new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
-            List.of(uuid(10)),
-            0);
+            List.of(uuid(10)));
     for (TurnIdentity next :
         List.of(
             identity(4, 2, 3, BUILTIN),
@@ -284,8 +280,7 @@ class VisibleHistoryTest {
             builtin.spaceId(),
             new TurnIdentity.AgentRef(LOCAL.agentId(), builtin.agent().ownerId(), "local"),
             builtin.placement(),
-            List.of(),
-            0);
+            List.of());
     var nativeInput = AgentMessage.user("native question");
     var threadId = ((TurnStartPayload) first.payload()).ownerThreadId();
     append(entries, baseline("Local instruction"));
@@ -307,8 +302,7 @@ class VisibleHistoryTest {
                 builtin.spaceId(),
                 builtin.agent(),
                 builtin.placement(),
-                List.of(),
-                0)));
+                List.of())));
 
     var projected = VisibleHistory.forExecution(new EntryPath(entries), true);
 
@@ -539,8 +533,7 @@ class VisibleHistoryTest {
         uuid(79),
         new TurnIdentity.AgentRef(uuid(3), uuid(2), BUILTIN.execution().driver()),
         new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
-        List.of(uuid(10), uuid(11)),
-        0);
+        List.of(uuid(10), uuid(11)));
   }
 
   private static TurnIdentity identity(int actor, int owner, int agent, BranchSettings settings) {
@@ -550,8 +543,7 @@ class VisibleHistoryTest {
         uuid(79),
         new TurnIdentity.AgentRef(uuid(agent), uuid(owner), settings.execution().driver()),
         new TurnIdentity.Placement(uuid(77), uuid(78), "/"),
-        List.of(),
-        0);
+        List.of());
   }
 
   private static Entry append(List<Entry> entries, EntryPayload payload) {

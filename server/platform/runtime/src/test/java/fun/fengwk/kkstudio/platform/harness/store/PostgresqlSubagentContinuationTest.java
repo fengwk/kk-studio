@@ -339,7 +339,7 @@ class PostgresqlSubagentContinuationTest {
                         3,
                         3,
                         3,
-                        (thread, epoch) ->
+                        thread ->
                             new UserMessageCommandPayload(
                                 AgentMessage.user("take over old child"),
                                 delegation.identity(),

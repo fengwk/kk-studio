@@ -71,7 +71,7 @@ final class TurnAdmission {
               .anyMatch(thread -> ExecutionExitLedger.hasUnconfirmed(tx, thread.id()))) {
         throw conflict(HarnessConflictReason.TURN_BUSY, "execution root is busy");
       }
-      identity = freezeStart(tx, root, start, drivers, tx.freezeAuthorizationEpoch());
+      identity = freezeStart(tx, root, start, drivers);
       clearYolo = root.yoloEnabled() && !start.actorId().equals(root.yoloEnabledBy());
     } else {
       var append = (TurnCommand.Append) command;
@@ -95,8 +95,7 @@ final class TurnAdmission {
       ThreadState root,
       TurnCommand.Start start,
       AcceptancePreflight preflight,
-      DriverRegistry drivers,
-      long authorizationEpoch) {
+      DriverRegistry drivers) {
     var input = new UserMessageCommandPayload(start.message());
     return accept(
         tx,
@@ -105,7 +104,7 @@ final class TurnAdmission {
         preflight,
         input,
         requestDigest(start, input),
-        freezeStart(tx, root, start, drivers, authorizationEpoch),
+        freezeStart(tx, root, start, drivers),
         false,
         tx.now());
   }
@@ -114,8 +113,7 @@ final class TurnAdmission {
       HarnessStore.Transaction tx,
       ThreadState root,
       TurnCommand.Start start,
-      DriverRegistry drivers,
-      long authorizationEpoch) {
+      DriverRegistry drivers) {
     if (start.modelOverride() != null) {
       drivers.validate(start.modelOverride());
       if (!start.modelOverride().driver().equals(start.agent().driverId())) {
@@ -123,13 +121,7 @@ final class TurnAdmission {
       }
     }
     return new TurnIdentity(
-        tx.nextId(),
-        start.actorId(),
-        start.spaceId(),
-        start.agent(),
-        start.placement(),
-        List.of(),
-        authorizationEpoch);
+        tx.nextId(), start.actorId(), start.spaceId(), start.agent(), start.placement(), List.of());
   }
 
   private static TurnReceipt accept(

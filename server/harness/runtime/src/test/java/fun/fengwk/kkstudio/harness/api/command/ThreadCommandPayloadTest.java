@@ -59,8 +59,7 @@ class ThreadCommandPayloadTest {
             TestIds.id(999L),
             new TurnIdentity.AgentRef(TestIds.id(3L), actorId, "builtin"),
             new TurnIdentity.Placement(TestIds.id(4L), TestIds.id(998L), "/work"),
-            List.of(),
-            0L);
+            List.of());
     var append = new UserMessageCommandPayload(user("append"), identity, null, null);
     assertTrue(append.isAppend());
     assertEquals(controlId, append.identity().controlId());

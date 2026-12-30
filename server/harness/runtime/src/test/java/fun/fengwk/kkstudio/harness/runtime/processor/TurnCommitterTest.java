@@ -141,8 +141,7 @@ class TurnCommitterTest {
             id(999),
             new TurnIdentity.AgentRef(settings.agentId(), id(95), "local"),
             new TurnIdentity.Placement(id(93), id(998), "/"),
-            List.of(),
-            0);
+            List.of());
     var input = userMessage("Use the local agent");
     var key =
         seedCommand(
@@ -203,8 +202,7 @@ class TurnCommitterTest {
             TestIds.id(999L),
             new TurnIdentity.AgentRef(sourcePath.baseSettings().agentId(), id(91), "fake"),
             new TurnIdentity.Placement(id(93), TestIds.id(998L), "/"),
-            List.of(),
-            0);
+            List.of());
     return new TurnPlanBuilder()
         .build(
             threadId,

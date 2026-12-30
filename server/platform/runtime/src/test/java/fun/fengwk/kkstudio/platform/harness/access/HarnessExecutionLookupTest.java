@@ -201,7 +201,6 @@ class HarnessExecutionLookupTest {
         SPACE,
         new TurnIdentity.AgentRef(CHILD_AGENT, OWNER, "builtin"),
         new TurnIdentity.Placement(ENVIRONMENT, environmentOwner, "/work"),
-        delegationPath,
-        0);
+        delegationPath);
   }
 }

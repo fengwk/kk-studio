@@ -255,8 +255,7 @@ class ToolGatewayTest {
             id(202),
             new TurnIdentity.AgentRef(id(203), id(201), "builtin"),
             null,
-            List.of(),
-            0),
+            List.of()),
         id(197),
         ImageInputTier.P1080);
   }

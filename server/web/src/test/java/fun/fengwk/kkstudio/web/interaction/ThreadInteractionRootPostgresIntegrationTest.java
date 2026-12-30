@@ -1462,7 +1462,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                 MAX_DEPTH,
                 MAX_CONCURRENT_CHILDREN,
                 MAX_CONCURRENT_THREADS,
-                (thread, epoch) ->
+                thread ->
                     new UserMessageCommandPayload(
                         AgentMessage.user(prompt),
                         new TurnIdentity(
@@ -1471,8 +1471,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                             parent.spaceId(),
                             parent.agent(),
                             parent.placement(),
-                            parent.delegationPath(),
-                            epoch),
+                            parent.delegationPath()),
                         settings,
                         null)))
         .threadId();
@@ -1623,8 +1622,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
                   grant == null ? nextId() : grant.spaceId(),
                   agentRef(grant == null ? principal.userId() : grant.agentOwnerId()),
                   grant == null ? null : grant.placement(),
-                  List.of(),
-                  tx.freezeAuthorizationEpoch());
+                  List.of());
           Long invocationId =
               attachWaiting(
                   tx,

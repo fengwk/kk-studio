@@ -40,7 +40,7 @@ public interface SpaceRelations extends SharedAssetUsageQuery {
   record GrantKey(GrantKind kind, Long space, Long subject) {}
 
   /** Existing grants only, including archived spaces. */
-  Map<GrantKey, Long> grantEpochs(Set<GrantKey> keys);
+  Set<GrantKey> grants(Set<GrantKey> keys);
 
   /** Display title of an already authorized space. */
   Optional<String> title(Long spaceId);

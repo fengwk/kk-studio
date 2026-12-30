@@ -75,12 +75,6 @@ public class InMemoryHarnessTransaction implements HarnessStore.Transaction {
   }
 
   @Override
-  public long freezeAuthorizationEpoch() {
-    checkOpen();
-    return 0;
-  }
-
-  @Override
   public Instant now() {
     checkOpen();
     if (now == null) {

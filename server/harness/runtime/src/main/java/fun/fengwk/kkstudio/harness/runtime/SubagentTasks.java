@@ -214,7 +214,6 @@ final class SubagentTasks {
       throw new SubagentQuotaExceededException("subagent concurrency quota exceeded");
     }
 
-    long epoch = tx.freezeAuthorizationEpoch();
     Instant now = tx.now();
     ThreadState thread;
     String title;
@@ -260,7 +259,7 @@ final class SubagentTasks {
     }
 
     UserMessageCommandPayload payload =
-        Objects.requireNonNull(start.input().apply(thread, epoch), "input payload");
+        Objects.requireNonNull(start.input().apply(thread), "input payload");
     String commandHash = ThreadCommandPayloadJsonCodec.requestHash(payload);
     ThreadCommand command =
         ThreadInputs.accept(

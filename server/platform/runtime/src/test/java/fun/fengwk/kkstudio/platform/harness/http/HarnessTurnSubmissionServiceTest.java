@@ -247,8 +247,7 @@ class HarnessTurnSubmissionServiceTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, ACTOR, "builtin"),
             null,
-            List.of(),
-            0);
+            List.of());
     TurnCommand.Append append =
         new TurnCommand.Append(
             THREAD,

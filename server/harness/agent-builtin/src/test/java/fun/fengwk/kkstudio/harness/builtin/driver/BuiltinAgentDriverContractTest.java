@@ -630,8 +630,7 @@ class BuiltinAgentDriverContractTest {
         id(999),
         new TurnIdentity.AgentRef(settings().agentId(), id(43), settings().execution().driver()),
         new TurnIdentity.Placement(id(44), id(998), "/"),
-        List.of(),
-        0);
+        List.of());
   }
 
   private static BranchSettings settings() {

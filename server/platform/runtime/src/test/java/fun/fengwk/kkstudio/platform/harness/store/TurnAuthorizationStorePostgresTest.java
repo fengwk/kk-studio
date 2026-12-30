@@ -290,8 +290,7 @@ class TurnAuthorizationStorePostgresTest {
             nextFixtureId(),
             original.agent(),
             original.placement(),
-            original.delegationPath(),
-            original.authorizationEpoch());
+            original.delegationPath());
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -656,8 +655,8 @@ class TurnAuthorizationStorePostgresTest {
         jdbc.queryForObject(
             "select actor_id from harness_control_authorization limit 1", Long.class);
     String insertSql =
-        "insert into harness_control_authorization (control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id, delegation_path, authorization_epoch) "
-            + "values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::bigint[], 0)";
+        "insert into harness_control_authorization (control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id, delegation_path) "
+            + "values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::bigint[])";
 
     // Nonexistent account rejected by actor_id FK.
     assertThrows(
@@ -692,16 +691,15 @@ class TurnAuthorizationStorePostgresTest {
     return new BranchSettings(identity.agent().agentId(), null);
   }
 
-  private static TurnIdentity identity(Long controlId, long epoch) {
+  private static TurnIdentity identity(Long controlId, long directory) {
     TurnIdentity identity =
         new TurnIdentity(
             controlId,
             nextFixtureId(),
             nextFixtureId(),
             new TurnIdentity.AgentRef(branchSettings().agentId(), nextFixtureId(), "builtin"),
-            new TurnIdentity.Placement(nextFixtureId(), nextFixtureId(), "/work/" + epoch),
-            List.of(nextFixtureId(), nextFixtureId()),
-            epoch);
+            new TurnIdentity.Placement(nextFixtureId(), nextFixtureId(), "/work/" + directory),
+            List.of(nextFixtureId(), nextFixtureId()));
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
     return identity;
   }

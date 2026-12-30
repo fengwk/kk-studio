@@ -222,8 +222,7 @@ class DatabaseTurnResolverTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-            List.of(),
-            0);
+            List.of());
     EntryPath otherSessionPath =
         new EntryPath(
             List.of(
@@ -377,8 +376,7 @@ class DatabaseTurnResolverTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-            List.of(),
-            0);
+            List.of());
     EntryPath path =
         new EntryPath(
             List.of(
@@ -426,8 +424,7 @@ class DatabaseTurnResolverTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-            List.of(),
-            0);
+            List.of());
     EntryPath path =
         new EntryPath(
             List.of(
@@ -1620,8 +1617,7 @@ class DatabaseTurnResolverTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-            List.of(),
-            0);
+            List.of());
     entries.add(
         new Entry(
             startId,
@@ -1653,8 +1649,7 @@ class DatabaseTurnResolverTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-            List.of(),
-            0);
+            List.of());
     return new Entry(
         id,
         SESSION_ID,
@@ -1747,8 +1742,7 @@ class DatabaseTurnResolverTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-            List.of(),
-            0);
+            List.of());
     Entry root = new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW);
     Entry start =
         new Entry(
@@ -1815,8 +1809,7 @@ class DatabaseTurnResolverTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-            List.of(),
-            0);
+            List.of());
     return new EntryPath(
         List.of(
             new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW),
@@ -1870,8 +1863,7 @@ class DatabaseTurnResolverTest {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
             new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-            List.of(),
-            0);
+            List.of());
     List<Entry> entries = new ArrayList<>();
     entries.add(new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW));
     entries.add(
@@ -2373,8 +2365,7 @@ class DatabaseTurnResolverTest {
                   Long.valueOf(999L),
                   new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
                   new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-                  List.of(),
-                  0)
+                  List.of())
               : null;
       return new EntryPath(
           List.of(
@@ -2402,8 +2393,7 @@ class DatabaseTurnResolverTest {
               Long.valueOf(999L),
               new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
               new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-              List.of(),
-              0);
+              List.of());
       return new EntryPath(
           List.of(
               new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW),
@@ -2438,8 +2428,7 @@ class DatabaseTurnResolverTest {
               Long.valueOf(999L),
               new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
               new TurnIdentity.Placement(ENVIRONMENT_ID, Long.valueOf(998L), CWD),
-              List.of(),
-              0);
+              List.of());
       return new EntryPath(
           List.of(
               new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW),
@@ -2461,8 +2450,7 @@ class DatabaseTurnResolverTest {
               Long.valueOf(999L),
               new TurnIdentity.AgentRef(AGENT_ID, OWNER_ID, BuiltinExecution.DRIVER),
               null,
-              List.of(),
-              0);
+              List.of());
       return new EntryPath(
           List.of(
               new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW),

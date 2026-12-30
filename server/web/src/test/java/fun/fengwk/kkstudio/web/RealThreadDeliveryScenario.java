@@ -446,8 +446,7 @@ final class RealThreadDeliveryScenario {
                         new TurnIdentity.AgentRef(catalog.agent(), actor, "builtin"),
                         new TurnIdentity.Placement(
                             cli.environment().value(), actor, cli.workdir().toString()),
-                        List.of(),
-                        tx.freezeAuthorizationEpoch());
+                        List.of());
                 Long start = tx.nextId();
                 tx.entries()
                     .insert(

@@ -508,8 +508,7 @@ class WorkspaceCheckpointPostgresTest {
                   root.identity.spaceId(),
                   new TurnIdentity.AgentRef(childAgent, OWNER_ID, "builtin"),
                   root.identity.placement(),
-                  List.of(root.agentId),
-                  root.identity.authorizationEpoch());
+                  List.of(root.agentId));
           tx.entries()
               .insert(
                   new Entry(
@@ -976,8 +975,7 @@ class WorkspaceCheckpointPostgresTest {
             nextFixtureId(),
             new TurnIdentity.AgentRef(agentId, OWNER_ID, driverId),
             new TurnIdentity.Placement(ENV_ID, OWNER_ID, "/work"),
-            List.of(),
-            1L);
+            List.of());
     Long turnParent = nextFixtureId();
     store.transaction(
         tx -> {

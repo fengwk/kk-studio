@@ -148,8 +148,7 @@ class LocalHistoryHandoffTest {
             id(1018),
             new TurnIdentity.AgentRef(settings.agentId(), id(1019), "local"),
             null,
-            List.of(),
-            0);
+            List.of());
     List<AgentMessage> input = new ArrayList<>();
     for (int i = 1; i <= 8; i++) {
       input.add(AgentMessage.user("m" + i));

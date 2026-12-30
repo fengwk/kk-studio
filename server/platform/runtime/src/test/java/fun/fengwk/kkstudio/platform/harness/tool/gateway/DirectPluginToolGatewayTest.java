@@ -350,7 +350,7 @@ class DirectPluginToolGatewayTest {
 
   private static TurnIdentity identity(Long actor, String driver) {
     return new TurnIdentity(
-        204L, actor, 205L, new TurnIdentity.AgentRef(AGENT, OWNER, driver), null, List.of(), 0);
+        204L, actor, 205L, new TurnIdentity.AgentRef(AGENT, OWNER, driver), null, List.of());
   }
 
   private static AgentRuntime agent(List<String> tools) {

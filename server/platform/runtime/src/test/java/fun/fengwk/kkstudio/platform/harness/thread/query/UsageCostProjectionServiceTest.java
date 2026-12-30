@@ -548,8 +548,7 @@ class UsageCostProjectionServiceTest {
                     Long.valueOf(999L),
                     new TurnIdentity.AgentRef(LOCAL_SETTINGS.agentId(), OWNER_ID, "local"),
                     null,
-                    List.of(),
-                    0)),
+                    List.of())),
             NOW);
     Entry user = user(USER_A_ID, TURN_A_ID);
     Entry assistant = assistantWithoutModel(ASSISTANT_A_ID, USER_A_ID);
@@ -894,7 +893,7 @@ class UsageCostProjectionServiceTest {
   private static TurnIdentity turnIdentity(BranchSettings settings) {
     TurnIdentity.AgentRef agent =
         new TurnIdentity.AgentRef(settings.agentId(), OWNER_ID, "builtin");
-    return new TurnIdentity(TURN_A_ID, OWNER_ID, Long.valueOf(999L), agent, null, List.of(), 0);
+    return new TurnIdentity(TURN_A_ID, OWNER_ID, Long.valueOf(999L), agent, null, List.of());
   }
 
   private static ModelSelection executionModel(Long owner, String name) {

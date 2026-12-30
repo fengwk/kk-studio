@@ -48,8 +48,7 @@ class HarnessRuntimeApiRecordsTest {
     List<Long> path = new ArrayList<>();
     path.add(TestIds.id(2));
     var agent = new TurnIdentity.AgentRef(TestIds.id(3), TestIds.id(4), "builtin");
-    var identity =
-        new TurnIdentity(TestIds.id(1), TestIds.id(5), TestIds.id(6), agent, null, path, 0);
+    var identity = new TurnIdentity(TestIds.id(1), TestIds.id(5), TestIds.id(6), agent, null, path);
     path.add(TestIds.id(8));
     assertEquals(List.of(TestIds.id(2)), identity.delegationPath());
     assertNull(identity.placement());
@@ -57,10 +56,10 @@ class HarnessRuntimeApiRecordsTest {
         UnsupportedOperationException.class, () -> identity.delegationPath().add(TestIds.id(9)));
     assertThrows(
         NullPointerException.class,
-        () -> new TurnIdentity(TestIds.id(1), TestIds.id(5), null, agent, null, List.of(), 0));
+        () -> new TurnIdentity(TestIds.id(1), TestIds.id(5), null, agent, null, List.of()));
     assertThrows(
         NullPointerException.class,
-        () -> new TurnIdentity(TestIds.id(1), TestIds.id(5), TestIds.id(6), agent, null, null, 0));
+        () -> new TurnIdentity(TestIds.id(1), TestIds.id(5), TestIds.id(6), agent, null, null));
   }
 
   @Test

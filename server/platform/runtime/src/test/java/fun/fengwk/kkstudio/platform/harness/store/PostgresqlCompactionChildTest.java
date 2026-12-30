@@ -1455,7 +1455,7 @@ class PostgresqlCompactionChildTest {
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
-              (thread, epoch) ->
+              thread ->
                   new UserMessageCommandPayload(
                       AgentMessage.user("outer task"),
                       new TurnIdentity(
@@ -1467,8 +1467,7 @@ class PostgresqlCompactionChildTest {
                               outer.identity().agent().ownerId(),
                               outer.identity().agent().driverId()),
                           outer.identity().placement(),
-                          outer.identity().delegationPath(),
-                          epoch),
+                          outer.identity().delegationPath()),
                       null,
                       null)));
 
@@ -1524,7 +1523,7 @@ class PostgresqlCompactionChildTest {
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
               Integer.MAX_VALUE,
-              (thread, epoch) -> new UserMessageCommandPayload(AgentMessage.user("resume")));
+              thread -> new UserMessageCommandPayload(AgentMessage.user("resume")));
       boolean resumeRejectedWhileHeld = false;
       boolean resumeAcceptedWhileHeld = false;
       try {

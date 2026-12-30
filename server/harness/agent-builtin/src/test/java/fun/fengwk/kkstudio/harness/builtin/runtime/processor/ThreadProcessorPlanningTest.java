@@ -576,8 +576,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             previous.spaceId(),
             previous.agent(),
             previous.placement(),
-            previous.delegationPath(),
-            previous.authorizationEpoch());
+            previous.delegationPath());
     seedCommand(
         fixture.store,
         baseline.threadId(),
@@ -796,8 +795,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                       id(999),
                       new TurnIdentity.AgentRef(fakeSettings.agentId(), actorId, fakeDriver.id()),
                       new TurnIdentity.Placement(id(1011), id(998), "/"),
-                      List.of(),
-                      0);
+                      List.of());
               tx.sessions().insert(new Session(sessionId, "session-" + sessionId, NOW));
               tx.entries()
                   .insert(

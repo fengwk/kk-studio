@@ -157,8 +157,7 @@ class HarnessRuntimeResponseMapperResultTest {
             id(999),
             new TurnIdentity.AgentRef(settings.agentId(), id(70), "builtin"),
             null,
-            List.of(),
-            1L);
+            List.of());
     var payload =
         new UserMessageCommandPayload(
             AgentMessage.user("draft"), identity, settings, "{\"internal\":true}");

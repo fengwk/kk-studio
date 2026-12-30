@@ -57,8 +57,7 @@ class PlatformModelGatewayTest {
           Long.valueOf(40L),
           new TurnIdentity.AgentRef(Long.valueOf(43L), Long.valueOf(21L), "builtin"),
           null,
-          List.of(),
-          0L);
+          List.of());
   private static final ModelCallTimeoutPolicy TIMEOUT_POLICY =
       new ModelCallTimeoutPolicy(Duration.ofSeconds(45), Duration.ofSeconds(3));
   private static final ProviderRequest PROVIDER_REQUEST = providerRequest();

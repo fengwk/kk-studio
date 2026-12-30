@@ -521,8 +521,7 @@ class ExecutionOperationsTest {
             SPACE,
             new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "builtin"),
             new TurnIdentity.Placement(ENVIRONMENT, ACTOR, CWD),
-            List.of(),
-            0);
+            List.of());
     return new ActiveExecution(
         identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));
   }

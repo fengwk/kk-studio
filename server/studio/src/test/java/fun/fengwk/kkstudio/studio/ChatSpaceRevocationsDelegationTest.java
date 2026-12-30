@@ -52,8 +52,7 @@ class ChatSpaceRevocationsDelegationTest {
             SPACE_ID,
             new TurnIdentity.AgentRef(nextId(), OWNER_ID, "builtin"),
             placement(OWNER_ID),
-            List.of(ROOT_AGENT_ID, PARENT_AGENT_ID, SUBAGENT_ID),
-            0);
+            List.of(ROOT_AGENT_ID, PARENT_AGENT_ID, SUBAGENT_ID));
     var sibling =
         new TurnIdentity(
             nextId(),
@@ -61,8 +60,7 @@ class ChatSpaceRevocationsDelegationTest {
             SPACE_ID,
             new TurnIdentity.AgentRef(OTHER_AGENT_ID, OWNER_ID, "builtin"),
             placement(OWNER_ID),
-            List.of(ROOT_AGENT_ID, PARENT_AGENT_ID),
-            0);
+            List.of(ROOT_AGENT_ID, PARENT_AGENT_ID));
     assertTrue(revoked.matches(descendant));
     assertFalse(revoked.matches(sibling));
   }
@@ -87,8 +85,7 @@ class ChatSpaceRevocationsDelegationTest {
             SPACE_ID,
             new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
             placement(OWNER_ID),
-            List.of(),
-            0);
+            List.of());
     var ownerActor =
         new TurnIdentity(
             nextId(),
@@ -96,8 +93,7 @@ class ChatSpaceRevocationsDelegationTest {
             SPACE_ID,
             new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
             placement(OWNER_ID),
-            List.of(),
-            0);
+            List.of());
     var sharedAgent =
         RevokedDependencies.space(SPACE_ID, null, OWNER_ID, List.of(ROOT_AGENT_ID), List.of());
     var sharedEnvironment =
@@ -152,8 +148,7 @@ class ChatSpaceRevocationsDelegationTest {
         SPACE_ID,
         new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
         placement(OWNER_ID),
-        List.of(),
-        0);
+        List.of());
   }
 
   private static TurnIdentity rootIdentity() {
@@ -163,8 +158,7 @@ class ChatSpaceRevocationsDelegationTest {
         SPACE_ID,
         new TurnIdentity.AgentRef(ROOT_AGENT_ID, OWNER_ID, "builtin"),
         placement(OWNER_ID),
-        List.of(),
-        0);
+        List.of());
   }
 
   private static TurnIdentity childIdentity() {
@@ -174,8 +168,7 @@ class ChatSpaceRevocationsDelegationTest {
         SPACE_ID,
         new TurnIdentity.AgentRef(SUBAGENT_ID, OWNER_ID, "builtin"),
         placement(OWNER_ID),
-        List.of(ROOT_AGENT_ID, PARENT_AGENT_ID),
-        0);
+        List.of(ROOT_AGENT_ID, PARENT_AGENT_ID));
   }
 
   private static TurnIdentity.Placement placement(Long owner) {

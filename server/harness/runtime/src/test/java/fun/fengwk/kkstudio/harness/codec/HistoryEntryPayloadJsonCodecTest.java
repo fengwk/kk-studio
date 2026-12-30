@@ -607,8 +607,7 @@ class HistoryEntryPayloadJsonCodecTest {
             TestIds.id(999L),
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
             new TurnIdentity.Placement(id(6L), TestIds.id(998L), "/work"),
-            List.of(),
-            11L);
+            List.of());
     TurnStartPayload payload =
         TurnStartPayload.execution(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity);
 
@@ -645,8 +644,7 @@ class HistoryEntryPayloadJsonCodecTest {
             TestIds.id(999L),
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "local"),
             new TurnIdentity.Placement(id(6L), TestIds.id(998L), "/work"),
-            List.of(),
-            11L);
+            List.of());
     Function<Long, TurnIdentity> resolver = Map.of(identity.controlId(), identity)::get;
     var user = AgentMessage.user("native input");
     var launch = new NativeLaunchPayload(identity, settings(), OWNER_THREAD_ID, List.of(user));
@@ -714,8 +712,7 @@ class HistoryEntryPayloadJsonCodecTest {
             TestIds.id(999L),
             new TurnIdentity.AgentRef(CODING_AGENT_ID, id(5L), "fake"),
             new TurnIdentity.Placement(id(6L), TestIds.id(998L), "/work"),
-            List.of(),
-            11L);
+            List.of());
     ObjectNode encoded =
         CODEC.encodeNode(
             new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID, identity));
@@ -748,8 +745,7 @@ class HistoryEntryPayloadJsonCodecTest {
             TestIds.id(999L),
             new TurnIdentity.AgentRef(id(99L), id(5L), "fake"),
             null,
-            List.of(),
-            11L);
+            List.of());
     assertThrows(
         IllegalArgumentException.class,
         () ->

@@ -348,7 +348,6 @@ class ControlAuthorizationRootScopePostgresTest {
         nextFixtureId(),
         new TurnIdentity.AgentRef(nextFixtureId(), nextFixtureId(), driver),
         new TurnIdentity.Placement(environment, nextFixtureId(), "/work"),
-        List.of(),
-        0L);
+        List.of());
   }
 }

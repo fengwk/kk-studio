@@ -345,8 +345,8 @@ class HarnessPlacementQueryPostgresTest {
         """
         insert into harness_control_authorization (
           control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
-          delegation_path, authorization_epoch)
-        values (?, ?, ?, ?, ?, ?, ?, 'builtin', cast(? as bigint[]), 0)
+          delegation_path)
+        values (?, ?, ?, ?, ?, ?, ?, 'builtin', cast(? as bigint[]))
         """,
         control,
         session,
@@ -424,8 +424,8 @@ class HarnessPlacementQueryPostgresTest {
         """
         insert into harness_control_authorization (
           control_id, session_id, thread_id, actor_id, space_id, agent_id, agent_owner_id, driver_id,
-          delegation_path, authorization_epoch)
-        values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::bigint[], 0)
+          delegation_path)
+        values (?, ?, ?, ?, ?, ?, ?, 'builtin', '{}'::bigint[])
         """,
         controlId,
         session,

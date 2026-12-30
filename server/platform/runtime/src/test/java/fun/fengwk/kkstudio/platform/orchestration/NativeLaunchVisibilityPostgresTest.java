@@ -83,8 +83,7 @@ class NativeLaunchVisibilityPostgresTest {
             nextId(),
             new TurnIdentity.AgentRef(agentId, userId, "local"),
             null,
-            List.of(),
-            0);
+            List.of());
     Long launchEntryId = nextId();
     Long terminalEntryId = nextId();
     var launchPayload =

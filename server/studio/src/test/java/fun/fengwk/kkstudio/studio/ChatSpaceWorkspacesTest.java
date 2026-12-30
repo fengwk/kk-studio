@@ -570,8 +570,7 @@ class ChatSpaceWorkspacesTest {
             SPACE,
             new TurnIdentity.AgentRef(agent, ACTOR, "builtin"),
             null,
-            path,
-            1L);
+            path);
     return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
   }
 
@@ -583,8 +582,7 @@ class ChatSpaceWorkspacesTest {
             space,
             new TurnIdentity.AgentRef(ChatSpaceTestIds.nextId(), ACTOR, "builtin"),
             null,
-            List.of(),
-            1L);
+            List.of());
     return new ActiveSpec(new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV)), turn);
   }
 

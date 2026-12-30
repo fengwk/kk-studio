@@ -875,8 +875,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             space,
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             new TurnIdentity.Placement(environment, actor, "/history"),
-            List.of(),
-            0);
+            List.of());
     var current =
         new TurnIdentity(
             nextId(),
@@ -884,8 +883,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             space,
             new TurnIdentity.AgentRef(deletedAgent, actor, "local"),
             new TurnIdentity.Placement(environment, actor, "/history"),
-            List.of(),
-            0);
+            List.of());
     var entries =
         List.of(
             new TestHistoryEntry(rootId, null, new RootPayload(settings)),
@@ -973,9 +971,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
               """
           insert into harness_control_authorization (control_id, session_id, thread_id, actor_id, space_id,
               agent_id, agent_owner_id, driver_id, environment_id, environment_owner_id, cwd,
-              delegation_path, authorization_epoch)
+              delegation_path)
           values (:control, :session, :thread, :actor, :space, :agent, :actor, 'local',
-              :environment, :actor, '/history', '{}', 0)
+              :environment, :actor, '/history', '{}')
           """)
           .param("control", identity.controlId())
           .param("session", sessionId)

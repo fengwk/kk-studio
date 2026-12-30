@@ -294,8 +294,7 @@ class PostgresqlSubagentJobsTest {
                               TestIds.id(999),
                               new TurnIdentity.AgentRef(settings.agentId(), owner, "builtin"),
                               new TurnIdentity.Placement(child, owner, "/"),
-                              List.of(),
-                              0)),
+                              List.of())),
                       NOW));
           Long input = tx.nextId();
           tx.entries().insert(new Entry(input, root.sessionId(), start, userMessagePayload(), NOW));

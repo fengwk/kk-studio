@@ -624,8 +624,7 @@ final class DispatcherTestSupport {
             Long.valueOf(999L),
             new TurnIdentity.AgentRef(settings.agentId(), actor, "builtin"),
             new TurnIdentity.Placement(ENV_ID.value(), Long.valueOf(998L), "/work"),
-            List.of(),
-            0L));
+            List.of()));
   }
 
   private static Entry userEntry(Long id, Long sessionId, Long parentId) {
