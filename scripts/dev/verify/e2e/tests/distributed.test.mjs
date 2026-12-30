@@ -25,6 +25,8 @@ import { problemError } from './fixtures/problem.mjs'
 import { ALL_CASES } from '../run-matrix.mjs'
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 
+const expectedProject = process.env.DISTRIBUTED_PROJECT_NAME || 'z0-distributed-stack'
+
 test('createBaseUrls requires both node URLs and normalizes trailing slashes', () => {
   // Test intent: distributed capability is only active when both node URLs exist.
   assert.equal(createBaseUrls('', ''), null)
@@ -202,7 +204,7 @@ test('app file logs are copied before teardown, redacted, and raw staging is rem
     copyDistributedAppLogs(runDir, { exec, repoRoot: '/test/repo' })
     assert.equal(invocations.length, 4)
     assert.deepEqual(invocations[0].args,
-      ['compose', '-f', '/test/repo/deploy/distributed/compose.yaml', 'ps', '-q', 'app-a'])
+      ['compose', '-p', expectedProject, '-f', '/test/repo/deploy/distributed/compose.yaml', 'ps', '-q', 'app-a'])
     for (const service of ['app-a', 'app-b']) {
       const dest = path.join(runDir, 'logs', `distributed-${service}`)
       assert.equal(readFileSync(path.join(dest, 'kk-studio-all.log'), 'utf8'),
@@ -594,7 +596,7 @@ test('Temp receipt uses the deployment, decimal Environment ID and UUID handle o
   const managedEntryId = '00000000-0000-4000-8000-000000000002'
   const operationId = '00000000-0000-4000-8000-000000000003'
   const filename = `rtc-probe-${operationId}.txt`
-  const container = 'z0-distributed-stack-daemon-c-takeover'
+  const container = `${expectedProject}-daemon-c-takeover`
   const operation = { role: 'fresh', receipt, operationId }
   const args = { deploymentId, spaceId, operation, target: { environmentId: ENV_B_ID, container } }
   let row = `${receipt}|${ENV_B_ID}|${managedEntryId}|/workspace|321`
@@ -602,7 +604,7 @@ test('Temp receipt uses the deployment, decimal Environment ID and UUID handle o
   const options = { exec(command, argv, { input }) {
     assert.equal(command, 'docker')
     if (argv[1] === '-i') {
-      assert.equal(argv[2], 'z0-distributed-stack-postgres-1')
+      assert.equal(argv[2], `${expectedProject}-postgres-1`)
       assert.ok(argv.includes(`space=${spaceId}`))
       assert.ok(argv.includes(`filename=${filename}`))
       assert.match(input, /SELECT id, environment_id, managed_entry_id, cwd, size_bytes FROM temp_upload/)

@@ -4,6 +4,7 @@ import {
   assertDistributedContext,
   assertDistributedId,
   assertDistributedTempUpload,
+  DISTRIBUTED_PROJECT_NAME,
   ENV_A_ID,
   ENV_B_ID,
   ENV_C_ID,
@@ -38,8 +39,8 @@ async function createRelaySpace(ctx) {
   return id
 }
 
-const DAEMON_B_UPLOAD = { container: 'z0-distributed-stack-daemon-b-1', environmentId: ENV_B_ID }
-const DAEMON_C_UPLOAD = { container: 'z0-distributed-stack-daemon-c-takeover', environmentId: ENV_B_ID }
+const DAEMON_B_UPLOAD = { container: `${DISTRIBUTED_PROJECT_NAME}-daemon-b-1`, environmentId: ENV_B_ID }
+const DAEMON_C_UPLOAD = { container: `${DISTRIBUTED_PROJECT_NAME}-daemon-c-takeover`, environmentId: ENV_B_ID }
 
 function assertGrantedBrowserUpload(operation) {
   assert(operation?.fileGrants === 1 && operation.grantResults === 1 && operation.fileOpens === 1 && operation.acceptedOpens === 1

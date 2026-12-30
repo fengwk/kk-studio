@@ -34,7 +34,7 @@ import { canonicalId, createHttpClient, httpJson, httpJsonAnonymous, listResults
 import { DEFAULT_DAEMON_ENV_NAME } from './lib/fixtures.mjs'
 import { createChatSpace } from './lib/harness.mjs'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
-import { copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
+import { DISTRIBUTED_PROJECT_NAME, copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
 import { resolveRealModelSelection } from './lib/real-models.mjs'
 import { findCase } from './lib/registry.mjs'
@@ -376,7 +376,7 @@ function distributedContainerLogs(service) {
       [
         'compose',
         '-p',
-        'z0-distributed-stack',
+        DISTRIBUTED_PROJECT_NAME,
         '-f',
         path.join(REPO_ROOT, 'deploy/distributed/compose.yaml'),
         'logs',
