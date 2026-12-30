@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.platform.orchestration.personal.PersonalComman
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
@@ -56,6 +57,7 @@ final class PersonalOperations {
   private final ModelService models;
   private final PluginManagementService plugins;
   private final PersonalCatalogService catalog;
+  private final PersonalApprovalService approvals;
 
   PersonalOperations(
       ObjectMapper json,
@@ -68,7 +70,9 @@ final class PersonalOperations {
       ProviderService providers,
       ModelService models,
       PluginManagementService plugins,
-      PersonalCatalogService catalog) {
+      PersonalCatalogService catalog,
+      PersonalApprovalService approvals) {
+    this.approvals = approvals;
     this.json = json;
     this.agents = agents;
     this.packages = packages;
@@ -123,7 +127,8 @@ final class PersonalOperations {
 
   @Bean
   Operation personalAgentDelete() {
-    return command("agent.delete", PersonalOperations::confirmation);
+    return command(
+        "agent.delete", i -> i.id().equals(i.agent()) ? confirmation(i) : approvals.execute(i));
   }
 
   @Bean
@@ -184,12 +189,12 @@ final class PersonalOperations {
 
   @Bean
   Operation personalEnvironmentDelete() {
-    return command("environment.delete", PersonalOperations::confirmation);
+    return command("environment.delete", approvals::execute);
   }
 
   @Bean
   Operation personalEnvironmentShare() {
-    return command("environment.share", PersonalOperations::confirmation);
+    return command("environment.share", approvals::execute);
   }
 
   @Bean
@@ -255,7 +260,7 @@ final class PersonalOperations {
 
   @Bean
   Operation personalMcpDelete() {
-    return command("mcp.delete", PersonalOperations::confirmation);
+    return command("mcp.delete", approvals::execute);
   }
 
   @Bean
@@ -328,7 +333,7 @@ final class PersonalOperations {
 
   @Bean
   Operation personalPackageDelete() {
-    return command("skill-package.delete", PersonalOperations::confirmation);
+    return command("skill-package.delete", approvals::execute);
   }
 
   private ProviderDTO provider(Input input) {
@@ -369,7 +374,7 @@ final class PersonalOperations {
 
   @Bean
   Operation personalProviderDelete() {
-    return command("provider.delete", PersonalOperations::confirmation);
+    return command("provider.delete", approvals::execute);
   }
 
   @Bean
@@ -394,7 +399,7 @@ final class PersonalOperations {
 
   @Bean
   Operation personalModelDelete() {
-    return command("model.delete", PersonalOperations::confirmation);
+    return command("model.delete", approvals::execute);
   }
 
   @Bean
@@ -419,7 +424,7 @@ final class PersonalOperations {
 
   @Bean
   Operation personalModelGroupDelete() {
-    return command("model-group.delete", PersonalOperations::confirmation);
+    return command("model-group.delete", approvals::execute);
   }
 
   private List<ModelDTO> list(Input input, boolean group) {
@@ -461,6 +466,32 @@ final class PersonalOperations {
           return plugins.updateConfiguration(
               i.owner(), i.subject(), i.version(), JsonValues.write(values), Map.of(), false);
         });
+  }
+
+  @Bean
+  Operation personalPluginEnable() {
+    return command("plugin.enable", i -> toggle(i, true));
+  }
+
+  @Bean
+  Operation personalPluginDisable() {
+    return command("plugin.disable", i -> toggle(i, false));
+  }
+
+  private Object toggle(Input i, boolean enabled) {
+    var config = plugins.getPlugin(i.owner(), i.subject()).getConfiguration();
+    var type = config.getValuesSchema().at("/properties/enabled/type");
+    require(type.isString() && "boolean".equals(type.stringValue()));
+    if (config.getVersion() != i.version()) {
+      throw DomainException.versionConflict("plugin", i.version(), config.getVersion());
+    }
+    var values = (ObjectNode) JsonValues.readTree(config.getValuesJson());
+    values.put("enabled", enabled);
+    if (!i.authorized().getAsBoolean()) {
+      throw DomainException.forbidden("ACCESS_REVOKED", "Execution no longer authorized");
+    }
+    return plugins.updateConfiguration(
+        i.owner(), i.subject(), i.version(), JsonValues.write(values), Map.of(), false);
   }
 
   private static Map<String, String> confirmation(Input input) {

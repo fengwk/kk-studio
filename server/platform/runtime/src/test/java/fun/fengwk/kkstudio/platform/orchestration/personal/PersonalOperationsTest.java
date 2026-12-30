@@ -22,6 +22,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -45,6 +46,8 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentSkillSync
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationDTO;
+import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 
@@ -56,6 +59,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 class PersonalOperationsTest {
+  private final PersonalApprovalService approvals = mock();
   private final McpServerService mcp = mock();
   private final SkillPackageService packages = mock();
   private final EnvironmentHostQueries hosts = mock();
@@ -75,6 +79,7 @@ class PersonalOperationsTest {
   @BeforeEach
   void register() {
     var factory = context.getBeanFactory();
+    factory.registerSingleton("approvals", approvals);
     factory.registerSingleton("agents", agents);
     factory.registerSingleton("agentShares", agentShares);
     factory.registerSingleton("environmentShares", environmentShares);
@@ -109,7 +114,7 @@ class PersonalOperationsTest {
 
   @Test
   void registersOnlySupportedCommandsAndRejectsMalformedRequests() {
-    assertThat(operations).hasSize(46);
+    assertThat(operations).hasSize(48);
     for (String resource :
         List.of(
             "agent", "environment", "provider", "model", "model-group", "skill-package", "mcp")) {
@@ -146,13 +151,61 @@ class PersonalOperationsTest {
   }
 
   @Test
-  void sensitiveActionsCannotBeApprovedByCli() {
+  void togglesOnlyDeclaredBooleanAndPreservesOtherDesiredValues() {
+    var plugin = new PluginDTO();
+    var config = new PluginConfigurationDTO();
+    plugin.setConfiguration(config);
+    config.setVersion(3L);
+    config.setValuesJson("{\"enabled\":false,\"timeout\":123}");
+    when(plugins.getPlugin(42L, "demo")).thenReturn(plugin);
+    config.setValuesSchema(JsonValues.readTree("{\"properties\":{}}"));
+    invalid("plugin.enable", "demo", "--expect-version", "3");
+    config.setValuesSchema(
+        JsonValues.readTree("{\"properties\":{\"enabled\":{\"type\":\"string\"}}}"));
+    invalid("plugin.disable", "demo", "--expect-version", "3");
+    config.setValuesSchema(
+        JsonValues.readTree("{\"properties\":{\"enabled\":{\"type\":\"boolean\"}}}"));
+    assertThat(call("plugin.enable", "demo", "--expect-version", "4").getResultJson())
+        .contains("VERSION_CONFLICT");
+    call("plugin.enable", "demo", "--expect-version", "3");
+    verify(plugins)
+        .updateConfiguration(
+            42L, "demo", 3L, "{\"enabled\":true,\"timeout\":123}", Map.of(), false);
+    config.setValuesJson("{\"enabled\":true,\"timeout\":123}");
+    call("plugin.disable", "demo", "--expect-version", "3");
+    verify(plugins)
+        .updateConfiguration(
+            42L, "demo", 3L, "{\"enabled\":false,\"timeout\":123}", Map.of(), false);
+  }
+
+  @Test
+  void routesEveryDeleteAndEnvironmentShareThroughApproval() {
     for (var resource :
         List.of(
             "agent", "environment", "model", "model-group", "provider", "mcp", "skill-package")) {
-      confirmation(resource + ".delete", "7", "--expect-version", "1");
+      call(resource + ".delete", "7", "--expect-version", "1");
+      verify(approvals)
+          .execute(
+              argThat(
+                  i ->
+                      i.operation().equals("user." + resource + ".delete")
+                          && i.id() == 7L
+                          && i.version() == 1
+                          && i.confirmation() == null));
     }
-    confirmation("environment.share", "7", "--user", "5");
+    call("environment.share", "7", "--user", "5");
+    verify(approvals)
+        .execute(argThat(i -> i.operation().equals("user.environment.share") && i.user() == 5L));
+    verifyNoInteractions(agents, environments, environmentShares, providers, models, mcp, packages);
+  }
+
+  @Test
+  void sensitiveActionsCannotBeApprovedByCli() {
+    var token = new UUID(1, 2).toString();
+    confirmation("agent.delete", "8", "--expect-version", "1", "--confirmation", token);
+    invalid("agent.share", "7", "--user", "5", "--confirmation", token);
+    invalid("environment.share", "7", "--user", "5", "--confirmation", "bad");
+    invalid("agent.delete", "7", "--expect-version", "1", "--confirmation", "1-1-1-1-1");
     verifyNoInteractions(environmentShares);
     invalid("environment.share", "7", "--user", "05");
     confirmation(

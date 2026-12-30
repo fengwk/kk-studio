@@ -6,6 +6,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
@@ -18,6 +19,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -41,7 +43,7 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
   @Override
   public ExecutionResult execute(ExecutionRequest request) {
     try {
-      Input input = parse(request.execution().actor(), request.execution().agent(), request.args());
+      Input input = parse(request);
       if (!request.authorized().getAsBoolean()) {
         return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
       }
@@ -55,7 +57,17 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
     }
   }
 
-  record Input(Long owner, Long agent, String subject, long version, Long user, ObjectNode data) {
+  record Input(
+      Long owner,
+      Long agent,
+      String subject,
+      long version,
+      Long user,
+      ObjectNode data,
+      String operation,
+      Long executionId,
+      BooleanSupplier authorized,
+      String confirmation) {
     Long id() {
       return DecimalLongs.parsePositive(subject, "id");
     }
@@ -75,21 +87,35 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
     }
   }
 
-  private Input parse(Long actor, Long agent, List<String> args) {
+  private Input parse(ExecutionRequest request) {
+    List<String> args = request.args();
     String verb = name.substring(name.lastIndexOf('.') + 1);
     boolean create = verb.equals("create");
     boolean edit = verb.equals("edit");
     boolean sharing = verb.equals("share") || verb.equals("unshare");
-    boolean versioned = edit || verb.equals("delete") || verb.equals("update");
+    boolean versioned =
+        edit
+            || verb.equals("delete")
+            || verb.equals("update")
+            || verb.equals("enable")
+            || verb.equals("disable");
     int count =
         switch (verb) {
           case "list" -> 0;
           case "create" -> 2;
           case "edit" -> 5;
-          case "delete", "update", "share", "unshare" -> 3;
+          case "delete", "update", "share", "unshare", "enable", "disable" -> 3;
           case "show", "models", "sync", "logs" -> 1;
           default -> throw new IllegalStateException(name);
         };
+    String confirmation = null;
+    if (args.size() == count + 2
+        && (verb.equals("delete") || name.equals("user.environment.share"))) {
+      require(args.get(count).equals("--confirmation"));
+      confirmation = args.getLast();
+      require(Uuids.parseCanonicalOrNull(confirmation) != null);
+      args = args.subList(0, count);
+    }
     require(args.size() == count);
     String subject = null;
     if (!create && count > 0) {
@@ -119,7 +145,17 @@ record PersonalCommand(String name, ObjectMapper json, Function<Input, Object> a
       require(!data.has("cliPermissions") || name.equals("user.agent.edit"));
       validateFields(data);
     }
-    return new Input(actor, agent, subject, version, user, data);
+    return new Input(
+        request.execution().actor(),
+        request.execution().agent(),
+        subject,
+        version,
+        user,
+        data,
+        name,
+        request.executionId(),
+        request.authorized(),
+        confirmation);
   }
 
   private static void validateFields(JsonNode node) {
