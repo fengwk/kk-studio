@@ -86,6 +86,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
@@ -196,6 +197,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
         WorkspaceMergeRuntimeQuery.class,
         SessionDeletionOrchestrator.class);
     JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
+    context.registerBean(ExecutionLookup.class, () -> mock(ExecutionLookup.class));
     context.registerBean(IdGenerator.class, () -> ChatSpaceTestIds::nextId);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(ObjectMapper.class, () -> new ObjectMapper());
@@ -297,7 +299,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
     seedHarnessRoot(nextId(), nextId(), thread, nextId());
     ExecutorService pool = Executors.newFixedThreadPool(2);
     try {
-      CountDownLatch mergeLocked = new CountDownLatch(1);
+      var mergeHolder = new CompletableFuture<Integer>();
       CountDownLatch allowMergeCommit = new CountDownLatch(1);
       Future<?> merge =
           pool.submit(
@@ -305,18 +307,20 @@ class ChatSpaceOperationAdmissionPostgresTest {
                   tx.execute(
                       status -> {
                         lockThreadRows(List.of(thread));
-                        mergeLocked.countDown();
+                        mergeHolder.complete(
+                            jdbc.sql("select pg_backend_pid()").query(Integer.class).single());
                         await(allowMergeCommit);
                         guard.occupied.add(thread);
                         return null;
                       }));
-      assertTrue(mergeLocked.await(5, TimeUnit.SECONDS));
+      int mergePid = mergeHolder.get(5, TimeUnit.SECONDS);
       Future<Throwable> write =
           pool.submit(
               () ->
                   captureFailure(
                       () -> tx.executeWithoutResult(s -> admission().requireFree(thread))));
 
+      assertTrue(awaitBlockedBy(mergePid), "admission did not wait for the merge row lock");
       assertThrows(TimeoutException.class, () -> write.get(300, TimeUnit.MILLISECONDS));
       allowMergeCommit.countDown();
       merge.get(10, TimeUnit.SECONDS);
@@ -326,7 +330,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
 
       Long second = nextId();
       seedHarnessRoot(nextId(), nextId(), second, nextId());
-      CountDownLatch checked = new CountDownLatch(1);
+      var admissionHolder = new CompletableFuture<Integer>();
       CountDownLatch releaseAdmission = new CountDownLatch(1);
       guard.onCheck =
           checkedThread -> {
@@ -340,11 +344,12 @@ class ChatSpaceOperationAdmissionPostgresTest {
                   tx.execute(
                       status -> {
                         admission().requireFree(second);
-                        checked.countDown();
+                        admissionHolder.complete(
+                            jdbc.sql("select pg_backend_pid()").query(Integer.class).single());
                         await(releaseAdmission);
                         return "accepted";
                       }));
-      assertTrue(checked.await(5, TimeUnit.SECONDS));
+      int admissionPid = admissionHolder.get(5, TimeUnit.SECONDS);
 
       Future<String> competingMerge =
           pool.submit(
@@ -354,6 +359,7 @@ class ChatSpaceOperationAdmissionPostgresTest {
                         lockThreadRows(List.of(second));
                         return "merged";
                       }));
+      assertTrue(awaitBlockedBy(admissionPid), "merge did not wait for the admission row lock");
       assertThrows(TimeoutException.class, () -> competingMerge.get(300, TimeUnit.MILLISECONDS));
       releaseAdmission.countDown();
       assertEquals("accepted", guardedWrite.get(10, TimeUnit.SECONDS));
