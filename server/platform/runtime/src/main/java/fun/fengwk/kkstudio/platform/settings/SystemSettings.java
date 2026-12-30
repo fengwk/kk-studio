@@ -215,9 +215,16 @@ public record SystemSettings(
       ImageInputTier imageTier,
       int maxImagesPerRequest) {
 
+    // 取设置协议 FieldDTO.max（Integer）能表达的最大秒数，预约换算为 long 毫秒也不会溢出。
+    static final int MAX_UPLOAD_EXPIRES_SECONDS = Integer.MAX_VALUE;
+
     public StorageMedia {
       SystemSettingsValidation.requirePositive(
           uploadExpiresSeconds, "storageMedia.uploadExpiresSeconds");
+      if (uploadExpiresSeconds > MAX_UPLOAD_EXPIRES_SECONDS) {
+        throw new IllegalArgumentException(
+            "storageMedia.uploadExpiresSeconds must not exceed " + MAX_UPLOAD_EXPIRES_SECONDS);
+      }
       SystemSettingsValidation.requirePositive(
           s3PresignDefaultExpiresSeconds, "storageMedia.s3PresignDefaultExpiresSeconds");
       SystemSettingsValidation.requirePositive(

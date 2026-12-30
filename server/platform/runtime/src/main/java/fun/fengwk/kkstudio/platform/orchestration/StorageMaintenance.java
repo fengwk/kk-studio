@@ -17,7 +17,6 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Blob 存储与 Temp 回执的耐久后台维护循环。
@@ -37,8 +36,9 @@ public final class StorageMaintenance
   private final TempUploadReceiptRepository tempReceipts;
   private final long pollDelayMillis;
   private final Object lifecycleLock = new Object();
-  private final AtomicBoolean wakeRequested = new AtomicBoolean();
-  private final AtomicBoolean drainRunning = new AtomicBoolean();
+  // 由 lifecycleLock 保护，仅当前 executor 可更新；停机可能直接丢弃排队的 drain。
+  private boolean wakeRequested;
+  private boolean drainRunning;
 
   private volatile boolean running;
   private volatile boolean closed;
@@ -73,12 +73,14 @@ public final class StorageMaintenance
           Executors.newSingleThreadScheduledExecutor(
               runnable ->
                   Thread.ofPlatform().name("storage-maintenance").daemon(true).unstarted(runnable));
+      wakeRequested = false;
+      drainRunning = false;
       executor = created;
       running = true;
       try {
         pollFuture =
             created.scheduleWithFixedDelay(
-                this::wake, pollDelayMillis, pollDelayMillis, TimeUnit.MILLISECONDS);
+                () -> wake(created), pollDelayMillis, pollDelayMillis, TimeUnit.MILLISECONDS);
         wake();
       } catch (RuntimeException | Error error) {
         running = false;
@@ -92,12 +94,25 @@ public final class StorageMaintenance
   /** start 前或 stop 后为 no-op；并发 wake 合并为单一 drain。 */
   @Override
   public void wake() {
-    if (!running || closed) {
-      return;
-    }
-    wakeRequested.set(true);
-    if (drainRunning.compareAndSet(false, true)) {
-      submitDrain();
+    wake(executor);
+  }
+
+  private void wake(ScheduledExecutorService owner) {
+    synchronized (lifecycleLock) {
+      if (owner == null || owner != executor) {
+        return;
+      }
+      if (drainRunning) {
+        wakeRequested = true;
+        return;
+      }
+      drainRunning = true;
+      try {
+        owner.execute(() -> runDrain(owner));
+      } catch (RejectedExecutionException error) {
+        drainRunning = false;
+        log.warn("storage maintenance executor rejected a wake; periodic poll will retry", error);
+      }
     }
   }
 
@@ -159,41 +174,32 @@ public final class StorageMaintenance
     }
   }
 
-  private void submitDrain() {
-    ScheduledExecutorService current = executor;
-    if (current == null) {
-      drainRunning.set(false);
-      return;
-    }
+  private void runDrain(ScheduledExecutorService owner) {
     try {
-      current.execute(this::runDrain);
-    } catch (RejectedExecutionException error) {
-      drainRunning.set(false);
-      if (running) {
-        log.warn("storage maintenance executor rejected a wake; periodic poll will retry", error);
+      synchronized (lifecycleLock) {
+        if (owner != executor) {
+          return;
+        }
+        wakeRequested = false;
       }
-    }
-  }
-
-  private void runDrain() {
-    try {
-      do {
-        wakeRequested.set(false);
-        drainUntilIdle();
-      } while (running && wakeRequested.get());
+      drainUntilIdle(owner);
     } catch (RuntimeException error) {
       log.warn(
           "storage maintenance drain failed; next wake or poll will retry: {}",
           error.getClass().getSimpleName());
     } finally {
-      drainRunning.set(false);
-      if (running && wakeRequested.get() && drainRunning.compareAndSet(false, true)) {
-        submitDrain();
+      synchronized (lifecycleLock) {
+        if (owner == executor) {
+          drainRunning = false;
+          if (wakeRequested) {
+            wake(owner);
+          }
+        }
       }
     }
   }
 
-  private void drainUntilIdle() {
+  private void drainUntilIdle(ScheduledExecutorService owner) {
     int expired;
     int expiredReceipts;
     int swept;
@@ -203,7 +209,7 @@ public final class StorageMaintenance
       expiredReceipts = expireTempReceipts();
       swept = sweep(blobManager);
       cleaned = cleanupObjects(objectCleanupService);
-    } while (running
+    } while (owner == executor
         && (expired == StorageUploadService.MAX_EXPIRY_BATCH
             || expiredReceipts == TempUploadReceiptRepository.MAX_EXPIRY_BATCH
             || swept == StorageBlobManager.MAX_SWEEP_BATCH

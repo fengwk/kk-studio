@@ -7,9 +7,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -43,19 +46,26 @@ class StorageUploadPresignExpiryTest {
   private static final long PRESIGN_MAX_SECONDS = 600L;
 
   /** 首次签发与续签请求相同的签名时长，并写入同一签名到期事实。 */
-  @Test
-  void reserveAndRenewShareTheSameSignatureDurationFormula() {
+  @ParameterizedTest
+  @ValueSource(longs = {UPLOAD_TTL_SECONDS, Integer.MAX_VALUE})
+  void reserveAndRenewShareTheSameSignatureDurationFormula(long uploadTtl) {
     Long uploadId = nextId();
     Instant clockNow = CREATED;
     AtomicReference<Long> requestedSeconds = new AtomicReference<>();
-    StorageUploadService service = service(clockNow, clockNow, uploadId, requestedSeconds);
+    StorageUploadRepository repository = mock(StorageUploadRepository.class);
+    StorageUploadService service =
+        service(clockNow, clockNow, uploadId, requestedSeconds, uploadTtl, repository);
     StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
     request.setFilename("a.bin");
     request.setMediaType("application/octet-stream");
     request.setSizeBytes(10L);
     request.setSha256("0".repeat(64));
 
-    service.reserveStaged(request);
+    StorageUploadPendingDTO pending = service.reserveStaged(request);
+    assertEquals(CREATED.plusSeconds(uploadTtl), pending.getExpiresAt());
+    Instant signatureExpiry = CREATED.plusSeconds(PRESIGN_MAX_SECONDS);
+    assertEquals(signatureExpiry, pending.getPresignedPut().getExpiresAt());
+    verify(repository).recordPresignedPutExpiry(Long.valueOf(pending.getId()), signatureExpiry);
     long reserveSeconds = requestedSeconds.get();
     requestedSeconds.set(null);
     service.renewStaged(uploadId);
@@ -80,12 +90,22 @@ class StorageUploadPresignExpiryTest {
   }
 
   private static StorageUploadService service(Instant clockNow, Instant signerNow, Long uploadId) {
-    return service(clockNow, signerNow, uploadId, new AtomicReference<>());
+    return service(
+        clockNow,
+        signerNow,
+        uploadId,
+        new AtomicReference<>(),
+        UPLOAD_TTL_SECONDS,
+        mock(StorageUploadRepository.class));
   }
 
   private static StorageUploadService service(
-      Instant clockNow, Instant signerNow, Long uploadId, AtomicReference<Long> requestedSeconds) {
-    StorageUploadRepository uploadRepository = mock(StorageUploadRepository.class);
+      Instant clockNow,
+      Instant signerNow,
+      Long uploadId,
+      AtomicReference<Long> requestedSeconds,
+      long uploadTtl,
+      StorageUploadRepository uploadRepository) {
     StorageBlobRepository blobRepository = mock(StorageBlobRepository.class);
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     S3StorageService s3StorageService = mock(S3StorageService.class);
@@ -117,14 +137,7 @@ class StorageUploadPresignExpiryTest {
 
     SystemSettings.StorageMedia media =
         new SystemSettings.StorageMedia(
-            UPLOAD_TTL_SECONDS,
-            300L,
-            PRESIGN_MAX_SECONDS,
-            30_000L,
-            512,
-            80,
-            ImageInputTier.P1080,
-            20);
+            uploadTtl, 300L, PRESIGN_MAX_SECONDS, 30_000L, 512, 80, ImageInputTier.P1080, 20);
     SystemSettings defaults = SystemSettingsTestFixture.DEFAULT;
     SystemSettings settings =
         new SystemSettings(

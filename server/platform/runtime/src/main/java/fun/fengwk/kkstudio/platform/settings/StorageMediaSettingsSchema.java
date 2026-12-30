@@ -32,7 +32,7 @@ final class StorageMediaSettingsSchema {
             FieldType.LONG,
             false,
             1,
-            null),
+            SystemSettings.StorageMedia.MAX_UPLOAD_EXPIRES_SECONDS),
         SystemSettingsSchemaDsl.field(
             "storageMedia.s3PresignDefaultExpiresSeconds",
             "settings.field.storageMedia.s3PresignDefaultExpiresSeconds",

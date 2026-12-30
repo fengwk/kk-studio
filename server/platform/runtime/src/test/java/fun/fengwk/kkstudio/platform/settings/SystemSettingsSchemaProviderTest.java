@@ -94,6 +94,23 @@ class SystemSettingsSchemaProviderTest {
     assertEquals(4096, allowlist.getMax());
   }
 
+  @Test
+  void uploadTtlUsesFullPositiveMetadataRange() {
+    var field =
+        new SystemSettingsSchemaProvider()
+            .get()
+            .getSections()
+            .get(4)
+            .getGroups()
+            .get(0)
+            .getFields()
+            .get(0);
+    assertEquals("storageMedia.uploadExpiresSeconds", field.getPath());
+    assertEquals(SystemSettingsSchemaDTO.FieldType.LONG, field.getType());
+    assertEquals(1, field.getMin());
+    assertEquals(Integer.MAX_VALUE, field.getMax());
+  }
+
   /** STUN 使用可留空但不可为 null 的有界文本列表。 */
   @Test
   void muxDescribesBoundedStunUrlList() {

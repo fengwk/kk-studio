@@ -12,6 +12,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -148,6 +150,26 @@ class SystemSettingsServiceTest {
     SystemSettingsSectionsDTO sections =
         codec.toSections(SystemSettingsTestFixture.DEFAULT, new SystemSettingsSectionsDTO());
     return update(sections, expectedVersion);
+  }
+
+  @ParameterizedTest
+  @ValueSource(longs = {0, Integer.MAX_VALUE + 1L, Long.MAX_VALUE})
+  void invalidUploadTtlFailsBeforeRepositoryAccess(long seconds) {
+    SystemSettingsUpdateDTO request = update(0L);
+    request.getStorageMedia().setUploadExpiresSeconds(seconds);
+    when(repository.get()).thenReturn(record(1));
+    when(repository.update(any(), anyLong())).thenReturn(true);
+    TransactionSynchronizationManager.initSynchronization();
+    DomainException error = assertThrows(DomainException.class, () -> service.update(request));
+    assertEquals(DomainErrorCode.VALIDATION, error.code());
+    verifyNoInteractions(repository);
+  }
+
+  @Test
+  void maximumUploadTtlIsAccepted() {
+    SystemSettingsUpdateDTO request = update(0L);
+    request.getStorageMedia().setUploadExpiresSeconds((long) Integer.MAX_VALUE);
+    assertEquals(Integer.MAX_VALUE, codec.fromDto(request).storageMedia().uploadExpiresSeconds());
   }
 
   /** 非法代理在任何仓库读写之前拒绝，快照保持原值，异常不回显凭据。 */
