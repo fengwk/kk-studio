@@ -35,6 +35,18 @@ public sealed interface TurnCommand {
       implements TurnCommand {
 
     public Start {
+      if (threadId != null && threadId <= 0) {
+        throw new IllegalArgumentException("threadId must be positive");
+      }
+      if (actorId != null && actorId <= 0) {
+        throw new IllegalArgumentException("actorId must be positive");
+      }
+      if (expectedHeadEntryId != null && expectedHeadEntryId <= 0) {
+        throw new IllegalArgumentException("expectedHeadEntryId must be positive");
+      }
+      if (spaceId != null && spaceId <= 0) {
+        throw new IllegalArgumentException("spaceId must be positive");
+      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(actorId, "actorId");
       Objects.requireNonNull(idempotencyKey, "idempotencyKey");
@@ -109,6 +121,15 @@ public sealed interface TurnCommand {
     }
 
     public Append {
+      if (threadId != null && threadId <= 0) {
+        throw new IllegalArgumentException("threadId must be positive");
+      }
+      if (actorId != null && actorId <= 0) {
+        throw new IllegalArgumentException("actorId must be positive");
+      }
+      if (controlId != null && controlId <= 0) {
+        throw new IllegalArgumentException("controlId must be positive");
+      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(actorId, "actorId");
       Objects.requireNonNull(idempotencyKey, "idempotencyKey");

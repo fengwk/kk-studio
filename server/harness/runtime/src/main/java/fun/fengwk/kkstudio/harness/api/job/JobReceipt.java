@@ -24,6 +24,9 @@ public record JobReceipt(
     JobSource source) {
 
   public JobReceipt {
+    if (childThreadId != null && childThreadId <= 0) {
+      throw new IllegalArgumentException("childThreadId must be positive");
+    }
     if (jobId == null || jobId.isBlank() || bytes(jobId) > 256) {
       throw new IllegalArgumentException("jobId must be nonblank and at most 256 UTF-8 bytes");
     }

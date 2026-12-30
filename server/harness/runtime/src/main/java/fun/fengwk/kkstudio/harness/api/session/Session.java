@@ -11,6 +11,9 @@ import java.util.Objects;
 public record Session(Long id, String name, Instant createdAt) {
 
   public Session {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("id must be positive");
+    }
     Objects.requireNonNull(id, "id");
     name = Names.normalize(name);
     createdAt = Objects.requireNonNull(createdAt, "createdAt");

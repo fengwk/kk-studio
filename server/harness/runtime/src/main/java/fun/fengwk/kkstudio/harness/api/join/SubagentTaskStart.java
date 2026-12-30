@@ -22,6 +22,12 @@ public record SubagentTaskStart(
     BiFunction<ThreadState, Long, UserMessageCommandPayload> input) {
 
   public SubagentTaskStart {
+    if (parentHeadEntryId != null && parentHeadEntryId <= 0) {
+      throw new IllegalArgumentException("parentHeadEntryId must be positive");
+    }
+    if (agentId != null && agentId <= 0) {
+      throw new IllegalArgumentException("agentId must be positive");
+    }
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(parentHeadEntryId, "parentHeadEntryId");
     Objects.requireNonNull(agentId, "agentId");

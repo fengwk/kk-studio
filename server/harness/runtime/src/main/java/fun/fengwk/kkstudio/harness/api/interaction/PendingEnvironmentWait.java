@@ -22,6 +22,12 @@ public record PendingEnvironmentWait(
     int waitingCount) {
 
   public PendingEnvironmentWait {
+    if (rootThreadId != null && rootThreadId <= 0) {
+      throw new IllegalArgumentException("rootThreadId must be positive");
+    }
+    if (representativeInvocationId != null && representativeInvocationId <= 0) {
+      throw new IllegalArgumentException("representativeInvocationId must be positive");
+    }
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(representativeCreatedAt, "representativeCreatedAt");

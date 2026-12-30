@@ -16,6 +16,9 @@ import java.util.Objects;
 public record SettingsPayload(BranchSettings settings, Long ownerThreadId) implements EntryPayload {
 
   public SettingsPayload {
+    if (ownerThreadId != null && ownerThreadId <= 0) {
+      throw new IllegalArgumentException("ownerThreadId must be positive");
+    }
     settings = Objects.requireNonNull(settings, "settings");
     ownerThreadId = Objects.requireNonNull(ownerThreadId, "ownerThreadId");
   }

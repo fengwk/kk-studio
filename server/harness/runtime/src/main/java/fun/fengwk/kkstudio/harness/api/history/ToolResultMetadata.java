@@ -28,6 +28,12 @@ public record ToolResultMetadata(
     ToolInputReceipt inputReceipt) {
 
   public ToolResultMetadata {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (assistantEntryId != null && assistantEntryId <= 0) {
+      throw new IllegalArgumentException("assistantEntryId must be positive");
+    }
     assistantEntryId = Objects.requireNonNull(assistantEntryId, "assistantEntryId");
     if (callIndex < 0) {
       throw new IllegalArgumentException("callIndex must not be negative");

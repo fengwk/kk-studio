@@ -76,6 +76,18 @@ public record ToolInvocation(
   }
 
   public ToolInvocation {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("id must be positive");
+    }
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (turnStartEntryId != null && turnStartEntryId <= 0) {
+      throw new IllegalArgumentException("turnStartEntryId must be positive");
+    }
+    if (assistantEntryId != null && assistantEntryId <= 0) {
+      throw new IllegalArgumentException("assistantEntryId must be positive");
+    }
     Objects.requireNonNull(id, "id");
     if (taskChildThreadId != null
         && (taskChildThreadId <= 0

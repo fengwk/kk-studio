@@ -18,6 +18,9 @@ public record AttachmentMessageContent(Long uploadId, ImageInputTier imageTier)
     implements AgentMessageContent {
 
   public AttachmentMessageContent {
+    if (uploadId != null && uploadId <= 0) {
+      throw new IllegalArgumentException("uploadId must be positive");
+    }
     uploadId = Objects.requireNonNull(uploadId, "uploadId");
   }
 }

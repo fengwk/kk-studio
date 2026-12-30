@@ -20,6 +20,12 @@ public record OpeningTurn(
     String preparationJson,
     CommandKeyKind keyKind) {
   public OpeningTurn {
+    if (actorId != null && actorId <= 0) {
+      throw new IllegalArgumentException("actorId must be positive");
+    }
+    if (spaceId != null && spaceId <= 0) {
+      throw new IllegalArgumentException("spaceId must be positive");
+    }
     Objects.requireNonNull(actorId, "actorId");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     Objects.requireNonNull(keyKind, "keyKind");

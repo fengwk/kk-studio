@@ -45,6 +45,9 @@ public record NativeTerminalPayload(
   }
 
   public NativeTerminalPayload {
+    if (ownerThreadId != null && ownerThreadId <= 0) {
+      throw new IllegalArgumentException("ownerThreadId must be positive");
+    }
     Objects.requireNonNull(ownerThreadId, "ownerThreadId");
     Objects.requireNonNull(status, "status");
     if ((status == NativeTerminalStatus.FAILED) != (error != null)) {

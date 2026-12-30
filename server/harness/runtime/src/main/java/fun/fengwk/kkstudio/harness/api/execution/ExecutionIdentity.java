@@ -28,6 +28,21 @@ public record ExecutionIdentity(
     String capability) {
 
   public ExecutionIdentity {
+    if (executionId != null && executionId <= 0) {
+      throw new IllegalArgumentException("executionId must be positive");
+    }
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (turnStartEntryId != null && turnStartEntryId <= 0) {
+      throw new IllegalArgumentException("turnStartEntryId must be positive");
+    }
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (parentExecutionId != null && parentExecutionId <= 0) {
+      throw new IllegalArgumentException("parentExecutionId must be positive");
+    }
     executionId = Objects.requireNonNull(executionId, "executionId");
     threadId = Objects.requireNonNull(threadId, "threadId");
     invocationId = Objects.requireNonNull(invocationId, "invocationId");

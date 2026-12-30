@@ -20,6 +20,9 @@ public record TurnEndPayload(
     implements EntryPayload {
 
   public TurnEndPayload {
+    if (turnStartEntryId != null && turnStartEntryId <= 0) {
+      throw new IllegalArgumentException("turnStartEntryId must be positive");
+    }
     Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
     outcome = Objects.requireNonNull(outcome, "outcome");
     switch (outcome) {

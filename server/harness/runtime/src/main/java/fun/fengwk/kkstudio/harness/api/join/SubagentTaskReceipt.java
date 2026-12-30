@@ -8,6 +8,12 @@ import java.util.Objects;
 public record SubagentTaskReceipt(Long threadId, Long jobId, String title, boolean appended) {
 
   public SubagentTaskReceipt {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (jobId != null && jobId <= 0) {
+      throw new IllegalArgumentException("jobId must be positive");
+    }
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(jobId, "jobId");
     title = JobTitles.normalize(title);

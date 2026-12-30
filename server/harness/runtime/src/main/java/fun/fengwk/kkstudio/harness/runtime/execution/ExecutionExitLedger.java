@@ -436,7 +436,7 @@ public final class ExecutionExitLedger {
       if (thread == null || !thread.executionControl().isStopped()) {
         return;
       }
-      // 停止边界的先后由当前 head 的历史路径确定；回执时间与 UUID 顺序都不能表达 Entry 历史先后。
+      // 停止边界的先后由当前 head 的历史路径确定；回执时间与 数字 ID 顺序都不能表达 Entry 历史先后。
       // 纯停止锚点是 STOP 控制 Entry，在途 Turn 收尾锚点是 STOPPED TURN_END，其后均允许尾部通知 / SETTINGS。
       Entry terminal =
           tx.entries().loadPath(thread.headEntryId()).headIgnoringTrailingControlEntries();

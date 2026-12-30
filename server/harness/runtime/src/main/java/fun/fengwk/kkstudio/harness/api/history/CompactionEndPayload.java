@@ -17,6 +17,9 @@ public record CompactionEndPayload(
     implements EntryPayload {
 
   public CompactionEndPayload {
+    if (compactionStartEntryId != null && compactionStartEntryId <= 0) {
+      throw new IllegalArgumentException("compactionStartEntryId must be positive");
+    }
     Objects.requireNonNull(compactionStartEntryId, "compactionStartEntryId");
     outcome = Objects.requireNonNull(outcome, "outcome");
     switch (outcome) {

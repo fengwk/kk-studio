@@ -63,7 +63,8 @@ final class ShellJobCancellation {
       return false;
     }
     // job.started is the immutable result of the original shell invocation, not the possibly later
-    // execution that received its asynchronous result. Match the UUID, never the reusable call ID.
+    // execution that received its asynchronous result. Match the invocation ID, never the reusable
+    // call ID.
     TurnIdentity identity = null;
     for (var entry : tx.entries().loadPath(thread.headEntryId()).entries()) {
       if (entry.payload() instanceof TurnStartPayload start) {

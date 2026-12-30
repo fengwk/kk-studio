@@ -22,6 +22,12 @@ public record ToolApprovalCommand(
   private static final int REASON_MAX_CHARS = 1024;
 
   public ToolApprovalCommand {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (toolInvocationId != null && toolInvocationId <= 0) {
+      throw new IllegalArgumentException("toolInvocationId must be positive");
+    }
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(toolInvocationId, "toolInvocationId");
     decision = Objects.requireNonNull(decision, "decision");

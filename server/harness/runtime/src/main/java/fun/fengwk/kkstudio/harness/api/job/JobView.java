@@ -39,6 +39,9 @@ public record JobView(
     JobSource source) {
 
   public JobView {
+    if (childThreadId != null && childThreadId <= 0) {
+      throw new IllegalArgumentException("childThreadId must be positive");
+    }
     if (jobId == null || jobId.isBlank()) {
       throw new IllegalArgumentException("jobId must not be blank");
     }

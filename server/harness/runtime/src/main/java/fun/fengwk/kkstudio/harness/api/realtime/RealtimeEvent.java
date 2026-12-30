@@ -37,6 +37,12 @@ public sealed interface RealtimeEvent
       implements RealtimeEvent {
 
     public ModelDelta {
+      if (threadId != null && threadId <= 0) {
+        throw new IllegalArgumentException("threadId must be positive");
+      }
+      if (modelInvocationId != null && modelInvocationId <= 0) {
+        throw new IllegalArgumentException("modelInvocationId must be positive");
+      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(modelInvocationId, "modelInvocationId");
       if (attempt <= 0) {
@@ -61,6 +67,12 @@ public sealed interface RealtimeEvent
       implements RealtimeEvent {
 
     public ModelCheckpoint {
+      if (threadId != null && threadId <= 0) {
+        throw new IllegalArgumentException("threadId must be positive");
+      }
+      if (modelInvocationId != null && modelInvocationId <= 0) {
+        throw new IllegalArgumentException("modelInvocationId must be positive");
+      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(modelInvocationId, "modelInvocationId");
       if (attempt <= 0) {
@@ -90,6 +102,12 @@ public sealed interface RealtimeEvent
       implements RealtimeEvent {
 
     public ToolPartial {
+      if (threadId != null && threadId <= 0) {
+        throw new IllegalArgumentException("threadId must be positive");
+      }
+      if (toolInvocationId != null && toolInvocationId <= 0) {
+        throw new IllegalArgumentException("toolInvocationId must be positive");
+      }
       Objects.requireNonNull(threadId, "threadId");
       Objects.requireNonNull(toolInvocationId, "toolInvocationId");
       if (attempt <= 0) {

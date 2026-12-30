@@ -16,7 +16,7 @@ public interface DriverThreadDeletion {
   /**
    * 按 Driver 自己的锁阶梯锁定待删除 Thread 的私有行，返回这些行持有的 Work target。
    *
-   * @param threadIds 已按 UUID 升序、且 Thread 行已锁定的待删除集合
+   * @param threadIds 已按 数字 ID 升序、且 Thread 行已锁定的待删除集合
    */
   List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<Long> threadIds);
 

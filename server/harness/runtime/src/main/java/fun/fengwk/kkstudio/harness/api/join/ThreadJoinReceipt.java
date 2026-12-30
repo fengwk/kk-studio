@@ -16,6 +16,12 @@ public record ThreadJoinReceipt(
     String error) {
 
   public ThreadJoinReceipt {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (childThreadId != null && childThreadId <= 0) {
+      throw new IllegalArgumentException("childThreadId must be positive");
+    }
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(childThreadId, "childThreadId");
     Objects.requireNonNull(outcome, "outcome");

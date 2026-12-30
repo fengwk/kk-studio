@@ -677,7 +677,10 @@ public final class HarnessRuntime implements JobOperations {
         tx -> {
           ThreadState thread = tx.threads().find(threadId).orElseThrow();
           return LiveJobs.read(
-              tx, thread, ExecutionActivity.read(tx, thread, driverRegistry), driverRegistry);
+                  tx, thread, ExecutionActivity.read(tx, thread, driverRegistry), driverRegistry)
+              .stream()
+              .filter(job -> job.source() == JobSource.KK)
+              .toList();
         });
   }
 

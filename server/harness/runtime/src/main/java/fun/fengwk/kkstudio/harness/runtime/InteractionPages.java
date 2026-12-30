@@ -19,8 +19,8 @@ import java.util.Objects;
 /**
  * 待处理 Interaction 与环境等待候选的只读分页投影。
  *
- * <p>两种查询都是 keyset 游标：游标为严格下界，首屏用 {@link Instant#EPOCH} 与全零 UUID，storage 多取一条判定 {@code
- * hasMore}，因此调用方按 {@code hasMore} 翻页不会提前漏项。这里只暴露持久事实，产品 owner、Pane 跳转与环境在线状态由上层解析。
+ * <p>两种查询都是 keyset 游标：游标为严格下界，首屏传入两个 null，storage 多取一条判定 {@code hasMore}，因此调用方按 {@code hasMore}
+ * 翻页不会提前漏项。这里只暴露持久事实，产品 owner、Pane 跳转与环境在线状态由上层解析。
  */
 final class InteractionPages {
 
@@ -34,8 +34,7 @@ final class InteractionPages {
 
   /** 一页 {@code WAITING_INPUT} / {@code WAITING_APPROVAL} 调用，按 {@code (createdAt, id)} 稳定升序。 */
   PendingInteractionPage pendingInteractions(Instant afterCreatedAt, Long afterId, int limit) {
-    Objects.requireNonNull(afterCreatedAt, "afterCreatedAt");
-    Objects.requireNonNull(afterId, "afterId");
+    requireCursor(afterCreatedAt, afterId);
     if (limit <= 0) {
       throw DomainException.validation("limit", "limit must be positive");
     }
@@ -79,8 +78,7 @@ final class InteractionPages {
    */
   PendingEnvironmentWaitPage environmentWaitCandidates(
       Instant afterRepresentativeCreatedAt, Long afterRepresentativeInvocationId, int limit) {
-    Objects.requireNonNull(afterRepresentativeCreatedAt, "afterRepresentativeCreatedAt");
-    Objects.requireNonNull(afterRepresentativeInvocationId, "afterRepresentativeInvocationId");
+    requireCursor(afterRepresentativeCreatedAt, afterRepresentativeInvocationId);
     if (limit <= 0) {
       throw DomainException.validation("limit", "limit must be positive");
     }
@@ -94,5 +92,11 @@ final class InteractionPages {
           boolean hasMore = rows.size() > limit;
           return new PendingEnvironmentWaitPage(hasMore ? rows.subList(0, limit) : rows, hasMore);
         });
+  }
+
+  private static void requireCursor(Instant createdAt, Long id) {
+    if ((createdAt == null) != (id == null) || (id != null && id <= 0)) {
+      throw DomainException.validation("cursor", "cursor requires a timestamp and a positive ID");
+    }
   }
 }

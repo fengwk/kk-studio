@@ -9,6 +9,15 @@ public record CompactThreadResult(
     ThreadState thread, Long controlId, Long compactionStartEntryId, Long childThreadId) {
 
   public CompactThreadResult {
+    if (controlId != null && controlId <= 0) {
+      throw new IllegalArgumentException("controlId must be positive");
+    }
+    if (compactionStartEntryId != null && compactionStartEntryId <= 0) {
+      throw new IllegalArgumentException("compactionStartEntryId must be positive");
+    }
+    if (childThreadId != null && childThreadId <= 0) {
+      throw new IllegalArgumentException("childThreadId must be positive");
+    }
     thread = Objects.requireNonNull(thread, "thread");
     controlId = Objects.requireNonNull(controlId, "controlId");
     compactionStartEntryId =

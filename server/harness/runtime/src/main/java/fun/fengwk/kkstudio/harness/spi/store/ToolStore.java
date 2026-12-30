@@ -34,9 +34,15 @@ public interface ToolStore {
   List<ToolInvocation> lockByAssistantEntry(Long assistantEntryId);
 
   /** 按 {@code (createdAt, id)} 稳定读取等待输入的 ToolInvocation 分页。 */
+  /**
+   * Both cursor components are null for the first page; otherwise they are a strict lower bound.
+   */
   List<PendingToolInvocationRow> listPending(Instant afterCreatedAt, Long afterId, int limit);
 
   /** 先分组再分页读取冻结环境的待领取调用，不判断环境连接。 */
+  /**
+   * Both cursor components are null for the first page; otherwise they are a strict lower bound.
+   */
   List<PendingEnvironmentWait> listEnvironmentWaitCandidates(
       Instant afterRepresentativeCreatedAt, Long afterRepresentativeInvocationId, int limit);
 

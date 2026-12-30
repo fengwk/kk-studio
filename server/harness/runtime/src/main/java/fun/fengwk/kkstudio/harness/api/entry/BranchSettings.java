@@ -10,6 +10,9 @@ import java.util.Objects;
 public record BranchSettings(Long agentId, @Nullable ExecutionSelection execution) {
 
   public BranchSettings {
+    if (agentId != null && agentId <= 0) {
+      throw new IllegalArgumentException("agentId must be positive");
+    }
     agentId = Objects.requireNonNull(agentId, "agentId");
   }
 }

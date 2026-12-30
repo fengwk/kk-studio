@@ -68,6 +68,18 @@ public record GenerationProjection(
   }
 
   public GenerationProjection {
+    if (generationId != null && generationId <= 0) {
+      throw new IllegalArgumentException("generationId must be positive");
+    }
+    if (turnStartEntryId != null && turnStartEntryId <= 0) {
+      throw new IllegalArgumentException("turnStartEntryId must be positive");
+    }
+    if (requestHeadEntryId != null && requestHeadEntryId <= 0) {
+      throw new IllegalArgumentException("requestHeadEntryId must be positive");
+    }
+    if (resultEntryId != null && resultEntryId <= 0) {
+      throw new IllegalArgumentException("resultEntryId must be positive");
+    }
     generationId = Objects.requireNonNull(generationId, "generationId");
     turnStartEntryId = Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
     requestHeadEntryId = Objects.requireNonNull(requestHeadEntryId, "requestHeadEntryId");

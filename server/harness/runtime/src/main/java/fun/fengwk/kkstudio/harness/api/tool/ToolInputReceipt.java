@@ -13,12 +13,15 @@ import java.util.UUID;
 public record ToolInputReceipt(UUID submissionId, Long actorId, Instant acceptedAt) {
 
   public ToolInputReceipt {
+    if (actorId != null && actorId <= 0) {
+      throw new IllegalArgumentException("actorId must be positive");
+    }
     submissionId = Objects.requireNonNull(submissionId, "submissionId");
     Objects.requireNonNull(actorId, "actorId");
     acceptedAt = Objects.requireNonNull(acceptedAt, "acceptedAt");
   }
 
-  /** 该回执是否由给定的提交身份与操作者 UUID 重试而来（答案比较由调用方按规范化结构完成）。 */
+  /** 该回执是否由给定的提交身份与操作者 ID 重试而来（答案比较由调用方按规范化结构完成）。 */
   public boolean replays(UUID candidateSubmissionId, Long candidateActorId) {
     return submissionId.equals(candidateSubmissionId) && actorId.equals(candidateActorId);
   }

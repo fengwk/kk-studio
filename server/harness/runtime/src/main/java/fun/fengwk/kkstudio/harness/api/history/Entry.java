@@ -12,6 +12,15 @@ public record Entry(
     Long id, Long sessionId, Long parentEntryId, EntryPayload payload, Instant createdAt) {
 
   public Entry {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("id must be positive");
+    }
+    if (sessionId != null && sessionId <= 0) {
+      throw new IllegalArgumentException("sessionId must be positive");
+    }
+    if (parentEntryId != null && parentEntryId <= 0) {
+      throw new IllegalArgumentException("parentEntryId must be positive");
+    }
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(sessionId, "sessionId");
     payload = Objects.requireNonNull(payload, "payload");

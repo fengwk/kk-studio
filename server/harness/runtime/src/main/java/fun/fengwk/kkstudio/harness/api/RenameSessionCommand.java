@@ -12,6 +12,9 @@ import java.util.Objects;
 public record RenameSessionCommand(Long sessionId, String name) {
 
   public RenameSessionCommand {
+    if (sessionId != null && sessionId <= 0) {
+      throw new IllegalArgumentException("sessionId must be positive");
+    }
     Objects.requireNonNull(sessionId, "sessionId");
     name = Names.normalize(name);
   }

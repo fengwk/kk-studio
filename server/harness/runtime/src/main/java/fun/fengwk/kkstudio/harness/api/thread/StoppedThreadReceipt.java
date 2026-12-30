@@ -29,6 +29,18 @@ public record StoppedThreadReceipt(
     @Nullable Long controlId) {
 
   public StoppedThreadReceipt {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (stopBoundaryEntryId != null && stopBoundaryEntryId <= 0) {
+      throw new IllegalArgumentException("stopBoundaryEntryId must be positive");
+    }
+    if (actorId != null && actorId <= 0) {
+      throw new IllegalArgumentException("actorId must be positive");
+    }
+    if (controlId != null && controlId <= 0) {
+      throw new IllegalArgumentException("controlId must be positive");
+    }
     threadId = Objects.requireNonNull(threadId, "threadId");
     stopRequestId = Objects.requireNonNull(stopRequestId, "stopRequestId");
     if (cancelledCommandCount < 0) {

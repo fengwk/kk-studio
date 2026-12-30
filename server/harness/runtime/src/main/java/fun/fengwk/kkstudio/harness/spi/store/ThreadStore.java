@@ -36,7 +36,7 @@ public interface ThreadStore {
   /** 按 {@code (createdAt, id)} 升序读取 Session 的 USER Thread。 */
   List<ThreadState> listUserBySession(Long sessionId);
 
-  /** 按 UUID 升序读取直接子 Thread。 */
+  /** 按 数字 ID 升序读取直接子 Thread。 */
   List<ThreadState> listChildren(Long parentThreadId);
 
   /** 由不可变 parent 链派生 head-to-root 祖先（包含自身）。 */
@@ -50,7 +50,7 @@ public interface ThreadStore {
 
   /**
    * 批量删除 Thread 及其全部 Command / Driver 私有行 / ToolInvocation / Work / Join / Stop 回执；要求所有 Thread 已按
-   * UUID 升序锁定。Driver 私有行由 {@link DriverThreadDeletion} 生命周期清理，调用方必须传入组合根的 Driver 生命周期；不持有 Driver
+   * 数字 ID 升序锁定。Driver 私有行由 {@link DriverThreadDeletion} 生命周期清理，调用方必须传入组合根的 Driver 生命周期；不持有 Driver
    * 私有行的调用方传入不含任何 Driver 的 {@link DriverThreadDeletion} 实现。
    */
   int delete(List<Long> threadIds, DriverThreadDeletion driverDeletion);

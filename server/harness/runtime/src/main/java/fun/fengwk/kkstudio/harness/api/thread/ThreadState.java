@@ -16,7 +16,7 @@ import java.util.Objects;
  * creationRequestHash} 与 {@code createdAt} 创建后不可变； environment、open turn、execution epoch 与
  * processor lease 刻意省略，settings 事实从 {@code headEntryId} 处的 Entry 分支派生。
  *
- * <p>{@code parentThreadId} 是不可变父 Thread UUID，建立执行关系树；根 Thread 为 {@code null}，不可指向自身。{@code
+ * <p>{@code parentThreadId} 是不可变父 Thread ID，建立执行关系树；根 Thread 为 {@code null}，不可指向自身。{@code
  * rootThreadId} 是不可变的执行根（根指向自身），供树锁与整树读取直接使用。{@code yoloEnabledBy} 只属于根：子代理恒为 null，其有效 YOLO
  * 由执行根的开关决定。执行控制只区分 {@code RUNNABLE / STOPPED}。
  *
@@ -46,6 +46,24 @@ public record ThreadState(
     Instant updatedAt) {
 
   public ThreadState {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("id must be positive");
+    }
+    if (sessionId != null && sessionId <= 0) {
+      throw new IllegalArgumentException("sessionId must be positive");
+    }
+    if (parentThreadId != null && parentThreadId <= 0) {
+      throw new IllegalArgumentException("parentThreadId must be positive");
+    }
+    if (headEntryId != null && headEntryId <= 0) {
+      throw new IllegalArgumentException("headEntryId must be positive");
+    }
+    if (rootThreadId != null && rootThreadId <= 0) {
+      throw new IllegalArgumentException("rootThreadId must be positive");
+    }
+    if (yoloEnabledBy != null && yoloEnabledBy <= 0) {
+      throw new IllegalArgumentException("yoloEnabledBy must be positive");
+    }
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(sessionId, "sessionId");
     if (parentThreadId != null && parentThreadId.equals(id)) {

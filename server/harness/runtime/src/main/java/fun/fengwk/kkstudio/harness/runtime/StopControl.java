@@ -177,7 +177,7 @@ final class StopControl {
             store.afterCommit(() -> shellCanceller.accept(jobId));
             return "Cancellation requested.";
           }
-          // 子任务与后台 shell 的回执命令都以 Job ID 作为幂等键，任务行删除后仍可辨认。
+          // 子任务与后台 shell 的回执命令都以 Job ID 派生幂等键，任务行删除后仍可辨认。
           return tx.commands()
                   .findByIdempotencyKey(
                       threadId,

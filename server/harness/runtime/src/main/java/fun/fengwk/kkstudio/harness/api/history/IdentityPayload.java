@@ -5,7 +5,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * 携带冻结控制身份与所属 Thread 的不可变锚点 Entry（各类执行起点或原生终止事实）。
  *
- * <p>{@code identity} 持久化为控制授权 UUID 引用；JSON 编解码与授权快照解析按引用恢复。
+ * <p>{@code identity} 持久化为控制授权数字 ID 引用；JSON 编解码与授权快照解析按引用恢复。
  */
 public interface IdentityPayload {
   @Nullable TurnIdentity identity();

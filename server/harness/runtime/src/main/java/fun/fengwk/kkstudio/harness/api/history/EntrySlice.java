@@ -15,6 +15,9 @@ import java.util.Set;
 public record EntrySlice(Long baseEntryId, List<Entry> entries) {
 
   public EntrySlice {
+    if (baseEntryId != null && baseEntryId <= 0) {
+      throw new IllegalArgumentException("baseEntryId must be positive");
+    }
     entries = List.copyOf(Objects.requireNonNull(entries, "entries"));
     validate(baseEntryId, entries);
   }

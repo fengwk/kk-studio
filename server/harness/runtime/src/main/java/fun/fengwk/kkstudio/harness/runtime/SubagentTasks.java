@@ -41,7 +41,7 @@ final class SubagentTasks {
     return CommandKeyKind.SUBAGENT_INPUT.forInvocation(request.invocationId());
   }
 
-  /** 按 Join 或子 Thread 上幂等键等于 invocationId 的命令回放已接受的委派；不要求父仍活动。 */
+  /** 按 Join 或子 Thread 上幂等键由 invocationId 派生 的命令回放已接受的委派；不要求父仍活动。 */
   static Optional<SubagentTaskReceipt> replay(
       HarnessStore.Transaction tx, SubagentTaskRequest request) {
     Objects.requireNonNull(request, "request");

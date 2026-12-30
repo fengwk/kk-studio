@@ -15,6 +15,12 @@ public record ToolInputAcceptance(
     Long threadId, Long toolInvocationId, ToolInputReceipt receipt, boolean materialized) {
 
   public ToolInputAcceptance {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (toolInvocationId != null && toolInvocationId <= 0) {
+      throw new IllegalArgumentException("toolInvocationId must be positive");
+    }
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(toolInvocationId, "toolInvocationId");
     Objects.requireNonNull(receipt, "receipt");

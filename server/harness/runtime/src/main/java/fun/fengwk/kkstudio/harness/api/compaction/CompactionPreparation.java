@@ -6,6 +6,9 @@ import java.util.Objects;
 public record CompactionPreparation(CompactionTrigger trigger, Long cutEntryId) {
 
   public CompactionPreparation {
+    if (cutEntryId != null && cutEntryId <= 0) {
+      throw new IllegalArgumentException("cutEntryId must be positive");
+    }
     trigger = Objects.requireNonNull(trigger, "trigger");
     Objects.requireNonNull(cutEntryId, "cutEntryId");
   }

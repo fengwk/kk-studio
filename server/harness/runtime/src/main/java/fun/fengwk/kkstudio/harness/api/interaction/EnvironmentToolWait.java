@@ -18,6 +18,9 @@ public record EnvironmentToolWait(
     Instant workFreshnessAt) {
 
   public EnvironmentToolWait {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
     Objects.requireNonNull(invocationId, "invocationId");
     // environmentId 为 null 表示该调用没有冻结环境亲和性（server-side 工具），不是未知状态。
     if (workAvailable && (!invocationReady || environmentId == null)) {

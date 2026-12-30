@@ -26,7 +26,7 @@ final class ThreadTreeProjector {
     this.statusReader = Objects.requireNonNull(statusReader, "statusReader");
   }
 
-  /** 目标 Thread 所属执行树；目标不存在抛 not-found，兄弟顺序为 {@code createdAt} 再 UUID。 */
+  /** 目标 Thread 所属执行树；目标不存在抛 not-found，兄弟顺序为 {@code createdAt} 再数字 ID。 */
   List<ThreadTreeNode> project(Long threadId) {
     Objects.requireNonNull(threadId, "threadId");
     return store.readSnapshot(

@@ -21,6 +21,15 @@ public record CompactionStart(
   }
 
   public CompactionStart {
+    if (cutEntryId != null && cutEntryId <= 0) {
+      throw new IllegalArgumentException("cutEntryId must be positive");
+    }
+    if (childThreadId != null && childThreadId <= 0) {
+      throw new IllegalArgumentException("childThreadId must be positive");
+    }
+    if (joinInvocationId != null && joinInvocationId <= 0) {
+      throw new IllegalArgumentException("joinInvocationId must be positive");
+    }
     mode = Objects.requireNonNull(mode, "mode");
     trigger = Objects.requireNonNull(trigger, "trigger");
     if (mode == CompactionMode.NATIVE) {

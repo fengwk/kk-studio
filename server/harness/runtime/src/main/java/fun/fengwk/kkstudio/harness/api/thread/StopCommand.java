@@ -12,6 +12,9 @@ import java.util.UUID;
 public record StopCommand(Long threadId, UUID stopRequestId, long expectedVersion) {
 
   public StopCommand {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(stopRequestId, "stopRequestId");
     if (expectedVersion < 0) {

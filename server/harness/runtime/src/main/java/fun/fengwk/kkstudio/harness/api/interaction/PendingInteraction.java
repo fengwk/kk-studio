@@ -24,6 +24,15 @@ public record PendingInteraction(
     Instant createdAt) {
 
   public PendingInteraction {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (sessionId != null && sessionId <= 0) {
+      throw new IllegalArgumentException("sessionId must be positive");
+    }
     Objects.requireNonNull(invocationId, "invocationId");
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(sessionId, "sessionId");

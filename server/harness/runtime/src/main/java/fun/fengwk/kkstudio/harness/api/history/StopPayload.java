@@ -11,6 +11,9 @@ import java.util.Objects;
 public record StopPayload(TurnEndReason reason, Long ownerThreadId) implements EntryPayload {
 
   public StopPayload {
+    if (ownerThreadId != null && ownerThreadId <= 0) {
+      throw new IllegalArgumentException("ownerThreadId must be positive");
+    }
     Objects.requireNonNull(ownerThreadId, "ownerThreadId");
     if (reason != TurnEndReason.USER_STOP && reason != TurnEndReason.ACCESS_REVOKED) {
       throw new IllegalArgumentException(

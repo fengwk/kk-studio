@@ -22,6 +22,9 @@ public record NotificationPayload(
     implements EntryPayload {
 
   public NotificationPayload {
+    if (sourceThreadId != null && sourceThreadId <= 0) {
+      throw new IllegalArgumentException("sourceThreadId must be positive");
+    }
     notificationId = Objects.requireNonNull(notificationId, "notificationId");
     kind = Objects.requireNonNull(kind, "kind");
     sourceThreadId = Objects.requireNonNull(sourceThreadId, "sourceThreadId");

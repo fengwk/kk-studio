@@ -15,7 +15,7 @@ import java.util.Objects;
  * <p>{@code input} 可为空：只由任务通知触发的准入没有用户正文。
  *
  * <p>{@code identity} 仅在共享/Fork 复制后的历史快照中为空；执行路径写入必须使用 {@link #execution} 保证非空。 持久化时 {@code
- * identity} 只保存控制授权 UUID 引用字符串。
+ * identity} 只保存控制授权数字 ID 引用字符串。
  */
 public record NativeLaunchPayload(
     @Nullable TurnIdentity identity,
@@ -34,6 +34,9 @@ public record NativeLaunchPayload(
   }
 
   public NativeLaunchPayload {
+    if (ownerThreadId != null && ownerThreadId <= 0) {
+      throw new IllegalArgumentException("ownerThreadId must be positive");
+    }
     Objects.requireNonNull(settings, "settings");
     Objects.requireNonNull(ownerThreadId, "ownerThreadId");
     Objects.requireNonNull(input, "input");

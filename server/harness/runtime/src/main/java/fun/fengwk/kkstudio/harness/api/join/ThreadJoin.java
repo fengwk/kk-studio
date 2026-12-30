@@ -30,6 +30,21 @@ public record ThreadJoin(
     String toolCallId) {
 
   public ThreadJoin {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (parentThreadId != null && parentThreadId <= 0) {
+      throw new IllegalArgumentException("parentThreadId must be positive");
+    }
+    if (childThreadId != null && childThreadId <= 0) {
+      throw new IllegalArgumentException("childThreadId must be positive");
+    }
+    if (terminalEntryId != null && terminalEntryId <= 0) {
+      throw new IllegalArgumentException("terminalEntryId must be positive");
+    }
+    if (finalAnswerEntryId != null && finalAnswerEntryId <= 0) {
+      throw new IllegalArgumentException("finalAnswerEntryId must be positive");
+    }
     title = JobTitles.normalize(title);
     if (toolCallId != null && (toolCallId.isBlank() || toolCallId.length() > 256)) {
       throw new IllegalArgumentException("toolCallId must contain 1 to 256 characters");

@@ -9,6 +9,9 @@ import java.util.Objects;
 public record SetThreadYoloCommand(Long threadId, boolean enabled) {
 
   public SetThreadYoloCommand {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
     Objects.requireNonNull(threadId, "threadId");
   }
 }

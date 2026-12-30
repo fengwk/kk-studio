@@ -13,7 +13,8 @@ import java.util.UUID;
  *
  * <p>身份为 {@code (threadId, sequence)}，不携带 surrogate id。生命周期 state 由两个 nullable terminal marker
  * 派生；不存储 status 或 appliedAt 投影。{@code requestHash} 是客户端 raw 命令（含 ordered contents 与 uploadId）的
- * canonical SHA-256，与 {@code idempotencyKey} 一起构成幂等键：同 id + 同 hash 精确重放，同 id + 不同 hash 冲突。
+ * canonical SHA-256，与 {@code idempotencyKey} 及 {@code keyKind} 一起构成幂等键：同 id + 同 hash 精确重放，同 id + 不同
+ * hash 冲突。
  *
  * <p>{@code type} 与 {@code payload} 分别持久化：排队与已取消的命令保留 payload，已应用的命令只保留类型、请求指纹与应用坐标，payload 清空。
  *
@@ -139,6 +140,15 @@ public record ThreadCommand(
   }
 
   public ThreadCommand {
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (appliedEntryId != null && appliedEntryId <= 0) {
+      throw new IllegalArgumentException("appliedEntryId must be positive");
+    }
+    if (submittedBy != null && submittedBy <= 0) {
+      throw new IllegalArgumentException("submittedBy must be positive");
+    }
     Objects.requireNonNull(threadId, "threadId");
     if (sequence <= 0) {
       throw new IllegalArgumentException("sequence must be positive");

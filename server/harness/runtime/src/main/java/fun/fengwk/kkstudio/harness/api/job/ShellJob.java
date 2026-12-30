@@ -27,6 +27,15 @@ public record ShellJob(
     Instant deadlineAt) {
 
   public ShellJob {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("id must be positive");
+    }
+    if (threadId != null && threadId <= 0) {
+      throw new IllegalArgumentException("threadId must be positive");
+    }
+    if (turnStartEntryId != null && turnStartEntryId <= 0) {
+      throw new IllegalArgumentException("turnStartEntryId must be positive");
+    }
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");

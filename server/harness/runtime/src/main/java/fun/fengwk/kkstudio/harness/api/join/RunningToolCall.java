@@ -8,6 +8,12 @@ import java.util.Objects;
 public record RunningToolCall(Long rootThreadId, Long headEntryId, TurnIdentity identity) {
 
   public RunningToolCall {
+    if (rootThreadId != null && rootThreadId <= 0) {
+      throw new IllegalArgumentException("rootThreadId must be positive");
+    }
+    if (headEntryId != null && headEntryId <= 0) {
+      throw new IllegalArgumentException("headEntryId must be positive");
+    }
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(headEntryId, "headEntryId");
     Objects.requireNonNull(identity, "identity");

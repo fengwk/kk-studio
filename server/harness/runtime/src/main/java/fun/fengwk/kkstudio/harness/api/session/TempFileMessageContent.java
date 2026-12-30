@@ -6,6 +6,9 @@ import java.util.Objects;
 public record TempFileMessageContent(Long receiptId, String name, String relativePath)
     implements AgentMessageContent {
   public TempFileMessageContent {
+    if (receiptId != null && receiptId <= 0) {
+      throw new IllegalArgumentException("receiptId must be positive");
+    }
     Objects.requireNonNull(receiptId, "receiptId");
     if (name == null
         || name.isBlank()

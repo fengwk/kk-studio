@@ -37,6 +37,12 @@ public record SubagentTaskRequest(
     Long newChildThreadId) {
 
   public SubagentTaskRequest {
+    if (invocationId != null && invocationId <= 0) {
+      throw new IllegalArgumentException("invocationId must be positive");
+    }
+    if (parentThreadId != null && parentThreadId <= 0) {
+      throw new IllegalArgumentException("parentThreadId must be positive");
+    }
     if (resumeThreadId == null || title != null) {
       title = JobTitles.normalize(title);
     }

@@ -44,6 +44,9 @@ public record ToolApproval(
   }
 
   public ToolApproval {
+    if (actorId != null && actorId <= 0) {
+      throw new IllegalArgumentException("actorId must be positive");
+    }
     if (!required) {
       if (decision != null
           || decisionId != null
@@ -92,7 +95,7 @@ public record ToolApproval(
    * <p>undecided approval 会变为由给定 {@code decidedAt} 决定的已决状态。已决定的 approval 接受 幂等 replay：若 {@code
    * decisionId}、{@code decision}、{@code actorId} 与 {@code reason} 完全相同， 则原样返回 stored approval ——客户端
    * retry 不携带 {@code decidedAt}，因此服务端现场生成的 {@code decidedAt} 应当被忽略。相同的 {@code decisionId} 携带不同
-   * payload（含不同决定人 UUID），或任何不同的 {@code decisionId}，都视为冲突。
+   * payload（含不同决定人 ID），或任何不同的 {@code decisionId}，都视为冲突。
    */
   public ToolApproval decide(
       ToolApprovalDecision decision,

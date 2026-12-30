@@ -93,7 +93,7 @@ public final class ThreadCommandPayloadJsonCodec {
     return decode(type, json, UNRESOLVED_IDENTITY);
   }
 
-  /** 按 {@code identity} 引用 UUID 通过平台快照解析器恢复内存 {@link TurnIdentity}；缺失快照直接拒绝。 */
+  /** 按 {@code identity} 引用数字 ID 通过平台快照解析器恢复内存 {@link TurnIdentity}；缺失快照直接拒绝。 */
   public ThreadCommandPayload decode(
       ThreadCommandType type, String json, Function<Long, TurnIdentity> identityResolver) {
     Objects.requireNonNull(type, "type");

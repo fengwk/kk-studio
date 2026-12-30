@@ -26,6 +26,9 @@ public record CompactionStartPayload(
   }
 
   public CompactionStartPayload {
+    if (ownerThreadId != null && ownerThreadId <= 0) {
+      throw new IllegalArgumentException("ownerThreadId must be positive");
+    }
     compaction = Objects.requireNonNull(compaction, "compaction");
     settings = Objects.requireNonNull(settings, "settings");
     ownerThreadId = Objects.requireNonNull(ownerThreadId, "ownerThreadId");

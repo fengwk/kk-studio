@@ -28,6 +28,9 @@ public record TurnStartPayload(
   }
 
   public TurnStartPayload {
+    if (ownerThreadId != null && ownerThreadId <= 0) {
+      throw new IllegalArgumentException("ownerThreadId must be positive");
+    }
     reason = Objects.requireNonNull(reason, "reason");
     settings = Objects.requireNonNull(settings, "settings");
     ownerThreadId = Objects.requireNonNull(ownerThreadId, "ownerThreadId");

@@ -27,6 +27,6 @@ public interface StopReceiptStore {
   /** 读取 Thread 自己的全部回执，按创建顺序。 */
   List<StoppedThreadReceipt> loadByThread(Long threadId);
 
-  /** 读取一次 Stop 根对产生的完整回执集合，按 Thread UUID 升序。 */
+  /** 读取一次 Stop 根对产生的完整回执集合，按 Thread 数字 ID 升序。 */
   List<StoppedThreadReceipt> loadByRootRequest(Long rootThreadId, UUID rootStopRequestId);
 }

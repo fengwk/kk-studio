@@ -8,6 +8,12 @@ import java.util.Objects;
 public record TurnToolApprovalCommand(Long actorId, Long controlId, ToolApprovalCommand approval) {
 
   public TurnToolApprovalCommand {
+    if (actorId != null && actorId <= 0) {
+      throw new IllegalArgumentException("actorId must be positive");
+    }
+    if (controlId != null && controlId <= 0) {
+      throw new IllegalArgumentException("controlId must be positive");
+    }
     Objects.requireNonNull(actorId, "actorId");
     Objects.requireNonNull(controlId, "controlId");
     Objects.requireNonNull(approval, "approval");
