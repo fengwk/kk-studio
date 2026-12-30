@@ -26,6 +26,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -574,7 +575,10 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       ThreadCommand bDelivery = bQueued.getFirst();
       assertEquals(ThreadCommandType.NOTIFICATION, bDelivery.type());
       assertEquals(ThreadCommandState.QUEUED, bDelivery.state());
-      assertEquals(joinBC.invocationId(), bDelivery.idempotencyKey());
+      assertEquals(CommandKeyKind.JOB_RESULT, bDelivery.keyKind());
+      assertEquals(
+          CommandKeyKind.JOB_RESULT.forInvocation(joinBC.invocationId()),
+          bDelivery.idempotencyKey());
       NotificationCommandPayload payload = (NotificationCommandPayload) bDelivery.payload();
       assertEquals(tree.threadC(), payload.notification().sourceThreadId());
       assertTrue(hasThreadWork(tree.threadB()), "B must be woken to consume the report");
@@ -594,7 +598,10 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
       assertNotNull(settledAB.deliveryCommandSequence());
       List<ThreadCommand> aDeliveries = notificationsOf(tree.threadA());
       assertEquals(1, aDeliveries.size(), "A must receive exactly one receipt");
-      assertEquals(settledAB.invocationId(), aDeliveries.getFirst().idempotencyKey());
+      assertEquals(CommandKeyKind.JOB_RESULT, aDeliveries.getFirst().keyKind());
+      assertEquals(
+          CommandKeyKind.JOB_RESULT.forInvocation(settledAB.invocationId()),
+          aDeliveries.getFirst().idempotencyKey());
     } finally {
       scheduler.shutdownNow();
     }

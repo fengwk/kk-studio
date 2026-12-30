@@ -207,7 +207,7 @@ public class HarnessRevocationQuery {
         both(dependencies.environmentAssets(), dependencies.environmentShares());
     List<String> filters = new ArrayList<>();
     Map<String, Object> parameters = new HashMap<>();
-    parameters.put("remoteIds", new SqlArrayValue("bigint", environments.toArray(Long[]::new)));
+    parameters.put("remoteIds", new SqlArrayValue("bigint", environments.toArray()));
     if (dependencies.account() != null) {
       filters.add("(actor_id = :account or agent_owner_id = :account)");
       parameters.put("account", dependencies.account());
@@ -225,11 +225,11 @@ public class HarnessRevocationQuery {
     }
     if (!agentIds.isEmpty()) {
       filters.add("(agent_id = any(:agentIds) or delegation_path && :agentIds)");
-      parameters.put("agentIds", new SqlArrayValue("bigint", agentIds.toArray(Long[]::new)));
+      parameters.put("agentIds", new SqlArrayValue("bigint", agentIds.toArray()));
     }
     if (!environments.isEmpty()) {
       filters.add("environment_id = any(:envIds)");
-      parameters.put("envIds", new SqlArrayValue("bigint", environments.toArray(Long[]::new)));
+      parameters.put("envIds", new SqlArrayValue("bigint", environments.toArray()));
     }
     if (filters.isEmpty()) {
       return new Selection(Set.of(), Set.of());

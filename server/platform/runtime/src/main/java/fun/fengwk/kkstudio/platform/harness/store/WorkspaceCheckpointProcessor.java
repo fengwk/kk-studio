@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostRoute
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.harness.access.WorkspaceVersions;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -103,7 +104,7 @@ public class WorkspaceCheckpointProcessor {
         commit =
             host.snapshot(
                 new HostWorkspace.Target(stamp, row.sessionId(), row.threadId()),
-                row.turnEndEntryId());
+                snapshotRequestKey(row.turnEndEntryId()));
         if (commit == null || !COMMIT_PATTERN.matcher(commit).matches()) {
           commit = null;
           failureReason = WorkspaceVersions.REASON_SNAPSHOT_FAILED;
@@ -119,6 +120,12 @@ public class WorkspaceCheckpointProcessor {
           failureReason);
     }
     settle(claim, row.threadId(), commit, failureReason);
+  }
+
+  // A recovered claim must replay the same host request, not allocate a second snapshot.
+  static UUID snapshotRequestKey(Long turnEndEntryId) {
+    return UUID.nameUUIDFromBytes(
+        ("workspace-checkpoint:" + turnEndEntryId).getBytes(StandardCharsets.UTF_8));
   }
 
   private Optional<Row> load(Long turnEndEntryId) {

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.store;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
@@ -55,11 +54,19 @@ public final class PostgresqlEnvOperationLedger {
   static final Duration COPY_PROBE_WINDOW = COPY_START_DEADLINE.plus(RECEIPT_RETENTION);
 
   public record Registration(
-      Long id, Long source, Long sourceEnvironment, Long turn, Daemon host, Long copyFrom) {
+      UUID key,
+      String requestHash,
+      Long source,
+      Long sourceEnvironment,
+      Long turn,
+      Daemon host,
+      Long copyFrom) {
     public Kind kind() {
       return copyFrom == null ? Kind.EXEC : Kind.COPY;
     }
   }
+
+  public record Admission(Operation operation, boolean created) {}
 
   public record Operation(
       EnvOperationKey key,
@@ -68,11 +75,12 @@ public final class PostgresqlEnvOperationLedger {
       Long host,
       UUID instance,
       String outcome,
-      Long exitCode) {
+      Long exitCode,
+      String requestHash) {
     public boolean matches(Kind kind, Long source, Long environment, Long turn) {
       return key.getKind() == kind
-          && key.getSourceExecutionId().equals(source.toString())
-          && key.getControlId().equals(turn.toString())
+          && source.equals(key.getSourceExecutionId())
+          && turn.equals(key.getControlId())
           && sourceEnvironment.equals(environment);
     }
   }
@@ -108,7 +116,7 @@ public final class PostgresqlEnvOperationLedger {
     this.jdbc = jdbc;
   }
 
-  public boolean register(Registration intent) {
+  public Admission register(Registration intent) {
     return store.transaction(
         tx -> {
           var source = tx.exits().find(intent.source()).orElse(null);
@@ -116,26 +124,32 @@ public final class PostgresqlEnvOperationLedger {
               || !EnvironmentId.of(intent.sourceEnvironment()).equals(source.environmentId())
               || (intent.kind() == Kind.EXEC
                   && intent.sourceEnvironment().equals(intent.host().environmentId()))) {
-            return false;
+            return null;
           }
           ExecutionExitLedger.lockAncestorChain(tx, source.threadId());
+          // The source tree fence serializes admissions. Return the persisted fingerprint so
+          // the caller can reject mismatches and recheck visibility without issuing a grant.
+          var winner = findByRequest(intent.source(), intent.key());
+          if (winner.isPresent()) {
+            return new Admission(winner.get(), false);
+          }
           if (ActiveExecutionQuery.find(tx, intent.source(), drivers.get())
               .filter(
                   active ->
                       active.turn().controlId().equals(intent.turn())
                           && !access.revoked(active.turn()))
               .isEmpty()) {
-            return false;
+            return null;
           }
           var parent = parent(tx, source);
           if (parent == null
-              || (source.kind() == ExecutionExitKind.REMOTE && !ownsToolLease(tx, source))
-              || tx.exits().find(intent.id()).isPresent()) {
-            return false;
+              || (source.kind() == ExecutionExitKind.REMOTE && !ownsToolLease(tx, source))) {
+            return null;
           }
+          long id = tx.nextId();
           ExecutionExitLedger.register(
               tx,
-              intent.id(),
+              id,
               source.threadId(),
               source.invocationId(),
               source.attempt(),
@@ -145,13 +159,15 @@ public final class PostgresqlEnvOperationLedger {
               EnvironmentId.of(intent.host().environmentId()));
           jdbc.sql(
                   """
-          insert into harness_env_operation_exit(execution_id, kind, source_execution_id,
+          insert into harness_env_operation_exit(execution_id, kind, source_execution_id, request_key, request_hash,
               control_id, copy_from_environment_id, receipt_environment_id,
               receipt_daemon_instance_id, probe_until, next_probe_at)
-          values (:id, :kind, :source, :turn, :copyFrom, :host, :instance,
+          values (:id, :kind, :source, :key, :hash, :turn, :copyFrom, :host, :instance,
               statement_timestamp() + :window * interval '1 second', statement_timestamp())
           """)
-              .param("id", intent.id())
+              .param("id", id)
+              .param("key", intent.key())
+              .param("hash", intent.requestHash())
               .param("kind", intent.kind().name())
               .param("source", intent.source())
               .param("turn", intent.turn())
@@ -162,8 +178,18 @@ public final class PostgresqlEnvOperationLedger {
                   "window",
                   (intent.kind() == Kind.EXEC ? EXEC_PROBE_WINDOW : COPY_PROBE_WINDOW).toSeconds())
               .update();
-          return true;
+          return new Admission(find(id).orElseThrow(), true);
         });
+  }
+
+  public Optional<Operation> findByRequest(Long source, UUID key) {
+    return jdbc.sql(
+            OPERATION_SELECT
+                + " from harness_env_operation_exit o where o.source_execution_id=:source and o.request_key=:key")
+        .param("source", source)
+        .param("key", key)
+        .query((rs, row) -> operation(rs))
+        .optional();
   }
 
   public Optional<Operation> find(Long id) {
@@ -225,8 +251,7 @@ public final class PostgresqlEnvOperationLedger {
 
   /** Rechecks a local publisher under the execution fence, after both product grants are locked. */
   public boolean canPublishLocal(Long id, Operation registered) {
-    Long source =
-        DecimalLongs.parsePositive(registered.key().getSourceExecutionId(), "sourceExecutionId");
+    Long source = registered.key().getSourceExecutionId();
     return store.transaction(
         tx -> {
           var initial = tx.exits().find(id).orElse(null);
@@ -248,11 +273,7 @@ public final class PostgresqlEnvOperationLedger {
               || ActiveExecutionQuery.find(tx, source, drivers.get())
                   .filter(
                       active ->
-                          active
-                                  .turn()
-                                  .controlId()
-                                  .toString()
-                                  .equals(operation.key().getControlId())
+                          active.turn().controlId().equals(operation.key().getControlId())
                               && active
                                   .environmentId()
                                   .value()
@@ -318,14 +339,10 @@ public final class PostgresqlEnvOperationLedger {
                   .addAllOperations(keys);
           var now = tx.now();
           for (var key : keys) {
-            var fact =
-                tx.exits()
-                    .find(DecimalLongs.parsePositive(key.getOperationId(), "operationId"))
-                    .orElseThrow();
+            var fact = tx.exits().find(key.getOperationId()).orElseThrow();
             var deadline = key.getKind() == Kind.EXEC ? EXEC_START_DEADLINE : COPY_START_DEADLINE;
-            var source =
-                DecimalLongs.parsePositive(key.getSourceExecutionId(), "sourceExecutionId");
-            var turn = DecimalLongs.parsePositive(key.getControlId(), "controlId");
+            var source = key.getSourceExecutionId();
+            var turn = key.getControlId();
             if (!now.isBefore(fact.registeredAt().plus(deadline))
                 || ActiveExecutionQuery.find(tx, source, drivers.get())
                     .filter(active -> active.turn().controlId().equals(turn))
@@ -365,7 +382,7 @@ public final class PostgresqlEnvOperationLedger {
         """
                 + ROUTE
                 + ")")
-        .param("id", DecimalLongs.parsePositive(key.getOperationId(), "operationId"))
+        .param("id", key.getOperationId())
         .param("host", route.environment())
         .param("instance", route.instance())
         .param("generation", route.generation())
@@ -383,12 +400,7 @@ public final class PostgresqlEnvOperationLedger {
           receipt.hasExec() && receipt.getExec().hasExitCode()
               ? Integer.toUnsignedLong(receipt.getExec().getExitCode())
               : null;
-      settle(
-          DecimalLongs.parsePositive(key.getOperationId(), "operationId"),
-          op -> op.key().equals(key),
-          route,
-          outcome,
-          code);
+      settle(key.getOperationId(), op -> op.key().equals(key), route, outcome, code);
     }
   }
 
@@ -462,9 +474,9 @@ public final class PostgresqlEnvOperationLedger {
     var key =
         EnvOperationKey.newBuilder()
             .setKind(Kind.valueOf(rs.getString("kind")))
-            .setOperationId(id(rs, "execution_id").toString())
-            .setSourceExecutionId(id(rs, "source_execution_id").toString())
-            .setControlId(id(rs, "control_id").toString())
+            .setOperationId(id(rs, "execution_id"))
+            .setSourceExecutionId(id(rs, "source_execution_id"))
+            .setControlId(id(rs, "control_id"))
             .build();
     return new Operation(
         key,
@@ -473,7 +485,8 @@ public final class PostgresqlEnvOperationLedger {
         id(rs, "receipt_environment_id"),
         rs.getObject("receipt_daemon_instance_id", UUID.class),
         rs.getString("outcome"),
-        rs.getObject("exit_code", Long.class));
+        rs.getObject("exit_code", Long.class),
+        rs.getString("request_hash"));
   }
 
   private static Long id(ResultSet rs, String column) throws SQLException {

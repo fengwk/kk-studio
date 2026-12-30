@@ -24,6 +24,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -164,7 +165,8 @@ class PostgresqlSubagentContinuationTest {
             null,
             childId,
             null,
-            "append-call");
+            "append-call",
+            null);
     var accepted = runtime.appendSubagentTask(request).orElseThrow();
     assertEquals(delegation.firstJoin(), accepted.jobId());
     ThreadSnapshot queued = snapshot(childId);
@@ -193,7 +195,8 @@ class PostgresqlSubagentContinuationTest {
             null,
             childId,
             null,
-            "append-call");
+            "append-call",
+            null);
     var accepted = runtime.appendSubagentTask(request).orElseThrow();
     assertEquals(delegation.firstJoin(), accepted.jobId());
     finishModel(childId, "first answer");
@@ -224,7 +227,8 @@ class PostgresqlSubagentContinuationTest {
             null,
             childId,
             null,
-            "append-call");
+            "append-call",
+            null);
     assertEquals(accepted, runtime.appendSubagentTask(sameInvocationDifferentPrompt).orElseThrow());
     assertEquals(countBefore, commands(childId).size());
   }
@@ -242,7 +246,8 @@ class PostgresqlSubagentContinuationTest {
             null,
             childId,
             null,
-            "append-call");
+            "append-call",
+            null);
     int commandsBefore = commands(childId).size();
     var barrier = new CyclicBarrier(2);
     try (var pool = Executors.newFixedThreadPool(2)) {
@@ -325,6 +330,7 @@ class PostgresqlSubagentContinuationTest {
             null,
             childId,
             "takeover",
+            null,
             null);
     SubagentTaskRejectedException rejected =
         assertThrows(
@@ -367,7 +373,10 @@ class PostgresqlSubagentContinuationTest {
     assertEquals("child final", requireJoinReceipt(store, settled.invocationId()).report());
     List<ThreadCommand> receipts = notifications(parentId);
     assertEquals(1, receipts.size());
-    assertEquals(settled.invocationId(), receipts.getFirst().idempotencyKey());
+    assertEquals(CommandKeyKind.JOB_RESULT, receipts.getFirst().keyKind());
+    assertEquals(
+        CommandKeyKind.JOB_RESULT.forInvocation(settled.invocationId()),
+        receipts.getFirst().idempotencyKey());
     assertEquals(settled.deliveryCommandSequence(), receipts.getFirst().sequence());
     assertEquals(
         childId,

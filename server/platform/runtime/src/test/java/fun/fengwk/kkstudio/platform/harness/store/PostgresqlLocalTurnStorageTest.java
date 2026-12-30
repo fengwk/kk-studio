@@ -101,7 +101,6 @@ import javax.sql.DataSource;
 import java.io.IOException;
 import java.sql.Connection;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -1134,9 +1133,7 @@ class PostgresqlLocalTurnStorageTest {
             {"type":"question","requestId":"q-1","question":{"questions":[{"id":"name","question":"Name?","allowOther":true,"multiSelect":false,"secret":false}]}}
             """,
                 false)));
-    Long zero = 0L;
-    var question =
-        pending.questions(fixture.actor(), fixture.threadId(), Instant.EPOCH, zero, 1).getFirst();
+    var question = pending.questions(fixture.actor(), fixture.threadId(), null, null, 1).getFirst();
     assertEquals(runId, question.runId());
     assertEquals(
         runtime(store, node).findActiveThreadTurn(fixture.threadId()).orElseThrow().controlId(),
@@ -1147,7 +1144,7 @@ class PostgresqlLocalTurnStorageTest {
     // unanswered.
     assertEquals(AnswerStatus.UNANSWERED, question.answerStatus());
     assertNull(question.answerRequestId());
-    assertTrue(pending.questions(UUID.randomUUID(), null, Instant.EPOCH, zero, 1).isEmpty());
+    assertTrue(pending.questions(nextFixtureId(), null, null, null, 1).isEmpty());
     assertTrue(
         pending
             .questions(fixture.actor(), null, question.createdAt(), question.interactionId(), 1)
@@ -1218,8 +1215,7 @@ class PostgresqlLocalTurnStorageTest {
       assertEquals(requestId.toString(), admission.requestId());
     }
 
-    var pendingQuestion =
-        pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    var pendingQuestion = pending.questions(fixture.actor(), null, null, null, 1).getFirst();
     assertEquals(question.interactionId(), pendingQuestion.interactionId());
     assertEquals(AnswerStatus.PENDING, pendingQuestion.answerStatus());
     assertEquals(requestId.toString(), pendingQuestion.answerRequestId());
@@ -1279,8 +1275,7 @@ class PostgresqlLocalTurnStorageTest {
         "{\"answers\":{\"name\":{\"text\":\"fixture\"}},\"kind\":\"answered\"}",
         firstAnswer.answerJson());
     journal.beforeControl(claim, route, firstAnswer);
-    var unknownQuestion =
-        pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    var unknownQuestion = pending.questions(fixture.actor(), null, null, null, 1).getFirst();
     assertEquals(question.interactionId(), unknownQuestion.interactionId());
     assertEquals(AnswerStatus.UNKNOWN, unknownQuestion.answerStatus());
     assertEquals(
@@ -1316,8 +1311,7 @@ class PostgresqlLocalTurnStorageTest {
             false,
             NoStart.UNSPECIFIED);
     assertTrue(journal.recordAnswer(claim, route, firstAnswer, rejected));
-    var rejectedQuestion =
-        pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    var rejectedQuestion = pending.questions(fixture.actor(), null, null, null, 1).getFirst();
     assertEquals(question.interactionId(), rejectedQuestion.interactionId());
     assertEquals(AnswerStatus.REJECTED, rejectedQuestion.answerStatus());
     assertEquals(
@@ -1334,7 +1328,7 @@ class PostgresqlLocalTurnStorageTest {
     Answer retryAnswer = journal.prepare(claim, route).answer();
     assertEquals(retryRequestId, retryAnswer.requestId());
     journal.beforeControl(claim, route, retryAnswer);
-    var retryQuestion = pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).getFirst();
+    var retryQuestion = pending.questions(fixture.actor(), null, null, null, 1).getFirst();
     assertEquals(question.interactionId(), retryQuestion.interactionId());
     assertEquals(AnswerStatus.UNKNOWN, retryQuestion.answerStatus());
     Snapshot accepted =
@@ -1358,7 +1352,7 @@ class PostgresqlLocalTurnStorageTest {
     assertEquals("ANSWERED", replay.resultCode());
     assertEquals(retryRequestId.toString(), replay.requestId());
     assertEquals(question.questionId(), replay.questionId());
-    assertTrue(pending.questions(fixture.actor(), null, Instant.EPOCH, zero, 1).isEmpty());
+    assertTrue(pending.questions(fixture.actor(), null, null, null, 1).isEmpty());
   }
 
   private static void assertDatabaseSchedule(JdbcTemplate jdbc, Long runId, long delayMillis) {

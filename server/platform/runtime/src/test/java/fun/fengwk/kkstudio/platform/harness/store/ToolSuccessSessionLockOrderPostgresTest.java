@@ -142,7 +142,7 @@ class ToolSuccessSessionLockOrderPostgresTest extends PostgresSpringTestSupport 
       jdbc.update(
           "insert into studio_user (id, username, password_hash, role) values (?, ?, 'x', 'USER') on conflict (id) do nothing",
           fixed,
-          fixed.toString().replace("-", ""));
+          fixed.toString());
     }
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, 'env-owner-one', 'x', 'USER') on conflict (id) do nothing",

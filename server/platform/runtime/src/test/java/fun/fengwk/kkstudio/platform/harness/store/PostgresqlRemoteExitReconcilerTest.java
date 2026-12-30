@@ -38,7 +38,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -58,10 +57,8 @@ class PostgresqlRemoteExitReconcilerTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("22222222-2222-2222-2222-222222222222"));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(901));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(902));
     transport = new FakeTransport();
     confirmer = TestExecutionExitConfirmer.create(store, Clock.systemUTC());
   }

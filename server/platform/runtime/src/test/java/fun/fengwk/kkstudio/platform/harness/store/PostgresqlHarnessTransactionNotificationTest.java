@@ -374,12 +374,7 @@ class PostgresqlHarnessTransactionNotificationTest {
           grandChildChain.toolId(),
           tool ->
               tool.decideApproval(
-                  ToolApprovalDecision.ALLOWED,
-                  UUID.randomUUID(),
-                  UUID.randomUUID(),
-                  "ok",
-                  T3,
-                  T3));
+                  ToolApprovalDecision.ALLOWED, UUID.randomUUID(), nextFixtureId(), "ok", T3, T3));
       listener.expectExactly(
           interactionNotification(interactionRoot), treeNotification(interactionRoot));
 
@@ -466,7 +461,7 @@ class PostgresqlHarnessTransactionNotificationTest {
             UUID.randomUUID());
     ThreadJoin join =
         new ThreadJoin(
-            UUID.randomUUID(),
+            nextFixtureId(),
             parent.threadId(),
             child.threadId(),
             1,
@@ -525,7 +520,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         seedToolChain(store, root, parent.threadId(), parent.threadId(), ToolKind.BASH);
     ExecutionExitFact fact =
         ExecutionExitFixtures.fact(
-            UUID.randomUUID(),
+            nextFixtureId(),
             chain.threadId(),
             chain.turnStartId(),
             chain.modelId(),

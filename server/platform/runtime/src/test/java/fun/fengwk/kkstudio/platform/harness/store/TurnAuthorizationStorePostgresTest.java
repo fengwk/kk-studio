@@ -287,7 +287,7 @@ class TurnAuthorizationStorePostgresTest {
         new TurnIdentity(
             original.controlId(),
             original.actorId(),
-            UUID.randomUUID(),
+            nextFixtureId(),
             original.agent(),
             original.placement(),
             original.delegationPath(),
@@ -534,7 +534,7 @@ class TurnAuthorizationStorePostgresTest {
     // Pointing at an unknown control target fails closed as well.
     jdbc.update(
         "update harness_thread_command set payload = jsonb_set(payload, '{identity}', to_jsonb(?::text)) where thread_id = ? and sequence = 1",
-        UUID.randomUUID().toString(),
+        nextFixtureId().toString(),
         firstBaseline.threadId());
     assertThrows(
         IllegalStateException.class,
@@ -665,12 +665,12 @@ class TurnAuthorizationStorePostgresTest {
         () ->
             jdbc.update(
                 insertSql,
-                UUID.randomUUID(),
+                nextFixtureId(),
                 baseline.sessionId(),
                 baseline.threadId(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                nextFixtureId(),
+                nextFixtureId(),
+                nextFixtureId(),
                 knownUser));
 
     // Valid accounts but nonexistent (session_id, thread_id) rejected by deferred FK at commit.
@@ -679,12 +679,12 @@ class TurnAuthorizationStorePostgresTest {
         () ->
             jdbc.update(
                 insertSql,
-                UUID.randomUUID(),
+                nextFixtureId(),
                 baseline.sessionId(),
-                UUID.randomUUID(),
+                nextFixtureId(),
                 knownUser,
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                nextFixtureId(),
+                nextFixtureId(),
                 knownUser));
   }
 
@@ -696,9 +696,9 @@ class TurnAuthorizationStorePostgresTest {
     TurnIdentity identity =
         new TurnIdentity(
             controlId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            new TurnIdentity.AgentRef(branchSettings().agentId(), UUID.randomUUID(), "builtin"),
+            nextFixtureId(),
+            nextFixtureId(),
+            new TurnIdentity.AgentRef(branchSettings().agentId(), nextFixtureId(), "builtin"),
             new TurnIdentity.Placement(nextFixtureId(), nextFixtureId(), "/work/" + epoch),
             List.of(nextFixtureId(), nextFixtureId()),
             epoch);

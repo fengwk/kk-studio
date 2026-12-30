@@ -611,7 +611,15 @@ class PostgresqlCommandSubmitterTest {
     var current = runtime.findThreadState(parent).orElseThrow();
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            nextFixtureId(), parent, "child", "agent", null, null, "Agent execution", null);
+            nextFixtureId(),
+            parent,
+            "child",
+            "agent",
+            null,
+            null,
+            "Agent execution",
+            null,
+            nextFixtureId());
     Long child = request.childThreadId();
     runtime.startSubagentTask(
         new SubagentTaskStart(

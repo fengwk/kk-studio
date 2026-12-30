@@ -32,10 +32,8 @@ class PostgresqlRemoteExitReceiptLookupTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("11111111-1111-1111-1111-111111111111"));
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("22222222-2222-2222-2222-222222222222"));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(901));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(902));
     lookup =
         new PostgresqlExecutionExitReceiptLookup(
             new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource()));

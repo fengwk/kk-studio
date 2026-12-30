@@ -85,7 +85,7 @@ public final class LocalTurnStoreTestSupport {
 
   public static Seed seedLocalTurn(
       HarnessStore store, EnvironmentId env, Long runId, String preparationJson) {
-    return seedLocalTurn(store, env, runId, preparationJson, UUID.randomUUID());
+    return seedLocalTurn(store, env, runId, preparationJson, nextFixtureId());
   }
 
   public static Seed seedLocalTurn(
@@ -130,7 +130,7 @@ public final class LocalTurnStoreTestSupport {
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         actor,
-        actor.toString().replace("-", ""));
+        actor.toString());
     Long agentEnvironment = nextFixtureId();
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'fixture', '{}'::jsonb)",
@@ -243,7 +243,7 @@ public final class LocalTurnStoreTestSupport {
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'test', 'USER')",
         actor,
-        actor.toString().replace("-", ""));
+        actor.toString());
     Long agentEnvironment = nextFixtureId();
     jdbc.update(
         "insert into environment(id, owner_user_id, name, config) values (?, ?, 'fixture', '{}'::jsonb)",

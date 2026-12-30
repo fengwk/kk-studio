@@ -208,6 +208,11 @@ class PostgresqlModelLeaseRecoveryTest {
   private static HarnessStore forwardingHarnessStore(HarnessStore delegate) {
     return new HarnessStore() {
       @Override
+      public long nextId() {
+        return delegate.nextId();
+      }
+
+      @Override
       public <T> T transaction(Function<HarnessStore.Transaction, T> callback) {
         return delegate.transaction(callback);
       }

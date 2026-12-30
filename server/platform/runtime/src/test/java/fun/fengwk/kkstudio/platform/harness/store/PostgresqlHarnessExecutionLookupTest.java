@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreF
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -114,6 +115,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -146,8 +150,7 @@ class PostgresqlHarnessExecutionLookupTest {
   @BeforeEach
   void setUp() {
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("11111111-1111-1111-1111-111111111111"));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(901));
     runtime = new HarnessRuntime(store, lookupDrivers(), () -> null);
   }
 
@@ -265,7 +268,6 @@ class PostgresqlHarnessExecutionLookupTest {
   void targetRevocationFencesOnlyTheRegisteredEnvExecGeneration() {
     Seed seed = seedRunningShell();
     TargetFixture target = targetFixture();
-    Long operationId = nextFixtureId();
     var ownerLease =
         store.transaction(
             tx -> {
@@ -279,19 +281,20 @@ class PostgresqlHarnessExecutionLookupTest {
                 .claimNext(WorkTargetType.TOOL, ownerLease, Duration.ofMinutes(2), null)
                 .orElseThrow());
     var ledger = target.ledger();
-    assertTrue(
-        ledger.register(
-            new PostgresqlEnvOperationLedger.Registration(
-                operationId,
-                seed.remoteId(),
-                ENVIRONMENT.value(),
-                seed.controlId(),
-                target.daemon(),
-                null)));
+    Long operationId =
+        created(
+            ledger.register(
+                new PostgresqlEnvOperationLedger.Registration(
+                    UUID.randomUUID(),
+                    "a".repeat(64),
+                    seed.remoteId(),
+                    ENVIRONMENT.value(),
+                    seed.controlId(),
+                    target.daemon(),
+                    null)));
     assertTrue(ledger.visible(operationId).isPresent());
     assertEquals(
-        seed.remoteId().toString(),
-        ledger.find(operationId).orElseThrow().key().getSourceExecutionId());
+        seed.remoteId(), ledger.find(operationId).orElseThrow().key().getSourceExecutionId());
 
     runtime.stopRevokedTurns(
         List.of(seed.rootThreadId()),
@@ -318,10 +321,11 @@ class PostgresqlHarnessExecutionLookupTest {
         turn -> false,
         (turn, fact) -> seed.remoteId().equals(fact.executionId()));
     assertTrue(runtime.findActiveExecution(seed.remoteId()).isEmpty());
-    assertFalse(
+    assertNull(
         ledger.register(
             new PostgresqlEnvOperationLedger.Registration(
                 UUID.randomUUID(),
+                "a".repeat(64),
                 seed.remoteId(),
                 ENVIRONMENT.value(),
                 seed.controlId(),
@@ -334,7 +338,6 @@ class PostgresqlHarnessExecutionLookupTest {
   void rejectsEnvOperationRegistrationWhenCachedTimePredatesLeaseExpiry() {
     Seed seed = seedRunningShell();
     TargetFixture target = targetFixture();
-    Long operationId = nextFixtureId();
     WorkTarget workTarget = new WorkTarget(WorkTargetType.TOOL, seed.invocationId());
     var leaseToken =
         store.transaction(
@@ -352,7 +355,8 @@ class PostgresqlHarnessExecutionLookupTest {
     assertEquals(workTarget, claim.target());
     var registration =
         new PostgresqlEnvOperationLedger.Registration(
-            operationId,
+            UUID.randomUUID(),
+            "a".repeat(64),
             seed.remoteId(),
             ENVIRONMENT.value(),
             seed.controlId(),
@@ -361,6 +365,11 @@ class PostgresqlHarnessExecutionLookupTest {
     var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
     HarnessStore cachingStore =
         new HarnessStore() {
+          @Override
+          public long nextId() {
+            return store.nextId();
+          }
+
           @Override
           public <T> T transaction(Function<Transaction, T> callback) {
             return store.transaction(
@@ -383,8 +392,8 @@ class PostgresqlHarnessExecutionLookupTest {
         new PostgresqlEnvOperationLedger(
             cachingStore, jdbc, () -> lookupDrivers(), mock(SpaceAccess.class));
 
-    assertFalse(ledger.register(registration));
-    assertTrue(ledger.find(operationId).isEmpty());
+    assertNull(ledger.register(registration));
+    assertTrue(ledger.findByRequest(seed.remoteId(), registration.key()).isEmpty());
   }
 
   @Test
@@ -421,7 +430,8 @@ class PostgresqlHarnessExecutionLookupTest {
             null,
             null,
             "Child",
-            null);
+            null,
+            nextFixtureId());
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
     AtomicReference<TurnIdentity> childIdentity = new AtomicReference<>();
     runtime.startSubagentTask(
@@ -534,7 +544,8 @@ class PostgresqlHarnessExecutionLookupTest {
                     null,
                     null,
                     "Child",
-                    null),
+                    null,
+                    nextFixtureId()),
                 ownerRoot.rootEntryId(),
                 nextFixtureId(),
                 null,
@@ -584,7 +595,7 @@ class PostgresqlHarnessExecutionLookupTest {
     JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource())
         .sql(
             "update harness_entry set payload = jsonb_set(payload, '{ownerThreadId}', to_jsonb(cast(? as text))) where id = ?")
-        .param(UUID.randomUUID().toString())
+        .param(nextFixtureId().toString())
         .param(ownerMismatch.turnStartId())
         .update();
     assertThrows(
@@ -604,11 +615,11 @@ class PostgresqlHarnessExecutionLookupTest {
 
   private static TurnIdentity shellIdentity(List<Long> path) {
     return new TurnIdentity(
-        UUID.randomUUID(),
-        UUID.randomUUID(),
+        nextFixtureId(),
+        nextFixtureId(),
         TestIds.id(999),
-        new TurnIdentity.AgentRef(nextFixtureId(), UUID.randomUUID(), "builtin"),
-        new TurnIdentity.Placement(ENVIRONMENT.value(), UUID.randomUUID(), "/workspace"),
+        new TurnIdentity.AgentRef(nextFixtureId(), nextFixtureId(), "builtin"),
+        new TurnIdentity.Placement(ENVIRONMENT.value(), nextFixtureId(), "/workspace"),
         path,
         0);
   }
@@ -755,8 +766,7 @@ class PostgresqlHarnessExecutionLookupTest {
     assertTrue(runtime.findActiveExecution(abandoned.remoteId()).isEmpty());
 
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
-    PostgresqlHarnessStoreFixture.seedEnvironment(
-        UUID.fromString("11111111-1111-1111-1111-111111111111"));
+    PostgresqlHarnessStoreFixture.seedEnvironment(TestIds.id(901));
     runtime = new HarnessRuntime(store, lookupDrivers(), () -> null);
     Seed stopped = seedRunningShell();
     store.transaction(
@@ -866,25 +876,35 @@ class PostgresqlHarnessExecutionLookupTest {
     var local = seedLocalTurn();
     Long source = ENVIRONMENT.value();
     TargetFixture target = targetFixture();
-    Long started = nextFixtureId();
-    Long notStarted = nextFixtureId();
     var ledger = target.ledger();
     var startedRegistration =
         new PostgresqlEnvOperationLedger.Registration(
-            started, local.id(), source, local.identity().controlId(), target.daemon(), null);
+            UUID.randomUUID(),
+            "a".repeat(64),
+            local.id(),
+            source,
+            local.identity().controlId(),
+            target.daemon(),
+            null);
     var notStartedRegistration =
         new PostgresqlEnvOperationLedger.Registration(
-            notStarted, local.id(), source, local.identity().controlId(), target.daemon(), null);
+            UUID.randomUUID(),
+            "b".repeat(64),
+            local.id(),
+            source,
+            local.identity().controlId(),
+            target.daemon(),
+            null);
     assertEquals(local.identity(), runtime.findActiveExecution(local.id()).orElseThrow().turn());
-    assertTrue(ledger.register(startedRegistration));
-    assertTrue(ledger.register(notStartedRegistration));
-    assertFalse(ledger.register(startedRegistration));
+    Long started = created(ledger.register(startedRegistration));
+    Long notStarted = created(ledger.register(notStartedRegistration));
+    assertFalse(ledger.register(startedRegistration).created());
     assertTrue(
         runtime.findActiveExecution(started).isEmpty(), "a remote child is not a command source");
     var registered = ledger.find(started).orElseThrow();
     assertEquals(source, registered.sourceEnvironment());
-    assertEquals(local.id().toString(), registered.key().getSourceExecutionId());
-    assertEquals(local.identity().controlId().toString(), registered.key().getControlId());
+    assertEquals(local.id(), registered.key().getSourceExecutionId());
+    assertEquals(local.identity().controlId(), registered.key().getControlId());
     var operation = store.readSnapshot(tx -> tx.exits().find(started).orElseThrow());
     assertEquals(local.id(), operation.parentExecutionId());
     assertEquals(local.startId(), operation.turnStartEntryId());
@@ -916,10 +936,11 @@ class PostgresqlHarnessExecutionLookupTest {
         });
     localRuns.remove(local.threadId());
     assertTrue(runtime.findActiveExecution(local.id()).isEmpty());
-    assertFalse(
+    assertNull(
         ledger.register(
             new PostgresqlEnvOperationLedger.Registration(
                 UUID.randomUUID(),
+                "a".repeat(64),
                 local.id(),
                 source,
                 local.identity().controlId(),
@@ -957,7 +978,7 @@ class PostgresqlHarnessExecutionLookupTest {
 
     EnvOperationKey wrongSource =
         ledger.find(started).orElseThrow().key().toBuilder()
-            .setSourceExecutionId(nextFixtureId().toString())
+            .setSourceExecutionId(nextFixtureId())
             .build();
     ledger.accept(target.route(), execReceipt(wrongSource, ExecOutcome.State.EXITED));
     assertEquals(
@@ -965,9 +986,7 @@ class PostgresqlHarnessExecutionLookupTest {
         store.readSnapshot(tx -> tx.exits().find(started).orElseThrow().state()));
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
     EnvOperationKey wrongTurn =
-        ledger.find(started).orElseThrow().key().toBuilder()
-            .setControlId(nextFixtureId().toString())
-            .build();
+        ledger.find(started).orElseThrow().key().toBuilder().setControlId(nextFixtureId()).build();
     ledger.accept(target.route(), execReceipt(wrongTurn, ExecOutcome.State.EXITED));
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
@@ -1007,22 +1026,24 @@ class PostgresqlHarnessExecutionLookupTest {
     var local = seedLocalTurn();
     TargetFixture target = targetFixture();
     var ledger = target.ledger();
-    Long operation = nextFixtureId();
-    assertTrue(
-        ledger.register(
-            new PostgresqlEnvOperationLedger.Registration(
-                operation,
-                local.id(),
-                ENVIRONMENT.value(),
-                local.identity().controlId(),
-                target.daemon(),
-                null)));
+    Long operation =
+        created(
+            ledger.register(
+                new PostgresqlEnvOperationLedger.Registration(
+                    UUID.randomUUID(),
+                    "a".repeat(64),
+                    local.id(),
+                    ENVIRONMENT.value(),
+                    local.identity().controlId(),
+                    target.daemon(),
+                    null)));
     runtime.stopRevokedTurns(List.of(local.threadId()), turn -> false, (turn, fact) -> true);
     assertTrue(runtime.findActiveExecution(local.id()).isEmpty());
-    assertFalse(
+    assertNull(
         ledger.register(
             new PostgresqlEnvOperationLedger.Registration(
                 UUID.randomUUID(),
+                "a".repeat(64),
                 local.id(),
                 ENVIRONMENT.value(),
                 local.identity().controlId(),
@@ -1084,12 +1105,12 @@ class PostgresqlHarnessExecutionLookupTest {
     assertEquals(
         Set.of(liveExec, liveCopy, expiredExec, expiredCopy, endedExec, endedCopy),
         query.getOperationsList().stream()
-            .map(key -> Long.valueOf(key.getOperationId()))
+            .map(EnvOperationKey::getOperationId)
             .collect(Collectors.toSet()));
     assertEquals(4, query.getSettleOperationIdsCount());
     assertEquals(
         Set.of(expiredExec, expiredCopy, endedExec, endedCopy),
-        query.getSettleOperationIdsList().stream().map(Long::valueOf).collect(Collectors.toSet()));
+        Set.copyOf(query.getSettleOperationIdsList()));
     var result = EnvOperationReceiptResult.newBuilder().setRequestId(query.getRequestId());
     for (var key : query.getOperationsList()) {
       boolean settle = query.getSettleOperationIdsList().contains(key.getOperationId());
@@ -1187,20 +1208,83 @@ class PostgresqlHarnessExecutionLookupTest {
             < 0);
   }
 
+  private static Long created(PostgresqlEnvOperationLedger.Admission admission) {
+    assertTrue(admission.created());
+    return admission.operation().key().getOperationId();
+  }
+
+  @Test
+  void concurrentRegistrationAdmitsOneGrantAndPreservesOriginalFingerprint() throws Exception {
+    var source = seedLocalTurn();
+    var target = targetFixture();
+    var ledger = target.ledger();
+    UUID key = TestIds.key(1001);
+    var intent =
+        new PostgresqlEnvOperationLedger.Registration(
+            key,
+            "a".repeat(64),
+            source.id(),
+            ENVIRONMENT.value(),
+            source.identity().controlId(),
+            target.daemon(),
+            null);
+    var barrier = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var first =
+          pool.submit(
+              () -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return ledger.register(intent);
+              });
+      var second =
+          pool.submit(
+              () -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return ledger.register(intent);
+              });
+      var a = first.get(15, TimeUnit.SECONDS);
+      var b = second.get(15, TimeUnit.SECONDS);
+      assertTrue(a.created() ^ b.created());
+      assertEquals(a.operation(), b.operation());
+      assertEquals(a.operation(), ledger.findByRequest(source.id(), key).orElseThrow());
+      var conflict =
+          ledger.register(
+              new PostgresqlEnvOperationLedger.Registration(
+                  key,
+                  "b".repeat(64),
+                  source.id(),
+                  ENVIRONMENT.value(),
+                  source.identity().controlId(),
+                  target.daemon(),
+                  null));
+      assertFalse(conflict.created());
+      assertEquals(a.operation(), conflict.operation());
+      assertEquals(intent.requestHash(), conflict.operation().requestHash());
+      assertEquals(
+          1,
+          JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource())
+              .sql("select count(*) from harness_execution_exit where parent_execution_id = ?")
+              .param(source.id())
+              .query(Integer.class)
+              .single());
+    }
+  }
+
   private Long registerForProbe(
       TargetFixture target, LocalSeed source, Long copyFrom, Duration age) {
-    var id = nextFixtureId();
-    assertTrue(
-        target
-            .ledger()
-            .register(
-                new PostgresqlEnvOperationLedger.Registration(
-                    id,
-                    source.id(),
-                    ENVIRONMENT.value(),
-                    source.identity().controlId(),
-                    target.daemon(),
-                    copyFrom)));
+    Long id =
+        created(
+            target
+                .ledger()
+                .register(
+                    new PostgresqlEnvOperationLedger.Registration(
+                        UUID.randomUUID(),
+                        "a".repeat(64),
+                        source.id(),
+                        ENVIRONMENT.value(),
+                        source.identity().controlId(),
+                        target.daemon(),
+                        copyFrom)));
     if (!age.isZero()) {
       var jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
       jdbc.sql(
@@ -1237,7 +1321,7 @@ class PostgresqlHarnessExecutionLookupTest {
             "insert into studio_user (id, username, password_hash, role) "
                 + "values (:id, :name, 'test', 'USER')")
         .param("id", owner)
-        .param("name", owner.toString().replace("-", ""))
+        .param("name", owner.toString())
         .update();
     jdbc.sql(
             "insert into environment (id, owner_user_id, name, config) "
