@@ -237,6 +237,36 @@ class PostgresqlStopReceiptTest {
   }
 
   @Test
+  void cancelledCommandCannotMoveToAnotherStopRequest() {
+    Long threadId = seedTree("tree").rootThreadId();
+    UUID original = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
+    store.transaction(
+        tx -> {
+          tx.threads().lock(threadId).orElseThrow();
+          tx.commands()
+              .insert(
+                  List.of(
+                      queuedCommand(
+                          threadId,
+                          1,
+                          UUID.randomUUID(),
+                          new UserMessageCommandPayload(AgentMessage.user("draft")))));
+          var queued = tx.commands().find(threadId, 1).orElseThrow();
+          var cancelled = queued.cancel(original, StoreTestSupport.T0);
+          tx.commands().update(List.of(cancelled));
+          tx.commands().update(List.of(cancelled));
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> tx.commands().update(List.of(queued.cancel(other, StoreTestSupport.T0))));
+          assertEquals(
+              List.of(cancelled), tx.commands().loadCancelledByRequest(threadId, original));
+          assertTrue(tx.commands().loadCancelledByRequest(threadId, other).isEmpty());
+          return null;
+        });
+  }
+
+  @Test
   void stopReceiptRoundTripPersistsIdentityAndCancelledInputs() {
     // 测试意图：根对身份下三类回执可往返读取，集合按 Thread Long 升序返回，cancelledInputs 的 USER_MESSAGE 精确还原。
     Tree tree = seedTree("tree");

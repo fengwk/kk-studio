@@ -417,6 +417,7 @@ final class PostgresqlCommandStore implements CommandStore {
   private static void requireValidCommandLifecycle(ThreadCommand stored, ThreadCommand command) {
     if (stored.appliedEntryId() != null || stored.cancelledAt() != null) {
       if (!Objects.equals(stored.appliedEntryId(), command.appliedEntryId())
+          || !Objects.equals(stored.stopRequestId(), command.stopRequestId())
           || !Objects.equals(stored.cancelledAt(), command.cancelledAt())) {
         throw new IllegalArgumentException(
             "terminal commands must be updated exactly idempotently");
