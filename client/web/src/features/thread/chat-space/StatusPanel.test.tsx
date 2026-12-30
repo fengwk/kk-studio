@@ -132,6 +132,24 @@ describe('StatusPanel', () => {
     query.clear()
   })
 
+  it('keeps waits actionable and pageable when thread status fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    interactionState.items = [
+      { type: 'LOCAL_QUESTION', interactionId: 'q', threadId: 'child', spaceId: space.id, rootThreadId: 'root' } as InteractionDTO,
+    ]
+    interactionState.hasMore = true
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const open = vi.fn()
+    render(<QueryClientProvider client={query}><StatusPanel spaces={[space]} onOpenThread={open} /></QueryClientProvider>)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Status is unavailable')
+    expect(screen.getByText('Card: LOCAL_QUESTION')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Other space' }))
+    expect(open).toHaveBeenCalledWith(space.id, 'root')
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(interactionState.loadMore).toHaveBeenCalledOnce()
+    query.clear()
+  })
+
   it('offers a retry only when the initial status read fails', async () => {
     let resolveRetry!: (response: Response) => void
     const fetchMock = vi.fn<typeof fetch>()
@@ -147,6 +165,7 @@ describe('StatusPanel', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
 
     await act(async () => { resolveRetry(json([])) })
+    expect(await screen.findByRole('heading', { name: 'Completed' })).toBeVisible()
     expect(await screen.findByText('Nothing needs your attention right now.')).toBeInTheDocument()
     query.clear()
   })
@@ -197,7 +216,7 @@ describe('StatusPanel', () => {
       onOpenThread={onOpenThread} /></QueryClientProvider>)
     expect(await screen.findByText('Card: INPUT')).toBeVisible()
     expect(screen.queryByText('Card: LOCAL_QUESTION')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /root/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /root/ }))
     expect(onOpenThread).toHaveBeenCalledWith(space.id, 'root')
     query.clear()
   })

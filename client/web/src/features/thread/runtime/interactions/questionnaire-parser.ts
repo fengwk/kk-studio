@@ -23,12 +23,16 @@ export function parseQuestionnaire(
     }
 
     const questions: AskUserQuestion[] = []
+    const nativeIds = new Set<string>()
     for (const rawQ of parsed.questions) {
       if (!rawQ || typeof rawQ !== 'object' || typeof rawQ.question !== 'string') {
         if (native) return null
         continue
       }
-      if (native && (typeof rawQ.id !== 'string' || !rawQ.id.trim())) return null
+      if (native) {
+        if (typeof rawQ.id !== 'string' || !rawQ.id.trim() || nativeIds.has(rawQ.id)) return null
+        nativeIds.add(rawQ.id)
+      }
 
       const options: AskUserOption[] = []
       if (Array.isArray(rawQ.options)) {

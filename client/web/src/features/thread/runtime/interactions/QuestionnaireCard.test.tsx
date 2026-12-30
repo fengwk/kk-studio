@@ -106,10 +106,12 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     expect(screen.getAllByRole('textbox')[1]).toHaveValue('A')
     const notify = vi.fn()
     const unsubscribe = interactionDraftStore.subscribe(notify)
-    fireEvent.click(screen.getAllByRole('button', { name: '提交回答' })[1])
+    const buttons = screen.getAllByRole('button', { name: '提交回答' })
+    act(() => { buttons[1].click(); buttons[0].click() })
     unsubscribe()
-    expect(notify).toHaveBeenCalledTimes(1)
     await screen.findAllByText('offline')
+    expect(submit).toHaveBeenCalledOnce()
+    expect(notify).toHaveBeenCalledTimes(1)
     first.unmount()
     second.unmount()
     renderCard({ argumentsJson: SINGLE_ARGUMENTS })
@@ -121,6 +123,17 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(3))
     expect(submit.mock.calls[2][2]).toMatchObject({ answers: [['B']] })
     expect(submit.mock.calls[2][2].submissionId).not.toBe(submit.mock.calls[0][2].submissionId)
+  })
+
+  it('读取 control 期间清空草稿不发送旧决定', async () => {
+    const submit = vi.spyOn(interactionService, 'submitToolInput').mockRejectedValue(new Error('offline'))
+    renderCard({ argumentsJson: SINGLE_ARGUMENTS })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '拒绝回答' }))
+      interactionDraftStore.clear()
+    })
+    expect(harnessService.getThreadSnapshot).toHaveBeenCalled()
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it('409 后手动回读确认已解决，清除仍挂载的草稿', async () => {
@@ -210,7 +223,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
       item = { ...item, answerStatus: 'PENDING', answerRequestId: 'other-answer' }
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重新载入' })) })
       expect(choice).toBeDisabled()
-      expect(screen.getByRole('status')).toHaveTextContent('回答正在投递')
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('回答正在投递'))
       item = { ...item, answerStatus: 'REJECTED' }
       await act(async () => { queryClient.setQueryData(listKey, { items: [item], nextCursor: null }) })
     } else {
@@ -595,6 +608,50 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
         false,
       ),
     ).toEqual({ selectedLabels: ['本周六凌晨'], customText: '' })
+  })
+
+  const localQuestion = { runId: 'run', questionId: 'q', answerStatus: 'UNANSWERED', answerRequestId: null } as const
+
+  it('Local 同 ID 不同选项不能折叠提交', () => {
+    const questions = ['A', 'B'].map(label => ({ id: 'same', question: label, options: [{ label }] }))
+    render(<QuestionnaireCard interactionId={interactionId} threadId="thread-1"
+      argumentsJson={JSON.stringify({ questions })} localQuestion={localQuestion} />, { wrapper })
+    expect(screen.queryAllByRole('radio')).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: '提交回答' })).toBeNull()
+    expect(screen.getByRole('alert')).toHaveTextContent('无法显示这个问题')
+    expect(screen.getByRole('button', { name: '拒绝回答' })).toBeEnabled()
+  })
+
+  it.each(['offline', 'conflict'])('无效 Local 问卷拒答恢复 %s', async (failure) => {
+    const submit = vi.spyOn(interactionService, 'submitLocalQuestion')
+      .mockRejectedValueOnce(failure === 'offline' ? new Error('offline') : new ApiError('conflict', 409))
+      .mockRejectedValue(new Error('offline'))
+    const onSuccess = vi.fn()
+    render(<QuestionnaireCard interactionId={interactionId} threadId="thread-1" argumentsJson="{oops"
+      localQuestion={localQuestion} onSuccess={onSuccess} />, { wrapper })
+    const decline = screen.getByRole('button', { name: '拒绝回答' })
+    await act(async () => { fireEvent.click(decline) })
+    expect(decline).toBeDisabled()
+    expect(submit.mock.calls[0][2].answer).toEqual({ kind: 'declined' })
+    if (failure === 'offline') {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重试' })) })
+      expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0])
+    } else {
+      const items: InteractionDTO[] = []
+      render(<ActiveInteractionList read={async () => ({ items: [...items], nextCursor: null })} />, { wrapper })
+      const reload = screen.getByRole('button', { name: '重新载入' })
+      await act(async () => { fireEvent.click(reload) })
+      expect(decline).toBeDisabled()
+      items.push({
+        type: 'LOCAL_QUESTION', interactionId, threadId: 'thread-1', rootThreadId: 'thread-1',
+        sessionId: 'session-1', spaceId: 'space-1', controlId: '101', argumentsJson: '{oops', createdAt: 1,
+        ...localQuestion,
+      })
+      fireEvent.click(reload)
+      await waitFor(() => expect(decline).toBeEnabled())
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(submit).toHaveBeenCalledOnce()
+    }
   })
 
   it('参数无法解析时用告警横幅说明具体原因，原始参数默认收起', () => {

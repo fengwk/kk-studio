@@ -54,16 +54,14 @@ export function StatusPanel({ spaces, onOpenThread }: { spaces: ChatSpaceDTO[]; 
     {threads.isError && <StateBlock title={t('chatSpace.statusUnavailable')} tone="danger"
       action={<Button variant="secondary" size="compact" disabled={threads.isFetching} onClick={() => void threads.refetch()}>{t('shared.retry')}</Button>} />}
     <SidebarSection title={t('chatSpace.waitingForMe')}
-      count={threads.isSuccess && waitsLoaded && !interactions.hasMore ? actionable.length : undefined}>
-      {threads.isSuccess && <>
-        {interactions.isLoading && <LoadingIndicator label={t('chatSpace.statusLoading')} />}
-        {interactions.isError && <p role="alert" className="chat-space-field-error">{t('shared.requestFailed')}</p>}
-        {waitsLoaded && !interactions.hasMore && waiting.length === 0 && actionable.length === 0 && <p className="chat-space-section-note">{t('chatSpace.statusEmpty')}</p>}
-        {waiting.map(thread => <ThreadRow key={thread.threadId} thread={thread} onOpen={onOpenThread} />)}
-        {actionable.map(item => <InteractionRow key={interactionIdentity(item)} item={item} spaces={spaces}
-          onOpen={onOpenThread} onSuccess={() => interactions.removeItem(interactionActionId(item))} />)}
-        {interactions.hasMore && <button type="button" className="chat-space-status-more" disabled={interactions.isFetchingMore} onClick={() => void interactions.loadMore()}>{t('chatSpace.loadMoreWaiting')}</button>}
-      </>}
+      count={waitsLoaded && !interactions.hasMore ? actionable.length : undefined}>
+      {interactions.isLoading && <LoadingIndicator label={t('chatSpace.statusLoading')} />}
+      {interactions.isError && <p role="alert" className="chat-space-field-error">{t('shared.requestFailed')}</p>}
+      {waitsLoaded && !interactions.hasMore && waiting.length === 0 && actionable.length === 0 && <p className="chat-space-section-note">{t('chatSpace.statusEmpty')}</p>}
+      {threads.isSuccess && waiting.map(thread => <ThreadRow key={thread.threadId} thread={thread} onOpen={onOpenThread} />)}
+      {actionable.map(item => <InteractionRow key={interactionIdentity(item)} item={item} spaces={spaces}
+        onOpen={onOpenThread} onSuccess={() => interactions.removeItem(interactionActionId(item))} />)}
+      {interactions.hasMore && <button type="button" className="chat-space-status-more" disabled={interactions.isFetchingMore} onClick={() => void interactions.loadMore()}>{t('chatSpace.loadMoreWaiting')}</button>}
     </SidebarSection>
     {threads.isSuccess && <>
       <StatusGroup title={t('chatSpace.running')} rows={running} onOpen={onOpenThread} />

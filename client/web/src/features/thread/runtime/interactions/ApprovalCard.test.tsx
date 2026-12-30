@@ -299,11 +299,17 @@ it('输入拒绝原因后按 Enter 提交该原因；空白原因交由后端默
   const { rerender } = render(<ApprovalCard {...props} />, { wrapper })
   const input = screen.getByRole('textbox', { name: '拒绝原因（可选）' })
   fireEvent.change(input, { target: { value: '不应执行此命令' } })
+  await act(async () => {
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })
+  })
+  expect(decide).not.toHaveBeenCalled()
   fireEvent.keyDown(input, { key: 'Enter' })
   await waitFor(() => expect(decide).toHaveBeenLastCalledWith('source-child', 'original-invocation', {
     decision: 'DENY', decisionId: expect.any(String), reason: '不应执行此命令', controlId: 'turn-source-child',
   }))
 
+  expect(decide).toHaveBeenCalledOnce()
   decide.mockClear()
   rerender(<ApprovalCard {...props} />)
   fireEvent.change(input, { target: { value: '   ' } })

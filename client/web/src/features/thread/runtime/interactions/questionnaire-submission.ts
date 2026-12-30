@@ -60,6 +60,9 @@ export async function submitQuestionnaireAnswer(
   request: Pick<Submission, 'id' | 'answers'>,
 ) {
   const { interactionId, threadId, localQuestion, fallbackErrorText, onSuccess } = context
+  // 同一批事件中多个面板可能仍持有未锁定的渲染快照。
+  const current = interactionDraftStore.getDraft(interactionId)?.submission
+  if (current && current.status !== 'retryable') return
   const submission = interactionDraftStore.startSubmission(interactionId, request, localQuestion?.answerRequestId)
   const { id: submissionId, answers } = submission
   let result: HarnessToolInputResultDTO | undefined
@@ -88,6 +91,7 @@ export async function submitQuestionnaireAnswer(
       return
     } else {
       const { activeControlId: controlId } = await harnessService.getThreadSnapshot(threadId)
+      if (interactionDraftStore.getDraft(interactionId)?.submission !== submission) return
       if (!controlId) throw new Error('The active turn is unavailable')
       if (answers !== null && !Array.isArray(answers)) throw new Error('The questionnaire answer is unavailable')
       result = await interactionService.submitToolInput(
