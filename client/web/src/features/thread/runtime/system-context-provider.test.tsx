@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { ApiError } from '@/shared/api/client'
 import { getSystemSection } from '@/shared/api/system-context-service'
+import { buildThreadTimeline } from './thread-timeline/thread-timeline-builder'
 import { SystemContextProvider } from './system-context-provider'
 import { ThreadEventDetail } from './thread-panel/ThreadEventDetail'
 import { SystemContextBlock } from './thread-panel/messages/SystemContextBlock'
@@ -22,6 +23,26 @@ function setup() {
   return { ...rendered, view, outer, section }
 }
 beforeEach(() => read.mockReset())
+it('reads the same section from the correct projected baseline and delta entries', async () => {
+  const { messages } = buildThreadTimeline(['11', '12'].map((entryId, index) => ({
+    entryId, sessionId: '31', parentEntryId: index ? '11' : null, entryType: 'SYSTEM', createdAt: index + 1, usageCost: null,
+    payload: { baseline: index === 0, sections: [{ name: 'role', bytes: 10 }] },
+  })), [], [])
+  read.mockImplementation(async (_, entryId) => ({ text: `body ${entryId}` }))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const { container } = render(<QueryClientProvider client={client}><SystemContextProvider>
+    {messages.map(item => item.role === 'entry' && <SystemContextBlock key={item.id} message={item} />)}
+  </SystemContextProvider></QueryClientProvider>)
+  const rows = container.querySelectorAll<HTMLDetailsElement>('details:not(details details)')
+  expect(rows).toHaveLength(2)
+  for (const [index, row] of Array.from(rows).entries()) {
+    toggle(row, true)
+    toggle(row.querySelector('details')!, true)
+    await screen.findByText(`body ${11 + index}`)
+  }
+  expect(read.mock.calls.map(call => call.slice(0, 3))).toEqual([['31', '11', 'role'], ['31', '12', 'role']])
+})
+
 it('shows a compact baseline/delta row and lazily loads plain text, retaining cache by session', async () => {
   read.mockResolvedValue({ text: '<script>not HTML</script>' })
   const ui = setup()

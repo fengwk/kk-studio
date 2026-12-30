@@ -405,6 +405,10 @@ export const chatCatalog = {
     'en-US': 'Some content was too large to keep.',
     'zh-CN': '部分内容因过大没有保存。',
   },
+  'ai.runtime.localSubagent.empty': {
+    'en-US': 'No activity yet',
+    'zh-CN': '暂无执行记录',
+  },
   'ai.runtime.localSubagent.noText': {
     'en-US': 'This Agent did not provide its text.',
     'zh-CN': '此 Agent 未提供过程文字。',
@@ -548,6 +552,10 @@ export const chatCatalog = {
   'ai.runtime.thread.unavailable': {
     'en-US': 'This thread no longer exists. Saved history is read-only.',
     'zh-CN': '此 Thread 已不存在。已保留的历史记录仅供查看。',
+  },
+  'ai.runtime.thread.readOnlyEmpty': {
+    'en-US': 'No messages yet',
+    'zh-CN': '暂无消息',
   },
   'ai.runtime.thread.empty': {
     'en-US': 'Send a message to start the conversation',

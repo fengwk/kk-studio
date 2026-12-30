@@ -85,7 +85,7 @@ export function CompactionBranchView({
           error: state.isError,
           errorText: t(state.unavailable ? 'ai.runtime.thread.unavailable' : 'ai.runtime.compactionBranch.loadFailed'),
           onRetry: state.unavailable ? undefined : state.refetch,
-          emptyText: messages.length === 0 ? t('ai.runtime.compactionBranch.empty') : undefined,
+          emptyText: t('ai.runtime.compactionBranch.empty'),
           bodyRef,
           resetKey: threadId,
         }}

@@ -29,7 +29,7 @@ export function ThreadTranscript({
   const { t } = useI18n()
   const hasError = Boolean(error)
   const visibleMessages = messages.filter(isVisibleDialogueMessage)
-  const empty = !loading && !hasError && (visibleMessages.length === 0 || emptyText != null)
+  const empty = !loading && !hasError && visibleMessages.length === 0
 
   return (
     <div className="thread-dialogue" ref={bodyRef} role="log" aria-label={t('ai.runtime.thread.transcript')} aria-busy={loading}>
@@ -44,7 +44,7 @@ export function ThreadTranscript({
         <div className="thread-empty">
           <MessageSquare aria-hidden="true" />
           <p>{emptyText ?? t('ai.runtime.thread.empty')}</p>
-          <small>{t('ai.runtime.thread.keyboardHint')}</small>
+          {emptyText == null && <small>{t('ai.runtime.thread.keyboardHint')}</small>}
         </div>
       )}
       <div className="thread-blocks">

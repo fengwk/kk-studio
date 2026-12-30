@@ -47,6 +47,7 @@ export function LocalSubagentView({ threadId, subagent: opened, controls, onBack
         transcript={{
           messages,
           queuedMessages: [],
+          emptyText: t('ai.runtime.localSubagent.empty'),
           loading: content.isPending,
           error: content.isError && !content.data,
           errorText: t('ai.runtime.localSubagent.loadFailed'),

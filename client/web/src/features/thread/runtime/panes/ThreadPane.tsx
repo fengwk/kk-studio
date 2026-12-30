@@ -157,6 +157,7 @@ export function ThreadPane({
     queuedMessages: projection.timeline.queuedMessages,
     queuedCustomMessages: projection.queuedCustomMessages,
     loading: projection.messagesLoading,
+    emptyText: controls == null ? t('ai.runtime.thread.readOnlyEmpty') : undefined,
     error: projection.messagesError,
     errorText: projection.unavailable ? t('ai.runtime.thread.unavailable') : undefined,
     onRetry: projection.unavailable ? undefined : projection.retrySnapshotSync,

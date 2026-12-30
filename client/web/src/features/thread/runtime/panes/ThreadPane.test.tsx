@@ -18,10 +18,31 @@ const SESSION_ID = '286424977992236885'
 const FILE_TOKEN = '00000000-0000-0000-0000-000000000001'
 const THREAD_ID = '859124813989131639'
 
-describe('ThreadPane file URL resolution', () => {
+describe('ThreadPane', () => {
   beforeEach(() => {
     setLocale('zh-CN')
     apiRequest.mockReset()
+  })
+
+  it('only invites sending in an empty pane with input controls', () => {
+    const projection = {
+      threadId: THREAD_ID, sessionId: SESSION_ID, isRoot: true, bodyRef: { current: null },
+      timeline: buildThreadTimeline([], [], []), entries: [], jobs: [], toolInvocations: [],
+      messagesLoading: false, messagesError: null, snapshotQuery: {},
+    } as unknown as ThreadProjection
+    const client = new QueryClient()
+    const pane = (editable: boolean) => (
+      <QueryClientProvider client={client}>
+        <ThreadPane projection={projection} environment={null} activity={{}} views={{ initialConversationScrollTop: null }}
+          controls={editable ? <textarea /> : undefined} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(pane(true))
+    expect(screen.getByRole('log')).toHaveTextContent('发送消息，开始对话')
+    expect(screen.getByRole('log')).toHaveTextContent('Enter 发送 · Shift+Enter 换行')
+    rerender(pane(false))
+    expect(screen.getByRole('log')).toHaveTextContent('暂无消息')
+    expect(screen.getByRole('log')).not.toHaveTextContent(/发送消息|Enter/)
   })
 
   it('signs attachments by file token only', async () => {

@@ -90,6 +90,14 @@ describe('discloseText', () => {
     expect(Array.from(result.text)).toHaveLength(1_500)
   })
 
+  it.each([3, 4, 5])('only flags a visible partial line in a %i character prefix', (maxChars) => {
+    const result = discloseText('ab😀\nxy', 2, 'start', maxChars)
+    expect(result).toEqual(maxChars === 5
+      ? { text: 'ab😀\nx', hiddenLines: 0, truncated: true }
+      : { text: 'ab😀', hiddenLines: 1, truncated: false })
+    expect(disclosureHint(result, 'start')).toBe(maxChars === 5 ? '… 已截断' : '… 下方还有 1 行')
+  })
+
   it.each([3, 4])('does not claim a partial line when a whole line fits in %i characters', (maxChars) => {
     expect(discloseText('first\nend', 10, 'end', maxChars))
       .toEqual({ text: 'end', hiddenLines: 1, truncated: false })

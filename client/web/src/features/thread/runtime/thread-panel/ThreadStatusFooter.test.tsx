@@ -283,6 +283,12 @@ describe('ThreadStatusFooter', () => {
     await userEvent.setup().click(dismissButton)
     expect(onDismissError).toHaveBeenCalledOnce()
 
+    rerender(<ThreadStatusFooter permission={{
+      yoloEnabled: false, disabled: true, loading: true, error: 'Permission could not be changed.', onChange: vi.fn(),
+    }} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Permission could not be changed.')
+    expect(screen.queryByRole('button', { name: 'Dismiss error' })).toBeNull()
+
     rerender(<ThreadStatusFooter permission={{ yoloEnabled: false, disabled: false, onChange: vi.fn() }} />)
     expect(screen.queryByRole('alert')).toBeNull()
   })

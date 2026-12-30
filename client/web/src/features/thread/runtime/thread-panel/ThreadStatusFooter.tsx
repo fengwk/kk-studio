@@ -136,13 +136,15 @@ export function ThreadStatusFooter({ permission, ...input }: ThreadStatusFooterP
           {permission.error ? (
             <div className="thread-status-permission-error" role="alert">
               <span>{permission.error}</span>
-              <IconButton
-                className="thread-status-permission-error-dismiss"
-                label={t('ai.runtime.thread.dismissError')}
-                onClick={permission.onDismissError}
-              >
-                <X aria-hidden="true" />
-              </IconButton>
+              {permission.onDismissError && (
+                <IconButton
+                  className="thread-status-permission-error-dismiss"
+                  label={t('ai.runtime.thread.dismissError')}
+                  onClick={permission.onDismissError}
+                >
+                  <X aria-hidden="true" />
+                </IconButton>
+              )}
             </div>
           ) : null}
           {menuOpen ? (
