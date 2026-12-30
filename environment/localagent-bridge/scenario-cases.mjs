@@ -10,6 +10,16 @@ for (const [name, input] of [['single subagent', 'BEGIN'], ['background shell', 
     assert(frames.some(f => f.type === 'resumed'));
     assert(text(frames).includes('FINAL_REPORT'));
     assert.equal(frames.filter(f => f.type === 'job' && f.job.status === 'COMPLETED').length, input === 'BEGIN_TWO' ? 2 : 1);
+    if (input === 'BEGIN_TWO') {
+      // Pi publishes the surviving job's activity snapshot before sending the first receipt.
+      const waiting = frames.findIndex(f => f.type === 'waiting');
+      const events = frames.slice(waiting).filter(f => ['waiting', 'job', 'resumed'].includes(f.type));
+      assert.deepEqual(events.map(f => f.type === 'job' ? [f.job.jobId, f.job.status] : f.type), [
+        'waiting', ['job-2', 'RUNNING'], 'resumed', ['job-1', 'COMPLETED'],
+        'waiting', 'resumed', ['job-2', 'COMPLETED'],
+      ]);
+      assert.deepEqual(events[1].job, frames.slice(0, waiting).findLast(f => f.job?.jobId === 'job-2').job);
+    }
   });
 }
 test('pi RPC: waiting steer answers before receiving the job receipt', { timeout: 30000 }, async () => {

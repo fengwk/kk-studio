@@ -636,14 +636,32 @@
           "jobs": 2
         },
         {
+          "type": "job",
+          "streamEpoch": "scenario",
+          "seq": 15,
+          "job": {
+            "jobId": "job-2",
+            "kind": "SUBAGENT",
+            "status": "RUNNING",
+            "title": "Second",
+            "startedAt": "2026-01-01T00:00:00.000Z",
+            "stoppable": false,
+            "turns": 1,
+            "toolCalls": 1,
+            "activity": "offline fixture",
+            "model": "fixture",
+            "callId": "call-0-2"
+          }
+        },
+        {
           "type": "resumed",
           "streamEpoch": "scenario",
-          "seq": 15
+          "seq": 16
         },
         {
           "type": "job",
           "streamEpoch": "scenario",
-          "seq": 16,
+          "seq": 17,
           "job": {
             "jobId": "job-1",
             "kind": "SUBAGENT",
@@ -662,14 +680,14 @@
         {
           "type": "text",
           "streamEpoch": "scenario",
-          "seq": 17,
+          "seq": 18,
           "step": 3,
           "text": "FINAL_REPORT"
         },
         {
           "type": "step",
           "streamEpoch": "scenario",
-          "seq": 18,
+          "seq": 19,
           "step": 3,
           "continues": false,
           "model": "bridge-offline/fixture",
@@ -693,18 +711,18 @@
         {
           "type": "waiting",
           "streamEpoch": "scenario",
-          "seq": 19,
+          "seq": 20,
           "jobs": 1
         },
         {
           "type": "resumed",
           "streamEpoch": "scenario",
-          "seq": 20
+          "seq": 21
         },
         {
           "type": "job",
           "streamEpoch": "scenario",
-          "seq": 21,
+          "seq": 22,
           "job": {
             "jobId": "job-2",
             "kind": "SUBAGENT",
@@ -723,14 +741,14 @@
         {
           "type": "text",
           "streamEpoch": "scenario",
-          "seq": 22,
+          "seq": 23,
           "step": 4,
           "text": "FINAL_REPORT"
         },
         {
           "type": "step",
           "streamEpoch": "scenario",
-          "seq": 23,
+          "seq": 24,
           "step": 4,
           "continues": false,
           "model": "bridge-offline/fixture",
@@ -754,7 +772,7 @@
         {
           "type": "ended",
           "streamEpoch": "scenario",
-          "seq": 24,
+          "seq": 25,
           "outcome": {
             "kind": "completed"
           }
