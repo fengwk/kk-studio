@@ -99,7 +99,7 @@ func TestMultilineGrepAgainstNaiveRandomized(t *testing.T) {
 			t.Fatalf("data=%q pat=%s limit=%d: got count=%d %q, want count=%d %q", data, pat, limit, count, got, wantCount, want)
 		}
 
-		if !checkPublic || !crossLinePattern(pat, false, false) {
+		if !checkPublic {
 			return
 		}
 		if err := os.WriteFile(publicFile, data, 0o600); err != nil {
@@ -127,12 +127,16 @@ func TestMultilineGrepAgainstNaiveRandomized(t *testing.T) {
 		{"a\r\r\nb", `(?s).+`, 0},
 		{"éé\r\na界xbaéxbb\n\r\r\n界éé", `\n`, 0},
 		{"\r\n\r\n", `(?s).+`, 0},
-		{"abc", `a*`, 0},
-		{"", `a*`, 0},
+		{"a\r\nb\na\nb", `a\nb`, 1},
+		{"a\r\nb\na\nb", `(?s)a.b`, 3},
 		{strings.Repeat("界", 600) + "\r\nnext\n", `(?s)界+\nnext`, 0},
 	} {
 		runCase(t, []byte(tc.data), tc.pat, tc.limit, true)
 	}
+
+	// Empty matches are scanner-only cases, not cross-line dispatch checks.
+	runCase(t, []byte("abc"), `a*`, 0, false)
+	runCase(t, nil, `a*`, 0, false)
 
 	rng := rand.New(rand.NewSource(20261227))
 	for iter := 0; iter < 20000; iter++ {
@@ -147,6 +151,6 @@ func TestMultilineGrepAgainstNaiveRandomized(t *testing.T) {
 		}
 		pat := patterns[rng.Intn(len(patterns))]
 		lim := limitChoices[rng.Intn(len(limitChoices))]
-		runCase(t, data, pat, lim, iter%10 == 0)
+		runCase(t, data, pat, lim, iter%10 == 0 && crossLinePattern(pat, false, false))
 	}
 }

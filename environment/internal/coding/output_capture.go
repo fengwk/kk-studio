@@ -301,7 +301,7 @@ func endWithLineBreak(text string) string {
 // withBudgetStop reports the local capture budget when capture stopped at it.
 func (s *outputCapture) withBudgetStop(footer string) string {
 	if s.truncated {
-		footer += fmt.Sprintf(" Capture stopped at the local %d-byte daemon budget; the command itself ran to completion and its exit code is meaningful.", s.budget)
+		footer += fmt.Sprintf(" Capture stopped at the local %d-byte daemon budget.", s.budget)
 	}
 	return footer
 }

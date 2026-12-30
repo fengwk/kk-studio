@@ -3,8 +3,10 @@ package coding
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"unicode/utf8"
 )
 
@@ -174,6 +176,36 @@ func TestReadTextWindowReaderValidatesRangesAndReplacesBadBytes(t *testing.T) {
 	}
 	if _, err := ReadTextWindowReader(errorReader{}, WindowOptions{Offset: 1, Limit: 1, ColumnOffset: 1}); err == nil || err.Error() != "read failed" {
 		t.Fatalf("expected source read failure, got %v", err)
+	}
+}
+
+func TestReadTextWindowLookahead(t *testing.T) {
+	options := WindowOptions{Offset: 1, Limit: 1, ColumnOffset: 1}
+	for _, tc := range []struct {
+		reason, prefix string
+		line, column   int
+	}{
+		{"line_limit", "first\n", 2, 1},
+		{"byte_limit", strings.Repeat("a", MaxReadBodyBytes), 1, MaxReadBodyBytes + 1},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			read := func(tail io.Reader) (TextWindow, error) {
+				return ReadTextWindowReader(io.MultiReader(strings.NewReader(tc.prefix), tail), options)
+			}
+			w, err := read(strings.NewReader(""))
+			if err != nil || w.Truncated || w.NextLine != 0 || w.NextColumn != 0 || w.EndsWithNewline == nil {
+				t.Fatalf("EOF: next=%d:%d truncated=%v err=%v", w.NextLine, w.NextColumn, w.Truncated, err)
+			}
+			w, err = read(strings.NewReader("x"))
+			if err != nil || !w.Truncated || w.TruncationReason != tc.reason || w.NextLine != tc.line || w.NextColumn != tc.column {
+				t.Fatalf("continuation: next=%d:%d reason=%s err=%v", w.NextLine, w.NextColumn, w.TruncationReason, err)
+			}
+			failure := errors.New("lookahead failed")
+			w, err = read(iotest.ErrReader(failure))
+			if !errors.Is(err, failure) || w.Truncated || w.NextLine != 0 || w.NextColumn != 0 {
+				t.Fatalf("failure: next=%d:%d truncated=%v err=%v", w.NextLine, w.NextColumn, w.Truncated, err)
+			}
+		})
 	}
 }
 

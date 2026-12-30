@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fengwk/kk-studio/environment/internal/coding/search"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
@@ -241,7 +242,89 @@ func TestG3CaptureTruncatedAndCaptureFailedPreserveExecutionResult(t *testing.T)
 	})
 }
 
+func TestCaptureBudgetDoesNotDetermineOutcome(t *testing.T) {
+	call := runtime.CapabilityCall{InvocationID: "101", TimeoutMillis: 100}
+	payload := strings.Repeat("x", 100<<10)
+	checkPreview := func(t *testing.T, result runtime.CapabilityResult) {
+		t.Helper()
+		text := result.Contents[0].Text
+		_, footer, found := strings.Cut(text, "Capture stopped at the local ")
+		if !found || strings.SplitN(footer, "\n", 2)[0] != "65536-byte daemon budget." {
+			t.Errorf("unexpected capture footer: %q", text[max(0, len(text)-400):])
+		}
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	expired, stop := context.WithTimeout(t.Context(), 0)
+	defer stop()
+	for _, tc := range []struct {
+		ctx           context.Context
+		outcome, note string
+	}{{expired, "TIMED_OUT", "Command timed out"}, {cancelled, "CANCELLED", "Operation cancelled"}} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			capture := newOutputCapture(testProvider(t).Temp, t.TempDir(), call.InvocationID)
+			defer capture.Close()
+			capture.budget = 64 << 10
+			capture.Write([]byte(payload))
+			result := exitResult(call, capture, &processRun{ctx: tc.ctx, exit: testProcessExit(0)})
+			var d struct {
+				Process struct {
+					Outcome  string
+					ExitCode json.RawMessage
+				}
+				TextOutput struct{ CaptureTruncated bool }
+			}
+			if err := json.Unmarshal(result.Details, &d); err != nil || !result.Error || d.Process.Outcome != tc.outcome || d.Process.ExitCode != nil || !d.TextOutput.CaptureTruncated || !strings.Contains(result.Contents[0].Text, tc.note) {
+				t.Fatalf("details=%s error=%v err=%v", result.Details, result.Error, err)
+			}
+			checkPreview(t, result)
+		})
+	}
+	for _, reason := range []string{"", "TIMED_OUT"} {
+		t.Run("search-"+reason, func(t *testing.T) {
+			writer := newSearchOutputWriter(testProvider(t).Temp, t.TempDir(), call.InvocationID)
+			defer writer.Close()
+			writer.capture.budget = 64 << 10
+			if err := writer.WriteRecord(payload); err != nil {
+				t.Fatal(err)
+			}
+			result := writer.Finish(call, search.SearchOutcome{StopReason: reason, ResultCount: 1}, 10, "No matches", "matches")
+			var d struct {
+				Search struct {
+					Outcome    string
+					Incomplete bool
+				}
+				TextOutput struct{ CaptureTruncated bool }
+			}
+			if err := json.Unmarshal(result.Details, &d); err != nil || result.Error || !d.TextOutput.CaptureTruncated || d.Search.Outcome != reason || d.Search.Incomplete != (reason != "") || !strings.HasSuffix(result.Contents[0].Text, "daemon budget.") {
+				t.Errorf("details=%s error=%v err=%v", result.Details, result.Error, err)
+			}
+			checkPreview(t, result)
+		})
+	}
+}
+
 func TestG3LimitOutputEnforcesBudgetOnErrorResultsWithoutLosingProcessDetails(t *testing.T) {
+	for _, kind := range []string{"text", "binary"} {
+		t.Run("tiny-budget-"+kind, func(t *testing.T) {
+			const diagnostic = "invalid path"
+			call := runtime.CapabilityCall{InvocationID: "101", MaxOutputBytes: int64(len(diagnostic)) - 1}
+			input := codedErrorResult(call.InvocationID, "INVALID_ARGUMENT", diagnostic)
+			if kind == "binary" {
+				input.Contents[0] = runtime.ResultContent{Type: kind, Bytes: []byte(diagnostic), Size: int64(len(diagnostic))}
+			}
+			got, err := limitOutput(func(context.Context, runtime.CapabilityCall, runtime.CapabilityContext) (runtime.CapabilityResult, error) {
+				return input, nil
+			})(t.Context(), call, runtime.CapabilityContext{})
+			if err != nil || !got.Error || len(got.Contents) != 1 || got.Contents[0].Type != "text" || len(got.Contents[0].Bytes) != 0 || !bytes.Equal(got.Details, input.Details) {
+				t.Fatalf("got=%+v err=%v", got, err)
+			}
+			text := got.Contents[0].Text
+			if kind == "text" && text != diagnostic || kind == "binary" && !strings.Contains(text, "exceeds the tool output size limit") {
+				t.Fatalf("text=%q", text)
+			}
+		})
+	}
 	const budget = 1 << 20
 	oversized := strings.Repeat("x", budget+512)
 

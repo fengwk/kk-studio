@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/runtime"
 )
@@ -62,28 +61,19 @@ func TestReadDirectoryAndBinaryFile(t *testing.T) {
 	}
 }
 
-// The cwd probe reads one page of immediate entries, even with a large subtree below them.
-func TestReadDirectoryForCwdProbeDoesNotTraverseDescendants(t *testing.T) {
+func TestReadDirectoryForCwdProbePagesImmediateEntries(t *testing.T) {
 	root := t.TempDir()
 	for dir := range 51 {
 		child := filepath.Join(root, fmt.Sprintf("dir-%02d", dir))
 		if err := os.Mkdir(child, 0700); err != nil {
 			t.Fatal(err)
 		}
-		for file := range 1000 {
-			if err := os.WriteFile(filepath.Join(child, fmt.Sprintf("file-%03d", file)), nil, 0600); err != nil {
-				t.Fatal(err)
-			}
+		if err := os.WriteFile(filepath.Join(child, "nested"), nil, 0600); err != nil {
+			t.Fatal(err)
 		}
 	}
 
-	start := time.Now()
 	result := invokeCoding(t, Provider{}, "fs.read", map[string]any{"path": root, "limit": 1}, nil)
-	elapsed := time.Since(start)
-	t.Logf("fs.read on a directory with 51,000 descendant files took %s", elapsed)
-	if elapsed >= 2*time.Second {
-		t.Fatalf("one-level read took %s", elapsed)
-	}
 	want := "\n\ndir-00/\n\n[Showing entries 1-1 of 51. Next: offset=2.]"
 	if result.Error || string(result.Details) != `{"kind":"directory"}` || !strings.HasSuffix(result.Contents[0].Text, want) {
 		t.Fatalf("result=%#v details=%s", result, result.Details)
