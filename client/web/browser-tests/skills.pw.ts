@@ -3,38 +3,36 @@ import { join } from 'node:path'
 import type { Page, Route } from '@playwright/test'
 import { testEnvironment, testRuntimeStatus } from '@/test-support/environment-test-fixtures'
 import { SKILL_IDS, testSkillRepository } from '@/test-support/skill-fixtures'
-import type { AgentDTO, SkillPreviewDTO, SkillRepositorySaveRequestDTO } from '@/shared/api/generated/contracts'
+import type { AgentDTO, SkillPackageSaveRequestDTO } from '@/shared/api/generated/contracts'
 import { expect, test } from './fixture'
 
 const shotsDir = process.env.KK_SKILLS_SHOTS_DIR
 const MODEL_UUID = '769'
 const COMMIT = 'bbbbbbb2222222222222222222222222222222bb'
-const LONG_AGENT = 'release-coordinator-with-a-deliberately-long-agent-name'
 
 const copy = {
   'zh-CN': {
-    add: '添加仓库', address: /仓库地址/, token: '访问令牌', preview: '预览', update: '更新仓库',
-    check: '检查更新：acme/skills', remove: '删除仓库：acme/skills', removal: '删除技能', confirm: '确认删除',
-    changed: '受影响的 Agent 已变化，请核对后重新确认。', installed: '已安装技能', sync: '同步', manage: '管理 build-host',
+    add: '添加技能包', address: /仓库地址/, token: '访问令牌', preview: '预览', update: '保存技能包',
+    check: '检查更新：tools', remove: '删除技能包：tools', name: /包名/, confirm: '确认删除',
+    installed: '已安装技能', sync: '同步', manage: '管理 build-host',
     sharing: '管理共享：Coder', sharingHint: '它及其子 Agent 选用的技能，会按需安装到空间成员运行它时使用的环境中，包括未共享到此空间的环境。',
     invalidRepository: '请输入 GitHub 的 owner/repo、不含凭据的 HTTPS 地址、git@host:owner/repo.git 或 ssh://git@host/owner/repo.git。', turn: '回合',
     skills: '技能', project: '使用项目技能', turnSkills: '本轮技能', forbidden: '无权查看',
   },
   'en-US': {
-    add: 'Add repository', address: /Repository/, token: 'Access token', preview: 'Preview', update: 'Update repository',
-    check: 'Check for updates: acme/skills', remove: 'Delete repository: acme/skills', removal: 'Delete skills', confirm: 'Confirm deletion',
-    changed: 'The affected Agents changed. Review the list and confirm again.', installed: 'Installed skills', sync: 'Sync', manage: 'Manage build-host',
+    add: 'Add skill package', address: /Repository/, token: 'Access token', preview: 'Preview', update: 'Save package',
+    check: 'Check for updates: tools', remove: 'Delete skill package: tools', name: /Package name/, confirm: 'Confirm deletion',
+    installed: 'Installed skills', sync: 'Sync', manage: 'Manage build-host',
     sharing: 'Sharing: Coder', sharingHint: 'Skills selected by it or its sub-Agents will be installed as needed on the environments space members use to run it, including environments not shared in this space.',
     invalidRepository: 'Enter GitHub owner/repo, an HTTPS Git URL without credentials, git@host:owner/repo.git or ssh://git@host/owner/repo.git.', turn: 'Turn',
     skills: 'Skills', project: 'Use project skills', turnSkills: 'Skills in this turn', forbidden: 'Not authorized',
   },
 } as const
 
-const skills: SkillPreviewDTO[] = [
-  { skillId: SKILL_IDS.review, path: 'skills/review', name: 'review', description: 'Review code changes, call out risks and suggest focused fixes before merging.', change: 'CHANGED', agents: [{ id: 'coder', name: 'Coder' }] },
-  { skillId: SKILL_IDS.release, path: 'skills/release', name: 'release', description: 'Prepare a release', change: 'REMOVED', agents: [{ id: 'long', name: LONG_AGENT }] },
-  { skillId: null, path: 'skills/docs', name: 'docs', description: 'Write and maintain documents', change: 'AVAILABLE', agents: [] },
-]
+const tools = {
+  id: '12', name: 'tools', repository: 'https://github.com/acme/tools', description: '', branch: 'main',
+  commitId: 'a'.repeat(40), version: '3', accessToken: { configured: true }, includePatterns: ['*'], envKeys: ['KEY'],
+}
 
 const agent = {
   id: 'coder', name: 'Coder', driver: 'builtin', description: 'Writes code', tools: [], subagentIds: [], launchArgs: [],
@@ -47,17 +45,17 @@ async function expectContained(page: Page, width: number) {
 }
 
 test('closes an existing repository dialog while its preview is still pending', async ({ page }) => {
-  await page.route('**/api/platform/skill-repositories', route => route.fulfill({ json: [testSkillRepository()] }))
+  await page.route('**/api/platform/skill-packages', route => route.fulfill({ json: [tools] }))
   let finishPreview!: () => void
   const preview = new Promise<void>(resolve => { finishPreview = resolve })
-  await page.route('**/api/platform/skill-repositories/preview', async route => {
+  await page.route('**/api/platform/skill-packages/preview', async route => {
     await preview
     await route.abort()
   })
   try {
     await page.goto('/browser-tests/skills-harness.html?locale=en-US')
-    await page.getByRole('button', { name: 'Check for updates: acme/skills' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Check for updates: acme/skills' })
+    await page.getByRole('button', { name: 'Check for updates: tools' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Check for updates: tools' })
     await expect(dialog.getByText('Reading repository')).toBeVisible()
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(dialog).toHaveCount(0)
@@ -77,79 +75,66 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
   test.describe(`skills ${locale} ${width}`, () => {
     test.beforeEach(({ page }) => page.setViewportSize({ width, height: 900 }))
 
-    test('adds, updates and deletes a repository with confirmed removals', async ({ page }) => {
-      let repositories = [testSkillRepository({ accessToken: { configured: false } })]
-      const saves: SkillRepositorySaveRequestDTO[] = []
-      let conflicts = 0
-      await page.route('**/api/platform/skill-repositories**', (route: Route) => {
+    test('creates, updates and deletes a pinned skill package', async ({ page }) => {
+      let packages = [tools]
+      const saves: SkillPackageSaveRequestDTO[] = []
+      await page.route('**/api/platform/skill-packages**', (route: Route) => {
         const request = route.request()
-        if (request.method() === 'GET') return route.fulfill({ json: repositories })
-        const body = request.postDataJSON() as SkillRepositorySaveRequestDTO
+        if (request.method() === 'GET') return route.fulfill({ json: packages })
+        if (request.method() === 'DELETE') {
+          expect(request.url()).toContain('/12?expectedVersion=4')
+          packages = packages.filter(item => item.id !== '12')
+          return route.fulfill({ status: 204 })
+        }
+        const body = request.postDataJSON() as SkillPackageSaveRequestDTO
         if (request.url().endsWith('/preview')) {
           return route.fulfill({ json: {
-            repositoryId: body.repositoryId, repository: 'https://github.com/acme/skills', branch: 'main', commitId: COMMIT, version: '3',
-            skills: body.repositoryId ? skills : skills.map(skill => ({ ...skill, skillId: null, change: 'AVAILABLE', agents: [] })),
+            repository: body.repository ?? tools.repository, branch: 'main', commitId: COMMIT, version: body.packageId ? '3' : null,
+            includePatterns: body.includePatterns, skills: [{ path: 'skills/docs', name: 'docs', description: 'Write docs', selected: true }],
           } })
         }
         saves.push(body)
-        const deleting = body.selectedPaths.length === 0
-        if (body.repositoryId && (deleting ? !body.confirmedRemovals : conflicts++ === 0)) {
-          return route.fulfill({
-            status: 409, contentType: 'application/problem+json',
-            body: JSON.stringify({ code: 'conflict', reason: 'SKILL_REMOVAL_NOT_CONFIRMED', errors: { removals: [
-              { skillId: SKILL_IDS.review, name: 'review', agents: [{ id: 'coder', name: 'Coder' }] },
-              { skillId: SKILL_IDS.release, name: 'release', agents: [{ id: 'long', name: LONG_AGENT }] },
-            ].slice(deleting ? 0 : 1) } }),
-          })
-        }
-        if (deleting) {
-          repositories = []
-          return route.fulfill({ status: 204 })
-        }
-        return route.fulfill({ json: repositories[0] })
+        const saved = body.packageId ? { ...tools, version: '4', commitId: COMMIT }
+          : { ...tools, id: '13', version: '0', name: body.name, repository: body.repository!, commitId: COMMIT, envKeys: [] }
+        packages = [...packages.filter(item => item.id !== saved.id), saved]
+        return route.fulfill({ json: saved })
       })
       await page.goto(`/browser-tests/skills-harness.html?locale=${locale}`)
-      await expect(page.getByRole('heading', { name: 'acme/skills' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'tools' })).toBeVisible()
       await expectContained(page, width)
       await shot(page, 'library')
 
       await page.getByRole('button', { name: text.add, exact: true }).click()
       const add = page.getByRole('dialog', { name: text.add })
-      await add.getByLabel(text.address).fill('https://github.com/acme/skills')
+      await add.getByLabel(text.name).fill('extra')
+      await add.getByLabel(text.address).fill('https://github.com/acme/extra')
       await add.getByLabel(text.token, { exact: true }).fill('fixture-token')
       await add.getByRole('button', { name: text.preview, exact: true }).click()
-      await add.getByRole('checkbox', { name: 'docs' }).locator('..').click()
-      await expect(add.getByRole('checkbox', { name: 'docs' })).toBeChecked()
+      await expect(add.getByText('docs', { exact: true })).toBeVisible()
       await expectContained(page, width)
       await shot(page, 'add')
-      await add.getByRole('button', { name: text.add, exact: true }).click()
+      await add.getByRole('button', { name: text.update, exact: true }).click()
       await expect(add).toHaveCount(0)
-      expect(saves[0]).toMatchObject({ selectedPaths: ['skills/docs'], accessToken: { operation: 'SET', value: 'fixture-token' } })
+      expect(saves[0]).toMatchObject({ commitId: COMMIT, includePatterns: ['*'], accessToken: { operation: 'SET', value: 'fixture-token' } })
       expect(await page.content()).not.toContain('fixture-token')
 
       await page.getByRole('button', { name: text.check, exact: true }).click()
       const update = page.getByRole('dialog', { name: text.check })
-      await expect(update.getByRole('checkbox', { name: 'review' })).toBeChecked()
-      await expect(update.getByRole('checkbox', { name: 'release' })).toBeDisabled()
+      await expect(update.getByText('docs', { exact: true })).toBeVisible()
+      expect(saves).toHaveLength(1)
       await expectContained(page, width)
       await shot(page, 'update')
       await update.getByRole('button', { name: text.update, exact: true }).click()
-      const removal = page.getByRole('alertdialog', { name: text.removal })
-      await removal.getByRole('button', { name: text.confirm }).click()
-      await expect(removal.getByRole('alert')).toHaveText(text.changed)
-      await expect(removal.getByText(LONG_AGENT)).toBeVisible()
-      await expectContained(page, width)
-      await shot(page, 'update-conflict')
-      await removal.getByRole('button', { name: text.confirm }).click()
       await expect(update).toHaveCount(0)
 
       await page.getByRole('button', { name: text.remove, exact: true }).click()
       const deletion = page.getByRole('alertdialog', { name: text.remove })
-      await expect(deletion.getByText('Coder')).toBeVisible()
+      expect(saves[1]).toMatchObject({ expectedVersion: '3', packageId: '12', commitId: COMMIT, env: { KEY: { operation: 'KEEP' } } })
+      await expectContained(page, width)
       await shot(page, 'delete')
       await deletion.getByRole('button', { name: text.confirm }).click()
-      await expect(page.getByRole('heading', { name: 'acme/skills' })).toHaveCount(0)
-      await shot(page, 'empty')
+      await expect(page.getByRole('heading', { name: 'tools' })).toHaveCount(0)
+      await shot(page, 'deleted')
     })
 
     test('warns about installed skills when sharing an Agent', async ({ page }) => {

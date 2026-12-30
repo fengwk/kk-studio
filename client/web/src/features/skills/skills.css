@@ -1,5 +1,5 @@
-/* 技能库弹窗：仓库来源、预览选择与删除确认。 */
-.skill-repository-dialog {
+/* 技能包：Git 来源、预览与删除确认。 */
+.skill-package-dialog {
   width: min(680px, 100%);
 }
 
@@ -19,7 +19,15 @@
   gap: var(--space-4) var(--space-3);
 }
 
-.skill-source-fields > :first-child {
+.skill-variable {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.skill-source-fields > :nth-child(3) {
   grid-column: 1 / -1;
 }
 
@@ -47,8 +55,7 @@
   overflow-wrap: anywhere;
 }
 
-.skill-preview-list,
-.skill-removal-list {
+.skill-preview-list {
   display: grid;
   gap: var(--space-2);
   margin: 0;
@@ -83,26 +90,8 @@
   font-size: var(--font-size-xs);
 }
 
-.skill-removal-list > li {
-  display: grid;
-  gap: var(--space-1);
-  overflow-wrap: anywhere;
-}
-
-.skill-removal-agents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  color: var(--fg-muted);
-  font-size: var(--font-size-xs);
-}
-
-.skill-removal-agents > * {
-  max-width: 100%;
-  white-space: normal;
-}
-
 @media (max-width: 640px) {
+  .skill-variable,
   .skill-source-fields {
     grid-template-columns: minmax(0, 1fr);
   }

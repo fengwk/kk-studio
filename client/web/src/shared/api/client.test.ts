@@ -214,12 +214,9 @@ describe('HTTP client', () => {
     await expect(result).rejects.toMatchObject({ status, code: 'empty_response' })
   })
 
-  it('allows 204 only for an empty skill selection on the save route', async () => {
+  it('requires a package response when saving', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
-    const route = 'POST /api/platform/skill-repositories'
-    const repositoryId = '1'
-    await expect(request(route, { body: { repositoryId, selectedPaths: [] } })).resolves.toBeUndefined()
-    await expect(request(route, { body: { repositoryId, selectedPaths: ['skill'] } }))
+    await expect(request('POST /api/platform/skill-packages', { body: { name: 'tools', commitId: 'a'.repeat(40) } }))
       .rejects.toMatchObject({ status: 204, code: 'empty_response' })
   })
 
