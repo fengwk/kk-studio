@@ -553,7 +553,8 @@ function RootPane({
           queryKey: queryKeys.threads.compactionAvailability(threadId),
         })
       }}
-      onRetry={!archived && controller.pendingMessage?.unknownOutcome
+      onRetry={!archived && !controller.pending && controller.pendingMessage?.unknownOutcome
+        && controller.conflict?.retryMessageKey === controller.pendingMessage.idempotencyKey
         ? () => {
             controller.dismissConflict()
             void controller.retryPendingMessage()
