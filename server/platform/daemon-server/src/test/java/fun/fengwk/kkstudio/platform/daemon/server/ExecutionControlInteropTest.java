@@ -115,6 +115,12 @@ class ExecutionControlInteropTest {
               assertEquals(execution.executionId(), call.getExecution().getExecutionId());
               assertEquals(execution.controlId(), call.getExecution().getControlId());
               assertEquals(execution.cwd(), call.getExecution().getCwd());
+              if ("cli.capabilities".equals(call.getOperation())) {
+                assertEquals(0, call.getArgsCount());
+                return ExecutionResult.newBuilder()
+                    .setResultJson("{\"operations\":[\"mcp.list\",\"mcp.call\"]}")
+                    .build();
+              }
               if ("mcp.list".equals(call.getOperation())) {
                 assertEquals(List.of("local"), call.getArgsList());
                 return ExecutionResult.newBuilder().setResultJson("{\"server\":\"local\"}").build();
@@ -168,9 +174,9 @@ class ExecutionControlInteropTest {
           // The first call succeeds. An unscoped call never reaches Studio, and the same active
           // handle receives a structured denial on the next authorized IPC request.
           var command =
-              "kk-cli space show || exit 2; "
-                  + "if env -u KK_EXECUTION_HANDLE kk-cli space show; then exit 3; fi; "
-                  + "if kk-cli space show; then exit 4; fi; "
+              "kk-cli space profile show || exit 2; "
+                  + "if env -u KK_EXECUTION_HANDLE kk-cli space profile show; then exit 3; fi; "
+                  + "if kk-cli space profile show; then exit 4; fi; "
                   + "kk-cli mcp call local --tool outputs > mcp-paths || exit 5; "
                   + "kk-cli mcp call user:fixture --tool media > plugin-path || exit 6; "
                   // Force process.exec to spill independently of the CLI result files.
