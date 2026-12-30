@@ -15,7 +15,17 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 )
 
-func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Facade, local *lsp.Service, storage *temp.Manager) executionipc.Handler {
+func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Service, args ...any) executionipc.Handler {
+	var local *lsp.Service
+	var storage *temp.Manager
+	for _, arg := range args {
+		switch value := arg.(type) {
+		case *lsp.Service:
+			local = value
+		case *temp.Manager:
+			storage = value
+		}
+	}
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 		var result json.RawMessage
 		var err error

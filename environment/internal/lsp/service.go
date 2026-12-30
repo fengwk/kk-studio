@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 )
 
@@ -26,6 +27,21 @@ func (s *Service) FileChanged(path string) {
 	}
 }
 func (s *Service) Close() error { return s.Pool.Close() }
+
+// Query runs a validated language-server query against this service.
+func (s *Service) Query(ctx context.Context, op executionipc.Operation, args []string) (string, error) {
+	query, err := parseQuery(op, args)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
+	defer cancel()
+	output, err := query(ctx, s)
+	if err != nil {
+		return "", queryError(err)
+	}
+	return output, nil
+}
 
 func (s *Service) GotoDefinition(ctx context.Context, path string, line, character int) (string, error) {
 	lease, err := s.Pool.Lease(ctx, path)
