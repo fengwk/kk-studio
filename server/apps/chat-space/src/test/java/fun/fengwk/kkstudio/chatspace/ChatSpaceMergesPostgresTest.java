@@ -308,10 +308,10 @@ class ChatSpaceMergesPostgresTest {
                                         """
                                         insert into harness_thread_command
                                           (thread_id, sequence, kind, submitted_by_user_id, payload,
-                                           idempotency_key, request_hash)
+                                           key_kind, idempotency_key, request_hash)
                                         values (:thread, :sequence, 'USER_MESSAGE', :actor,
                                                 jsonb_build_object('identity', cast(:control as text)),
-                                                :commandKey, :hash)
+                                                'MERGE', :commandKey, :hash)
                                         """)
                                     .param("thread", targetThread)
                                     .param("sequence", sequence)

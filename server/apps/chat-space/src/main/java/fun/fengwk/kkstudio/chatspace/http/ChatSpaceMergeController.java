@@ -26,6 +26,7 @@ public class ChatSpaceMergeController {
   @GetMapping("/api/chat-spaces/{spaceId}/threads/{threadId}/workspace/merge")
   public ChatSpaceMergeStateDTO status(
       StudioPrincipal actor, @PathVariable Long spaceId, @PathVariable Long threadId) {
+    ChatSpaceInput.requireId(threadId);
     return merges.status(actor.userId(), spaceId, threadId);
   }
 

@@ -45,6 +45,7 @@ class WorkspaceInspectOperation implements ExecutionOperations.Operation {
     if (target == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
-    return ExecutionOperations.success(json, workspaces.statusOf(target));
+    return ExecutionOperations.success(
+        json, workspaces.statusOf(target, execution.actor(), execution.space()));
   }
 }
