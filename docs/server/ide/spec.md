@@ -34,7 +34,7 @@
 | `PUT /{viewId}` | `action: create / resume / recover`；确认 `OPEN` 可进入后签发一次性 bootstrap 票据与 `ide-data` grant |
 | `PUT /{viewId}/directory` | 切换受管目录（`bridgeCommandTimeout = 20s`）；新 host 确认后落盘 `.code-workspace` |
 | `POST /{viewId}/apply-mobile-layout` | 折叠原生侧栏与面板（不改用户设置） |
-| `POST /{viewId}/close` | `discard=false` 走原生保存确认；`discard=true` 请求强制关闭，受窗口状态限制 |
+| `POST /{viewId}/close` | `discard=false` 走原生关闭流程，已同步的共享草稿无需另存；`discard=true` 请求强制关闭，受窗口状态限制 |
 
 **开窗登记**：先在 `/ws/client` 的 `events` 流上发 `ide-use`，登记 `{browserSessionId, publicKey, revision, views[]}`。公钥为 32 字节的无填充 base64url 编码；每条连接固定标签页，最多登记 64 个不重复的 `viewId`。每项带 `environmentId`、`viewId`、`claimId`，另在开窗意图和已绑定的 `bindingEpoch` 中二选一，只有后者可证明仍在使用。列表 `revision` 为正数，递增时整表替换，同版本同内容幂等，倒退或同版本不同内容拒绝。`ide-use-accepted.intents[]` 按 `viewId`、`claimId` 返回意图首次登记的 `intentRevision`，不表示开窗成功。
 
@@ -83,6 +83,10 @@
    - 扩展桥接返回显式 `complete: true` 的干净快照，且无未保存或不可观察内容；
    - 全部与当前 `bindingEpoch` 匹配的未保存普通文件已作为完整备份原子落盘至 Daemon 数据目录 `ide/recovery/<viewId>.json`（默认配额 **16 MiB**）。
 3. 含 untitled、虚拟文档、不可用路径、已关闭缓冲、超预算省略或缺 `complete` 字段一律视为不完整；桥接不可用或落盘失败时保留视图、容量占用与上一份有效备份。到期排空或备份失败且未撤权时，可退回 `OPEN`，至少 10 分钟后再检查回收；仅备份失败置 `releaseDeferred=true`。延后回收不延长原绑定的占用期限。撤权后排空或备份失败则停在 `CLOSING`，不恢复访问。Windows 不提供属主私有导出，未证明干净的视图仅延迟清理不自动回收。
+
+**快照证据**：扩展对当前绑定返回 `documents` 数组，最多 256 项。原生普通文件以 `{path, text}` 提交，已确认的共享脏文件以 `{path, revision}` 引用，两者互斥。路径必须是宿主绝对路径、无控制字符且不超过 4096 个 UTF-16 代码单元。共享引用使用规范路径和正十进制版本字符串；相同路径与版本的多个标签由扩展合为一项。未确认编辑不能凭另一个标签的引用视为已备份。
+
+Daemon 只读核对共享草稿是否仍为允许访问的同一路径、同一版本且未保存。正文从共享存储读取，去除开头的 UTF-8 BOM，不改变换行，不向扩展返回正文。引用失效、重复路径或正文展开超限均无法形成完整备份。各项按 UTF-8 JSON 编码合计不得超过 `min(4 MiB, 恢复配额)`，落盘另计整份备份和目录配额。快照核验不恢复已撤销的访问权，也不保存或删除共享草稿。
 
 **进程异常退出**：code-server 意外退出时，Daemon 将该进程的视图标为 `CLOSING`，停止计时、中止流并解除桥接和工作区绑定。确认进程组已停止后才释放失效视图；不能把这种退出当作已完成草稿备份。
 
