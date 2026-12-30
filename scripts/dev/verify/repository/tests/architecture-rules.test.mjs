@@ -29,6 +29,86 @@ function diagnostics(root) {
     .map((line) => line.slice(2))
 }
 
+const mavenGroup = 'fun.fengwk.kk-studio'
+const mavenArtifact = (name) => `<artifactId>kk-studio-${name}</artifactId>`
+const mavenParent = (name, relativePath = '') =>
+  `<parent><groupId>${mavenGroup}</groupId>${mavenArtifact(name)}<version>1.0.0</version>${relativePath}</parent>`
+const mavenDependencies = (...names) => `<dependencies>${names.map((name) =>
+  `<dependency><groupId>${mavenGroup}</groupId>${mavenArtifact(name)}</dependency>`).join('')}</dependencies>`
+const mavenPom = (name, content) => `<project><modelVersion>4.0.0</modelVersion>${mavenArtifact(name)}${content}</project>`
+
+test('Maven boundary checks project/profile declarations and declared parents, not management, plugin or aggregation edges', () => {
+  const root = createRoot({
+    'server/pom.xml': mavenPom('parent', `<groupId>${mavenGroup}</groupId><version>1.0.0</version><packaging>pom</packaging>
+      <dependencyManagement>${mavenDependencies('harness-runtime')}</dependencyManagement>
+      <profiles><profile><id>inherited</id>${mavenDependencies('common', 'schema', 'harness-model')}</profile></profiles>`),
+    'server/apps/pom.xml': mavenPom('apps', `${mavenParent('parent')}<packaging>pom</packaging>${mavenDependencies('ide')}`),
+    'server/apps/chat-space/pom.xml': mavenPom('chat-space', `${mavenParent('parent', '<relativePath>../../pom.xml</relativePath>')}`),
+    'server/web/pom.xml': mavenPom('web', mavenParent('parent')),
+    'server/web/src/main/java/example/Marker.java': 'package example; class Marker {}',
+    'server/plugins/pom.xml': mavenPom('plugins', `${mavenParent('parent')}<packaging>pom</packaging>${mavenDependencies('mux')}`),
+    'server/plugins/opencli/pom.xml': mavenPom('plugin-opencli', `${mavenParent('plugins')}
+      <build><plugins><plugin><artifactId>example-plugin</artifactId>${mavenDependencies('ide')}</plugin></plugins></build>
+      ${mavenDependencies('platform-runtime')}
+      <profiles><profile><id>one</id>${mavenDependencies('platform-daemon-server')}</profile>
+      <profile><id>two</id>${mavenDependencies('work')}</profile></profiles>`),
+  })
+  try {
+    const messages = diagnostics(root)
+    assert.deepEqual(messages.filter((message) => message.includes('server/plugins/opencli must not depend on')), [
+      'server/plugins/opencli/pom.xml: server/plugins/opencli must not depend on kk-studio-platform-runtime',
+      'server/plugins/opencli/pom.xml: server/plugins/opencli must not depend on kk-studio-platform-daemon-server',
+      'server/plugins/opencli/pom.xml: server/plugins/opencli must not depend on kk-studio-work',
+      'server/plugins/pom.xml: server/plugins/opencli must not depend on kk-studio-mux',
+      'server/pom.xml: server/plugins/opencli must not depend on kk-studio-schema',
+      'server/pom.xml: server/plugins/opencli must not depend on kk-studio-harness-model',
+    ])
+    assert.deepEqual(messages.filter((message) => message.includes('server/apps/chat-space must not depend on')), [
+      'server/pom.xml: server/apps/chat-space must not depend on kk-studio-schema',
+      'server/pom.xml: server/apps/chat-space must not depend on kk-studio-harness-model',
+    ])
+    assert.ok(messages.includes('server/pom.xml: kk-studio-schema must use runtime scope for server/web'))
+    assert.ok(messages.includes('server/pom.xml: web dependency kk-studio-common is forbidden in any scope'))
+    assert.ok(messages.includes('server/web/pom.xml: composition root must declare direct dependency kk-studio-harness-model'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('web controller processor boundary follows RestController outside the controller directory', () => {
+  const daemon = 'server/web/src/main/java/fun/fengwk/kkstudio/web/daemon'
+  const processor = 'fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor'
+  const root = createRoot({
+    [`${daemon}/Archive.java`]: `package fun.fengwk.kkstudio.web.daemon;
+import ${processor};
+import org.springframework.web.bind.annotation.RestController;
+@RestController
+class Archive {}`,
+    [`${daemon}/ArchiveConfiguration.java`]: `package fun.fengwk.kkstudio.web.daemon;
+import ${processor};
+// @RestController
+class ArchiveConfiguration { String annotation = "@RestController"; }`,
+  })
+  try {
+    assert.deepEqual(diagnostics(root).filter((message) => message.includes('controllers must not depend on')), [
+      `${daemon}/Archive.java:2: controllers must not depend on Harness runtime processors`,
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('links cover both Environment README surfaces and report a docs link once', () => {
+  const files = ['environment/README.md', 'environment/localagent-bridge/README.md', 'docs/dev/README.md']
+  const root = createRoot(Object.fromEntries(files.map((file) => [file, '# Example\n\n[missing](./missing.md)\n'])))
+  try {
+    assert.deepEqual(diagnostics(root).filter((message) => message.includes('broken relative link')).sort(),
+      files.map((file) => `${file}: broken relative link ./missing.md`).sort())
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 const environmentModule = 'example.test/custom/environment'
 
 function environmentDiagnostics(files) {

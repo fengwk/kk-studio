@@ -25,6 +25,14 @@ export function javaImports(context, directory) {
     .flatMap((filePath) => javaImportsForFile(context, relativeFromRoot(context, filePath)))
 }
 
+/** 用等长空白替换 Java 注释与字面量，保留换行以维持行号。 */
+export function stripJavaCommentsAndLiterals(source) {
+  return source.replace(
+    /"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//gsu,
+    (token) => token.replace(/[^\n]/gu, ' '),
+  )
+}
+
 export function javaStringLiterals(source) {
   const literals = []
   let index = 0

@@ -705,6 +705,11 @@ function treeBlobs(root, treeish) {
   return pairs
 }
 
+/** Degraded diagnostics must not disclose any part of the ref, even if no rule recognizes it. */
+function refIssueLocator(refname) {
+  return `ref-sha256:${createHash('sha256').update(refname, 'utf8').digest('hex')}`
+}
+
 /**
  * Cover refs whose target is not a commit (tags to blobs or trees).
  *
@@ -723,7 +728,7 @@ function refTargetBlobs(root, refs, issues) {
     }
     const [oid, objectType] = peeledObject(root, ref.name)
     if (oid === null) {
-      issues.add('ref', 'unresolvable-ref', ref.name)
+      issues.add('ref', 'unresolvable-ref', refIssueLocator(ref.name))
       continue
     }
     if (objectType === 'blob') {
@@ -733,7 +738,7 @@ function refTargetBlobs(root, refs, issues) {
         addLocation(locations, blobOid, '', `<ref:${ref.name}>/${filePath}`)
       }
     } else if (objectType !== 'commit') {
-      issues.add('ref', `unsupported-ref-target:${objectType}`, ref.name)
+      issues.add('ref', 'unsupported-ref-target', refIssueLocator(ref.name))
     }
   }
   return locations
@@ -968,7 +973,7 @@ export function scanBlob(root, blobIds, locations, maxBlobBytes, stringLimit) {
 function tagMessage(root, objectname, issues, refname) {
   const completed = git(root, ['cat-file', 'tag', objectname], { check: false })
   if (completed.returncode !== 0) {
-    issues.add('tag', `cat-file-tag-exit ${completed.returncode}`, refname)
+    issues.add('tag', `cat-file-tag-exit ${completed.returncode}`, refIssueLocator(refname))
     return null
   }
   const raw = completed.stdout
@@ -991,7 +996,7 @@ function annotatedTags(root, issues) {
       continue
     }
     if (!objectname || !refname) {
-      issues.add('tag', 'malformed-tag-record', refname)
+      issues.add('tag', 'malformed-tag-record', refIssueLocator(refname))
       continue
     }
     tags.push([objectname, refname])
@@ -1428,8 +1433,8 @@ export function main(argv = process.argv.slice(2)) {
         help: { type: 'boolean', short: 'h' },
       },
     }))
-  } catch (error) {
-    process.stderr.write(`${USAGE}check-sensitive-history: error: ${error.message}\n`)
+  } catch {
+    process.stderr.write(`${USAGE}check-sensitive-history: error: invalid arguments\n`)
     return 2
   }
   if (values.help) {
@@ -1462,7 +1467,12 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   if (values.json) {
-    writeFileSync(values.json, JSON.stringify(report, null, 2) + '\n', 'utf8')
+    try {
+      writeFileSync(values.json, JSON.stringify(report, null, 2) + '\n', 'utf8')
+    } catch (error) {
+      process.stderr.write(`report-write-error ${readErrorName(error)}\n`)
+      return 2
+    }
   }
 
   const { coverage } = report

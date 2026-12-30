@@ -1,7 +1,7 @@
 /** History, batch-protocol and tag-object scanning tests for the full-history scanner. */
 
 import assert from 'node:assert/strict'
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 
@@ -12,6 +12,7 @@ import {
   gitWithInput,
   initRepository,
   render,
+  runCli,
   sampleToken,
   withTempDir,
   writeAndCommit,
@@ -175,6 +176,47 @@ test('test intent: a secret on a later line of an annotated tag message is scann
     assert.ok(rows.length > 0, 'the tag message must be scanned beyond its first line')
     assert.equal(rows[0].line, 3)
     assert.ok(!JSON.stringify(report).includes(sampleToken()))
+  })
+})
+
+test('degraded history diagnostics expose only the rule and opaque ref locator', () => {
+  withTempDir((directory) => {
+    initRepository(directory)
+    const commit = writeAndCommit(directory, { 'a.txt': 'clean\n' }, 'clean')
+    const ref = `refs/tags/opaque-fixture-${sampleToken()}`
+    const missing = (commit[0] === '1' ? '2' : '1').repeat(commit.length)
+    const tag = gitWithInput(
+      directory,
+      `object ${missing}\ntype commit\ntag synthetic\ntagger audit <audit@example.invalid> 1 +0000\n\nfixture\n`,
+      'hash-object', '-t', 'tag', '-w', '--stdin',
+    ).trim()
+    git(directory, 'update-ref', ref, tag)
+    const jsonPath = path.join(directory, '.git', 'report.json')
+    const result = runCli(directory, '--json', jsonPath)
+    assert.equal(result.status, 3)
+    const json = readFileSync(jsonPath, 'utf8')
+    const { degraded } = JSON.parse(json)
+    assert.equal(degraded.incomplete, true)
+    assert.deepEqual(degraded.items.map(({ surface, detail }) => [surface, detail]), [['ref', 'unresolvable-ref']])
+    const [{ object }] = degraded.items
+    assert.match(object, /^ref-sha256:[0-9a-f]{64}$/u)
+    assert.ok(result.stderr.includes(`scan-incomplete-item ref unresolvable-ref ${object}\n`))
+    assert.ok(![result.stdout, result.stderr, json].some((output) => output.includes(sampleToken()) || output.includes('opaque-fixture-')))
+  })
+})
+
+test('history CLI does not echo invalid arguments or an unwritable report path', () => {
+  withTempDir((directory) => {
+    initRepository(directory)
+    const marker = 'synthetic-private-value'
+    const invalid = runCli(directory, `--${marker}`)
+    assert.equal(invalid.status, 2)
+    assert.match(invalid.stderr, /invalid arguments/u)
+    const unwritable = runCli(directory, '--json', path.join(directory, marker, 'report.json'))
+    assert.equal(unwritable.status, 2)
+    assert.equal(unwritable.stderr, 'report-write-error FileNotFoundError\n')
+    assert.ok(!invalid.stderr.includes(marker))
+    assert.ok(!unwritable.stderr.includes(marker))
   })
 })
 
