@@ -796,7 +796,7 @@ class HarnessExecutionEligibilityPostgresTest {
     jdbc.update(
         """
         update user_account set disabled_at = '2025-01-02T00:00:00Z',
-            authorization_epoch = nextval('studio_authorization_epoch') where id = ?
+            authorization_epoch = nextval('account_disable_sequence') where id = ?
         """,
         userId);
   }

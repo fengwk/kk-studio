@@ -46,7 +46,7 @@ public class ChatSpaceDelegationLedger {
   public void insert(Entry entry) {
     jdbc.sql(
             """
-        insert into space_delegation (
+        insert into space_command_dispatch (
           source_control_id, command_key, request_hash, source_thread_id, actor_user_id, space_id,
           target_thread_id, target_sequence, target_control_id, starts_control)
         values (:sourceControl, :key, :hash, :sourceThread, :actor, :space, :target, :sequence,
@@ -69,7 +69,7 @@ public class ChatSpaceDelegationLedger {
     return jdbc.sql(
             "select "
                 + COLUMNS
-                + " from space_delegation"
+                + " from space_command_dispatch"
                 + " where source_control_id = :source and command_key = :key")
         .param("source", sourceControlId)
         .param("key", commandKey)
@@ -78,7 +78,7 @@ public class ChatSpaceDelegationLedger {
   }
 
   public boolean isDelegatedTargetControl(Long targetControlId) {
-    return jdbc.sql("select exists(select 1 from space_delegation where target_control_id = :id)")
+    return jdbc.sql("select exists(select 1 from space_command_dispatch where target_control_id = :id)")
         .param("id", targetControlId)
         .query(Boolean.class)
         .single();
@@ -88,7 +88,7 @@ public class ChatSpaceDelegationLedger {
     return jdbc.sql(
             "select "
                 + COLUMNS
-                + " from space_delegation where source_control_id = :source"
+                + " from space_command_dispatch where source_control_id = :source"
                 + " order by created_at, target_thread_id, target_sequence")
         .param("source", sourceControlId)
         .query(this::map)

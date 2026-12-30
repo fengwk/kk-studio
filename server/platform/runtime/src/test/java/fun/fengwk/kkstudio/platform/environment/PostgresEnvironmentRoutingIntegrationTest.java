@@ -376,7 +376,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
 
   private void disableOwner() {
     jdbcTemplate.update(
-        "update user_account set disabled_at = clock_timestamp(), authorization_epoch = nextval('studio_authorization_epoch') where id = ?",
+        "update user_account set disabled_at = clock_timestamp(), authorization_epoch = nextval('account_disable_sequence') where id = ?",
         OWNER_ID);
   }
 

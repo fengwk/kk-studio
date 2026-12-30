@@ -137,7 +137,7 @@ class StudioAccountRepository {
                 password_hash = coalesce(:hash, password_hash),
                 role = :role,
                 authorization_epoch = case when not :enabled and disabled_at is null
-                                           then nextval('studio_authorization_epoch')
+                                           then nextval('account_disable_sequence')
                                            else authorization_epoch end,
                 reenabled_at = case when :enabled and disabled_at is not null
                                     then date_trunc('milliseconds', statement_timestamp())

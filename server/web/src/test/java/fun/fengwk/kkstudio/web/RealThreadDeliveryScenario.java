@@ -400,7 +400,7 @@ final class RealThreadDeliveryScenario {
         1L,
         count(
             """
-        select count(*) from space_delegation
+        select count(*) from space_command_dispatch
         where source_control_id = ? and source_thread_id = ? and actor_user_id = ?
           and command_key = ? and target_thread_id = ? and target_sequence = ?
           and target_control_id = ? and starts_control
@@ -594,7 +594,7 @@ final class RealThreadDeliveryScenario {
 
   private long dispatches(RealExecutionCli cli, String key) {
     return count(
-        "select count(*) from space_delegation where source_control_id = ? and command_key = ?",
+        "select count(*) from space_command_dispatch where source_control_id = ? and command_key = ?",
         cli.controlId(),
         UUID.fromString(key));
   }

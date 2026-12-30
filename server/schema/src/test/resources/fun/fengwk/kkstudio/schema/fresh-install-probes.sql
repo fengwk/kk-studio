@@ -11,20 +11,22 @@ values ('no application routines or user-defined triggers',
 -- The target inventory is exact; omit Flyway's history table from public.
 values ('exact V1 public table inventory',
     (select array_agg(tablename::text order by tablename::text collate "C") = array[
-        'agent', 'agent_skill', 'agent_subagent', 'builtin_model_invocation',
-        'space', 'space_agent', 'space_creation', 'space_delegation', 'space_environment', 'space_folder',
-        'space_member', 'space_merge', 'space_rebuild_confirmation', 'schedule', 'schedule_creation',
-        'schedule_run', 'space_session', 'space_thread_operation', 'space_thread_workspace', 'space_trash_confirmation',
-        'cluster_node', 'durable_work', 'environment',
-        'environment_connection', 'harness_control_authorization', 'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit',
-        'harness_job_wait', 'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
-        'harness_thread_join', 'harness_thread_stop_receipt', 'harness_tool_invocation',
-        'local_execution', 'local_subagent', 'local_subagent_item', 'local_thread_binding',
-        'user_login_session', 'model',
-        'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
+        'agent', 'agent_share', 'agent_subagent', 'builtin_model_invocation',
+        'cluster_node', 'durable_work', 'environment', 'environment_connection',
+        'environment_mcp_server', 'environment_share', 'environment_skill_package', 'harness_control_authorization',
+        'harness_entry', 'harness_env_operation_exit', 'harness_execution_exit', 'harness_job_wait',
+        'harness_session', 'harness_shell_job', 'harness_thread', 'harness_thread_command',
+        'harness_thread_join', 'harness_thread_stop_receipt', 'harness_tool_invocation', 'local_execution',
+        'local_subagent', 'local_subagent_item', 'local_thread_binding', 'mcp_server',
+        'model', 'model_group_cooldown', 'model_group_member', 'plugin_auth_attempt',
         'plugin_configuration', 'plugin_credential', 'provider', 'realtime_subscription',
-        'session_blob_ref', 'skill', 'skill_repository', 'snowflake_id_worker', 'storage_blob', 'storage_file_grant', 'storage_image_model_view',
-        'storage_object_cleanup', 'storage_upload', 'user_account', 'system_identity', 'system_setting', 'temp_upload', 'temp_upload_archive',
+        'schedule', 'schedule_creation', 'schedule_run', 'session_blob_ref',
+        'skill_package', 'snowflake_id_worker', 'space', 'space_command_dispatch',
+        'space_creation', 'space_folder', 'space_member', 'space_rebuild_confirmation',
+        'space_session', 'space_thread_operation', 'space_thread_workspace', 'space_workspace_cleanup',
+        'storage_blob', 'storage_file_grant', 'storage_image_model_view', 'storage_object_cleanup',
+        'storage_upload', 'system_identity', 'system_setting', 'temp_upload',
+        'temp_upload_archive', 'user_account', 'user_login_session', 'workbench_tab',
         'workspace_checkpoint'
     ]::text[] from pg_tables where schemaname = 'public'
         and tablename::text <> 'flyway_schema_history'));
@@ -52,19 +54,14 @@ values ('worker slot is unique', $$insert into snowflake_id_worker(worker_id) va
 
 values ('only non-business references and the worker token retain UUID types',
     (select array_agg(table_name || '.' || column_name order by table_name collate "C", column_name collate "C") = array[
-        'space_creation.checkout_daemon_instance_id', 'space_creation.owner_token', 'space_creation.request_key', 'space_delegation.command_key', 'space_merge.idempotency_key',
-        'space_rebuild_confirmation.token', 'schedule_creation.request_key', 'space_trash_confirmation.token',
-        'cluster_node.id', 'durable_work.lease_token',
-        'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
-        'environment_connection.lease_token', 'environment_connection.route_generation',
-        'harness_env_operation_exit.receipt_daemon_instance_id', 'harness_env_operation_exit.request_key',
-        'harness_execution_exit.owner_lease_token',
-        'harness_thread_command.idempotency_key', 'harness_thread_command.stop_request_id',
-        'harness_thread_stop_receipt.root_stop_request_id', 'harness_thread_stop_receipt.stop_request_id',
-        'local_execution.daemon_instance_id', 'local_execution.route_generation',
-        'plugin_credential.generation', 'plugin_credential.refresh_lease_token', 'realtime_subscription.cluster_node_id',
-        'snowflake_id_worker.owner_token', 'storage_upload.cleanup_lease_token', 'system_identity.deployment_id',
-        'temp_upload.managed_entry_id', 'workspace_checkpoint.daemon_instance_id'
+        'cluster_node.id', 'durable_work.lease_token', 'environment_connection.cluster_node_id', 'environment_connection.daemon_instance_id',
+        'environment_connection.lease_token', 'environment_connection.route_generation', 'harness_env_operation_exit.receipt_daemon_instance_id', 'harness_env_operation_exit.request_key',
+        'harness_execution_exit.owner_lease_token', 'harness_thread_command.idempotency_key', 'harness_thread_command.stop_request_id', 'harness_thread_stop_receipt.root_stop_request_id',
+        'harness_thread_stop_receipt.stop_request_id', 'local_execution.daemon_instance_id', 'local_execution.route_generation', 'plugin_credential.generation',
+        'plugin_credential.refresh_lease_token', 'realtime_subscription.cluster_node_id', 'schedule_creation.request_key', 'snowflake_id_worker.owner_token',
+        'space_command_dispatch.command_key', 'space_creation.checkout_daemon_instance_id', 'space_creation.owner_token', 'space_creation.request_key',
+        'space_rebuild_confirmation.token', 'storage_upload.cleanup_lease_token', 'system_identity.deployment_id', 'temp_upload.managed_entry_id',
+        'workspace_checkpoint.daemon_instance_id'
     ] from information_schema.columns where table_schema = 'public' and udt_name in ('uuid', '_uuid')));
 
 select 'matching FK column types: ' || fk.conname, src.atttypid = dst.atttypid
@@ -135,7 +132,7 @@ left join pg_index i on i.indexrelid = to_regclass('public.' || expected.index_n
 -- Cached ranges could let an admission observe a watermark above a future revocation.
 values ('authorization epochs are issued in order without cycling',
     (select seqcache = 1 and seqincrement = 1 and not seqcycle
-     from pg_sequence where seqrelid = 'studio_authorization_epoch'::regclass));
+     from pg_sequence where seqrelid = 'account_disable_sequence'::regclass));
 
 insert into user_account (id, username, password_hash, role) values
     (1, 'probe-owner', 'not-a-real-hash', 'USER'),
