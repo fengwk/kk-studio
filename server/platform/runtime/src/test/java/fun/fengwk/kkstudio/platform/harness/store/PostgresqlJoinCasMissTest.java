@@ -133,7 +133,7 @@ class PostgresqlJoinCasMissTest {
   private SeededJoin seedUnmatchedJoin() {
     Baseline baseline = seedThreadBaseline(seedStore);
     Long invocationId = nextFixtureId();
-    Long childThreadId = nextFixtureId();
+    Long childThreadId = PostgresqlHarnessStoreFixture.spawnedThreadId(invocationId);
     SpawnTestSupport.acceptAndJoin(
         runtime,
         new SpawnTestSupport.Child(

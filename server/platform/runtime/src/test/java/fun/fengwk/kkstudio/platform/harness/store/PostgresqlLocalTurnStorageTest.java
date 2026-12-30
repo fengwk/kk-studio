@@ -1390,8 +1390,8 @@ class PostgresqlLocalTurnStorageTest {
         set local session_replication_role = replica;
         insert into harness_thread_join (invocation_id, parent_thread_id,
             child_thread_id, source_command_sequence, title, delivery, terminal_entry_id)
-        select 900001, '%s', 900002, 1, 'finished',
-            'NOTIFY_PARENT', 900003
+        select 900000 + generate_series, '%s', 1900000 + generate_series, 1, 'finished',
+            'NOTIFY_PARENT', 2900000 + generate_series
         from generate_series(1, %d);
         commit;
         analyze harness_thread_join;

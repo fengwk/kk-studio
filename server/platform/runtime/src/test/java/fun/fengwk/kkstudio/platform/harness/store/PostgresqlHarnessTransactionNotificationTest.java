@@ -1095,7 +1095,7 @@ class PostgresqlHarnessTransactionNotificationTest {
         """,
         environment.value(),
         ownerId,
-        "env-" + environment.value().toString().substring(0, 8),
+        "env-" + environment.value().toString(),
         "token-" + environment.value());
     jdbc.update(
         """
