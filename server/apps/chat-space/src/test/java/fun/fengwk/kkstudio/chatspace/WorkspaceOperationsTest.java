@@ -37,11 +37,13 @@ class WorkspaceOperationsTest {
   private static final Long TO = ChatSpaceTestIds.nextId();
 
   private final ChatSpaceWorkspaces workspaces = mock(ChatSpaceWorkspaces.class);
+  private final ChatSpaceMerges merges = mock(ChatSpaceMerges.class);
+  private final ExecutionWorkspaces service = new ExecutionWorkspaces(workspaces, merges);
   private final ObjectMapper json = new ObjectMapper();
-  private final WorkspaceInspectOperation inspect = new WorkspaceInspectOperation(workspaces, json);
+  private final WorkspaceInspectOperation inspect = new WorkspaceInspectOperation(service, json);
   private final WorkspaceCheckpointOperation checkpoint =
-      new WorkspaceCheckpointOperation(workspaces, json);
-  private final WorkspaceDiffOperation diff = new WorkspaceDiffOperation(workspaces, json);
+      new WorkspaceCheckpointOperation(service, json);
+  private final WorkspaceDiffOperation diff = new WorkspaceDiffOperation(service, json);
   private final Execution execution =
       new Execution(
           ChatSpaceTestIds.nextId(),
@@ -78,8 +80,7 @@ class WorkspaceOperationsTest {
 
   @Test
   void mergeRequiresLiveScopeAndPassesBothHeadsAndKeyToWebService() {
-    var merges = mock(ChatSpaceMerges.class);
-    var merge = new WorkspaceMergeOperation(workspaces, merges, json);
+    var merge = new WorkspaceMergeOperation(service, json);
     UUID key = UUID.randomUUID();
     var args =
         List.of(
@@ -158,7 +159,8 @@ class WorkspaceOperationsTest {
 
     // Positional thread is accepted and produces the checkpoint JSON.
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
-    when(workspaces.findForExecution(execution, THREAD)).thenReturn(resolved);
+    when(workspaces.requireVisible(execution.actor(), execution.space(), THREAD))
+        .thenReturn(resolved);
     when(workspaces.hasTurnEndsOnPath(resolved, ENTRY)).thenReturn(true);
     when(workspaces.checkpointOf(resolved, ENTRY))
         .thenReturn(new ChatSpaceWorkspaceCheckpointDTO("sha", null));
@@ -178,8 +180,10 @@ class WorkspaceOperationsTest {
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         inspect.execute(execution, EXECUTION_ID, List.of(THREAD.toString()), "inv").getErrorCode());
 
+    verify(workspaces, never()).requireVisible(any(), any(), any());
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
-    when(workspaces.findForExecution(execution, THREAD)).thenReturn(null);
+    when(workspaces.requireVisible(execution.actor(), execution.space(), THREAD))
+        .thenThrow(DomainException.notFound("thread"));
     assertEquals(
         ExecutionErrorCode.EXECUTION_FORBIDDEN,
         inspect.execute(execution, EXECUTION_ID, List.of(THREAD.toString()), "inv").getErrorCode());
@@ -189,7 +193,8 @@ class WorkspaceOperationsTest {
   @Test
   void inspectAndCheckpointReturnExplicitStatusesWithoutFabrication() throws Exception {
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
-    when(workspaces.findForExecution(execution, THREAD)).thenReturn(resolved);
+    when(workspaces.requireVisible(execution.actor(), execution.space(), THREAD))
+        .thenReturn(resolved);
     when(workspaces.statusOf(resolved, execution.actor(), execution.space()))
         .thenReturn(
             new ChatSpaceThreadWorkspaceDTO(
@@ -231,9 +236,14 @@ class WorkspaceOperationsTest {
   @Test
   void diffResolvesBothEndEntriesToStoredCommitsAndNeverGuessesMissingOnes() throws Exception {
     when(workspaces.validExecutionScope(execution, EXECUTION_ID)).thenReturn(true);
-    when(workspaces.findForExecution(execution, THREAD)).thenReturn(resolved);
+    when(workspaces.requireVisible(execution.actor(), execution.space(), THREAD))
+        .thenReturn(resolved);
     List<String> args =
         List.of(THREAD.toString(), "--from", FROM.toString(), "--to", TO.toString());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        diff.execute(execution, EXECUTION_ID, args, "inv").getErrorCode());
+    verify(workspaces, never()).commitFor(any(), any());
     when(workspaces.hasTurnEndsOnPath(resolved, FROM, TO)).thenReturn(true);
     when(workspaces.commitFor(resolved, FROM)).thenReturn(Optional.empty());
     when(workspaces.commitFor(resolved, TO)).thenReturn(Optional.of("to-sha"));

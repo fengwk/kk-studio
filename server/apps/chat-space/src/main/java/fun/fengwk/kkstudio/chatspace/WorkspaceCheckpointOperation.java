@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.chatspace;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
@@ -13,10 +14,10 @@ import java.util.List;
 /** workspace.checkpoint [THREAD_ID] --entry ENTRY */
 @Component
 class WorkspaceCheckpointOperation implements ExecutionOperations.Operation {
-  private final ChatSpaceWorkspaces workspaces;
+  private final ExecutionWorkspaces workspaces;
   private final ObjectMapper json;
 
-  WorkspaceCheckpointOperation(ChatSpaceWorkspaces workspaces, ObjectMapper json) {
+  WorkspaceCheckpointOperation(ExecutionWorkspaces workspaces, ObjectMapper json) {
     this.workspaces = workspaces;
     this.json = json;
   }
@@ -38,16 +39,11 @@ class WorkspaceCheckpointOperation implements ExecutionOperations.Operation {
     if (parsed == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
-    if (!workspaces.validExecutionScope(execution, executionId)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    try {
+      return ExecutionOperations.success(
+          json, workspaces.checkpoint(execution, executionId, parsed.thread(), parsed.entry()));
+    } catch (DomainException failure) {
+      return ExecutionOperations.businessFailure(failure, args);
     }
-    var target = workspaces.findForExecution(execution, parsed.thread());
-    if (target == null) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    if (!workspaces.hasTurnEndsOnPath(target, parsed.entry())) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
-    }
-    return ExecutionOperations.success(json, workspaces.checkpointOf(target, parsed.entry()));
   }
 }

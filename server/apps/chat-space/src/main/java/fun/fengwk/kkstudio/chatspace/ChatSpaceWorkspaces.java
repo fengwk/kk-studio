@@ -371,10 +371,6 @@ public class ChatSpaceWorkspaces {
     return hostWorkspace.diff(stamp, target.sessionId(), fromCommit, toCommit);
   }
 
-  Resolved findForExecution(Execution execution, Long threadId) {
-    return resolveOrNull(execution.actor(), execution.space(), threadId);
-  }
-
   /**
    * Re-reads live execution identity and revocations. Internal subagents at any delegation depth
    * are served; access.revoked still verifies every explicit delegation edge and share grant along
@@ -399,12 +395,6 @@ public class ChatSpaceWorkspaces {
                   && turn.spaceId().equals(execution.space())
                   && !access.revoked(turn);
             }));
-  }
-
-  void requireExecutionScope(Execution execution, Long executionId) {
-    if (!validExecutionScope(execution, executionId)) {
-      throw DomainException.forbidden("EXECUTION_FORBIDDEN", "Execution is no longer authorized");
-    }
   }
 
   boolean hasTurnEndsOnPath(Resolved target, Long... entryIds) {
@@ -450,7 +440,7 @@ public class ChatSpaceWorkspaces {
         && HostWorkspace.SAFE_REBUILD_REASONS.contains(status.unavailableReason());
   }
 
-  private Resolved requireVisible(Long actor, Long spaceId, Long threadId) {
+  Resolved requireVisible(Long actor, Long spaceId, Long threadId) {
     Resolved target = resolveOrNull(actor, spaceId, threadId);
     if (target == null) {
       throw notFound();

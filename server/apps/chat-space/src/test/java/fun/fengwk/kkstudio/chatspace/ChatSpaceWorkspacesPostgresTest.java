@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.chatspace;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,6 +27,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -35,6 +37,8 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.ActiveExecution;
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
@@ -45,6 +49,7 @@ import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueri
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Status;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace.Target;
+import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.harness.access.ThreadOperationAdmission;
@@ -132,6 +137,73 @@ class ChatSpaceWorkspacesPostgresTest {
     }
     if (nodeB != null) {
       nodeB.close();
+    }
+  }
+
+  @Test
+  void executionLostAfterArmingIsRecheckedInFreshSnapshotBeforeRebuild() {
+    Long agent = ChatSpaceTestIds.nextId();
+    Long executionId = ChatSpaceTestIds.nextId();
+    var execution =
+        new Execution(
+            ChatSpaceTestIds.nextId(),
+            OTHER_OWNER,
+            SESSION,
+            SESSION,
+            THREAD,
+            SPACE,
+            ENV,
+            cwd(THREAD),
+            agent);
+    var token = issuer.preview(OTHER_OWNER, SPACE, THREAD).confirmation();
+    jdbc.sql(
+            "insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values (:id,:owner,'local-agent','local',:env,'claude')")
+        .param("id", agent)
+        .param("owner", OTHER_OWNER)
+        .param("env", ENV)
+        .update();
+    try {
+      var turn =
+          new TurnIdentity(
+              execution.controlId(),
+              OTHER_OWNER,
+              SPACE,
+              new TurnIdentity.AgentRef(agent, OTHER_OWNER, "local"),
+              new TurnIdentity.Placement(ENV, OTHER_OWNER, cwd(THREAD)),
+              List.of(),
+              jdbc.sql("select last_value from studio_authorization_epoch")
+                  .query(Long.class)
+                  .single());
+      var active = new ActiveExecution(turn, SESSION, THREAD, EnvironmentId.of(ENV));
+      when(runtime.findActiveExecution(executionId))
+          .thenAnswer(
+              call -> {
+                assertTrue(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+                assertEquals(
+                    "repeatable read",
+                    jdbc.sql("show transaction_isolation").query(String.class).single());
+                return Optional.of(active);
+              });
+      when(hostWorkspace.armRebuild(any()))
+          .thenAnswer(
+              call -> {
+                assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
+                jdbc.sql("update agent set deleted_at = current_timestamp where id = :id")
+                    .param("id", agent)
+                    .update();
+                return UUID.randomUUID();
+              });
+      var service = new ExecutionWorkspaces(issuer, mock(ChatSpaceMerges.class));
+      var failure =
+          assertThrows(
+              DomainException.class, () -> service.rebuild(execution, executionId, THREAD, token));
+      assertEquals("EXECUTION_FORBIDDEN", failure.reason());
+      verify(runtime, times(3)).findActiveExecution(executionId);
+      verify(hostWorkspace).armRebuild(any());
+      verify(hostWorkspace, never()).rebuild(any(), any());
+      assertEquals(0, operationCount());
+    } finally {
+      jdbc.sql("delete from agent where id = :id").param("id", agent).update();
     }
   }
 

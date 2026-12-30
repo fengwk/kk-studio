@@ -13,14 +13,11 @@ import java.util.Map;
 
 @Component
 class WorkspaceMergeOperation implements ExecutionOperations.Operation {
-  private final ChatSpaceWorkspaces workspaces;
-  private final ChatSpaceMerges merges;
+  private final ExecutionWorkspaces workspaces;
   private final ObjectMapper json;
 
-  WorkspaceMergeOperation(
-      ChatSpaceWorkspaces workspaces, ChatSpaceMerges merges, ObjectMapper json) {
+  WorkspaceMergeOperation(ExecutionWorkspaces workspaces, ObjectMapper json) {
     this.workspaces = workspaces;
-    this.merges = merges;
     this.json = json;
   }
 
@@ -41,17 +38,11 @@ class WorkspaceMergeOperation implements ExecutionOperations.Operation {
     if (command == null) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
-    if (!workspaces.validExecutionScope(execution, executionId)) {
-      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-    }
-    var merge =
-        merges.start(
-            execution.actor(),
-            execution.space(),
-            command.target(),
-            command.key(),
-            command.request(),
-            () -> workspaces.requireExecutionScope(execution, executionId));
-    return ExecutionOperations.success(json, Map.of("key", command.key(), "merge", merge));
+    return workspaces
+        .merge(execution, executionId, command.target(), command.key(), command.request())
+        .map(
+            merge ->
+                ExecutionOperations.success(json, Map.of("key", command.key(), "merge", merge)))
+        .orElseGet(() -> ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN));
   }
 }
