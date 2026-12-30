@@ -184,18 +184,57 @@ func (m *Manager) ForkThread(ctx context.Context, sessionID, targetThreadID int6
 	} else if ok {
 		return Status{}, fmt.Errorf("%w: target Thread Git ref exists", ErrDirectoryConflict)
 	}
-	if err := writeNewJSON(ownerPath, threadOwnerMarker(sessionID, targetThreadID, resolved)); err != nil {
+	marker := threadOwnerMarker(sessionID, targetThreadID, resolved)
+	// Pin the exclusively created file across Git add, even if the path is replaced.
+	file, err := createNewJSON(ownerPath, marker)
+	if err != nil {
 		return Status{}, err
 	}
 	if _, err := m.runGit(ctx, m.root, nil, nil, 1<<20,
 		m.bareArgs(sessionID, "worktree", "add", "--quiet", "-b", branchName(targetThreadID), wt, resolved)...); err != nil {
-		return Status{}, fmt.Errorf("add Thread worktree at historical commit: %w", err)
+		addErr := fmt.Errorf("add Thread worktree at historical commit: %w", err)
+		original, statErr := file.Stat()
+		closeErr := file.Close()
+		if statErr != nil {
+			return Status{}, errors.Join(addErr, statErr, closeErr)
+		}
+		cleanupErr := m.removeUnusedMarker(ctx, sessionID, targetThreadID, original, marker)
+		return Status{}, errors.Join(addErr, cleanupErr, closeErr)
+	}
+	if err := file.Close(); err != nil {
+		return Status{}, err
 	}
 	status := m.inspectUnlocked(ctx, sessionID, targetThreadID)
 	if !status.Healthy || status.Commit != resolved {
 		return status, fmt.Errorf("%w: created worktree did not start at requested commit", ErrWorkspaceUnhealthy)
 	}
 	return status, nil
+}
+
+// Keep the marker for partial creations; never adopt or remove their files.
+func (m *Manager) removeUnusedMarker(ctx context.Context, sessionID, threadID int64, original os.FileInfo, marker ownershipMarker) error {
+	wt := m.threadDir(sessionID, threadID)
+	if _, err := os.Lstat(wt); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, exists, err := m.optionalRef(cleanupCtx, sessionID, branchRef(threadID)); err != nil || exists {
+		return err
+	}
+	if admin, err := m.findUnlinkedAdmin(sessionID, threadID, filepath.Join(wt, ".git")); err != nil || admin != "" {
+		return err
+	}
+	owner, err := m.readThreadOwner(sessionID, threadID)
+	if err != nil || owner != marker {
+		return err
+	}
+	path := m.threadOwnerPath(sessionID, threadID)
+	current, err := os.Lstat(path)
+	if err != nil || !os.SameFile(original, current) {
+		return err
+	}
+	return os.Remove(path)
 }
 
 // maxRebuildTickets bounds process-local pending rebuild tickets, including tickets armed for
@@ -422,6 +461,7 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID int64
 		args := []string{"--git-dir=" + adminDir, "--work-tree=" + wt}
 		info, err := os.Lstat(indexPath)
 		missingIndex := errors.Is(err, os.ErrNotExist)
+		var preparedIndex string
 		switch {
 		case missingIndex:
 			env, cleanup, err := m.tempIndexEnv(sessionID)
@@ -432,9 +472,7 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID int64
 			if _, err := m.runGit(ctx, wt, []string{env}, nil, 4096, append(args, "read-tree", commit)...); err != nil {
 				return SnapshotResult{}, err
 			}
-			if err := guard.replaceWith(strings.TrimPrefix(env, "GIT_INDEX_FILE=")); err != nil {
-				return SnapshotResult{}, err
-			}
+			preparedIndex = strings.TrimPrefix(env, "GIT_INDEX_FILE=")
 		case err != nil:
 			return SnapshotResult{}, err
 		case !info.Mode().IsRegular():
@@ -450,9 +488,19 @@ func (m *Manager) RebuildBaseline(ctx context.Context, sessionID, threadID int64
 		if err := m.updateRefCAS(ctx, sessionID, branchRef(threadID), commit, oldHead); err != nil {
 			return SnapshotResult{}, err
 		}
+		if missingIndex {
+			if err := guard.installMissing(preparedIndex); err != nil {
+				return SnapshotResult{}, errors.Join(err, m.rollbackRefs(ctx, sessionID, threadID, commit, oldHead, ""))
+			}
+		}
 		if !hasGitfile {
 			if err := installGitfile(gitPath, adminDir); err != nil {
-				return SnapshotResult{}, err
+				if missingIndex {
+					if current, statErr := os.Lstat(indexPath); statErr == nil && os.SameFile(current, guard.info) {
+						err = errors.Join(err, os.Remove(indexPath))
+					}
+				}
+				return SnapshotResult{}, errors.Join(err, m.rollbackRefs(ctx, sessionID, threadID, commit, oldHead, ""))
 			}
 		}
 		if missingIndex {
@@ -578,14 +626,33 @@ func (m *Manager) rebindWorktree(ctx context.Context, sessionID, threadID int64,
 	} else {
 		current, readErr := readRegularFile(gitPath, 4096)
 		if readErr != nil || !bytes.Equal(current, oldGit) {
-			return fmt.Errorf("%w: gitfile changed during rebuild", ErrUnsafeContent)
+			err = fmt.Errorf("%w: gitfile changed during rebuild", ErrUnsafeContent)
+		} else {
+			err = os.Rename(filepath.Join(tempDir, ".git"), gitPath)
 		}
-		err = os.Rename(filepath.Join(tempDir, ".git"), gitPath)
 	}
 	if err != nil {
-		return fmt.Errorf("install rebound worktree link: %w", err)
+		return errors.Join(fmt.Errorf("install rebound worktree link: %w", err), m.rollbackRefs(ctx, sessionID, threadID, commit, oldHead, ""))
 	}
 	published = true
+	return nil
+}
+
+// Undo only the exact publication, including the operation mapping when present.
+func (m *Manager) rollbackRefs(ctx context.Context, sessionID, threadID int64, commit, oldHead, opRef string) error {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	branch := branchRef(threadID)
+	input := "delete " + branch + " " + commit + "\n"
+	if oldHead != "" {
+		input = "update " + branch + " " + oldHead + " " + commit + "\n"
+	}
+	if opRef != "" {
+		input += "delete " + opRef + " " + commit + "\n"
+	}
+	if _, err := m.runGit(cleanupCtx, m.root, nil, strings.NewReader(input), 4096, m.bareArgs(sessionID, "update-ref", "--no-deref", "--stdin")...); err != nil {
+		return fmt.Errorf("workspace ref rollback failed for %s; recovery required: %w", commit, err)
+	}
 	return nil
 }
 

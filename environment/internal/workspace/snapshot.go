@@ -431,7 +431,7 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID int64, opera
 	}
 	if changed {
 		if err := indexGuard.replaceWith(workCopy); err != nil {
-			return SnapshotResult{Commit: commit}, fmt.Errorf("snapshot refs committed (%s), index sync needs attention: %w", commit, err)
+			return SnapshotResult{}, errors.Join(fmt.Errorf("snapshot index sync failed: %w", err), m.rollbackRefs(ctx, sessionID, threadID, commit, head, opRef))
 		}
 	}
 	return SnapshotResult{Commit: commit}, nil
