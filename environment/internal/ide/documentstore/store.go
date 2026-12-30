@@ -14,7 +14,8 @@
 // The final disk check and rename are not an OS compare-and-swap. Uncoordinated
 // processes can race checks and publication, including edits through already
 // open handles. Callers needing stronger guarantees must coordinate all writers
-// and directory changes. The Store is not a path authorization mechanism.
+// and directory changes. The Store protects private paths; callers still own
+// binding and environment authorization.
 //
 // Disk publication precedes draft cleanup. Interrupted saves can leave both
 // the published disk bytes and the old draft; do not retry blindly. Inspect both
@@ -25,15 +26,14 @@ package documentstore
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"unicode/utf8"
 )
@@ -89,8 +89,8 @@ type record struct {
 }
 
 // New opens a dedicated private directory (creating its final component if
-// absent). Its parent must already exist. Pass the private Daemon data directory
-// as an additional protected root when it is broader than the state directory.
+// absent). Its parent must already exist. Additional roots are Daemon data
+// directories: only their managed thread worktrees contain editable user files.
 // Invalid state fails closed.
 func New(dir string, limits Limits, privateRoots ...string) (*Store, error) {
 	if limits.MaxTextBytes <= 0 || limits.MaxStateBytes < int64(minStateSize) || limits.MaxStateBytes == math.MaxInt64 {
@@ -102,7 +102,7 @@ func New(dir string, limits Limits, privateRoots ...string) (*Store, error) {
 	}
 	limits.MaxTextBytes = min(limits.MaxTextBytes, MaxTextBytes)
 	s := &Store{dir: dir, limits: limits, docs: make(map[string]record)}
-	for _, root := range append([]string{dir}, privateRoots...) {
+	for i, root := range append([]string{dir}, privateRoots...) {
 		p, err := filepath.EvalSymlinks(root)
 		if err != nil {
 			return nil, err
@@ -117,7 +117,7 @@ func New(dir string, limits Limits, privateRoots ...string) (*Store, error) {
 		if !info.IsDir() {
 			return nil, os.ErrInvalid
 		}
-		s.private = append(s.private, privateDir{p, info})
+		s.private = append(s.private, privateDir{path: p, info: info, daemon: i > 0})
 	}
 	if err = s.load(); err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func (s *Store) Open(path string) (Document, error) {
 	}
 	p, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		if prior, ok := s.docs[path]; ok && errors.Is(err, os.ErrNotExist) {
+		if prior, ok := s.docs[path]; ok && errors.Is(err, os.ErrNotExist) && s.AllowsPath(path) {
 			return clone(prior.Document), nil
 		}
 		return Document{}, err
@@ -166,7 +166,7 @@ func (s *Store) Open(path string) (Document, error) {
 		}
 	}
 	d := record{Document: Document{Path: p, Base: disk.data, Draft: disk.data}, Identity: disk.id}
-	return s.commit(d, false)
+	return s.commit(context.Background(), d, false)
 }
 
 // Read returns a snapshot by canonical Path without consulting disk.
@@ -191,7 +191,7 @@ func (s *Store) ListDirty() ([]string, error) {
 	}
 	var paths []string
 	for path, d := range s.docs {
-		if d.Dirty {
+		if d.Dirty && s.AllowsPath(path) {
 			paths = append(paths, path)
 		}
 	}
@@ -212,9 +212,15 @@ func (s *Store) ReadDisk(path string) ([]byte, Digest, error) {
 }
 
 // Update atomically replaces the draft and optional opaque checkpoint.
-func (s *Store) Update(path string, expectedRevision uint64, draft, checkpoint []byte) (Document, error) {
+func (s *Store) Update(ctx context.Context, path string, expectedRevision uint64, draft, checkpoint []byte) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Document{}, err
+	}
+	if !s.AllowsPath(path) {
+		return Document{}, os.ErrInvalid
+	}
 	d, err := s.expect(path, expectedRevision)
 	if err != nil {
 		return Document{}, err
@@ -226,16 +232,19 @@ func (s *Store) Update(path string, expectedRevision uint64, draft, checkpoint [
 		return Document{}, ErrInvalidText
 	}
 	d.Draft, d.Checkpoint, d.Dirty = bytes.Clone(draft), bytes.Clone(checkpoint), true
-	return s.commit(d, false)
+	return s.commit(ctx, d, false)
 }
 
 // Save checks identity and exact base bytes before atomically replacing a
 // writable single-link file. It never writes through an alias. A file already
 // equal to the draft still has to match the base. See ErrUncertain for failures
 // after disk publication; the draft can be recovered and compared explicitly.
-func (s *Store) Save(path string, expectedRevision uint64) (Document, error) {
+func (s *Store) Save(ctx context.Context, path string, expectedRevision uint64) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Document{}, err
+	}
 	d, err := s.expect(path, expectedRevision)
 	if err != nil {
 		return Document{}, err
@@ -253,16 +262,19 @@ func (s *Store) Save(path string, expectedRevision uint64) (Document, error) {
 	if !d.Dirty {
 		return clone(d.Document), nil
 	}
-	if !bytes.Equal(d.Base, d.Draft) {
-		id, err := s.replace(d)
+	changed := !bytes.Equal(d.Base, d.Draft)
+	if changed {
+		id, err := s.replace(ctx, d)
 		if err != nil {
 			return Document{}, err
 		}
 		d.Identity = id
+		// The disk rename has happened. Settle draft state even if the client
+		// disconnects; the old transport must not receive the result.
+		ctx = context.WithoutCancel(ctx)
 	}
-	changed := !bytes.Equal(d.Base, d.Draft)
 	d.Base, d.Checkpoint, d.Dirty, d.observed = d.Draft, nil, false, diskStamp{}
-	result, err := s.commit(d, false)
+	result, err := s.commit(ctx, d, false)
 	if changed && err != nil {
 		return Document{}, errors.Join(ErrUncertain, err)
 	}
@@ -271,9 +283,12 @@ func (s *Store) Save(path string, expectedRevision uint64) (Document, error) {
 
 // Revert explicitly abandons the draft in favor of the exact disk bytes the
 // caller confirmed. Unlike Save it may accept a replaced regular file.
-func (s *Store) Revert(path string, expectedRevision uint64, expectedDiskDigest Digest) (Document, error) {
+func (s *Store) Revert(ctx context.Context, path string, expectedRevision uint64, expectedDiskDigest Digest) (Document, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Document{}, err
+	}
 	d, err := s.expect(path, expectedRevision)
 	if err != nil {
 		return Document{}, err
@@ -286,7 +301,7 @@ func (s *Store) Revert(path string, expectedRevision uint64, expectedDiskDigest 
 		return Document{}, ErrDiskChanged
 	}
 	d.Base, d.Draft, d.Checkpoint, d.Dirty, d.Identity, d.observed = disk.data, disk.data, nil, false, disk.id, diskStamp{}
-	return s.commit(d, false)
+	return s.commit(ctx, d, false)
 }
 
 // Discard explicitly drops a snapshot, including drafts for missing or invalid
@@ -302,7 +317,7 @@ func (s *Store) Discard(path string, expectedRevision uint64) error {
 		delete(s.docs, path)
 		return nil
 	}
-	_, err = s.commit(d, true)
+	_, err = s.commit(context.Background(), d, true)
 	return err
 }
 
@@ -328,42 +343,6 @@ func (s *Store) expect(path string, rev uint64) (record, error) {
 		return d, nil
 	}
 	return record{}, ErrRevision
-}
-
-type privateDir struct {
-	path string
-	info os.FileInfo
-}
-
-func (s *Store) privateName(path string) bool {
-	for _, dir := range s.private {
-		if rel, err := filepath.Rel(dir.path, path); err == nil && filepath.IsLocal(rel) {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Store) privatePath(path string) bool {
-	if s.privateName(path) {
-		return true
-	}
-	// File identity also catches alternate directory spellings on case-insensitive volumes.
-	for p := filepath.Dir(path); p != filepath.Dir(p); p = filepath.Dir(p) {
-		if info, err := os.Stat(p); err == nil {
-			for _, dir := range s.private {
-				if os.SameFile(dir.info, info) {
-					return true
-				}
-			}
-		}
-	}
-	return false
-}
-
-func validPath(p string) bool {
-	return filepath.IsAbs(p) && filepath.Clean(p) == p && utf8.ValidString(p) && !strings.ContainsRune(p, 0) &&
-		(runtime.GOOS != "windows" || !strings.ContainsRune(p[len(filepath.VolumeName(p)):], ':'))
 }
 
 func validText(b []byte) bool { return utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 }

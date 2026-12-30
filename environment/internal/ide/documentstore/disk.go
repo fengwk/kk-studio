@@ -39,6 +39,9 @@ func (s *Store) disk(path string) (diskFile, error) {
 		if err != nil {
 			return nil, err
 		}
+		if s.privatePath(resolved) {
+			return nil, os.ErrInvalid
+		}
 		if resolved != path {
 			return nil, ErrDiskChanged
 		}

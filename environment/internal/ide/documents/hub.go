@@ -182,6 +182,12 @@ func (c *Client) handle(ctx context.Context, q request, code string) reply {
 	if q.revision != o.Revision {
 		return reply{Code: "STALE", Document: &current}
 	}
+	// Lifetime cancellation must reach the final Store publication check, not
+	// just the checks around dispatch. The request can also cancel on its own.
+	mutation, cancel := context.WithCancel(c.ctx)
+	defer cancel()
+	stop := context.AfterFunc(ctx, cancel)
+	defer stop()
 	var d documentstore.Document
 	conflict := false
 	switch q.op {
@@ -203,7 +209,7 @@ func (c *Client) handle(ctx context.Context, q request, code string) reply {
 		if !c.available(ctx) {
 			return reply{Code: "UNAVAILABLE"}
 		}
-		d, err = h.store.Update(q.path, q.revision, []byte(text), nil)
+		d, err = h.store.Update(mutation, q.path, q.revision, []byte(text), nil)
 		conflict = o.Conflict
 	case "save":
 		if o.Conflict {
@@ -212,12 +218,12 @@ func (c *Client) handle(ctx context.Context, q request, code string) reply {
 		if !c.available(ctx) {
 			return reply{Code: "UNAVAILABLE"}
 		}
-		d, err = h.store.Save(q.path, q.revision)
+		d, err = h.store.Save(mutation, q.path, q.revision)
 	case "revert":
 		if !c.available(ctx) {
 			return reply{Code: "UNAVAILABLE"}
 		}
-		d, err = h.store.Revert(q.path, q.revision, q.digest)
+		d, err = h.store.Revert(mutation, q.path, q.revision, q.digest)
 	}
 	if err != nil {
 		if errors.Is(err, documentstore.ErrDiskChanged) || errors.Is(err, documentstore.ErrRevision) {

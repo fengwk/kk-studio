@@ -134,13 +134,21 @@ func TestDocumentBridgeHandshakeAndFrameBoundaries(t *testing.T) {
 func TestDocumentBridgeSharesDraftAcrossViewsAndFencesReleasedEpoch(t *testing.T) {
 	f := newExpiryFixture(t)
 	opened, root := f.openRoot()
-	command := openCommandForTest(root, expiryTestSiblingID, expiryTestClaim2ID)
+	command := openCommandForTest(t.TempDir(), expiryTestSiblingID, expiryTestClaim2ID)
 	command.ConnectionId = stringPointer("11111111-1111-4111-8111-111111111111")
 	sibling := f.service.HandleCommand(context.Background(), command)
 	if !sibling.GetOk() {
 		t.Fatal("could not open sibling view")
 	}
 	old, other := dialDocuments(t, f.bridge, opened), dialDocuments(t, f.bridge, sibling)
+	disconnected := dialDocuments(t, f.bridge, opened)
+	if list := documentRoundTrip(t, disconnected, map[string]any{"id": "open", "op": "list"}); !list.OK {
+		t.Fatal("second socket on the binding could not use its own request IDs")
+	}
+	if err := disconnected.Close(websocket.StatusNormalClosure, ""); err != nil {
+		t.Fatal("client disconnect did not complete")
+	}
+	parallel := dialDocuments(t, f.bridge, opened)
 	// Workspace roots are not access boundaries. This file is outside both.
 	file := filepath.Join(t.TempDir(), "shared.txt")
 	if err := os.WriteFile(file, []byte("base\n"), 0600); err != nil {
@@ -148,13 +156,18 @@ func TestDocumentBridgeSharesDraftAcrossViewsAndFencesReleasedEpoch(t *testing.T
 	}
 	first := documentRoundTrip(t, old, map[string]any{"id": "open", "op": "open", "path": file})
 	second := documentRoundTrip(t, other, map[string]any{"id": "open", "op": "open", "path": file})
+	if reply := documentRoundTrip(t, parallel, map[string]any{"id": "open", "op": "open", "path": file}); !reply.OK || reply.Document != first.Document {
+		t.Fatal("reconnected socket on the same binding did not share the document")
+	}
 	if !first.OK || !second.OK || first.Document.Revision == "" || first.Document.Revision != second.Document.Revision || first.Document.Text != "base\n" {
 		t.Fatal("views did not open the same document snapshot")
 	}
 	edit := documentRoundTrip(t, old, map[string]any{"id": "edit", "op": "edit", "path": first.Document.Path,
 		"revision": first.Document.Revision, "text": "draft\n", "edits": []map[string]any{{"start": 0, "end": 4, "text": "draft"}}})
 	change := readDocumentFrame(t, other)
-	if !edit.OK || !edit.Document.Dirty || change.Op != "change" || change.Document != edit.Document || edit.Document.Text != "draft\n" {
+	parallelChange := readDocumentFrame(t, parallel)
+	if !edit.OK || !edit.Document.Dirty || change.Op != "change" || change.Document != edit.Document ||
+		parallelChange.Op != "change" || parallelChange.Document != edit.Document || edit.Document.Text != "draft\n" {
 		t.Fatal("committed draft was not shared with the sibling subscriber")
 	}
 	ctx := context.Background()
@@ -166,6 +179,7 @@ func TestDocumentBridgeSharesDraftAcrossViewsAndFencesReleasedEpoch(t *testing.T
 		t.Fatal("could not release the old binding")
 	}
 	requireDocumentDisconnected(t, old)
+	requireDocumentDisconnected(t, parallel)
 	auth := http.Header{"Authorization": {"Bearer " + f.bridge.Secret}}
 	requireDocumentHandshake(t, documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch()), auth, http.StatusGone)
 	if list := documentRoundTrip(t, other, map[string]any{"id": "list", "op": "list"}); !list.OK || len(list.Paths) != 1 || list.Paths[0] != edit.Document.Path {
@@ -179,12 +193,54 @@ func TestDocumentBridgeSharesDraftAcrossViewsAndFencesReleasedEpoch(t *testing.T
 	if !rebound.GetOk() || rebound.GetBindingEpoch() <= opened.GetBindingEpoch() {
 		t.Fatal("could not rebind the view")
 	}
+	requireDocumentHandshake(t, documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch()), auth, http.StatusGone)
 	fresh := dialDocuments(t, f.bridge, rebound)
 	if reply := documentRoundTrip(t, fresh, map[string]any{"id": "open", "op": "open", "path": file}); !reply.OK || reply.Document != edit.Document {
 		t.Fatal("rebound view did not receive the retained shared draft")
 	}
 	if contents, err := os.ReadFile(file); err != nil || string(contents) != "base\n" {
 		t.Fatal("editing a shared draft wrote to the workspace file")
+	}
+}
+
+func TestDocumentBridgeFencesLiveSocketsWhileRebinding(t *testing.T) {
+	f := newExpiryFixture(t)
+	opened, root := f.openRoot()
+	old := dialDocuments(t, f.bridge, opened)
+	if reply := documentRoundTrip(t, old, map[string]any{"id": "list", "op": "list"}); !reply.OK {
+		t.Fatal("current binding cannot list drafts")
+	}
+	resume := openCommandForTest(root, opened.GetViewId(), "ffffffff-ffff-4fff-8fff-ffffffffffff")
+	resume.Mode = protocol.IdeOpenMode_RESUME
+	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
+	registered, proceed := make(chan struct{}), make(chan struct{})
+	f.manager.registerHook = func() { close(registered); <-proceed }
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result := make(chan *protocol.IdeResult, 1)
+	go func() { result <- f.service.HandleCommand(ctx, resume) }()
+	func() {
+		defer close(proceed)
+		select {
+		case <-registered:
+		case <-ctx.Done():
+			t.Fatal("resume did not reach native registration")
+		}
+		requireDocumentDisconnected(t, old)
+		requireDocumentHandshake(t, documentURL(f.bridge, opened.GetViewId(), opened.GetBindingEpoch()),
+			http.Header{"Authorization": {"Bearer " + f.bridge.Secret}}, http.StatusGone)
+	}()
+	select {
+	case rebound := <-result:
+		if !rebound.GetOk() || rebound.GetBindingEpoch() <= opened.GetBindingEpoch() {
+			t.Fatal("same-connection resume failed")
+		}
+		fresh := dialDocuments(t, f.bridge, rebound)
+		if reply := documentRoundTrip(t, fresh, map[string]any{"id": "list", "op": "list"}); !reply.OK {
+			t.Fatal("rebound connection could not list drafts")
+		}
+	case <-ctx.Done():
+		t.Fatal("resume did not converge")
 	}
 }
 
@@ -265,12 +321,32 @@ func TestDocumentBridgeProtectsPrivatePathsAndAllowsManagedWorktree(t *testing.T
 			t.Fatal(err)
 		}
 		denied = append(denied, alias)
+		managedAlias := filepath.Join(root, "managed-alias.txt")
+		if err := os.Symlink(worktreeFile, managedAlias); err != nil {
+			t.Fatal(err)
+		}
+		canonical, err := filepath.EvalSymlinks(worktreeFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result := documentRoundTrip(t, conn, map[string]any{"id": "alias", "op": "open", "path": managedAlias}); !result.OK || result.Document.Path != canonical {
+			t.Fatal("public alias did not resolve to the canonical managed document")
+		}
 	}
 	for i, file := range denied {
 		reply := documentRoundTrip(t, conn, map[string]any{"id": strconv.Itoa(i), "op": "open", "path": file})
-		if reply.OK || reply.Code != "UNAVAILABLE" || reply.Document.Path != "" || reply.Document.Text != "" {
+		if reply.OK || reply.Code != "INVALID" || reply.Document.Path != "" || reply.Document.Text != "" {
 			t.Fatal("document proxy did not redact forbidden content and path")
 		}
+	}
+	if reply := documentRoundTrip(t, conn, map[string]any{"id": "0", "op": "list"}); reply.OK || reply.Code != "INVALID" {
+		t.Fatal("a rejected request ID was reusable on the same connection")
+	}
+	if reply := documentRoundTrip(t, conn, map[string]any{"id": "dir", "op": "open", "path": root}); reply.OK || reply.Code != "UNSUPPORTED" {
+		t.Fatal("ordinary directories were not rejected as unsupported")
+	}
+	if reply := documentRoundTrip(t, conn, map[string]any{"id": "spoof", "op": "list", "viewId": expiryTestSiblingID, "bindingEpoch": "1"}); reply.OK || reply.Code != "INVALID" {
+		t.Fatal("the request was allowed to supply its own binding")
 	}
 }
 

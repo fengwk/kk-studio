@@ -4,6 +4,7 @@ package documentstore
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 
 // The root pins the parent during staging. The final check and rename are
 // separate syscalls: no portable compare-and-rename exists against outsiders.
-func (s *Store) replace(d record) (fileID, error) {
+func (s *Store) replace(ctx context.Context, d record) (fileID, error) {
 	parent, name := filepath.Split(d.Path)
 	parent = filepath.Clean(parent)
 	root, err := os.OpenRoot(parent)
@@ -33,7 +34,7 @@ func (s *Store) replace(d record) (fileID, error) {
 		if err != nil {
 			return diskFile{}, nil, diskConflict(err)
 		}
-		if canonical != d.Path || !os.SameFile(dirInfo, currentDir) {
+		if canonical != d.Path || !os.SameFile(dirInfo, currentDir) || s.privatePath(canonical) {
 			return diskFile{}, nil, ErrDiskChanged
 		}
 		disk, err := s.readFile(func() (os.FileInfo, error) { return root.Lstat(name) }, func() (*os.File, error) {
@@ -126,6 +127,9 @@ func (s *Store) replace(d record) (fileID, error) {
 	}
 	if !named.Mode().IsRegular() || !os.SameFile(named, staged) || !sameMetadata(named, staged) {
 		return fileID{}, ErrDiskChanged
+	}
+	if err := ctx.Err(); err != nil {
+		return fileID{}, err
 	}
 	if err := root.Rename(temp, name); err != nil {
 		return fileID{}, err

@@ -2,6 +2,7 @@ package documentstore
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"os"
@@ -47,7 +48,7 @@ func (s *Store) Refresh(path string) (Observation, error) {
 			} else {
 				d.Identity, d.Base, d.Draft = disk.id, disk.data, disk.data
 				d.observed = diskStamp{}
-				o.Document, err = s.commit(d, false)
+				o.Document, err = s.commit(context.Background(), d, false)
 				return o, err
 			}
 		}
@@ -57,7 +58,7 @@ func (s *Store) Refresh(path string) (Observation, error) {
 	o.Conflict = stamp != (diskStamp{})
 	if stamp != d.observed {
 		d.observed = stamp
-		o.Document, err = s.commit(d, false)
+		o.Document, err = s.commit(context.Background(), d, false)
 		return o, err
 	}
 	o.Document = clone(d.Document)

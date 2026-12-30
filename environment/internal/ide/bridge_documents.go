@@ -50,6 +50,9 @@ func (b *Bridge) handleDocuments(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	// Revocation closes the wire even if the Hub is still settling a request.
+	stopWire := context.AfterFunc(ctx, func() { _ = conn.CloseNow() })
+	defer stopWire()
 	defer conn.CloseNow()
 	conn.SetReadLimit(bridgeDocumentMaxFrame)
 	b.serveDocuments(ctx, s, stream, conn)
@@ -97,10 +100,13 @@ func (b *Bridge) serveDocuments(ctx context.Context, s *Service, stream *activeI
 			case <-b.closeDone:
 				return
 			case frame := <-outgoing:
-				if !s.documentsAuthorized(ctx, stream) {
+				if ctx.Err() != nil {
 					return
 				}
 				frame = s.documents.publicFrame(frame)
+				if !s.documentsAuthorized(ctx, stream) {
+					return
+				}
 				if frame == nil {
 					continue
 				}
@@ -127,7 +133,7 @@ func (b *Bridge) serveDocuments(ctx context.Context, s *Service, stream *activeI
 		case <-ctx.Done():
 			return
 		case frame := <-incoming:
-			if !s.documentsAuthorized(ctx, stream) || !emit(s.documents.request(ctx, client, frame)) {
+			if !s.documentsAuthorized(ctx, stream) || !emit(client.Request(ctx, frame)) {
 				return
 			}
 		}
