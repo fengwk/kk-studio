@@ -10,6 +10,7 @@ import {
   createChatSpace,
   createOfflineChatSpaceSession,
   runChatSpaceSessionSmoke,
+  runOfflineMockChecks,
   createClient,
   verifyOfflineIdentity,
   createStubCatalog,
@@ -380,6 +381,47 @@ test('test intent: blob upload reads the current PENDING/READY union and enforce
 // 统一初始化契约：GET 坐标 -> PUT 秘密补丁 -> 状态轮询。
 
 const noSleep = { sleep: async () => {} }
+
+test('offline mock checks scope private destinations to the selected services and restore them on success or failure', async () => {
+  const sections = {
+    tool: {}, aiRuntime: {}, environment: {}, storageMedia: {}, mux: {}, advanced: {},
+    backendNetwork: { noProxyHosts: 'localhost', allowedPrivateDestinations: 'previous.test' },
+  }
+  for (const withSession of [false, true]) {
+    const hosts = withSession ? 'opencli-hub,stub.local' : 'opencli-hub'
+    const writes = []
+    const client = {
+      ...noSleep,
+      async jsonCall(method, requestPath, body, _headers, expectedStatus) {
+        if (requestPath === '/api/platform/settings') {
+          if (method === 'GET') return { ...sections, version: LARGE_ID, createdAt: 1, updatedAt: 2 }
+          assert.equal(method, 'PUT')
+          assert.equal(expectedStatus, 200)
+          writes.push(body)
+          return { backendNetwork: body.backendNetwork, version: writes.length === 1 ? '9007199254740994' : '9007199254740995' }
+        }
+        assert.equal(writes.length, 1)
+        assert.equal(writes[0].backendNetwork.allowedPrivateDestinations, hosts)
+        if (requestPath === '/api/me/plugins/opencli') {
+          return { configuration: { version: '2' }, appliedVersion: '2', status: 'CONNECTED' }
+        }
+        if (requestPath === '/api/me/plugins/opencli/configuration') return {}
+        if (requestPath === '/api/me/plugins/opencli/check-connection') {
+          return { pluginId: 'opencli', appliedVersion: '2', reachability: 'REACHABLE', authentication: 'ACCEPTED' }
+        }
+        if (requestPath === '/api/platform/environments') return []
+        assert.fail(`unexpected request ${method} ${requestPath}`)
+      },
+    }
+    const checks = runOfflineMockChecks(client, { withSession })
+    if (withSession) await assert.rejects(checks, /no READY Environment/)
+    else await checks
+    assert.deepEqual(writes, [
+      { ...sections, expectedVersion: LARGE_ID, backendNetwork: { ...sections.backendNetwork, allowedPrivateDestinations: hosts } },
+      { ...sections, expectedVersion: '9007199254740994' },
+    ])
+  }
+})
 
 test('test intent: opencli initialization takes coordinates from the GET and sends the secret patch', async () => {
   const requests = []

@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url'
 
 import { buildOfflineSessionRequest } from './offline-workspace-payload.mjs'
 import { baseModelConfig } from '../e2e/lib/fixtures.mjs'
-import { assertExactFields, canonicalId, createHttpClient } from '../e2e/lib/http.mjs'
+import { assertDecimalVersion, assertExactFields, canonicalId, createHttpClient } from '../e2e/lib/http.mjs'
 import { canonicalUuid } from '../e2e/lib/harness.mjs'
 
 const sleep = (millis) => new Promise((resolve) => setTimeout(resolve, millis))
@@ -295,6 +295,33 @@ export async function verifyOfflineIdentity(client) {
   assert.ok(defaults.some((space) => space.defaultForUserId === identity.id), JSON.stringify(defaults))
 }
 
+/** Only the Compose mock aliases used by this run may receive private outbound requests. */
+export async function runOfflineMockChecks(client, options) {
+  const settingsPath = '/api/platform/settings'
+  const settings = await client.jsonCall('GET', settingsPath)
+  const { tool, aiRuntime, environment, backendNetwork, storageMedia, mux, advanced } = settings
+  const original = backendNetwork.allowedPrivateDestinations
+  assert.equal(typeof original, 'string')
+  const update = (expectedVersion, allowedPrivateDestinations) => {
+    assertDecimalVersion(expectedVersion, 'settings.version')
+    return client.jsonCall('PUT', settingsPath, {
+      tool, aiRuntime, environment, storageMedia, mux, advanced, expectedVersion,
+      backendNetwork: { ...backendNetwork, allowedPrivateDestinations },
+    }, {}, 200)
+  }
+  const hosts = options.withSession ? 'opencli-hub,stub.local' : 'opencli-hub'
+  const applied = await update(settings.version, hosts)
+  try {
+    assert.equal(applied.backendNetwork.allowedPrivateDestinations, hosts)
+    await initializeOpencliPlugin(client)
+    await runChatSpaceSessionSmoke(client, options)
+  } finally {
+    // Restore only our own write; a concurrent settings update must cause a CAS conflict.
+    const restored = await update(applied.version, original)
+    assert.equal(restored.backendNetwork.allowedPrivateDestinations, original)
+  }
+}
+
 export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
   const client = createClient(baseUrl)
   await client.login('kkstudio', 'kkstudio')
@@ -304,9 +331,7 @@ export async function runSmoke({ baseUrl, imageFixture, withSession = false }) {
   const space = await createChatSpace(client)
   assert.deepEqual(await readChatSpaceTree(client, space.id), { groups: [], sessions: [] })
   await uploadBlob(client, image)
-  await initializeOpencliPlugin(client)
-
-  await runChatSpaceSessionSmoke(client, {
+  await runOfflineMockChecks(client, {
     spaceId: space.id,
     agentId: agent.id,
     withSession,
