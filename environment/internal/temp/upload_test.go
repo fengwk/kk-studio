@@ -2,6 +2,7 @@ package temp
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"io"
 	"os"
@@ -146,6 +147,34 @@ func TestRemovedUploadTombstoneExpiresAtBoundedWindow(t *testing.T) {
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUploadPublishesBMPAndTIFF(t *testing.T) {
+	// One-pixel fixtures; do not import encoders that would register the decoders in the test.
+	for media, fixture := range map[string]string{
+		"image/bmp":  "Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+		"image/tiff": "SUkqAAgAAAAJAAABBAABAAAAAQAAAAEBBAABAAAAAQAAAAIBAwABAAAACAAAAAMBAwABAAAAAQAAAAYBAwABAAAAAQAAABEBBAABAAAAegAAABUBAwABAAAAAQAAABYBBAABAAAAAQAAABcBBAABAAAAAQAAAAAAAAAA",
+	} {
+		t.Run(media, func(t *testing.T) {
+			content, err := base64.StdEncoding.DecodeString(fixture)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, _, cwd := newTestManager(t)
+			u := Upload{Key: digestHex([]byte(media)), SHA256: digestHex(content), MediaType: media, Size: int64(len(content))}
+			w, _, err := m.ReserveUpload(cwd, "pixel", u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer w.Close()
+			if _, err := w.Write(content); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Publish(u.Size, sha256.Sum256(content)); err != nil {
+				t.Fatalf("publish %s: %v", media, err)
+			}
+		})
 	}
 }
 

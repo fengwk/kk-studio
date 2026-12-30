@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -14,7 +17,6 @@ import static org.mockito.Mockito.verify;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * {@link WorkDispatcherLifecycle} 的启停契约。
  *
- * <p>验证 start/stop 幂等、start 失败时关闭 dispatcher 并复位 running、停止时移交并等待已领取的任务，以及 phase 与自动启动契约。
+ * <p>验证启停幂等、启停失败语义、等待与中断 worker，以及 phase 与自动启动契约。
  */
 class WorkDispatcherLifecycleTest {
 
@@ -65,22 +67,21 @@ class WorkDispatcherLifecycleTest {
     assertFalse(lifecycle.isRunning());
   }
 
-  /** 停止时先停止领取，再移交，并等到任务结束才返回；任务不会被中断。 */
+  /** 停止领取后等待已领取的任务自然结束。 */
   @Test
-  void stopHandsOverAndWaitsForRunningTasks() throws Exception {
-    Runnable handover = mock(Runnable.class);
+  void stopsClaimingAndWaitsForRunningTasks() throws Exception {
+    ExecutorService executor = mock(ExecutorService.class, delegatesTo(workers));
     CountDownLatch started = new CountDownLatch(1);
     CountDownLatch finish = new CountDownLatch(1);
     AtomicBoolean finished = new AtomicBoolean();
-    WorkDispatcherLifecycle lifecycle =
-        new WorkDispatcherLifecycle(
-            dispatcher,
-            workers,
-            () -> {
-              handover.run();
+    doAnswer(
+            call -> {
               finish.countDown();
-            },
-            Duration.ofSeconds(10));
+              return workers.awaitTermination(10, TimeUnit.SECONDS);
+            })
+        .when(executor)
+        .awaitTermination(10, TimeUnit.SECONDS);
+    WorkDispatcherLifecycle lifecycle = new WorkDispatcherLifecycle(dispatcher, executor);
     lifecycle.start();
     workers.execute(
         () -> {
@@ -98,9 +99,11 @@ class WorkDispatcherLifecycleTest {
 
     assertTrue(finished.get());
     assertTrue(workers.isTerminated());
-    var order = inOrder(dispatcher, handover);
+    var order = inOrder(dispatcher, executor);
     order.verify(dispatcher).stop();
-    order.verify(handover).run();
+    order.verify(executor).shutdown();
+    order.verify(executor).awaitTermination(10, TimeUnit.SECONDS);
+    order.verify(executor).shutdownNow();
   }
 
   /** 到期仍未结束的任务被中断，停机不会无限等待。 */
@@ -108,8 +111,9 @@ class WorkDispatcherLifecycleTest {
   void stopInterruptsTasksThatOutliveTheTimeout() throws Exception {
     CountDownLatch started = new CountDownLatch(1);
     CountDownLatch interrupted = new CountDownLatch(1);
-    WorkDispatcherLifecycle lifecycle =
-        new WorkDispatcherLifecycle(dispatcher, workers, () -> {}, Duration.ofMillis(1));
+    ExecutorService executor = mock(ExecutorService.class, delegatesTo(workers));
+    doReturn(false).when(executor).awaitTermination(10, TimeUnit.SECONDS);
+    WorkDispatcherLifecycle lifecycle = new WorkDispatcherLifecycle(dispatcher, executor);
     lifecycle.start();
     workers.execute(
         () -> {
@@ -125,36 +129,42 @@ class WorkDispatcherLifecycleTest {
     lifecycle.stop();
 
     assertTrue(interrupted.await(5, TimeUnit.SECONDS));
+    verify(executor).awaitTermination(10, TimeUnit.SECONDS);
+    assertFalse(lifecycle.isRunning());
   }
 
-  /** 移交抛出异常时，仍在运行的任务照样被中断。 */
   @Test
-  void failedHandoverStillInterruptsRunningTasks() throws Exception {
-    CountDownLatch started = new CountDownLatch(1);
-    CountDownLatch interrupted = new CountDownLatch(1);
-    IllegalStateException failure = new IllegalStateException("handover failed");
-    WorkDispatcherLifecycle lifecycle =
-        new WorkDispatcherLifecycle(
-            dispatcher,
-            workers,
-            () -> {
-              throw failure;
-            });
+  void interruptedWaitPreservesInterruptAndForcesWorkerShutdown() throws Exception {
+    ExecutorService executor = mock(ExecutorService.class, delegatesTo(workers));
+    doThrow(new InterruptedException()).when(executor).awaitTermination(10, TimeUnit.SECONDS);
+    WorkDispatcherLifecycle lifecycle = new WorkDispatcherLifecycle(dispatcher, executor);
     lifecycle.start();
-    workers.execute(
-        () -> {
-          started.countDown();
-          try {
-            new CountDownLatch(1).await();
-          } catch (InterruptedException expected) {
-            interrupted.countDown();
-          }
-        });
-    assertTrue(started.await(5, TimeUnit.SECONDS));
+
+    try {
+      lifecycle.stop();
+      assertTrue(Thread.currentThread().isInterrupted());
+    } finally {
+      Thread.interrupted();
+    }
+
+    verify(executor).shutdownNow();
+    assertFalse(lifecycle.isRunning());
+  }
+
+  @Test
+  void dispatcherStopFailurePropagatesAndLeavesWorkersForRetry() {
+    IllegalStateException failure = new IllegalStateException("dispatcher stop failed");
+    doThrow(failure).doNothing().when(dispatcher).stop();
+    WorkDispatcherLifecycle lifecycle = new WorkDispatcherLifecycle(dispatcher, workers);
+    lifecycle.start();
 
     assertSame(failure, assertThrows(IllegalStateException.class, lifecycle::stop));
+    assertTrue(lifecycle.isRunning());
+    assertFalse(workers.isShutdown());
 
-    assertTrue(interrupted.await(5, TimeUnit.SECONDS));
+    lifecycle.stop();
+    assertFalse(lifecycle.isRunning());
+    assertTrue(workers.isShutdown());
   }
 
   /** 应用任务最后启动、最先停止，并允许容器自动启动。 */

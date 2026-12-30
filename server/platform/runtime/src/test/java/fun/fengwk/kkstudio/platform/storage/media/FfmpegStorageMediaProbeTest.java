@@ -1,6 +1,9 @@
 package fun.fengwk.kkstudio.platform.storage.media;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -22,6 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.platform.harness.model.TestImages;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
+import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException;
 import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectMetadata;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectStream;
@@ -35,9 +39,12 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardWatchEventKinds;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 class FfmpegStorageMediaProbeTest {
 
@@ -199,6 +206,11 @@ class FfmpegStorageMediaProbeTest {
   }
 
   private StorageMediaFacts probe(byte[] content, String ffprobe, String headType) {
+    return probe(content, ffprobe, headType, Duration.ofSeconds(10));
+  }
+
+  private StorageMediaFacts probe(
+      byte[] content, String ffprobe, String headType, Duration budget) {
     StorageMediaProperties properties = new StorageMediaProperties();
     properties.setTempDir(tempDir);
     properties.setFfprobeBinary(ffprobe);
@@ -212,7 +224,7 @@ class FfmpegStorageMediaProbeTest {
             SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
             storageService,
             JsonMapper.builder().build());
-    return probe.probe("blobs/probe", head, ReadDeadline.after(Duration.ofSeconds(10)));
+    return probe.probe("blobs/probe", head, ReadDeadline.after(budget));
   }
 
   @ParameterizedTest
@@ -251,6 +263,65 @@ class FfmpegStorageMediaProbeTest {
         SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
         storage,
         JsonMapper.builder().build());
+  }
+
+  @Test
+  void subprocessCannotFallBackAfterOverallDeadline() throws IOException {
+    Path script = writeSlowProbe();
+    StorageReadTimeoutException timeout =
+        assertThrows(
+            StorageReadTimeoutException.class,
+            () -> probe(new byte[] {1}, script.toString(), "text/plain", Duration.ofSeconds(2)));
+    assertTrue(
+        assertInstanceOf(IllegalStateException.class, timeout.getCause())
+            .getMessage()
+            .contains("Media process timed out"));
+  }
+
+  @Test
+  void interruptingSubprocessPreservesCancellationAndReapsChild() throws Exception {
+    Path script = writeSlowProbe();
+    try (var watcher = script.getFileSystem().newWatchService()) {
+      script.resolveSibling("signal").register(watcher, StandardWatchEventKinds.ENTRY_CREATE);
+      var task =
+          new FutureTask<Void>(
+              () -> {
+                StorageReadInterruptedException interrupted =
+                    assertThrows(
+                        StorageReadInterruptedException.class,
+                        () -> probe(new byte[] {1}, script.toString(), "text/plain"));
+                assertInstanceOf(InterruptedException.class, interrupted.getCause());
+                assertTrue(Thread.currentThread().isInterrupted());
+                return null;
+              });
+      Thread worker = Thread.ofPlatform().daemon().start(task);
+      try {
+        assertNotNull(watcher.poll(5, TimeUnit.SECONDS), "probe subprocess did not start");
+        worker.interrupt();
+        task.get(5, TimeUnit.SECONDS);
+        long pid = Long.parseLong(Files.readString(script.resolveSibling("probe.pid")).strip());
+        assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
+      } finally {
+        worker.interrupt();
+        worker.join(5_000L);
+      }
+    }
+  }
+
+  private Path writeSlowProbe() throws IOException {
+    Path dir = Files.createDirectory(tempDir.resolve("slow"));
+    Files.createDirectory(dir.resolve("signal"));
+    Path script =
+        Files.writeString(
+            dir.resolve("probe"),
+            """
+        #!/bin/sh
+        echo $$ > "$0.pid"
+        : > "${0%/*}/signal/ready"
+        exec sleep 20
+        """);
+    assertTrue(script.toFile().setExecutable(true));
+    return script;
   }
 
   /** 测试意图：硬截止已过期时探针必须立即以超时失败且不发起 S3 GET。 */

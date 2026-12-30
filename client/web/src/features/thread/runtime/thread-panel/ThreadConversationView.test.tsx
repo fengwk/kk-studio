@@ -1,8 +1,7 @@
 import { createRef } from 'react'
-import { act, fireEvent, render } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ThreadConversationView } from '@/features/thread/runtime/thread-panel/ThreadConversationView'
-import { TRANSCRIPT_READING_INTENT_EVENT } from '@/features/thread/runtime/thread-timeline/transcript-reading'
 import type { TextDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 
 /**
@@ -427,21 +426,23 @@ describe('ThreadConversationView', () => {
     }
   })
 
-  it('ignores nested reading intents: expanding detail never flips following', async () => {
+  it('continues following when the user expands thinking', async () => {
     const scrollHeightSpy = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
     const clientHeightSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get')
     try {
       scrollHeightSpy.mockReturnValue(600)
       clientHeightSpy.mockReturnValue(200)
       const bodyRef = createRef<HTMLDivElement>()
-      renderView(bodyRef)
+      render(<ThreadConversationView
+        messages={[{ ...assistantMessage('m1', 'reply'), thinking: 'one\n\ntwo' }]}
+        loading={false}
+        error={null}
+        bodyRef={bodyRef}
+      />)
       await flushLayoutFrame()
 
-      // 内层只读区域上报阅读意图不影响跟随：展开详情、选择文本都不翻转跟随。
-      dialogue().dispatchEvent(new CustomEvent(TRANSCRIPT_READING_INTENT_EVENT, {
-        bubbles: true,
-        detail: { source: 'disclosure-toggle' },
-      }))
+      fireEvent.click(screen.getByRole('button', { name: '展开思考' }))
+      expect(screen.getByRole('button', { name: '收起思考' })).toHaveAttribute('aria-expanded', 'true')
       scrollHeightSpy.mockReturnValue(660)
       fireResize(transcriptContent())
       await flushLayoutFrame()

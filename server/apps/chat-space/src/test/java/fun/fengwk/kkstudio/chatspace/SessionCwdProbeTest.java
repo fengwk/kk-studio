@@ -80,13 +80,4 @@ class SessionCwdProbeTest {
     assertEquals("CWD_PROBE_FAILED", failure.reason());
     assertEquals("Could not check the working directory", failure.getMessage());
   }
-
-  @Test
-  void requireCurrentDelegatesTheStampFence() {
-    EnvironmentHostQueries queries = mock(EnvironmentHostQueries.class);
-
-    new SessionCwdProbe(queries).requireCurrent(STAMP);
-
-    verify(queries).requireCurrent(STAMP);
-  }
 }

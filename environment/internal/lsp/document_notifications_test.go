@@ -173,6 +173,11 @@ func TestDocument_QueriesRefreshOpenOverlays(t *testing.T) {
 			}
 			write(source, "package sample\n")
 			write(dependency, "package sample\nfunc before() {}\n")
+			// External tools may preserve the mtime and size of an edited file.
+			mtime := time.Unix(1700000000, 0)
+			if err := os.Chtimes(dependency, mtime, mtime); err != nil {
+				t.Fatal(err)
+			}
 			write(filepath.Join(root, "unopened.go"), "\x00")
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -199,7 +204,7 @@ func TestDocument_QueriesRefreshOpenOverlays(t *testing.T) {
 			}
 			query := func() error {
 				if method == "workspace/symbol" {
-					_, err := client.WorkspaceSymbols(ctx, "after", 10)
+					_, err := client.WorkspaceSymbols(ctx, "latest", 10)
 					return err
 				}
 				_, err := client.Definition(ctx, source, 1, 1)
@@ -209,8 +214,11 @@ func TestDocument_QueriesRefreshOpenOverlays(t *testing.T) {
 			if err := query(); !errors.Is(err, textcodec.ErrBinary) {
 				t.Fatalf("query with an invalid open dependency = %v", err)
 			}
-			const updated = "package sample\nfunc after() {}\n"
+			const updated = "package sample\nfunc latest() {}\n"
 			write(dependency, updated)
+			if err := os.Chtimes(dependency, mtime, mtime); err != nil {
+				t.Fatal(err)
+			}
 			if err := query(); err != nil {
 				t.Fatal(err)
 			}

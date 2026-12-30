@@ -194,7 +194,7 @@ class LocalStepGapViewTest {
         run(new LocalStepFrame.Resumed("e", 3), text(4, 8), step(5, 8, false), end(6, "completed"));
     assertInstanceOf(
         LocalStepAction.Opening.InitialInput.class,
-        ((LocalStepAction.OpenStep) initial.actions().get(1)).opening());
+        ((LocalStepAction.OpenStep) initial.actions().getFirst()).opening());
     var failed = run(LocalStepProjectorTest.session(), text(3, 1), end(4, "completed"));
     assertEquals("HISTORY_GAP", closes(failed).getLast().errorCode());
     assertEquals("failed", ((LocalStepAction.Finish) failed.actions().getLast()).outcome().kind());

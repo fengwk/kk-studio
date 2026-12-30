@@ -13,6 +13,8 @@ func TestDetectImageTypeUsesSupportedMagicBytes(t *testing.T) {
 		{name: "gif87a", data: []byte("GIF87a"), want: "image/gif"},
 		{name: "gif89a", data: []byte("GIF89a"), want: "image/gif"},
 		{name: "webp", data: []byte("RIFF0000WEBP"), want: "image/webp"},
+		{name: "bmp", data: []byte("BM\x3a\x00\x00\x00\x00\x00\x00\x00"), want: ""},
+		{name: "tiff", data: []byte("II\x2a\x00\x08\x00\x00\x00"), want: ""},
 		{name: "bad-riff", data: []byte("RIFF0000WAVE"), want: ""},
 		{name: "short-webp", data: []byte("RIFF0000WEB"), want: ""},
 		{name: "unknown", data: []byte("unknown"), want: ""},

@@ -57,7 +57,7 @@ sequenceDiagram
 [能力传输接口](../../../server/harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransport.java)只负责发送和转交事件。调用方保存执行状态，并根据是否已发送选择操作：
 
 - **`invoke(...)`**：发起新能力调用，携带 `invocationId`、能力名、参数 JSON、远端超时、可选冻结执行身份（仅 `process.exec`，包含数字 `executionId`、`controlId` 和授权 `cwd`，不替换工具 `workdir`）、`fs.edit` / `fs.write` 可用的文件前置条件 `expectedFile`（`fs.edit` 必须带 SHA-256）与图片档位（Java 字符串 `"720P"` / `"1080P"` / `"ORIGINAL"`）。
-- **`attach(...)`**：用原 `invocationId` 和能力标识恢复监听。要求本节点持有该环境的 `READY` 租约，且原能力仍在协商启用集合内。只发 `RECOVER`，不重发 `INVOKE`。返回 `RECOVER_NOT_FOUND` 时按 `SendUncertain` 处理，不能推断原命令未执行。
+- **`attach(...)`**：用原 `invocationId` 和能力标识恢复监听。要求本节点持有该环境的 `READY` 租约，且原能力仍在协商启用集合内。只发 `RECOVER`，不重发 `INVOKE`。返回 `RECOVER_NOT_FOUND` 时按 `SendUncertain` 处理，不能推断原命令未执行。工具挂接的退出证明按原远端执行记录确认；即使证明早于 `attach` 返回，也不依赖新的本地执行体启动。
 
 | 阶段 | 异常或事件 | 精确语义与禁止行为 |
 | --- | --- | --- |

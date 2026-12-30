@@ -223,7 +223,7 @@ func TestSnapshotOperationTreeReuseAndExclusions(t *testing.T) {
 	writeFile(t, filepath.Join(wt, "dir", "name with space.txt"), "space")
 	literal := "literal-[1].txt"
 	if runtime.GOOS != "windows" {
-		literal = "literal-*[1].txt" // Windows file names cannot contain '*'.
+		literal = "literal-*[1]\nline.txt" // Windows file names cannot contain '*' or a newline.
 	}
 	writeFile(t, filepath.Join(wt, literal), "literal")
 	writeFile(t, filepath.Join(wt, ".workspace", "notes.md"), "excluded workspace")
@@ -246,15 +246,15 @@ func TestSnapshotOperationTreeReuseAndExclusions(t *testing.T) {
 	if got := string(mustReadMaterial(t, m, sessionA, first.Commit, "internal-link", 0)); got != "a.txt" {
 		t.Fatalf("symlink material should store link text, got %q", got)
 	}
-	entries := gitRaw(t, "", "--git-dir="+filepath.Join(m.sessionDir(sessionA), "repo.git"), "ls-tree", "-r", "--name-only", first.Commit)
+	entries := "\x00" + gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "ls-tree", "-rz", "--name-only", first.Commit)
 	for _, forbidden := range []string{".workspace", ".kk-studio", "node_modules", "build-output", "ignored.log"} {
 		if strings.Contains(entries, forbidden) {
 			t.Fatalf("snapshot included excluded %s: %s", forbidden, entries)
 		}
 	}
 	for _, expected := range []string{"a.txt", "dir/name with space.txt", literal, "internal-link"} {
-		if !strings.Contains(entries, expected) {
-			t.Fatalf("snapshot missing %s: %s", expected, entries)
+		if !strings.Contains(entries, "\x00"+expected+"\x00") {
+			t.Fatalf("snapshot missing %q: %q", expected, entries)
 		}
 	}
 

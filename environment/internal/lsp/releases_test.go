@@ -60,6 +60,30 @@ func TestPinnedReleases(t *testing.T) {
 }
 
 var releaseDownloadDir = flag.String("lsp-download-dir", "", "stage pinned Linux amd64 LSP archives")
+var localTurnDataDir = flag.String("lsp-local-turn-data-dir", "", "install the pinned TypeScript package into a Local-turn test Daemon card")
+
+// The Web production-chain fixture uses a verified release, staged before the CLI query.
+func TestStageTypeScriptForLocalTurn(t *testing.T) {
+	if *localTurnDataDir == "" {
+		t.Skip("requires a Local-turn fixture card")
+	}
+	const id = "typescript-language-server"
+	a, ok := releaseAssets(id)[currentPlatform]
+	node := os.Getenv("KK_LSP_TEST_NODE")
+	if !ok || !filepath.IsAbs(*localTurnDataDir) || !filepath.IsAbs(node) || !isExecutable(node) {
+		t.Fatal("a supported release, absolute fixture card and trusted Node executable are required")
+	}
+	archives := t.TempDir()
+	downloadPinnedArchive(t, archives, a)
+	service := testLocal(t, LocalOptions{
+		DataDir: *localTurnDataDir, HTTPClient: &http.Client{Transport: releaseFiles(archives)},
+		TrustedTools: map[string]string{"kk-node": node},
+	}, nil, localManifest())
+	info, changed, err := service.Install(t.Context(), id)
+	if err != nil || !changed || info.Status != available || info.Source != managedSource {
+		t.Fatalf("stage managed TypeScript package: %+v %v", info, err)
+	}
+}
 
 // Only the download phase inherits the host's outbound network settings.
 func TestDownloadLinuxReleaseArchives(t *testing.T) {
@@ -75,21 +99,26 @@ func TestDownloadLinuxReleaseArchives(t *testing.T) {
 			continue
 		}
 		t.Run(item.server.ID, func(t *testing.T) {
-			if !a.valid() {
-				t.Fatal("invalid pinned asset")
-			}
-			path := filepath.Join(*releaseDownloadDir, filepath.Base(a.URL))
-			cmd := exec.CommandContext(t.Context(), "/usr/bin/curl", "-qfSsL",
-				"--proto", "=https", "--proto-redir", "=https", "--retry", "3",
-				"--connect-timeout", "15", "--retry-max-time", "300", "--max-time", "240",
-				"--output", path, a.URL)
-			if output, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("download: %v\n%s", err, output)
-			}
-			if digest, err := fileDigest(t.Context(), path); err != nil || digest != a.SHA256 {
-				t.Fatalf("archive SHA-256 verification failed: %v", err)
-			}
+			downloadPinnedArchive(t, *releaseDownloadDir, a)
 		})
+	}
+}
+
+func downloadPinnedArchive(t *testing.T, dir string, a asset) {
+	t.Helper()
+	if !a.valid() {
+		t.Fatal("invalid pinned asset")
+	}
+	path := filepath.Join(dir, filepath.Base(a.URL))
+	cmd := exec.CommandContext(t.Context(), "/usr/bin/curl", "-qfSsL",
+		"--proto", "=https", "--proto-redir", "=https", "--retry", "3",
+		"--connect-timeout", "15", "--retry-max-time", "300", "--max-time", "240",
+		"--output", path, a.URL)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("download: %v\n%s", err, output)
+	}
+	if digest, err := fileDigest(t.Context(), path); err != nil || digest != a.SHA256 {
+		t.Fatalf("archive SHA-256 verification failed: %v", err)
 	}
 }
 

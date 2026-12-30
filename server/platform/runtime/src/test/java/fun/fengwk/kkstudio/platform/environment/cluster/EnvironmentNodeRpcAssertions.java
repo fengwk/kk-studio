@@ -12,11 +12,24 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 public final class EnvironmentNodeRpcAssertions {
   private EnvironmentNodeRpcAssertions() {}
 
+  public static void registerRuntimeHandlers(
+      NodeRpc rpc, EnvironmentOwnerRoutes nodes, EnvironmentUpdateService updates) {
+    registerHandlers(rpc, nodes, mock(EnvironmentDaemonServer.class), updates);
+  }
+
   public static void registerDaemonGrantHandlers(
       NodeRpc rpc, EnvironmentOwnerRoutes nodes, EnvironmentDaemonServer daemonServer) {
+    registerHandlers(rpc, nodes, daemonServer, mock(EnvironmentUpdateService.class));
+  }
+
+  private static void registerHandlers(
+      NodeRpc rpc,
+      EnvironmentOwnerRoutes nodes,
+      EnvironmentDaemonServer daemonServer,
+      EnvironmentUpdateService updates) {
     new EnvironmentNodeRpcHandler(
         rpc,
-        mock(EnvironmentUpdateService.class),
+        updates,
         nodes,
         daemonServer,
         mock(EnvironmentHostRoutes.class),

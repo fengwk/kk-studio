@@ -316,8 +316,6 @@ class LocalStepProjectorTest {
             .hashCode());
     var outcome = new LocalStepFrame.Outcome("completed", null, null);
     assertEquals(outcome, new LocalStepAction.Finish(outcome).outcome());
-    assertNotNull(new LocalStepAction.EnterWaiting());
-    assertNotNull(new LocalStepAction.Resume());
     assertNull(new LocalStepAction.WriteReceipt(null).receipt());
     var compact = new LocalStepFrame.Compaction("e", 1, "native", null, null, null);
     assertEquals(compact, new LocalStepAction.WriteCompaction(compact).frame());

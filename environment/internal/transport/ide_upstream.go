@@ -104,14 +104,13 @@ func validHeaderName(s string) bool {
 
 type ideUpstreamAddressKey struct{}
 
-func newIDEUpstreamRequest(ctx context.Context, method string, headers http.Header, body io.Reader, up ViewUpstream) (*http.Request, error) {
+func newIDEUpstreamRequest(ctx context.Context, method string, body io.Reader, up ViewUpstream) (*http.Request, error) {
 	addr := net.JoinHostPort(strings.Trim(up.Host, "[]"), strconv.Itoa(up.Port))
 	ctx = context.WithValue(ctx, ideUpstreamAddressKey{}, addr)
 	req, err := http.NewRequestWithContext(ctx, method, "http://"+addr+up.Path, body)
 	if err != nil || req.URL.Host != addr {
 		return nil, fmt.Errorf("invalid IDE request")
 	}
-	req.Header = cloneEndToEndHeaders(headers)
 	for k, vals := range up.Headers {
 		for _, v := range vals {
 			req.Header.Add(k, v)

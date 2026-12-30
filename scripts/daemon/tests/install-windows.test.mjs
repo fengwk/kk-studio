@@ -536,13 +536,17 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
     assertIncludesAll(functionBody('Read-UpgradeRecoveryJournal'), [
       'transaction.json', 'Throw-Failure "更新恢复记录无效；原子任务与事务文件均予以保留。"',
     ])
+    assert.match(functionBody('Get-RecoveryPowerShell'),
+      /Join-Path \$env:SystemRoot "System32\\WindowsPowerShell\\v1\.0\\powershell\.exe"/)
     assertIncludesAll(functionBody('Register-UpgradeRecoveryTask'), [
+      '$powerShell = Get-RecoveryPowerShell', 'New-ScheduledTaskAction -Execute $powerShell',
       'New-ScheduledTaskTrigger -AtLogOn', '-RestartCount 10', '-RestartInterval (New-TimeSpan -Minutes 1)',
       'New-ScheduledTaskTrigger -Once', '-RepetitionDuration (New-TimeSpan -Days 1)', '-Trigger @($logon, $watch)',
       'managed-recovery.ps1', 'Register-ScheduledTask -TaskName $script:RecoveryTaskName',
     ])
     assertIncludesAll(functionBody('Assert-ManagedRecoveryTask'), [
       '$Task.Description -cne $script:RecoveryTaskDescription', '$expectedArguments', '$script:CurrentSid',
+      '$expectedExecutable = Get-RecoveryPowerShell', '.Equals($expectedExecutable, [StringComparison]::OrdinalIgnoreCase)',
     ])
     assertIncludesAll(functionBody('Restore-ManagedCodeState'), [
       '$script:Upgrade.StateDirectory', 'daemon.json', 'Get-ManagedCodeStatePaths', 'Publish-PrivateFile',

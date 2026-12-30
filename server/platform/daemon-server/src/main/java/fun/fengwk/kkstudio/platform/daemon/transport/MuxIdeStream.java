@@ -54,7 +54,7 @@ public final class MuxIdeStream implements EnvironmentIdeStream.Exchange {
     }
     IdeStreamResponse response = IdeStreamResponse.parseFrom(payload);
     int status = response.getStatus();
-    if (status < 200 || status > 599 || status == 101) {
+    if (status < 200 || status > 599) {
       throw new IOException("Invalid IDE response status");
     }
     return response;

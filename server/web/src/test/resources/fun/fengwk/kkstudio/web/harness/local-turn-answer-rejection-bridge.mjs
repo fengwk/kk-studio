@@ -81,7 +81,10 @@ bridge.on('close', code => {
   if (existsSync(hold)) {
     appendFileSync(join(fixtureCwd, 'fixture-exit-held'), 'closed\n');
     const release = setInterval(() => {
-      if (!existsSync(hold)) clearInterval(release);
+      if (!existsSync(hold)) {
+        clearInterval(release);
+        process.stdout.write('', () => process.exit(process.exitCode));
+      }
     }, 20);
     setTimeout(() => process.exit(74), 60000).unref();
   }
