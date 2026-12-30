@@ -36,8 +36,11 @@ import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaElement;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransferPhase;
@@ -58,8 +61,8 @@ import fun.fengwk.kkstudio.platform.pluginhost.resource.PluginResourceScope;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
@@ -68,6 +71,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -89,9 +93,9 @@ class PluginCallOperationTest {
   private final StorageBlobManager blobManager = mock(StorageBlobManager.class);
   private final GlobalStorageToolResultHistoryMaterializer materializer =
       mock(GlobalStorageToolResultHistoryMaterializer.class);
+  private final StorageFileGrants grants = mock(StorageFileGrants.class);
   private final PluginExecutionStorage storage =
-      new PluginExecutionStorage(
-          uploadService, blobManager, materializer, mock(SessionBlobRefManager.class));
+      new PluginExecutionStorage(uploadService, blobManager, materializer, grants);
   private final Long actor = nextId();
   private final Long session = nextId();
   private final List<PluginCallOperation> operations = new ArrayList<>();
@@ -207,17 +211,34 @@ class PluginCallOperationTest {
               return PluginTool.Result.failure("failed");
             });
 
-    var result =
-        operation(registry("my.plugin"))
-            .execute(
-                execution(),
-                List.of("my.plugin.run", "--args", "{}"),
-                "control-invocation-id",
-                null,
-                null,
-                authorized::get);
+    var execution = execution();
+    Long executionId = 9_007_199_254_740_993L;
+    var dispatch =
+        new ExecutionOperations(
+            id ->
+                executionId.equals(id) && authorized.get()
+                    ? Optional.of(execution)
+                    : Optional.empty(),
+            List.of(operation(registry("my.plugin"))));
+    var source = EnvironmentId.of(execution.environment());
+    var call =
+        ExecutionCall.newBuilder()
+            .setOperation("plugin.call")
+            .setExecution(
+                ExecutionIdentity.newBuilder()
+                    .setExecutionId(executionId)
+                    .setControlId(execution.controlId())
+                    .setCwd(execution.cwd()))
+            .addAllArgs(List.of("my.plugin.run", "--args", "{}"))
+            .build();
 
-    assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, result.getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        dispatch.handle(source, "control-invocation-id", call).getErrorCode());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        dispatch.handle(source, "revoked-invocation-id", call).getErrorCode());
+    verify(tool).execute(any());
   }
 
   @Test
@@ -284,12 +305,23 @@ class PluginCallOperationTest {
             execution,
             List.of("my.plugin.run"),
             "invoke-wrong-execution",
-            UUID.randomUUID(),
+            nextId(),
             transfer(operationId, PluginTransferPhase.PLUGIN_TRANSFER_INVOKE),
             () -> true);
+    var otherActor =
+        new ExecutionLookup.Execution(
+            execution.controlId(),
+            nextId(),
+            execution.session(),
+            execution.rootSession(),
+            execution.rootThread(),
+            execution.space(),
+            execution.environment(),
+            execution.cwd(),
+            execution.agent());
     var wrongActor =
         operation.execute(
-            execution(nextId(), nextId()),
+            otherActor,
             List.of("my.plugin.run"),
             "invoke-wrong-actor",
             executionId,
@@ -496,6 +528,7 @@ class PluginCallOperationTest {
     var outputUpload = nextId();
     var blobId = nextId();
     var stable = resource(ResourceRef.sessionResourceUri(FILE_TOKEN));
+    when(grants.resolve(FILE_TOKEN)).thenReturn(Optional.of(blobId));
     when(materializer.materialize(eq(session), eq("plugin-execution"), any()))
         .thenReturn(new ToolResult("plugin-execution", List.of(stable), false, "{}"));
     var blob = new StorageBlob();
@@ -536,6 +569,7 @@ class PluginCallOperationTest {
     order.verify(uploadService).delete(outputUpload);
     verify(uploadService).delete(outputUpload);
     verify(uploadService).delete(INPUT_UPLOAD);
+    verify(grants).resolve(FILE_TOKEN);
     verify(blobManager).presignOriginalUrl(blobId);
   }
 
