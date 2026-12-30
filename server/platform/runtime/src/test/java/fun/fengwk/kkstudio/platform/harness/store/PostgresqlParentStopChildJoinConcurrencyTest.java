@@ -942,7 +942,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                         new StopCommand(
                             fixture.parentThreadId(),
                             UUID.randomUUID(),
-                            fixture.parentVersion() - 1))));
+                            fixture.parentVersion()))));
     assertEquals(DomainErrorCode.CONFLICT, conflict.code());
     assertEquals(HarnessConflictReason.STALE_VERSION.name(), conflict.reason());
 

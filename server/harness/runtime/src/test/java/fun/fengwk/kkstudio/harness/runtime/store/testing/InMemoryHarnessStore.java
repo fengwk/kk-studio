@@ -168,13 +168,12 @@ public class InMemoryHarnessStore implements HarnessStore {
       hook.run();
     }
     ArrayList<Runnable> pending = new ArrayList<>();
-    afterCommitActions.set(pending);
     T result;
     synchronized (monitor) {
       if (inTransaction) {
-        afterCommitActions.remove();
         throw new IllegalStateException("nested transactions are not supported");
       }
+      afterCommitActions.set(pending);
       inTransaction = true;
       transactionCount++;
       try {
@@ -185,14 +184,13 @@ public class InMemoryHarnessStore implements HarnessStore {
           committed = tx.state();
         } catch (RuntimeException | Error error) {
           tx.close();
-          afterCommitActions.remove();
           throw error;
         }
       } finally {
+        afterCommitActions.remove();
         inTransaction = false;
       }
     }
-    afterCommitActions.remove();
     for (Runnable action : pending) {
       action.run();
     }
