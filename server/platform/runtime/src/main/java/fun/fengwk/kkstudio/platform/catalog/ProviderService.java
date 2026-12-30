@@ -72,7 +72,7 @@ public class ProviderService {
     if (createDTO == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
     }
-    Mutation mutation = mutation(createDTO, null);
+    Mutation mutation = mutation(createDTO);
     return insertProvider(ownerUserId, mutation, createCredential(createDTO.getCredential()));
   }
 
@@ -117,7 +117,7 @@ public class ProviderService {
     if (spec == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
     }
-    spec.setBaseUrl(mutation(spec, null).baseUrl());
+    spec.setBaseUrl(mutation(spec).baseUrl());
   }
 
   /** Owner-scoped CAS delete; reject while a model references this provider. */
@@ -251,26 +251,11 @@ public class ProviderService {
     return value;
   }
 
-  private static DomainException typeConflict(
-      String name, ProviderType current, ProviderType requested) {
-    return DomainException.conflict(
-        "PROVIDER_TYPE_IMMUTABLE",
-        "provider "
-            + name
-            + " was created as "
-            + current.wireValue()
-            + " and cannot become "
-            + requested.wireValue());
-  }
-
-  private Mutation mutation(ProviderCreateDTO properties, ProviderType fixedType) {
+  private Mutation mutation(ProviderCreateDTO properties) {
     String name = requireName(properties.getName());
     ProviderType providerType = properties.getProviderType();
     if (providerType == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " providerType is required");
-    }
-    if (fixedType != null && fixedType != providerType) {
-      throw typeConflict(name, fixedType, providerType);
     }
     return mutation(
         name,
@@ -294,14 +279,13 @@ public class ProviderService {
   }
 
   private Mutation mutation(
-      String canonicalName,
+      String name,
       ProviderType providerType,
       String rawDescription,
       String rawBaseUrl,
       Long modelCallTimeoutMillis,
       Long modelCallIdleTimeoutMillis,
       List<Integer> modelHttpRetryStatusCodes) {
-    String name = canonicalName == null ? null : requireName(canonicalName);
     String description = editableSupport.trimToNull(rawDescription);
     String baseUrl = editableSupport.trimToNull(rawBaseUrl);
     editableSupport.validateMaxLength(RESOURCE, "baseUrl", baseUrl, BASE_URL_MAX_LENGTH);

@@ -72,11 +72,21 @@ describe('managed Unix upgrade connection gate', () => {
       assert.ok(existsSync(path.join(fixture.envRoot, 'lib/kk-cli')))
     }))
 
-  it('updates an unloaded LaunchAgent without trying to boot it out', { skip: HOST_OS !== 'Darwin' }, () =>
+  it('updates and uninstalls an unloaded LaunchAgent without trying to boot it out', { skip: HOST_OS !== 'Darwin' }, () =>
     withUpgrade(({ fixture, update }) => {
-      unlinkSync(path.join(fixture.state, 'active'))
+      const active = path.join(fixture.state, 'active')
+      assert.ok(existsSync(fixture.unitPath))
+      unlinkSync(active)
       const result = update()
       assert.equal(result.status, 0, result.stderr)
+
+      unlinkSync(active)
+      const uninstalled = fixture.run(['uninstall', '--env', SELECTOR])
+      assert.equal(uninstalled.status, 0, uninstalled.stderr)
+      assert.ok(!existsSync(fixture.unitPath))
+      assert.ok(!existsSync(path.join(fixture.envRoot, 'lib')))
+      assert.ok(existsSync(path.join(fixture.envRoot, 'daemon.json')))
+      assert.ok(existsSync(path.join(fixture.envRoot, 'daemon.token')))
       const commands = readFileSync(path.join(fixture.state, 'commands'), 'utf8')
       assert.doesNotMatch(commands, /bootout|kickstart/)
     }))

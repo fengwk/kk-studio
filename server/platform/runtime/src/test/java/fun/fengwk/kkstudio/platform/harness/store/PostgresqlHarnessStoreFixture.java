@@ -99,7 +99,10 @@ final class PostgresqlHarnessStoreFixture {
 
   static NotificationBus notificationBus(DataSource dataSource) {
     return new PostgresNotificationBus(
-        new JdbcTemplate(dataSource), () -> Duration.ofSeconds(1), () -> Duration.ofSeconds(1));
+        new JdbcTemplate(dataSource),
+        Set.of(),
+        () -> Duration.ofSeconds(1),
+        () -> Duration.ofSeconds(1));
   }
 
   private static final AtomicLong FIXTURE_IDS = new AtomicLong(100_000);

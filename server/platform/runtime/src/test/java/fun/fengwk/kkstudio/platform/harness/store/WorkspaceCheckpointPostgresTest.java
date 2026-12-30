@@ -62,6 +62,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -864,7 +865,7 @@ class WorkspaceCheckpointPostgresTest {
     ScheduledExecutorService poller = Executors.newSingleThreadScheduledExecutor();
     PostgresNotificationBus bus =
         new PostgresNotificationBus(
-            jdbc, () -> Duration.ofMillis(100), () -> Duration.ofMillis(200));
+            jdbc, Set.of(), () -> Duration.ofMillis(100), () -> Duration.ofMillis(200));
     // Poll interval 30s and fence fallback 5s: finishing within 3s can only come from completion
     // wake.
     HarnessWorkDispatcherConfig config =

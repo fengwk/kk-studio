@@ -292,6 +292,38 @@ func TestPeerSessionWaitersSeeInboundRegistrationDuringRelayDial(t *testing.T) {
 	two.release()
 }
 
+func TestInboundPeerRegistrationSignalsBackoffWait(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	local, remote := net.Pipe()
+	inbound, peer := relayTestOuter(t, ctx, local, remote)
+	defer inbound.Close()
+	defer peer.Close()
+	key := peerDialTestKey(t).Public
+	changed := make(chan struct{})
+	connection := &ControlConnection{ctx: ctx}
+	connection.peerDialState.peers = map[string]*peerDialEntry{
+		string(key): {key: key, changed: changed},
+	}
+	if err := connection.applyGrantUpdate(&protocol.GrantUpdate{
+		Sequence: 1,
+		Grants:   []*protocol.Grant{{Key: &protocol.GrantKey{SubjectKey: key}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	connection.registerPeer(inbound, key, peerRelay, false)
+	// A backoff waiter holds this exact channel; do not rely on timers or polling.
+	select {
+	case <-changed:
+		if session, _ := connection.currentPeer(key); session != inbound {
+			t.Fatal("notification did not publish the inbound session")
+		}
+	default:
+		t.Fatal("inbound registration did not notify the backoff waiter")
+	}
+}
+
 func TestIsTargetChangedRequiresRefusedStreamReason(t *testing.T) {
 	if !isTargetChanged(&mux.Error{Code: mux.RefusedStream, Reason: "TARGET_CHANGED"}) {
 		t.Fatal("TARGET_CHANGED refusal was not recognized")

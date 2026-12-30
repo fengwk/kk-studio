@@ -101,11 +101,12 @@ function assertNativeFile(label, filename, path, expected, managedResource) {
   assert(path.startsWith(prefix), path);
   if (managedResource) {
     const segments = path.slice(prefix.length).split('/');
-    assert.equal(segments.length, 3, path);
+    assert.equal(segments.length, 4, path);
     assert.match(segments[0], /^[0-9a-f-]{36}$/u);
-    assert.match(segments[1], /^[0-9a-f-]{36}$/u);
-    assert.equal(filename, segments[2]);
-    assert.match(filename, /^resource-[0-9a-f-]{36}$/u);
+    assert.match(segments[1], /^[1-9][0-9]*$/u);
+    assert.match(segments[2], /^[0-9a-f-]{36}$/u);
+    assert.equal(filename, segments[3]);
+    assert.match(filename, /^resource-[1-9][0-9]*$/u);
   }
   appendFileSync('fixture-native-attachments', `${label}:${filename}:${expected.trimEnd()}\n`);
 }
@@ -227,27 +228,27 @@ if (basename(process.argv[1]) === 'opencode' && process.argv[2] === '--help') {
           const config = JSON.parse(readFileSync('fixture-cli-operations.json', 'utf8'));
           const invoke = (...argv) => execFileSync('kk-cli', argv, { encoding: 'utf8' });
           const results = {
-            spaceInspect: invoke('space', 'inspect'),
-            sessionHistory: invoke('session', 'history'),
-            environmentList: invoke('env', 'list'),
+            spaceShow: invoke('--json', 'space', 'show'),
+            threadHistory: invoke('--json', 'thread', 'history'),
+            environmentList: invoke('--json', 'space', 'list', 'environments'),
             environmentExec: invoke(
-              'env', 'exec', '--env', config.targetEnvironment, '--workdir', config.targetWorkdir,
+              'env', 'exec', config.targetEnvironment, '--cwd', config.targetWorkdir,
               '--', 'sh', '-c', 'printf "fixture-remote-exec\\n"',
             ),
             environmentCopy: invoke(
-              'env', 'cp', '--from', config.sourceEnvironment, '--to', config.targetEnvironment,
-              config.sourceFile, config.targetFile,
+              '--json', 'env', 'cp', '--from', config.sourceEnvironment, '--to', config.targetEnvironment,
+              '--src', config.sourceFile, '--dst', config.targetFile,
             ),
-            pluginList: invoke('plugin', 'list'),
+            mcpList: invoke('--json', 'mcp', 'list'),
           };
           writePrivateFile('fixture-cli-results.json', JSON.stringify(results));
         }
         if (resume) {
           assert.equal(input, 'fixture input');
         } else {
-          assert.match(readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8'), /You are working in a shared ChatSpace/u);
-          assert(!input.includes('You are working in a shared ChatSpace'));
-          assert.match(input, /fixture input(?:\nAttached file: start-note\.txt\nAttached file: resource-[0-9a-f-]{36}\nAttachments:\n- "start-note\.txt": "[^"]+"\n- "resource-[0-9a-f-]{36}": "[^"]+")?$/u);
+          assert.match(readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8'), /kk-cli space show/u);
+          assert(!input.includes('kk-cli space show'));
+          assert.match(input, /fixture input(?:\nAttached file: start-note\.txt\nAttached file: resource-[1-9][0-9]*\nAttachments:\n- "start-note\.txt": "[^"]+"\n- "resource-[1-9][0-9]*": "[^"]+")?$/u);
           const historyPath = input.match(/^Handoff history file: (.+)$/mu)?.[1];
           const history = historyPath && JSON.parse(historyPath);
           if (existsSync('fixture-missing-history') || existsSync('fixture-expect-handoff')) {

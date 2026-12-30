@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { ApplicationEventManager } from '@/platform/app-events/manager'
-import type { InteractionDTO, InteractionPageDTO } from '@/shared/api/generated/contracts'
+import type { InteractionDTO, InteractionLocalQuestion, InteractionPageDTO } from '@/shared/api/generated/contracts'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { interactionActionId } from '@/shared/lib/interactions'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
@@ -15,17 +15,20 @@ export type InteractionConflictOutcome = 'resolved' | 'pending' | 'unverified'
  * 的待处理列表判断该事项的去向：任何已刷新的列表仍包含它就是 `pending`；所有已刷新的列表都
  * 不含它、且覆盖该事项的查询返回完整首屏（`nextCursor` 为空）才判定 `resolved`；没有本次回读证据
  * （列表未刷新、全部被截断或读取失败）则是 `unverified`，由调用方保留只读围栏。
+ * Local 问卷只接受本次回读明确确认尚可作答的投影，不以列表缺席判定结果。
  */
 export async function reconcileInteractionConflict({
   queryClient,
   applicationEvents,
   threadId,
   toolInvocationId,
+  localQuestion,
 }: {
   queryClient: QueryClient
   applicationEvents: ApplicationEventManager
   threadId: string
   toolInvocationId: string
+  localQuestion?: { runId: string; questionId: string }
 }): Promise<InteractionConflictOutcome> {
   const pagesBefore = new Map(
     queryClient
@@ -44,12 +47,23 @@ export async function reconcileInteractionConflict({
   ])
 
   let sawCompletePage = false
+  let sawEditableLocalQuestion = false
   for (const query of queryClient.getQueryCache().findAll({ queryKey: queryKeys.interactions.all })) {
     const refreshedCount = query.state.dataUpdateCount
     const before = pagesBefore.get(query.queryHash)
     const data = query.state.data as InteractionPageDTO | undefined
     // 同一前缀下只有待处理列表分页能回答这个问题（如计数等其他键一律跳过）。
     if (query.queryKey[1] !== 'list' || data == null || refreshedCount <= (before?.count ?? 0)) {
+      continue
+    }
+    if (localQuestion) {
+      const question = data.items.find((item): item is InteractionLocalQuestion => item.type === 'LOCAL_QUESTION'
+        && item.interactionId === toolInvocationId && item.threadId === threadId
+        && item.runId === localQuestion.runId && item.questionId === localQuestion.questionId)
+      if (question) {
+        if (question.answerStatus !== 'UNANSWERED' && question.answerStatus !== 'REJECTED') return 'unverified'
+        sawEditableLocalQuestion = true
+      }
       continue
     }
     if (data.items.some((item: InteractionDTO) => isSameInvocation(item, toolInvocationId))) {
@@ -62,6 +76,7 @@ export async function reconcileInteractionConflict({
       sawCompletePage = true
     }
   }
+  if (sawEditableLocalQuestion) return 'pending'
   return sawCompletePage ? 'resolved' : 'unverified'
 }
 

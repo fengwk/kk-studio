@@ -204,8 +204,8 @@ func TestPrivateShortIPC(t *testing.T) {
 	}
 }
 
-// Verifies one shared loopback session, bounded diagnostics, and convergent close.
-func TestStartDiagnosticsClose(t *testing.T) {
+// Verifies one shared loopback session, draining both process pipes, and convergent close.
+func TestStartDrainsOutputAndCloses(t *testing.T) {
 	root := t.TempDir()
 	cfg := fakeIDEConfig(root)
 	installFakeDistribution(t, root)
@@ -221,10 +221,27 @@ func TestStartDiagnosticsClose(t *testing.T) {
 	if err != nil || *first != *second || first.Host != "127.0.0.1" || first.Port < 1 || first.Cookie != "code-server-session=fake" {
 		t.Fatalf("session = %#v, second = %#v, err = %v", first, second, err)
 	}
-	// A unique final marker prevents a periodic intermediate tail from looking fully drained.
-	wantDiagnostics := fakeProcessDiagnostics()
-	wantDiagnostics = wantDiagnostics[len(wantDiagnostics)-4*1024:]
-	waitForDiagnostics(t, manager, wantDiagnostics)
+	t.Cleanup(func() { _ = manager.Close(context.Background()) })
+	supervisor.mu.Lock()
+	process := supervisor.proc
+	supervisor.mu.Unlock()
+	writes := make(chan error, 2)
+	for _, pipe := range []*io.PipeWriter{process.stdoutW, process.stderrW} {
+		go func() {
+			_, err := io.WriteString(pipe, strings.Repeat("output\n", 16*1024))
+			writes <- err
+		}()
+	}
+	for range 2 {
+		select {
+		case err := <-writes:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-ctx.Done():
+			t.Fatal("code-server output pipe blocked")
+		}
+	}
 	if got := supervisor.count(); got != 1 {
 		t.Fatalf("process starts = %d", got)
 	}
@@ -233,9 +250,6 @@ func TestStartDiagnosticsClose(t *testing.T) {
 	}
 	if manager.Session() != nil {
 		t.Fatal("session remains after stop")
-	}
-	if got := manager.Diagnostics(); got != wantDiagnostics {
-		t.Fatalf("diagnostics after stop length = %d, want %d", len(got), len(wantDiagnostics))
 	}
 	if _, err := manager.EnsureStarted(ctx); err != nil {
 		t.Fatalf("restart after stop: %v", err)
@@ -251,34 +265,6 @@ func TestStartDiagnosticsClose(t *testing.T) {
 	}
 	if _, err := manager.EnsureStarted(ctx); err == nil || err.Error() != "ide service is closed" {
 		t.Fatalf("start after close error = %v", err)
-	}
-}
-
-func waitForDiagnostics(t *testing.T, manager CodeServerManager, want string) {
-	t.Helper()
-	timer := time.NewTimer(10 * time.Second)
-	defer timer.Stop()
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
-	for {
-		got := manager.Diagnostics()
-		if got == want {
-			return
-		}
-		select {
-		case <-ticker.C:
-		case <-timer.C:
-			t.Fatalf("diagnostics length = %d, want %d", len(got), len(want))
-		}
-	}
-}
-
-// Verifies diagnostic bounds count decoded characters rather than UTF-8 bytes.
-func TestDiagnosticTailUsesCharacterLimit(t *testing.T) {
-	var tail diagnosticTail
-	tail.push(strings.Repeat("界", 4*1024+1))
-	if got, want := tail.value.String(), strings.Repeat("界", 4*1024); got != want {
-		t.Fatalf("diagnostic tail has %d bytes, want %d decoded characters", len(got), 4*1024)
 	}
 }
 
@@ -350,7 +336,6 @@ func (s *fakeSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (na
 	}
 	stdoutR, stdoutW := io.Pipe()
 	stderrR, stderrW := io.Pipe()
-	go func() { _, _ = stdoutW.Write([]byte(fakeProcessDiagnostics())) }()
 	password := ""
 	configPath := ""
 	for i, arg := range spec.Args {
@@ -425,10 +410,6 @@ func (s *fakeSupervisor) lastSessionSocket(t *testing.T) string {
 }
 
 func intPointer(value int) *int { return &value }
-
-func fakeProcessDiagnostics() string {
-	return strings.Repeat("diagnostic", 800) + "\nDIAGNOSTIC_STREAM_COMPLETE\n"
-}
 
 type fakeProcess struct {
 	pid              int

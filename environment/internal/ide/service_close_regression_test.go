@@ -138,6 +138,15 @@ func TestRevocationCanContinueAfterNativeCloseFailure(t *testing.T) {
 }
 
 func TestDirectoryConfirmationAfterConnectionRelease(t *testing.T) {
+	testDirectoryConfirmationAndRelease(t, false)
+}
+
+func TestConnectionReleaseAfterDirectoryConfirmation(t *testing.T) {
+	testDirectoryConfirmationAndRelease(t, true)
+}
+
+func testDirectoryConfirmationAndRelease(t *testing.T, confirmFirst bool) {
+	t.Helper()
 	f := newExpiryFixture(t)
 	opened, root := f.openRoot()
 	viewID, epoch := opened.GetViewId(), opened.GetBindingEpoch()
@@ -161,33 +170,57 @@ func TestDirectoryConfirmationAfterConnectionRelease(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("directory change was not delivered")
 	}
-	if reply := f.service.HandleCommand(ctx, &protocol.IdeCommand{
-		Action: protocol.IdeAction_RELEASE_CONNECTION, EventNodeId: opened.EventNodeId,
-		ConnectionId: opened.ConnectionId, ExpectedDaemonInstanceId: change.ExpectedDaemonInstanceId,
-	}); !reply.GetOk() {
-		t.Fatalf("release = %v", reply)
-	}
-	select {
-	case reply := <-changed:
-		if reply.GetOk() || reply.GetCode() != "OUTCOME_UNKNOWN" {
-			t.Fatalf("change after release = %v", reply)
+	release := func() {
+		if reply := f.service.HandleCommand(ctx, &protocol.IdeCommand{
+			Action: protocol.IdeAction_RELEASE_CONNECTION, EventNodeId: opened.EventNodeId,
+			ConnectionId: opened.ConnectionId, ExpectedDaemonInstanceId: change.ExpectedDaemonInstanceId,
+		}); !reply.GetOk() {
+			t.Fatalf("release = %v", reply)
 		}
-	case <-ctx.Done():
-		t.Fatal("release did not stop the caller's wait")
 	}
-	reconciled := make(chan struct{})
-	f.bridge.OnDirectoryReconciled(func(id string, epoch int64, operation, directory string) {
-		f.service.reconcileDirectoryChange(id, epoch, operation, directory)
-		close(reconciled)
-	})
-	if target, status, message := f.bridge.admitStream(viewID, epoch, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", []string{next}); target == nil {
-		t.Fatalf("target admission: %d %s", status, message)
+	confirm := func() {
+		if target, status, message := f.bridge.admitStream(viewID, epoch, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", []string{next}); target == nil {
+			t.Fatalf("target admission: %d %s", status, message)
+		}
 	}
-	select {
-	case <-reconciled:
-	case <-ctx.Done():
-		t.Fatal("confirmed directory did not reconcile")
+	awaitChange := func(wantCode string) {
+		select {
+		case reply := <-changed:
+			if reply.GetOk() || reply.GetCode() != wantCode {
+				t.Fatalf("released change = %v, want %s", reply, wantCode)
+			}
+		case <-ctx.Done():
+			t.Fatal("released change did not settle")
+		}
 	}
+	if confirmFirst {
+		func() {
+			// Keep the on-disk commit behind release even though the bridge has confirmed.
+			f.service.workspaceMu.Lock()
+			defer f.service.workspaceMu.Unlock()
+			confirm()
+			release()
+		}()
+		awaitChange("VIEW_GONE")
+	} else {
+		release()
+		awaitChange("OUTCOME_UNKNOWN")
+		reconciled := make(chan struct{})
+		f.bridge.OnDirectoryReconciled(func(id string, epoch int64, operation, directory string) {
+			f.service.reconcileDirectoryChange(id, epoch, operation, directory)
+			close(reconciled)
+		})
+		confirm()
+		select {
+		case <-reconciled:
+		case <-ctx.Done():
+			t.Fatal("confirmed directory did not reconcile")
+		}
+	}
+	if state := f.service.GetViewState(viewID); state.GetDirectory() != next || !state.GetBindingReleased() {
+		t.Fatalf("released view did not persist the confirmed directory: %v", state)
+	}
+	assertWorkspaceFolder(t, opened.GetWorkspacePath(), next)
 	resume := openCommandForTest(next, viewID, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(epoch)

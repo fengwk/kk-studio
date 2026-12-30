@@ -11,10 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/native"
@@ -55,7 +53,6 @@ type BridgeCredentials struct {
 type CodeServerManager interface {
 	EnsureStarted(context.Context) (*CodeServerSession, error)
 	Session() *CodeServerSession
-	Diagnostics() string
 	Stop(context.Context) error
 	Close(context.Context) error
 	RegisterView(context.Context, string, int64, string) (*ManagedViewInspection, error)
@@ -103,7 +100,6 @@ type codeServerManager struct {
 	listeners                  []func(uint64)
 	failureListeners           []func(uint64, error)
 	activeWatchers             map[chan struct{}]struct{}
-	diagnostics                diagnosticTail
 }
 
 // NewCodeServerManager creates a lazy, restartable manager backed by the native supervisor.
@@ -312,8 +308,8 @@ func (m *codeServerManager) launchProcess(ctx context.Context, start *preparedSt
 	closed = m.closed
 	aborted := closed || m.intentional
 	m.mu.Unlock()
-	go m.drain(process.Stdout())
-	go m.drain(process.Stderr())
+	go drainCodeServerOutput(process.Stdout())
+	go drainCodeServerOutput(process.Stderr())
 	go m.watchExit(process, generation, watcherDone)
 	if aborted {
 		cause := ErrCancelled
@@ -434,12 +430,6 @@ func (m *codeServerManager) Session() *CodeServerSession {
 	return cloneSession(m.session)
 }
 
-func (m *codeServerManager) Diagnostics() string {
-	m.diagnostics.mu.Lock()
-	defer m.diagnostics.mu.Unlock()
-	return m.diagnostics.value.String()
-}
-
 func (m *codeServerManager) Stop(ctx context.Context) error  { return m.stop(ctx, false) }
 func (m *codeServerManager) Close(ctx context.Context) error { return m.stop(ctx, true) }
 
@@ -546,68 +536,11 @@ func (m *codeServerManager) OnExitFailure(listener func(uint64, error)) {
 	m.mu.Unlock()
 }
 
-func (m *codeServerManager) drain(reader io.Reader) {
-	if reader == nil {
-		return
+// Drain both process pipes to avoid blocking code-server without retaining its output.
+func drainCodeServerOutput(reader io.Reader) {
+	if reader != nil {
+		_, _ = io.Copy(io.Discard, reader)
 	}
-	buffer := make([]byte, 1024)
-	secret := m.bridge.DocumentsToken
-	var partial string
-	for {
-		n, err := reader.Read(buffer)
-		text := partial + string(buffer[:n])
-		partial = ""
-		if secret != "" {
-			text = strings.ReplaceAll(text, secret, "[REDACTED]")
-			if err == nil {
-				// Redact before bounding the diagnostic tail, even when a read
-				// boundary splits the credential.
-				for i := min(len(text), len(secret)-1); i > 0; i-- {
-					if strings.HasSuffix(text, secret[:i]) {
-						text, partial = text[:len(text)-i], text[len(text)-i:]
-						break
-					}
-				}
-			}
-		}
-		if text != "" {
-			m.diagnostics.push(text)
-		}
-		if err != nil {
-			return
-		}
-	}
-}
-
-type diagnosticTail struct {
-	mu    sync.Mutex
-	value strings.Builder
-}
-
-func (d *diagnosticTail) push(value string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	current := d.value.String() + value
-	d.value.Reset()
-	d.value.WriteString(diagnosticUTF16Tail(current, 4*1024))
-}
-
-func diagnosticUTF16Tail(value string, limit int) string {
-	units := 0
-	start := len(value)
-	for start > 0 {
-		r, size := utf8.DecodeLastRuneInString(value[:start])
-		runeUnits := 1
-		if r > 0xffff {
-			runeUnits = 2
-		}
-		if units+runeUnits > limit {
-			break
-		}
-		units += runeUnits
-		start -= size
-	}
-	return value[start:]
 }
 
 func cloneSession(session *CodeServerSession) *CodeServerSession {

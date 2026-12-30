@@ -590,7 +590,7 @@ class ChatSpaceMemberRevocationTurnPostgresIntegrationTest extends WebPostgresTe
             """
             select a.space_id
             from harness_thread_command c
-            join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as uuid)
+            join harness_control_authorization a on a.control_id = cast(c.payload ->> 'identity' as bigint)
             where c.thread_id = ? and c.kind = 'USER_MESSAGE'
             """,
             Long.class,

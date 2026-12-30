@@ -302,6 +302,69 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 	}
 }
 
+func TestUnixRunnerDistinguishesTerminalHistoryFromActiveRecovery(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires a Unix update runner")
+	}
+	for _, tc := range []struct {
+		name, phase, online string
+		sameOperation       bool
+		wantFailure         bool
+	}{
+		{name: "committed", phase: "committed", wantFailure: true},
+		{name: "rollback online", phase: "rolled-back", online: "true", wantFailure: true},
+		{name: "rollback offline", phase: "rolled-back", online: "false", wantFailure: true},
+		{name: "rollback awaiting observation", phase: "rolled-back", online: "pending"},
+		{name: "unpublished rollback result", phase: "rolled-back"},
+		{name: "active rollback", phase: "rolling-back"},
+		{name: "current rollback", phase: "rolled-back", online: "true", sameOperation: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, work := t.TempDir(), t.TempDir()
+			managedWork := filepath.Join(root, ".work")
+			if err := os.Mkdir(managedWork, 0700); err != nil {
+				t.Fatal(err)
+			}
+			oldID := "55555555-5555-4555-8555-555555555555"
+			id := installerTestOperationID
+			if tc.sameOperation {
+				oldID = id
+			}
+			txnPath := filepath.Join(managedWork, "managed-transaction")
+			txn := "1|" + tc.phase + "|1.2.0|1.1.1|123|test-boot|" + oldID + "|1234\n"
+			if err := os.WriteFile(txnPath, []byte(txn), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.online != "" {
+				body := "failed rollback online=" + tc.online + " target=1.2.0 previous=1.1.1 operationId=" + oldID + "\n"
+				if err := os.WriteFile(filepath.Join(managedWork, "managed-transaction-result"), []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Fail before the installer starts, so only the outer runner can report the job.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "bash", "-c", unixRunner, "runner", work, filepath.Join(work, "install.sh"), root, id, "2.0.0", "0")
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "update receipt permit timed out") {
+				t.Fatalf("expected permit timeout, got %v: %s", err, out)
+			}
+			jobPath := filepath.Join(root, jobFailureName(id))
+			if tc.wantFailure {
+				record, ok := readManagedResult(jobPath)
+				if !ok || record.OperationID != id || record.Target != "2.0.0" || record.Result != "failed" || record.Phase != "job" {
+					t.Fatalf("missing current job failure: %+v", record)
+				}
+			} else if _, err := os.Stat(jobPath); !os.IsNotExist(err) {
+				t.Fatalf("runner should defer to current transaction or active recovery: %v", err)
+			}
+			if body, err := os.ReadFile(txnPath); err != nil || string(body) != txn {
+				t.Fatalf("runner changed the transaction: %q, %v", body, err)
+			}
+		})
+	}
+}
+
 func TestPruneJobFailureFilesBoundsRetention(t *testing.T) {
 	root := t.TempDir()
 	const prefix = ".update-job-"

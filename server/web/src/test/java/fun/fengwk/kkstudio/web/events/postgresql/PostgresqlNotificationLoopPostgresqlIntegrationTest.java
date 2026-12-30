@@ -2,16 +2,29 @@ package fun.fengwk.kkstudio.web.events.postgresql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
+import org.postgresql.PGConnection;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
+import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSource;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeHandler;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
+import fun.fengwk.kkstudio.web.events.ApplicationEventConfiguration;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -19,7 +32,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -91,6 +108,7 @@ class PostgresqlNotificationLoopPostgresqlIntegrationTest {
         PostgresNotificationBus bus =
             new PostgresNotificationBus(
                 new JdbcTemplate(dataSource),
+                Set.of(PostgresqlRealtimeEventSource.CHANNEL),
                 () ->
                     controlListener.get() && failControlPoll.get()
                         ? Duration.ZERO
@@ -100,7 +118,7 @@ class PostgresqlNotificationLoopPostgresqlIntegrationTest {
                   return Duration.ofMinutes(1);
                 })) {
       bus.subscribe(CHANNEL, ignored -> {}, () -> controlListener.set(true));
-      bus.subscribe("harness_realtime", ignored -> {}, realtimeReady::countDown);
+      bus.subscribe(PostgresqlRealtimeEventSource.CHANNEL, ignored -> {}, realtimeReady::countDown);
       bus.start();
 
       // Hold the realtime checkout before releasing control, so the next borrower gets control.
@@ -156,9 +174,108 @@ class PostgresqlNotificationLoopPostgresqlIntegrationTest {
     }
   }
 
+  @Test
+  void webRealtimeTopicsRecoverWhileControlDeliveryIsBlocked() throws Exception {
+    var realtimePids = new LinkedBlockingQueue<Integer>();
+    var resyncs = new LinkedBlockingQueue<String>();
+    var realtimeEvents = new LinkedBlockingQueue<String>();
+    var controlReady = new CountDownLatch(1);
+    var controlBlocked = new CountDownLatch(1);
+    var releaseControl = new CountDownLatch(1);
+    var controlDelivered = new CountDownLatch(1);
+    var settings =
+        new StaticListableBeanFactory(
+            Map.of(
+                "snapshot", SystemSettingsTestFixture.snapshot(SystemSettingsTestFixture.DEFAULT),
+                "handler", mock(SystemSettingsChangeHandler.class)));
+    // Publishing and backend termination use a separate connection, not either LISTEN checkout.
+    var jdbc =
+        new JdbcTemplate(
+            new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+    try (var pool = newDataSource();
+        var bus =
+            new ApplicationEventConfiguration()
+                .notificationBus(
+                    recordRealtimeBackends(pool, realtimePids),
+                    settings.getBeanProvider(SystemSettingsSnapshot.class),
+                    settings.getBeanProvider(SystemSettingsChangeHandler.class))) {
+      bus.subscribe(
+          CHANNEL,
+          payload -> {
+            if (payload.equals("hold")) {
+              controlBlocked.countDown();
+              awaitControlRelease(releaseControl);
+            } else {
+              controlDelivered.countDown();
+            }
+          },
+          controlReady::countDown);
+      String events = PostgresqlRealtimeEventSource.CHANNEL;
+      String catchup = HarnessStreamCatchupService.CHANNEL;
+      bus.subscribe(events, realtimeEvents::add, () -> resyncs.add(events));
+      bus.subscribe(catchup, realtimeEvents::add, () -> resyncs.add(catchup));
+      bus.start();
+      try {
+        assertTrue(controlReady.await(5, TimeUnit.SECONDS));
+        int initialPid = take(realtimePids);
+        assertEquals(Set.of(events, catchup), Set.of(take(resyncs), take(resyncs)));
+        notify("hold");
+        assertTrue(controlBlocked.await(5, TimeUnit.SECONDS));
+        notify("queued");
+
+        assertEquals(
+            Boolean.TRUE,
+            jdbc.queryForObject("select pg_terminate_backend(?)", Boolean.class, initialPid));
+        assertNotEquals(initialPid, take(realtimePids));
+        assertEquals(Set.of(events, catchup), Set.of(take(resyncs), take(resyncs)));
+        jdbc.queryForList("select pg_notify(?, ?)", events, "event-after-reconnect");
+        jdbc.queryForList("select pg_notify(?, ?)", catchup, "catchup-after-reconnect");
+        assertEquals("event-after-reconnect", take(realtimeEvents));
+        assertEquals("catchup-after-reconnect", take(realtimeEvents));
+        assertEquals(1, controlDelivered.getCount());
+      } finally {
+        releaseControl.countDown();
+      }
+      assertTrue(controlDelivered.await(5, TimeUnit.SECONDS));
+    }
+  }
+
+  private static DelegatingDataSource recordRealtimeBackends(
+      HikariDataSource pool, BlockingQueue<Integer> pids) {
+    return new DelegatingDataSource(pool) {
+      @Override
+      public Connection getConnection() throws SQLException {
+        Connection connection = super.getConnection();
+        if (Thread.currentThread().getName().equals("postgresql-notification-realtime")) {
+          pids.add(connection.unwrap(PGConnection.class).getBackendPID());
+        }
+        return connection;
+      }
+    };
+  }
+
+  private static void awaitControlRelease(CountDownLatch release) {
+    try {
+      assertTrue(release.await(30, TimeUnit.SECONDS));
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("control callback interrupted", error);
+    }
+  }
+
+  private static <T> T take(BlockingQueue<T> queue) throws InterruptedException {
+    T value = queue.poll(5, TimeUnit.SECONDS);
+    assertNotNull(value, "expected notification, resync or listener checkout");
+    return value;
+  }
+
   private static PostgresNotificationBus newBus(HikariDataSource dataSource) {
     return new PostgresNotificationBus(
-        new JdbcTemplate(dataSource), () -> Duration.ofSeconds(5), () -> Duration.ofMillis(10));
+        new JdbcTemplate(dataSource),
+        Set.of(),
+        () -> Duration.ofSeconds(5),
+        () -> Duration.ofMillis(10));
   }
 
   private static HikariDataSource newDataSource() {

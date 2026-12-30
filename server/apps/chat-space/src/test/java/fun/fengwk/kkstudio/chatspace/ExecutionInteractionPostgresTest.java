@@ -142,7 +142,8 @@ class ExecutionInteractionPostgresTest {
     jdbc = new JdbcTemplate(dataSource);
     var manager = new JdbcTransactionManager(dataSource);
     var notifications =
-        new PostgresNotificationBus(jdbc, () -> Duration.ofSeconds(1), () -> Duration.ofSeconds(1));
+        new PostgresNotificationBus(
+            jdbc, Set.of(), () -> Duration.ofSeconds(1), () -> Duration.ofSeconds(1));
     store =
         new PostgresqlBuiltinHarnessStore(
             dataSource,

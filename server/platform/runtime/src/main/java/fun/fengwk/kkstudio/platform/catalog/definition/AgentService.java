@@ -220,8 +220,7 @@ public class AgentService {
     }
     Agent agent = requireActiveSnapshotAgent(repository.getById(authorizedOwnerId, agentId));
     configValidator.validateStored(agent);
-    validateSubagentSelection(agent.ownerUserId(), agent);
-    return new AgentRuntime(agent, null, null, subagents(agent), null);
+    return new AgentRuntime(agent, null, null, resolveSubagents(agent), null);
   }
 
   /** Resolves the current Agent and selected model inside the caller's planning transaction. */
@@ -276,24 +275,6 @@ public class AgentService {
     return agent;
   }
 
-  private List<AgentRuntime.SubagentRuntime> subagents(Agent agent) {
-    List<AgentRuntime.SubagentRuntime> subagents = new ArrayList<>();
-    for (Long subagentId : agent.subagentIds()) {
-      Agent subagent = repository.getById(agent.ownerUserId(), subagentId);
-      if (subagent == null || subagent.deleted()) {
-        throw DomainException.conflict(
-            "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
-      }
-      subagents.add(
-          new AgentRuntime.SubagentRuntime(
-              subagent.id(),
-              subagent.name(),
-              subagent.description(),
-              localEnvironmentId(subagent)));
-    }
-    return List.copyOf(subagents);
-  }
-
   private SnapshotSelection selectSnapshot(Agent agent, ExecutionSelection modelOverride) {
     if (modelOverride != null && !agent.driver().equals(modelOverride.driver())) {
       throw DomainException.validation(RESOURCE, "model override does not match Agent driver");
@@ -334,18 +315,13 @@ public class AgentService {
   private AgentRuntime runtime(
       Agent agent, Model model, String variant, ExecutionSelection override) {
     configValidator.validateStored(agent);
-    validateSubagentSelection(agent.ownerUserId(), agent);
-    if (!repository.activeSubagents(agent.ownerUserId(), agent.subagentIds())) {
-      throw DomainException.conflict(
-          "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
-    }
+    List<AgentRuntime.SubagentRuntime> subagents = resolveSubagents(agent);
     if (model != null && model.kind() == ModelKind.GROUP) {
       model =
           model.toBuilder()
               .groupMembers(modelRepository.listGroupMembers(agent.ownerUserId(), model.id()))
               .build();
     }
-    List<AgentRuntime.SubagentRuntime> subagents = subagents(agent);
     ExecutionSelection canonicalOverride = null;
     if (override != null) {
       canonicalOverride = model != null ? BuiltinExecution.of(model.id(), variant) : override;
@@ -505,7 +481,7 @@ public class AgentService {
       Instant createdAt,
       Agent old) {
     name = validateName(name);
-    validateSubagentSelection(
+    resolveSubagents(
         owner, subagents, localEnvironmentId(config), config instanceof AgentConfig.Builtin);
     if (subagents.contains(id)) {
       throw DomainException.validation(RESOURCE, "Agent cannot reference itself as a subagent");
@@ -551,36 +527,46 @@ public class AgentService {
     }
   }
 
-  private void validateSubagentSelection(Long owner, Agent agent) {
-    validateSubagentSelection(
-        owner,
+  private List<AgentRuntime.SubagentRuntime> resolveSubagents(Agent agent) {
+    return resolveSubagents(
+        agent.ownerUserId(),
         agent.subagentIds(),
-        localEnvironmentId(agent),
+        localEnvironmentId(agent.config()),
         agent.config() instanceof AgentConfig.Builtin);
   }
 
-  private void validateSubagentSelection(
+  private List<AgentRuntime.SubagentRuntime> resolveSubagents(
       Long owner, List<Long> ids, Long parentEnvironment, boolean allowSubagents) {
-    if (!allowSubagents && !ids.isEmpty()) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    if (!allowSubagents) {
       throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
     }
+    var active = repository.findActiveSubagents(owner, ids);
     Set<String> names = new HashSet<>();
+    List<AgentRuntime.SubagentRuntime> subagents = new ArrayList<>(ids.size());
     for (Long id : ids) {
-      Agent child = references.requireAgent(owner, id);
+      var child = active.get(id);
+      if (child == null) {
+        throw DomainException.notFound(RESOURCE);
+      }
       String key =
           Normalizer.normalize(child.name(), Normalizer.Form.NFKC).strip().toLowerCase(Locale.ROOT);
       if (!names.add(key)) {
         throw DomainException.validation(
             RESOURCE, "Subagent names must be unique within one parent Agent");
       }
-      Long childEnvironment = localEnvironmentId(child);
+      Long childEnvironment = child.environmentId();
       if (parentEnvironment != null
           && childEnvironment != null
           && !parentEnvironment.equals(childEnvironment)) {
         throw DomainException.validation(
             RESOURCE, "Local subagent Environment must match the parent execution Environment");
       }
+      subagents.add(child);
     }
+    return subagents;
   }
 
   private static List<Long> subagentIds(List<Long> values) {
@@ -615,10 +601,6 @@ public class AgentService {
     if (environments.findOwned(owner, environmentId, false) == null) {
       throw DomainException.validation(RESOURCE, "environmentId is unavailable");
     }
-  }
-
-  private static Long localEnvironmentId(Agent agent) {
-    return localEnvironmentId(agent.config());
   }
 
   private static Long localEnvironmentId(AgentConfig config) {

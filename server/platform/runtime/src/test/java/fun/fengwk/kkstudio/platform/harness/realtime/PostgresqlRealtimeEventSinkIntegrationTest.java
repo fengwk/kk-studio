@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -346,7 +347,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
    */
   static PostgresNotificationBus notificationBus(JdbcTemplate jdbcTemplate) {
     return new PostgresNotificationBus(
-        jdbcTemplate, () -> Duration.ofMillis(100), () -> Duration.ofSeconds(1));
+        jdbcTemplate, Set.of(), () -> Duration.ofMillis(100), () -> Duration.ofSeconds(1));
   }
 
   /** 委托真实 JdbcTemplate 并统计 SQL 往返次数，用于验证分块边界。 */

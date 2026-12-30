@@ -68,11 +68,13 @@ let queryClient: QueryClient
 
 function Harness({
   targetId = TARGET,
+  targetHead = TARGET_HEADS[targetId],
   workspaceMode = 'MANAGED',
   canMerge = true,
   threads = THREADS,
 }: {
   targetId?: string
+  targetHead?: string
   workspaceMode?: 'MANAGED' | 'EXISTING'
   canMerge?: boolean
   threads?: readonly { id: string; title: string }[]
@@ -83,7 +85,7 @@ function Harness({
     targetThreadId={targetId}
     targetTitle={threads.find(item => item.id === targetId)?.title ?? 'Target'}
     targetAgentName="Builder Agent"
-    targetHeadEntryId={TARGET_HEADS[targetId]}
+    targetHeadEntryId={targetHead}
     threads={threads}
     workspaceMode={workspaceMode}
     canMerge={canMerge}
@@ -330,13 +332,15 @@ describe('ThreadMergePanel', () => {
     second.unmount()
     api.setMergeState({ active: null, last: null })
     api.failSource(SOURCE, true)
-    renderHarness({ targetId: TARGET, threads: THREADS.filter(thread => thread.id === TARGET) })
+    const movedTargetHead = '536870912000000014'
+    renderHarness({ targetId: TARGET, targetHead: movedTargetHead, threads: THREADS.filter(thread => thread.id === TARGET) })
     expect(await screen.findByText(/Unresolved merge request saved/)).toBeVisible()
     const reopened = await openDialog()
     const reopenedTextarea = within(reopened.dialog).getByRole('textbox', { name: 'Merge instructions' })
     await waitFor(() => expect(reopenedTextarea).toHaveValue('Keep A instruction'))
     expect(within(reopened.dialog).getByText(SOURCE_HEAD)).toBeVisible()
     expect(within(reopened.dialog).getByText(TARGET_HEAD)).toBeVisible()
+    expect(within(reopened.dialog).queryByText(movedTargetHead)).not.toBeInTheDocument()
     api.setMergeState({ active: null, last: null })
     await waitFor(() => expect(within(reopened.dialog).getByRole('button', { name: 'Check and retry' })).toBeEnabled())
     await reopened.user.click(within(reopened.dialog).getByRole('button', { name: 'Check and retry' }))

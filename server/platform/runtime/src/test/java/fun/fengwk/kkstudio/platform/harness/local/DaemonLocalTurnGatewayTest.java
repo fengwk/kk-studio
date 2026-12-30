@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalNoStartEvidence;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnExit;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
 
@@ -71,9 +72,7 @@ class DaemonLocalTurnGatewayTest {
             throw new UnsupportedOperationException();
           }
         };
-    DaemonLocalTurnGateway gateway =
-        new DaemonLocalTurnGateway(
-            id -> Optional.of(client), (execution, control, environment) -> false);
+    DaemonLocalTurnGateway gateway = new DaemonLocalTurnGateway(id -> Optional.of(client));
 
     // 序列化后的 LocalTurnPlan 超过 Daemon 的 256 KiB 计划上限。
     String inputText = "x".repeat(300 * 1024);
@@ -85,7 +84,12 @@ class DaemonLocalTurnGatewayTest {
             plan, new LocalTurnGateway.Input(inputText, List.of()), null, List.of());
     LocalTurnGateway.Authorization authorization =
         new LocalTurnGateway.Authorization(
-            executionId, controlId, daemonInstanceId, routeGeneration, System.currentTimeMillis());
+            executionId,
+            controlId,
+            daemonInstanceId,
+            routeGeneration,
+            System.currentTimeMillis(),
+            false);
 
     LocalTurnGateway.Snapshot snapshot =
         gateway
@@ -145,13 +149,18 @@ class DaemonLocalTurnGatewayTest {
           public CompletableFuture<LocalTurnResult> exchange(
               LocalTurnControl control, Duration timeout) {
             sentControl.set(control);
-            return CompletableFuture.completedFuture(
+            var reply =
                 LocalTurnResult.newBuilder()
                     .setRunId(control.getRunId())
                     .setRequestId(control.getRequestId())
-                    .setExecutionId(control.getStart().getAuthorization().getExecutionId())
-                    .setState(LocalTurnState.LOCAL_TURN_RUNNING)
-                    .build());
+                    .setExecutionId(executionId)
+                    .setState(LocalTurnState.LOCAL_TURN_RUNNING);
+            if (control.hasAttach()) {
+              reply
+                  .setState(LocalTurnState.LOCAL_TURN_EXITED)
+                  .setExit(LocalTurnExit.newBuilder().setConfirmed(true));
+            }
+            return CompletableFuture.completedFuture(reply.build());
           }
 
           @Override
@@ -179,17 +188,16 @@ class DaemonLocalTurnGatewayTest {
             };
           }
         };
-    DaemonLocalTurnGateway gateway =
-        new DaemonLocalTurnGateway(
-            id -> Optional.of(client),
-            (execution, control, environment) ->
-                executionId.equals(execution)
-                    && controlId.equals(control)
-                    && environmentId.equals(environment));
+    DaemonLocalTurnGateway gateway = new DaemonLocalTurnGateway(id -> Optional.of(client));
     LocalTurnGateway.Connection connection = gateway.connect(environmentId).orElseThrow();
     LocalTurnGateway.Authorization authorization =
         new LocalTurnGateway.Authorization(
-            executionId, controlId, daemonInstanceId, routeGeneration, System.currentTimeMillis());
+            executionId,
+            controlId,
+            daemonInstanceId,
+            routeGeneration,
+            System.currentTimeMillis(),
+            true);
     LocalTurnPlan plan =
         new LocalTurnPlan(
             "claude", "model", "", "", List.of(), "/work", "", "", "", List.of(), false);
@@ -205,7 +213,17 @@ class DaemonLocalTurnGatewayTest {
     assertEquals(runId, sentControl.get().getRunId());
     assertNotEquals(controlId, sentControl.get().getRunId());
     assertEquals(controlId, authorization.controlId());
-    assertEquals(controlId, sentControl.get().getStart().getAuthorization().getControlId());
+    var started = sentControl.get().getStart().getAuthorization();
+    assertEquals(controlId, started.getControlId());
+    var resumed =
+        connection.exchange(
+            runId,
+            "req-2",
+            executionId,
+            new LocalTurnGateway.Attach(authorization, "epoch-1", 1, false));
+    assertEquals(LocalTurnGateway.State.EXITED, resumed.state());
+    assertTrue(resumed.exited());
+    assertEquals(started, sentControl.get().getAttach().getAuthorization());
 
     try (LocalTurnGateway.Stream stream = connection.subscribe(runId, executionId, "epoch-1", 0)) {
       assertEquals(runId, sentOpen.get().getRunId());

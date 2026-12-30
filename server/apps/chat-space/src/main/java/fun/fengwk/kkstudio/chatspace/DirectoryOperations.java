@@ -4,8 +4,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
@@ -22,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /** Protocol adapters only. No operation accepts an actor or a space from the command line. */
@@ -30,7 +29,7 @@ class DirectoryOperations {
   private final ChatSpaceDirectory directory;
   private final ChatSpaceSessions sessions;
   private final ExecutionLookup executions;
-  private final PlatformTransactionManager transactions;
+  private final ExecutionTransactions transactions;
   private final ObjectMapper json;
 
   DirectoryOperations(
@@ -42,7 +41,7 @@ class DirectoryOperations {
     this.directory = directory;
     this.sessions = sessions;
     this.executions = executions;
-    this.transactions = transactions;
+    this.transactions = new ExecutionTransactions(transactions);
     this.json = json;
   }
 
@@ -123,25 +122,12 @@ class DirectoryOperations {
         } catch (IllegalArgumentException invalid) {
           return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
         }
-        var tx = new TransactionTemplate(transactions);
-        boolean read = name.equals("trash.list");
-        tx.setReadOnly(read);
-        tx.setIsolationLevel(
-            read
-                ? TransactionDefinition.ISOLATION_REPEATABLE_READ
-                : TransactionDefinition.ISOLATION_READ_COMMITTED);
-        return tx.execute(
-            status -> {
-              if (executions.find(executionId).filter(execution::equals).isEmpty()) {
-                return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-              }
-              Object result = action.get();
-              if (!read && executions.find(executionId).filter(execution::equals).isEmpty()) {
-                status.setRollbackOnly();
-                return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
-              }
-              return ExecutionOperations.success(json, result);
-            });
+        BooleanSupplier authorized =
+            () -> executions.find(executionId).filter(execution::equals).isPresent();
+        Supplier<ExecutionResult> command = () -> ExecutionOperations.success(json, action.get());
+        return name.equals("trash.list")
+            ? transactions.read(authorized, command)
+            : transactions.write(authorized, command);
       }
     };
   }

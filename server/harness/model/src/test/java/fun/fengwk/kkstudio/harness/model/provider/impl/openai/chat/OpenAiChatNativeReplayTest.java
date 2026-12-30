@@ -42,6 +42,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderStreamBridge;
 
@@ -338,9 +339,9 @@ class OpenAiChatNativeReplayTest {
     assertEquals(nativeCall, wire.path("messages").get(2).path("tool_calls").get(0));
   }
 
-  /** 测试意图：混合调用保留原始顺序及 function 扩展成员，覆盖规范化字段并剔除所有 stream index。 */
+  /** 混合调用目前只回放规范化的 function；保留完整分片参数及原生扩展。 */
   @Test
-  void preservesFunctionExtrasAndCustomCallInOriginalOrder() throws Exception {
+  void mixedCallsReplayOnlyTheFunctionWithCompleteArgumentsAndNativeExtras() throws Exception {
     ProviderMessage user =
         new ProviderMessage(ProviderMessageRole.USER, List.of(new ProviderTextBlock("Hi")));
     OpenAiChatStreamAccumulator accumulator =
@@ -355,7 +356,7 @@ class OpenAiChatNativeReplayTest {
         """);
     accumulator.handleData(
         """
-        {"choices":[{"delta":{"tool_calls":[{"index":7,
+        {"choices":[{"delta":{"tool_calls":[{"index":7,"type":"function",
         "function":{"arguments":"\\"q\\":1}"}}]},"finish_reason":"tool_calls"}]}
         """);
     accumulator.handleData("{\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}");
@@ -376,11 +377,22 @@ class OpenAiChatNativeReplayTest {
     assertFalse(fields.has("index"));
     ProviderMessage assistant =
         new ProviderMessage(ProviderMessageRole.ASSISTANT, completion.response().blocks());
+    ProviderMessage result =
+        new ProviderMessage(
+            ProviderMessageRole.TOOL,
+            List.of(
+                new ProviderToolResultBlock(
+                    "fn_1", "lookup", List.of(new ProviderTextBlock("found")), false, null)));
     JsonNode wire =
-        MAPPER.readTree(encoder.encode(request(user, assistant), descriptor).bodyUtf8Bytes());
-    assertEquals(
-        "retained",
-        wire.path("messages").get(2).path("tool_calls").get(0).path("future").asString(""));
+        MAPPER.readTree(
+            encoder.encode(request(user, assistant, result), descriptor).bodyUtf8Bytes());
+    JsonNode calls = wire.at("/messages/2/tool_calls");
+    assertEquals(1, calls.size());
+    assertEquals("fn_1", calls.get(0).path("id").asString(""));
+    assertEquals("function", calls.get(0).path("type").asString(""));
+    assertEquals("{\"q\":1}", calls.get(0).at("/function/arguments").asString(""));
+    assertEquals("retained", calls.get(0).path("future").asString(""));
+    assertEquals("fn_1", wire.at("/messages/3/tool_call_id").asString(""));
   }
 
   /** 测试意图：原生快照未包含已规范化 function 时，冻结仍追加标准调用而不丢失 durable 意图。 */

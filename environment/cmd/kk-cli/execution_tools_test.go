@@ -33,8 +33,13 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "execution-tools-test", Version: "1"}, nil)
 	mcpServer.AddTool(&mcp.Tool{
 		Name: "outputs", Description: "return text and binary output",
-		InputSchema: json.RawMessage(`{"type":"object"}`),
-	}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"count":{"anyOf":[{"type":"integer"},{"type":"null"}]},"active":{"oneOf":[{"type":"boolean"},{"type":"null"}]}}}`),
+	}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args map[string]json.RawMessage
+		if err := json.Unmarshal(req.Params.Arguments, &args); err != nil || string(args["count"]) != "12" || string(args["active"]) != "false" {
+			t.Errorf("MCP peer did not receive numeric and boolean arguments: %s, %v", req.Params.Arguments, err)
+			return nil, errors.New("invalid test tool arguments")
+		}
 		return &mcp.CallToolResult{Content: []mcp.Content{
 			&mcp.TextContent{Text: "short text"},
 			&mcp.TextContent{Text: longText},
@@ -78,7 +83,13 @@ func TestExecutionToolsAuthorizesMCPAndMaterializesManagedResults(t *testing.T) 
 	defer ipc.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	result, err := executionipc.Call(ctx, ipc.Addr(), handle, executionipc.Request{Operation: executionipc.MCPCall, Args: []string{"local", "--tool", "outputs"}})
+	parameters, _, err := normalizeMCPParameters([]string{"--count=12", "--active", "false"}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := executionipc.Call(ctx, ipc.Addr(), handle, executionipc.Request{
+		Operation: executionipc.MCPCall, Args: append([]string{"local", "--tool", "outputs"}, parameters...),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
