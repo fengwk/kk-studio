@@ -354,9 +354,8 @@ final class ModelStreamPublisher {
   /**
    * 按 sequence 顺序发布一批 delta。
    *
-   * <p>发布以 {@link ModelStreamConfig} 的批次上界分块（事件数 + 增量载荷字节），每个分块恰好调用一次 {@link
-   * RealtimeEventSink#appendAll}：终态补齐的大量 gap delta 或单个超大事件都不会构造无界列表或单次无界调用。分块失败按调用隔离，只降低实时体验，
-   * 绝不改变已提交的 durable 状态或终态。
+   * <p>按 {@link ModelStreamConfig} 的事件数和载荷字节阈值合批，超出字节阈值的单个事件不拆分，独占一批。 每批调用一次 {@link
+   * RealtimeEventSink#appendAll}，失败只降低实时体验，不改变已提交的 durable 状态或终态。
    */
   void publish(List<Publish> publishes) {
     ModelStreamConfig publishConfig = config.streamConfig();

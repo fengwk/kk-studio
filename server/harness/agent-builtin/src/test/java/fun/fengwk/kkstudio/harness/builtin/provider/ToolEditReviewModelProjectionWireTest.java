@@ -121,8 +121,7 @@ class ToolEditReviewModelProjectionWireTest {
   }
 
   @Test
-  void historicalToolResultIncludesDiffWhenCurrentBindingIsMissingAcrossFourProtocols()
-      throws Exception {
+  void historicalActionDoesNotChangeWireWithoutCurrentBindingAcrossFourProtocols() {
     AgentMessage user =
         new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent("Replace line1")));
     AgentMessage assistant =
@@ -135,27 +134,19 @@ class ToolEditReviewModelProjectionWireTest {
                     "edit",
                     "{\"path\":\"" + TARGET_PATH + "\"}",
                     "edit file")));
-    AgentMessage tool =
+    AgentMessage withoutAction =
         new AgentMessage(
-            AgentMessageRole.TOOL,
+            AgentMessageRole.ASSISTANT,
             List.of(
-                new ToolResultMessageContent(
-                    "call-edit-1",
-                    "edit",
-                    "edit",
-                    List.of(new TextMessageContent(EDIT_OUTPUT_TEXT)),
-                    false,
-                    EDIT_DETAILS_JSON)));
-
-    List<ProviderMessage> messages =
-        new ProviderMessageProjector()
-            .projectSources(
-                List.of(
-                    ProviderMessageProjector.ProjectedMessage.of(user),
-                    ProviderMessageProjector.ProjectedMessage.of(assistant),
-                    ProviderMessageProjector.ProjectedMessage.of(tool)));
-
-    verifyWireAcrossFourProtocols(messages);
+                new ToolCallMessageContent(
+                    "call-edit-1", "edit", "edit", "{\"path\":\"" + TARGET_PATH + "\"}")));
+    AgentMessage tool = toolMessage("edit", "edit");
+    byte[][] baseline = wireBodies(user, withoutAction, tool);
+    byte[][] withAction = wireBodies(user, assistant, tool);
+    for (Protocol protocol : Protocol.values()) {
+      assertArrayEquals(
+          baseline[protocol.ordinal()], withAction[protocol.ordinal()], protocol.name());
+    }
   }
 
   @Test

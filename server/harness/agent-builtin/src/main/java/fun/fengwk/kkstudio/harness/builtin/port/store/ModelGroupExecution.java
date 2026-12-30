@@ -29,9 +29,6 @@ public record ModelGroupExecution(
     if (members.isEmpty()) {
       throw new IllegalArgumentException("members must not be empty");
     }
-    for (ModelGroupMemberExecution member : members) {
-      Objects.requireNonNull(member, "members[]");
-    }
     fallbackStatusCodes =
         Collections.unmodifiableSet(
             new LinkedHashSet<>(

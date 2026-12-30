@@ -271,7 +271,7 @@ class ModelExecutionStreamFlushTest {
     assertTrue(fixture.sink.checkpoints().isEmpty());
   }
 
-  /** 意图：验证单条事件超过字节上界时立即与前一批一起推送，顺序不变。 */
+  /** 超阈值单事件单独成批，前一批先发送。 */
   @Test
   void oversizedSingleEventPushesTogetherWithPendingBatchInOrder() {
     ModelStreamConfig flushConfig =
@@ -287,7 +287,11 @@ class ModelExecutionStreamFlushTest {
     String oversizedText = "this is an oversized event payload that exceeds twenty bytes";
     listener.onEvent(new ProviderStreamEvent.TextDelta(oversizedText));
 
-    // 超大事件触达字节上界：连同前一批按序一次推送，不落库
+    assertEquals(List.of(1, 1), fixture.sink.batchSizes());
+    assertEquals(
+        new ProviderStreamEvent.TextDelta("small"), fixture.sink.deltas().getFirst().delta());
+    assertEquals(
+        new ProviderStreamEvent.TextDelta(oversizedText), fixture.sink.deltas().getLast().delta());
     assertEquals(0, fixture.store.modelInvocationUpdateCount());
     assertEquals(
         2, fixture.sink.deltas().size(), "both small and oversized delta published in order");
@@ -836,14 +840,16 @@ class ModelExecutionStreamFlushTest {
     AtomicBoolean firstResult = new AtomicBoolean();
     Thread firstRequest = new Thread(() -> firstResult.set(fixture.execution.requestCheckpoint(1)));
     firstRequest.start();
-    assertTrue(gate.entered.await(1, TimeUnit.SECONDS));
+    try {
+      assertTrue(gate.entered.await(1, TimeUnit.SECONDS));
 
-    // 已有请求在途：重复请求返回 true，但绝不再向 executor 提交第二项任务。
-    assertTrue(fixture.execution.requestCheckpoint(1));
-    assertEquals(1, gate.submissions.get());
-
-    gate.release.countDown();
-    firstRequest.join(TimeUnit.SECONDS.toMillis(5));
+      // 已有请求在途：重复请求返回 true，但绝不再向 executor 提交第二项任务。
+      assertTrue(fixture.execution.requestCheckpoint(1));
+      assertEquals(1, gate.submissions.get());
+    } finally {
+      gate.release.countDown();
+      firstRequest.join(TimeUnit.SECONDS.toMillis(5));
+    }
     assertTrue(firstResult.get());
     assertEquals(List.of(1L), fixture.sink.checkpoints());
 
@@ -957,7 +963,12 @@ class ModelExecutionStreamFlushTest {
         delta -> {
           if (first.compareAndSet(true, false)) {
             entered.countDown();
-            awaitLatch(release);
+            try {
+              release.await();
+            } catch (InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+              throw new AssertionError(interrupted);
+            }
           }
         };
 
@@ -968,24 +979,22 @@ class ModelExecutionStreamFlushTest {
             new ProviderToolCall("call_3", "bash", "{}"),
             new ProviderToolCall("call_4", "bash", "{}"),
             new ProviderToolCall("call_5", "bash", "{}"));
-    Thread terminalThread =
-        new Thread(
-            () ->
-                fixture
-                    .listener()
-                    .onSucceeded(response("answer", toolCalls, GenerationStopReason.COMPLETE)));
-    terminalThread.start();
-    assertTrue(entered.await(1, TimeUnit.SECONDS));
-
-    long start = System.nanoTime();
-    fixture.execution.abandon();
-    long cancelNanos = System.nanoTime() - start;
-    assertTrue(
-        cancelNanos < TimeUnit.SECONDS.toNanos(1),
-        "cancel must not wait for drainLock or blocked external sink I/O");
-
-    release.countDown();
-    terminalThread.join(TimeUnit.SECONDS.toMillis(5));
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var terminal =
+          executor.submit(
+              () ->
+                  fixture
+                      .listener()
+                      .onSucceeded(response("answer", toolCalls, GenerationStopReason.COMPLETE)));
+      try {
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        executor.submit(() -> fixture.execution.abandon()).get(5, TimeUnit.SECONDS);
+        assertFalse(terminal.isDone());
+      } finally {
+        release.countDown();
+      }
+      terminal.get(5, TimeUnit.SECONDS);
+    }
     assertEquals(ModelInvocationStatus.SUCCEEDED, fixture.currentModel().status());
     assertEquals(1, fixture.sink.appendAllCalls(), "only the in-flight chunk may reach the sink");
     assertEquals(2, fixture.sink.deltas().size(), "later chunks must not be published");

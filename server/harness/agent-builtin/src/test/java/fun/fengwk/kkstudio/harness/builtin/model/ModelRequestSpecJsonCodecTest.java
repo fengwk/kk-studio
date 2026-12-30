@@ -27,6 +27,7 @@ import fun.fengwk.kkstudio.harness.model.ProviderProtocolOptions;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.codec.ModelDescriptorJsonCodec;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,6 +63,17 @@ class ModelRequestSpecJsonCodecTest {
     assertThrows(
         UnsupportedOperationException.class,
         () -> codec.decode(expected).toolBindings().add(requestSpec.toolBindings().getFirst()));
+  }
+
+  @Test
+  void rejectsEmptyGroupAndNullMember() {
+    List<ModelGroupMemberExecution> members = Collections.singletonList(null);
+    assertThrows(
+        NullPointerException.class,
+        () -> new ModelGroupExecution(id(201), 9L, members, Set.of(429), 45));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new ModelGroupExecution(id(201), 9L, List.of(), Set.of(429), 45));
   }
 
   // 测试意图: 组版本与每个成员的 Provider/descriptor/variant 必须完整冻结并严格 round-trip，
