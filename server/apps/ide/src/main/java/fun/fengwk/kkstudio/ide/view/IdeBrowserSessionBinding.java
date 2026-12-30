@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** 一次 IDE 浏览器会话绑定的全部事实，票据兑换前后不变。 */
 public record IdeBrowserSessionBinding(
@@ -15,8 +14,8 @@ public record IdeBrowserSessionBinding(
     String viewId,
     long bindingEpoch,
     String workspacePath,
-    UUID userId,
-    @Nullable UUID chatSpaceId,
+    Long userId,
+    @Nullable Long chatSpaceId,
     StudioSessionDigest studioSessionDigest,
     String studioOrigin,
     String ideOrigin) {

@@ -16,13 +16,13 @@ public final class EnvironmentWorkRoutes implements ServiceableRoutes {
   }
 
   @Override
-  public UUID[] find() {
+  public Long[] find() {
     return jdbc.queryOne(
-            "select coalesce(array_agg(ec.environment_id), '{}'::uuid[]) from environment_connection ec"
+            "select coalesce(array_agg(ec.environment_id), '{}'::bigint[]) from environment_connection ec"
                 + " where ec.cluster_node_id = cast(? as uuid) and ec.status = 'READY'"
                 + " and ec.lease_until > statement_timestamp() and "
                 + EnvironmentRouteOwnerSql.eligible("ec"),
-            (rs, row) -> (UUID[]) rs.getArray(1).getArray(),
+            (rs, row) -> (Long[]) rs.getArray(1).getArray(),
             clusterNodeId)
         .orElseThrow();
   }

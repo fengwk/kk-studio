@@ -203,8 +203,8 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
     if (launch == null) {
       return false;
     }
-    UUID runId = claim.target().id();
-    UUID executionId = launch.authorization().executionId();
+    Long runId = claim.target().id();
+    Long executionId = launch.authorization().executionId();
     boolean seal = launch.offered() && !launch.accepted() && launch.authorization().original(route);
     requireEligibleAndOwned(execution);
     Snapshot snapshot =
@@ -345,7 +345,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
    * never reuses an approval ID, so repeating it cannot grant another request.
    */
   private void decideApprovals(
-      Execution execution, Connection connection, UUID executionId, Recheck recheck)
+      Execution execution, Connection connection, Long executionId, Recheck recheck)
       throws IOException, InterruptedException {
     ClaimedWork claim = execution.claim();
     Route route = connection.route();
@@ -388,7 +388,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork>, AutoCloseab
             && snapshot.ackedCursor() >= launch.cursor())) {
       return;
     }
-    UUID runId = claim.target().id();
+    Long runId = claim.target().id();
     requireEligibleAndOwned(execution);
     try (var stream =
         connection.subscribe(runId, launch.authorization().executionId(), epoch, launch.cursor())) {

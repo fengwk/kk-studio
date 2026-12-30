@@ -38,21 +38,21 @@ func (c *testConnection) waitFor(t *testing.T, predicate func([]*protocol.Envelo
 }
 
 func queueHandshake(c *testConnection) {
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{}}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{}}}})
 }
 
 func invocationEnvelope() *protocol.Envelope {
-	return &protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}}
+	return &protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}}
 }
 
 func newInvocationRuntime(t *testing.T, c *testConnection, executor CapabilityExecutor) *Runtime {
 	t.Helper()
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID:     "env",
+		EnvironmentID:     testEnvironmentID,
 		DaemonVersion:     "1.0.0",
 		Connections:       fixedConnectionFactory{connection: c},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 		Capabilities:      map[string]CapabilityExecutor{"echo": executor},
 	})
 	if err != nil {
@@ -178,7 +178,7 @@ func TestRuntimeCancelsRunningInvocation(t *testing.T) {
 	c := newTestConnection()
 	queueHandshake(c)
 	c.push(invocationEnvelope())
-	cancelMessage := &protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}}
+	cancelMessage := &protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}}
 	started := make(chan struct{})
 	partialSent := make(chan struct{})
 	r := newInvocationRuntime(t, c, func(ctx context.Context, call CapabilityCall, capability CapabilityContext) (CapabilityResult, error) {
@@ -268,7 +268,7 @@ func TestRuntimeCancelledCapabilityResultIsCompletedWithError(t *testing.T) {
 		stopRuntime()
 		t.Fatal("executor did not start")
 	}
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
 	frames := c.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_COMPLETED) == 1 && countFrames(frames, protocol.MessageType_EXECUTION_EXITED) == 1
 	})

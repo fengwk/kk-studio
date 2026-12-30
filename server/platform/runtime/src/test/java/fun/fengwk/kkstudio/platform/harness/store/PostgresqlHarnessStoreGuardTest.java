@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,7 +20,6 @@ import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarne
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -63,7 +63,7 @@ class PostgresqlHarnessStoreGuardTest {
                 IllegalArgumentException.class,
                 () -> tx.driverStorage("missing", BuiltinStore.class));
             Future<?> crossThread =
-                executor.submit(() -> builtin.findModelInvocation(UUID.randomUUID()));
+                executor.submit(() -> builtin.findModelInvocation(nextFixtureId()));
             ExecutionException failure = assertThrows(ExecutionException.class, crossThread::get);
             assertSame(IllegalStateException.class, failure.getCause().getClass());
             return null;
@@ -72,7 +72,7 @@ class PostgresqlHarnessStoreGuardTest {
 
     // The private view must reject use after its owning transaction has completed.
     assertThrows(
-        IllegalStateException.class, () -> escaped[0].findModelInvocation(UUID.randomUUID()));
+        IllegalStateException.class, () -> escaped[0].findModelInvocation(nextFixtureId()));
   }
 
   @Test
@@ -84,7 +84,7 @@ class PostgresqlHarnessStoreGuardTest {
         new PostgresqlBuiltinHarnessStore(
             dataSource,
             NOOP_TRANSACTIONS,
-            UUID::randomUUID,
+            PostgresqlHarnessStoreFixture::nextFixtureId,
             PostgresqlHarnessStoreFixture.notificationBus(dataSource),
             List.of(factory));
     LocalView previous =
@@ -116,19 +116,19 @@ class PostgresqlHarnessStoreGuardTest {
             new PostgresqlBuiltinHarnessStore(
                 dataSource,
                 NOOP_TRANSACTIONS,
-                UUID::randomUUID,
+                PostgresqlHarnessStoreFixture::nextFixtureId,
                 PostgresqlHarnessStoreFixture.notificationBus(dataSource),
                 List.of(factory, duplicate)));
   }
 
   private static final class LocalView implements PostgresqlDriverWorkStorage {
     @Override
-    public Optional<UUID> workOwner(UUID targetId) {
+    public Optional<Long> workOwner(Long targetId) {
       return Optional.empty();
     }
 
     @Override
-    public boolean workTargetExists(UUID targetId) {
+    public boolean workTargetExists(Long targetId) {
       return false;
     }
   }
@@ -138,7 +138,7 @@ class PostgresqlHarnessStoreGuardTest {
     return new PostgresqlBuiltinHarnessStore(
         dataSource,
         NOOP_TRANSACTIONS,
-        UUID::randomUUID,
+        PostgresqlHarnessStoreFixture::nextFixtureId,
         PostgresqlHarnessStoreFixture.notificationBus(dataSource));
   }
 }

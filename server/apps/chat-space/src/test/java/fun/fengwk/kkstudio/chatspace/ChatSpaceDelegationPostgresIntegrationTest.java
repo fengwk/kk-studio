@@ -1839,7 +1839,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                         }
                         insertCommandInternal(tid, nextSeq(tid), key, UUID.randomUUID(), actor);
                         inv.<Runnable>getArgument(5).run();
-                        return new ChatSpaceSessionCreatedDTO(sid, tid, "1", key);
+                        return new ChatSpaceSessionCreatedDTO(sid, tid, key);
                       }));
             })
         .when(creation)
@@ -1922,7 +1922,7 @@ class ChatSpaceDelegationPostgresIntegrationTest {
                     }
                     insertCommandInternal(tid, nextSeq(tid), key, UUID.randomUUID(), actor);
                     after.run();
-                    return new ChatSpaceSessionCreatedDTO(sid, tid, "1", key);
+                    return new ChatSpaceSessionCreatedDTO(sid, tid, key);
                   });
             })
         .when(creation)

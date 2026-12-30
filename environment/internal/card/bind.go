@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
@@ -25,24 +26,24 @@ var ErrBindCodeInvalid = errors.New("BIND_CODE_INVALID: ask Studio for a new bin
 
 // Bind validates the channel and locks local environment operations before requesting the code.
 // A successful exchange creates the card or replaces its credentials.
-func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (string, error)) error {
-	return s.bind(ctx, studio, id, readCode, true)
+func (s Store) Bind(ctx context.Context, studio, number string, readCode func() (string, error)) error {
+	return s.bind(ctx, studio, number, readCode, true)
 }
 
 // BindUnderInstallLock performs Bind when the caller already holds the outer install.lock on the
 // environments root directory (for example, installer-managed rebind).
-func (s Store) BindUnderInstallLock(ctx context.Context, studio, id string, readCode func() (string, error)) error {
-	return s.bind(ctx, studio, id, readCode, false)
+func (s Store) BindUnderInstallLock(ctx context.Context, studio, number string, readCode func() (string, error)) error {
+	return s.bind(ctx, studio, number, readCode, false)
 }
 
-func (s Store) bind(ctx context.Context, studio, id string, readCode func() (string, error), acquireLock bool) (err error) {
+func (s Store) bind(ctx context.Context, studio, number string, readCode func() (string, error), acquireLock bool) (err error) {
 	origin, err := trustedOrigin(studio)
 	if err != nil {
 		return err
 	}
-	id = strings.ToLower(id)
-	if !uuid.Canonical(id) {
-		return errors.New("environmentId must be a UUID")
+	environmentID, err := id.Parse(number)
+	if err != nil {
+		return errors.New("environmentId must be a canonical positive decimal")
 	}
 	root, err := s.root(true)
 	if err != nil {
@@ -56,15 +57,23 @@ func (s Store) bind(ctx context.Context, studio, id string, readCode func() (str
 		defer func() { err = errors.Join(err, lock.Close()) }()
 	}
 
-	target := filepath.Join(root, id)
-	existing, err := s.openID(root, id)
-	switch {
-	case errors.Is(err, ErrRunning):
-		return fmt.Errorf("stop the daemon before rebinding: %w", err)
-	case errors.Is(err, ErrNotFound):
-	case err != nil:
+	// Hold the existing card lock before consuming a one-time code when the issuer
+	// is already known. The authenticated response still determines the actual scope.
+	key, err := findCard(root, func(m Metadata) bool {
+		return m.EnvironmentID == environmentID && m.StudioOrigin == origin.String()
+	})
+	if err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrAmbiguous) {
 		return err
-	default:
+	}
+	var existing *Running
+	if key != "" {
+		existing, err = s.openID(root, key)
+		if errors.Is(err, ErrRunning) {
+			return fmt.Errorf("stop the daemon before rebinding: %w", err)
+		}
+		if err != nil {
+			return err
+		}
 		defer func() { err = errors.Join(err, existing.Close()) }()
 	}
 	code, err := readCode()
@@ -75,12 +84,22 @@ func (s Store) bind(ctx context.Context, studio, id string, readCode func() (str
 		return errors.New("enter one non-empty binding code")
 	}
 
-	metadata, token, err := exchange(ctx, *origin, id, code)
+	metadata, token, err := exchange(ctx, *origin, number, code)
 	if err != nil {
 		return err
 	}
-	if existing != nil {
+	if existing != nil && existing.Metadata.Selector() == metadata.Selector() {
 		return s.Replace(existing, metadata, token)
+	}
+	key = metadata.Selector()
+	target := filepath.Join(root, key)
+	current, err := s.openID(root, key)
+	if err == nil {
+		defer func() { err = errors.Join(err, current.Close()) }()
+		return s.Replace(current, metadata, token)
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return err
 	}
 	stage := filepath.Join(root, ".bind-"+uuid.New())
 	if err := makePrivateDirectory(stage); err != nil {
@@ -202,14 +221,18 @@ func exchange(ctx context.Context, origin url.URL, id, code string) (Metadata, s
 		return Metadata{}, "", fmt.Errorf("bind response from Studio: %w", err)
 	}
 	out := Metadata{StudioOrigin: origin.String()}
+	var number string
 	var token string
 	if !decodeFields(data, map[string]*string{
-		"environmentId": &out.EnvironmentID, "environmentName": &out.EnvironmentName,
+		"environmentId": &number, "deploymentId": &out.DeploymentID, "environmentName": &out.EnvironmentName,
 		"daemonToken": &token, "studioPublicKey": &out.StudioPublicKey,
 	}) {
 		return Metadata{}, "", errors.New("invalid bind response from Studio")
 	}
-	if err := out.validate(id); err != nil {
+	if number != id || !out.parseEnvironmentID(number) {
+		return Metadata{}, "", errors.New("invalid environmentId from Studio")
+	}
+	if err := out.validate(out.Selector()); err != nil {
 		return Metadata{}, "", fmt.Errorf("bind response from Studio: %w", err)
 	}
 	if !validToken(token) {

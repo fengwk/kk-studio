@@ -104,8 +104,8 @@ class OpenAiChatModelProviderIntegrationTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "openai",
-            "gpt-4o",
+            9007199254740997L,
+            9007199254741011L,
             "gpt-4o",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -490,8 +490,8 @@ class OpenAiChatModelProviderIntegrationTest {
   void testOfflineHttpSessionPromptCacheMultiTurnCycle() throws Exception {
     ModelDescriptor sessionModel =
         new ModelDescriptor(
-            "openai",
-            "gpt-5.6",
+            9007199254740997L,
+            9007199254741014L,
             "gpt-5.6",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -533,7 +533,7 @@ class OpenAiChatModelProviderIntegrationTest {
             new ProviderToolDefinition("get_weather", "Get weather", "{\"type\":\"object\"}"),
             new ProviderToolDefinition("read_file", "Read file", "{\"type\":\"object\"}"));
     ProviderCacheControl cacheControl =
-        ProviderCacheControl.session(PromptCacheRetention.SHORT, "test-session-key");
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741037L);
 
     // Turn 1: 初始用户提问
     ProviderMessage userMsg =

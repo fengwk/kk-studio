@@ -143,7 +143,14 @@ class PreparedProviderRequestTest {
             : List.of(messages);
     return new ProviderRequest(
         new ModelDescriptor(
-            "p", "m", "m", Set.of(ModelInputModality.TEXT), true, false, false, false),
+            9007199254740998L,
+            9007199254740997L,
+            "m",
+            Set.of(ModelInputModality.TEXT),
+            true,
+            false,
+            false,
+            false),
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),
         1024,
         "system",

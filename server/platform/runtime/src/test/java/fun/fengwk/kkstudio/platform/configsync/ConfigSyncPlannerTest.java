@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
@@ -101,7 +102,8 @@ class ConfigSyncPlannerTest {
             providers,
             new AgentEditableSupport(),
             ConfigSyncFixtures.MODEL_CONFIG_PARSER,
-            ConfigSyncFixtures.GROUP_CONFIG_CODEC);
+            ConfigSyncFixtures.GROUP_CONFIG_CODEC,
+            TestIds.generator());
     var config = ConfigSyncFixtures.modelConfig();
     config.getVariants().getFirst().setPromptCacheRetention(PromptCacheRetention.LONG);
     SingleModelCreateDTO create = new SingleModelCreateDTO();
@@ -209,7 +211,6 @@ class ConfigSyncPlannerTest {
             + "  - name: env\n"
             + "    daemonConfig:\n"
             + "      bashExecutable: null\n"
-            + "      lsp: null\n"
             + "      proxyUrl: null\n";
     ConfigSyncPlan plan = plan(yamlText);
 

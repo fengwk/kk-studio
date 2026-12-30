@@ -33,7 +33,7 @@ func isPermissionError(err error) bool {
 		strings.Contains(strings.ToLower(err.Error()), "operation not permitted")
 }
 
-func (m *Manager) ensureSessionStorage(sessionID string) error {
+func (m *Manager) ensureSessionStorage(sessionID int64) error {
 	for _, dir := range []string{m.root, m.sessionDir(sessionID)} {
 		if err := ensureRealDir(dir, 0o700); err != nil {
 			return err
@@ -42,7 +42,7 @@ func (m *Manager) ensureSessionStorage(sessionID string) error {
 	return ensureRealDir(filepath.Join(m.sessionDir(sessionID), "threads"), 0o700)
 }
 
-func (m *Manager) checkSessionStorage(sessionID string) error {
+func (m *Manager) checkSessionStorage(sessionID int64) error {
 	for _, dir := range []string{
 		m.root,
 		m.sessionDir(sessionID),
@@ -64,7 +64,7 @@ func (m *Manager) checkSessionStorage(sessionID string) error {
 	return nil
 }
 
-func (m *Manager) checkConfigFile(ctx context.Context, sessionID, path string) error {
+func (m *Manager) checkConfigFile(ctx context.Context, sessionID int64, path string) error {
 	if _, err := readRegularFile(path, 4<<20); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("%w: missing Git config: %w", ErrRepositoryCorrupt, err)
@@ -146,7 +146,7 @@ func looksLikeCorruptGitError(err error) bool {
 	return false
 }
 
-func (m *Manager) checkBare(ctx context.Context, sessionID string) error {
+func (m *Manager) checkBare(ctx context.Context, sessionID int64) error {
 	if err := m.checkSessionStorage(sessionID); err != nil {
 		return err
 	}
@@ -306,7 +306,7 @@ func isHexObjectID(value string) bool {
 	return true
 }
 
-func (m *Manager) resolveCommit(ctx context.Context, sessionID, commit string) (string, error) {
+func (m *Manager) resolveCommit(ctx context.Context, sessionID int64, commit string) (string, error) {
 	if !isHexObjectID(commit) {
 		return "", fmt.Errorf("%w: commit must be a full hexadecimal object ID", ErrInvalidArgument)
 	}
@@ -325,7 +325,7 @@ func (m *Manager) resolveCommit(ctx context.Context, sessionID, commit string) (
 	return resolved, nil
 }
 
-func (m *Manager) optionalRef(ctx context.Context, sessionID, ref string) (string, bool, error) {
+func (m *Manager) optionalRef(ctx context.Context, sessionID int64, ref string) (string, bool, error) {
 	out, err := m.runGit(ctx, m.root, nil, nil, 4096,
 		m.bareArgs(sessionID, "rev-parse", "--verify", "--quiet", ref)...)
 	if err != nil {
@@ -342,7 +342,7 @@ func (m *Manager) optionalRef(ctx context.Context, sessionID, ref string) (strin
 }
 
 // managedAdminDir validates the gitfile and its back-pointers before Git reads them.
-func (m *Manager) managedAdminDir(sessionID, wt string, allowMissingAdmin bool) (string, error) {
+func (m *Manager) managedAdminDir(sessionID int64, wt string) (string, error) {
 	info, err := os.Lstat(wt)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return "", fmt.Errorf("%w: worktree directory is missing or unsafe", ErrWorkspaceUnhealthy)
@@ -386,26 +386,27 @@ func (m *Manager) managedAdminDir(sessionID, wt string, allowMissingAdmin bool) 
 	}
 
 	adminInfo, err := os.Lstat(target)
-	if errors.Is(err, os.ErrNotExist) {
-		if allowMissingAdmin {
-			return target, nil
-		}
-		return "", fmt.Errorf("%w: worktree admin directory is missing", ErrWorkspaceUnhealthy)
-	}
 	if err != nil {
 		return "", err
 	}
 	if adminInfo.Mode()&os.ModeSymlink != 0 || !adminInfo.IsDir() {
 		return "", fmt.Errorf("%w: admin path is not a real directory", ErrUnsafeContent)
 	}
+	if err := validateAdminBacklink(repo, target, gitPath); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
+func validateAdminBacklink(repo, target, gitPath string) error {
 	resolvedAdmin, err1 := filepath.EvalSymlinks(target)
 	resolvedRepo, err2 := filepath.EvalSymlinks(repo)
 	if err1 != nil || err2 != nil || !pathInside(resolvedRepo, resolvedAdmin) {
-		return "", fmt.Errorf("%w: admin path escapes bare repository", ErrUnsafeContent)
+		return fmt.Errorf("%w: admin path escapes bare repository", ErrUnsafeContent)
 	}
 	commondirRaw, err := readRegularFile(filepath.Join(target, "commondir"), 4096)
 	if err != nil {
-		return "", err
+		return classifyAdminReadError("commondir", err)
 	}
 	common := strings.TrimSpace(string(commondirRaw))
 	common = filepath.FromSlash(common)
@@ -414,28 +415,37 @@ func (m *Manager) managedAdminDir(sessionID, wt string, allowMissingAdmin bool) 
 	}
 	resolvedCommon, err1 := filepath.EvalSymlinks(common)
 	if err1 != nil || resolvedCommon != resolvedRepo {
-		return "", fmt.Errorf("%w: commondir does not point to Session bare repository", ErrUnsafeContent)
+		return fmt.Errorf("%w: commondir does not point to Session bare repository", ErrUnsafeContent)
 	}
 	backRaw, err := readRegularFile(filepath.Join(target, "gitdir"), 4096)
 	if err != nil {
-		return "", err
+		return classifyAdminReadError("gitdir", err)
 	}
 	back := filepath.Clean(filepath.FromSlash(strings.TrimSpace(string(backRaw))))
 	if back != filepath.Clean(gitPath) {
-		return "", fmt.Errorf("%w: admin back-pointer belongs to another directory", ErrUnsafeContent)
+		return fmt.Errorf("%w: admin back-pointer belongs to another directory", ErrUnsafeContent)
 	}
 	if _, err := readRegularFile(filepath.Join(target, "HEAD"), 4096); err != nil {
-		return "", err
+		return classifyAdminReadError("HEAD", err)
 	}
-	return target, nil
+	return nil
 }
 
-func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID string) (string, string) {
+// Missing components inside a present admin directory do not prove that the
+// registration is absent. Preserve operational errors and refuse incomplete links.
+func classifyAdminReadError(component string, err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: missing worktree admin %s", ErrUnsafeContent, component)
+	}
+	return err
+}
+
+func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID int64) (string, string) {
 	if _, err := m.readThreadOwner(sessionID, threadID); err != nil {
 		return "", "WORKTREE_OWNERSHIP_UNVERIFIED"
 	}
 	wt := m.threadDir(sessionID, threadID)
-	adminDir, err := m.managedAdminDir(sessionID, wt, false)
+	adminDir, err := m.managedAdminDir(sessionID, wt)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", "WORKTREE_GIT_FILE_MISSING"
@@ -462,7 +472,7 @@ func (m *Manager) verifyWorktree(ctx context.Context, sessionID, threadID string
 	return head, ""
 }
 
-func (m *Manager) emptyTree(ctx context.Context, sessionID string) (string, error) {
+func (m *Manager) emptyTree(ctx context.Context, sessionID int64) (string, error) {
 	out, err := m.runGit(ctx, m.root, nil, strings.NewReader(""), 4096, m.bareArgs(sessionID, "mktree")...)
 	if err != nil {
 		return "", err
@@ -470,7 +480,7 @@ func (m *Manager) emptyTree(ctx context.Context, sessionID string) (string, erro
 	return strings.TrimSpace(string(out)), nil
 }
 
-func (m *Manager) commitTree(ctx context.Context, sessionID, tree, parent, message string) (string, error) {
+func (m *Manager) commitTree(ctx context.Context, sessionID int64, tree, parent, message string) (string, error) {
 	identity := []string{
 		"GIT_AUTHOR_NAME=KK Studio",
 		"GIT_AUTHOR_EMAIL=workspace@localhost",
@@ -493,29 +503,43 @@ func (m *Manager) commitTree(ctx context.Context, sessionID, tree, parent, messa
 	return commit, nil
 }
 
-func (m *Manager) initBare(ctx context.Context, sessionID, threadID string) (string, error) {
+func (m *Manager) initBareRepository(ctx context.Context, sessionID, threadID int64) error {
 	if err := m.ensureSessionStorage(sessionID); err != nil {
-		return "", err
+		return err
 	}
 	if err := m.ensureSessionOwner(sessionID); err != nil {
-		return "", err
+		return err
 	}
 	repo := m.repoDir(sessionID)
-	if _, err := os.Lstat(repo); err == nil {
-		return "", fmt.Errorf("%w: repository already exists", ErrDirectoryConflict)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
+	// Do not publish an unowned, partially initialized repo on failure. Other
+	// Threads may need to retry against this same location after quarantine.
+	staged, err := os.MkdirTemp(m.sessionDir(sessionID), ".repo-init-")
+	if err != nil {
+		return err
 	}
+	defer os.RemoveAll(staged)
 	if _, err := m.runGit(ctx, m.root, nil, nil, 4096,
-		"init", "--bare", "--template=", "--quiet", "--initial-branch="+branchName(threadID), repo); err != nil {
-		return "", fmt.Errorf("init bare workspace repository: %w", err)
+		"init", "--bare", "--template=", "--quiet", "--initial-branch="+branchName(threadID), staged); err != nil {
+		return fmt.Errorf("init bare workspace repository: %w", err)
 	}
 	// Persisted for Git commands that Agents and users run inside the worktrees.
 	if _, err := m.runGit(ctx, m.root, nil, nil, 4096,
-		m.bareArgs(sessionID, "config", "core.longpaths", "true")...); err != nil {
-		return "", fmt.Errorf("enable long paths in workspace repository: %w", err)
+		"config", "--file="+filepath.Join(staged, "config"), "core.longpaths", "true"); err != nil {
+		return fmt.Errorf("enable long paths in workspace repository: %w", err)
 	}
-	if err := m.writeRepoOwner(sessionID); err != nil {
+	if err := writeNewJSON(filepath.Join(staged, filepath.Base(m.repoOwnerPath(sessionID))), repoOwnerMarker(sessionID)); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(repo); err == nil {
+		return fmt.Errorf("%w: repository already exists", ErrDirectoryConflict)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(staged, repo)
+}
+
+func (m *Manager) initBare(ctx context.Context, sessionID, threadID int64) (string, error) {
+	if err := m.initBareRepository(ctx, sessionID, threadID); err != nil {
 		return "", err
 	}
 	if err := m.checkBare(ctx, sessionID); err != nil {

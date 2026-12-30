@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.UUID;
 
 /** Plans from a consistent advisory snapshot or under the target execution tree lock. */
 final class ManualCompactionControl {
@@ -53,7 +52,7 @@ final class ManualCompactionControl {
   }
 
   /** 最近一次普通执行所用的 Agent，含尚未进入模型回合的原生启动；压缩协调不改变它。 */
-  static Optional<UUID> priorAgent(EntryPath path, UUID threadId) {
+  static Optional<Long> priorAgent(EntryPath path, Long threadId) {
     return path.entries().reversed().stream()
         .map(Entry::payload)
         .filter(HistoryStartPayload.class::isInstance)
@@ -70,7 +69,7 @@ final class ManualCompactionControl {
   }
 
   /** Checks the request before any preparation; the write still replans under the tree lock. */
-  void checkStart(UUID threadId, UUID expectedHead, TurnIdentity.AgentRef agent) {
+  void checkStart(Long threadId, Long expectedHead, TurnIdentity.AgentRef agent) {
     store.transaction(
         tx -> {
           ThreadState thread = findThread(tx, threadId);
@@ -247,26 +246,26 @@ final class ManualCompactionControl {
     return new CompactThreadResult(updated, identity.controlId(), candidate.id(), null);
   }
 
-  private static void requireHead(ThreadState thread, UUID expectedHead) {
+  private static void requireHead(ThreadState thread, Long expectedHead) {
     if (!expectedHead.equals(thread.headEntryId())) {
       throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread head no longer matches");
     }
   }
 
-  private static void requireAgent(ThreadState thread, EntryPath path, UUID agentId) {
+  private static void requireAgent(ThreadState thread, EntryPath path, Long agentId) {
     if (priorAgent(path, thread.id()).filter(agentId::equals).isEmpty()) {
       throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread Agent changed");
     }
   }
 
-  private static ThreadState lockThread(HarnessStore.Transaction tx, UUID threadId) {
+  private static ThreadState lockThread(HarnessStore.Transaction tx, Long threadId) {
     ThreadTreeLocks.lockForThread(tx, threadId);
     ThreadState thread = findThread(tx, threadId);
     tx.sessions().lockForKeyShare(thread.sessionId()).orElseThrow();
     return tx.threads().lock(threadId).orElseThrow();
   }
 
-  private static ThreadState findThread(HarnessStore.Transaction tx, UUID threadId) {
+  private static ThreadState findThread(HarnessStore.Transaction tx, Long threadId) {
     return tx.threads()
         .find(threadId)
         .orElseThrow(

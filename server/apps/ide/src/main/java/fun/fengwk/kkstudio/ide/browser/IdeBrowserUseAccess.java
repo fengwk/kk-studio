@@ -37,7 +37,7 @@ public class IdeBrowserUseAccess {
       EnvironmentId environmentId,
       UUID viewId,
       UUID claimId,
-      UUID userId) {
+      Long userId) {
     Objects.requireNonNull(eventNodeId, "eventNodeId");
     Objects.requireNonNull(connectionId, "connectionId");
     Objects.requireNonNull(browserSessionId, "browserSessionId");
@@ -65,7 +65,7 @@ public class IdeBrowserUseAccess {
 
   /** Returns active proofs only for the user authenticated by the event WebSocket. */
   public Optional<Proofs> activeBoundProofs(
-      UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
+      UUID eventNodeId, UUID connectionId, UUID browserSessionId, Long userId) {
     Objects.requireNonNull(eventNodeId, "eventNodeId");
     Objects.requireNonNull(connectionId, "connectionId");
     Objects.requireNonNull(browserSessionId, "browserSessionId");
@@ -106,7 +106,7 @@ public class IdeBrowserUseAccess {
     }
   }
 
-  private static Proofs toProofs(UUID expectedBrowserSessionId, UUID userId, IdeBrowserUse usage) {
+  private static Proofs toProofs(UUID expectedBrowserSessionId, Long userId, IdeBrowserUse usage) {
     if (!usage.browserSessionId().equals(expectedBrowserSessionId)) {
       throw unavailable("browser event node returned a mismatched browser session usage", null);
     }
@@ -130,7 +130,7 @@ public class IdeBrowserUseAccess {
   }
 
   /** 一个 browserSession 当前带 epoch 的绑定列表（可能包含其它 Environment；调用方按 environment 过滤）。 */
-  public record Proofs(UUID userId, String publicKey, UUID loginSessionId, List<Proof> views) {
+  public record Proofs(Long userId, String publicKey, UUID loginSessionId, List<Proof> views) {
 
     public Proofs {
       Objects.requireNonNull(userId, "userId");
@@ -145,7 +145,7 @@ public class IdeBrowserUseAccess {
       EnvironmentId environmentId,
       UUID viewId,
       UUID browserSessionId,
-      UUID userId,
+      Long userId,
       long bindingEpoch) {
 
     public Proof {

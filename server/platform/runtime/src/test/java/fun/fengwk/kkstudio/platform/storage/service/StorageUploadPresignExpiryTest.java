@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage.service;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,7 +33,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** 上传首次签发与续签共用同一签名时长换算，且只按预约到期事实判定上传有效期。 */
@@ -45,7 +45,7 @@ class StorageUploadPresignExpiryTest {
   /** 首次签发与续签请求相同的签名时长，并写入同一签名到期事实。 */
   @Test
   void reserveAndRenewShareTheSameSignatureDurationFormula() {
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
     Instant clockNow = CREATED;
     AtomicReference<Long> requestedSeconds = new AtomicReference<>();
     StorageUploadService service = service(clockNow, clockNow, uploadId, requestedSeconds);
@@ -69,7 +69,7 @@ class StorageUploadPresignExpiryTest {
   void renewalDoesNotRejectSignatureWhenSignerClockOverrunsReservationDeadline() {
     Instant renewNow = CREATED.plusSeconds(UPLOAD_TTL_SECONDS - 100L);
     Instant signerNow = renewNow.plusSeconds(2L);
-    UUID uploadId = UUID.randomUUID();
+    Long uploadId = nextId();
 
     StorageUploadPendingDTO renewed =
         (StorageUploadPendingDTO) service(renewNow, signerNow, uploadId).renewStaged(uploadId);
@@ -79,12 +79,12 @@ class StorageUploadPresignExpiryTest {
     assertEquals(signerNow.plusSeconds(100L), renewed.getPresignedPut().getExpiresAt());
   }
 
-  private static StorageUploadService service(Instant clockNow, Instant signerNow, UUID uploadId) {
+  private static StorageUploadService service(Instant clockNow, Instant signerNow, Long uploadId) {
     return service(clockNow, signerNow, uploadId, new AtomicReference<>());
   }
 
   private static StorageUploadService service(
-      Instant clockNow, Instant signerNow, UUID uploadId, AtomicReference<Long> requestedSeconds) {
+      Instant clockNow, Instant signerNow, Long uploadId, AtomicReference<Long> requestedSeconds) {
     StorageUploadRepository uploadRepository = mock(StorageUploadRepository.class);
     StorageBlobRepository blobRepository = mock(StorageBlobRepository.class);
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
@@ -95,11 +95,11 @@ class StorageUploadPresignExpiryTest {
     PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
 
     when(s3StorageService.writeTimeout()).thenReturn(Duration.ofSeconds(10));
-    when(operationLock.acquire(any(UUID.class)))
+    when(operationLock.acquire(any(Long.class)))
         .thenAnswer(invocation -> mock(StorageUploadOperationLock.Handle.class));
     when(uploadRepository.insert(any())).thenReturn(true);
     when(uploadRepository.recordPresignedPutExpiry(any(), any())).thenReturn(true);
-    when(uploadRepository.getById(any(UUID.class)))
+    when(uploadRepository.getById(any(Long.class)))
         .thenAnswer(invocation -> upload(uploadId, CREATED));
     when(s3PresignService.presignChecksummedCreateOnlyUpload(
             anyString(), anyString(), anyString(), anyLong()))
@@ -151,13 +151,14 @@ class StorageUploadPresignExpiryTest {
         SystemSettingsTestFixture.snapshot(settings),
         new StorageMaintenanceProperties(),
         Clock.fixed(clockNow, ZoneOffset.UTC),
-        transactionManager);
+        transactionManager,
+        () -> nextId());
   }
 
-  private static StorageUpload upload(UUID uploadId, Instant createdAt) {
+  private static StorageUpload upload(Long uploadId, Instant createdAt) {
     StorageUpload upload = new StorageUpload();
     upload.setId(uploadId);
-    upload.setCandidateBlobId(UUID.randomUUID());
+    upload.setCandidateBlobId(nextId());
     upload.setFilename("a.bin");
     upload.setDeclaredMediaType("application/octet-stream");
     upload.setDeclaredSize(10L);

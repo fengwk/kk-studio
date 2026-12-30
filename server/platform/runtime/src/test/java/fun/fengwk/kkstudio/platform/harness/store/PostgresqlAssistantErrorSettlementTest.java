@@ -64,11 +64,11 @@ class PostgresqlAssistantErrorSettlementTest {
     ModelInvocationError error =
         new ModelInvocationError(ProviderErrorKind.INVALID_REQUEST, message);
 
-    UUID userEntryId =
+    Long userEntryId =
         store.transaction(
             tx -> {
               var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               tx.entries()
                   .insert(
                       new Entry(
@@ -81,11 +81,11 @@ class PostgresqlAssistantErrorSettlementTest {
               return id;
             });
 
-    UUID modelId =
+    Long modelId =
         store.transaction(
             tx -> {
               tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               ModelRequestSpec request = modelRequest();
               builtin(store, tx)
                   .insertModelInvocation(
@@ -196,7 +196,7 @@ class PostgresqlAssistantErrorSettlementTest {
     }
   }
 
-  private static EntryPath loadPath(HarnessStore store, UUID threadId) {
+  private static EntryPath loadPath(HarnessStore store, Long threadId) {
     return store.transaction(
         tx -> tx.entries().loadPath(tx.threads().find(threadId).orElseThrow().headEntryId()));
   }

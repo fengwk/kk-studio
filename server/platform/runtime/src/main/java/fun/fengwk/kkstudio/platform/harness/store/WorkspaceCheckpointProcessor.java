@@ -32,10 +32,10 @@ public class WorkspaceCheckpointProcessor {
   private static final Pattern COMMIT_PATTERN = Pattern.compile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$");
 
   private record Row(
-      UUID sessionId,
-      UUID turnEndEntryId,
-      UUID threadId,
-      UUID environmentId,
+      Long sessionId,
+      Long turnEndEntryId,
+      Long threadId,
+      Long environmentId,
       UUID daemonInstanceId,
       String commitId,
       String unavailableReason) {}
@@ -121,7 +121,7 @@ public class WorkspaceCheckpointProcessor {
     settle(claim, row.threadId(), commit, failureReason);
   }
 
-  private Optional<Row> load(UUID turnEndEntryId) {
+  private Optional<Row> load(Long turnEndEntryId) {
     return jdbc.sql(
             """
             select session_id, turn_end_entry_id, thread_id, environment_id, daemon_instance_id,
@@ -132,10 +132,10 @@ public class WorkspaceCheckpointProcessor {
         .query(
             (rs, rowNum) ->
                 new Row(
-                    rs.getObject("session_id", UUID.class),
-                    rs.getObject("turn_end_entry_id", UUID.class),
-                    rs.getObject("thread_id", UUID.class),
-                    rs.getObject("environment_id", UUID.class),
+                    rs.getObject("session_id", Long.class),
+                    rs.getObject("turn_end_entry_id", Long.class),
+                    rs.getObject("thread_id", Long.class),
+                    rs.getObject("environment_id", Long.class),
                     rs.getObject("daemon_instance_id", UUID.class),
                     rs.getString("commit_id"),
                     rs.getString("unavailable_reason")))
@@ -153,7 +153,7 @@ public class WorkspaceCheckpointProcessor {
             });
   }
 
-  private void settle(ClaimedWork claim, UUID threadId, String commit, String failureReason) {
+  private void settle(ClaimedWork claim, Long threadId, String commit, String failureReason) {
     // Strict lock order: owning Thread -> THREAD Work (rank 0) -> WS Work (rank 1000). THREAD wake
     // uses the already-locked WorkStore row; no DurableWorkStore bypass is involved.
     store()

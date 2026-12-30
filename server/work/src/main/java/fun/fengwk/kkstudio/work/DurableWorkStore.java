@@ -3,22 +3,22 @@ package fun.fengwk.kkstudio.work;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.time.MillisecondTime;
 import fun.fengwk.kkstudio.common.work.WorkState;
 
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * {@code durable_work} 的唯一 SQL 实现。
@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
  * REQUIRES_NEW}，也绝不吞掉底层 JDBC 异常。
  *
  * <p>时间域：due、lease 签发与有效性一律使用数据库 {@code statement_timestamp()} 截断到毫秒；调用方只提供相对 {@link
- * Duration}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。路由只影响 claim：{@code route_key} 是不透明 UUID
+ * Duration}。持有者操作用锁行之后的独立语句读取数据库时间，并用同一时间计算新的相对期限。路由只影响 claim：{@code route_key} 是不透明数字
  * 路由键，非空时要求事务内提供的可服务路由键集合包含该值；其业务含义完全由平台适配器决定。
  */
 public final class DurableWorkStore {
@@ -44,13 +44,13 @@ public final class DurableWorkStore {
   private static final RowMapper<DurableWork> WORK_MAPPER =
       (resultSet, rowNumber) ->
           new DurableWork(
-              resultSet.getObject("target_id", UUID.class),
+              resultSet.getObject("target_id", Long.class),
               new WorkState(
                   instant(resultSet.getTimestamp("available_at")),
                   resultSet.getLong("wake_version"),
                   resultSet.getObject("lease_token", UUID.class),
                   instant(resultSet.getTimestamp("lease_until")),
-                  resultSet.getObject("route_key", UUID.class)));
+                  resultSet.getObject("route_key", Long.class)));
 
   private static final RowMapper<Row> ROW_MAPPER =
       (resultSet, rowNumber) ->
@@ -94,7 +94,7 @@ public final class DurableWorkStore {
           where target_kind = ? and available_at <= statement_timestamp()
             and (lease_until is null or lease_until <= statement_timestamp())
       ), attempts(last_due, last_id, locked) as (
-          select '-infinity'::timestamptz, '00000000-0000-0000-0000-000000000000'::uuid, null::durable_work
+          select '-infinity'::timestamptz, 0::bigint, null::durable_work
           union all
           select head.available_at, head.target_id, taken.work
           from attempts a
@@ -104,7 +104,7 @@ public final class DurableWorkStore {
                  and (available_at, target_id) > (a.last_due, a.last_id)
                order by available_at, target_id limit 1)
               union all
-              select routed.* from unnest(cast(? as uuid[])) route(key)
+              select routed.* from unnest(cast(? as bigint[])) route(key)
               cross join lateral (
                   select * from due
                   where route_key = route.key
@@ -155,18 +155,18 @@ public final class DurableWorkStore {
   }
 
   /** 请求绝对时点的 wake；已有行保留较早的 due。 */
-  public DurableWork requestAt(UUID targetId, Instant dueAt) {
+  public DurableWork requestAt(Long targetId, Instant dueAt) {
     Instant due = MillisecondTime.requireMillisecondPrecision(dueAt, "dueAt");
     return request(targetId, () -> due, null);
   }
 
   /** 请求一次立即 wake：新行 wakeVersion=1；已有行递增 wakeVersion、due 取更早值并保留当前租约。 */
-  public DurableWork request(UUID targetId) {
+  public DurableWork request(Long targetId) {
     return request(targetId, Duration.ZERO, null);
   }
 
   /** 请求一次立即 wake，并可选携带不透明路由键；已冻结的路由键只允许传 null（不改变）或相同值。 */
-  public DurableWork request(UUID targetId, UUID routeKey) {
+  public DurableWork request(Long targetId, Long routeKey) {
     return request(targetId, Duration.ZERO, routeKey);
   }
 
@@ -176,14 +176,14 @@ public final class DurableWorkStore {
    * <p>插入使用 {@code on conflict do nothing}，冲突后的更新在行锁下由 {@link WorkState#request} 计算，避免在 SQL 中复制跃迁。
    * {@code delay} 只作用于本次请求的 due，不改变已有更早的 due。
    */
-  public DurableWork request(UUID targetId, Duration delay, UUID routeKey) {
+  public DurableWork request(Long targetId, Duration delay, Long routeKey) {
     Duration delayValue =
         MillisecondTime.requireNonNegativeWholeMillisecondDuration(delay, "delay");
     return request(targetId, () -> databaseNow().plus(delayValue), routeKey);
   }
 
-  private DurableWork request(UUID targetId, Supplier<Instant> resolveDue, UUID routeKey) {
-    Objects.requireNonNull(targetId, "targetId");
+  private DurableWork request(Long targetId, Supplier<Instant> resolveDue, Long routeKey) {
+    DecimalLongs.requirePositive(targetId, "targetId");
     return jdbc.inTransaction(
         () -> {
           while (true) {
@@ -216,19 +216,19 @@ public final class DurableWorkStore {
         });
   }
 
-  public Optional<DurableWork> find(UUID targetId) {
+  public Optional<DurableWork> find(Long targetId) {
     return jdbc.queryOne(
-        SELECT_WORK, WORK_MAPPER, targetType, Objects.requireNonNull(targetId, "targetId"));
+        SELECT_WORK, WORK_MAPPER, targetType, DecimalLongs.requirePositive(targetId, "targetId"));
   }
 
   /** 锁定 Work 行；要求调用方已有活动事务，锁保持到事务结束。 */
-  public Optional<DurableWork> lock(UUID targetId) {
+  public Optional<DurableWork> lock(Long targetId) {
     requireActiveTransaction();
     return jdbc.queryOne(
         SELECT_ROW_FOR_UPDATE,
         WORK_MAPPER,
         targetType,
-        Objects.requireNonNull(targetId, "targetId"));
+        DecimalLongs.requirePositive(targetId, "targetId"));
   }
 
   /** 在已有事务中锁定令牌匹配的 Work 行，并用锁后读取的数据库时间检查租约。 行不存在、令牌不匹配或租约已到期时返回空；即使拿到锁时租约已到期，行锁也保留到事务结束。 */
@@ -238,9 +238,9 @@ public final class DurableWorkStore {
   }
 
   /** 同 {@link #lockClaimed(WorkClaim)}；调用方通过 {@code onLocked} 登记已取得的行锁，即使租约到期也登记。 */
-  public Optional<DurableWork> lockClaimed(UUID targetId, UUID leaseToken, Runnable onLocked) {
+  public Optional<DurableWork> lockClaimed(Long targetId, UUID leaseToken, Runnable onLocked) {
     requireActiveTransaction();
-    Objects.requireNonNull(targetId, "targetId");
+    DecimalLongs.requirePositive(targetId, "targetId");
     Objects.requireNonNull(leaseToken, "leaseToken");
     Objects.requireNonNull(onLocked, "onLocked");
     Optional<Row> locked = lockForLeaseCheck(targetId, leaseToken);
@@ -252,7 +252,7 @@ public final class DurableWorkStore {
 
   /** 领取下一条无路由键、到期且无有效租约的 Work（不做节点路由匹配）。 */
   public Optional<WorkClaim> claimNext(UUID leaseToken, Duration leaseDuration) {
-    return claimNext(leaseToken, leaseDuration, () -> new UUID[0]);
+    return claimNext(leaseToken, leaseDuration, () -> new Long[0]);
   }
 
   /** 领取下一条到期且无有效租约的 Work；带路由键的行只在事务内查询的可服务路由键集合内可见。 */
@@ -263,16 +263,16 @@ public final class DurableWorkStore {
         MillisecondTime.requireWholeMillisecondDuration(leaseDuration, "leaseDuration");
     return jdbc.inTransaction(
         () -> {
+          Long[] routeKeys = routes.find();
+          for (Long routeKey : routeKeys) {
+            DecimalLongs.requirePositive(routeKey, "routeKey");
+          }
           Optional<Row> candidate =
               jdbc.queryOne(
                   CLAIM_NEXT,
                   ROW_MAPPER,
                   targetType,
-                  "{"
-                      + Arrays.stream(routes.find())
-                          .map(UUID::toString)
-                          .collect(Collectors.joining(","))
-                      + "}");
+                  new SqlArrayValue("bigint", (Object[]) routeKeys));
           if (candidate.isEmpty()) {
             return Optional.empty();
           }
@@ -452,11 +452,12 @@ public final class DurableWorkStore {
   }
 
   /** 无条件删除 target 的 mailbox 行；返回是否实际删除。 */
-  public boolean delete(UUID targetId) {
-    return jdbc.update(DELETE_WORK, targetType, Objects.requireNonNull(targetId, "targetId")) == 1;
+  public boolean delete(Long targetId) {
+    return jdbc.update(DELETE_WORK, targetType, DecimalLongs.requirePositive(targetId, "targetId"))
+        == 1;
   }
 
-  private Row lockRow(UUID targetId) {
+  private Row lockRow(Long targetId) {
     return lockForLeaseCheck(targetId, null)
         .orElseThrow(
             () ->
@@ -464,7 +465,7 @@ public final class DurableWorkStore {
                     "work does not exist for target " + targetId + " (lost ownership)"));
   }
 
-  private Optional<Row> lockForLeaseCheck(UUID targetId, @Nullable UUID token) {
+  private Optional<Row> lockForLeaseCheck(Long targetId, @Nullable UUID token) {
     Optional<DurableWork> locked =
         token == null
             ? jdbc.queryOne(SELECT_ROW_FOR_UPDATE, WORK_MAPPER, targetType, targetId)
@@ -480,7 +481,7 @@ public final class DurableWorkStore {
         .orElseThrow(() -> new IllegalStateException("statement_timestamp returned no row"));
   }
 
-  private void update(UUID targetId, WorkState state) {
+  private void update(Long targetId, WorkState state) {
     int updated =
         jdbc.update(
             UPDATE_WORK,
@@ -497,7 +498,7 @@ public final class DurableWorkStore {
   }
 
   /** due 已到时发送提示；新 wake 即使到达有效租约期间也必须可见，未来 due 留给轮询。 */
-  private void notifyIfClaimable(UUID targetId) {
+  private void notifyIfClaimable(Long targetId) {
     Optional<String> claimableType =
         jdbc.queryOne(
             "select target_kind from durable_work"

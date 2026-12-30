@@ -39,7 +39,7 @@ func TestRuntimeReportsRecoveredRunningInvocationUnknown(t *testing.T) {
 	}
 	currentConfig := options.EnvironmentConfig.Current()
 	if err := runtime.handleEnvironmentConfig(context.Background(), &protocol.Envelope{
-		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"),
+		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{
 			Version: int64Ptr(currentConfig.ConfigVersion), Config: currentConfig.ProtocolConfiguration(),
 		}},
@@ -54,7 +54,7 @@ func TestRuntimeReportsRecoveredRunningInvocationUnknown(t *testing.T) {
 		close(done)
 	}()
 	connection.push(&protocol.Envelope{
-		MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"),
+		MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID),
 		InvocationId: stringPtr(testInvocationID),
 		Payload:      &protocol.Envelope_Recover{Recover: &protocol.Recover{}},
 	})
@@ -98,9 +98,9 @@ func TestRuntimeReplaysUnacknowledgedExitAfterReconnect(t *testing.T) {
 	unusedConnection := newTestConnection()
 	defer unusedConnection.Close()
 	options := RuntimeOptions{
-		EnvironmentID: "env", InvocationJournalPath: path,
+		EnvironmentID: testEnvironmentID, InvocationJournalPath: path,
 		Connections:       fixedConnectionFactory{connection: unusedConnection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	}
 	runtime, err := NewRuntime(options)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestRuntimeReplaysUnacknowledgedExitAfterReconnect(t *testing.T) {
 
 	ack := &protocol.Envelope{
 		MessageType:   protocol.MessageType_EXECUTION_EXIT_ACK,
-		EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID),
+		EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID),
 		Payload: &protocol.Envelope_ExecutionExitAck{ExecutionExitAck: &protocol.ExecutionExitAck{}},
 	}
 	secondConnection.push(ack)
@@ -176,7 +176,7 @@ func TestRuntimeReplaysUnacknowledgedExitAfterReconnect(t *testing.T) {
 	if _, exists := runtime.journal.Get(testInvocationID); exists {
 		t.Fatal("acknowledged terminal and exit fact was not collected")
 	}
-	secondConnection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
+	secondConnection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
 	frames := secondConnection.waitFor(t, func(frames []*protocol.Envelope) bool {
 		return countFrames(frames, protocol.MessageType_RECOVER_NOT_FOUND) == 1
 	})

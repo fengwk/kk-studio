@@ -24,14 +24,14 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
   @Test
   void offlineExpiryIsConcurrentAndSkipsLiveLease() throws Exception {
     var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    UUID initial = jdbc.queryForObject("select id from harness_shell_job", UUID.class);
-    UUID expired =
+    Long initial = jdbc.queryForObject("select id from harness_shell_job", Long.class);
+    Long expired =
         store.transaction(
             tx -> {
               var template = tx.shellJobs().find(initial).orElseThrow();
               tx.threads().lock(template.threadId()).orElseThrow();
               var now = tx.now();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               StoreTestSupport.registerShellJob(
                   tx,
                   new ShellJob(
@@ -53,7 +53,7 @@ class ShellJobProcessorPostgresTest extends ShellJobProcessorTest {
                       now.minusSeconds(300)));
               return id;
             });
-    UUID ownerThread =
+    Long ownerThread =
         store.transaction(tx -> tx.shellJobs().find(expired).orElseThrow().threadId());
     jdbc.update(
         "update durable_work set lease_token = gen_random_uuid(), lease_until = now() + interval '1 minute' where target_kind = 'JOB' and target_id = ?",

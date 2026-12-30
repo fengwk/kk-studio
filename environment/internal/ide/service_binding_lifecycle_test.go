@@ -17,7 +17,7 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 	const (
 		daemonID = "99999999-9999-4999-8999-999999999999"
 		viewID   = "11111111-1111-4111-8111-111111111111"
-		spaceID  = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+		spaceID  = 9007199254740993
 	)
 	bridge, err := NewBridge()
 	if err != nil {
@@ -34,7 +34,7 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 
 	root := t.TempDir()
 	open := openCommandForTest(root, viewID, "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
-	open.ChatSpaceId = stringPointer(spaceID)
+	open.ChatSpaceId = int64Pointer(spaceID)
 	opened := service.HandleCommand(context.Background(), open)
 	if !opened.GetOk() {
 		t.Fatalf("open reply = %v", opened)
@@ -93,7 +93,7 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 	resume.ConnectionId = stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
-	resume.ChatSpaceId = stringPointer(spaceID)
+	resume.ChatSpaceId = int64Pointer(spaceID)
 	resumed := service.HandleCommand(context.Background(), resume)
 	if !resumed.GetOk() || resumed.GetBindingEpoch() <= opened.GetBindingEpoch() {
 		t.Fatalf("same-scope resume = %v", resumed)
@@ -144,7 +144,7 @@ func TestReleaseConnectionCancelsNativeCloseWithoutViewLock(t *testing.T) {
 		unlock()
 		t.Fatal("release did not cancel the registered native-close wait")
 	}
-	if _, err := f.service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch(), false); err == nil {
+	if _, err := f.service.requestNativeClose(context.Background(), view, opened.GetBindingEpoch()); err == nil {
 		unlock()
 		t.Fatal("released binding registered a new native-close wait")
 	}
@@ -355,7 +355,7 @@ func TestRevokeDuringResumeFencesNewEpoch(t *testing.T) {
 func TestResumeRequiresSameChatSpaceScope(t *testing.T) {
 	const (
 		viewID  = "11111111-1111-4111-8111-111111111111"
-		spaceID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+		spaceID = 9007199254740993
 	)
 	bridge, err := NewBridge()
 	if err != nil {
@@ -370,7 +370,7 @@ func TestResumeRequiresSameChatSpaceScope(t *testing.T) {
 	defer service.Close(context.Background())
 	root := t.TempDir()
 	open := openCommandForTest(root, viewID, "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
-	open.ChatSpaceId = stringPointer(spaceID)
+	open.ChatSpaceId = int64Pointer(spaceID)
 	opened := service.HandleCommand(context.Background(), open)
 	if !opened.GetOk() {
 		t.Fatalf("open reply = %v", opened)

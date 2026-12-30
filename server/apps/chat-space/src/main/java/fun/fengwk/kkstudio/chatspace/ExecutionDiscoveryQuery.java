@@ -4,15 +4,14 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.chatspace.ExecutionDiscoveryResult.User;
 import fun.fengwk.kkstudio.platform.harness.access.PublicConversationInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionResourceInputs;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs.User;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Component
@@ -36,16 +35,16 @@ class ExecutionDiscoveryQuery {
     ASSETS
   }
 
-  record Target(Scope scope, @Nullable UUID id) {}
+  record Target(Scope scope, @Nullable Long id) {}
 
   record Row(
       int rank,
-      UUID id,
+      Long id,
       String name,
-      @Nullable UUID parentId,
+      @Nullable Long parentId,
       @Nullable String parentName,
-      @Nullable UUID ownerId,
-      @Nullable UUID environmentId,
+      @Nullable Long ownerId,
+      @Nullable Long environmentId,
       @Nullable String mode,
       @Nullable String driver,
       @Nullable String description,
@@ -55,21 +54,32 @@ class ExecutionDiscoveryQuery {
     }
   }
 
-  record WindowRow(UUID focus, long rowNumber, long total, Row item) {}
+  record WindowRow(Long focus, long rowNumber, long total, Row item) {}
 
-  record Ancestor(UUID id, long total) {}
+  record Ancestor(Long id, long total) {}
 
   record Counts(long groups, long sessions) {}
 
-  private record ThreadCount(UUID id, long quantity) {}
+  private record ThreadCount(Long id, long quantity) {}
 
   // ROOT/TRASH integration point: only normal nodes, with the normal root represented by null
   // parent/group_id. All directory query paths (including known IDs and counts) use these inputs.
   private static final String DIRECTORY =
       """
-      visible_groups as not materialized (select id, parent_group_id, name, position from chat_space_group where space_id = :space),
-      visible_sessions as not materialized (select session_id, group_id, position, environment_id, workspace_mode
-                           from chat_space_session where space_id = :space),
+      directory as (
+        select id, parent_group_id, kind, name, position from chat_space_group
+        where space_id = :space and kind = 'ROOT'
+        union all
+        select g.id, case when p.kind = 'NORMAL' then p.id end, g.kind, g.name, g.position
+        from chat_space_group g join directory p on p.id = g.parent_group_id
+        where g.space_id = :space and g.kind = 'NORMAL'
+      ),
+      visible_groups as not materialized (
+        select id, parent_group_id, name, position from directory where kind = 'NORMAL'),
+      visible_sessions as not materialized (
+        select s.session_id, case when p.kind = 'NORMAL' then p.id end as group_id,
+               s.position, s.environment_id, s.workspace_mode
+        from chat_space_session s join directory p on p.id = s.group_id where s.space_id = :space),
       """;
 
   private static final String TOPIC_INPUTS =
@@ -92,26 +102,26 @@ class ExecutionDiscoveryQuery {
   private static final String GROUPS =
       """
       select 0, g.id, g.name, g.parent_group_id, p.name, g.position, '-infinity'::timestamptz,
-             null::uuid, null::uuid, null::text, null::text, null::text, false
+             null::bigint, null::bigint, null::text, null::text, null::text, false
       from visible_groups g left join visible_groups p on p.id = g.parent_group_id
       """;
   private static final String SESSIONS =
       """
       select 1, s.session_id, h.name, s.group_id, p.name, s.position, '-infinity'::timestamptz,
-             null::uuid, s.environment_id, s.workspace_mode, null::text, null::text, false
+             null::bigint, s.environment_id, s.workspace_mode, null::text, null::text, false
       from visible_sessions s join conversation_titles h on h.id = s.session_id
       left join visible_groups p on p.id = s.group_id
       """;
   private static final String THREADS =
       """
       select 2, t.id, t.name, s.session_id, h.name, 0, t.created_at,
-             null::uuid, s.environment_id, s.workspace_mode, null::text, null::text, false
+             null::bigint, s.environment_id, s.workspace_mode, null::text, null::text, false
       from visible_sessions s join conversation_titles h on h.id = s.session_id
       join public_threads t on t.session_id = s.session_id
       """;
   private static final String AGENTS =
       """
-      select 3, a.id, a.name, null::uuid, null::text, 0, '-infinity'::timestamptz,
+      select 3, a.id, a.name, null::bigint, null::text, 0, '-infinity'::timestamptz,
              a.owner_id, a.environment_id, null::text, a.driver, a.description,
              coalesce(a.description_truncated, false) from (
       """
@@ -119,8 +129,8 @@ class ExecutionDiscoveryQuery {
           + ") a";
   private static final String ENVIRONMENTS =
       """
-      select 4, e.id, e.name, null::uuid, null::text, 0, '-infinity'::timestamptz,
-             e.owner_id, null::uuid, null::text, null::text, null::text, false from (
+      select 4, e.id, e.name, null::bigint, null::text, 0, '-infinity'::timestamptz,
+             e.owner_id, null::bigint, null::text, null::text, null::text, false from (
       """
           + ExecutionResourceInputs.ENVIRONMENTS
           + ") e";
@@ -139,21 +149,21 @@ class ExecutionDiscoveryQuery {
     this.jdbc = jdbc;
   }
 
-  Optional<User> account(UUID actor) {
+  Optional<User> account(Long actor) {
     return jdbc.sql(ExecutionResourceInputs.ACCOUNT)
         .param("actor", actor)
         .query(User.class)
         .optional();
   }
 
-  Optional<String> activeSpace(UUID space) {
+  Optional<String> activeSpace(Long space) {
     return jdbc.sql("select title from chat_space where id = :space and archived_at is null")
         .param("space", space)
         .query(String.class)
         .optional();
   }
 
-  Optional<Row> item(UUID actor, UUID space, Target target, boolean personal, UUID id) {
+  Optional<Row> item(Long actor, Long space, Target target, boolean personal, Long id) {
     var rows =
         query(
                 actor,
@@ -165,17 +175,17 @@ class ExecutionDiscoveryQuery {
             .param("id", id)
             .query(Row.class)
             .list();
-    // UUIDs currently have per-table keys; ambiguous IDs must not select an arbitrary type.
+    // IDs have per-table keys; ambiguous IDs must not select an arbitrary type.
     return rows.size() == 1 ? Optional.of(rows.getFirst()) : Optional.empty();
   }
 
   List<Row> page(
-      UUID actor,
-      UUID space,
+      Long actor,
+      Long space,
       Target target,
       boolean personal,
       @Nullable String name,
-      @Nullable UUID from,
+      @Nullable Long from,
       int limit) {
     return query(
             actor,
@@ -185,7 +195,7 @@ class ExecutionDiscoveryQuery {
             name != null,
             """
         select * from resources r
-        where cast(:from as uuid) is null or (r.rank, r.position, r.stamp, r.id) >
+        where cast(:from as bigint) is null or (r.rank, r.position, r.stamp, r.id) >
           (select rank, position, stamp, id from resources where id = :from)
         order by %s limit :limit
         """
@@ -198,7 +208,7 @@ class ExecutionDiscoveryQuery {
   }
 
   boolean contains(
-      UUID actor, UUID space, Target target, boolean personal, @Nullable String name, UUID id) {
+      Long actor, Long space, Target target, boolean personal, @Nullable String name, Long id) {
     return query(
             actor,
             space,
@@ -213,7 +223,7 @@ class ExecutionDiscoveryQuery {
   }
 
   private JdbcClient.StatementSpec query(
-      UUID actor, UUID space, Target target, boolean personal, boolean find, String select) {
+      Long actor, Long space, Target target, boolean personal, boolean find, String select) {
     String extra = "";
     if (find && target.scope == Scope.GROUP) {
       extra =
@@ -287,7 +297,7 @@ class ExecutionDiscoveryQuery {
         .param("target", target.id);
   }
 
-  List<Ancestor> ancestors(UUID space, UUID session, int limit) {
+  List<Ancestor> ancestors(Long space, Long session, int limit) {
     return jdbc.sql(
             "with recursive "
                 + DIRECTORY
@@ -308,10 +318,10 @@ class ExecutionDiscoveryQuery {
         .list();
   }
 
-  List<WindowRow> topicWindows(UUID space, List<UUID> focus, UUID thread) {
+  List<WindowRow> topicWindows(Long space, List<Long> focus, Long thread) {
     return windows(
         jdbc.sql(
-                "with "
+                "with recursive "
                     + TOPIC_INPUTS
                     + """
             focus as (
@@ -327,7 +337,7 @@ class ExecutionDiscoveryQuery {
                     + SESSIONS.replace("select 1,", "select f.id, 1,")
                     + " join focus f on s.group_id is not distinct from f.parent_id"
                     + UNION
-                    + THREADS.replace("select 2,", "select cast(:thread as uuid), 2,")
+                    + THREADS.replace("select 2,", "select cast(:thread as bigint), 2,")
                     + " where s.session_id = :session), siblings as (select * from resources),"
                     + WINDOW_SQL)
             .param("space", space)
@@ -336,16 +346,16 @@ class ExecutionDiscoveryQuery {
             .param("thread", thread));
   }
 
-  List<WindowRow> assetWindow(UUID actor, UUID space, Scope scope, @Nullable UUID current) {
+  List<WindowRow> assetWindow(Long actor, Long space, Scope scope, @Nullable Long current) {
     String source = scope == Scope.AGENTS ? AGENTS : ENVIRONMENTS;
     return windows(
         jdbc.sql(
-                "with "
+                "with recursive "
                     + SHARES
                     + RESOURCE_COLUMNS
                     + source
                     + "),"
-                    + "siblings as (select cast(:current as uuid) as focus, r.* from resources r),"
+                    + "siblings as (select cast(:current as bigint) as focus, r.* from resources r),"
                     + WINDOW_SQL)
             .param("actor", actor)
             .param("space", space)
@@ -373,17 +383,17 @@ class ExecutionDiscoveryQuery {
         .query(
             (rs, i) ->
                 new WindowRow(
-                    rs.getObject("focus", UUID.class),
+                    rs.getObject("focus", Long.class),
                     rs.getLong("row_number"),
                     rs.getLong("total"),
                     new Row(
                         rs.getInt("rank"),
-                        rs.getObject("id", UUID.class),
+                        rs.getObject("id", Long.class),
                         rs.getString("name"),
-                        rs.getObject("parent_id", UUID.class),
+                        rs.getObject("parent_id", Long.class),
                         rs.getString("parent_name"),
-                        rs.getObject("owner_id", UUID.class),
-                        rs.getObject("environment_id", UUID.class),
+                        rs.getObject("owner_id", Long.class),
+                        rs.getObject("environment_id", Long.class),
                         rs.getString("mode"),
                         rs.getString("driver"),
                         rs.getString("description"),
@@ -391,13 +401,13 @@ class ExecutionDiscoveryQuery {
         .list();
   }
 
-  Map<UUID, Long> threadCounts(UUID space, Collection<UUID> sessions) {
+  Map<Long, Long> threadCounts(Long space, Collection<Long> sessions) {
     if (sessions.isEmpty()) {
       return Map.of();
     }
     return jdbc
         .sql(
-            "with "
+            "with recursive "
                 + DIRECTORY
                 + "public_threads as ("
                 + PublicConversationInputs.THREADS
@@ -413,9 +423,9 @@ class ExecutionDiscoveryQuery {
         .collect(Collectors.toMap(ThreadCount::id, ThreadCount::quantity));
   }
 
-  Counts childCounts(UUID space, UUID group) {
+  Counts childCounts(Long space, Long group) {
     return jdbc.sql(
-            "with "
+            "with recursive "
                 + DIRECTORY
                 + """
           counts as (select

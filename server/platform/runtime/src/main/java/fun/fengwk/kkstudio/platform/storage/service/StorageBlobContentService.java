@@ -19,7 +19,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -59,7 +58,7 @@ public class StorageBlobContentService {
    * @throws StorageReadTimeoutException 读取超过截止时间
    * @throws StorageReadInterruptedException 读取被取消
    */
-  public StorageBlobContent readBlobContent(UUID blobId, long maxSizeBytes, ReadDeadline deadline) {
+  public StorageBlobContent readBlobContent(Long blobId, long maxSizeBytes, ReadDeadline deadline) {
     if (maxSizeBytes <= 0) {
       throw new IllegalArgumentException("maxSizeBytes must be positive");
     }
@@ -85,7 +84,7 @@ public class StorageBlobContentService {
   }
 
   private static byte[] readBoundedBytes(
-      UUID blobId, DeadlineBoundedBlobStream stream, long maxSizeBytes) {
+      Long blobId, DeadlineBoundedBlobStream stream, long maxSizeBytes) {
     if (stream.contentLength() > maxSizeBytes) {
       throw new IllegalArgumentException("S3 object exceeds max input file size");
     }
@@ -120,14 +119,14 @@ public class StorageBlobContentService {
    * @throws StorageReadInterruptedException 读取被取消
    */
   public <T> T withBlobStream(
-      UUID blobId, ReadDeadline deadline, Function<InputStream, T> consumer) {
+      Long blobId, ReadDeadline deadline, Function<InputStream, T> consumer) {
     Objects.requireNonNull(consumer, "consumer");
     return withRetainedBlobStream(
         blobId, deadline, blob -> {}, (blob, stream) -> consumer.apply(stream));
   }
 
   private <T> T withRetainedBlobStream(
-      UUID blobId,
+      Long blobId,
       ReadDeadline deadline,
       Consumer<StorageBlob> validate,
       BiFunction<StorageBlob, DeadlineBoundedBlobStream, T> consume) {

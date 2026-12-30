@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /** 环境在途能力调用与已终结 tombstone 跟踪器：管理调用注册、终态原子迁移、LRU 墓碑淘汰与退出确认匹配。 */
 final class DaemonInvocationTracker {
@@ -18,14 +17,14 @@ final class DaemonInvocationTracker {
   static final int MAX_INVOCATION_TOMBSTONES = 1024;
 
   private final Object lock = new Object();
-  private final Map<EnvironmentId, LinkedHashMap<UUID, ActiveInvocation>> invocationsByEnvironment =
-      new HashMap<>();
-  private final Map<EnvironmentId, LinkedHashMap<UUID, ExitConfirmation>> invocationTombstones =
+  private final Map<EnvironmentId, LinkedHashMap<String, ActiveInvocation>>
+      invocationsByEnvironment = new HashMap<>();
+  private final Map<EnvironmentId, LinkedHashMap<String, ExitConfirmation>> invocationTombstones =
       new HashMap<>();
 
   void register(ActiveInvocation active) {
     synchronized (lock) {
-      LinkedHashMap<UUID, ActiveInvocation> invocations =
+      LinkedHashMap<String, ActiveInvocation> invocations =
           invocationsByEnvironment.computeIfAbsent(
               active.environmentId, ignored -> new LinkedHashMap<>());
       if (invocations.containsKey(active.invocationId)
@@ -45,7 +44,7 @@ final class DaemonInvocationTracker {
    */
   void registerAttach(ActiveInvocation active) {
     synchronized (lock) {
-      LinkedHashMap<UUID, ActiveInvocation> invocations =
+      LinkedHashMap<String, ActiveInvocation> invocations =
           invocationsByEnvironment.computeIfAbsent(
               active.environmentId, ignored -> new LinkedHashMap<>());
       if (invocations.containsKey(active.invocationId)) {
@@ -68,13 +67,13 @@ final class DaemonInvocationTracker {
     }
   }
 
-  private ExitConfirmation tombstoneLocked(EnvironmentId environmentId, UUID invocationId) {
-    LinkedHashMap<UUID, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
+  private ExitConfirmation tombstoneLocked(EnvironmentId environmentId, String invocationId) {
+    LinkedHashMap<String, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
     return tombstones == null ? null : tombstones.get(invocationId);
   }
 
-  private void removeTombstoneLocked(EnvironmentId environmentId, UUID invocationId) {
-    LinkedHashMap<UUID, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
+  private void removeTombstoneLocked(EnvironmentId environmentId, String invocationId) {
+    LinkedHashMap<String, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
     if (tombstones != null) {
       tombstones.remove(invocationId);
       if (tombstones.isEmpty()) {
@@ -85,7 +84,7 @@ final class DaemonInvocationTracker {
 
   boolean unregister(ActiveInvocation active) {
     synchronized (lock) {
-      LinkedHashMap<UUID, ActiveInvocation> invocations =
+      LinkedHashMap<String, ActiveInvocation> invocations =
           invocationsByEnvironment.get(active.environmentId);
       if (invocations == null || invocations.remove(active.invocationId) == null) {
         return false;
@@ -114,8 +113,9 @@ final class DaemonInvocationTracker {
     }
   }
 
-  private ActiveInvocation takeRegisteredLocked(EnvironmentId environmentId, UUID invocationId) {
-    LinkedHashMap<UUID, ActiveInvocation> invocations = invocationsByEnvironment.get(environmentId);
+  private ActiveInvocation takeRegisteredLocked(EnvironmentId environmentId, String invocationId) {
+    LinkedHashMap<String, ActiveInvocation> invocations =
+        invocationsByEnvironment.get(environmentId);
     if (invocations == null) {
       return null;
     }
@@ -130,7 +130,7 @@ final class DaemonInvocationTracker {
     return active;
   }
 
-  ActiveInvocation callbackTarget(EnvironmentId environmentId, UUID invocationId) {
+  ActiveInvocation callbackTarget(EnvironmentId environmentId, String invocationId) {
     synchronized (lock) {
       ActiveInvocation active = registeredInvocationLocked(environmentId, invocationId);
       if (active != null) {
@@ -140,7 +140,7 @@ final class DaemonInvocationTracker {
     }
   }
 
-  ActiveInvocation takeTerminalTarget(EnvironmentId environmentId, UUID invocationId) {
+  ActiveInvocation takeTerminalTarget(EnvironmentId environmentId, String invocationId) {
     synchronized (lock) {
       ActiveInvocation active = takeRegisteredLocked(environmentId, invocationId);
       if (active != null) {
@@ -152,7 +152,7 @@ final class DaemonInvocationTracker {
   }
 
   private void addTombstoneLocked(ActiveInvocation active) {
-    LinkedHashMap<UUID, ExitConfirmation> tombstones =
+    LinkedHashMap<String, ExitConfirmation> tombstones =
         invocationTombstones.computeIfAbsent(
             active.environmentId, ignored -> new LinkedHashMap<>());
     ExitConfirmation retained = active.exitConfirmation;
@@ -161,13 +161,13 @@ final class DaemonInvocationTracker {
   }
 
   private static void trimTombstonesLocked(
-      LinkedHashMap<UUID, ExitConfirmation> tombstones, ExitConfirmation protectedConfirmation) {
+      LinkedHashMap<String, ExitConfirmation> tombstones, ExitConfirmation protectedConfirmation) {
     while (tombstones.size() > MAX_INVOCATION_TOMBSTONES
         && evictOneTombstoneLocked(tombstones, protectedConfirmation)) {}
   }
 
   private static boolean evictOneTombstoneLocked(
-      LinkedHashMap<UUID, ExitConfirmation> tombstones, ExitConfirmation protectedConfirmation) {
+      LinkedHashMap<String, ExitConfirmation> tombstones, ExitConfirmation protectedConfirmation) {
     Iterator<ExitConfirmation> retained = tombstones.values().iterator();
     while (retained.hasNext()) {
       ExitConfirmation confirmation = retained.next();
@@ -190,32 +190,33 @@ final class DaemonInvocationTracker {
     return false;
   }
 
-  ActiveInvocation registeredInvocation(EnvironmentId environmentId, UUID invocationId) {
+  ActiveInvocation registeredInvocation(EnvironmentId environmentId, String invocationId) {
     synchronized (lock) {
       return registeredInvocationLocked(environmentId, invocationId);
     }
   }
 
   private ActiveInvocation registeredInvocationLocked(
-      EnvironmentId environmentId, UUID invocationId) {
-    LinkedHashMap<UUID, ActiveInvocation> invocations = invocationsByEnvironment.get(environmentId);
+      EnvironmentId environmentId, String invocationId) {
+    LinkedHashMap<String, ActiveInvocation> invocations =
+        invocationsByEnvironment.get(environmentId);
     return invocations == null ? null : invocations.get(invocationId);
   }
 
-  boolean hasTombstone(EnvironmentId environmentId, UUID invocationId) {
+  boolean hasTombstone(EnvironmentId environmentId, String invocationId) {
     synchronized (lock) {
       return hasTombstoneLocked(environmentId, invocationId);
     }
   }
 
-  private boolean hasTombstoneLocked(EnvironmentId environmentId, UUID invocationId) {
-    LinkedHashMap<UUID, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
+  private boolean hasTombstoneLocked(EnvironmentId environmentId, String invocationId) {
+    LinkedHashMap<String, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
     return tombstones != null && tombstones.containsKey(invocationId);
   }
 
   List<ActiveInvocation> activeInvocations(EnvironmentId environmentId) {
     synchronized (lock) {
-      LinkedHashMap<UUID, ActiveInvocation> invocations =
+      LinkedHashMap<String, ActiveInvocation> invocations =
           invocationsByEnvironment.get(environmentId);
       return invocations == null ? List.of() : List.copyOf(invocations.values());
     }
@@ -223,7 +224,7 @@ final class DaemonInvocationTracker {
 
   int activeInvocationCount(EnvironmentId environmentId) {
     synchronized (lock) {
-      LinkedHashMap<UUID, ActiveInvocation> invocations =
+      LinkedHashMap<String, ActiveInvocation> invocations =
           invocationsByEnvironment.get(environmentId);
       return invocations == null ? 0 : invocations.size();
     }
@@ -232,7 +233,7 @@ final class DaemonInvocationTracker {
   List<ActiveInvocation> takeAbandonedInvocations(EnvironmentId environmentId) {
     List<ActiveInvocation> abandoned = new ArrayList<>();
     synchronized (lock) {
-      LinkedHashMap<UUID, ActiveInvocation> invocations =
+      LinkedHashMap<String, ActiveInvocation> invocations =
           invocationsByEnvironment.remove(environmentId);
       if (invocations != null) {
         for (ActiveInvocation active : invocations.values()) {
@@ -246,7 +247,7 @@ final class DaemonInvocationTracker {
   }
 
   Optional<ExitConfirmation> claimExitConfirmation(
-      EnvironmentId environmentId, UUID invocationId, String daemonInstanceId) {
+      EnvironmentId environmentId, String invocationId, String daemonInstanceId) {
     synchronized (lock) {
       ActiveInvocation active = registeredInvocationLocked(environmentId, invocationId);
       if (active != null) {
@@ -258,7 +259,7 @@ final class DaemonInvocationTracker {
         }
         return Optional.empty();
       }
-      LinkedHashMap<UUID, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
+      LinkedHashMap<String, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
       if (tombstones != null) {
         ExitConfirmation confirmation = tombstones.get(invocationId);
         if (confirmation != null
@@ -273,7 +274,7 @@ final class DaemonInvocationTracker {
 
   boolean completeExitConfirmation(
       EnvironmentId environmentId,
-      UUID invocationId,
+      String invocationId,
       ExitConfirmation confirmation,
       boolean succeeded) {
     synchronized (lock) {
@@ -282,7 +283,7 @@ final class DaemonInvocationTracker {
         confirmation.complete(succeeded);
         return true;
       }
-      LinkedHashMap<UUID, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
+      LinkedHashMap<String, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
       if (tombstones != null && tombstones.get(invocationId) == confirmation) {
         confirmation.complete(succeeded);
         // Refresh recency and trim any temporary overflow after an in-flight claim is released.
@@ -296,14 +297,14 @@ final class DaemonInvocationTracker {
   }
 
   boolean hasDeliveredExitConfirmation(
-      EnvironmentId environmentId, UUID invocationId, String daemonInstanceId) {
+      EnvironmentId environmentId, String invocationId, String daemonInstanceId) {
     synchronized (lock) {
       ActiveInvocation active = registeredInvocationLocked(environmentId, invocationId);
       if (active != null) {
         return active.daemonInstanceId.equals(daemonInstanceId)
             && active.exitConfirmation.delivered;
       }
-      LinkedHashMap<UUID, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
+      LinkedHashMap<String, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
       ExitConfirmation confirmation = tombstones == null ? null : tombstones.get(invocationId);
       return confirmation != null
           && confirmation.daemonInstanceId.equals(daemonInstanceId)
@@ -311,14 +312,14 @@ final class DaemonInvocationTracker {
     }
   }
 
-  boolean isKnown(EnvironmentId environmentId, UUID invocationId) {
+  boolean isKnown(EnvironmentId environmentId, String invocationId) {
     synchronized (lock) {
       return registeredInvocationLocked(environmentId, invocationId) != null
           || hasTombstoneLocked(environmentId, invocationId);
     }
   }
 
-  String knownCapability(EnvironmentId environmentId, UUID invocationId) {
+  String knownCapability(EnvironmentId environmentId, String invocationId) {
     synchronized (lock) {
       ActiveInvocation active = registeredInvocationLocked(environmentId, invocationId);
       ExitConfirmation confirmation =
@@ -327,15 +328,15 @@ final class DaemonInvocationTracker {
     }
   }
 
-  List<UUID> pendingExitConfirmations(
+  List<String> pendingExitConfirmations(
       EnvironmentId environmentId, String daemonInstanceId, Set<String> enabled) {
-    List<UUID> pending = new ArrayList<>();
+    List<String> pending = new ArrayList<>();
     synchronized (lock) {
-      LinkedHashMap<UUID, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
+      LinkedHashMap<String, ExitConfirmation> tombstones = invocationTombstones.get(environmentId);
       if (tombstones == null) {
         return List.of();
       }
-      for (Map.Entry<UUID, ExitConfirmation> entry : tombstones.entrySet()) {
+      for (Map.Entry<String, ExitConfirmation> entry : tombstones.entrySet()) {
         ExitConfirmation confirmation = entry.getValue();
         if (!confirmation.delivered
             && confirmation.daemonInstanceId.equals(daemonInstanceId)

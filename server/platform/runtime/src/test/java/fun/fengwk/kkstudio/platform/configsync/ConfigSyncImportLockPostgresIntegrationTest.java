@@ -17,6 +17,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -36,7 +37,6 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -167,9 +167,10 @@ class ConfigSyncImportLockPostgresIntegrationTest {
         new AgentEditableSupport(),
         mock(ProviderModelDiscovery.class),
         mock(ModelRepository.class),
-        new ModelRuntimeConfigParser(mapper)) {
+        new ModelRuntimeConfigParser(mapper),
+        TestIds.generator()) {
       @Override
-      public ProviderDTO createProvider(UUID ownerUserId, ProviderCreateDTO createDTO) {
+      public ProviderDTO createProvider(Long ownerUserId, ProviderCreateDTO createDTO) {
         ProviderDTO created = super.createProvider(ownerUserId, createDTO);
         if (gatedName != null && gatedName.equals(createDTO.getName())) {
           entered.countDown();

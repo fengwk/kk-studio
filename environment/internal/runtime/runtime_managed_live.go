@@ -58,7 +58,7 @@ func (r *Runtime) managedLiveLoop(ctx context.Context) {
 			continue
 		}
 		frame := &protocol.Envelope{MessageType: protocol.MessageType_UPDATE_RESULT,
-			EnvironmentId: stringPtr(r.options.EnvironmentID), Payload: &protocol.Envelope_UpdateResult{
+			EnvironmentId: int64Ptr(r.options.EnvironmentID), Payload: &protocol.Envelope_UpdateResult{
 				UpdateResult: &protocol.UpdateResult{OperationId: stringPtr(receipt.Command.OperationID), Phase: protocol.UpdatePhase_UPDATE_FAILED, Message: stringPtr(receipt.Message)},
 			}}
 		r.sendMu.Lock()
@@ -77,7 +77,7 @@ func (r *Runtime) confirmManagedLive(ctx context.Context, active *activeConnecti
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	frame := &protocol.Envelope{MessageType: protocol.MessageType_RUNTIME_STATUS,
-		EnvironmentId: stringPtr(r.options.EnvironmentID), Payload: &protocol.Envelope_RuntimeStatus{
+		EnvironmentId: int64Ptr(r.options.EnvironmentID), Payload: &protocol.Envelope_RuntimeStatus{
 			RuntimeStatus: &protocol.RuntimeStatus{RuntimeStatus: r.runtimeSnapshot()},
 		}}
 	generation, err := control.ConfirmManagedControl(probeCtx, frame)

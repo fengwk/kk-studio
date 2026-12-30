@@ -11,7 +11,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** ExecutionExit 聚合的 PostgreSQL 实现。 */
 final class PostgresqlExecutionExitStore implements ExecutionExitStore {
@@ -167,9 +166,9 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
-  public List<ExecutionExitFact> loadUnconfirmedByThreads(Collection<UUID> threadIds) {
+  public List<ExecutionExitFact> loadUnconfirmedByThreads(Collection<Long> threadIds) {
     tx.checkOpen();
-    List<UUID> ids = threadIds.stream().distinct().toList();
+    List<Long> ids = threadIds.stream().distinct().toList();
     if (ids.isEmpty()) {
       return List.of();
     }
@@ -182,7 +181,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
-  public List<ExecutionExitFact> loadUnconfirmed(UUID threadId) {
+  public List<ExecutionExitFact> loadUnconfirmed(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
@@ -196,7 +195,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
-  public List<ExecutionExitFact> loadAbandoned(UUID threadId) {
+  public List<ExecutionExitFact> loadAbandoned(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
@@ -224,7 +223,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
-  public List<ExecutionExitFact> loadRemote(UUID invocationId, int attempt) {
+  public List<ExecutionExitFact> loadRemote(Long invocationId, int attempt) {
     tx.checkOpen();
     Objects.requireNonNull(invocationId, "invocationId");
     if (attempt < 1) {
@@ -242,7 +241,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
-  public Optional<ExecutionExitFact> find(UUID executionId) {
+  public Optional<ExecutionExitFact> find(Long executionId) {
     tx.checkOpen();
     Objects.requireNonNull(executionId, "executionId");
     return tx.queryOne(
@@ -251,7 +250,7 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
         executionId);
   }
 
-  private void notifyUnconfirmedChange(UUID threadId) {
+  private void notifyUnconfirmedChange(Long threadId) {
     tx.notifyThreadSnapshotChanged(threadId);
     tx.notifyExecutionTree(tx.executionRootOfThread(threadId));
   }

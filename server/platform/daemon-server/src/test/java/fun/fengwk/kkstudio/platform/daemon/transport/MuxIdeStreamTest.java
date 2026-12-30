@@ -20,7 +20,6 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
@@ -32,7 +31,7 @@ class MuxIdeStreamTest {
   void exchangesRawRequestAndResponseBytesWithIndependentHalfCloses() throws Exception {
     // OPEN binds the view/epoch; response metadata and raw bytes travel separately from
     // OPEN_ACK.
-    var identity = new DaemonConnectionIdentity(new EnvironmentId(UUID.randomUUID()), "daemon-1");
+    var identity = new DaemonConnectionIdentity(new EnvironmentId(9136L), "daemon-1");
     try (var pair = MuxTestPair.open();
         var exchange =
             new DaemonMuxIdeStreams(identity, pair.client(), "ide"::equals).open(request())) {

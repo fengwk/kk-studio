@@ -9,7 +9,7 @@ import (
 
 // The working directory may belong to another operating system, but it must be absolute.
 func TestExecutionIdentityCWDValidation(t *testing.T) {
-	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", ControlId: "cccccccc-4ccc-4ccc-8ccc-cccccccccccc"}
+	identity := &ExecutionIdentity{ExecutionId: 9007199254740995, ControlId: 9007199254740996}
 	for _, cwd := range []string{"/workspace", `C:\workspace`, `\\server\share\workspace`} {
 		identity.Cwd = cwd
 		if err := validateExecutionIdentity(identity, "execution"); err != nil {
@@ -25,7 +25,7 @@ func TestExecutionIdentityCWDValidation(t *testing.T) {
 }
 
 func TestInvokeExecutionCWDValidation(t *testing.T) {
-	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", ControlId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Cwd: "/session"}
+	identity := &ExecutionIdentity{ExecutionId: 9007199254740995, ControlId: 9007199254740996, Cwd: "/session"}
 	invoke := &Invoke{CapabilityId: proto.String("process.exec"), ArgumentsJson: proto.String(`{"command":"true"}`), TimeoutMillis: proto.Int64(0), Execution: identity}
 	valid := testEnvelope(MessageType_INVOKE, testInvocationID, &Envelope_Invoke{Invoke: invoke})
 	if _, err := MarshalEnvelope(valid); err != nil {
@@ -38,7 +38,7 @@ func TestInvokeExecutionCWDValidation(t *testing.T) {
 }
 
 func TestExecutionEnvelopeValidation(t *testing.T) {
-	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", ControlId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Cwd: "/workspace"}
+	identity := &ExecutionIdentity{ExecutionId: 9007199254740995, ControlId: 9007199254740996, Cwd: "/workspace"}
 	valid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{Execution: identity, Operation: "env.list"}})
 	if _, err := MarshalEnvelope(valid); err != nil {
 		t.Fatalf("valid execution call rejected: %v", err)
@@ -54,7 +54,7 @@ func TestExecutionEnvelopeValidation(t *testing.T) {
 }
 
 func TestPluginTransferExecutionValidation(t *testing.T) {
-	identity := &ExecutionIdentity{ExecutionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", ControlId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Cwd: "/workspace"}
+	identity := &ExecutionIdentity{ExecutionId: 9007199254740995, ControlId: 9007199254740996, Cwd: "/workspace"}
 	transfer := &PluginTransfer{OperationId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Phase: PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}
 	validArgs := []string{"team.server.send", `{"key":"file"}`}
 	valid := testEnvelope(MessageType_EXECUTION_CALL, testInvocationID, &Envelope_ExecutionCall{ExecutionCall: &ExecutionCall{

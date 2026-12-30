@@ -13,11 +13,11 @@ import (
 )
 
 const (
-	sessionA = "11111111-1111-4111-8111-111111111111"
-	sessionB = "22222222-2222-4222-8222-222222222222"
-	threadA  = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	threadB  = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
-	threadC  = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+	sessionA = 9007199254740993
+	sessionB = 9007199254740994
+	threadA  = 9007199254740995
+	threadB  = 9007199254740996
+	threadC  = 9223372036854775807
 )
 
 // shortTempDir keeps managed Git paths below the Windows limit; t.TempDir embeds the test name.
@@ -91,7 +91,7 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-func prepareThread(t *testing.T, m *Manager, sessionID, threadID string) Status {
+func prepareThread(t *testing.T, m *Manager, sessionID, threadID int64) Status {
 	t.Helper()
 	status, err := m.Prepare(context.Background(), sessionID, threadID)
 	if err != nil || !status.Healthy {
@@ -100,7 +100,7 @@ func prepareThread(t *testing.T, m *Manager, sessionID, threadID string) Status 
 	return status
 }
 
-func mustSnapshot(t *testing.T, m *Manager, sessionID, threadID, key string) SnapshotResult {
+func mustSnapshot(t *testing.T, m *Manager, sessionID, threadID int64, key string) SnapshotResult {
 	t.Helper()
 	result, err := m.Snapshot(context.Background(), sessionID, threadID, key)
 	if err != nil {
@@ -163,10 +163,10 @@ func TestProbeAndPrepare(t *testing.T) {
 		t.Fatalf("Probe = %+v, %v", capability, err)
 	}
 
-	for _, bad := range [][2]string{
-		{"invalid", threadA},
-		{sessionA, strings.ToUpper(threadA)},
-		{sessionA, threadA + "/escape"},
+	for _, bad := range [][2]int64{
+		{0, threadA},
+		{sessionA, 0},
+		{sessionA, -1},
 	} {
 		if _, err := m.Prepare(ctx, bad[0], bad[1]); !errors.Is(err, ErrInvalidArgument) {
 			t.Fatalf("Prepare(%v) error = %v, want ErrInvalidArgument", bad, err)
@@ -177,17 +177,17 @@ func TestProbeAndPrepare(t *testing.T) {
 	}
 
 	initial := prepareThread(t, m, sessionA, threadA)
-	if initial.Commit == "" || initial.Directory != filepath.Join(root, sessionA, "threads", threadA) {
+	if initial.Commit == "" || initial.Directory != filepath.Join(root, "9007199254740993", "threads", "9007199254740995") {
 		t.Fatalf("unexpected initial status: %+v", initial)
 	}
-	repo := filepath.Join(root, sessionA, "repo.git")
+	repo := filepath.Join(root, "9007199254740993", "repo.git")
 	if got := gitRaw(t, "", "--git-dir="+repo, "rev-parse", "--is-bare-repository"); got != "true" {
 		t.Fatalf("bare repository flag = %q", got)
 	}
 	if info, err := os.Stat(filepath.Join(initial.Directory, ".git")); err != nil || !info.Mode().IsRegular() {
 		t.Fatalf("worktree .git file missing: %v", err)
 	}
-	if got := gitRaw(t, "", "--git-dir="+repo, "rev-parse", "refs/heads/threads/"+threadA); got != initial.Commit {
+	if got := gitRaw(t, "", "--git-dir="+repo, "rev-parse", "refs/heads/threads/9007199254740995"); got != initial.Commit {
 		t.Fatalf("Thread branch = %s, want %s", got, initial.Commit)
 	}
 
@@ -297,12 +297,12 @@ func TestSnapshotOperationTreeReuseAndExclusions(t *testing.T) {
 
 	// 5 Turn-end associations yield only initial + 3 distinct trees.
 	repo := filepath.Join(m.sessionDir(sessionA), "repo.git")
-	if count := gitRaw(t, "", "--git-dir="+repo, "rev-list", "--count", "refs/heads/threads/"+threadA); count != "4" {
+	if count := gitRaw(t, "", "--git-dir="+repo, "rev-list", "--count", "refs/heads/threads/9007199254740995"); count != "4" {
 		t.Fatalf("commit count = %s, want 4", count)
 	}
 }
 
-func mustReadMaterial(t *testing.T, m *Manager, sessionID, commit, path string, maxBytes int64) []byte {
+func mustReadMaterial(t *testing.T, m *Manager, sessionID int64, commit, path string, maxBytes int64) []byte {
 	t.Helper()
 	data, err := m.ReadMaterial(context.Background(), sessionID, commit, path, maxBytes)
 	if err != nil {
@@ -336,7 +336,7 @@ func TestConcurrentSnapshotSameOperationRunsOnce(t *testing.T) {
 			t.Fatalf("worker %d commit %s != %s", index, results[index].Commit, results[0].Commit)
 		}
 	}
-	count := gitRaw(t, "", "--git-dir="+filepath.Join(m.sessionDir(sessionA), "repo.git"), "rev-list", "--count", "refs/heads/threads/"+threadA)
+	count := gitRaw(t, "", "--git-dir="+filepath.Join(m.sessionDir(sessionA), "repo.git"), "rev-list", "--count", "refs/heads/threads/9007199254740995")
 	if count != "2" {
 		t.Fatalf("commit count after concurrent replay = %s, want 2", count)
 	}

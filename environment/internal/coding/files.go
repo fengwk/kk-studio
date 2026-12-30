@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -122,12 +123,26 @@ func planWrite(path, content string, expected *ExpectedFile, source *os.File) (p
 	if err != nil {
 		return pendingWrite{}, err
 	}
+	if exists && bytes.Equal(original, written.bytes) {
+		return pendingWrite{}, rejectInput(unchangedFileMessage)
+	}
 	diff, err := numberedDiffWithBudget(string(decoded), written.text, maxReviewBytes)
-	if err != nil {
-		if errors.Is(err, errDiffBudgetExceeded) {
-			return pendingWrite{}, reviewBudgetExceededError("write")
+	switch {
+	case errors.Is(err, errDiffBudgetExceeded):
+		return pendingWrite{}, reviewBudgetExceededError("write")
+	case errors.Is(err, errUnchangedFile):
+		switch {
+		case !exists && len(written.bytes) == 0:
+			diff = "(Create an empty file.)"
+		case !exists:
+			diff = "(Create a file containing only a byte order mark.)"
+		case !existing.BOM && replacements == 0 && strings.HasPrefix(content, bomRequest):
+			diff = "(Add a byte order mark; text is unchanged.)"
+		default:
+			diff = "(Rewrite file bytes; decoded text is unchanged.)"
 		}
-		return pendingWrite{}, unchangedFileError(err)
+	case err != nil:
+		return pendingWrite{}, err
 	}
 	review := WriteReview{Path: path, Diff: diff, NewFile: !exists}
 	if exists {

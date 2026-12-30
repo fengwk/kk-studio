@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Environment Capability transport port 的事件顺序、取消和异常分类契约测试。 */
@@ -31,8 +30,7 @@ class EnvironmentCapabilityTransportTest {
           EnvironmentCapabilityIds.FS_READ,
           new InputSchema(null, Map.of("path", new StringSchema(null)), Set.of("path"), false),
           Duration.ofSeconds(10));
-  private static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("123e4567-e89b-12d3-a456-426614174000");
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.parse("9007199254740993");
   private static final EnvironmentCapabilityExecutionRequest REQUEST =
       new EnvironmentCapabilityExecutionRequest(
           DESCRIPTOR,
@@ -95,7 +93,7 @@ class EnvironmentCapabilityTransportTest {
     FakeTransport transport = new FakeTransport(Mode.STREAM);
     RecordingListener listener = new RecordingListener();
     EnvironmentCapabilityExecutionHandle handle =
-        transport.attach(ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", listener);
+        transport.attach(ENVIRONMENT_ID, 9007199254740993L, "fs.read", listener);
     assertNotNull(handle);
     assertTrue(transport.invoked);
     assertEquals(List.of("partial-1", "partial-2", "complete"), listener.events);
@@ -105,7 +103,7 @@ class EnvironmentCapabilityTransportTest {
         EnvironmentCapabilityUnavailableException.class,
         () ->
             unavailable.attach(
-                ENVIRONMENT_ID, UUID.randomUUID(), "fs.read", new RecordingListener()));
+                ENVIRONMENT_ID, 9007199254740993L, "fs.read", new RecordingListener()));
   }
 
   private enum Mode {
@@ -184,7 +182,7 @@ class EnvironmentCapabilityTransportTest {
     @Override
     public EnvironmentCapabilityExecutionHandle attach(
         EnvironmentId environmentId,
-        UUID invocationId,
+        Long invocationId,
         String capability,
         EnvironmentCapabilityExecutionListener listener) {
       assertEquals(ENVIRONMENT_ID, environmentId);

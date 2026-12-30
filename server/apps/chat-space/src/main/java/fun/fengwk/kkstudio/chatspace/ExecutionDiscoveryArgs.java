@@ -2,14 +2,13 @@ package fun.fengwk.kkstudio.chatspace;
 
 import org.jspecify.annotations.Nullable;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.UUID;
 
 record ExecutionDiscoveryArgs(
-    @Nullable String subject, @Nullable String in, @Nullable UUID from, int limit) {
+    @Nullable String subject, @Nullable String in, @Nullable Long from, int limit) {
   enum Action {
     SHOW,
     LIST,
@@ -48,11 +47,10 @@ record ExecutionDiscoveryArgs(
         subject, options.get("--in"), from == null ? null : id(from), Integer.parseInt(rawLimit));
   }
 
-  static UUID id(@Nullable String value) {
-    UUID id = value == null ? null : Uuids.parseCanonicalOrNull(value);
-    if (id == null) {
+  static Long id(@Nullable String value) {
+    if (value == null) {
       throw new IllegalArgumentException();
     }
-    return id;
+    return DecimalLongs.parsePositive(value, "id");
   }
 }

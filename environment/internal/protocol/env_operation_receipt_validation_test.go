@@ -1,21 +1,24 @@
 package protocol
 
-import "testing"
+import (
+	"google.golang.org/protobuf/proto"
+	"testing"
+)
 
 // Checks receipt-query operation and settle ID validation through the public envelope validator.
 func TestValidateEnvOperationReceiptQueryIDs(t *testing.T) {
-	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
-	const executionID = "123e4567-e89b-42d3-a456-426614174001"
-	const controlID = "123e4567-e89b-42d3-a456-426614174002"
-	const operationID = "123e4567-e89b-42d3-a456-426614174003"
-	const otherID = "123e4567-e89b-42d3-a456-426614174004"
-	key := func(id string) *EnvOperationKey {
+	const environmentID = 9007199254740993
+	const executionID = 9007199254740994
+	const controlID = 9007199254740995
+	const operationID = 9007199254740996
+	const otherID = 9007199254740997
+	key := func(id int64) *EnvOperationKey {
 		return &EnvOperationKey{Kind: EnvOperationKey_EXEC, SourceExecutionId: executionID, ControlId: controlID, OperationId: id}
 	}
 	valid := func(query *EnvOperationReceiptQuery) error {
 		return ValidateEnvelope(&Envelope{
 			MessageType:   MessageType_ENV_OPERATION_RECEIPT_QUERY,
-			EnvironmentId: stringPointer(environmentID),
+			EnvironmentId: proto.Int64(environmentID),
 			Payload:       &Envelope_EnvOperationReceiptQuery{EnvOperationReceiptQuery: query},
 		})
 	}
@@ -24,14 +27,14 @@ func TestValidateEnvOperationReceiptQueryIDs(t *testing.T) {
 		query     *EnvOperationReceiptQuery
 		wantValid bool
 	}{
-		{name: "valid with empty settle IDs", query: &EnvOperationReceiptQuery{RequestId: operationID, Operations: []*EnvOperationKey{key(operationID)}}, wantValid: true},
-		{name: "valid with a strict settle subset", query: &EnvOperationReceiptQuery{RequestId: operationID, Operations: []*EnvOperationKey{key(operationID), key(otherID)}, SettleOperationIds: []string{otherID}}, wantValid: true},
-		{name: "empty operation list", query: &EnvOperationReceiptQuery{RequestId: operationID}},
-		{name: "malformed settle ID", query: &EnvOperationReceiptQuery{RequestId: operationID, Operations: []*EnvOperationKey{key(operationID)}, SettleOperationIds: []string{"bad"}}},
-		{name: "noncanonical settle ID", query: &EnvOperationReceiptQuery{RequestId: operationID, Operations: []*EnvOperationKey{key(operationID)}, SettleOperationIds: []string{"123E4567-E89B-42D3-A456-426614174003"}}},
-		{name: "duplicate operation IDs", query: &EnvOperationReceiptQuery{RequestId: operationID, Operations: []*EnvOperationKey{key(operationID), key(operationID)}}},
-		{name: "duplicate settle IDs", query: &EnvOperationReceiptQuery{RequestId: operationID, Operations: []*EnvOperationKey{key(operationID)}, SettleOperationIds: []string{operationID, operationID}}},
-		{name: "foreign settle ID", query: &EnvOperationReceiptQuery{RequestId: operationID, Operations: []*EnvOperationKey{key(operationID)}, SettleOperationIds: []string{otherID}}},
+		{name: "valid with empty settle IDs", query: &EnvOperationReceiptQuery{RequestId: testUUID, Operations: []*EnvOperationKey{key(operationID)}}, wantValid: true},
+		{name: "valid with a strict settle subset", query: &EnvOperationReceiptQuery{RequestId: testUUID, Operations: []*EnvOperationKey{key(operationID), key(otherID)}, SettleOperationIds: []int64{otherID}}, wantValid: true},
+		{name: "empty operation list", query: &EnvOperationReceiptQuery{RequestId: testUUID}},
+		{name: "zero settle ID", query: &EnvOperationReceiptQuery{RequestId: testUUID, Operations: []*EnvOperationKey{key(operationID)}, SettleOperationIds: []int64{0}}},
+		{name: "negative settle ID", query: &EnvOperationReceiptQuery{RequestId: testUUID, Operations: []*EnvOperationKey{key(operationID)}, SettleOperationIds: []int64{-1}}},
+		{name: "duplicate operation IDs", query: &EnvOperationReceiptQuery{RequestId: testUUID, Operations: []*EnvOperationKey{key(operationID), key(operationID)}}},
+		{name: "duplicate settle IDs", query: &EnvOperationReceiptQuery{RequestId: testUUID, Operations: []*EnvOperationKey{key(operationID)}, SettleOperationIds: []int64{operationID, operationID}}},
+		{name: "foreign settle ID", query: &EnvOperationReceiptQuery{RequestId: testUUID, Operations: []*EnvOperationKey{key(operationID)}, SettleOperationIds: []int64{otherID}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := valid(test.query)

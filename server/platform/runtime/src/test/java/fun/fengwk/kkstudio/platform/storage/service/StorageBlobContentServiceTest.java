@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage.service;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -41,7 +42,6 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Duration;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -80,7 +80,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：整块读取经共享截止流完成 retain -> open/read -> release，且精确到限的响应可成功读取。 */
   @Test
   void readsBlobThroughDeadlineStreamOutsideTransactionAndReleasesAfterward() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     byte[] payload = new byte[] {1, 2, 3, 4};
     ReadDeadline deadline = newDeadline();
     when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, payload.length, "image/png"));
@@ -110,7 +110,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：GET 超限时只读取一个溢出探针字节，并保留原有大小错误。 */
   @Test
   void readsOnlyOneBytePastLimitWhenObjectExceedsLimit() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     int maxBytes = 4;
     AtomicInteger delivered = new AtomicInteger();
     ByteArrayInputStream source =
@@ -148,7 +148,7 @@ class StorageBlobContentServiceTest {
     verify(blobManager).release(blobId);
   }
 
-  private static StorageBlob activeBlob(UUID blobId, long sizeBytes, String mediaType) {
+  private static StorageBlob activeBlob(Long blobId, long sizeBytes, String mediaType) {
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setSizeBytes(sizeBytes);
@@ -165,7 +165,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：流的获取、消费与关闭均在事务外；关闭后才 release，不缓存整对象。 */
   @Test
   void streamsBlobOutsideTransactionAndReleasesAfterClose() throws IOException {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     when(blobManager.retain(blobId)).thenReturn(blob);
@@ -206,7 +206,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：窗口解析异常不能泄漏 S3 连接或 ACTIVE blob 的引用。 */
   @Test
   void streamingFailureClosesObjectAndReleasesBlob() throws IOException {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     when(blobManager.retain(blobId)).thenReturn(blob);
@@ -237,7 +237,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：retain 返回 null 时没有引用可释放；S3 不得被访问。 */
   @Test
   void streamRejectsNullRetain() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     assertThrows(
         IllegalStateException.class,
         () -> contentService.withBlobStream(blobId, newDeadline(), input -> "unreachable"));
@@ -248,7 +248,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：S3 读取失败和 release 失败同时发生时不能丢失原始错误。 */
   @Test
   void streamPreservesReadErrorAndSuppressedReleaseError() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     when(blobManager.retain(blobId)).thenReturn(blob);
@@ -266,7 +266,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：成功读取后 release 异常仍需显式失败，防止引用泄漏被忽略。 */
   @Test
   void streamReportsReleaseErrorAfterSuccess() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     when(blobManager.retain(blobId)).thenReturn(blob);
@@ -286,7 +286,7 @@ class StorageBlobContentServiceTest {
   /** S3 GET 声明的对象长度超过输入上限时，在读取响应体前抛出大小超限错误。 */
   @Test
   void rejectsOversizedGetLengthBeforeConsumingBody() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     AtomicInteger delivered = new AtomicInteger();
     ByteArrayInputStream source =
         new ByteArrayInputStream(new byte[100]) {
@@ -316,7 +316,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：整块慢速响应受总截止时间约束，即使 abort 后 read 返回 EOF 也不能伪装成功。 */
   @Test
   void wholeReadTimesOutOnSlowBodyAndReleasesAfterAbort() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StallingAbortableInputStream source =
         StallingAbortableInputStream.slowDripEndingOnAbort(1_000, 20L);
     ReadDeadline deadline = ReadDeadline.after(Duration.ofMillis(180L));
@@ -347,7 +347,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：响应体阻塞时读取在有界时间内超时失败，中止连接（不排水）并释放 blob 引用。 */
   @Test
   void streamFailsWithTimeoutAndAbortsConnectionWhenBodyStalls() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     when(blobManager.retain(blobId)).thenReturn(blob);
@@ -386,7 +386,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：截止已过时不得发起 S3 读取，但 retain 已建立的引用必须 release。 */
   @Test
   void streamRejectsExpiredDeadlineWithoutTouchingS3AndReleasesBlob() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     when(blobManager.retain(blobId)).thenReturn(blob);
@@ -405,7 +405,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：读取被取消（中断）时以可区分的取消失败结束，不发起 S3 读取，释放引用并保留中断状态。 */
   @Test
   void streamRejectsInterruptedReadWithoutTouchingS3AndReleasesBlob() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     when(blobManager.retain(blobId)).thenReturn(blob);
@@ -427,7 +427,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：当 S3 打开流失败时仍必须 release，避免 retain 引用泄漏。 */
   @Test
   void shouldAlwaysReleaseInFinallyWhenReadFails() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, 10L, "text/plain"));
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
         .thenThrow(new IllegalStateException("S3 connection timeout"));
@@ -445,7 +445,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：DB 声明大小超限时在打开流前拒绝，并仍 release 已 retain 的 blob。 */
   @Test
   void shouldRejectOversizedBlobBeforeOpeningAndStillRelease() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, 2048L, "image/png"));
 
     IllegalArgumentException exception =
@@ -462,7 +462,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：retain 失败时不打开流，也不调用 release。 */
   @Test
   void shouldNotOpenOrReleaseWhenRetainFails() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     when(blobManager.retain(blobId))
         .thenThrow(DomainException.notFound("blob", "unknown blob: " + blobId));
 
@@ -480,7 +480,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：当 retain 返回 null 时必须失败，且不得打开 S3 流。 */
   @Test
   void shouldThrowWhenRetainReturnsNull() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     when(blobManager.retain(blobId)).thenReturn(null);
 
     IllegalStateException exception =
@@ -494,7 +494,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：0 和负数上限都被拒绝，不表示不限大小。 */
   @Test
   void rejectsNonPositiveMaximumSize() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
 
     assertThrows(
         IllegalArgumentException.class,
@@ -510,7 +510,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：读取成功但 release 抛错时必须显式报告。 */
   @Test
   void shouldThrowReleaseErrorWhenReadSucceedsButReleaseThrows() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     byte[] payload = new byte[] {9, 8, 7};
     when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, payload.length, "image/png"));
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))
@@ -528,7 +528,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：当读取和 release 同时失败时，保留原读取异常，并将 release 异常作为 suppressed 附加。 */
   @Test
   void shouldAddSuppressedWhenBothReadAndReleaseFail() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setSizeBytes(100L);
@@ -552,7 +552,7 @@ class StorageBlobContentServiceTest {
   /** 测试意图：当 blobManager.release 返回 false 时，必须视为 invariant failure 抛出 IllegalStateException。 */
   @Test
   void shouldThrowInvariantFailureWhenReleaseReturnsFalse() {
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     byte[] payload = new byte[] {1, 2};
     when(blobManager.retain(blobId)).thenReturn(activeBlob(blobId, payload.length, "image/png"));
     when(s3StorageService.readObject(eq(StorageObjectKeys.blobOriginal(blobId)), any()))

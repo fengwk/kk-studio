@@ -28,13 +28,12 @@ class IdeBrowserUseRegistryTest {
 
   private static final UUID EVENT_NODE = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID CONNECTION = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-  private static final UUID USER = UUID.fromString("88888888-8888-8888-8888-888888888888");
+  private static final Long USER = 9007199254740993L;
   private static final ConnectionIdentity IDENTITY = new ConnectionIdentity(EVENT_NODE, CONNECTION);
   private static final UUID DOCUMENT = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final UUID OTHER_DOCUMENT =
       UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.parse("9007199254740994");
   private static final UUID VIEW = UUID.fromString("44444444-4444-4444-4444-444444444444");
   private static final UUID OTHER_VIEW = UUID.fromString("55555555-5555-5555-5555-555555555555");
   private static final UUID CLAIM = UUID.fromString("66666666-6666-6666-6666-666666666666");
@@ -282,7 +281,7 @@ class IdeBrowserUseRegistryTest {
             (environmentId, identity) ->
                 published.add(
                     environmentId + ":" + identity.eventNodeId() + ":" + identity.connectionId()));
-    EnvironmentId otherEnvironment = EnvironmentId.parse("99999999-9999-9999-9999-999999999999");
+    EnvironmentId otherEnvironment = EnvironmentId.parse("9007199254740994");
     long generation = trackedRegistry.register(IDENTITY, USER, LOGIN_SESSION);
     IdeOpenIntent create = new IdeOpenIntent.Create(null);
     IdeOpenIntent recover = new IdeOpenIntent.Recover(CLAIM, IDENTITY, null, null);

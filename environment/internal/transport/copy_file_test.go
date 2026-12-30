@@ -27,11 +27,11 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 	client, daemon := relayTestOuter(t, ctx, left, right)
 	defer client.Close()
 	defer daemon.Close()
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	execution, turn, operation := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 	directory := t.TempDir()
 	sourcePath := filepath.Join(directory, "source.bin")
 	destinationPath := filepath.Join(directory, "destination.bin")
@@ -50,7 +50,7 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 				return
 			}
 			var envelope protocol.EndToEndOpen
-			if err := proto.Unmarshal(incoming.Params(), &envelope); err != nil || envelope.GetReference() != operation {
+			if err := proto.Unmarshal(incoming.Params(), &envelope); err != nil || envelope.GetReference() != decimalReference(operation) {
 				_ = incoming.Reset(mux.Unauthorized)
 				continue
 			}
@@ -83,8 +83,8 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 	for range 2 {
 		select {
 		case ref := <-refs:
-			if ref != operation {
-				t.Fatalf("OPEN reference = %q, want %q", ref, operation)
+			if ref != decimalReference(operation) {
+				t.Fatalf("OPEN reference = %q, want %d", ref, operation)
 			}
 		case <-ctx.Done():
 			t.Fatal("file OPEN not observed")
@@ -97,17 +97,17 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 }
 
 func TestPublishLocalCopyUsesScopedReceipt(t *testing.T) {
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	connection := &ControlConnection{temporary: manager}
-	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	execution, turn, operation := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 	content := []byte("local publication")
 	digest := sha256.Sum256(content)
 	path := filepath.Join(t.TempDir(), "destination.bin")
 	var authorized int
-	publish := func(id string, destination string, data []byte) string {
+	publish := func(id int64, destination string, data []byte) string {
 		sum := sha256.Sum256(data)
 		return connection.PublishLocalCopy(context.Background(), execution, turn, id, destination, bytes.NewReader(data),
 			int64(len(data)), hex.EncodeToString(sum[:]), func(context.Context) error {
@@ -131,7 +131,7 @@ func TestPublishLocalCopyUsesScopedReceipt(t *testing.T) {
 	if err != nil || string(actual) != string(content) {
 		t.Fatalf("published bytes = %q, %v", actual, err)
 	}
-	badID := uuid.New()
+	badID := nextNumericTestID()
 	if status := connection.PublishLocalCopy(context.Background(), execution, turn, badID, filepath.Join(t.TempDir(), "bad.bin"),
 		bytes.NewReader(content), int64(len(content)+1), hex.EncodeToString(digest[:]), func(context.Context) error { return nil }); status != temp.CopySizeMismatch {
 		t.Fatalf("size mismatch status = %q", status)
@@ -145,7 +145,7 @@ func TestFileGrantRejectsMissingScope(t *testing.T) {
 	client, daemon := relayTestOuter(t, ctx, left, right)
 	defer client.Close()
 	defer daemon.Close()
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,8 +154,8 @@ func TestFileGrantRejectsMissingScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reference := uuid.New()
-	outer, err := proto.Marshal(&protocol.EndToEndOpen{Reference: reference, Params: params})
+	reference := nextNumericTestID()
+	outer, err := proto.Marshal(&protocol.EndToEndOpen{Reference: decimalReference(reference), Params: params})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,9 +169,9 @@ func TestFileGrantRejectsMissingScope(t *testing.T) {
 	}
 	server := &ControlConnection{temporary: manager}
 	grant := &protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
-		ExecutionId: uuid.New(), ControlId: uuid.New(),
+		ExecutionId: nextNumericTestID(), ControlId: nextNumericTestID(),
 	}}}
-	go server.serveFileGrantWithCopyHooks(ctx, incoming, reference, params, grant, nil, nil)
+	go server.serveFileGrantWithCopyHooks(ctx, incoming, decimalReference(reference), params, grant, nil, nil)
 	if _, err := stream.WaitOpen(ctx); err == nil {
 		t.Fatal("missing read path was admitted")
 	}
@@ -191,14 +191,14 @@ func TestCopySkipsCanceledOpenAndNeverReplaysRefusedUpload(t *testing.T) {
 	opener := connection.CopyStreamOpener(relay, PeerTarget{P2P: &PeerNetwork{}})
 	canceled, stop := context.WithCancel(ctx)
 	stop()
-	if _, _, _, err := OpenCopyRead(canceled, opener, uuid.New()); !errors.Is(err, context.Canceled) {
+	if _, _, _, err := OpenCopyRead(canceled, opener, nextNumericTestID()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled read = %v", err)
 	}
 
 	done := make(chan error, 1)
 	go func() {
 		digest := sha256.Sum256(nil)
-		_, err := UploadCopy(ctx, opener, uuid.New(), bytes.NewReader(nil), 0, hex.EncodeToString(digest[:]))
+		_, err := UploadCopy(ctx, opener, nextNumericTestID(), bytes.NewReader(nil), 0, hex.EncodeToString(digest[:]))
 		done <- err
 	}()
 	incoming, err := target.AcceptStream(ctx)
@@ -231,7 +231,7 @@ func TestCopySkipsCanceledOpenAndNeverReplaysRefusedUpload(t *testing.T) {
 }
 
 func TestPublishLocalCopyCleansUpBeforePublication(t *testing.T) {
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestPublishLocalCopyCleansUpBeforePublication(t *testing.T) {
 			defer cancel()
 			dir := t.TempDir()
 			path := filepath.Join(dir, "destination.bin")
-			status := connection.PublishLocalCopy(ctx, uuid.New(), uuid.New(), uuid.New(), path,
+			status := connection.PublishLocalCopy(ctx, nextNumericTestID(), nextNumericTestID(), nextNumericTestID(), path,
 				bytes.NewReader(content), int64(len(content)), hex.EncodeToString(tc.digest[:]), func(context.Context) error {
 					cancel()
 					return nil
@@ -274,7 +274,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	defer client.Close()
 	defer server.Close()
 
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,8 +307,8 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	// invalid params, relative write paths, and pre-canceled streams.
 	const iterations = 4096 + 32
 	for i := range iterations {
-		execID, controlID, opID := uuid.New(), uuid.New(), uuid.New()
-		writePath := filepath.Join(dir, "dest-"+opID+".bin")
+		execID, controlID, opID := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
+		writePath := filepath.Join(dir, "dest-"+decimalReference(opID)+".bin")
 		if i%5 == 2 {
 			writePath = "relative/dest.bin"
 		}
@@ -319,7 +319,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !admit(opID, scope) {
+		if !admit(decimalReference(opID), scope) {
 			t.Fatalf("RecordFilePeerAdmission refused at iteration %d (leaked copy admission slots)", i)
 		}
 		var (
@@ -354,7 +354,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				conn.ServeFilePeer(serveCtx, in, opID, 0, params, scope)
+				conn.ServeFilePeer(serveCtx, in, decimalReference(opID), 0, params, scope)
 			}()
 			if _, err := out.WaitOpen(ctx); err != nil {
 				t.Fatalf("read WaitOpen %d: %v", i, err)
@@ -365,14 +365,14 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 			}
 			<-done
 		} else {
-			conn.ServeFilePeer(serveCtx, in, opID, 0, params, scope)
+			conn.ServeFilePeer(serveCtx, in, decimalReference(opID), 0, params, scope)
 			_, _ = out.WaitOpen(ctx)
 			_ = out.Close()
 		}
 	}
 
 	// Dual-path grant: "read" mode FIRST followed by "upload" mode SECOND with the SAME operationID must succeed!
-	dualExec, dualTurn, dualOp := uuid.New(), uuid.New(), uuid.New()
+	dualExec, dualTurn, dualOp := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 	dualDest := filepath.Join(dir, "dual-dest.bin")
 	dualScope, err := proto.Marshal(&protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
 		ExecutionId: dualExec, ControlId: dualTurn, ReadPath: sourcePath, WritePath: dualDest,
@@ -380,7 +380,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !admit(dualOp, dualScope) {
+	if !admit(decimalReference(dualOp), dualScope) {
 		t.Fatal("dual-path read admission refused after >4096 early exits")
 	}
 	outR, err := client.OpenStream(ctx, "file", nil, 2)
@@ -394,7 +394,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
-		conn.ServeFilePeer(ctx, inR, dualOp, 0, readParams, dualScope)
+		conn.ServeFilePeer(ctx, inR, decimalReference(dualOp), 0, readParams, dualScope)
 	}()
 	if _, err := outR.WaitOpen(ctx); err != nil {
 		t.Fatalf("dual read WaitOpen: %v", err)
@@ -407,7 +407,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	<-readDone
 
 	// Now upload using the same dual-path grant and operationID.
-	if !admit(dualOp, dualScope) {
+	if !admit(decimalReference(dualOp), dualScope) {
 		t.Fatal("dual-path upload admission refused after read mode")
 	}
 	if status, started := manager.BeginCopy(dualExec, dualTurn, dualOp); !started || status != temp.CopyPending {
@@ -418,22 +418,22 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 		t.Fatalf("dual-path CopyStatus = %q; want COMPLETE", got)
 	}
 	// Unseen operation can still settle NOT_STARTED (history not polluted by read/early rejects).
-	if got := manager.ReconcileCopyAbsent(uuid.New(), uuid.New(), uuid.New()); got != temp.CopyNotStarted {
+	if got := manager.ReconcileCopyAbsent(nextNumericTestID(), nextNumericTestID(), nextNumericTestID()); got != temp.CopyNotStarted {
 		t.Fatalf("unseen ReconcileCopyAbsent = %q; want NOT_STARTED", got)
 	}
 
 	// Concurrent same-key admission: Stream A early-rejects must NOT remove Stream B's pending admission.
-	concExec, concTurn, concOp := uuid.New(), uuid.New(), uuid.New()
+	concExec, concTurn, concOp := nextNumericTestID(), nextNumericTestID(), nextNumericTestID()
 	concScope, err := proto.Marshal(&protocol.FileStreamGrant{Kind: &protocol.FileStreamGrant_Copy{Copy: &protocol.FileCopyGrant{
 		ExecutionId: concExec, ControlId: concTurn, ReadPath: sourcePath, WritePath: filepath.Join(dir, "conc.bin"),
 	}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !admit(concOp, concScope) {
+	if !admit(decimalReference(concOp), concScope) {
 		t.Fatal("concurrent stream A admission refused")
 	}
-	if !admit(concOp, concScope) {
+	if !admit(decimalReference(concOp), concScope) {
 		t.Fatal("concurrent stream B admission refused")
 	}
 	outA, err := client.OpenStream(ctx, "file", nil, 2)
@@ -444,7 +444,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn.ServeFilePeer(ctx, inA, concOp, 0, badModeParams, concScope)
+	conn.ServeFilePeer(ctx, inA, decimalReference(concOp), 0, badModeParams, concScope)
 	_, _ = outA.WaitOpen(ctx)
 	_ = outA.Close()
 

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -7,20 +8,23 @@ import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
+import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -29,55 +33,52 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Authenticated preview/download for resources held by the requested Session. */
+/** Authenticated preview/download of a formal file link. */
 @RestController
-@RequestMapping("/api/harness/sessions")
+@RequestMapping("/api/harness/files")
 public class HarnessResourceController {
 
   private static final Duration READ_TIMEOUT = Duration.ofMinutes(5);
 
-  private final SessionBlobAccess sessionBlobAccess;
+  private final StorageFileGrants fileGrants;
   private final StorageBlobContentService contentService;
   private final StorageBlobManager blobManager;
+  private final StudioAccountService accounts;
 
   public HarnessResourceController(
-      SessionBlobAccess sessionBlobAccess,
+      StorageFileGrants fileGrants,
       StorageBlobContentService contentService,
-      StorageBlobManager blobManager) {
-    this.sessionBlobAccess = Objects.requireNonNull(sessionBlobAccess, "sessionBlobAccess");
+      StorageBlobManager blobManager,
+      StudioAccountService accounts) {
+    this.fileGrants = Objects.requireNonNull(fileGrants, "fileGrants");
     this.contentService = Objects.requireNonNull(contentService, "contentService");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
+    this.accounts = Objects.requireNonNull(accounts, "accounts");
   }
 
-  @PostMapping("/{sessionId}/blobs/{blobId}/download-url")
+  @PostMapping("/download-url")
   public StoragePresignedUrlDTO downloadUrl(
-      @PathVariable UUID sessionId, @PathVariable UUID blobId, StudioPrincipal principal) {
-    return presign(principal, sessionId, blobId, true);
+      @RequestParam UUID fileToken, StudioPrincipal principal) {
+    return blobManager.presignOriginalUrl(requireFileGrant(fileToken));
   }
 
-  @PostMapping("/{sessionId}/blobs/{blobId}/preview-url")
+  @PostMapping("/preview-url")
   public StoragePresignedUrlDTO previewUrl(
-      @PathVariable UUID sessionId, @PathVariable UUID blobId, StudioPrincipal principal) {
-    return presign(principal, sessionId, blobId, false);
+      @RequestParam UUID fileToken, StudioPrincipal principal) {
+    return blobManager.presignPreviewUrl(requireFileGrant(fileToken));
   }
 
-  private StoragePresignedUrlDTO presign(
-      StudioPrincipal principal, UUID sessionId, UUID blobId, boolean original) {
-    sessionBlobAccess.requireSpaceActiveBlob(principal.userId(), sessionId, blobId);
-    return original
-        ? blobManager.presignOriginalUrl(blobId)
-        : blobManager.presignPreviewUrl(blobId);
-  }
-
-  /** A session-held resource is streamed inline for preview or as an attachment for download. */
-  @GetMapping(value = "/{sessionId}/resources/{resourceId}")
+  @GetMapping
   public ResponseEntity<StreamingResponseBody> getResource(
-      @PathVariable UUID sessionId,
-      @PathVariable UUID resourceId,
+      @RequestParam UUID fileToken,
       @RequestParam(defaultValue = "false") boolean download,
-      StudioPrincipal principal) {
-    StorageBlob blob =
-        sessionBlobAccess.requireSpaceActiveBlob(principal.userId(), sessionId, resourceId);
+      StudioPrincipal principal,
+      HttpServletRequest request) {
+    StorageBlob blob = blobManager.getBlob(requireFileGrant(fileToken));
+    if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
+      throw DomainException.notFound("file");
+    }
+    String sessionToken = StudioBrowserSession.token(request);
 
     HttpHeaders headers = new HttpHeaders();
     headers.setContentType(contentType(blob.getMediaType()));
@@ -91,9 +92,15 @@ public class HarnessResourceController {
 
     StreamingResponseBody body =
         output -> {
-          sessionBlobAccess.requireSpaceActiveBlob(principal.userId(), sessionId, resourceId);
+          if (accounts
+              .authenticate(sessionToken)
+              .filter(current -> principal.userId().equals(current.userId()))
+              .isEmpty()) {
+            throw DomainException.unauthorized("NOT_AUTHENTICATED", "Login required");
+          }
+          Long blobId = requireFileGrant(fileToken);
           contentService.withBlobStream(
-              resourceId,
+              blobId,
               ReadDeadline.after(READ_TIMEOUT),
               input -> {
                 try {
@@ -105,6 +112,10 @@ public class HarnessResourceController {
               });
         };
     return new ResponseEntity<>(body, headers, HttpStatus.OK);
+  }
+
+  private Long requireFileGrant(UUID fileToken) {
+    return fileGrants.resolve(fileToken).orElseThrow(() -> DomainException.notFound("file"));
   }
 
   private static MediaType contentType(String mediaType) {

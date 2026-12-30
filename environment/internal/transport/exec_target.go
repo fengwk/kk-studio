@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -28,7 +28,7 @@ const (
 	execCapacity     = 4096
 )
 
-type execKey struct{ executionID, controlID, operationID string }
+type execKey struct{ executionID, controlID, operationID int64 }
 
 type execReceipt struct {
 	retainUntil time.Time
@@ -42,8 +42,8 @@ type ExecTarget struct {
 	mu                sync.Mutex
 	receipts          map[execKey]execReceipt
 	admitted          map[execKey]int
-	history           map[string]struct{}
-	historyOrder      []string
+	history           map[int64]struct{}
+	historyOrder      []int64
 	historyNext       int
 	historyIncomplete bool
 }
@@ -51,7 +51,7 @@ type ExecTarget struct {
 func NewExecTarget(processes native.Supervisor) *ExecTarget {
 	return &ExecTarget{
 		processes: processes, lease: execLease, hardLimit: execHardLimit,
-		receipts: make(map[execKey]execReceipt), admitted: make(map[execKey]int), history: make(map[string]struct{}),
+		receipts: make(map[execKey]execReceipt), admitted: make(map[execKey]int), history: make(map[int64]struct{}),
 	}
 }
 
@@ -62,10 +62,11 @@ func (t *ExecTarget) ServePeer(ctx context.Context, stream *mux.Stream, referenc
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
+	operationID, parseErr := id.Parse(reference)
 	var admittedKey *execKey
-	if len(grant.ProtoReflect().GetUnknown()) == 0 && uuid.Canonical(grant.GetExecutionId()) &&
-		uuid.Canonical(grant.GetControlId()) && uuid.Canonical(reference) {
-		key := execKey{grant.GetExecutionId(), grant.GetControlId(), reference}
+	if len(grant.ProtoReflect().GetUnknown()) == 0 && grant.GetExecutionId() > 0 &&
+		grant.GetControlId() > 0 && parseErr == nil {
+		key := execKey{grant.GetExecutionId(), grant.GetControlId(), operationID}
 		admittedKey = &key
 	}
 	reserved := false
@@ -92,8 +93,9 @@ func (t *ExecTarget) serveWithReserveHook(ctx context.Context, stream *mux.Strea
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	if grant == nil || len(grant.ProtoReflect().GetUnknown()) != 0 || !uuid.Canonical(grant.ExecutionId) ||
-		!uuid.Canonical(grant.ControlId) || !uuid.Canonical(reference) {
+	operationID, parseErr := id.Parse(reference)
+	if grant == nil || len(grant.ProtoReflect().GetUnknown()) != 0 || grant.ExecutionId <= 0 ||
+		grant.ControlId <= 0 || parseErr != nil {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
@@ -106,7 +108,7 @@ func (t *ExecTarget) serveWithReserveHook(ctx context.Context, stream *mux.Strea
 		_ = stream.Reset(mux.Cancel)
 		return
 	}
-	key := execKey{grant.ExecutionId, grant.ControlId, reference}
+	key := execKey{grant.ExecutionId, grant.ControlId, operationID}
 	admitted, existing := t.reserve(key, time.Now())
 	if onReserve != nil {
 		onReserve()
@@ -149,14 +151,18 @@ func validExecStart(start *protocol.ExecStart) bool {
 
 // RecordPeerAdmission preserves receipt evidence before scheduling the exec handler.
 func (t *ExecTarget) RecordPeerAdmission(reference string, scope []byte) bool {
+	operationID, parseErr := id.Parse(reference)
+	if parseErr != nil {
+		return false
+	}
 	var grant protocol.ExecStreamGrant
 	if proto.Unmarshal(scope, &grant) != nil || len(grant.ProtoReflect().GetUnknown()) != 0 ||
-		!uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetControlId()) || !uuid.Canonical(reference) {
-		return t.markReferenceAdmitted(reference)
+		grant.GetExecutionId() <= 0 || grant.GetControlId() <= 0 {
+		return t.markReferenceAdmitted(operationID)
 	}
-	return t.markAdmitted(execKey{grant.GetExecutionId(), grant.GetControlId(), reference})
+	return t.markAdmitted(execKey{grant.GetExecutionId(), grant.GetControlId(), operationID})
 }
-func (t *ExecTarget) markReferenceAdmitted(reference string) bool {
+func (t *ExecTarget) markReferenceAdmitted(reference int64) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if _, exists := t.history[reference]; exists {
@@ -305,9 +311,9 @@ func (t *ExecTarget) statusOrNotStarted(key execKey, settle bool) *protocol.Exec
 // rememberReferenceLocked retains recent dedup evidence in a bounded ring. Once
 // the ring turns over, missing history cannot prove absence, but new operations
 // can still be admitted. A sufficiently old duplicate may no longer be detected.
-func (t *ExecTarget) rememberReferenceLocked(reference string) bool {
+func (t *ExecTarget) rememberReferenceLocked(reference int64) bool {
 	if t.history == nil {
-		t.history = make(map[string]struct{})
+		t.history = make(map[int64]struct{})
 	}
 	if _, exists := t.history[reference]; exists {
 		return true

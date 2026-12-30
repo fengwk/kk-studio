@@ -23,7 +23,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Entry 聚合原语：append-only 不可变历史。
@@ -72,7 +71,7 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   @Override
-  public void insertForkEntries(UUID rootEntryId, List<Entry> entries) {
+  public void insertForkEntries(Long rootEntryId, List<Entry> entries) {
     tx.checkOpen();
     List<Entry> candidate = new ArrayList<>(entries.size() + 1);
     candidate.add(loadPath(rootEntryId).head());
@@ -91,18 +90,18 @@ final class InMemoryEntryStore implements EntryStore {
     state.entrySequences.put(entry.id(), ++state.nextEntrySequence);
   }
 
-  private boolean hasRoot(UUID sessionId) {
+  private boolean hasRoot(Long sessionId) {
     return findRoot(sessionId).isPresent();
   }
 
   @Override
-  public Optional<Entry> find(UUID id) {
+  public Optional<Entry> find(Long id) {
     tx.checkOpen();
     return Optional.ofNullable(state.entries.get(id));
   }
 
   @Override
-  public Optional<Entry> findRoot(UUID sessionId) {
+  public Optional<Entry> findRoot(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     for (Entry entry : state.entries.values()) {
@@ -114,10 +113,10 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   @Override
-  public EntryPath loadPath(UUID headEntryId) {
+  public EntryPath loadPath(Long headEntryId) {
     tx.checkOpen();
     List<Entry> path = new ArrayList<>();
-    UUID cursor = headEntryId;
+    Long cursor = headEntryId;
     while (cursor != null) {
       Entry entry = tx.requireExistingEntry(cursor);
       path.add(entry);
@@ -129,10 +128,10 @@ final class InMemoryEntryStore implements EntryStore {
 
   /**
    * 只回溯到当前状态所需锚点：head、非控制 head、open 或被 TURN_END 引用的 TURN_START，以及最近 settings。 不调用 {@link
-   * #loadPath(UUID)}。
+   * #loadPath(Long)}。
    */
   @Override
-  public EntryCurrentState loadCurrent(UUID headEntryId) {
+  public EntryCurrentState loadCurrent(Long headEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     Entry head = tx.requireExistingEntry(headEntryId);
@@ -144,7 +143,7 @@ final class InMemoryEntryStore implements EntryStore {
     BranchSettings settings = null;
     Entry referenced = null;
     boolean referencedResolved = false;
-    UUID cursor = headEntryId;
+    Long cursor = headEntryId;
     while (cursor != null) {
       Entry entry = tx.requireExistingEntry(cursor);
       if (nonControl == null && !entry.payload().type().isControl()) {
@@ -200,11 +199,11 @@ final class InMemoryEntryStore implements EntryStore {
 
   /** 收集祖先 Entry 引用后交给参考算法，不构造 {@link EntryPath}，也不复制计数规则。 */
   @Override
-  public EntryPathMetrics loadPathMetrics(UUID headEntryId) {
+  public EntryPathMetrics loadPathMetrics(Long headEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     List<Entry> ancestors = new ArrayList<>();
-    UUID cursor = headEntryId;
+    Long cursor = headEntryId;
     while (cursor != null) {
       Entry entry = tx.requireExistingEntry(cursor);
       ancestors.add(entry);
@@ -216,7 +215,7 @@ final class InMemoryEntryStore implements EntryStore {
 
   /** 命中 candidate 即停止；未知或其它分支为 false，缺失 head 沿完整路径读取拒绝。 */
   @Override
-  public boolean isAncestor(UUID headEntryId, UUID candidateEntryId) {
+  public boolean isAncestor(Long headEntryId, Long candidateEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     Objects.requireNonNull(candidateEntryId, "candidateEntryId");
@@ -224,7 +223,7 @@ final class InMemoryEntryStore implements EntryStore {
     if (state.entries.get(candidateEntryId) == null) {
       return false;
     }
-    UUID cursor = headEntryId;
+    Long cursor = headEntryId;
     while (cursor != null) {
       Entry entry = tx.requireExistingEntry(cursor);
       if (entry.id().equals(candidateEntryId)) {
@@ -250,14 +249,14 @@ final class InMemoryEntryStore implements EntryStore {
 
   /** 内存增量读取与 PostgreSQL 同语义：从 head 回溯，命中祖先即停且不含游标；非祖先、另一 Session 或未知游标回到完整链。 */
   @Override
-  public EntrySlice loadSlice(UUID headEntryId, UUID afterEntryId) {
+  public EntrySlice loadSlice(Long headEntryId, Long afterEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     if (afterEntryId == null) {
       return new EntrySlice(null, loadPath(headEntryId).entries());
     }
     List<Entry> suffix = new ArrayList<>();
-    UUID cursor = headEntryId;
+    Long cursor = headEntryId;
     while (cursor != null) {
       Entry entry = tx.requireExistingEntry(cursor);
       if (entry.id().equals(afterEntryId)) {
@@ -272,7 +271,7 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   @Override
-  public BranchSettings loadBranchSettings(UUID headEntryId) {
+  public BranchSettings loadBranchSettings(Long headEntryId) {
     tx.checkOpen();
     Objects.requireNonNull(headEntryId, "headEntryId");
     // 参考实现直接复用完整路径语义：与 PostgreSQL 窄查询保持同一 settings 结果。
@@ -280,7 +279,7 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   @Override
-  public List<Entry> loadPageBySession(UUID sessionId, UUID afterEntryId, int limit) {
+  public List<Entry> loadPageBySession(Long sessionId, Long afterEntryId, int limit) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     if (limit <= 0) {
@@ -308,8 +307,8 @@ final class InMemoryEntryStore implements EntryStore {
     return List.copyOf(entries.size() > limit ? entries.subList(0, limit) : entries);
   }
 
-  /** 与 PostgreSQL {@code order by sequence} 一致：只按写入先后，不按时间戳或 UUID 推断。 */
-  private List<Entry> sessionEntriesInCreationOrder(UUID sessionId) {
+  /** 与 PostgreSQL {@code order by sequence} 一致：只按写入先后，不按时间戳或 Long 推断。 */
+  private List<Entry> sessionEntriesInCreationOrder(Long sessionId) {
     List<Entry> entries = new ArrayList<>();
     for (Entry entry : state.entries.values()) {
       if (entry.sessionId().equals(sessionId)) {
@@ -320,7 +319,7 @@ final class InMemoryEntryStore implements EntryStore {
     return List.copyOf(entries);
   }
 
-  private long sequenceOf(UUID entryId) {
+  private long sequenceOf(Long entryId) {
     Long sequence = state.entrySequences.get(entryId);
     if (sequence == null) {
       throw new IllegalStateException("entry " + entryId + " has no append sequence");
@@ -329,7 +328,7 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   @Override
-  public Optional<Entry> findToolResultByInvocationId(UUID sessionId, UUID invocationId) {
+  public Optional<Entry> findToolResultByInvocationId(Long sessionId, Long invocationId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(invocationId, "invocationId");
@@ -351,7 +350,7 @@ final class InMemoryEntryStore implements EntryStore {
   }
 
   @Override
-  public int delete(UUID sessionId) {
+  public int delete(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     int before = state.entries.size();

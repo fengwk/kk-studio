@@ -35,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -69,7 +68,7 @@ class ExecutionDiscovery {
       Execution execution, boolean personal, Action action, List<String> raw) {
     ExecutionDiscoveryArgs args;
     Target target;
-    UUID id = null;
+    Long id = null;
     try {
       args = ExecutionDiscoveryArgs.parse(action, raw);
       switch (action) {
@@ -95,8 +94,8 @@ class ExecutionDiscovery {
       return failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
 
-    UUID actor = execution.actor();
-    UUID space = execution.space();
+    Long actor = execution.actor();
+    Long space = execution.space();
     String spaceName = query.activeSpace(space).orElse(null);
     var directory =
         access
@@ -174,10 +173,10 @@ class ExecutionDiscovery {
 
   private final class View {
     private final Execution execution;
-    private final UUID actor;
-    private final UUID space;
+    private final Long actor;
+    private final Long space;
     private final boolean personal;
-    private Set<UUID> online = Set.of();
+    private Set<Long> online = Set.of();
 
     View(Execution execution, boolean personal) {
       this.execution = execution;
@@ -187,13 +186,13 @@ class ExecutionDiscovery {
     }
 
     ExecutionResult page(Target target, @Nullable String name, ExecutionDiscoveryArgs args) {
-      UUID from = args.from();
+      Long from = args.from();
       if (from != null && !query.contains(actor, space, target, personal, name, from)) {
         return failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
       }
       List<Row> rows = query.page(actor, space, target, personal, name, from, args.limit() + 1);
       var page = rows.subList(0, Math.min(rows.size(), args.limit()));
-      var counts = name == null ? counts(page) : Map.<UUID, Long>of();
+      var counts = name == null ? counts(page) : Map.<Long, Long>of();
       if (name == null) {
         loadOnline(page);
       }
@@ -214,7 +213,7 @@ class ExecutionDiscovery {
               items.size() < page.size()));
     }
 
-    ExecutionResult detail(UUID id) {
+    ExecutionResult detail(Long id) {
       Row row =
           query
               .item(
@@ -258,7 +257,7 @@ class ExecutionDiscovery {
 
     Show show(String name, ThreadWorkspaces.Directory directory) {
       var ancestors = query.ancestors(space, execution.rootSession(), SHOW_ANCESTORS);
-      List<UUID> focus =
+      List<Long> focus =
           new ArrayList<>(
               ancestors.reversed().stream().map(ExecutionDiscoveryQuery.Ancestor::id).toList());
       focus.add(execution.rootSession());
@@ -266,7 +265,7 @@ class ExecutionDiscovery {
       var windows = rows.stream().collect(Collectors.groupingBy(WindowRow::focus));
       var counts = counts(rows.stream().map(WindowRow::item).toList());
       var topics = window(windows.get(execution.rootThread()), counts, null, null, false);
-      for (UUID id : focus.reversed()) {
+      for (Long id : focus.reversed()) {
         topics = window(windows.get(id), counts, id, topics, false);
       }
       var agents =
@@ -296,8 +295,8 @@ class ExecutionDiscovery {
 
     private Window window(
         List<WindowRow> rows,
-        Map<UUID, Long> counts,
-        @Nullable UUID expand,
+        Map<Long, Long> counts,
+        @Nullable Long expand,
         @Nullable Window children,
         boolean status) {
       if (rows.isEmpty()) {
@@ -318,7 +317,7 @@ class ExecutionDiscovery {
           rows.getLast().total() - rows.getLast().rowNumber());
     }
 
-    private Map<UUID, Long> counts(List<Row> rows) {
+    private Map<Long, Long> counts(List<Row> rows) {
       return query.threadCounts(
           space,
           rows.stream().filter(r -> r.kind() == Kind.SESSION).map(Row::id).distinct().toList());

@@ -24,7 +24,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Selects the compaction cut for a compaction branch: a closed-turn boundary that leaves the newest
@@ -49,7 +48,7 @@ public final class CompactionPlanner {
    * Returns the oldest usable cut boundary required by both the keep-recent limit and the latest
    * model call.
    */
-  private Optional<UUID> planCut(EntryPath path, long contextWindow) {
+  private Optional<Long> planCut(EntryPath path, long contextWindow) {
     Objects.requireNonNull(path, "path");
     if (contextWindow <= 0) {
       throw new IllegalArgumentException("contextWindow must be positive");
@@ -201,7 +200,7 @@ public final class CompactionPlanner {
         || entry.payload() instanceof AssistantAbortedPayload;
   }
 
-  private static int indexOfId(List<Entry> entries, UUID id) {
+  private static int indexOfId(List<Entry> entries, Long id) {
     for (int i = 0; i < entries.size(); i++) {
       if (entries.get(i).id().equals(id)) {
         return i;

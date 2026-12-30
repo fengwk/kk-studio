@@ -20,6 +20,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationError;
 import fun.fengwk.kkstudio.platform.daemon.DaemonCapabilityConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
@@ -48,11 +49,9 @@ import java.util.concurrent.TimeUnit;
 class EnvironmentRegistryTest extends PostgresSchemaSupport {
 
   private static final Duration LEASE_DURATION = Duration.ofSeconds(60);
-  private static final EnvironmentId DEV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId PROD =
-      EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
-  private static final UUID OWNER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final EnvironmentId DEV = EnvironmentId.parse("1");
+  private static final EnvironmentId PROD = EnvironmentId.parse("2");
+  private static final Long OWNER_ID = TestIds.id(139);
   private static final UUID DAEMON_INSTANCE_ID =
       UUID.fromString("44444444-4444-4444-4444-444444444444");
   private static final byte[] DAEMON_PUBLIC_KEY = new byte[32];
@@ -375,20 +374,18 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     LeaseBindResult result = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID leaseToken = ((LeaseBindResult.Acquired) result).leaseToken();
 
+    Set<EnvironmentId> requested = Set.of(DEV, EnvironmentId.of(TestIds.id(10)));
     assertTrue(registry1.findReadyRoute(DEV).isEmpty());
-    assertTrue(registry1.onlineIds(List.of(DEV.value()), Instant.now()).isEmpty());
+    assertTrue(registry1.findReadyEnvironmentIds(requested).isEmpty());
     assertTrue(registry1.markReady(DEV, leaseToken, CAPABILITIES, LEASE_DURATION));
+    assertEquals(Set.of(DEV), registry2.findReadyEnvironmentIds(requested));
     EnvironmentReadyRoute route = registry1.findReadyRoute(DEV).orElseThrow();
     assertEquals(DAEMON_INSTANCE_ID, route.daemonInstanceId());
     assertArrayEquals(DAEMON_PUBLIC_KEY, route.daemonPublicKey());
 
-    assertEquals(
-        Set.of(DEV.value()),
-        registry1.onlineIds(List.of(DEV.value(), UUID.randomUUID()), Instant.now()));
-    assertTrue(
-        registry1.onlineIds(List.of(DEV.value()), Instant.now().plus(LEASE_DURATION)).isEmpty());
     assertTrue(registry1.release(DEV, leaseToken));
     assertTrue(registry1.findReadyRoute(DEV).isEmpty());
+    assertTrue(registry2.findReadyEnvironmentIds(requested).isEmpty());
   }
 
   /**
@@ -449,6 +446,8 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
         "update environment_connection set last_seen_at = statement_timestamp() - interval '100 seconds', lease_until = statement_timestamp() - interval '1 second' where environment_id = ?",
         DEV.value());
 
+    assertTrue(registry1.findReadyEnvironmentIds(Set.of(DEV)).isEmpty());
+
     // 过期持有者尝试 markReady 必须被拒绝（返回 false）
     assertFalse(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
     // 过期持有者尝试 heartbeat 必须被拒绝
@@ -482,11 +481,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
 
     // 不存在的环境 -> REJECTED
     LeaseBindResult missing =
-        tryAcquire(
-            registry1,
-            EnvironmentId.parse("99999999-9999-9999-9999-999999999999"),
-            DEV_TOKEN,
-            LEASE_DURATION);
+        tryAcquire(registry1, EnvironmentId.parse("9"), DEV_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.Rejected.class, missing);
 
     // 没有 connection 行被创建

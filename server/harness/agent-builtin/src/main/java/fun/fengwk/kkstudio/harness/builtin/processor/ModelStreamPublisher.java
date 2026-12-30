@@ -15,7 +15,6 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -39,8 +38,8 @@ import java.util.function.LongSupplier;
 @Slf4j
 final class ModelStreamPublisher {
 
-  private final UUID threadId;
-  private final UUID invocationId;
+  private final Long threadId;
+  private final Long invocationId;
   private final int attempt;
   private final ModelProcessorConfig config;
   private final RealtimeEventSink realtimeEventSink;
@@ -75,8 +74,8 @@ final class ModelStreamPublisher {
   private ModelInvocationError eventFailure;
 
   ModelStreamPublisher(
-      UUID threadId,
-      UUID invocationId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       ModelProcessorConfig config,
       RealtimeEventSink realtimeEventSink,

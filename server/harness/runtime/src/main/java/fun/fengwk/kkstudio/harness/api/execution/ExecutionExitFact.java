@@ -63,19 +63,19 @@ public record ExecutionExitFact(
   }
 
   /** 本代次的不可变身份；登记时间与退出证据不参与身份。 */
-  public UUID executionId() {
+  public Long executionId() {
     return identity.executionId();
   }
 
-  public UUID threadId() {
+  public Long threadId() {
     return identity.threadId();
   }
 
-  public UUID turnStartEntryId() {
+  public Long turnStartEntryId() {
     return identity.turnStartEntryId();
   }
 
-  public UUID invocationId() {
+  public Long invocationId() {
     return identity.invocationId();
   }
 
@@ -91,7 +91,7 @@ public record ExecutionExitFact(
     return identity.kind();
   }
 
-  public UUID parentExecutionId() {
+  public Long parentExecutionId() {
     return identity.parentExecutionId();
   }
 

@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.platform.storage;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
@@ -11,7 +13,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
-import java.util.UUID;
 
 /** 存储集成测试共享基座：上传生命周期辅助方法（与 {@code StorageUploadServiceIntegrationTest} 同构）。 */
 public class StorageIntegrationSupport {
@@ -29,8 +30,8 @@ public class StorageIntegrationSupport {
     this.jdbc = jdbc;
   }
 
-  public static UUID createOwner(JdbcTemplate jdbc) {
-    UUID userId = UUID.randomUUID();
+  public static Long createOwner(JdbcTemplate jdbc) {
+    Long userId = nextId();
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER')",
         userId,
@@ -38,11 +39,11 @@ public class StorageIntegrationSupport {
     return userId;
   }
 
-  public static UUID ownerOf(JdbcTemplate jdbc, UUID uploadId) {
+  public static Long ownerOf(JdbcTemplate jdbc, Long uploadId) {
     var owners =
         jdbc.query(
             "select owner_user_id from storage_upload where id = ?",
-            (rs, row) -> rs.getObject(1, UUID.class),
+            (rs, row) -> rs.getObject(1, Long.class),
             uploadId);
     return owners.isEmpty() ? null : owners.getFirst();
   }
@@ -68,7 +69,7 @@ public class StorageIntegrationSupport {
 
   public void putUploadContent(String uploadId, byte[] content, String contentType) {
     s3Storage.putDirect(
-        StorageObjectKeys.uploadOriginal(UUID.fromString(uploadId)), content, contentType);
+        StorageObjectKeys.uploadOriginal(Long.valueOf(uploadId)), content, contentType);
   }
 
   /** 完成一次新上传并返回 blob id（blob ref_count = 1，upload 行持有该引用）。 */
@@ -78,8 +79,8 @@ public class StorageIntegrationSupport {
     putUploadContent(pending.getId(), content, "application/octet-stream");
     return ((StorageUploadReadyDTO)
             storageUploadService.complete(
-                UUID.fromString(pending.getId()),
-                StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(pending.getId()))))
+                Long.valueOf(pending.getId()),
+                StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(pending.getId()))))
         .getBlobId();
   }
 
@@ -87,12 +88,12 @@ public class StorageIntegrationSupport {
   public void backdateUpload(String uploadId) {
     jdbc.update(
         "update storage_upload set created_at = current_timestamp - interval '2 days' where id = ?",
-        UUID.fromString(uploadId));
+        Long.valueOf(uploadId));
   }
 
   public long blobRefCount(String blobId) {
     return jdbc.queryForObject(
-        "select ref_count from storage_blob where id = ?", Long.class, UUID.fromString(blobId));
+        "select ref_count from storage_blob where id = ?", Long.class, Long.valueOf(blobId));
   }
 
   public int blobRowCount() {

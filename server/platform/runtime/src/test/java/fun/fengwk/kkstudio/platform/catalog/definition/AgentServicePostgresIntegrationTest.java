@@ -10,6 +10,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementCreator;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
@@ -21,6 +24,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.SkillTestData;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
@@ -35,10 +40,12 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent;
 import fun.fengwk.kkstudio.platform.events.PlatformAccessRevokedEvent.AssetType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -53,14 +60,16 @@ import java.util.stream.Stream;
 /** PostgreSQL service checks for LocalAgent constraints, owner isolation and archive lifecycle. */
 class AgentServicePostgresIntegrationTest {
   private static JdbcClient jdbcClient;
+  private static CountingJdbcTemplate jdbcTemplate;
+  private static DataSourceTransactionManager transactionManager;
   private static TransactionTemplate tx;
-  private UUID owner;
-  private UUID otherOwner;
-  private UUID ownerEnvironment;
-  private UUID otherOwnerEnvironment;
+  private Long owner;
+  private Long otherOwner;
+  private Long ownerEnvironment;
+  private Long otherOwnerEnvironment;
   private AgentRepository repository;
   private AgentService service;
-  private List<UUID> revokedDelegations;
+  private List<Long> revokedDelegations;
   private List<SkillLibraryChanged> skillChanges;
 
   @BeforeAll
@@ -71,8 +80,10 @@ class AgentServicePostgresIntegrationTest {
             PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
             PostgresSchemaSupport.POSTGRES.getUsername(),
             PostgresSchemaSupport.POSTGRES.getPassword());
-    jdbcClient = JdbcClient.create(dataSource);
-    tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    jdbcTemplate = new CountingJdbcTemplate(dataSource);
+    jdbcClient = JdbcClient.create(jdbcTemplate);
+    transactionManager = new DataSourceTransactionManager(dataSource);
+    tx = new TransactionTemplate(transactionManager);
   }
 
   @BeforeEach
@@ -81,8 +92,8 @@ class AgentServicePostgresIntegrationTest {
       PostgresSchemaSupport.resetDatabase(conn);
       PostgresSchemaSupport.applyBaseline(conn);
     }
-    owner = UUID.randomUUID();
-    otherOwner = UUID.randomUUID();
+    owner = TestIds.next();
+    otherOwner = TestIds.next();
     insertUser(owner, "owner" + owner.toString().substring(0, 8));
     insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
     ownerEnvironment = insertEnvironment(owner, "owner-env");
@@ -101,7 +112,13 @@ class AgentServicePostgresIntegrationTest {
             new AgentAccessQuery(jdbcClient),
             mock(SharedAssetUsageQuery.class),
             new EnvironmentRepository(jdbcClient, mock(EnvironmentChangeNotifier.class)),
-            mock(EnvironmentRegistry.class),
+            new EnvironmentRegistry(
+                jdbcClient,
+                TestIds.next(),
+                Clock.systemUTC(),
+                transactionManager,
+                mock(EnvironmentChangeNotifier.class),
+                mock(StudioUserLock.class)),
             (ApplicationEventPublisher)
                 event -> {
                   if (event instanceof PlatformAccessRevokedEvent.AssetUnavailable unavailable) {
@@ -114,7 +131,8 @@ class AgentServicePostgresIntegrationTest {
                   } else if (event instanceof SkillLibraryChanged changed) {
                     skillChanges.add(changed);
                   }
-                });
+                },
+            TestIds.generator());
   }
 
   @Test
@@ -196,10 +214,89 @@ class AgentServicePostgresIntegrationTest {
                 status -> service.deleteAgent(owner, mine.getId(), edited.getVersion())));
   }
 
+  @Test
+  void sharedProjectionsKeepAuthorizedOrderAndUseTwoQueriesForTwoThousandAgents() {
+    jdbcClient
+        .sql(
+            """
+        insert into agent(id, owner_user_id, name, driver, environment_id, runtime)
+        select 100000 + n, :owner, 'local-' || n, 'local', :environment, 'claude'
+        from generate_series(1, 1998) as n
+        """)
+        .param("owner", owner)
+        .param("environment", ownerEnvironment)
+        .update();
+    Long shared =
+        service
+            .createAgent(
+                otherOwner, local(otherOwnerEnvironment, "a-shared", "pi", null, List.of()))
+            .getId();
+    Long unshared =
+        service
+            .createAgent(
+                otherOwner, local(otherOwnerEnvironment, "b-private", "pi", null, List.of()))
+            .getId();
+    Long builtin = TestIds.next();
+    Long model = insertModel(owner, insertProvider(owner, "provider"), "model");
+    jdbcClient
+        .sql(
+            """
+        insert into agent(id, owner_user_id, name, driver, default_model_id)
+        values (:id, :owner, 'z-builtin', 'builtin', :model)
+        """)
+        .param("id", builtin)
+        .param("owner", owner)
+        .param("model", model)
+        .update();
+    jdbcClient
+        .sql(
+            """
+        insert into environment_connection(environment_id, cluster_node_id, lease_token,
+          daemon_instance_id, route_generation, daemon_public_key, status, last_seen_at,
+          lease_until, owner_authorization_epoch)
+        select e.id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+          decode(repeat('01', 32), 'hex'), 'READY', now(), now() + interval '1 hour',
+          u.authorization_epoch
+        from environment e join studio_user u on u.id = e.owner_user_id where e.id = :environment
+        """)
+        .param("environment", otherOwnerEnvironment)
+        .update();
+
+    // This layer receives pre-authorized keys: one shared Agent, but no private peer Agent.
+    var candidates = new SpaceDirectoryInputs(jdbcClient).agentCandidates(owner, List.of(shared));
+    assertThat(candidates).hasSize(2000);
+    var keys = new ArrayList<>(candidates);
+    keys.add(new AgentSharedProjection.Key(owner, unshared));
+
+    jdbcTemplate.queries.set(0);
+    var result = service.sharedProjections(keys);
+    assertThat(jdbcTemplate.queries.get()).isEqualTo(2);
+    assertThat(
+            result.stream()
+                .map(agent -> new AgentSharedProjection.Key(agent.ownerId(), agent.id())))
+        .containsExactlyElementsOf(candidates);
+    assertThat(result.getFirst().id()).isEqualTo(shared);
+    assertThat(result.getFirst().environmentReady()).isTrue();
+    assertThat(result.subList(1, 1999))
+        .allSatisfy(
+            agent -> {
+              assertThat(agent.environmentId()).isEqualTo(ownerEnvironment);
+              assertThat(agent.environmentReady()).isFalse();
+            });
+    assertThat(result.getLast().id()).isEqualTo(builtin);
+    assertThat(result.getLast().environmentId()).isNull();
+    assertThat(result.getLast().environmentReady()).isNull();
+
+    jdbcTemplate.queries.set(0);
+    assertThat(service.sharedProjections(List.of(new AgentSharedProjection.Key(owner, builtin))))
+        .containsExactly(result.getLast());
+    assertThat(jdbcTemplate.queries.get()).isEqualTo(1);
+  }
+
   /** The pre-change Catalog explicitly rejected Local overrides before constructing a snapshot. */
   @Test
   void rejectsDeletedSubagentWhenReadingCurrentRuntime() {
-    UUID modelId = insertBuiltinModel();
+    Long modelId = insertBuiltinModel();
     var child = service.createAgent(owner, local("child-for-runtime", "pi", null, List.of()));
     AgentCreateDTO parentInput = new AgentCreateDTO();
     parentInput.setName("parent-for-runtime");
@@ -271,9 +368,9 @@ class AgentServicePostgresIntegrationTest {
 
   @Test
   void modelNamesWithColonsResolveByIdAndSurviveRename() {
-    UUID providerId = insertProvider(owner, "colon-provider");
-    UUID defaultModelId = insertModel(owner, providerId, "llama3:8b");
-    UUID overrideModelId = insertModel(owner, providerId, "qwen:7b");
+    Long providerId = insertProvider(owner, "colon-provider");
+    Long defaultModelId = insertModel(owner, providerId, "llama3:8b");
+    Long overrideModelId = insertModel(owner, providerId, "qwen:7b");
     AgentCreateDTO input = new AgentCreateDTO();
     input.setName("colon-model-agent");
     input.setDriver(BuiltinExecution.DRIVER);
@@ -313,7 +410,7 @@ class AgentServicePostgresIntegrationTest {
   /** Soft-deleting a referenced Agent releases its active name, model reference, and subagents. */
   @Test
   void softDeleteReleasesActiveNameModelAndOutgoingSubagents() {
-    UUID modelId = insertBuiltinModel();
+    Long modelId = insertBuiltinModel();
     var child = service.createAgent(owner, local("child-for-soft-delete", "pi", null, List.of()));
     AgentCreateDTO parentInput = new AgentCreateDTO();
     parentInput.setName("reusable-agent");
@@ -324,8 +421,8 @@ class AgentServicePostgresIntegrationTest {
     parentInput.setSkillIds(List.of());
     parentInput.setSubagentIds(List.of(child.getId()));
     var parent = service.createAgent(owner, parentInput);
-    UUID spaceId = UUID.randomUUID();
-    UUID envId = UUID.randomUUID();
+    Long spaceId = TestIds.next();
+    Long envId = TestIds.next();
     jdbcClient
         .sql("insert into chat_space(id,title) values (:id,'schedule-space')")
         .param("id", spaceId)
@@ -344,7 +441,7 @@ class AgentServicePostgresIntegrationTest {
                 + "environment_id,workspace_mode,cwd) values (:id,:space,'daily','ping',false,"
                 + "'{\"type\":\"REPEAT\",\"frequency\":\"DAILY\",\"time\":\"09:00\"}'::jsonb,"
                 + "'UTC',:owner,1,'NEW_SESSION',:agent,:env,'EXISTING','/work')")
-        .param("id", UUID.randomUUID())
+        .param("id", TestIds.next())
         .param("space", spaceId)
         .param("owner", owner)
         .param("agent", parent.getId())
@@ -380,7 +477,7 @@ class AgentServicePostgresIntegrationTest {
 
   @Test
   void rejectsAmbiguousSubagentNamesAndPreservesQualifiedIdentities() {
-    UUID secondEnvironment = UUID.randomUUID();
+    Long secondEnvironment = TestIds.next();
     jdbcClient
         .sql(
             "insert into environment(id,owner_user_id,name,config) values(:id,:owner,'second-local-environment','{}'::jsonb)")
@@ -442,7 +539,7 @@ class AgentServicePostgresIntegrationTest {
     var child = service.createAgent(owner, local("child", "pi", null, List.of()));
     var retained = service.createAgent(owner, local("retained", "pi", null, List.of()));
     var added = service.createAgent(owner, local("added", "pi", null, List.of()));
-    UUID modelId = insertBuiltinModel();
+    Long modelId = insertBuiltinModel();
     AgentCreateDTO parentInput = new AgentCreateDTO();
     parentInput.setName("parent");
     parentInput.setDriver(BuiltinExecution.DRIVER);
@@ -501,7 +598,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(delegationRow(parent.getId(), retained.getId())).isEqualTo(originalRetainedRow);
   }
 
-  private String delegationRow(UUID parent, UUID child) {
+  private String delegationRow(Long parent, Long child) {
     return jdbcClient
         .sql(
             "select ctid::text from agent_subagent where owner_user_id=:owner"
@@ -571,7 +668,7 @@ class AgentServicePostgresIntegrationTest {
     assertImportAndApplicationReject(local("dsh-args", "dsh", null, List.of("--flag")));
     assertImportAndApplicationReject(local("bottega-args", "bottega", null, List.of("--flag")));
     assertImportAndApplicationReject(local("codex-native", "codex", "worker", List.of()));
-    UUID review = insertSkill(owner, "review");
+    Long review = insertSkill(owner, "review");
     for (String runtime : List.of("codebuddy", "devin")) {
       assertImportAndApplicationReject(
           localWithSkills(runtime, List.of(review)), List.of("review"));
@@ -600,7 +697,7 @@ class AgentServicePostgresIntegrationTest {
             "muse",
             "qwen",
             "qoder");
-    UUID review = insertSkill(owner, "review");
+    Long review = insertSkill(owner, "review");
     for (String runtime : runtimes) {
       AgentCreateDTO dto = localWithSkills(runtime, List.of(review));
       if ("codebuddy".equals(runtime) || "devin".equals(runtime)) {
@@ -698,7 +795,7 @@ class AgentServicePostgresIntegrationTest {
                             update))
                 .code())
         .hasToString("VALIDATION");
-    UUID reboundEnvironment = insertEnvironment(owner, "rebound-env");
+    Long reboundEnvironment = insertEnvironment(owner, "rebound-env");
     update.setEnvironmentId(reboundEnvironment);
     var rebound =
         service.updateAgent(
@@ -714,9 +811,9 @@ class AgentServicePostgresIntegrationTest {
 
   @Test
   void skillSelectionIsOrderedRelationalAndReplacedOnUpdate() {
-    UUID review = insertSkill(owner, "review");
-    UUID git = insertSkill(owner, "Git Helper");
-    UUID draw = insertSkill(owner, "制图");
+    Long review = insertSkill(owner, "review");
+    Long git = insertSkill(owner, "Git Helper");
+    Long draw = insertSkill(owner, "制图");
     AgentCreateDTO input = localWithSkills("claude", List.of(draw, review, git));
     input.setUseProjectSkills(true);
     var created = service.createAgent(owner, input);
@@ -768,8 +865,8 @@ class AgentServicePostgresIntegrationTest {
 
   @Test
   void addingASkillDoesNotPublishSkillLibraryChange() {
-    UUID first = insertSkill(owner, "first");
-    UUID added = insertSkill(owner, "added");
+    Long first = insertSkill(owner, "first");
+    Long added = insertSkill(owner, "added");
     var created = service.createAgent(owner, localWithSkills("claude", List.of(first)));
     assertThat(skillChanges).isEmpty();
 
@@ -782,15 +879,15 @@ class AgentServicePostgresIntegrationTest {
 
   @Test
   void skillsMustExistBelongToTheOwnerAndBeDistinctAndBounded() {
-    UUID mine = insertSkill(owner, "review");
-    UUID foreign = insertSkill(otherOwner, "review");
-    for (List<UUID> invalid :
+    Long mine = insertSkill(owner, "review");
+    Long foreign = insertSkill(otherOwner, "review");
+    for (List<Long> invalid :
         List.of(
             List.of(mine, foreign),
-            List.of(UUID.randomUUID()),
+            List.of(TestIds.next()),
             List.of(mine, mine),
             Arrays.asList(mine, null),
-            Stream.generate(UUID::randomUUID).limit(129).toList())) {
+            Stream.generate(TestIds::next).limit(129).toList())) {
       assertThat(
               assertThrows(
                       DomainException.class,
@@ -812,7 +909,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(unchanged.getSkillIds()).containsExactly(mine);
     assertThat(unchanged.getVersion()).isEqualTo(created.getVersion());
 
-    List<UUID> boundary = new ArrayList<>();
+    List<Long> boundary = new ArrayList<>();
     for (int index = 0; index < 128; index++) {
       boundary.add(insertSkill(owner, "skill-" + index));
     }
@@ -824,7 +921,7 @@ class AgentServicePostgresIntegrationTest {
 
   @Test
   void physicalAndSoftDeletionReleaseSkillSelections() {
-    UUID skill = insertSkill(owner, "review");
+    Long skill = insertSkill(owner, "review");
     var physical = service.createAgent(owner, localWithSkills("claude", List.of(skill)));
     tx.executeWithoutResult(
         status -> service.deleteAgent(owner, physical.getId(), physical.getVersion()));
@@ -835,7 +932,7 @@ class AgentServicePostgresIntegrationTest {
     // Any restricting reference makes the physical delete fall back to soft deletion.
     jdbcClient
         .sql(
-            "create table agent_history_reference(agent_id uuid references agent(id) on delete"
+            "create table agent_history_reference(agent_id bigint references agent(id) on delete"
                 + " restrict)")
         .update();
     jdbcClient
@@ -849,8 +946,8 @@ class AgentServicePostgresIntegrationTest {
 
   @Test
   void agentUpdateSerializesWithSkillRemovalWithoutDeadlock() throws Exception {
-    UUID removed = insertSkill(owner, "removed");
-    UUID kept = insertSkill(owner, "kept");
+    Long removed = insertSkill(owner, "removed");
+    Long kept = insertSkill(owner, "kept");
     var agent = service.createAgent(owner, localWithSkills("claude", List.of(removed, kept)));
     CountDownLatch agentLocked = new CountDownLatch(1);
     AtomicInteger updaterPid = new AtomicInteger();
@@ -876,7 +973,7 @@ class AgentServicePostgresIntegrationTest {
             jdbcClient
                 .sql("select id from skill where id=:id for update")
                 .param("id", removed)
-                .query(UUID.class)
+                .query(Long.class)
                 .single();
             jdbcClient
                 .sql("delete from agent_skill where skill_id=:id")
@@ -899,7 +996,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(current.getVersion()).isEqualTo(agent.getVersion() + 1);
   }
 
-  private AgentDTO listedAgent(UUID id) {
+  private AgentDTO listedAgent(Long id) {
     return service.listAgents(owner).stream()
         .filter(agent -> agent.getId().equals(id))
         .findFirst()
@@ -931,7 +1028,7 @@ class AgentServicePostgresIntegrationTest {
     throw new AssertionError("Agent update must wait on the Agent row before locking skills");
   }
 
-  private List<Integer> skillPositions(UUID agentId) {
+  private List<Integer> skillPositions(Long agentId) {
     return jdbcClient
         .sql("select position from agent_skill where agent_id=:id order by position")
         .param("id", agentId)
@@ -939,11 +1036,11 @@ class AgentServicePostgresIntegrationTest {
         .list();
   }
 
-  private static UUID insertSkill(UUID ownerId, String name) {
+  private static Long insertSkill(Long ownerId, String name) {
     return SkillTestData.insertSkill(jdbcClient, ownerId, name);
   }
 
-  private AgentUpdateDTO localUpdate(AgentDTO current, List<UUID> skillIds) {
+  private AgentUpdateDTO localUpdate(AgentDTO current, List<Long> skillIds) {
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(current.getVersion());
     update.setDriver("local");
@@ -961,7 +1058,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(((AgentConfig.Local) localRuntime.agent().config()).environmentId())
         .isEqualTo(ownerEnvironment);
 
-    UUID modelId = insertBuiltinModel();
+    Long modelId = insertBuiltinModel();
     AgentCreateDTO builtinInput = new AgentCreateDTO();
     builtinInput.setName("runtime-builtin");
     builtinInput.setDriver(BuiltinExecution.DRIVER);
@@ -999,14 +1096,14 @@ class AgentServicePostgresIntegrationTest {
     assertThrows(DomainException.class, () -> service.createAgent(owner, withNullArgument));
 
     AgentCreateDTO withNullSubagent = local("null-subagent", "claude", null, List.of());
-    withNullSubagent.setSubagentIds(Arrays.asList((UUID) null));
+    withNullSubagent.setSubagentIds(Arrays.asList((Long) null));
     assertThrows(DomainException.class, () -> service.createAgent(owner, withNullSubagent));
   }
 
   @Test
   void mutualExclusionIsSharedByImportCreateAndUpdateAndStoredExecutionReads() {
     var modelId = insertBuiltinModel();
-    UUID updateTarget =
+    Long updateTarget =
         service.createAgent(owner, local("update-target", "claude", null, List.of())).getId();
     AgentCreateDTO builtinForeign = local("builtin-with-runtime", "claude", null, List.of());
     builtinForeign.setDriver("builtin");
@@ -1045,7 +1142,7 @@ class AgentServicePostgresIntegrationTest {
         .hasMessageContaining("nativeAgent is supported only by claude");
   }
 
-  private void assertSharedConfigRejection(AgentCreateDTO dto, UUID updateTarget) {
+  private void assertSharedConfigRejection(AgentCreateDTO dto, Long updateTarget) {
     DomainException importError =
         assertThrows(
             DomainException.class, () -> service.validateImport(dto.getName(), dto, List.of()));
@@ -1074,7 +1171,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
 
     // A database insert omitting the column receives the default-off value.
-    UUID rawId = UUID.randomUUID();
+    Long rawId = TestIds.next();
     jdbcClient
         .sql(
             "insert into agent(id,owner_user_id,name,driver,environment_id,runtime) values(:id,:owner,'raw-default','local',:env,'claude')")
@@ -1116,7 +1213,7 @@ class AgentServicePostgresIntegrationTest {
     assertThat(repository.getById(owner, created.getId()).allowDelegation()).isTrue();
 
     // Internal subagent edges neither enable nor inherit the cross-session switch.
-    UUID modelId = insertBuiltinModel();
+    Long modelId = insertBuiltinModel();
     AgentCreateDTO parentInput = new AgentCreateDTO();
     parentInput.setName("subagent-parent");
     parentInput.setDriver("builtin");
@@ -1145,9 +1242,9 @@ class AgentServicePostgresIntegrationTest {
     assertThat(access.allowsDelegation(owner, created.getId())).isFalse();
   }
 
-  private UUID insertBuiltinModel() {
-    UUID providerId = UUID.randomUUID();
-    UUID modelId = UUID.randomUUID();
+  private Long insertBuiltinModel() {
+    Long providerId = TestIds.next();
+    Long modelId = TestIds.next();
     jdbcClient
         .sql(
             "insert into provider(id,owner_user_id,name,kind) values"
@@ -1169,8 +1266,8 @@ class AgentServicePostgresIntegrationTest {
     return modelId;
   }
 
-  private UUID insertProvider(UUID ownerId, String name) {
-    UUID id = UUID.randomUUID();
+  private Long insertProvider(Long ownerId, String name) {
+    Long id = TestIds.next();
     jdbcClient
         .sql(
             "insert into provider(id,owner_user_id,name,kind) values"
@@ -1182,8 +1279,8 @@ class AgentServicePostgresIntegrationTest {
     return id;
   }
 
-  private UUID insertModel(UUID ownerId, UUID providerId, String name) {
-    UUID id = UUID.randomUUID();
+  private Long insertModel(Long ownerId, Long providerId, String name) {
+    Long id = TestIds.next();
     jdbcClient
         .sql(
             "insert into model(id,owner_user_id,name,kind,provider_id,upstream_model_id,config) values"
@@ -1199,8 +1296,8 @@ class AgentServicePostgresIntegrationTest {
     return id;
   }
 
-  private UUID insertEnvironment(UUID ownerId, String name) {
-    UUID id = UUID.randomUUID();
+  private Long insertEnvironment(Long ownerId, String name) {
+    Long id = TestIds.next();
     jdbcClient
         .sql(
             "insert into environment(id,owner_user_id,name,config) values"
@@ -1212,7 +1309,7 @@ class AgentServicePostgresIntegrationTest {
     return id;
   }
 
-  private void insertUser(UUID id, String username) {
+  private void insertUser(Long id, String username) {
     jdbcClient
         .sql(
             "insert into studio_user(id,username,password_hash,role) values"
@@ -1227,7 +1324,7 @@ class AgentServicePostgresIntegrationTest {
   }
 
   private static AgentCreateDTO local(
-      UUID environmentId, String name, String runtime, String nativeAgent, List<String> args) {
+      Long environmentId, String name, String runtime, String nativeAgent, List<String> args) {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name);
     dto.setDriver("local");
@@ -1238,7 +1335,21 @@ class AgentServicePostgresIntegrationTest {
     return dto;
   }
 
-  private AgentCreateDTO localWithSkills(String runtime, List<UUID> skillIds) {
+  private static final class CountingJdbcTemplate extends JdbcTemplate {
+    private final AtomicInteger queries = new AtomicInteger();
+
+    CountingJdbcTemplate(SimpleDriverDataSource dataSource) {
+      super(dataSource);
+    }
+
+    @Override
+    public <T> T query(PreparedStatementCreator psc, ResultSetExtractor<T> extractor) {
+      queries.incrementAndGet();
+      return super.query(psc, extractor);
+    }
+  }
+
+  private AgentCreateDTO localWithSkills(String runtime, List<Long> skillIds) {
     AgentCreateDTO dto = local(ownerEnvironment, runtime + "-skills", runtime, null, List.of());
     dto.setSkillIds(skillIds);
     return dto;

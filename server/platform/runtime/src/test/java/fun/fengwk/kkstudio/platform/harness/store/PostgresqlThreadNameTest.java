@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinT
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.appendClosedInputTurn;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -30,7 +32,7 @@ import java.util.UUID;
 
 /** 真实 PG 验证 execution branch 上的 command 重放及名称冲突零写入。 */
 class PostgresqlThreadNameTest {
-  private static final UUID ACTOR = new UUID(4, 1);
+  private static final Long ACTOR = TestIds.id(40000L + 1);
 
   @Test
   void nameConflictHasNoWrites() {
@@ -45,8 +47,8 @@ class PostgresqlThreadNameTest {
             store,
             builtinRegistry(store, (threadId, rootSessionId, path, preparationJson) -> null),
             () -> new CompactionConfig(20_000));
-    UUID createdId = UUID.randomUUID();
-    UUID cut = appendClosedInputTurn(store, baseline);
+    Long createdId = nextFixtureId();
+    Long cut = appendClosedInputTurn(store, baseline);
     runtime.createExecutionBranch(
         baseline.threadId(),
         cut,
@@ -55,7 +57,7 @@ class PostgresqlThreadNameTest {
         "branch",
         opening("branch"),
         AcceptancePreflight.IDENTITY);
-    UUID rejectedId = UUID.randomUUID();
+    Long rejectedId = nextFixtureId();
     var conflict =
         assertThrows(
             DomainException.class,
@@ -84,7 +86,7 @@ class PostgresqlThreadNameTest {
   }
 
   private static OpeningTurn opening(String text) {
-    var agent = new TurnIdentity.AgentRef(new UUID(4, 2), ACTOR, "builtin");
+    var agent = new TurnIdentity.AgentRef(TestIds.id(40000L + 2), ACTOR, "builtin");
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new OpeningTurn(
         ACTOR,
@@ -92,7 +94,7 @@ class PostgresqlThreadNameTest {
         null,
         message,
         agent,
-        new TurnIdentity.Placement(new UUID(4, 3), new UUID(0L, 998L), "/test"),
-        new UUID(0L, 999L));
+        new TurnIdentity.Placement(TestIds.id(40003), TestIds.id(998), "/test"),
+        TestIds.id(999));
   }
 }

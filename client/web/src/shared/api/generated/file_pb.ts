@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file file.proto.
  */
 export const file_file: GenFile = /*@__PURE__*/
-  fileDesc("CgpmaWxlLnByb3RvEhxra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sImYKCEZpbGVPcGVuEgwKBG1vZGUYASABKAkSDAoEbmFtZRgCIAEoCRISCgptZWRpYV90eXBlGAMgASgJEhEKBHNpemUYBCABKANIAIgBARIOCgZzaGEyNTYYBSABKAlCBwoFX3NpemUiWwoJRmlsZVJlcGx5Eg4KBnN0YXR1cxgBIAEoCRISCgpyZWNlaXB0X2lkGAIgASgJEhEKBHNpemUYAyABKANIAIgBARIOCgZzaGEyNTYYBCABKAlCBwoFX3NpemUikwIKD0ZpbGVTdHJlYW1HcmFudBI/CgZ1cGxvYWQYASABKAsyLS5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVVcGxvYWRHcmFudEgAEjsKBHJlYWQYAiABKAsyKy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVSZWFkR3JhbnRIABI7CgRjb3B5GAMgASgLMisua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5GaWxlQ29weUdyYW50SAASPQoFc2tpbGwYBCABKAsyLC5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVTa2lsbEdyYW50SABCBgoEa2luZCI1Cg9GaWxlVXBsb2FkR3JhbnQSCwoDY3dkGAEgASgJEhUKDW9wZXJhdGlvbl9rZXkYAiABKAkiKQoNRmlsZVJlYWRHcmFudBIYChBtYW5hZ2VkX2VudHJ5X2lkGAEgASgJImAKDUZpbGVDb3B5R3JhbnQSFAoMZXhlY3V0aW9uX2lkGAEgASgJEhIKCmNvbnRyb2xfaWQYAiABKAkSEQoJcmVhZF9wYXRoGAMgASgJEhIKCndyaXRlX3BhdGgYBCABKAkiEAoORmlsZVNraWxsR3JhbnQiRgoMU2tpbGxQYWNrYWdlEgoKAmlkGAEgASgJEg4KBnNoYTI1NhgCIAEoCRIMCgRzaXplGAMgASgDEgwKBG5hbWUYBCABKAkidgoOU2tpbGxJbnZlbnRvcnkSPQoJaW5zdGFsbGVkGAEgAygLMioua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Ta2lsbFBhY2thZ2USEQoJZmFpbGVkX2lkGAIgASgJEhIKCmVycm9yX2NvZGUYAyABKAkiYAoNU2tpbGxTeW5jUGxhbhISCgpyZXRhaW5faWRzGAEgAygJEjsKB2luc3RhbGwYAiADKAsyKi5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLlNraWxsUGFja2FnZSLzAQoPVGVtcFB1YmxpY2F0aW9uEhIKCnJlcXVlc3RfaWQYASABKAkSFAoMb3BlcmF0aW9uX2lkGAMgASgJEhgKEG1hbmFnZWRfZW50cnlfaWQYBCABKAkSEAoIZmlsZW5hbWUYBSABKAkSEgoKbWVkaWFfdHlwZRgGIAEoCRIXCgpzaXplX2J5dGVzGAcgASgDSACIAQESDgoGc2hhMjU2GAggASgJEhUKDXJlbGF0aXZlX3BhdGgYCSABKAkSFQoNZXhwaXJlc19hdF9tcxgKIAEoA0INCgtfc2l6ZV9ieXRlc0oECAIQA1IKdGlja2V0X3JlZiJTChVUZW1wUHVibGljYXRpb25SZXN1bHQSEgoKcmVxdWVzdF9pZBgBIAEoCRIXCgpyZWNlaXB0X2lkGAIgASgJSACIAQFCDQoLX3JlY2VpcHRfaWRCOwosZnVuLmZlbmd3ay5ra3N0dWRpby5wbGF0Zm9ybS5kYWVtb24ucHJvdG9jb2xCCUZpbGVQcm90b1ABYgZwcm90bzM");
+  fileDesc("CgpmaWxlLnByb3RvEhxra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sImYKCEZpbGVPcGVuEgwKBG1vZGUYASABKAkSDAoEbmFtZRgCIAEoCRISCgptZWRpYV90eXBlGAMgASgJEhEKBHNpemUYBCABKANIAIgBARIOCgZzaGEyNTYYBSABKAlCBwoFX3NpemUidQoJRmlsZVJlcGx5Eg4KBnN0YXR1cxgBIAEoCRIXCgpyZWNlaXB0X2lkGAUgASgDSACIAQESEQoEc2l6ZRgDIAEoA0gBiAEBEg4KBnNoYTI1NhgEIAEoCUINCgtfcmVjZWlwdF9pZEIHCgVfc2l6ZUoECAIQAyKTAgoPRmlsZVN0cmVhbUdyYW50Ej8KBnVwbG9hZBgBIAEoCzItLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuRmlsZVVwbG9hZEdyYW50SAASOwoEcmVhZBgCIAEoCzIrLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuRmlsZVJlYWRHcmFudEgAEjsKBGNvcHkYAyABKAsyKy5ra3N0dWRpby5lbnZpcm9ubWVudC5jb250cm9sLkZpbGVDb3B5R3JhbnRIABI9CgVza2lsbBgEIAEoCzIsLmtrc3R1ZGlvLmVudmlyb25tZW50LmNvbnRyb2wuRmlsZVNraWxsR3JhbnRIAEIGCgRraW5kIjUKD0ZpbGVVcGxvYWRHcmFudBILCgNjd2QYASABKAkSFQoNb3BlcmF0aW9uX2tleRgCIAEoCSIpCg1GaWxlUmVhZEdyYW50EhgKEG1hbmFnZWRfZW50cnlfaWQYASABKAkibAoNRmlsZUNvcHlHcmFudBIUCgxleGVjdXRpb25faWQYBSABKAMSEgoKY29udHJvbF9pZBgGIAEoAxIRCglyZWFkX3BhdGgYAyABKAkSEgoKd3JpdGVfcGF0aBgEIAEoCUoECAEQAkoECAIQAyIQCg5GaWxlU2tpbGxHcmFudCJMCgxTa2lsbFBhY2thZ2USCgoCaWQYBSABKAMSDgoGc2hhMjU2GAIgASgJEgwKBHNpemUYAyABKAMSDAoEbmFtZRgEIAEoCUoECAEQAiKPAQoOU2tpbGxJbnZlbnRvcnkSPQoJaW5zdGFsbGVkGAEgAygLMioua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Ta2lsbFBhY2thZ2USFgoJZmFpbGVkX2lkGAQgASgDSACIAQESEgoKZXJyb3JfY29kZRgDIAEoCUIMCgpfZmFpbGVkX2lkSgQIAhADImYKDVNraWxsU3luY1BsYW4SEgoKcmV0YWluX2lkcxgDIAMoAxI7CgdpbnN0YWxsGAIgAygLMioua2tzdHVkaW8uZW52aXJvbm1lbnQuY29udHJvbC5Ta2lsbFBhY2thZ2VKBAgBEAIi8wEKD1RlbXBQdWJsaWNhdGlvbhISCgpyZXF1ZXN0X2lkGAEgASgJEhQKDG9wZXJhdGlvbl9pZBgDIAEoCRIYChBtYW5hZ2VkX2VudHJ5X2lkGAQgASgJEhAKCGZpbGVuYW1lGAUgASgJEhIKCm1lZGlhX3R5cGUYBiABKAkSFwoKc2l6ZV9ieXRlcxgHIAEoA0gAiAEBEg4KBnNoYTI1NhgIIAEoCRIVCg1yZWxhdGl2ZV9wYXRoGAkgASgJEhUKDWV4cGlyZXNfYXRfbXMYCiABKANCDQoLX3NpemVfYnl0ZXNKBAgCEANSCnRpY2tldF9yZWYiWQoVVGVtcFB1YmxpY2F0aW9uUmVzdWx0EhIKCnJlcXVlc3RfaWQYASABKAkSFwoKcmVjZWlwdF9pZBgDIAEoA0gAiAEBQg0KC19yZWNlaXB0X2lkSgQIAhADQjsKLGZ1bi5mZW5nd2sua2tzdHVkaW8ucGxhdGZvcm0uZGFlbW9uLnByb3RvY29sQglGaWxlUHJvdG9QAWIGcHJvdG8z");
 
 /**
  * EndToEndOpen.params of a file stream (priority 2). The OPEN_ACK payload is a FileReply; a
@@ -73,9 +73,12 @@ export type FileReply = Message<"kkstudio.environment.control.FileReply"> & {
   status: string;
 
   /**
-   * @generated from field: string receipt_id = 2;
+   * Studio's temporary publication receipt, present only on a successful temp upload/status.
+   * Daemon-managed entry handles belong to FileReadGrant/TempPublication, not this reply.
+   *
+   * @generated from field: optional int64 receipt_id = 5;
    */
-  receiptId: string;
+  receiptId?: bigint | undefined;
 
   /**
    * @generated from field: optional int64 size = 3;
@@ -188,14 +191,14 @@ export const FileReadGrantSchema: GenMessage<FileReadGrant> = /*@__PURE__*/
  */
 export type FileCopyGrant = Message<"kkstudio.environment.control.FileCopyGrant"> & {
   /**
-   * @generated from field: string execution_id = 1;
+   * @generated from field: int64 execution_id = 5;
    */
-  executionId: string;
+  executionId: bigint;
 
   /**
-   * @generated from field: string control_id = 2;
+   * @generated from field: int64 control_id = 6;
    */
-  controlId: string;
+  controlId: bigint;
 
   /**
    * Absolute source path the peer may read.
@@ -249,11 +252,11 @@ export const FileSkillGrantSchema: GenMessage<FileSkillGrant> = /*@__PURE__*/
  */
 export type SkillPackage = Message<"kkstudio.environment.control.SkillPackage"> & {
   /**
-   * Canonical lowercase UUID; also the directory name.
+   * Positive KK Skill ID; its canonical decimal text is the directory name.
    *
-   * @generated from field: string id = 1;
+   * @generated from field: int64 id = 5;
    */
-  id: string;
+  id: bigint;
 
   /**
    * Lowercase hex SHA-256 of the ZIP.
@@ -297,9 +300,9 @@ export type SkillInventory = Message<"kkstudio.environment.control.SkillInventor
    * The skill that could not be installed or removed. An install failure ends the
    * synchronization; the remaining packages are read and discarded.
    *
-   * @generated from field: string failed_id = 2;
+   * @generated from field: optional int64 failed_id = 4;
    */
-  failedId: string;
+  failedId?: bigint | undefined;
 
   /**
    * DIGEST_MISMATCH, INVALID_PACKAGE, PACKAGE_TOO_LARGE, INVALID_SKILL, NAME_MISMATCH,
@@ -325,9 +328,9 @@ export type SkillSyncPlan = Message<"kkstudio.environment.control.SkillSyncPlan"
    * Installed skills that may stay. Everything else under skills/ is deleted, generated files
    * included, except the skills listed in install.
    *
-   * @generated from field: repeated string retain_ids = 1;
+   * @generated from field: repeated int64 retain_ids = 3;
    */
-  retainIds: string[];
+  retainIds: bigint[];
 
   /**
    * Skills to install or replace.
@@ -415,9 +418,9 @@ export type TempPublicationResult = Message<"kkstudio.environment.control.TempPu
   /**
    * Absent when Studio denies registration or cannot complete it.
    *
-   * @generated from field: optional string receipt_id = 2;
+   * @generated from field: optional int64 receipt_id = 3;
    */
-  receiptId?: string | undefined;
+  receiptId?: bigint | undefined;
 };
 
 /**

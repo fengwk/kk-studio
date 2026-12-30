@@ -35,10 +35,7 @@ export class CodexChildren {
       this.await(e.child, this.child(e.child));
       return;
     }
-    if (e.sessionId === this.rootId) {
-      if (e.kind === 'turn_active' || e.kind === 'turn_started') this.rootActive = true;
-      return;
-    }
+    if (e.sessionId === this.rootId) return;
     if (this.tasks.has(e.sessionId)) return;
     if (e.kind === 'turn_active') this.start(e.sessionId);
     else if (e.kind === 'turn_ended') this.end(e.sessionId, terminalOutcomes[e.outcome?.kind] ?? 'UNKNOWN', e.outcome?.message ?? e.outcome?.reason);
@@ -100,6 +97,8 @@ export class CodexChildren {
     child.promoted = true;
     this.jobs.update(id, { kind: 'SUBAGENT', status: 'RUNNING', title: child.title || id, callId: child.callId, stoppable: false }, true, { restart });
   }
+
+  rootStarted() { this.rootActive = true; }
 
   rootEnded() {
     this.rootActive = false;

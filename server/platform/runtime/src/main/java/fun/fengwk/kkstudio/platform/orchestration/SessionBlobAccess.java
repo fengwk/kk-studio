@@ -5,43 +5,33 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.Objects;
 import java.util.UUID;
 
-/** Authorizes a Session-held Blob in one DB snapshot, before callers start any network I/O. */
+/** Resolves a bearer file link in one database snapshot before network I/O. */
 @Service
 public class SessionBlobAccess {
-  private final SessionBlobRefManager refManager;
   private final StorageBlobRepository blobRepository;
-  private final SpaceAccess spaceAccess;
+  private final StorageFileGrants grants;
 
-  public SessionBlobAccess(
-      SpaceAccess spaceAccess,
-      SessionBlobRefManager refManager,
-      StorageBlobRepository blobRepository) {
-    this.spaceAccess = Objects.requireNonNull(spaceAccess, "spaceAccess");
-    this.refManager = Objects.requireNonNull(refManager, "refManager");
+  public SessionBlobAccess(StorageBlobRepository blobRepository, StorageFileGrants grants) {
     this.blobRepository = Objects.requireNonNull(blobRepository, "blobRepository");
+    this.grants = Objects.requireNonNull(grants, "grants");
   }
 
+  /** Caller must authenticate the user or execution before resolving a bearer file link. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public StorageBlob requireSpaceActiveBlob(UUID actor, UUID sessionId, UUID blobId) {
-    if (spaceAccess.visiblePlacement(actor, sessionId).isEmpty()) {
-      throw DomainException.notFound("resource");
-    }
-    return requireRetainedActiveBlob(sessionId, blobId);
+  public StorageBlob requireActiveFile(UUID fileToken) {
+    return requireActiveBlob(
+        grants.resolve(fileToken).orElseThrow(() -> DomainException.notFound("resource")));
   }
 
-  private StorageBlob requireRetainedActiveBlob(UUID sessionId, UUID blobId) {
-    if (!refManager.contains(sessionId, blobId)) {
-      throw DomainException.notFound("resource");
-    }
+  private StorageBlob requireActiveBlob(Long blobId) {
     StorageBlob blob = blobRepository.getById(blobId);
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
       throw DomainException.notFound("resource");

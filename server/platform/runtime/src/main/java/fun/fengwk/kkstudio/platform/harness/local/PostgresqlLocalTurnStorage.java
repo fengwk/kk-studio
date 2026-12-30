@@ -47,7 +47,7 @@ public final class PostgresqlLocalTurnStorage
 
   /** Serializes a Local write with route replacement using the transaction's current connection. */
   public boolean requireCurrentRoute(
-      UUID environmentId, UUID nodeId, UUID instance, UUID generation) {
+      Long environmentId, UUID nodeId, UUID instance, UUID generation) {
     tx.checkOpen();
     return tx.queryOne(
             """
@@ -66,14 +66,14 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public Optional<Execution> find(UUID id) {
+  public Optional<Execution> find(Long id) {
     tx.checkOpen();
     Objects.requireNonNull(id, "id");
     return tx.queryOne("select * from local_execution where id = ?", TURN, id);
   }
 
   @Override
-  public Optional<Execution> lock(UUID id) {
+  public Optional<Execution> lock(Long id) {
     tx.checkOpen();
     Objects.requireNonNull(id, "id");
     LockKey key = LockKey.driver(id);
@@ -85,7 +85,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public List<Execution> forThread(UUID threadId) {
+  public List<Execution> forThread(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
@@ -93,9 +93,9 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public List<Execution> openExecutionsBatch(Collection<UUID> threadIds) {
+  public List<Execution> openExecutionsBatch(Collection<Long> threadIds) {
     tx.checkOpen();
-    List<UUID> ids = threadIds.stream().distinct().toList();
+    List<Long> ids = threadIds.stream().distinct().toList();
     if (ids.isEmpty()) {
       return List.of();
     }
@@ -108,7 +108,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public List<Execution> openExecutions(UUID threadId) {
+  public List<Execution> openExecutions(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     return tx.queryList(
@@ -118,7 +118,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public Optional<UUID> activeStepRunId(UUID threadId) {
+  public Optional<Long> activeStepRunId(Long threadId) {
     tx.checkOpen();
     return tx.queryOne(
         """
@@ -128,7 +128,7 @@ public final class PostgresqlLocalTurnStorage
           and jsonb_typeof(journal #> '{checkpoint,openStep}') = 'object'
         order by id limit 1
         """,
-        (rs, row) -> rs.getObject("id", UUID.class),
+        (rs, row) -> rs.getObject("id", Long.class),
         threadId);
   }
 
@@ -163,7 +163,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void authorize(UUID id, UUID daemonInstanceId, UUID routeGeneration) {
+  public void authorize(Long id, UUID daemonInstanceId, UUID routeGeneration) {
     tx.checkOpen();
     Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
     Objects.requireNonNull(routeGeneration, "routeGeneration");
@@ -190,7 +190,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void accept(UUID id) {
+  public void accept(Long id) {
     tx.checkOpen();
     Execution turn = requireLockedTurn(id);
     if (turn.accepted()) {
@@ -212,7 +212,7 @@ public final class PostgresqlLocalTurnStorage
 
   @Override
   public void advanceBatch(
-      UUID id, String epoch, long previousCursor, long cursor, String nativeSessionId) {
+      Long id, String epoch, long previousCursor, long cursor, String nativeSessionId) {
     tx.checkOpen();
     var turn = requireLockedTurn(id);
     if (turn.cursor() != previousCursor
@@ -231,7 +231,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void closeStep(UUID id, UUID lastTurnEndEntryId) {
+  public void closeStep(Long id, Long lastTurnEndEntryId) {
     tx.checkOpen();
     requireLockedTurn(id);
     Objects.requireNonNull(lastTurnEndEntryId, "lastTurnEndEntryId");
@@ -244,7 +244,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void end(UUID id, UUID terminalEntryId, String terminalStatus) {
+  public void end(Long id, Long terminalEntryId, String terminalStatus) {
     tx.checkOpen();
     Objects.requireNonNull(terminalEntryId, "terminalEntryId");
     Objects.requireNonNull(terminalStatus, "terminalStatus");
@@ -281,7 +281,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void journal(UUID id, String json) {
+  public void journal(Long id, String json) {
     Execution turn = requireLockedTurn(id);
     var before = journalOf(turn);
     var after = (ObjectNode) JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, json);
@@ -307,7 +307,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void delete(UUID id) {
+  public void delete(Long id) {
     tx.checkOpen();
     Objects.requireNonNull(id, "id");
     tx.requireLocked(LockKey.driver(id));
@@ -341,7 +341,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void saveSubagentItem(UUID runId, LocalStepFrame.SubagentItem item) {
+  public void saveSubagentItem(Long runId, LocalStepFrame.SubagentItem item) {
     tx.checkOpen();
     tx.requireLocked(LockKey.driver(runId));
     tx.updateJdbc(
@@ -363,7 +363,7 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void markSubagentIncomplete(UUID runId, String subagentId) {
+  public void markSubagentIncomplete(Long runId, String subagentId) {
     tx.checkOpen();
     tx.requireLocked(LockKey.driver(runId));
     tx.updateJdbc(
@@ -401,26 +401,26 @@ public final class PostgresqlLocalTurnStorage
         || !LocalApprovalJournal.projection(journal).isEmpty();
   }
 
-  private void notifyInteraction(UUID threadId) {
+  private void notifyInteraction(Long threadId) {
     tx.notifyToolInteraction(tx.threads().find(threadId).orElseThrow().rootThreadId());
   }
 
   @Override
-  public Optional<Binding> binding(UUID threadId) {
+  public Optional<Binding> binding(Long threadId) {
     tx.checkOpen();
     return tx.queryOne(
         "select * from local_thread_binding where thread_id = ?",
         (rs, row) ->
             new Binding(
-                rs.getObject("thread_id", UUID.class),
-                rs.getObject("session_id", UUID.class),
-                rs.getObject("actor_user_id", UUID.class),
-                rs.getObject("agent_id", UUID.class),
-                rs.getObject("environment_id", UUID.class),
+                rs.getObject("thread_id", Long.class),
+                rs.getObject("session_id", Long.class),
+                rs.getObject("actor_user_id", Long.class),
+                rs.getObject("agent_id", Long.class),
+                rs.getObject("environment_id", Long.class),
                 rs.getString("cwd"),
                 rs.getString("preparation"),
                 rs.getString("config_hash"),
-                rs.getObject("last_head_entry_id", UUID.class),
+                rs.getObject("last_head_entry_id", Long.class),
                 rs.getString("native_session_id")),
         threadId);
   }
@@ -454,14 +454,14 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public void unbind(UUID threadId) {
+  public void unbind(Long threadId) {
     tx.checkOpen();
     tx.requireLocked(LockKey.thread(threadId));
     tx.updateJdbc("delete from local_thread_binding where thread_id = ?", threadId);
   }
 
   @Override
-  public void deleteThread(UUID threadId) {
+  public void deleteThread(Long threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
     tx.requireLocked(LockKey.thread(threadId));
@@ -485,17 +485,17 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
-  public Optional<UUID> workOwner(UUID targetId) {
+  public Optional<Long> workOwner(Long targetId) {
     tx.checkOpen();
     Objects.requireNonNull(targetId, "targetId");
     return tx.queryOne(
         "select thread_id from local_execution where id = ?",
-        (resultSet, rowNumber) -> resultSet.getObject("thread_id", UUID.class),
+        (resultSet, rowNumber) -> resultSet.getObject("thread_id", Long.class),
         targetId);
   }
 
   @Override
-  public boolean workTargetExists(UUID targetId) {
+  public boolean workTargetExists(Long targetId) {
     tx.checkOpen();
     Objects.requireNonNull(targetId, "targetId");
     return Boolean.TRUE.equals(
@@ -503,7 +503,7 @@ public final class PostgresqlLocalTurnStorage
             "select exists (select 1 from local_execution where id = ?)", Boolean.class, targetId));
   }
 
-  private Execution requireLockedTurn(UUID id) {
+  private Execution requireLockedTurn(Long id) {
     Objects.requireNonNull(id, "id");
     tx.requireLocked(LockKey.driver(id));
     return find(id)
@@ -513,11 +513,11 @@ public final class PostgresqlLocalTurnStorage
   private static Execution mapTurn(ResultSet resultSet, int rowNumber) throws SQLException {
     Long cursor = resultSet.getObject("event_cursor", Long.class);
     return new Execution(
-        resultSet.getObject("id", UUID.class),
-        resultSet.getObject("session_id", UUID.class),
-        resultSet.getObject("thread_id", UUID.class),
-        resultSet.getObject("launch_entry_id", UUID.class),
-        resultSet.getObject("environment_id", UUID.class),
+        resultSet.getObject("id", Long.class),
+        resultSet.getObject("session_id", Long.class),
+        resultSet.getObject("thread_id", Long.class),
+        resultSet.getObject("launch_entry_id", Long.class),
+        resultSet.getObject("environment_id", Long.class),
         resultSet.getString("plan"),
         resultSet.getString("journal"),
         resultSet.getObject("daemon_instance_id", UUID.class),
@@ -526,8 +526,8 @@ public final class PostgresqlLocalTurnStorage
         resultSet.getString("stream_epoch"),
         cursor == null ? 0 : cursor,
         resultSet.getString("native_session_id"),
-        resultSet.getObject("terminal_entry_id", UUID.class),
-        resultSet.getObject("last_turn_end_entry_id", UUID.class),
+        resultSet.getObject("terminal_entry_id", Long.class),
+        resultSet.getObject("last_turn_end_entry_id", Long.class),
         resultSet.getString("terminal_status"));
   }
 }

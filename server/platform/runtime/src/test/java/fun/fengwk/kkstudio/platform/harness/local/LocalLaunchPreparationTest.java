@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -22,13 +23,13 @@ import java.util.UUID;
 class LocalLaunchPreparationTest {
   @Test
   void reusedSessionStillCarriesFreshFallbackHandoff() {
-    var turn = UUID.randomUUID();
-    var actor = UUID.randomUUID();
-    var session = UUID.randomUUID();
-    var rootSession = UUID.randomUUID();
-    var root = UUID.randomUUID();
-    var space = UUID.randomUUID();
-    var environment = UUID.randomUUID();
+    var turn = id(1);
+    var actor = id(2);
+    var session = id(3);
+    var rootSession = id(4);
+    var root = id(5);
+    var space = id(6);
+    var environment = id(7);
     var execution =
         new Execution(
             turn, actor, session, rootSession, root, space, environment, "/workspace", null);
@@ -36,7 +37,7 @@ class LocalLaunchPreparationTest {
         new TempExecutionTarget(actor, space, rootSession, root, environment, "/workspace");
     var inputs = mock(LocalInputMaterializer.class);
     var history = mock(HistoryTempMaterializer.class);
-    var cut = UUID.randomUUID();
+    var cut = id(8);
     var user =
         List.of(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "original user"));
     var prior =

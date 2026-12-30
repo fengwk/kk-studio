@@ -81,8 +81,8 @@ func (ExecOutcome_State) EnumDescriptor() ([]byte, []int) {
 
 type ExecStreamGrant struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	ExecutionId   string                 `protobuf:"bytes,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
-	ControlId     string                 `protobuf:"bytes,2,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
+	ExecutionId   int64                  `protobuf:"varint,4,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
+	ControlId     int64                  `protobuf:"varint,5,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
 	Workdir       string                 `protobuf:"bytes,3,opt,name=workdir,proto3" json:"workdir,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -118,18 +118,18 @@ func (*ExecStreamGrant) Descriptor() ([]byte, []int) {
 	return file_exec_proto_rawDescGZIP(), []int{0}
 }
 
-func (x *ExecStreamGrant) GetExecutionId() string {
+func (x *ExecStreamGrant) GetExecutionId() int64 {
 	if x != nil {
 		return x.ExecutionId
 	}
-	return ""
+	return 0
 }
 
-func (x *ExecStreamGrant) GetControlId() string {
+func (x *ExecStreamGrant) GetControlId() int64 {
 	if x != nil {
 		return x.ControlId
 	}
-	return ""
+	return 0
 }
 
 func (x *ExecStreamGrant) GetWorkdir() string {
@@ -469,12 +469,12 @@ var File_exec_proto protoreflect.FileDescriptor
 const file_exec_proto_rawDesc = "" +
 	"\n" +
 	"\n" +
-	"exec.proto\x12\x1ckkstudio.environment.control\"m\n" +
+	"exec.proto\x12\x1ckkstudio.environment.control\"y\n" +
 	"\x0fExecStreamGrant\x12!\n" +
-	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x1d\n" +
+	"\fexecution_id\x18\x04 \x01(\x03R\vexecutionId\x12\x1d\n" +
 	"\n" +
-	"control_id\x18\x02 \x01(\tR\tcontrolId\x12\x18\n" +
-	"\aworkdir\x18\x03 \x01(\tR\aworkdir\"x\n" +
+	"control_id\x18\x05 \x01(\x03R\tcontrolId\x12\x18\n" +
+	"\aworkdir\x18\x03 \x01(\tR\aworkdirJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"x\n" +
 	"\bExecOpen\x12?\n" +
 	"\x05start\x18\x02 \x01(\v2'.kkstudio.environment.control.ExecStartH\x00R\x05startB\t\n" +
 	"\arequestJ\x04\b\x01\x10\x02J\x04\b\x03\x10\x04R\foperation_idR\x06status\"F\n" +

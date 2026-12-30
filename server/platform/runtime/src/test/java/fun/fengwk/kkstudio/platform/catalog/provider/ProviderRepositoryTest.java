@@ -16,10 +16,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
 /** Owner-scoped provider persistence and compare-and-set repository contract. */
 public class ProviderRepositoryTest extends PostgresSpringTestSupport {
 
-  private static final UUID OWNER = UUID.randomUUID();
+  private static final Long OWNER = TestIds.next();
 
   @Autowired private ProviderRepository agentProviderRepository;
   @Autowired private JdbcTemplate jdbc;
@@ -85,7 +85,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
 
   @Test
   public void shouldIsolateSameNameProvidersByOwner() {
-    UUID otherOwner = UUID.randomUUID();
+    Long otherOwner = TestIds.next();
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'ADMIN')",
         otherOwner,
@@ -95,7 +95,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     Provider first = provider(name);
     Provider second =
         new Provider(
-            UUID.randomUUID(),
+            TestIds.next(),
             otherOwner,
             name,
             null,
@@ -114,7 +114,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     assertNotEquals(first.id(), second.id());
     assertEquals(first.id(), agentProviderRepository.getByName(OWNER, name).id());
     assertEquals(second.id(), agentProviderRepository.getByName(otherOwner, name).id());
-    // Admin is not a catalog owner bypass, even when the UUID is known.
+    // Admin is not a catalog owner bypass, even when the Long is known.
     assertNull(agentProviderRepository.getById(otherOwner, first.id()));
     assertFalse(agentProviderRepository.deleteById(otherOwner, first.id(), 0L));
     assertFalse(
@@ -236,7 +236,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
 
   private Provider provider(String name) {
     return new Provider(
-        UUID.randomUUID(),
+        TestIds.next(),
         OWNER,
         name,
         null,

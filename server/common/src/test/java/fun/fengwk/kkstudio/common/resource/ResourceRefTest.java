@@ -340,10 +340,12 @@ class ResourceRefTest {
         () -> new ResourceRef(percentEncodedOversized, "text/plain", null, 1L, sha256("x")));
   }
 
-  /** blob-upload 是 Daemon 直传对象存储后的瞬态引用：必须精确 {@code blob-upload:<canonical-uuid>} 且携带非空 size/sha。 */
+  /**
+   * blob-upload 是 Daemon 直传对象存储后的瞬态引用：必须精确 {@code blob-upload:<positive-decimal>} 且携带非空 size/sha。
+   */
   @Test
   void acceptsCanonicalBlobUploadUrisAndRoundTripsUploadId() {
-    UUID uploadId = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+    Long uploadId = 9007199254740993L;
     ResourceRef ref =
         new ResourceRef(
             ResourceRef.blobUploadUri(uploadId), "text/plain", "a.txt", 3L, sha256("abc"));
@@ -354,11 +356,14 @@ class ResourceRefTest {
     assertNull(ResourceRef.blobUploadId(null));
   }
 
-  /** blob-upload 只接受规范小写 UUID：大写、非 UUID、缺少 scheme 或携带额外成分都返回 null。 */
+  /** blob-upload 只接受规范正十进制：零、前导零、溢出、非数字、缺少 scheme 或携带额外成分都返回 null。 */
   @Test
   void blobUploadIdRejectsNonCanonicalForms() {
-    UUID uploadId = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
-    assertNull(ResourceRef.blobUploadId("blob-upload:" + uploadId.toString().toUpperCase()));
+    Long uploadId = 9007199254740993L;
+    assertNull(ResourceRef.blobUploadId("blob-upload:0"));
+    assertNull(ResourceRef.blobUploadId("blob-upload:01"));
+    assertNull(ResourceRef.blobUploadId("blob-upload:9223372036854775808"));
+    assertThrows(IllegalArgumentException.class, () -> ResourceRef.blobUploadUri(-1L));
     assertNull(ResourceRef.blobUploadId("blob-upload:not-a-uuid"));
     assertNull(ResourceRef.blobUploadId(uploadId.toString()));
     assertNull(ResourceRef.blobUploadId("blob-upload:"));
@@ -370,7 +375,7 @@ class ResourceRefTest {
   /** blob-upload 必须携带非空 size/sha，且不得携带 authority/query/fragment。 */
   @Test
   void rejectsBlobUploadUriViolations() {
-    UUID uploadId = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+    Long uploadId = 9007199254740993L;
     String uri = ResourceRef.blobUploadUri(uploadId);
     assertThrows(
         IllegalArgumentException.class, () -> new ResourceRef(uri, "text/plain", null, null, null));
@@ -384,47 +389,49 @@ class ResourceRefTest {
         () -> new ResourceRef(uri.toUpperCase(), "text/plain", null, 1L, sha256("a")));
   }
 
-  /** Session 资源引用：必须精确 {@code resource://files/<canonical-uuid>} 且携带非空 size/sha，并回环解析出 blobId。 */
+  /**
+   * Session 资源引用：必须精确 {@code resource://files/<canonical-uuid>} 且携带非空 size/sha，并回环解析出 fileToken。
+   */
   @Test
   void acceptsCanonicalSessionResourceUrisAndRoundTripsBlobId() {
-    UUID blobId = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+    UUID fileToken = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
     ResourceRef ref =
         new ResourceRef(
-            ResourceRef.sessionResourceUri(blobId),
+            ResourceRef.sessionResourceUri(fileToken),
             "image/png",
-            blobId.toString(),
+            fileToken.toString(),
             3L,
             sha256("abc"));
-    assertEquals(blobId, ref.sessionBlobId());
-    assertEquals(blobId, ResourceRef.sessionBlobId("resource://files/" + blobId));
+    assertEquals(fileToken, ref.fileToken());
+    assertEquals(fileToken, ResourceRef.fileToken("resource://files/" + fileToken));
     // Resource 引用不是上传引用，两者不互相混淆。
     assertNull(ref.blobUploadId());
-    assertNull(ResourceRef.sessionBlobId("https://example.com/abc"));
-    assertNull(ResourceRef.sessionBlobId(null));
+    assertNull(ResourceRef.fileToken("https://example.com/abc"));
+    assertNull(ResourceRef.fileToken(null));
   }
 
   /** Resource 引用只接受规范小写 UUID 与完整的 URI 形式。 */
   @Test
-  void sessionBlobIdRejectsNonCanonicalForms() {
-    UUID blobId = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
-    assertNull(ResourceRef.sessionBlobId("resource://files/" + blobId.toString().toUpperCase()));
-    assertNull(ResourceRef.sessionBlobId("resource://files/not-a-uuid"));
-    assertNull(ResourceRef.sessionBlobId(blobId.toString()));
-    assertNull(ResourceRef.sessionBlobId("resource://files/"));
-    assertNull(ResourceRef.sessionBlobId("resource://files/" + blobId + "/x"));
-    assertNull(ResourceRef.sessionBlobId("resource://files/" + blobId + "?a=b"));
-    assertNull(ResourceRef.sessionBlobId("x-resource://files/" + blobId));
-    assertNull(ResourceRef.sessionBlobId("kks:/resources/" + blobId));
+  void fileTokenRejectsNonCanonicalForms() {
+    UUID fileToken = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+    assertNull(ResourceRef.fileToken("resource://files/" + fileToken.toString().toUpperCase()));
+    assertNull(ResourceRef.fileToken("resource://files/not-a-uuid"));
+    assertNull(ResourceRef.fileToken(fileToken.toString()));
+    assertNull(ResourceRef.fileToken("resource://files/"));
+    assertNull(ResourceRef.fileToken("resource://files/" + fileToken + "/x"));
+    assertNull(ResourceRef.fileToken("resource://files/" + fileToken + "?a=b"));
+    assertNull(ResourceRef.fileToken("x-resource://files/" + fileToken));
+    assertNull(ResourceRef.fileToken("kks:/resources/" + fileToken));
   }
 
   /** Session resource 必须携带非空 size/sha，且 URI 不能携带 authority/query/fragment 或非规范 UUID。 */
   @Test
   void rejectsSessionResourceUriViolations() {
-    UUID blobId = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
-    String uri = ResourceRef.sessionResourceUri(blobId);
+    UUID fileToken = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+    String uri = ResourceRef.sessionResourceUri(fileToken);
     assertThrows(
         IllegalArgumentException.class,
-        () -> new ResourceRef("kks:/resources/" + blobId, "image/png", null, 1L, sha256("a")));
+        () -> new ResourceRef("kks:/resources/" + fileToken, "image/png", null, 1L, sha256("a")));
     assertThrows(
         IllegalArgumentException.class, () -> new ResourceRef(uri, "image/png", null, null, null));
     assertThrows(
@@ -435,12 +442,13 @@ class ResourceRefTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            new ResourceRef("resource://host/files/" + blobId, "image/png", null, 1L, sha256("a")));
+            new ResourceRef(
+                "resource://host/files/" + fileToken, "image/png", null, 1L, sha256("a")));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new ResourceRef(
-                "resource://files/" + blobId.toString().toUpperCase(),
+                "resource://files/" + fileToken.toString().toUpperCase(),
                 "image/png",
                 null,
                 1L,

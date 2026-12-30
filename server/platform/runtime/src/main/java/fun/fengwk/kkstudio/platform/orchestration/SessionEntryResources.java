@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.resource.ResourceUri;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
@@ -17,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 
 import java.util.Collection;
 import java.util.List;
@@ -32,23 +32,21 @@ final class SessionEntryResources {
   static void retainCopied(
       StorageBlobManager blobManager,
       SessionBlobRefManager refs,
-      UUID source,
-      UUID target,
+      StorageFileGrants grants,
+      Long target,
       List<Entry> entries) {
-    var blobs = blobIds(entries);
-    blobManager.lockBlobs(blobs);
-    for (UUID blob : blobs) {
-      if (!refs.contains(source, blob)) {
-        throw DomainException.notFound("resource", "resource is not held by the source session");
-      }
+    var blobs = new TreeSet<Long>();
+    for (UUID token : fileTokens(entries)) {
+      grants.resolve(token).ifPresent(blobs::add);
     }
-    for (UUID blob : blobs) {
+    blobManager.lockBlobs(blobs);
+    for (Long blob : blobs) {
       refs.retainRef(target, blob);
     }
   }
 
-  /** Scans structured resources and links registered by tool-result materialization. */
-  static List<UUID> blobIds(Collection<Entry> entries) {
+  /** Scans structured resources and links in persisted message bodies. */
+  static List<UUID> fileTokens(Collection<Entry> entries) {
     Set<UUID> resources = new TreeSet<>();
     for (Entry entry : entries) {
       EntryPayload payload = entry.payload();
@@ -61,7 +59,7 @@ final class SessionEntryResources {
             case NativeTerminalPayload terminal -> contentsOf(terminal.unansweredInput());
             default -> List.of();
           };
-      collect(contents, resources, false);
+      collect(contents, resources);
     }
     return List.copyOf(resources);
   }
@@ -70,16 +68,15 @@ final class SessionEntryResources {
     return messages.stream().flatMap(message -> message.contents().stream()).toList();
   }
 
-  private static void collect(
-      List<AgentMessageContent> contents, Set<UUID> resources, boolean toolResult) {
+  private static void collect(List<AgentMessageContent> contents, Set<UUID> resources) {
     for (AgentMessageContent content : contents) {
       if (content instanceof ResourceMessageContent resource) {
-        resources.add(resource.blobId());
+        resources.add(resource.fileToken());
       } else if (content instanceof ToolResultMessageContent result) {
-        collect(result.contents(), resources, true);
-      } else if (toolResult && content instanceof TextMessageContent text) {
+        collect(result.contents(), resources);
+      } else if (content instanceof TextMessageContent text) {
         resources.addAll(ResourceUri.referencedFiles(text.text()));
-      } else if (toolResult && content instanceof JsonMessageContent json) {
+      } else if (content instanceof JsonMessageContent json) {
         resources.addAll(ResourceUri.referencedFiles(json.json()));
       }
     }

@@ -87,8 +87,8 @@ class OpenAiResponsesLosslessItemReplayTest {
   private static ProviderRequest request(List<ProviderMessage> messages) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "openai_test",
-            "gpt-5.4-mini",
+            9007199254741021L,
+            9007199254741012L,
             "gpt-5.4-mini",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -163,6 +163,19 @@ class OpenAiResponsesLosslessItemReplayTest {
     assertEquals(MAPPER.readTree(REASONING_ITEM), input.get(2));
     assertEquals(MAPPER.readTree(FUNCTION_CALL_ITEM), input.get(3));
     assertEquals(MAPPER.readTree(UNKNOWN_ITEM), input.get(4));
+  }
+
+  @Test
+  void usesReasoningContentWhenSummaryIsBlankAndReplaysBothArrays() throws Exception {
+    String reasoning =
+        """
+        {"type":"reasoning","id":"rs_1","summary":[{"type":"summary_text","text":" "}],
+        "content":[{"type":"reasoning_text","text":"first ","extra":true},
+        {"type":"reasoning_text","text":"step"}]}
+        """;
+    var response = accumulateTerminalItems(reasoning, MESSAGE_ITEM).response();
+    assertEquals("first step", response.thinking());
+    assertEquals(MAPPER.readTree(reasoning), encodeNextRequest(response.blocks()).get(1));
   }
 
   @Test

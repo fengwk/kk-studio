@@ -1,9 +1,6 @@
 package fun.fengwk.kkstudio.harness.spi.store;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
-
 import java.time.Instant;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -20,9 +17,9 @@ import java.util.function.Function;
  *
  * <p>多实体锁顺序（所有多行事务必须遵守，用于收敛已知锁逆序与数据库死锁路径）：携带 frozen task 策略的 Join 准入先获取全局 Join 准入锁 （{@link
  * Transaction#joins()} 的 {@code lockAdmission}），再获取执行树锁（{@link Transaction#threads()} 的 {@code
- * lockTree}）；若涉及 Session 锁，先锁 Session（{@code lockForKeyShare} 或 {@code lockForUpdate}），再按 {@link
- * UuidOrder} 升序锁 Thread，再锁其 Commands，再锁其 Driver 私有行，再按 callIndex 升序锁同 Assistant Entry 的
- * ToolInvocation siblings，最后锁 Work；同一事务锁多行 Work 时，同层 Work 必须按 (type, id) 升序（例如先 THREAD Work 再 MODEL
+ * lockTree}）；若涉及 Session 锁，先锁 Session（{@code lockForKeyShare} 或 {@code lockForUpdate}），再按 {@link 数字
+ * ID} 升序锁 Thread，再锁其 Commands，再锁其 Driver 私有行，再按 callIndex 升序锁同 Assistant Entry 的 ToolInvocation
+ * siblings，最后锁 Work；同一事务锁多行 Work 时，同层 Work 必须按 (type, id) 升序（例如先 THREAD Work 再 MODEL
  * Work）。创建、请求或强制删除 Work 的业务事务必须先锁 owning Thread；dispatcher claim、heartbeat/lease 等单 Work
  * 调度事务是唯一例外，它们不得创建新的业务 wake。实现必须在实际获取新锁前以 {@link IllegalStateException} 拒绝已知逆序；重复访问本事务已持有的锁合法。
  *
@@ -34,6 +31,9 @@ import java.util.function.Function;
  * {@link IllegalArgumentException} 拒绝，禁止静默截断或四舍五入。
  */
 public interface HarnessStore {
+
+  /** Allocate an execution identity outside a transaction. */
+  long nextId();
 
   /**
    * 开启并执行一个事务，返回回调结果（可为 null）。
@@ -73,8 +73,8 @@ public interface HarnessStore {
     /** Freezes the platform authorization watermark while admission locks are held. */
     long freezeAuthorizationEpoch();
 
-    /** 分配下一个 durable UUID id：只保证全局唯一；事务失败可能已消耗 ID，不要求 rollback 复用。 */
-    UUID nextId();
+    /** 分配下一个 durable numeric ID：只保证全局唯一；事务失败可能已消耗 ID，不要求 rollback 复用。 */
+    long nextId();
 
     /** Session 聚合视图。 */
     SessionStore sessions();

@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.api.session;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 瞬时 USER_MESSAGE 附件内容：只存在于客户端命令请求（wire）与命令提交事务内，绝不允许进入 durable payload JSON。
@@ -15,10 +14,13 @@ import java.util.UUID;
  * <p>{@code imageTier} 是客户端在 wire 上冻结的图片输入档位；缺省时由命令接受阶段按系统设置补齐。 非图片 upload 在消费事务内收敛为
  * null。该值参与请求形态编码，因此同一幂等键下的不同档位是不同的请求。
  */
-public record AttachmentMessageContent(UUID uploadId, ImageInputTier imageTier)
+public record AttachmentMessageContent(Long uploadId, ImageInputTier imageTier)
     implements AgentMessageContent {
 
   public AttachmentMessageContent {
+    if (uploadId != null && uploadId <= 0) {
+      throw new IllegalArgumentException("uploadId must be positive");
+    }
     uploadId = Objects.requireNonNull(uploadId, "uploadId");
   }
 }

@@ -128,8 +128,7 @@ class AnthropicProviderGoldenTest {
             new ProviderMessage(
                 ProviderMessageRole.SYSTEM, List.of(new ProviderTextBlock("late system")))),
         List.of(tool("read_file", "Read a file from disk"), tool("write_file", "Write a file")),
-        ProviderCacheControl.session(
-            PromptCacheRetention.SHORT, "session-7f3c9a2e-1b04-4d6a-9f21-8c5b6d7e9a10"));
+        ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741001L));
   }
 
   private ProviderRequest nativeOptionsRequest() {
@@ -154,7 +153,7 @@ class AnthropicProviderGoldenTest {
         SYSTEM,
         List.of(userText("first"), assistantPlain(), userText("second")),
         List.of(tool("read_file", "Read a file from disk")),
-        ProviderCacheControl.session(PromptCacheRetention.LONG, "session-1"),
+        ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254740993L),
         true);
   }
 
@@ -184,7 +183,7 @@ class AnthropicProviderGoldenTest {
                     new ProviderDocumentBlock(
                         "application/pdf", "data:application/pdf;base64,AQID")))),
         List.of(),
-        ProviderCacheControl.session(PromptCacheRetention.NONE, "session-x"));
+        ProviderCacheControl.session(PromptCacheRetention.NONE, 9007199254741002L));
   }
 
   private static List<String[]> thinkingTextToolEvents() {
@@ -357,8 +356,8 @@ class AnthropicProviderGoldenTest {
 
   private static ModelDescriptor reasoningModel() {
     return new ModelDescriptor(
-        "test-anthropic",
-        "claude-sonnet-4-5",
+        9007199254741002L,
+        9007199254741007L,
         "claude-sonnet-4-5",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,
@@ -369,8 +368,8 @@ class AnthropicProviderGoldenTest {
 
   private static ModelDescriptor midConversationModel() {
     return new ModelDescriptor(
-        "test-anthropic",
-        "claude-sonnet-4-5",
+        9007199254741002L,
+        9007199254741007L,
         "claude-sonnet-4-5",
         Set.of(ModelInputModality.TEXT),
         true,
@@ -381,8 +380,8 @@ class AnthropicProviderGoldenTest {
 
   private static ModelDescriptor plainModel() {
     return new ModelDescriptor(
-        "test-anthropic",
-        "claude-3-5-sonnet",
+        9007199254741002L,
+        9007199254741002L,
         "claude-3-5-sonnet",
         Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
         true,

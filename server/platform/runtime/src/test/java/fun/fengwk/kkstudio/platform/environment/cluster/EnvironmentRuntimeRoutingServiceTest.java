@@ -28,8 +28,7 @@ import java.util.UUID;
 
 class EnvironmentRuntimeRoutingServiceTest {
 
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.parse("1");
 
   private final EnvironmentUpdateService local = mock(EnvironmentUpdateService.class);
   private final EnvironmentOwnerRoutes routes = mock(EnvironmentOwnerRoutes.class);

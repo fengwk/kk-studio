@@ -14,7 +14,7 @@ import (
 
 func leftoverConfig(t *testing.T) config.DaemonConfig {
 	t.Helper()
-	return config.DaemonConfig{EnvironmentID: "123e4567-e89b-42d3-a456-426614174000", DataDir: t.TempDir()}
+	return config.DaemonConfig{EnvironmentID: 9007199254740993, DataDir: t.TempDir()}
 }
 
 func makeLeftover(t *testing.T, path string) string {
@@ -48,7 +48,7 @@ func TestCleanupIPCDirectoriesKeepsServedAndForeignSockets(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(parent) })
 	cfg := leftoverConfig(t)
 	other := cfg
-	other.EnvironmentID = "123e4567-e89b-42d3-a456-426614174001"
+	other.EnvironmentID = 9007199254740994
 	served := makeLeftover(t, filepath.Join(parent, ipcPrefix(cfg)+"1"))
 	unstarted := makeLeftover(t, filepath.Join(parent, ipcPrefix(cfg)+"2"))
 	foreign := makeLeftover(t, filepath.Join(parent, ipcPrefix(other)+"1"))

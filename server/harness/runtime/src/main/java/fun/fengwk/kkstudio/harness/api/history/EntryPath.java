@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 一条不可变的 root-to-head Entry 链（Thread head cursor 指向的完整历史路径）。
@@ -30,9 +29,9 @@ public record EntryPath(List<Entry> entries) {
   }
 
   private static void validate(List<Entry> entries) {
-    UUID sessionId = entries.get(0).sessionId();
+    Long sessionId = entries.get(0).sessionId();
     boolean rootSeen = false;
-    Set<UUID> ids = new HashSet<>();
+    Set<Long> ids = new HashSet<>();
     TurnPathValidator turns = new TurnPathValidator();
     for (int i = 0; i < entries.size(); i++) {
       Entry entry = entries.get(i);

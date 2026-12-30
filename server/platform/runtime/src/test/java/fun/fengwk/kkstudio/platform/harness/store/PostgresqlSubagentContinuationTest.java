@@ -12,6 +12,7 @@ import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.requireJoinReceipt;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -114,11 +115,11 @@ class PostgresqlSubagentContinuationTest {
   }
 
   private record Delegation(
-      UUID parentSessionId,
-      UUID parentThreadId,
+      Long parentSessionId,
+      Long parentThreadId,
       ThreadState child,
       TurnIdentity identity,
-      UUID firstJoin) {}
+      Long firstJoin) {}
 
   private static BranchSettings branchSettings(TurnIdentity identity) {
     return new BranchSettings(
@@ -130,13 +131,13 @@ class PostgresqlSubagentContinuationTest {
   private Delegation runningChild() {
     PostgresqlThreadProcessorTestSupport.AdmittedRoot parent =
         PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(store, runtime, "parent task");
-    UUID parentThreadId = parent.threadId();
-    UUID parentSessionId = parent.sessionId();
-    UUID invocation = UUID.randomUUID();
+    Long parentThreadId = parent.threadId();
+    Long parentSessionId = parent.sessionId();
+    Long invocation = nextFixtureId();
     ThreadState child =
         SpawnTestSupport.acceptAndJoin(
             runtime,
-            new Child(UUID.randomUUID(), UUID.randomUUID(), parentThreadId, prompt("first task")),
+            new Child(nextFixtureId(), nextFixtureId(), parentThreadId, prompt("first task")),
             branchSettings(parent.identity()),
             joinRequest(invocation, parentThreadId),
             null);
@@ -152,11 +153,11 @@ class PostgresqlSubagentContinuationTest {
   @Test
   void runningChildAppendKeepsIdentityAndGenerationWithoutCreatingAnotherJoin() {
     Delegation delegation = runningChild();
-    UUID childId = delegation.child().id();
+    Long childId = delegation.child().id();
     ThreadSnapshot running = snapshot(childId);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
+            nextFixtureId(),
             delegation.parentThreadId(),
             "second task",
             null,
@@ -182,10 +183,10 @@ class PostgresqlSubagentContinuationTest {
   @Test
   void appliedChildAppendReplaysOriginalReceiptWithoutPayloadComparison() {
     Delegation delegation = runningChild();
-    UUID childId = delegation.child().id();
+    Long childId = delegation.child().id();
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
+            nextFixtureId(),
             delegation.parentThreadId(),
             "second task",
             null,
@@ -231,10 +232,10 @@ class PostgresqlSubagentContinuationTest {
   @Test
   void stopAndAppendRaceHasExactlyOneLinearization() throws Exception {
     Delegation delegation = runningChild();
-    UUID childId = delegation.child().id();
+    Long childId = delegation.child().id();
     SubagentTaskRequest append =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
+            nextFixtureId(),
             delegation.parentThreadId(),
             "racing append",
             null,
@@ -284,13 +285,13 @@ class PostgresqlSubagentContinuationTest {
   @Test
   void forkDoesNotTakeRunningChildOrItsReceipt() {
     Delegation delegation = runningChild();
-    UUID parentId = delegation.parentThreadId();
-    UUID childId = delegation.child().id();
+    Long parentId = delegation.parentThreadId();
+    Long childId = delegation.child().id();
     ThreadSnapshot running = snapshot(childId);
     var source = seedThreadBaseline(store);
-    UUID idleCut = appendClosedInputTurn(store, source);
-    UUID forkSessionId = UUID.randomUUID();
-    UUID forkThreadId = UUID.randomUUID();
+    Long idleCut = appendClosedInputTurn(store, source);
+    Long forkSessionId = nextFixtureId();
+    Long forkThreadId = nextFixtureId();
     var fork =
         runtime.createForkedSession(
             forkSessionId,
@@ -300,7 +301,7 @@ class PostgresqlSubagentContinuationTest {
             idleCut,
             id -> {},
             (id, entries) -> {});
-    UUID forkId = fork.id();
+    Long forkId = fork.id();
     assertEquals(forkSessionId, fork.sessionId());
     assertNotEquals(source.sessionId(), fork.sessionId());
     assertNotEquals(delegation.parentSessionId(), fork.sessionId());
@@ -313,7 +314,7 @@ class PostgresqlSubagentContinuationTest {
         store, runtime, forkId, snapshot(forkId).thread().headEntryId(), "fork task");
 
     // 新分支企图为旧 child 添加 Join：direct-parent mismatch 必须在任何新 command/join 写入前拒绝。
-    UUID stolenJoin = UUID.randomUUID();
+    Long stolenJoin = nextFixtureId();
     List<ThreadCommand> beforeCommands = commands(childId);
     SubagentTaskRequest takeover =
         new SubagentTaskRequest(
@@ -389,7 +390,7 @@ class PostgresqlSubagentContinuationTest {
     return new UserMessageCommandPayload(AgentMessage.user(text));
   }
 
-  private Ticket joinRequest(UUID invocation, UUID parentId) {
+  private Ticket joinRequest(Long invocation, Long parentId) {
     return Ticket.task(
         invocation,
         parentId,
@@ -402,32 +403,32 @@ class PostgresqlSubagentContinuationTest {
         3);
   }
 
-  private ThreadSnapshot snapshot(UUID threadId) {
+  private ThreadSnapshot snapshot(Long threadId) {
     return runtime.getThreadSnapshot(threadId);
   }
 
-  private List<ThreadCommand> commands(UUID threadId) {
+  private List<ThreadCommand> commands(Long threadId) {
     return store.transaction(tx -> loadCommandsByThread(tx, threadId));
   }
 
-  private List<ThreadCommand> notifications(UUID threadId) {
+  private List<ThreadCommand> notifications(Long threadId) {
     return commands(threadId).stream()
         .filter(command -> command.type() == ThreadCommandType.NOTIFICATION)
         .toList();
   }
 
-  private Set<UUID> treeIds(UUID threadId) {
+  private Set<Long> treeIds(Long threadId) {
     return runtime.getThreadTree(threadId).stream()
         .map(snapshot -> snapshot.thread().id())
         .collect(Collectors.toSet());
   }
 
-  private boolean hasThreadWork(UUID threadId) {
+  private boolean hasThreadWork(Long threadId) {
     return store.<Boolean>transaction(
         tx -> tx.work().find(new WorkTarget(WorkTargetType.THREAD, threadId)).isPresent());
   }
 
-  private ClaimedWork processNext(UUID expectedThreadId) {
+  private ClaimedWork processNext(Long expectedThreadId) {
     ClaimedWork claim =
         store
             .transaction(
@@ -441,11 +442,11 @@ class PostgresqlSubagentContinuationTest {
     return claim;
   }
 
-  private void startModel(UUID threadId) {
+  private void startModel(Long threadId) {
     store.transaction(
         tx -> {
           ThreadState thread = ThreadLifecycleCoordinator.lockThreadWithParent(tx, threadId);
-          UUID turn =
+          Long turn =
               tx.entries().loadPath(thread.headEntryId()).openTurnStart().orElseThrow().id();
           ModelInvocation model =
               builtin(store, tx).findModelInvocationByTurn(threadId, turn).orElseThrow();
@@ -456,14 +457,14 @@ class PostgresqlSubagentContinuationTest {
         });
   }
 
-  private void finishModel(UUID threadId, String text) {
+  private void finishModel(Long threadId, String text) {
     if (snapshot(threadId).generation().status() == GenerationStatus.READY) {
       startModel(threadId);
     }
     store.transaction(
         tx -> {
           ThreadState thread = ThreadLifecycleCoordinator.lockThreadWithParent(tx, threadId);
-          UUID turn =
+          Long turn =
               tx.entries().loadPath(thread.headEntryId()).openTurnStart().orElseThrow().id();
           ModelInvocation model =
               builtin(store, tx).findModelInvocationByTurn(threadId, turn).orElseThrow();

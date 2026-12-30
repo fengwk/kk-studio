@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 /** Harness Resource 物化装配：消费全局 storage，不向 storage 反向注册执行边界。 */
@@ -23,12 +24,14 @@ public class HarnessResourceConfiguration {
       StorageBlobManager storageBlobManager,
       StorageBlobContentService blobContentService,
       ProviderImageModelViewService imageModelViewService,
-      SystemSettingsSnapshot snapshot) {
+      SystemSettingsSnapshot snapshot,
+      StorageFileGrants fileGrants) {
     return new ProviderResourceMaterializer(
         storageBlobManager,
         blobContentService,
         () -> snapshot.get().storageMedia().imageTier(),
-        imageModelViewService);
+        imageModelViewService,
+        fileGrants);
   }
 
   /**
@@ -41,12 +44,14 @@ public class HarnessResourceConfiguration {
       SessionBlobRefManager refManager,
       HarnessPlacementQuery sessions,
       StorageBlobManager blobManager,
-      SystemSettingsSnapshot snapshot) {
+      SystemSettingsSnapshot snapshot,
+      StorageFileGrants fileGrants) {
     return new GlobalStorageToolResultHistoryMaterializer(
         uploadService,
         blobManager,
         refManager,
         sessions,
-        () -> Math.multiplyExact(snapshot.get().tool().maxOutputMib(), 1_048_576));
+        () -> Math.multiplyExact(snapshot.get().tool().maxOutputMib(), 1_048_576),
+        fileGrants);
   }
 }

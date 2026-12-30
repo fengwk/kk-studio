@@ -7,11 +7,22 @@ export async function control(command, { session, ended, convergence, steps, job
   try {
     let response;
     if (command.type === 'abort') {
-      const waiting = convergence.waiting;
+      if (convergence.stopping) return { kind: 'rejected', code: 'busy' };
       convergence.stopping = true;
-      await stopJobs('CANCELLED');
-      if (waiting) { finish({ kind: 'aborted' }); response = { kind: 'accepted' }; }
-      else { response = await session.abort(); convergence.stopping = false; convergence.check(); }
+      convergence.touch();
+      try {
+        await stopJobs('CANCELLED');
+        if (convergence.disposed) return { kind: 'rejected', code: 'not_active' };
+        if (convergence.running) response = await session.abort();
+        if (!response || response.kind === 'rejected' && response.code === 'no_active_turn' && !convergence.running && !convergence.disposed) {
+          finish({ kind: 'aborted' });
+          response = { kind: 'accepted' };
+        }
+      } finally {
+        convergence.stopping = false;
+        convergence.check();
+        convergence.touch();
+      }
     } else if (command.type === 'stop_job') {
       jobs.flushPending(command.jobId);
       if (!session.stopTask) return unsupported;
@@ -39,7 +50,6 @@ export async function control(command, { session, ended, convergence, steps, job
     } else return unsupported;
     return { kind: response.kind, code: response.code, reason: response.reason };
   } catch {
-    if (command.type === 'abort') { convergence.stopping = false; convergence.check(); }
     return { kind: 'unknown', code: 'operation_failed' };
   } finally {
     if (deliveryId) { steps.deliveries.delete(deliveryId); convergence.check(); }

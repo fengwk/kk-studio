@@ -7,14 +7,13 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentSharedProjection;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.UUID;
 
 /** Read-only platform projections for the space directory. No configuration or secrets. */
 @Component
 public class SpaceDirectoryInputs {
-  public record User(UUID id, String username) {}
+  public record User(Long id, String username) {}
 
-  public record Environment(UUID id, String name, UUID ownerId) {}
+  public record Environment(Long id, String name, Long ownerId) {}
 
   private final JdbcClient jdbc;
 
@@ -30,7 +29,7 @@ public class SpaceDirectoryInputs {
   }
 
   /** Reads id and username for specific accounts regardless of disabled state. */
-  public List<User> usersByIds(Collection<UUID> ids) {
+  public List<User> usersByIds(Collection<Long> ids) {
     if (ids == null || ids.isEmpty()) {
       return List.of();
     }
@@ -47,7 +46,7 @@ public class SpaceDirectoryInputs {
       where e.deleted_at is null and u.disabled_at is null
       """;
 
-  public List<Environment> environments(UUID actor, List<UUID> sharedIds) {
+  public List<Environment> environments(Long actor, List<Long> sharedIds) {
     var query =
         jdbc.sql(
                 AVAILABLE_ENVIRONMENTS
@@ -61,7 +60,7 @@ public class SpaceDirectoryInputs {
     return query.query(Environment.class).list();
   }
 
-  public List<AgentSharedProjection.Key> agentCandidates(UUID actor, List<UUID> sharedIds) {
+  public List<AgentSharedProjection.Key> agentCandidates(Long actor, List<Long> sharedIds) {
     var query =
         jdbc.sql(
                 """
@@ -79,10 +78,10 @@ public class SpaceDirectoryInputs {
     return query.query(AgentSharedProjection.Key.class).list();
   }
 
-  public List<UUID> ownedEnvironments(UUID owner) {
+  public List<Long> ownedEnvironments(Long owner) {
     return jdbc.sql("select id from environment where owner_user_id = :owner order by id")
         .param("owner", owner)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 }

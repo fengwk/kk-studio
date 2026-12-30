@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.ide.http;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.AllArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -18,7 +17,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.cluster.IdeOwnerRouter;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
@@ -28,7 +26,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -47,7 +44,7 @@ public class EnvironmentIdeController {
 
   @PutMapping("/views/{viewId}")
   public EnvironmentIdeViewDTO openView(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @PathVariable String viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeOpenViewDTO openRequest,
@@ -60,7 +57,7 @@ public class EnvironmentIdeController {
     StudioSessionDigest studioSessionDigest =
         StudioAccountService.sessionDigest(StudioBrowserSession.token(request));
     return ideOwnerRouter.openView(
-        EnvironmentId.of(environmentId),
+        parseEnvironmentId(environmentId),
         viewId,
         openRequest,
         principal,
@@ -69,42 +66,44 @@ public class EnvironmentIdeController {
         ideOrigin);
   }
 
-  @GetMapping("/views")
-  public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
-      @PathVariable UUID environmentId,
-      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal) {
-    return ideOwnerRouter.listManagedWindows(EnvironmentId.of(environmentId), principal);
-  }
-
   @PutMapping("/views/{viewId}/directory")
   public EnvironmentIdeViewDTO changeDirectory(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @PathVariable UUID viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeChangeDirectoryDTO request) {
     return ideOwnerRouter.changeDirectory(
-        EnvironmentId.of(environmentId), viewId.toString(), request, principal);
+        parseEnvironmentId(environmentId), viewId.toString(), request, principal);
   }
 
   @PostMapping("/views/{viewId}/apply-mobile-layout")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void collapseMobile(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @PathVariable UUID viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeViewBindingDTO request) {
     ideOwnerRouter.collapseMobile(
-        EnvironmentId.of(environmentId), viewId.toString(), request, principal);
+        parseEnvironmentId(environmentId), viewId.toString(), request, principal);
   }
 
   @PostMapping("/views/{viewId}/close")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void closeView(
-      @PathVariable UUID environmentId,
+      @PathVariable String environmentId,
       @PathVariable UUID viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeCloseViewDTO request) {
     ideOwnerRouter.closeView(
-        EnvironmentId.of(environmentId), viewId.toString(), request, principal);
+        parseEnvironmentId(environmentId), viewId.toString(), request, principal);
+  }
+
+  private static EnvironmentId parseEnvironmentId(String value) {
+    try {
+      return EnvironmentId.parse(value);
+    } catch (IllegalArgumentException error) {
+      throw DomainException.validation(
+          "environmentId", "environmentId must be a positive decimal ID");
+    }
   }
 }

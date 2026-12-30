@@ -10,13 +10,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** User-owned Provider row. Credentials are sensitive and never included in public DTOs. */
 @Builder(toBuilder = true)
 public record Provider(
-    UUID id,
-    UUID ownerUserId,
+    Long id,
+    Long ownerUserId,
     String name,
     String description,
     ProviderType providerType,

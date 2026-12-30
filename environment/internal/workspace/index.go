@@ -80,7 +80,7 @@ type treeEntry struct {
 	oid  string
 }
 
-func (m *Manager) treeEntries(ctx context.Context, sessionID, commit string) (map[string]treeEntry, error) {
+func (m *Manager) treeEntries(ctx context.Context, sessionID int64, commit string) (map[string]treeEntry, error) {
 	entries := make(map[string]treeEntry)
 	if commit == "" {
 		return entries, nil
@@ -105,7 +105,7 @@ func (m *Manager) treeEntries(ctx context.Context, sessionID, commit string) (ma
 
 // prepareSyncedIndex runs on a private index copy while the caller holds the real index.lock.
 // Clean entries are advanced from oldCommit to newCommit; staged/conflict entries stay unchanged.
-func (m *Manager) prepareSyncedIndex(ctx context.Context, sessionID, adminDir, wt, oldCommit, newCommit string) (resultPath string, changed bool, resultErr error) {
+func (m *Manager) prepareSyncedIndex(ctx context.Context, sessionID int64, adminDir, wt, oldCommit, newCommit string) (resultPath string, changed bool, resultErr error) {
 	if oldCommit != "" && oldCommit == newCommit {
 		return "", false, nil
 	}

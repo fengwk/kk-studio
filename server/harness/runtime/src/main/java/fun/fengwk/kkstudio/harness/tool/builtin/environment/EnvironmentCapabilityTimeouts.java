@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.tool.builtin.environment;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.harness.api.tool.ToolArgumentCanonicalizer;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityDescriptor;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.ShellTimeouts;
@@ -35,21 +36,20 @@ final class EnvironmentCapabilityTimeouts {
   static Duration resolve(EnvironmentCapabilityDescriptor capability, ToolCall call) {
     Objects.requireNonNull(capability, "capability");
     Objects.requireNonNull(call, "call");
-    JsonNode explicit = JsonValues.readTree(call.argumentsJson()).get(TIMEOUT_SECONDS_ARGUMENT);
+    JsonNode arguments = JsonValues.readTree(call.argumentsJson());
+    JsonNode explicit = arguments.get(TIMEOUT_SECONDS_ARGUMENT);
+    boolean shell = capability.id().equals(EnvironmentCapabilityIds.PROCESS_EXEC);
+    if (shell && explicit != null) {
+      return Duration.ofSeconds(ToolArgumentCanonicalizer.shellTimeoutSeconds(explicit));
+    }
     if (explicit == null || explicit.isNull()) {
-      return capability.id().equals(EnvironmentCapabilityIds.PROCESS_EXEC)
-              && JsonValues.readTree(call.argumentsJson()).path("background").asBoolean(false)
+      return shell && arguments.path("background").asBoolean(false)
           ? ShellTimeouts.BACKGROUND_DEFAULT
           : capability.defaultTimeout();
     }
     long seconds = explicit.longValue();
     if (seconds <= 0) {
       throw new IllegalArgumentException("timeout_seconds must be positive: " + seconds);
-    }
-    if (capability.id().equals(EnvironmentCapabilityIds.PROCESS_EXEC)
-        && seconds > ShellTimeouts.MAX.toSeconds()) {
-      throw new IllegalArgumentException(
-          "timeout_seconds must not exceed " + ShellTimeouts.MAX.toSeconds());
     }
     return Duration.ofSeconds(seconds);
   }

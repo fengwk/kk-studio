@@ -146,11 +146,11 @@ public final class RealtimeEventJsonCodec {
         },
         "realtimeEvent");
 
-    UUID threadId = requiredCanonicalUuid(node, "threadId", "realtimeEvent");
+    Long threadId = HistoryValueCodecs.requiredPositiveId(node, "threadId", "realtimeEvent");
     String subjectKindName = JsonCodecSupport.requiredText(node, "subjectKind", "realtimeEvent");
     RealtimeEvent.SubjectKind subjectKind =
         readEnum(RealtimeEvent.SubjectKind.class, subjectKindName, "realtimeEvent.subjectKind");
-    UUID subjectId = requiredCanonicalUuid(node, "subjectId", "realtimeEvent");
+    Long subjectId = HistoryValueCodecs.requiredPositiveId(node, "subjectId", "realtimeEvent");
     int attempt = JsonCodecSupport.requiredPositiveInt(node, "attempt", "realtimeEvent");
     JsonNode payloadNode = node.get("payload");
     if (type != RealtimeEventType.MODEL_CHECKPOINT

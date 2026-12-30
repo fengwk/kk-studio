@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 
 import java.util.List;
-import java.util.UUID;
 
 @Service
 public class ChatSpaceShares {
@@ -39,27 +38,27 @@ public class ChatSpaceShares {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<UUID> sharedEnvironments(UUID actor, UUID space) {
+  public List<Long> sharedEnvironments(Long actor, Long space) {
     spaces.requireMember(actor, space);
     return sharedIds("chat_space_environment", "environment_id", space);
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public List<UUID> sharedAgents(UUID actor, UUID space) {
+  public List<Long> sharedAgents(Long actor, Long space) {
     spaces.requireMember(actor, space);
     return sharedIds("chat_space_agent", "agent_id", space);
   }
 
-  private List<UUID> sharedIds(String table, String column, UUID space) {
+  private List<Long> sharedIds(String table, String column, Long space) {
     return jdbc.sql(
             "select " + column + " from " + table + " where space_id = :space order by " + column)
         .param("space", space)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void share(UUID actor, UUID space, AssetKind kind, UUID asset) {
+  public void share(Long actor, Long space, AssetKind kind, Long asset) {
     spaces.lockMember(actor, space);
     // Only the Actor's assets are eligible. Do not lock another owner's asset with no owner lock.
     var discovered = kind == AssetKind.ENVIRONMENT ? environments.find(asset) : agents.find(asset);
@@ -90,7 +89,7 @@ public class ChatSpaceShares {
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void unshare(UUID actor, UUID space, AssetKind kind, UUID asset) {
+  public void unshare(Long actor, Long space, AssetKind kind, Long asset) {
     spaces.lockMember(actor, space);
     // No asset row lock is needed to remove the Actor's own sharing edge (ownership is an FK).
     if (jdbc.sql(

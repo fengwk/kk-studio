@@ -49,7 +49,7 @@ func (s *Service) releaseStream(stream *activeIdeStream) {
 		stream.release()
 		s.mu.Lock()
 		delete(s.activeStreams, stream)
-		if view := s.views[stream.viewID]; view != nil && view.bindingEpoch == stream.epoch {
+		if view := s.views[stream.viewID]; view != nil {
 			delete(view.streams, stream)
 		}
 		last := len(s.activeStreams) == 0

@@ -10,11 +10,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/temp"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -61,12 +61,12 @@ func (p peerCopyOpener) OpenStream(ctx context.Context, name string, params []by
 }
 
 // OpenCopyRead reads the file authorized by the copy grant identified by id.
-func OpenCopyRead(ctx context.Context, session StreamOpener, id string) (io.ReadCloser, int64, string, error) {
-	if session == nil || !uuid.Canonical(id) {
+func OpenCopyRead(ctx context.Context, session StreamOpener, id int64) (io.ReadCloser, int64, string, error) {
+	if session == nil || id <= 0 {
 		return nil, 0, "", errors.New("invalid copy read request")
 	}
 	ctx, cancel := context.WithTimeout(ctx, copyOperationTimeout)
-	stream, err := openFileStream(ctx, session, id, &protocol.FileOpen{Mode: "read"})
+	stream, err := openFileStream(ctx, session, strconv.FormatInt(id, 10), &protocol.FileOpen{Mode: "read"})
 	if err != nil {
 		cancel()
 		return nil, 0, "", err
@@ -97,13 +97,13 @@ func OpenCopyRead(ctx context.Context, session StreamOpener, id string) (io.Read
 }
 
 // UploadCopy sends one source stream and never retries publication.
-func UploadCopy(ctx context.Context, session StreamOpener, id string, source io.Reader, size int64, digest string) (string, error) {
-	if session == nil || source == nil || !uuid.Canonical(id) || size < 0 || size == math.MaxInt64 || !validCopyDigest(digest) {
+func UploadCopy(ctx context.Context, session StreamOpener, id int64, source io.Reader, size int64, digest string) (string, error) {
+	if session == nil || source == nil || id <= 0 || size < 0 || size == math.MaxInt64 || !validCopyDigest(digest) {
 		return "", errors.New("invalid copy upload request")
 	}
 	ctx, cancel := context.WithTimeout(ctx, copyOperationTimeout)
 	defer cancel()
-	stream, err := openFileStream(ctx, session, id, &protocol.FileOpen{Mode: "upload", Size: &size, Sha256: digest})
+	stream, err := openFileStream(ctx, session, strconv.FormatInt(id, 10), &protocol.FileOpen{Mode: "upload", Size: &size, Sha256: digest})
 	if err != nil {
 		return "", err
 	}
@@ -186,8 +186,8 @@ func OpenLocalCopyRead(ctx context.Context, path string) (io.ReadCloser, int64, 
 }
 
 // PublishLocalCopy uses the same target operation receipt as a relay upload.
-func (c *ControlConnection) PublishLocalCopy(ctx context.Context, execution, turn, id, path string, source io.Reader, size int64, digest string, authorize func(context.Context) error) string {
-	if c.temporary == nil || source == nil {
+func (c *ControlConnection) PublishLocalCopy(ctx context.Context, execution, turn, id int64, path string, source io.Reader, size int64, digest string, authorize func(context.Context) error) string {
+	if c.temporary == nil || source == nil || execution <= 0 || turn <= 0 || id <= 0 {
 		return temp.CopyUnknown
 	}
 	if status, started := c.temporary.BeginCopy(execution, turn, id); !started {
@@ -202,8 +202,8 @@ func (c *ControlConnection) PublishLocalCopy(ctx context.Context, execution, tur
 	return status
 }
 
-func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference string, open *protocol.FileOpen, grant *protocol.FileCopyGrant, outcomes *temp.Manager, onBeginCopy, onReleaseCopy func()) {
-	if grant == nil || outcomes == nil || !uuid.Canonical(reference) || !uuid.Canonical(grant.GetExecutionId()) || !uuid.Canonical(grant.GetControlId()) {
+func serveCopyFileGrant(ctx context.Context, stream *mux.Stream, reference int64, open *protocol.FileOpen, grant *protocol.FileCopyGrant, outcomes *temp.Manager, onBeginCopy, onReleaseCopy func()) {
+	if grant == nil || outcomes == nil || reference <= 0 || grant.GetExecutionId() <= 0 || grant.GetControlId() <= 0 {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}

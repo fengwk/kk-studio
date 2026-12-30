@@ -23,6 +23,8 @@ import org.eclipse.jetty.server.ServerConnector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
@@ -46,11 +48,17 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections;
 import fun.fengwk.kkstudio.platform.cluster.NodeMuxConnections.Stream;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
+import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeExchange;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
@@ -59,6 +67,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.EnumSet;
@@ -72,10 +81,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Embedded Jetty ingress/owner coverage with a faithful duplex NodeMux stream bridge. */
 class IdeGatewayJettyIntegrationTest {
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
-  private static final UUID USER = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long USER = 9007199254740993L;
   private static final UUID OWNER_NODE = UUID.randomUUID();
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-owner");
@@ -141,8 +149,21 @@ class IdeGatewayJettyIntegrationTest {
             chatSpaceAccess);
 
     tunnels = mock(EnvironmentIdeStreams.class);
-    when(tunnels.local(ENV)).thenReturn(Optional.empty());
     muxBridge = new MuxBridge(OWNER_NODE);
+    var fakeDaemon = new FakeEnvironmentIdeStream(IDENTITY);
+    var daemon = mock(EnvironmentIdeStream.class);
+    when(daemon.identity()).thenReturn(IDENTITY);
+    when(daemon.open(any(IdeStreamOpen.class)))
+        .thenAnswer(
+            invocation -> {
+              FakeIdeExchange exchange = fakeDaemon.open(invocation.getArgument(0));
+              Thread.startVirtualThread(() -> respondAsDaemon(exchange));
+              return exchange;
+            });
+    when(tunnels.local(ENV)).thenReturn(Optional.of(daemon));
+    var authorization = mock(IdeStreamAuthorization.class);
+    when(authorization.protect(eq(ENV), any(), any()))
+        .thenAnswer(invocation -> invocation.getArgument(1));
     EnvironmentOwnerRoutes ownerRoutes = mock(EnvironmentOwnerRoutes.class);
     when(ownerRoutes.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(OWNER_NODE)));
 
@@ -156,7 +177,7 @@ class IdeGatewayJettyIntegrationTest {
             sessionHandler,
             ownerForwarder,
             new IdeGatewayOrigins(ingressOrigin),
-            mock(IdeStreamAuthorization.class)) {
+            authorization) {
           @Override
           public void handleInternalDataPlane(
               EnvironmentId environmentId,
@@ -170,18 +191,10 @@ class IdeGatewayJettyIntegrationTest {
                   environmentId, viewId, rawPathAndQuery, request, response);
               return;
             }
-            byte[] received = request.getInputStream().readAllBytes();
-            muxBridge.lastRequestBody.set(received);
             muxBridge.lastOrigin.set(request.getHeader("Origin"));
             assertNull(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE));
-            IdeDataHeaderPolicy.applyResponseHeaders(
-                HttpServletResponse.SC_CREATED,
-                Map.of("Location", List.of("/__kk/ide/view/" + viewId + "/1/result")),
-                request,
-                response,
-                environmentId,
-                viewId);
-            response.getOutputStream().write("owner-response".getBytes(StandardCharsets.UTF_8));
+            super.handleInternalDataPlane(
+                environmentId, viewId, rawPathAndQuery, request, response);
           }
         };
 
@@ -251,6 +264,30 @@ class IdeGatewayJettyIntegrationTest {
     http = HttpClient.newHttpClient();
   }
 
+  private static void respondAsDaemon(FakeIdeExchange exchange) {
+    try {
+      var peer = exchange.fakeStream().peer();
+      var body = new ByteArrayOutputStream();
+      ByteBuffer chunk;
+      while ((chunk = peer.read().toCompletableFuture().get(5, TimeUnit.SECONDS)) != null) {
+        byte[] bytes = new byte[chunk.remaining()];
+        chunk.get(bytes);
+        body.writeBytes(bytes);
+      }
+      muxBridge.lastDaemonOpen.set(exchange.request());
+      muxBridge.lastRequestBody.set(body.toByteArray());
+      exchange.respond(
+          FakeIdeExchange.response(
+              201, Map.of("Location", List.of("/__kk/ide/view/" + VIEW + "/1/result"))));
+      peer.write(ByteBuffer.wrap("owner-response".getBytes(StandardCharsets.UTF_8)))
+          .toCompletableFuture()
+          .get(5, TimeUnit.SECONDS);
+      peer.endOutput();
+    } catch (Exception error) {
+      exchange.failResponse(new IOException("Test daemon exchange failed", error));
+    }
+  }
+
   private static int reservePort() throws IOException {
     try (ServerSocket socket = new ServerSocket(0)) {
       return socket.getLocalPort();
@@ -273,9 +310,15 @@ class IdeGatewayJettyIntegrationTest {
     }
   }
 
-  @Test
-  void twoNodeHttpStreamsBodyHeadersAndResponseOverMux() throws Exception {
-    byte[] payload = "streamed-request-body".getBytes(StandardCharsets.UTF_8);
+  @ParameterizedTest
+  @ValueSource(longs = {4, -1, 0})
+  void twoNodeHttpStreamsBodyHeadersAndResponseOverMux(long contentLength) throws Exception {
+    byte[] payload = contentLength == 0 ? new byte[0] : "body".getBytes(StandardCharsets.UTF_8);
+    HttpRequest.BodyPublisher publisher =
+        contentLength < 0
+            ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(payload))
+            : HttpRequest.BodyPublishers.ofByteArray(payload);
+    assertEquals(contentLength, publisher.contentLength());
     HttpRequest request =
         HttpRequest.newBuilder(
                 URI.create(
@@ -290,13 +333,14 @@ class IdeGatewayJettyIntegrationTest {
                     + StudioBrowserSession.COOKIE
                     + "=studio-login-must-not-forward")
             .header("Content-Type", "application/octet-stream")
-            .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
+            .POST(publisher)
             .build();
 
     HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
 
     assertEquals(201, response.statusCode());
     assertEquals("owner-response", response.body());
+    assertFalse(muxBridge.lastDaemonOpen.get().hasContentLength());
     assertArrayEquals(payload, muxBridge.lastRequestBody.get());
     assertEquals("http://127.0.0.1:" + ingressPort, muxBridge.lastOrigin.get());
     Request metadata = muxBridge.lastMetadata.get();
@@ -420,6 +464,7 @@ class IdeGatewayJettyIntegrationTest {
         new AtomicReference<>();
     private final AtomicReference<Request> lastMetadata = new AtomicReference<>();
     private final AtomicReference<byte[]> lastRequestBody = new AtomicReference<>();
+    private final AtomicReference<IdeStreamOpen> lastDaemonOpen = new AtomicReference<>();
     private final AtomicReference<String> lastOrigin = new AtomicReference<>();
     private final AtomicReference<Wire> activeWire = new AtomicReference<>();
 

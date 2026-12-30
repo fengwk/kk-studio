@@ -4,8 +4,6 @@ import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
-import java.util.UUID;
-
 /**
  * 预览新仓库，或为已有仓库检查更新。
  *
@@ -15,7 +13,7 @@ import java.util.UUID;
  * @param accessToken 为空时，新仓库匿名访问，已有仓库保留现有令牌；新仓库只接受 SET
  */
 public record SkillRepositoryPreviewRequestDTO(
-    @Nullable UUID repositoryId,
+    @Nullable Long repositoryId,
     @Nullable String repository,
     @Nullable String branch,
     @Nullable SecretUpdate accessToken) {}

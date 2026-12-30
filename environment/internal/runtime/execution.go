@@ -56,7 +56,7 @@ func (r *Runtime) ForwardPluginTransfer(ctx context.Context, identity executioni
 }
 
 func (r *Runtime) forwardExecution(ctx context.Context, identity executionipc.Identity, request executionipc.Request, transfer *protocol.PluginTransfer) (json.RawMessage, error) {
-	if identity.ExecutionID == "" || identity.ControlID == "" || identity.CWD == "" || request.Operation == "" {
+	if identity.ExecutionID <= 0 || identity.ControlID <= 0 || identity.CWD == "" || request.Operation == "" {
 		return nil, executionipc.ErrExecutionRequired
 	}
 	invocationID := uuid.New()
@@ -86,7 +86,7 @@ func (r *Runtime) forwardExecution(ctx context.Context, identity executionipc.Id
 	}()
 	envelope := &protocol.Envelope{
 		MessageType:   protocol.MessageType_EXECUTION_CALL,
-		EnvironmentId: stringPtr(r.options.EnvironmentID), InvocationId: stringPtr(invocationID),
+		EnvironmentId: int64Ptr(r.options.EnvironmentID), InvocationId: stringPtr(invocationID),
 		Payload: &protocol.Envelope_ExecutionCall{ExecutionCall: &protocol.ExecutionCall{
 			Execution: &protocol.ExecutionIdentity{ExecutionId: identity.ExecutionID, ControlId: identity.ControlID, Cwd: identity.CWD},
 			Operation: string(request.Operation), Args: append([]string(nil), request.Args...),

@@ -213,8 +213,8 @@ class ProviderToolResultMediaMatrixWireTest {
       Protocol protocol, ModelInputModality modality, boolean toolResult) {
     ModelDescriptor model =
         new ModelDescriptor(
-            protocol.label,
-            protocol.modelId,
+            9007199254741000L,
+            9007199254740999L,
             protocol.modelId,
             ALL_MODALITIES,
             true,

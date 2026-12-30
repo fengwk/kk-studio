@@ -27,12 +27,11 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
  * 设置同步编排：inventory 与 export 在单一只读快照上完成，确保跨集合一致；checkImport 与 import 的计划快照同样取自 {@link
- * ConfigSyncSnapshotReader#read(UUID)}，写事务委托给 {@link ConfigSyncApplier}。
+ * ConfigSyncSnapshotReader#read(Long)}，写事务委托给 {@link ConfigSyncApplier}。
  */
 @AllArgsConstructor
 @Service
@@ -51,7 +50,7 @@ public class ConfigSyncService {
 
   /** 返回可导出条目及其可导出依赖闭包；不含配置值与凭据。 */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public ConfigSyncInventoryDTO inventory(UUID ownerUserId) {
+  public ConfigSyncInventoryDTO inventory(Long ownerUserId) {
     ConfigSyncSnapshot snapshot = snapshotReader.read(ownerUserId);
     ConfigSyncGraph.Graph prepared = graph.graph(snapshot);
     List<ConfigSyncItem> items = new ArrayList<>();
@@ -63,7 +62,7 @@ public class ConfigSyncService {
 
   /** 导出所选本人配置及依赖，不包含凭据和运行身份。 */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public ConfigSyncExportDTO export(UUID ownerUserId, ConfigSyncExportRequestDTO request) {
+  public ConfigSyncExportDTO export(Long ownerUserId, ConfigSyncExportRequestDTO request) {
     List<ConfigSyncRef> selected = request == null ? null : request.getItems();
     ConfigSyncSnapshot snapshot = snapshotReader.read(ownerUserId);
     ConfigSyncGraph.Graph prepared = graph.graph(snapshot);
@@ -73,7 +72,7 @@ public class ConfigSyncService {
 
   /** 预览保留同名项时的导入结果；不写数据库。 */
   public ConfigSyncImportCheckDTO checkImport(
-      UUID ownerUserId, ConfigSyncImportCheckRequestDTO request) {
+      Long ownerUserId, ConfigSyncImportCheckRequestDTO request) {
     ConfigSyncParser.ParsedDocument document =
         parser.parse(request == null ? null : request.getYaml());
     ConfigSyncSnapshot snapshot = snapshotReader.read(ownerUserId);
@@ -86,7 +85,7 @@ public class ConfigSyncService {
   /** 重新校验后事务导入；跳过项必须获得显式部分导入授权。 */
   @Transactional(propagation = Propagation.NEVER)
   public ConfigSyncImportResultDTO importYaml(
-      UUID ownerUserId, ConfigSyncImportRequestDTO request) {
+      Long ownerUserId, ConfigSyncImportRequestDTO request) {
     String yaml = request == null ? null : request.getYaml();
     ConfigSyncParser.ParsedDocument document = parser.parse(yaml);
     ConfigSyncSnapshot snapshot = snapshotReader.read(ownerUserId);
@@ -152,7 +151,7 @@ public class ConfigSyncService {
   }
 
   private ConfigSyncPlan plan(
-      UUID ownerUserId,
+      Long ownerUserId,
       ConfigSyncParser.ParsedDocument document,
       ConfigSyncSnapshot snapshot,
       List<ConfigSyncRef> conflicts) {

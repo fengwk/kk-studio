@@ -253,7 +253,7 @@ type IdeCommand struct {
 	// OPEN_VIEW 及绑定操作必须核对的 Daemon 进程代次。
 	ExpectedDaemonInstanceId *string `protobuf:"bytes,12,opt,name=expected_daemon_instance_id,json=expectedDaemonInstanceId,proto3,oneof" json:"expected_daemon_instance_id,omitempty"`
 	// Studio-authorized scope of OPEN_VIEW; absent means personal use.
-	ChatSpaceId   *string `protobuf:"bytes,15,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
+	ChatSpaceId   *int64 `protobuf:"varint,16,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -372,11 +372,11 @@ func (x *IdeCommand) GetExpectedDaemonInstanceId() string {
 	return ""
 }
 
-func (x *IdeCommand) GetChatSpaceId() string {
+func (x *IdeCommand) GetChatSpaceId() int64 {
 	if x != nil && x.ChatSpaceId != nil {
 		return *x.ChatSpaceId
 	}
-	return ""
+	return 0
 }
 
 type IdeResult struct {
@@ -532,9 +532,9 @@ type IdeViewSummary struct {
 	WorkspacePath    *string                `protobuf:"bytes,8,opt,name=workspace_path,json=workspacePath,proto3,oneof" json:"workspace_path,omitempty"`
 	State            IdeViewState           `protobuf:"varint,9,opt,name=state,proto3,enum=kkstudio.environment.control.IdeViewState" json:"state,omitempty"`
 	// Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
-	ReleaseDeferred *bool   `protobuf:"varint,10,opt,name=release_deferred,json=releaseDeferred,proto3,oneof" json:"release_deferred,omitempty"`
-	BindingReleased *bool   `protobuf:"varint,11,opt,name=binding_released,json=bindingReleased,proto3,oneof" json:"binding_released,omitempty"`
-	ChatSpaceId     *string `protobuf:"bytes,12,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
+	ReleaseDeferred *bool  `protobuf:"varint,10,opt,name=release_deferred,json=releaseDeferred,proto3,oneof" json:"release_deferred,omitempty"`
+	BindingReleased *bool  `protobuf:"varint,11,opt,name=binding_released,json=bindingReleased,proto3,oneof" json:"binding_released,omitempty"`
+	ChatSpaceId     *int64 `protobuf:"varint,13,opt,name=chat_space_id,json=chatSpaceId,proto3,oneof" json:"chat_space_id,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -646,11 +646,11 @@ func (x *IdeViewSummary) GetBindingReleased() bool {
 	return false
 }
 
-func (x *IdeViewSummary) GetChatSpaceId() string {
+func (x *IdeViewSummary) GetChatSpaceId() int64 {
 	if x != nil && x.ChatSpaceId != nil {
 		return *x.ChatSpaceId
 	}
-	return ""
+	return 0
 }
 
 // The payload of an ide-http OPEN (priority 1). OPEN_ACK is empty and is not an HTTP response.
@@ -869,7 +869,7 @@ const file_ide_proto_rawDesc = "" +
 	"\tide.proto\x12\x1ckkstudio.environment.control\"Z\n" +
 	"\vIdeDataOpen\x12-\n" +
 	"\x12reconnection_token\x18\x01 \x01(\tR\x11reconnectionToken\x12\x1c\n" +
-	"\treconnect\x18\x02 \x01(\bR\treconnect\"\xbd\x06\n" +
+	"\treconnect\x18\x02 \x01(\bR\treconnect\"\xc3\x06\n" +
 	"\n" +
 	"IdeCommand\x12?\n" +
 	"\x06action\x18\x01 \x01(\x0e2'.kkstudio.environment.control.IdeActionR\x06action\x12\x1c\n" +
@@ -885,7 +885,7 @@ const file_ide_proto_rawDesc = "" +
 	" \x01(\bH\aR\adiscard\x88\x01\x01\x129\n" +
 	"\x16expected_binding_epoch\x18\v \x01(\x03H\bR\x14expectedBindingEpoch\x88\x01\x01\x12B\n" +
 	"\x1bexpected_daemon_instance_id\x18\f \x01(\tH\tR\x18expectedDaemonInstanceId\x88\x01\x01\x12'\n" +
-	"\rchat_space_id\x18\x0f \x01(\tH\n" +
+	"\rchat_space_id\x18\x10 \x01(\x03H\n" +
 	"R\vchatSpaceId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
@@ -900,7 +900,7 @@ const file_ide_proto_rawDesc = "" +
 	"\b_discardB\x19\n" +
 	"\x17_expected_binding_epochB\x1e\n" +
 	"\x1c_expected_daemon_instance_idB\x10\n" +
-	"\x0e_chat_space_idJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0f\"\xc3\x05\n" +
+	"\x0e_chat_space_idJ\x04\b\x0f\x10\x10J\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0f\"\xc3\x05\n" +
 	"\tIdeResult\x12\x13\n" +
 	"\x02ok\x18\x01 \x01(\bH\x00R\x02ok\x88\x01\x01\x12\x17\n" +
 	"\x04code\x18\x02 \x01(\tH\x01R\x04code\x88\x01\x01\x12\x1d\n" +
@@ -931,7 +931,7 @@ const file_ide_proto_rawDesc = "" +
 	"\n" +
 	"_directoryB\x11\n" +
 	"\x0f_workspace_pathB\v\n" +
-	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xdb\x05\n" +
+	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xe1\x05\n" +
 	"\x0eIdeViewSummary\x12\x1c\n" +
 	"\aview_id\x18\x01 \x01(\tH\x00R\x06viewId\x88\x01\x01\x121\n" +
 	"\x12browser_session_id\x18\x02 \x01(\tH\x01R\x10browserSessionId\x88\x01\x01\x12'\n" +
@@ -945,7 +945,7 @@ const file_ide_proto_rawDesc = "" +
 	"\x10release_deferred\x18\n" +
 	" \x01(\bH\bR\x0freleaseDeferred\x88\x01\x01\x12.\n" +
 	"\x10binding_released\x18\v \x01(\bH\tR\x0fbindingReleased\x88\x01\x01\x12'\n" +
-	"\rchat_space_id\x18\f \x01(\tH\n" +
+	"\rchat_space_id\x18\r \x01(\x03H\n" +
 	"R\vchatSpaceId\x88\x01\x01B\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
@@ -959,7 +959,7 @@ const file_ide_proto_rawDesc = "" +
 	"\x0f_workspace_pathB\x13\n" +
 	"\x11_release_deferredB\x13\n" +
 	"\x11_binding_releasedB\x10\n" +
-	"\x0e_chat_space_id\"\x96\x03\n" +
+	"\x0e_chat_space_idJ\x04\b\f\x10\r\"\x96\x03\n" +
 	"\rIdeStreamOpen\x12\x17\n" +
 	"\aview_id\x18\x01 \x01(\tR\x06viewId\x12#\n" +
 	"\rbinding_epoch\x18\x02 \x01(\x03R\fbindingEpoch\x12\x16\n" +

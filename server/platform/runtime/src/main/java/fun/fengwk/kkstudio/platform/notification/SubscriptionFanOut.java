@@ -5,14 +5,13 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
- * 平台内共享的组合式订阅容器：只共享 UUID 定点/全局注册、注销与消费者隔离 fan-out，不携带任何领域事件语义。
+ * 平台内共享的组合式订阅容器：只共享 Long 定点/全局注册、注销与消费者隔离 fan-out，不携带任何领域事件语义。
  *
  * <p>边界模块（Harness、Environment 等）的进程内 Hub 直接组合本类，避免各自复制注册与投递实现。注册（{@code compute} 内 add
  * 与集合创建原子完成）与最后注销（{@code computeIfPresent} 内 remove-if-empty 原子完成）在同一 key 上串行化，杜绝「新订阅者加入已移除集合」的
@@ -26,11 +25,11 @@ import java.util.function.Consumer;
 @Slf4j
 public final class SubscriptionFanOut<E> {
 
-  private final Map<UUID, Set<Consumer<E>>> keyedSubscribers = new ConcurrentHashMap<>();
+  private final Map<Long, Set<Consumer<E>>> keyedSubscribers = new ConcurrentHashMap<>();
   private final Set<Consumer<E>> globalSubscribers = new CopyOnWriteArraySet<>();
 
   /** 注册订阅并返回幂等的注销动作；关闭只移除后续投递的订阅，不撤回已取得的 fan-out 快照。 */
-  public Runnable subscribe(UUID key, Consumer<E> consumer) {
+  public Runnable subscribe(Long key, Consumer<E> consumer) {
     Objects.requireNonNull(consumer, "consumer");
     if (key == null) {
       globalSubscribers.add(consumer);
@@ -47,7 +46,7 @@ public final class SubscriptionFanOut<E> {
   }
 
   /** 定点投递：对应 key 的订阅者与全部全局订阅者各收到一次。 */
-  public void publish(UUID key, E event) {
+  public void publish(Long key, E event) {
     for (Consumer<E> consumer : globalSubscribers) {
       deliver(consumer, event);
     }
@@ -71,7 +70,7 @@ public final class SubscriptionFanOut<E> {
     }
   }
 
-  private void release(UUID key, Consumer<E> consumer) {
+  private void release(Long key, Consumer<E> consumer) {
     keyedSubscribers.computeIfPresent(
         key,
         (id, subscribers) -> {

@@ -7,12 +7,10 @@ import java.util.Optional;
 public interface ModelGroupCooldowns {
 
   /** 只读已提交的冷却状态，不获取目录行锁。 */
-  boolean isCooling(
-      String groupRef, long groupVersion, String memberModelRef, String memberVariant);
+  boolean isCooling(Long groupRef, long groupVersion, Long memberModelRef, String memberVariant);
 
   /** 在进入 Harness 锁序前取得组资产和成员边；组不存在或版本已变时无写入资格。 */
-  Optional<Guard> lock(
-      String groupRef, long groupVersion, String memberModelRef, String memberVariant);
+  Optional<Guard> lock(Long groupRef, long groupVersion, Long memberModelRef, String memberVariant);
 
   /** 只对已锁定的成员与版本写入，同一事务内生效。 */
   interface Guard {

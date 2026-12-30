@@ -19,7 +19,7 @@ final class BashTokenizer {
     StringBuilder current = new StringBuilder();
     Quote quote = null;
     int parenDepth = 0;
-    int doubleBracketDepth = 0;
+    boolean inConditional = false;
     boolean inComment = false;
     for (int i = 0; i < input.length(); i++) {
       char ch = input.charAt(i);
@@ -28,6 +28,9 @@ final class BashTokenizer {
       if (inComment) {
         if (ch == '\n') {
           inComment = false;
+          if (parenDepth > 0 || inConditional) {
+            current.append('\n');
+          }
         }
         continue;
       }
@@ -44,7 +47,9 @@ final class BashTokenizer {
           continue;
         }
         current.append(ch);
-        if (ch == '\\' && next != null) {
+        if (ch == '\\'
+            && next != null
+            && (quote == Quote.BACKTICK || BashExecutableToken.isDoubleQuoteEscape(next))) {
           current.append(next);
           i++;
           continue;
@@ -54,7 +59,7 @@ final class BashTokenizer {
         }
         continue;
       }
-      if (ch == '#' && current.length() == 0) {
+      if (ch == '#' && BashCommandText.isCommentStart(current)) {
         inComment = true;
         continue;
       }
@@ -82,14 +87,21 @@ final class BashTokenizer {
         current.append(ch);
         continue;
       }
-      if (ch == '[' && next != null && next == '[') {
-        doubleBracketDepth++;
+      if (!inConditional
+          && tokens.isEmpty()
+          && current.isEmpty()
+          && BashCommandText.startsMarker(input, i, "[[")) {
+        inConditional = true;
         current.append("[[");
         i++;
         continue;
       }
-      if (doubleBracketDepth > 0 && ch == ']' && next != null && next == ']') {
-        doubleBracketDepth--;
+      if (inConditional
+          && parenDepth == 0
+          && ch == ']'
+          && BashCommandText.isCommentStart(current)
+          && BashCommandText.startsMarker(input, i, "]]")) {
+        inConditional = false;
         current.append("]]");
         i++;
         continue;
@@ -104,7 +116,7 @@ final class BashTokenizer {
         current.append(ch);
         continue;
       }
-      if (Character.isWhitespace(ch) && parenDepth == 0 && doubleBracketDepth == 0) {
+      if (" \t\n".indexOf(ch) >= 0 && parenDepth == 0 && !inConditional) {
         pushToken(tokens, current);
         continue;
       }

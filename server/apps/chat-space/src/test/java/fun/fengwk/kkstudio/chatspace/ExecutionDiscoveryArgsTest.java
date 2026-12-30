@@ -8,12 +8,11 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.chatspace.ExecutionDiscoveryArgs.Action;
 
 import java.util.List;
-import java.util.UUID;
 
 class ExecutionDiscoveryArgsTest {
   @Test
   void acceptsOnlySubjectThenUniqueKeyValuePairs() {
-    UUID from = new UUID(0, 1);
+    Long from = 9007199254740993L;
     var args =
         ExecutionDiscoveryArgs.parse(
             Action.FIND,
@@ -33,6 +32,8 @@ class ExecutionDiscoveryArgsTest {
       assertThrows(
           IllegalArgumentException.class, () -> ExecutionDiscoveryArgs.parse(Action.LIST, bad));
     }
-    assertThrows(IllegalArgumentException.class, () -> ExecutionDiscoveryArgs.id("agents"));
+    for (String invalid : List.of("agents", "0", "01", "-1", "+1", "9223372036854775808")) {
+      assertThrows(IllegalArgumentException.class, () -> ExecutionDiscoveryArgs.id(invalid));
+    }
   }
 }

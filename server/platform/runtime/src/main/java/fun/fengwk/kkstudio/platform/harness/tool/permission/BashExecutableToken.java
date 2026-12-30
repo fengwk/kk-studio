@@ -26,7 +26,7 @@ final class BashExecutableToken {
   }
 
   static boolean hasDynamicSyntax(String token) {
-    if (token.equals("{") || token.equals("}") || token.startsWith("[[")) {
+    if (token.equals("{") || token.equals("}")) {
       return true;
     }
     Quote quote = null;
@@ -103,7 +103,7 @@ final class BashExecutableToken {
         continue;
       }
       if (quote == Quote.DOUBLE) {
-        if (ch == '\\' && next != null) {
+        if (ch == '\\' && next != null && isDoubleQuoteEscape(next)) {
           i++;
           continue;
         }

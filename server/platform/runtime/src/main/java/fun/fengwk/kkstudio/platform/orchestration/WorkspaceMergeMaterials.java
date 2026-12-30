@@ -29,7 +29,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -104,11 +103,11 @@ public class WorkspaceMergeMaterials {
   public Prepared prepare(
       TempExecutionTarget target,
       HostStamp host,
-      UUID sourceThreadId,
-      UUID sourceHead,
+      Long sourceThreadId,
+      Long sourceHead,
       String sourceCommit,
-      UUID targetThreadId,
-      UUID targetHead,
+      Long targetThreadId,
+      Long targetHead,
       String targetCommit,
       String instructions,
       @Nullable Previous previous) {
@@ -146,7 +145,7 @@ public class WorkspaceMergeMaterials {
     HarnessRuntime runtime = runtimes.getObject();
     ThreadHistory sourceHistory = runtime.getThreadHistory(sourceThreadId);
     ThreadHistory targetHistory = runtime.getThreadHistory(targetThreadId);
-    UUID sessionId = requireSessionAndKind(sourceHistory.thread(), targetHistory.thread(), target);
+    Long sessionId = requireSessionAndKind(sourceHistory.thread(), targetHistory.thread(), target);
 
     Placement placement =
         spaceAccess
@@ -288,7 +287,7 @@ public class WorkspaceMergeMaterials {
     }
   }
 
-  private static UUID requireSessionAndKind(
+  private static Long requireSessionAndKind(
       ThreadState source, ThreadState target, TempExecutionTarget targetExecution) {
     if (source.kind() != ThreadKind.USER
         || target.kind() != ThreadKind.USER
@@ -299,7 +298,7 @@ public class WorkspaceMergeMaterials {
       throw DomainException.conflict(
           "WORKSPACE_MERGE_SCOPE_MISMATCH", "Merge threads must be public root USER threads");
     }
-    UUID sessionId = source.sessionId();
+    Long sessionId = source.sessionId();
     if (!sessionId.equals(target.sessionId()) || !sessionId.equals(targetExecution.session())) {
       throw DomainException.conflict(
           "WORKSPACE_MERGE_SCOPE_MISMATCH",
@@ -308,7 +307,7 @@ public class WorkspaceMergeMaterials {
     return sessionId;
   }
 
-  private static List<Entry> fixedPrefix(List<Entry> path, UUID cutEntryId) {
+  private static List<Entry> fixedPrefix(List<Entry> path, Long cutEntryId) {
     for (int i = 0; i < path.size(); i++) {
       if (path.get(i).id().equals(cutEntryId)) {
         return List.copyOf(path.subList(0, i + 1));
@@ -331,7 +330,7 @@ public class WorkspaceMergeMaterials {
       TempExecutionTarget target,
       HostWorkspace ws,
       HostStamp host,
-      UUID sessionId,
+      Long sessionId,
       String sourceCommit,
       List<Change> candidates) {
     Map<String, String> kindsByPath = new LinkedHashMap<>();
@@ -451,11 +450,11 @@ public class WorkspaceMergeMaterials {
   }
 
   record Manifest(
-      UUID sourceThreadId,
-      UUID sourceHead,
+      Long sourceThreadId,
+      Long sourceHead,
       String sourceCommit,
-      UUID targetThreadId,
-      UUID targetHead,
+      Long targetThreadId,
+      Long targetHead,
       String targetCommit,
       @Nullable String baseCommit,
       List<Change> sourceChanges,

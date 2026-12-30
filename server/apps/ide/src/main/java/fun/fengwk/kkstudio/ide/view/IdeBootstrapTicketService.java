@@ -14,7 +14,6 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** One-time bootstrap tickets bound to an IDE view and its authenticated Studio session. */
 public class IdeBootstrapTicketService {
@@ -27,8 +26,8 @@ public class IdeBootstrapTicketService {
       String viewId,
       long bindingEpoch,
       String workspacePath,
-      UUID userId,
-      UUID chatSpaceId,
+      Long userId,
+      Long chatSpaceId,
       StudioSessionDigest studioSessionDigest,
       String studioOrigin,
       String ideOrigin) {

@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.access;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -171,6 +173,28 @@ class HarnessTurnAuthorizationTest {
     var error =
         assertThrows(DomainException.class, () -> authorization.lockActive(ACTOR, ROOT, identity));
     assertEquals("TURN_AUTHORIZATION_CHANGED", error.reason());
+  }
+
+  @Test
+  void localExecutionSeparatesArchiveFromRevocationOfOriginalGrant() {
+    var target = identity(new TurnIdentity.AgentRef(AGENT, AGENT_OWNER, "local"), List.of());
+    when(access.lockUseAllowingArchived(
+            ACTOR, SPACE, List.of(ENVIRONMENT_ASSET, AGENT_ASSET), false, List.of()))
+        .thenReturn(
+            List.of(
+                new Qualification(ENVIRONMENT_ASSET, ACTOR, Source.OWNED),
+                new Qualification(AGENT_ASSET, AGENT_OWNER, Source.SHARED)));
+    when(relations.isActive(SPACE)).thenReturn(true, false);
+
+    assertTrue(authorization.lockLocalExecution(ROOT, target));
+    assertFalse(authorization.lockLocalExecution(ROOT, target));
+
+    when(access.revoked(target)).thenReturn(true);
+    assertEquals(
+        "TURN_AUTHORIZATION_CHANGED",
+        assertThrows(DomainException.class, () -> authorization.lockLocalExecution(ROOT, target))
+            .reason());
+    authorization.lockActiveForStop(ACTOR, ROOT, target);
   }
 
   /** A changed placement cannot be accepted using the old set of asset locks. */

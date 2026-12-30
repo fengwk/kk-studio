@@ -127,10 +127,10 @@ func newRetirePair(t *testing.T) retirePair {
 	pair := retirePair{
 		initiator: &ControlConnection{session: initiatorSession, localKey: grantTestKey(t), ctx: ctx},
 		target:    &ControlConnection{session: targetSession, localKey: grantTestKey(t), ctx: ctx, ready: ready},
-		reference: uuid.New(),
+		reference: decimalReference(nextNumericTestID()),
 	}
 	pair.peer = PeerTarget{
-		EnvironmentID: uuid.New(), DaemonInstanceID: uuid.New(),
+		EnvironmentID: 9007199254740993, DaemonInstanceID: uuid.New(),
 		PublicKey: base64.RawURLEncoding.EncodeToString(pair.target.localKey.Public),
 	}
 	var err error

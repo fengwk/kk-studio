@@ -115,7 +115,7 @@ final class EventFrameCodec {
   record SubscriptionFrame(
       SubscriptionType type,
       ResourceKey resource,
-      UUID afterEntryId,
+      Long afterEntryId,
       String afterTreeVersion,
       String afterTreeCursor)
       implements ClientFrame {
@@ -130,19 +130,19 @@ final class EventFrameCodec {
 
   record FileGrantFrame(
       UUID requestId,
-      UUID chatSpaceId,
+      Long chatSpaceId,
       String publicKey,
-      UUID environmentId,
+      Long environmentId,
       UUID operationId,
       String cwd,
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       UUID createKey,
-      UUID receiptId)
+      Long receiptId)
       implements ClientFrame {}
 
   record P2pOffer(
-      UUID signalId, UUID environmentId, UUID daemonInstanceId, String publicKey, String offer)
+      UUID signalId, Long environmentId, UUID daemonInstanceId, String publicKey, String offer)
       implements ClientFrame {}
 
   String p2pAnswer(UUID signalId, String answer, String failure) {
@@ -163,7 +163,7 @@ final class EventFrameCodec {
 
   String fileGrantResult(
       UUID requestId,
-      UUID environmentId,
+      Long environmentId,
       String daemonInstanceId,
       String daemonPublicKey,
       List<String> stunUrls,
@@ -229,12 +229,7 @@ final class EventFrameCodec {
                     : threadTree ? Set.of("afterTreeCursor") : Set.of(),
             "frame");
         ResourceKey resource = parseResource(resourceNode);
-        UUID afterEntryId =
-            node.has("afterEntryId")
-                ? parseUuid(
-                    JsonCodecSupport.requiredText(node, "afterEntryId", "frame"),
-                    "frame.afterEntryId")
-                : null;
+        Long afterEntryId = node.has("afterEntryId") ? relayId(node, "afterEntryId") : null;
         String afterTreeVersion =
             node.has("afterTreeVersion")
                 ? canonicalCursor(
@@ -275,7 +270,7 @@ final class EventFrameCodec {
         Set.of("type", "signalId", "environmentId", "daemonInstanceId", "publicKey", "offer"),
         "frame");
     UUID signalId = relayUuid(node, "signalId");
-    UUID environmentId = relayUuid(node, "environmentId");
+    Long environmentId = relayId(node, "environmentId");
     UUID daemonInstanceId = relayUuid(node, "daemonInstanceId");
     String publicKey = JsonCodecSupport.requiredText(node, "publicKey", "frame");
     String offer = JsonCodecSupport.requiredText(node, "offer", "frame");
@@ -295,7 +290,7 @@ final class EventFrameCodec {
   private static FileGrantFrame parseFileGrant(ObjectNode node) {
     String mode = JsonCodecSupport.requiredText(node, "mode", "frame");
     UUID request = relayUuid(node, "requestId");
-    UUID space = relayUuid(node, "chatSpaceId");
+    Long space = relayId(node, "chatSpaceId");
     String key = JsonCodecSupport.requiredText(node, "publicKey", "frame");
     if ("read".equals(mode)) {
       JsonCodecSupport.requireFields(
@@ -313,7 +308,7 @@ final class EventFrameCodec {
           null,
           null,
           null,
-          relayUuid(node, "receiptId"));
+          relayId(node, "receiptId"));
     }
     if (!"upload".equals(mode)) {
       throw new IllegalArgumentException("Invalid file grant mode");
@@ -328,16 +323,16 @@ final class EventFrameCodec {
             "environmentId",
             "cwd",
             "operationId");
-    UUID sessionId;
-    UUID threadId;
+    Long sessionId;
+    Long threadId;
     UUID createKey;
     if (node.has("sessionId") || node.has("threadId")) {
       Set<String> required = new LinkedHashSet<>(base);
       required.add("sessionId");
       required.add("threadId");
       JsonCodecSupport.requireFields(node, required, "frame");
-      sessionId = relayUuid(node, "sessionId");
-      threadId = relayUuid(node, "threadId");
+      sessionId = relayId(node, "sessionId");
+      threadId = relayId(node, "threadId");
       createKey = null;
     } else {
       Set<String> required = new LinkedHashSet<>(base);
@@ -351,13 +346,25 @@ final class EventFrameCodec {
         request,
         space,
         key,
-        relayUuid(node, "environmentId"),
+        relayId(node, "environmentId"),
         relayUuid(node, "operationId"),
         JsonCodecSupport.requiredText(node, "cwd", "frame"),
         sessionId,
         threadId,
         createKey,
         null);
+  }
+
+  private static Long relayId(ObjectNode node, String name) {
+    return parseId(JsonCodecSupport.requiredText(node, name, "frame"), "frame." + name);
+  }
+
+  private static Long parseId(String value, String field) {
+    try {
+      return DecimalLongs.parsePositive(value, field);
+    } catch (IllegalArgumentException error) {
+      throw new IllegalArgumentException(field + " must be a canonical positive decimal string");
+    }
   }
 
   private static UUID relayUuid(ObjectNode node, String name) {
@@ -724,9 +731,9 @@ final class EventFrameCodec {
     throw new IllegalArgumentException("unrecognized frame.resource.kind");
   }
 
-  private static UUID resourceId(ObjectNode node) {
+  private static Long resourceId(ObjectNode node) {
     JsonCodecSupport.requireFields(node, RESOURCE_FIELDS, "frame.resource");
-    return parseUuid(
+    return parseId(
         JsonCodecSupport.requiredText(node, "id", "frame.resource"), "frame.resource.id");
   }
 

@@ -12,8 +12,8 @@ import (
 
 func TestDaemonCopyPreservesUnavailablePeerFailure(t *testing.T) {
 	const (
-		localID  = "33333333-3333-4333-8333-333333333333"
-		targetID = "44444444-4444-4444-8444-444444444444"
+		localID  = "333"
+		targetID = "444"
 	)
 	runtime := &unavailableCopyRuntime{target: json.RawMessage(`{"write":{"environmentId":"` + targetID + `","daemonInstanceId":"daemon-instance","publicKey":"peer-key","p2p":{"stunUrls":["stun:example.invalid"],"daemonUdpPort":3478}}}`)}
 	result, err := runDaemonCopy(context.Background(), runtime, executionipc.Identity{ExecutionID: "execution", ControlID: "turn"}, localID,

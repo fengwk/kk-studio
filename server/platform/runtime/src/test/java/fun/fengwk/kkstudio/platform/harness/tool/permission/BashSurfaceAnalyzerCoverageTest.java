@@ -160,6 +160,19 @@ class BashSurfaceAnalyzerCoverageTest {
     assertEquals(List.of("echo foo#bar", "echo done"), staticSegments("echo foo#bar && echo done"));
   }
 
+  @Test
+  void sharesBracketMarkerBoundariesBetweenSegmentsAndTokens() {
+    assertEquals(
+        List.of("echo tag[[blue green", "printf done"),
+        staticSegments("echo tag[[blue green; printf done"));
+    assertEquals(
+        List.of("echo", "tag[[blue", "green"), BashTokenizer.tokenize("echo tag[[blue green"));
+    String conditional = "[[ blue == blue]]word && green == green ]]";
+    assertEquals(
+        List.of(conditional, "printf done"), staticSegments(conditional + "; printf done"));
+    assertEquals(List.of(conditional), BashTokenizer.tokenize(conditional));
+  }
+
   /** 按 Shell 语义连接续行；CRLF 不等于 LF，不能自动授权（来源：pi-base bash-command-analyzer）。 */
   @Test
   void handlesContinuationsAndRejectsCrlf() {

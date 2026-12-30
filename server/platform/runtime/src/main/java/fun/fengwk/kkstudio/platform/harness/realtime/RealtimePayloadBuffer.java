@@ -76,7 +76,7 @@ public final class RealtimePayloadBuffer implements AutoCloseable {
    *
    * @return 成功时返回可供 REFERENCE 使用的 payload id；单事件超限或 buffer 已关闭时返回空
    */
-  public synchronized Optional<UUID> put(UUID threadId, String canonicalJson) {
+  public synchronized Optional<UUID> put(Long threadId, String canonicalJson) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(canonicalJson, "canonicalJson");
     if (closed) {
@@ -176,5 +176,5 @@ public final class RealtimePayloadBuffer implements AutoCloseable {
   }
 
   /** 一条可回拉的 canonical event；内容不进入日志。 */
-  private record Entry(UUID threadId, String canonicalJson, long byteSize, long expiresAtMillis) {}
+  private record Entry(Long threadId, String canonicalJson, long byteSize, long expiresAtMillis) {}
 }

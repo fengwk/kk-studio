@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次已 claim MODEL Work 的短 prepare 事务：按 durable 状态复核所有权并决定启动、重排或终止。
@@ -52,7 +51,7 @@ final class ModelClaimPreparer {
       ClaimedWork claim,
       Instant now,
       ProcessorLeaseConfig leaseConfig) {
-    UUID invocationId = claim.target().id();
+    Long invocationId = claim.target().id();
     ModelInvocation peek = builtin.findModelInvocation(invocationId).orElse(null);
     if (peek == null) {
       return new Result.Lost();
@@ -265,9 +264,9 @@ final class ModelClaimPreparer {
      * compactionThread} 表示本线程是 COMPACTION 压缩执行，按 thread.kind 判定，不查询祖先。
      */
     record Dispatched(
-        UUID threadId,
-        UUID turnStartEntryId,
-        UUID requestHeadEntryId,
+        Long threadId,
+        Long turnStartEntryId,
+        Long requestHeadEntryId,
         int attempt,
         ModelRequestSpec request,
         ModelGroupProgress groupProgress,

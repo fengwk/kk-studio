@@ -70,7 +70,7 @@ func TestCodec_RuntimeConfigStatus(t *testing.T) {
 
 func TestCodec_TempPublicationWithoutTicketReference(t *testing.T) {
 	publication := &TempPublication{
-		RequestId:      testEnvironmentID,
+		RequestId:      testUUID,
 		OperationId:    "223e4567-e89b-12d3-a456-426614174000",
 		ManagedEntryId: "323e4567-e89b-12d3-a456-426614174000",
 		Filename:       "document.pdf",
@@ -112,7 +112,7 @@ func TestCodec_ExecutionExitAckRequiresInvocationIdentity(t *testing.T) {
 
 func TestCodec_InvocationEvents(t *testing.T) {
 	for _, e := range []*Envelope{
-		testEnvelope(MessageType_PROGRESS, testInvocationID, &Envelope_Progress{Progress: &Progress{Result: &CapabilityResult{CallId: proto.String("call"), Error: proto.Bool(false), DetailsJson: proto.String(`{}`), Contents: []*Content{{Body: &Content_Resource{Resource: &ResourceContent{UploadId: proto.String(testEnvironmentID), MediaType: proto.String("application/zip"), Name: proto.String("a.zip"), Size: proto.Int64(1), Sha256: proto.String(testSHA256)}}}}}}}),
+		testEnvelope(MessageType_PROGRESS, testInvocationID, &Envelope_Progress{Progress: &Progress{Result: &CapabilityResult{CallId: proto.String("call"), Error: proto.Bool(false), DetailsJson: proto.String(`{}`), Contents: []*Content{{Body: &Content_Resource{Resource: &ResourceContent{UploadId: proto.Int64(9007199254740994), MediaType: proto.String("application/zip"), Name: proto.String("a.zip"), Size: proto.Int64(1), Sha256: proto.String(testSHA256)}}}}}}}),
 		testEnvelope(MessageType_FAILED, testInvocationID, &Envelope_Failed{Failed: &Failed{Message: proto.String("")}}),
 		testEnvelope(MessageType_CANCELLED, testInvocationID, &Envelope_Cancelled{Cancelled: &Cancelled{Reason: proto.String("")}}),
 	} {
@@ -124,7 +124,7 @@ func TestCodec_InvocationEvents(t *testing.T) {
 
 func TestCodec_UpdatePolicy(t *testing.T) {
 	for _, e := range []*Envelope{
-		testEnvelope(MessageType_UPDATE, "", &Envelope_Update{Update: &Update{OperationId: proto.String(testEnvironmentID), TargetVersion: proto.String("1.0.0")}}),
+		testEnvelope(MessageType_UPDATE, "", &Envelope_Update{Update: &Update{OperationId: proto.String(testUUID), TargetVersion: proto.String("1.0.0")}}),
 	} {
 		if _, err := MarshalEnvelope(e); err != nil {
 			t.Fatalf("valid message rejected: %v", err)
@@ -144,7 +144,7 @@ func TestCodec_Error(t *testing.T) {
 }
 
 func TestCodec_IDEActions(t *testing.T) {
-	valid := testEnvelope(MessageType_IDE_COMMAND, "invocation-1", &Envelope_IdeCommand{IdeCommand: &IdeCommand{Action: IdeAction_OPEN_VIEW, ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), ExpectedBindingEpoch: proto.Int64(0), ExpectedDaemonInstanceId: proto.String(testEnvironmentID), Mode: IdeOpenMode_CREATE}})
+	valid := testEnvelope(MessageType_IDE_COMMAND, "invocation-1", &Envelope_IdeCommand{IdeCommand: &IdeCommand{Action: IdeAction_OPEN_VIEW, ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), ExpectedBindingEpoch: proto.Int64(0), ExpectedDaemonInstanceId: proto.String(testUUID), Mode: IdeOpenMode_CREATE}})
 	if _, err := MarshalEnvelope(valid); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestCodec_IDEActions(t *testing.T) {
 		t.Fatal("invalid IDE path accepted")
 	}
 	bound := func(action IdeAction) *IdeCommand {
-		return &IdeCommand{Action: action, ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), ExpectedDaemonInstanceId: proto.String(testEnvironmentID)}
+		return &IdeCommand{Action: action, ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), BindingEpoch: proto.Int64(1), ExpectedDaemonInstanceId: proto.String(testUUID)}
 	}
 	commands := []*IdeCommand{bound(IdeAction_CHANGE_DIRECTORY), bound(IdeAction_COLLAPSE_MOBILE), bound(IdeAction_CLOSE_VIEW), {Action: IdeAction_LIST_VIEWS}}
 	commands[0].Directory = proto.String("workspace")
@@ -166,11 +166,11 @@ func TestCodec_IDEActions(t *testing.T) {
 		}
 	}
 	// A view created without a directory omits it in every result shape.
-	zeroFolder := &IdeViewSummary{ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("managed/view.code-workspace"), State: IdeViewState_OPEN}
+	zeroFolder := &IdeViewSummary{ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("managed/view.code-workspace"), State: IdeViewState_OPEN}
 	results := []*IdeResult{
-		{Ok: proto.Bool(true), ViewId: proto.String(testEnvironmentID)},
+		{Ok: proto.Bool(true), ViewId: proto.String(testUUID)},
 		{Ok: proto.Bool(true), Revision: proto.Int64(1), Views: []*IdeViewSummary{zeroFolder}},
-		{Ok: proto.Bool(true), ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("managed/view.code-workspace"), Revision: proto.Int64(1), Views: []*IdeViewSummary{zeroFolder}},
+		{Ok: proto.Bool(true), ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("managed/view.code-workspace"), Revision: proto.Int64(1), Views: []*IdeViewSummary{zeroFolder}},
 		{Ok: proto.Bool(false), Code: proto.String("VIEW_GONE"), Message: proto.String("gone")},
 	}
 	for _, result := range results {
@@ -179,7 +179,7 @@ func TestCodec_IDEActions(t *testing.T) {
 			t.Errorf("IDE result rejected: %v", err)
 		}
 	}
-	partialBinding := &IdeResult{Ok: proto.Bool(true), ViewId: proto.String(testEnvironmentID), Directory: proto.String("workspace")}
+	partialBinding := &IdeResult{Ok: proto.Bool(true), ViewId: proto.String(testUUID), Directory: proto.String("workspace")}
 	if _, err := MarshalEnvelope(testEnvelope(MessageType_IDE_RESULT, "invocation-1", &Envelope_IdeResult{IdeResult: partialBinding})); err == nil {
 		t.Fatal("directory outside a complete binding or its snapshot accepted")
 	}
@@ -191,7 +191,7 @@ func TestCodec_IDEActions(t *testing.T) {
 }
 
 func TestCodec_UploadTicketStates(t *testing.T) {
-	ready := testEnvelope(MessageType_RESOURCE_UPLOAD_TICKET, testInvocationID, &Envelope_ResourceUploadTicket{ResourceUploadTicket: &ResourceUploadTicket{TransferId: proto.String(testEnvironmentID), State: TicketState_TICKET_READY, UploadId: proto.String(testEnvironmentID)}})
+	ready := testEnvelope(MessageType_RESOURCE_UPLOAD_TICKET, testInvocationID, &Envelope_ResourceUploadTicket{ResourceUploadTicket: &ResourceUploadTicket{TransferId: proto.String(testUUID), State: TicketState_TICKET_READY, UploadId: proto.Int64(9007199254740994)}})
 	if _, err := MarshalEnvelope(ready); err != nil {
 		t.Fatal(err)
 	}
@@ -202,14 +202,14 @@ func TestCodec_UploadTicketStates(t *testing.T) {
 	if _, err := MarshalEnvelope(failed); err != nil {
 		t.Fatal(err)
 	}
-	failed.GetResourceUploadTicket().UploadId = proto.String(testEnvironmentID)
+	failed.GetResourceUploadTicket().UploadId = proto.Int64(9007199254740994)
 	if _, err := MarshalEnvelope(failed); err == nil {
 		t.Fatal("FAILED ticket with upload id accepted")
 	}
 }
 
 func TestCodec_IDESnapshot(t *testing.T) {
-	views := []*IdeViewSummary{{ViewId: proto.String("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN}, {ViewId: proto.String("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN}}
+	views := []*IdeViewSummary{{ViewId: proto.String("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN}, {ViewId: proto.String("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN}}
 	e := testEnvelope(MessageType_IDE_RESULT, "invocation-1", &Envelope_IdeResult{IdeResult: &IdeResult{Ok: proto.Bool(true), Revision: proto.Int64(1), Views: views}})
 	if _, err := MarshalEnvelope(e); err != nil {
 		t.Fatal(err)
@@ -224,8 +224,8 @@ func TestCodec_IDESnapshot(t *testing.T) {
 func TestCodec_IDENewCommandShapesAndChatSpaceScope(t *testing.T) {
 	commandEnvelope := testEnvelope(MessageType_IDE_COMMAND, testInvocationID, nil)
 	release := &IdeCommand{
-		Action: IdeAction_RELEASE_CONNECTION, EventNodeId: proto.String(testEnvironmentID),
-		ConnectionId: proto.String(testEnvironmentID), ExpectedDaemonInstanceId: proto.String(testEnvironmentID),
+		Action: IdeAction_RELEASE_CONNECTION, EventNodeId: proto.String(testUUID),
+		ConnectionId: proto.String(testUUID), ExpectedDaemonInstanceId: proto.String(testUUID),
 	}
 	commandEnvelope.Payload = &Envelope_IdeCommand{IdeCommand: release}
 	encoded, err := MarshalEnvelope(commandEnvelope)
@@ -237,13 +237,13 @@ func TestCodec_IDENewCommandShapesAndChatSpaceScope(t *testing.T) {
 		t.Fatalf("release command round trip: envelope=%v err=%v", decoded, err)
 	}
 	badRelease := proto.Clone(commandEnvelope).(*Envelope)
-	badRelease.GetIdeCommand().ViewId = proto.String(testEnvironmentID)
+	badRelease.GetIdeCommand().ViewId = proto.String(testUUID)
 	if _, err := MarshalEnvelope(badRelease); err == nil {
 		t.Fatal("release command with a view binding accepted")
 	}
 
 	bound := func(action IdeAction) *IdeCommand {
-		return &IdeCommand{Action: action, ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), ExpectedDaemonInstanceId: proto.String(testEnvironmentID)}
+		return &IdeCommand{Action: action, ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), BindingEpoch: proto.Int64(1), ExpectedDaemonInstanceId: proto.String(testUUID)}
 	}
 	revokeEnvelope := testEnvelope(MessageType_IDE_COMMAND, testInvocationID, &Envelope_IdeCommand{IdeCommand: bound(IdeAction_REVOKE_VIEW_ACCESS)})
 	badRevoke := proto.Clone(revokeEnvelope).(*Envelope)
@@ -261,10 +261,10 @@ func TestCodec_IDENewCommandShapesAndChatSpaceScope(t *testing.T) {
 	}
 
 	open := &IdeCommand{
-		Action: IdeAction_OPEN_VIEW, ViewId: proto.String(testEnvironmentID), BrowserSessionId: proto.String(testEnvironmentID),
-		EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID),
-		ExpectedBindingEpoch: proto.Int64(0), ExpectedDaemonInstanceId: proto.String(testEnvironmentID), Mode: IdeOpenMode_CREATE,
-		ChatSpaceId: proto.String(testEnvironmentID),
+		Action: IdeAction_OPEN_VIEW, ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID),
+		EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID),
+		ExpectedBindingEpoch: proto.Int64(0), ExpectedDaemonInstanceId: proto.String(testUUID), Mode: IdeOpenMode_CREATE,
+		ChatSpaceId: proto.Int64(9007199254740994),
 	}
 	openEnvelope := testEnvelope(MessageType_IDE_COMMAND, testInvocationID, &Envelope_IdeCommand{IdeCommand: open})
 	encoded, err = MarshalEnvelope(openEnvelope)
@@ -276,44 +276,44 @@ func TestCodec_IDENewCommandShapesAndChatSpaceScope(t *testing.T) {
 		t.Fatalf("OPEN_VIEW chatSpaceId round trip: envelope=%v err=%v", decoded, err)
 	}
 	badChatSpace := proto.Clone(openEnvelope).(*Envelope)
-	badChatSpace.GetIdeCommand().ChatSpaceId = proto.String("not-a-uuid")
+	badChatSpace.GetIdeCommand().ChatSpaceId = proto.Int64(0)
 	if _, err := MarshalEnvelope(badChatSpace); err == nil {
-		t.Fatal("OPEN_VIEW with non-UUID chatSpaceId accepted")
+		t.Fatal("OPEN_VIEW with zero chatSpaceId accepted")
 	}
 	for _, command := range []*IdeCommand{bound(IdeAction_REVOKE_VIEW_ACCESS), {Action: IdeAction_LIST_VIEWS}} {
-		command.ChatSpaceId = proto.String(testEnvironmentID)
+		command.ChatSpaceId = proto.Int64(9007199254740994)
 		if _, err := MarshalEnvelope(testEnvelope(MessageType_IDE_COMMAND, testInvocationID, &Envelope_IdeCommand{IdeCommand: command})); err == nil {
 			t.Errorf("chatSpaceId accepted for %s", command.Action)
 		}
 	}
 }
 
-func TestCodec_IDESnapshotChatSpaceScopeUUID(t *testing.T) {
+func TestCodec_IDESnapshotChatSpaceScopeID(t *testing.T) {
 	view := &IdeViewSummary{
-		ViewId: proto.String("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), BrowserSessionId: proto.String(testEnvironmentID),
-		EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID),
-		BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN, ChatSpaceId: proto.String(testEnvironmentID),
+		ViewId: proto.String("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), BrowserSessionId: proto.String(testUUID),
+		EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID),
+		BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN, ChatSpaceId: proto.Int64(9007199254740994),
 	}
 	envelope := testEnvelope(MessageType_IDE_RESULT, testInvocationID, &Envelope_IdeResult{IdeResult: &IdeResult{Ok: proto.Bool(true), Revision: proto.Int64(1), Views: []*IdeViewSummary{view}}})
 	encoded, err := MarshalEnvelope(envelope)
 	if err != nil {
-		t.Fatalf("snapshot with UUID chatSpaceId rejected: %v", err)
+		t.Fatalf("snapshot with positive chatSpaceId rejected: %v", err)
 	}
 	decoded, err := UnmarshalEnvelope(encoded)
 	if err != nil || !proto.Equal(envelope, decoded) {
 		t.Fatalf("snapshot chatSpaceId round trip: envelope=%v err=%v", decoded, err)
 	}
 	bad := proto.Clone(envelope).(*Envelope)
-	bad.GetIdeResult().Views[0].ChatSpaceId = proto.String("not-a-uuid")
+	bad.GetIdeResult().Views[0].ChatSpaceId = proto.Int64(0)
 	if _, err := MarshalEnvelope(bad); err == nil {
-		t.Fatal("snapshot with non-UUID chatSpaceId accepted")
+		t.Fatal("snapshot with zero chatSpaceId accepted")
 	}
 }
 
 func TestCodec_IDEBinding(t *testing.T) {
 	id := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-	view := &IdeViewSummary{ViewId: proto.String(id), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN}
-	e := testEnvelope(MessageType_IDE_RESULT, "invocation-1", &Envelope_IdeResult{IdeResult: &IdeResult{Ok: proto.Bool(true), ViewId: proto.String(id), BrowserSessionId: proto.String(testEnvironmentID), EventNodeId: proto.String(testEnvironmentID), ConnectionId: proto.String(testEnvironmentID), ClaimId: proto.String(testEnvironmentID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), Revision: proto.Int64(1), Views: []*IdeViewSummary{view}}})
+	view := &IdeViewSummary{ViewId: proto.String(id), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN}
+	e := testEnvelope(MessageType_IDE_RESULT, "invocation-1", &Envelope_IdeResult{IdeResult: &IdeResult{Ok: proto.Bool(true), ViewId: proto.String(id), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), BindingEpoch: proto.Int64(1), Directory: proto.String("/"), WorkspacePath: proto.String("/"), Revision: proto.Int64(1), Views: []*IdeViewSummary{view}}})
 	if _, err := MarshalEnvelope(e); err != nil {
 		t.Fatal(err)
 	}

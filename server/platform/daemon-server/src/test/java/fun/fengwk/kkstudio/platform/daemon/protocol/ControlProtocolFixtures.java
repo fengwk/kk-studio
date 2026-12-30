@@ -7,11 +7,11 @@ import java.nio.file.Path;
 /** Java 与 Go daemon 共享的控制消息 fixture。 */
 final class ControlProtocolFixtures {
 
-  static final String ENVIRONMENT_ID = "3f2a9c1e-7b4d-4e2a-9c6f-1a2b3c4d5e6f";
+  static final Long ENVIRONMENT_ID = 9007199254740993L;
   static final String DAEMON_INSTANCE_ID = "a1a1a1a1-b2b2-4c3c-8d4d-e5e5e5e5e5e5";
   static final String INVOCATION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  static final String EXECUTION_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-  static final String CONTROL_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  static final Long EXECUTION_ID = 9007199254740995L;
+  static final Long CONTROL_ID = 9007199254740996L;
   static final String CWD = "/workspace/project";
   static final String CAPABILITY_ID = "fs.edit";
   static final String ARGUMENTS_JSON =
@@ -126,7 +126,7 @@ final class ControlProtocolFixtures {
                             .addContents(json(JSON_CONTENT))
                             .addContents(
                                 resource(
-                                    "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+                                    9007199254740997L,
                                     "text/plain",
                                     "notes.txt",
                                     12L,
@@ -134,7 +134,7 @@ final class ControlProtocolFixtures {
                                     "hello world!"))
                             .addContents(
                                 resource(
-                                    "9b2f4c6a-1d3e-4f5a-8b7c-2d1e0f3a4b5c",
+                                    9007199254740998L,
                                     "application/octet-stream",
                                     null,
                                     0L,
@@ -171,7 +171,7 @@ final class ControlProtocolFixtures {
   }
 
   static Content resource(
-      String uploadId, String mediaType, String name, long size, String sha256, String preview) {
+      Long uploadId, String mediaType, String name, long size, String sha256, String preview) {
     ResourceContent.Builder builder =
         ResourceContent.newBuilder()
             .setUploadId(uploadId)

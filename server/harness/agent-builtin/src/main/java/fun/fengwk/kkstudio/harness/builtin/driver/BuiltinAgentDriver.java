@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.driver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -70,7 +69,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
   }
 
   @Override
-  public void cancelWork(UUID executionId) {
+  public void cancelWork(Long executionId) {
     processor.cancel(executionId);
   }
 
@@ -80,13 +79,13 @@ public final class BuiltinAgentDriver implements AgentDriver {
   }
 
   @Override
-  public List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<UUID> threadIds) {
+  public List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<Long> threadIds) {
     BuiltinStore builtin = storage.privateStorage(BuiltinStore.class);
     List<ModelInvocation> models = new ArrayList<>();
-    for (UUID threadId : threadIds) {
+    for (Long threadId : threadIds) {
       models.addAll(builtin.findModelInvocationsByThread(threadId));
     }
-    models.sort(Comparator.comparing(ModelInvocation::id, UuidOrder.COMPARATOR));
+    models.sort(Comparator.comparing(ModelInvocation::id));
     List<WorkTarget> locked = new ArrayList<>(models.size());
     for (ModelInvocation model : models) {
       builtin
@@ -98,7 +97,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public void deleteLockedThreadState(
-      DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
+      DriverStorage storage, List<Long> threadIds, List<WorkTarget> lockedWorkTargets) {
     BuiltinStore builtin = storage.privateStorage(BuiltinStore.class);
     for (WorkTarget target : lockedWorkTargets) {
       if (BuiltinWorkType.MODEL.equals(target.type())) {
@@ -133,7 +132,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public TurnResolution resolveTurn(
-      UUID rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
+      Long rootSessionId, ThreadState thread, EntryPath candidatePath, String preparationJson) {
     TurnResolver.Result result;
     try {
       result =
@@ -158,7 +157,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public TurnResolution resolveCompaction(
-      UUID rootSessionId,
+      Long rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
       String preparationJson,
@@ -215,7 +214,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
 
   @Override
   public Optional<GenerationAttempt> generationAttempt(
-      DriverStorage storage, ThreadState thread, UUID turnStartEntryId) {
+      DriverStorage storage, ThreadState thread, Long turnStartEntryId) {
     return storage
         .privateStorage(BuiltinStore.class)
         .generationAttempt(thread.id(), turnStartEntryId, thread.headEntryId());
@@ -267,7 +266,7 @@ public final class BuiltinAgentDriver implements AgentDriver {
       return;
     }
     ModelInvocation model = builtin.model();
-    UUID assistantId = path.head().id();
+    Long assistantId = path.head().id();
     if (model.resultEntryId() == null || !model.resultEntryId().equals(assistantId)) {
       throw new IllegalStateException("builtin generation does not own the locked tool batch");
     }

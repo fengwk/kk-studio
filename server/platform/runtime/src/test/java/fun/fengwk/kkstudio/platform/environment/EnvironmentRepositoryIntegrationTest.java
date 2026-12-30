@@ -13,6 +13,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.environment.config.DaemonConfigCodec;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentChangeNotifier;
 import fun.fengwk.kkstudio.platform.environment.registry.RegistrationTokens;
@@ -22,7 +23,6 @@ import javax.sql.DataSource;
 
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.UUID;
 
 /** PostgreSQL-backed environment reads, persisted registration digests, and stable ordering. */
 class EnvironmentRepositoryIntegrationTest {
@@ -30,7 +30,7 @@ class EnvironmentRepositoryIntegrationTest {
   private static JdbcClient jdbcClient;
   private static DataSource dataSource;
   private EnvironmentRepository repository;
-  private UUID owner;
+  private Long owner;
 
   @BeforeAll
   static void beforeAll() {
@@ -56,8 +56,8 @@ class EnvironmentRepositoryIntegrationTest {
   /** Id and owner-scoped reads return authoritative rows with persisted registration digests. */
   @Test
   void readPathsReturnAuthoritativeRows() {
-    UUID alpha = insert("alpha", "token-alpha");
-    UUID beta = insert("beta", "token-beta");
+    Long alpha = insert("alpha", "token-alpha");
+    Long beta = insert("beta", "token-beta");
 
     assertThat(repository.getById(alpha).getName()).isEqualTo("alpha");
     assertThat(repository.getById(alpha).isRelayOnly()).isFalse();
@@ -66,13 +66,13 @@ class EnvironmentRepositoryIntegrationTest {
     assertThat(repository.getById(alpha).getRegistrationTokenHash())
         .isEqualTo(RegistrationTokens.hash("token-alpha"));
     assertThat(repository.findOwned(owner, beta, true).getName()).isEqualTo("beta");
-    assertThat(repository.findOwned(UUID.randomUUID(), alpha, false)).isNull();
+    assertThat(repository.findOwned(TestIds.next(), alpha, false)).isNull();
   }
 
   /** Relay-only policy survives PostgreSQL persistence and owner-scoped reads. */
   @Test
   void readRelayOnlyPolicy() {
-    UUID environmentId = insert("relay-only", "token-relay-only");
+    Long environmentId = insert("relay-only", "token-relay-only");
     jdbcClient
         .sql("update environment set relay_only = true where id = :id")
         .param("id", environmentId)
@@ -85,7 +85,7 @@ class EnvironmentRepositoryIntegrationTest {
   /** Repository updates persist relay-only policy in the owner-scoped configuration row. */
   @Test
   void updateRelayOnlyPolicy() {
-    UUID environmentId = insert("relay-only-update", "token-relay-only-update");
+    Long environmentId = insert("relay-only-update", "token-relay-only-update");
     Environment environment = repository.getById(environmentId);
     environment.setRelayOnly(true);
 
@@ -100,7 +100,7 @@ class EnvironmentRepositoryIntegrationTest {
   /** Owner lists order by updated_at descending, then id for deterministic ties. */
   @Test
   void listNewestFirstOrdersByUpdatedAt() {
-    UUID alpha = insert("alpha", "token-alpha");
+    Long alpha = insert("alpha", "token-alpha");
     insert("beta", "token-beta");
     jdbcClient
         .sql("update environment set updated_at = updated_at - interval '1 hour' where id = :id")
@@ -112,8 +112,8 @@ class EnvironmentRepositoryIntegrationTest {
         .containsExactly("beta", "alpha");
   }
 
-  private UUID insertOwner(String username) {
-    UUID id = UUID.randomUUID();
+  private Long insertOwner(String username) {
+    Long id = TestIds.next();
     jdbcClient
         .sql(
             "insert into studio_user(id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
@@ -123,8 +123,8 @@ class EnvironmentRepositoryIntegrationTest {
     return id;
   }
 
-  private UUID insert(String name, String token) {
-    UUID id = UUID.randomUUID();
+  private Long insert(String name, String token) {
+    Long id = TestIds.next();
     int inserted =
         jdbcClient
             .sql(

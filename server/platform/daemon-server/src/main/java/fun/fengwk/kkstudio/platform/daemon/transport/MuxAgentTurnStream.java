@@ -27,7 +27,7 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
 
   private final MuxStream stream;
   private final DataInputStream input;
-  private final String runId;
+  private final long runId;
   private final String streamEpoch;
   // 读写都可能阻塞在 Mux I/O 上。
   private final ReentrantLock readLock = new ReentrantLock();
@@ -52,8 +52,8 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
   static MuxAgentTurnStream open(MuxSession session, AgentTurnOpen open) throws IOException {
     Objects.requireNonNull(session, "session");
     Objects.requireNonNull(open, "open");
-    if (open.getRunId().isBlank()
-        || open.getExecutionId().isBlank()
+    if (open.getRunId() <= 0
+        || open.getExecutionId() <= 0
         || open.getStreamEpoch().isBlank()
         || open.getSerializedSize() > MAX_OPEN_BYTES
         || !open.getUnknownFields().asMap().isEmpty()) {
@@ -88,7 +88,7 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
         throw new IOException("Invalid AgentTurnEvent protobuf", error);
       }
       if (!event.getUnknownFields().asMap().isEmpty()
-          || !runId.equals(event.getRunId())
+          || runId != event.getRunId()
           || !streamEpoch.equals(event.getStreamEpoch())
           || receivedCursor == -1L
           || event.getCursor() != receivedCursor + 1
@@ -112,9 +112,6 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
       if (ackOrder < 0 || Long.compareUnsigned(committedCursor, receivedCursor) > 0) {
         throw new IllegalArgumentException(
             "ACK cursor must be monotonic and within received events");
-      }
-      if (ackOrder == 0) {
-        return;
       }
       AgentTurnAck ack =
           AgentTurnAck.newBuilder()

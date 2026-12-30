@@ -44,7 +44,7 @@ class ClaimedExecutionSupportTest {
   private final WorkStore work = mock(WorkStore.class);
   private final ClaimedWork claim =
       new ClaimedWork(
-          new WorkTarget(WorkTargetType.TOOL, UUID.randomUUID()),
+          new WorkTarget(WorkTargetType.TOOL, TestIds.id(201)),
           1,
           UUID.randomUUID(),
           NOW.plusSeconds(60));
@@ -103,7 +103,7 @@ class ClaimedExecutionSupportTest {
     transactions();
     ClaimedWork other =
         new ClaimedWork(
-            new WorkTarget(WorkTargetType.TOOL, UUID.randomUUID()),
+            new WorkTarget(WorkTargetType.TOOL, TestIds.id(202)),
             1,
             UUID.randomUUID(),
             NOW.plusSeconds(60));

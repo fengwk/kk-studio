@@ -16,7 +16,7 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/update"
 )
 
-func freshRuntimeConfigForTest(t *testing.T, environmentID string) config.DaemonConfig {
+func freshRuntimeConfigForTest(t *testing.T, environmentID int64) config.DaemonConfig {
 	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
@@ -26,7 +26,7 @@ func freshRuntimeConfigForTest(t *testing.T, environmentID string) config.Daemon
 	if err := native.EnsurePrivateDirectory(dataDir); err != nil {
 		t.Fatal(err)
 	}
-	initial, err := config.LoadCardConfig(dataDir, filepath.Dir(executable), environmentID, "https://card-origin.example", "test-key")
+	initial, err := config.LoadCardConfig(dataDir, filepath.Dir(executable), environmentID, testDeploymentID, "https://card-origin.example", "test-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,12 +34,12 @@ func freshRuntimeConfigForTest(t *testing.T, environmentID string) config.Daemon
 }
 
 func queueEnvironmentConfigHandshake(connection *testConnection, manager *EnvironmentConfigRuntime) {
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	initial := manager.Current()
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ProtocolConfiguration()}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ProtocolConfiguration()}}})
 }
 
-func runtimeEnvironmentConfigForTest(t *testing.T, environmentID string, status *StatusTracker) *EnvironmentConfigRuntime {
+func runtimeEnvironmentConfigForTest(t *testing.T, environmentID int64, status *StatusTracker) *EnvironmentConfigRuntime {
 	t.Helper()
 	initial := initialRuntimeConfig(t)
 	initial.EnvironmentID = environmentID
@@ -60,9 +60,9 @@ func runtimeOptionsForTest(t *testing.T) RuntimeOptions {
 	t.Helper()
 	status := NewStatusTracker()
 	return RuntimeOptions{
-		EnvironmentID:     "env",
+		EnvironmentID:     testEnvironmentID,
 		Connections:       fixedConnectionFactory{connection: newTestConnection()},
-		EnvironmentConfig: runtimeEnvironmentConfigForTest(t, "env", status),
+		EnvironmentConfig: runtimeEnvironmentConfigForTest(t, testEnvironmentID, status),
 		Status:            status,
 	}
 }
@@ -75,7 +75,7 @@ func TestNewRuntimeRejectsInvalidOptions(t *testing.T) {
 		edit func(*RuntimeOptions)
 		want string
 	}{
-		{"missing environment", func(o *RuntimeOptions) { o.EnvironmentID = "" }, "runtime requires environmentId"},
+		{"missing environment", func(o *RuntimeOptions) { o.EnvironmentID = 0 }, "runtime requires environmentId"},
 		{"missing connections", func(o *RuntimeOptions) { o.Connections = nil }, "runtime requires environmentId"},
 		{"negative reconnect delay", func(o *RuntimeOptions) { o.InitialReconnectDelay = -1 }, "invalid reconnect delay bounds"},
 		{"max reconnect below initial", func(o *RuntimeOptions) { o.InitialReconnectDelay = time.Second; o.MaxReconnectDelay = time.Millisecond }, "invalid reconnect delay bounds"},
@@ -110,7 +110,7 @@ func TestNewRuntimeRejectsInvalidOptions(t *testing.T) {
 		t.Fatalf("tracker mismatch error = %v", err)
 	}
 	otherEnvironment := initialRuntimeConfig(t)
-	otherEnvironment.EnvironmentID = "other"
+	otherEnvironment.EnvironmentID = 2
 	bad.EnvironmentConfig = newTestEnvironmentConfigRuntime(t, otherEnvironment, (&testConfigurationPreparer{}).prepare, &testCacheWriter{})
 	bad.Status = bad.EnvironmentConfig.StatusTracker()
 	if _, err := NewRuntime(bad); err == nil || err.Error() != "runtime and environment config runtime must share an environmentId" {
@@ -155,7 +155,7 @@ func TestRuntimeHandleControlFrameEdges(t *testing.T) {
 	r.bound = true
 	r.ready = true
 	r.mu.Unlock()
-	wrong := &protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT, EnvironmentId: stringPtr("other")}
+	wrong := &protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT, EnvironmentId: int64Ptr(2)}
 	if err := r.handle(context.Background(), wrong); err == nil || err.Error() != "envelope is bound to a different environment" {
 		t.Fatalf("wrong scope error = %v", err)
 	}
@@ -176,17 +176,17 @@ func TestRuntimeHandleControlFrameEdges(t *testing.T) {
 	if err := r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_READY}); !errors.Is(err, ErrForbiddenInboundFrame) {
 		t.Fatalf("forbidden READY frame error = %v", err)
 	}
-	if err := r.handleSettings(&protocol.Envelope{EnvironmentId: stringPtr("other"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err == nil {
+	if err := r.handleSettings(&protocol.Envelope{EnvironmentId: int64Ptr(2), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err == nil {
 		t.Fatal("expected mismatched SETTINGS environment rejection")
 	}
 
 	r.mu.Lock()
 	r.ready = false
 	r.mu.Unlock()
-	if err := r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env")}); err != nil {
+	if err := r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: int64Ptr(testEnvironmentID)}); err != nil {
 		t.Fatalf("pre-READY CANCEL = %v", err)
 	}
-	if err := r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env")}); err != nil {
+	if err := r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID)}); err != nil {
 		t.Fatalf("pre-READY RECOVER = %v", err)
 	}
 }

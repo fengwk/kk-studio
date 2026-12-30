@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 从 terminal ToolInvocation / history normalization 事实到 immutable history Entry payload 的聚焦纯
@@ -91,7 +90,7 @@ public final class HistoryPayloadMapper {
    * result provided" 错误内容；不关联任何 ToolInvocation。
    */
   public MessagePayload syntheticHistoryCutToolResult(
-      UUID assistantEntryId, int callIndex, ToolCallMessageContent call) {
+      Long assistantEntryId, int callIndex, ToolCallMessageContent call) {
     Objects.requireNonNull(call, "call");
     ToolResultMessageContent content =
         new ToolResultMessageContent(
@@ -146,7 +145,7 @@ public final class HistoryPayloadMapper {
   private static ResourceMessageContent stableResourceContent(
       ResourceResultContent content, ImageInputTier imageTier) {
     var resource = content.resource();
-    if (resource.sessionBlobId() == null) {
+    if (resource.fileToken() == null) {
       throw new IllegalArgumentException(
           "succeeded tool resource must be a stable session resource");
     }
@@ -159,14 +158,14 @@ public final class HistoryPayloadMapper {
             "succeeded tool text resource size must match its metadata");
       }
       return ResourceMessageContent.externalizedText(
-          resource.sessionBlobId(),
+          resource.fileToken(),
           resource.name(),
           content.textMetadata().totalBytes(),
           content.textMetadata().totalLines(),
           content.preview());
     }
     return ResourceMessageContent.media(
-        resource.sessionBlobId(),
+        resource.fileToken(),
         resource.name(),
         content.preview(),
         resource.mediaType() != null && resource.mediaType().startsWith("image/")

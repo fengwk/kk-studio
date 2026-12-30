@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -16,7 +17,6 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadataCodec;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonLeaseStore;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,7 +26,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * 基于 PostgreSQL 路由租约表 {@code environment_connection} 的多节点 Environment 连接注册表：Environment server core
@@ -126,16 +125,24 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
       """
           .formatted(OWNER_ELIGIBLE);
 
+  private static final String READY_ROUTE_PREDICATE =
+      "status = 'READY' and lease_until > statement_timestamp() and " + OWNER_ELIGIBLE;
+
   private static final String FIND_READY_ROUTE_SQL =
       """
       select daemon_instance_id, daemon_public_key
       from environment_connection
-      where environment_id = :environmentId
-        and status = 'READY'
-        and lease_until > statement_timestamp()
-        and %s
+      where environment_id = :environmentId and %s
       """
-          .formatted(OWNER_ELIGIBLE);
+          .formatted(READY_ROUTE_PREDICATE);
+
+  private static final String FIND_READY_ENVIRONMENT_IDS_SQL =
+      """
+      select environment_id
+      from environment_connection
+      where environment_id = any(:environmentIds::bigint[]) and %s
+      """
+          .formatted(READY_ROUTE_PREDICATE);
 
   private static final String SUPPORTS_READY_CAPABILITY_SQL =
       """
@@ -530,6 +537,19 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
         .optional();
   }
 
+  /** Returns the requested environments with a current READY route in one database read. */
+  public Set<EnvironmentId> findReadyEnvironmentIds(Set<EnvironmentId> environmentIds) {
+    if (environmentIds.isEmpty()) {
+      return Set.of();
+    }
+    Long[] ids = environmentIds.stream().map(EnvironmentId::value).toArray(Long[]::new);
+    return jdbcClient
+        .sql(FIND_READY_ENVIRONMENT_IDS_SQL)
+        .param("environmentIds", new SqlArrayValue("bigint", ids))
+        .query((rs, row) -> EnvironmentId.of(rs.getObject("environment_id", Long.class)))
+        .set();
+  }
+
   /**
    * Whether the exact Daemon instance on the current unexpired READY route negotiated a capability.
    *
@@ -549,28 +569,6 @@ public class EnvironmentRegistry implements DaemonLeaseStore {
             .param("capability", capability)
             .query(Boolean.class)
             .single());
-  }
-
-  /**
-   * Online IDs only, without reading daemon routes or metadata. Call after visibility filtering.
-   */
-  public Set<UUID> onlineIds(List<UUID> ids, Instant now) {
-    if (ids.isEmpty()) {
-      return Set.of();
-    }
-    return jdbcClient
-        .sql(
-            """
-          select environment_id from environment_connection
-          where environment_id in (:ids) and status = 'READY' and lease_until > :now and %s
-          """
-                .formatted(OWNER_ELIGIBLE))
-        .param("ids", ids)
-        .param("now", Timestamp.from(now))
-        .query(UUID.class)
-        .list()
-        .stream()
-        .collect(Collectors.toUnmodifiableSet());
   }
 
   /** 查询数据库中指定环境的当前路由快照。 */

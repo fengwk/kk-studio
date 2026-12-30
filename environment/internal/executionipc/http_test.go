@@ -13,12 +13,12 @@ import (
 
 func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 	registry := new(Registry)
-	firstIdentity := Identity{ExecutionID: "execution-one", ControlID: "turn-one", CWD: testCWD(t)}
+	firstIdentity := Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)}
 	firstHandle, _, err := registry.Issue(t.Context(), firstIdentity)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondIdentity := Identity{ExecutionID: "execution-two", ControlID: "turn-two", CWD: testCWD(t)}
+	secondIdentity := Identity{ExecutionID: 9007199254740994, ControlID: 9007199254740995, CWD: testCWD(t)}
 	secondHandle, revokeSecond, err := registry.Issue(t.Context(), secondIdentity)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 
 	// Use net/http directly because Call always sends a well-formed bearer.
 	for _, authorization := range []string{"", firstHandle, "Bearer unknown"} {
-		raw, err := http.NewRequest(http.MethodPost, "http://"+server.Addr()+callPath, strings.NewReader(`{"operation":"space.inspect","args":[]}`))
+		raw, err := http.NewRequest(http.MethodPost, "http://"+server.Addr()+callPath, strings.NewReader(`{"operation":"space.show","args":[]}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,8 +50,8 @@ func TestListenAuthenticatesAuthorizesAndPreservesIdentity(t *testing.T) {
 		}
 	}
 
-	request := Request{Operation: SpaceInspect}
-	if result, err := Call(context.Background(), server.Addr(), firstHandle, request); err != nil || string(result) != `{"operation":"space.inspect"}` {
+	request := Request{Operation: SpaceShow}
+	if result, err := Call(context.Background(), server.Addr(), firstHandle, request); err != nil || string(result) != `{"operation":"space.show"}` {
 		t.Fatalf("authorized call = %s, %v", result, err)
 	}
 	if got := <-identities; got != firstIdentity {
@@ -91,7 +91,7 @@ func TestFileReferencesAreLimitedToPluginCalls(t *testing.T) {
 
 func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T) {
 	registry := new(Registry)
-	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
+	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,14 +103,14 @@ func TestListenReturnsUnavailableForExplicitlyUnavailableOperation(t *testing.T)
 	}
 	t.Cleanup(func() { _ = server.Close() })
 
-	if _, err := Call(context.Background(), server.Addr(), handle, Request{Operation: SpaceInspect}); !errors.Is(err, ErrUnavailable) {
+	if _, err := Call(context.Background(), server.Addr(), handle, Request{Operation: SpaceShow}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("unavailable operation error = %v, want ErrUnavailable", err)
 	}
 }
 
 func TestRevokeCancelsInFlightHandler(t *testing.T) {
 	registry := new(Registry)
-	handle, revoke, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
+	handle, revoke, err := registry.Issue(t.Context(), Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestRevokeCancelsInFlightHandler(t *testing.T) {
 
 	callDone := make(chan error, 1)
 	go func() {
-		_, err := Call(context.Background(), server.Addr(), handle, Request{Operation: SpaceInspect})
+		_, err := Call(context.Background(), server.Addr(), handle, Request{Operation: SpaceShow})
 		callDone <- err
 	}()
 	select {
@@ -158,7 +158,7 @@ func TestGrantEndsWithItsContext(t *testing.T) {
 	registry := new(Registry)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	handle, _, err := registry.Issue(ctx, Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
+	handle, _, err := registry.Issue(ctx, Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestGrantEndsWithItsContext(t *testing.T) {
 
 func assertInactiveHandle(t *testing.T, addr, handle string) {
 	t.Helper()
-	if _, err := Call(t.Context(), addr, handle, Request{Operation: SpaceInspect}); !errors.Is(err, ErrExecutionRequired) {
+	if _, err := Call(t.Context(), addr, handle, Request{Operation: SpaceShow}); !errors.Is(err, ErrExecutionRequired) {
 		t.Errorf("call with inactive handle = %v, want execution required", err)
 	}
 	request := ExecRequest{Target: "target", Workdir: testCWD(t), Argv: []string{"command"}}
@@ -191,7 +191,7 @@ func assertInactiveHandle(t *testing.T, addr, handle string) {
 // Only errors written for the user cross IPC, and an oversized result is refused rather than cut.
 func TestCallShowsOnlyDiagnostics(t *testing.T) {
 	registry := new(Registry)
-	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)})
+	handle, _, err := registry.Issue(t.Context(), Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

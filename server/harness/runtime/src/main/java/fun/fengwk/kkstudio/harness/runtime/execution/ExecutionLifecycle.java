@@ -18,7 +18,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -47,7 +46,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
   private final ExecutionExitConfirmer confirmer;
   private final ReentrantLock lock = new ReentrantLock();
   private final Condition changed = lock.newCondition();
-  private final Map<UUID, Handle> active = new HashMap<>();
+  private final Map<Long, Handle> active = new HashMap<>();
   private final AtomicBoolean started = new AtomicBoolean();
   private final AtomicBoolean accepting = new AtomicBoolean();
   private final AtomicBoolean closed = new AtomicBoolean();
@@ -192,7 +191,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
           break;
         }
       }
-      List<UUID> unfinished = new ArrayList<>(active.keySet());
+      List<Long> unfinished = new ArrayList<>(active.keySet());
       unfinished.sort(null);
       return new LocalExecutionDrain(unfinished, retainsJournalLock);
     } finally {
@@ -237,7 +236,7 @@ public final class ExecutionLifecycle implements LocalExecutionLifecycle {
    *
    * <p>目录锁已随 journal 关闭而释放时如实记录错误，不假装锁仍被持有。
    */
-  private void retainJournalLock(UUID executionId, Throwable failure) {
+  private void retainJournalLock(Long executionId, Throwable failure) {
     lock.lock();
     try {
       retainsJournalLock = true;

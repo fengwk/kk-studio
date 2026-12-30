@@ -1,33 +1,39 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import org.jspecify.annotations.Nullable;
 
 import fun.fengwk.kkstudio.chatspace.ExecutionDiscoveryQuery.Kind;
-import fun.fengwk.kkstudio.platform.orchestration.SpaceDirectoryInputs.User;
 
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 final class ExecutionDiscoveryResult {
   private ExecutionDiscoveryResult() {}
 
   record Collections(List<String> collections) {}
 
+  record User(@JsonFormat(shape = JsonFormat.Shape.STRING) Long id, String username) {}
+
   record Account(User user) {}
 
   record Page(
       List<Item> items,
-      @JsonInclude(Include.ALWAYS) @Nullable UUID nextFrom,
+      @JsonInclude(Include.ALWAYS) @JsonFormat(shape = JsonFormat.Shape.STRING)
+          @Nullable Long nextFrom,
       boolean budgetLimited) {}
 
-  record Named(UUID id, String name) {}
+  record Named(@JsonFormat(shape = JsonFormat.Shape.STRING) Long id, String name) {}
 
   record Show(Space space, Workspace workspace) {}
 
-  record Space(UUID id, String name, Map<String, Window> collections, long ancestorsOmitted) {}
+  record Space(
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long id,
+      String name,
+      Map<String, Window> collections,
+      long ancestorsOmitted) {}
 
   record Workspace(String mode, String cwd, boolean cwdTruncated) {}
 
@@ -36,7 +42,7 @@ final class ExecutionDiscoveryResult {
   @JsonInclude(Include.NON_NULL)
   record Item(
       Kind type,
-      UUID id,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long id,
       String name,
       boolean current,
       @Nullable Named parent,
@@ -54,7 +60,7 @@ final class ExecutionDiscoveryResult {
       @Nullable String workspaceMode,
       @Nullable String driver,
       @Nullable Boolean environmentReady,
-      @Nullable UUID ownerId,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) @Nullable Long ownerId,
       @Nullable Boolean shared,
       @Nullable Long childGroupCount,
       @Nullable Long childSessionCount) {}

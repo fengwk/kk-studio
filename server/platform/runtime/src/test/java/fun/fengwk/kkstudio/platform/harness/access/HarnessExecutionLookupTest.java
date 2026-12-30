@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.access;
 
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds.id;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -24,20 +25,19 @@ import fun.fengwk.kkstudio.platform.temp.TempExecutionTarget;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 class HarnessExecutionLookupTest {
-  private static final UUID ACTOR = new UUID(0, 1);
-  private static final UUID SPACE = new UUID(0, 2);
-  private static final UUID ROOT_SESSION = new UUID(0, 3);
-  private static final UUID CHILD_SESSION = new UUID(0, 4);
-  private static final UUID ROOT_THREAD = new UUID(0, 5);
-  private static final UUID ENVIRONMENT = new UUID(0, 6);
-  private static final UUID ROOT_AGENT = new UUID(0, 7);
-  private static final UUID PARENT_AGENT = new UUID(0, 8);
-  private static final UUID CHILD_AGENT = new UUID(0, 9);
-  private static final UUID OWNER = new UUID(0, 10);
-  private static final UUID ENVIRONMENT_OWNER = new UUID(0, 11);
+  private static final Long ACTOR = id(1);
+  private static final Long SPACE = id(2);
+  private static final Long ROOT_SESSION = id(3);
+  private static final Long CHILD_SESSION = id(4);
+  private static final Long ROOT_THREAD = id(5);
+  private static final Long ENVIRONMENT = id(6);
+  private static final Long ROOT_AGENT = id(7);
+  private static final Long PARENT_AGENT = id(8);
+  private static final Long CHILD_AGENT = id(9);
+  private static final Long OWNER = id(10);
+  private static final Long ENVIRONMENT_OWNER = id(11);
 
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
@@ -107,13 +107,11 @@ class HarnessExecutionLookupTest {
     assertTrue(lookup.authorize(active).isEmpty());
 
     when(placements.threadRoots(List.of(ROOT_THREAD)))
-        .thenReturn(
-            List.of(new ThreadRoot(ROOT_THREAD, new UUID(0, 99), ROOT_SESSION, ThreadKind.USER)));
+        .thenReturn(List.of(new ThreadRoot(ROOT_THREAD, id(99), ROOT_SESSION, ThreadKind.USER)));
     assertTrue(lookup.authorize(active).isEmpty());
 
     when(placements.threadRoots(List.of(ROOT_THREAD)))
-        .thenReturn(
-            List.of(new ThreadRoot(ROOT_THREAD, ROOT_THREAD, new UUID(0, 98), ThreadKind.USER)));
+        .thenReturn(List.of(new ThreadRoot(ROOT_THREAD, ROOT_THREAD, id(98), ThreadKind.USER)));
     assertTrue(lookup.authorize(active).isEmpty());
 
     when(placements.threadRoots(List.of(ROOT_THREAD)))
@@ -145,7 +143,7 @@ class HarnessExecutionLookupTest {
 
     when(access.revoked(turn)).thenReturn(false);
     when(access.visiblePlacement(ACTOR, ROOT_SESSION))
-        .thenReturn(Optional.of(new Placement(new UUID(0, 14), ENVIRONMENT, "/work")));
+        .thenReturn(Optional.of(new Placement(id(14), ENVIRONMENT, "/work")));
     assertTrue(lookup.authorize(active).isEmpty());
   }
 
@@ -162,9 +160,9 @@ class HarnessExecutionLookupTest {
     assertTrue(lookup.authorize(active).isEmpty());
   }
 
-  private static TurnIdentity turn(List<UUID> delegationPath) {
+  private static TurnIdentity turn(List<Long> delegationPath) {
     return new TurnIdentity(
-        new UUID(0, 12),
+        id(12),
         ACTOR,
         SPACE,
         new TurnIdentity.AgentRef(CHILD_AGENT, OWNER, "builtin"),

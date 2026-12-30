@@ -41,10 +41,10 @@ type Service struct {
 	ipc, dir          string
 	limit             func() int
 	mu                sync.Mutex
-	records           map[string]*journalRecord
-	live              map[string]*liveTurn
-	starting          map[string]bool
-	tempHolds         map[string]map[string][]func()
+	records           map[int64]*journalRecord
+	live              map[int64]*liveTurn
+	starting          map[int64]bool
+	tempHolds         map[int64]map[string][]func()
 	changed           chan struct{}
 	failed            error
 	closing           bool
@@ -68,7 +68,7 @@ func NewService(ctx context.Context, host LocalRuntimeHost, dir, ipc string, reg
 	if err := native.EnsurePrivateDirectory(dir); err != nil {
 		return nil, err
 	}
-	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[string]*journalRecord), live: make(map[string]*liveTurn), starting: make(map[string]bool), tempHolds: make(map[string]map[string][]func()), changed: make(chan struct{}), now: time.Now, stopped: make(chan struct{}), swept: make(chan struct{})}
+	s := &Service{host: host, temp: temporaryResources, registry: registry, ipc: ipc, dir: dir, limit: limit, records: make(map[int64]*journalRecord), live: make(map[int64]*liveTurn), starting: make(map[int64]bool), tempHolds: make(map[int64]map[string][]func()), changed: make(chan struct{}), now: time.Now, stopped: make(chan struct{}), swept: make(chan struct{})}
 	if err := s.load(); err != nil {
 		return nil, err
 	}
@@ -136,8 +136,6 @@ func (s *Service) authorizationAge(auth *p.LocalLaunchAuthorization) time.Durati
 	return s.admissionNow().Sub(time.UnixMilli(auth.GetIssuedAtMillis()))
 }
 
-func canonicalID(id string) bool { return uuid.Canonical(id) }
-
 func (s *Service) Control(ctx context.Context, route Route, q *p.LocalTurnControl, allowLaunch bool) *p.LocalTurnResult {
 	return s.ControlWithAdmission(ctx, route, q, allowLaunch, nil)
 }
@@ -145,7 +143,15 @@ func (s *Service) Control(ctx context.Context, route Route, q *p.LocalTurnContro
 // ControlWithAdmission lets the runtime hold its admission gate across the
 // final journal acceptance point. The probe itself always runs outside both locks.
 func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.LocalTurnControl, allowLaunch bool, gate func(func(bool) *p.LocalTurnResult) *p.LocalTurnResult) *p.LocalTurnResult {
-	out := &p.LocalTurnResult{RunId: q.GetRunId(), RequestId: q.GetRequestId()}
+	out := &p.LocalTurnResult{RequestId: q.GetRequestId()}
+	query := q.GetListModels() != nil || q.GetInventory() != nil || q.GetProbe() != nil
+	if !query && q.GetRunId() > 0 {
+		out.RunId = proto.Int64(q.GetRunId())
+	}
+	if (!query && out.RunId == nil) || (query && q.RunId != nil) || q.GetRequestId() == "" || len(q.GetRequestId()) > 256 || (q.GetReceiptOnly() && q.GetAnswer() == nil && q.GetSteer() == nil) {
+		out.ErrorCode = "INVALID_REQUEST"
+		return out
+	}
 	s.mu.Lock()
 	if s.closing || ctx.Err() != nil {
 		s.mu.Unlock()
@@ -163,10 +169,6 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 	}
 	if probe := q.GetProbe(); probe != nil {
 		return s.probe(ctx, probe, out)
-	}
-	if !canonicalID(q.RunId) || q.RequestId == "" || len(q.RequestId) > 256 || (q.GetReceiptOnly() && q.GetAnswer() == nil && q.GetSteer() == nil) {
-		out.ErrorCode = "INVALID_REQUEST"
-		return out
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -218,12 +220,12 @@ func (s *Service) ControlWithAdmission(ctx context.Context, route Route, q *p.Lo
 }
 
 func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) {
-	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetControlId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
+	if auth.GetExecutionId() <= 0 || auth.GetControlId() <= 0 || !uuid.Canonical(auth.GetDaemonInstanceId()) || !uuid.Canonical(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
 		return
 	}
-	out.ExecutionId = auth.ExecutionId
-	if r := s.records[out.RunId]; r != nil {
+	out.ExecutionId = proto.Int64(auth.ExecutionId)
+	if r := s.records[out.GetRunId()]; r != nil {
 		if !proto.Equal(auth, r.Authorization) {
 			out.ErrorCode = "IDENTITY_CONFLICT"
 			return
@@ -250,21 +252,21 @@ func (s *Service) seal(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchA
 		return
 	}
 	r := &journalRecord{Authorization: proto.CloneOf(auth), State: notStarted, NoStartEvidence: p.LocalNoStartEvidence_LOCAL_NO_START_SEALED, Requests: make(map[string]requestReceipt), Expires: time.UnixMilli(auth.IssuedAtMillis).Add(journalWindow)}
-	if !s.save(out.RunId, r) {
+	if !s.save(out.GetRunId(), r) {
 		out.ErrorCode = "JOURNAL_UNAVAILABLE"
 		return
 	}
-	s.records[out.RunId] = r
+	s.records[out.GetRunId()] = r
 	s.snapshot(out, r)
 }
 
 func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLaunchAuthorization) *journalRecord {
-	if !canonicalID(auth.GetExecutionId()) || !canonicalID(auth.GetControlId()) || !canonicalID(auth.GetDaemonInstanceId()) || !canonicalID(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
+	if auth.GetExecutionId() <= 0 || auth.GetControlId() <= 0 || !uuid.Canonical(auth.GetDaemonInstanceId()) || !uuid.Canonical(auth.GetRouteGeneration()) || auth.GetIssuedAtMillis() <= 0 {
 		out.ErrorCode = "INVALID_AUTHORIZATION"
 		return nil
 	}
-	out.ExecutionId = auth.ExecutionId
-	if r := s.records[out.RunId]; r != nil {
+	out.ExecutionId = proto.Int64(auth.ExecutionId)
+	if r := s.records[out.GetRunId()]; r != nil {
 		if !proto.Equal(auth, r.Authorization) {
 			out.ErrorCode = "IDENTITY_CONFLICT"
 			return nil
@@ -283,14 +285,14 @@ func (s *Service) reconcile(route Route, out *p.LocalTurnResult, auth *p.LocalLa
 }
 
 func (s *Service) snapshot(out *p.LocalTurnResult, r *journalRecord) {
-	out.ExecutionId = r.Authorization.ExecutionId
+	out.ExecutionId = proto.Int64(r.Authorization.ExecutionId)
 	out.State = r.State
 	out.History = complete
 	if r.Floor > r.Ack {
 		out.History = trimmed
 	}
 	out.StreamEpoch, out.AckedCursor, out.LastCursor = r.Epoch, r.Ack, r.Last
-	if s.live[out.RunId] != nil && r.Terminal == nil {
+	if s.live[out.GetRunId()] != nil && r.Terminal == nil {
 		out.QuestionId = r.Question
 	}
 	// These are immutable after assignment, including across ACK/pruning.

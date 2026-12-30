@@ -23,7 +23,6 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * blob 生命周期与预签名入口（全局 Blob 存储的显式 owner API）。
@@ -83,7 +82,7 @@ public class StorageBlobManager {
    * @throws DomainException blob 不存在或已 DELETING
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public StorageBlob retain(UUID blobId) {
+  public StorageBlob retain(Long blobId) {
     Objects.requireNonNull(blobId, "blobId must not be null");
     if (!blobRepository.incrementRefCount(blobId)) {
       throw DomainException.notFound("blob", "unknown blob: " + blobId);
@@ -101,7 +100,7 @@ public class StorageBlobManager {
    * <p>同一事务可能改动多个 Blob 的引用时，在取得业务行锁与上传行锁之后、首次改动引用之前，以全部目标调用一次。
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void lockBlobs(Collection<UUID> blobIds) {
+  public void lockBlobs(Collection<Long> blobIds) {
     Objects.requireNonNull(blobIds, "blobIds must not be null");
     if (blobIds.isEmpty()) {
       return;
@@ -115,7 +114,7 @@ public class StorageBlobManager {
    * @return true 表示本次调用释放了一个活跃引用；false 表示 blob 已 DELETING/不存在（幂等，调用方按已释放处理）
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public boolean release(UUID blobId) {
+  public boolean release(Long blobId) {
     Objects.requireNonNull(blobId, "blobId must not be null");
     if (!blobRepository.releaseOnce(blobId)) {
       // 已 DELETING 或不存在：幂等视为已释放。
@@ -129,7 +128,7 @@ public class StorageBlobManager {
     return true;
   }
 
-  private void registerMaintenanceWakeup(UUID blobId) {
+  private void registerMaintenanceWakeup(Long blobId) {
     TransactionSynchronizationManager.registerSynchronization(
         new TransactionSynchronization() {
           @Override
@@ -149,13 +148,13 @@ public class StorageBlobManager {
   }
 
   /** 读取 blob 行（不存在时返回 null；状态由调用方解释）。 */
-  public StorageBlob getBlob(UUID blobId) {
+  public StorageBlob getBlob(Long blobId) {
     Objects.requireNonNull(blobId, "blobId must not be null");
     return blobRepository.getById(blobId);
   }
 
   /** 为 ACTIVE blob 生成原始内容 GET 预签名 URL（DELETING/不存在抛 404 语义异常）。 */
-  public StoragePresignedUrlDTO presignOriginalUrl(UUID blobId) {
+  public StoragePresignedUrlDTO presignOriginalUrl(Long blobId) {
     StorageBlob blob = requireActive(blobId);
     String key = StorageObjectKeys.blobOriginal(blobId);
     StoragePresignedUrlDTO signed =
@@ -166,7 +165,7 @@ public class StorageBlobManager {
   }
 
   /** 为 ACTIVE blob 生成预览 GET 预签名 URL（DELETING/不存在抛 404 语义异常）。 */
-  public StoragePresignedUrlDTO presignPreviewUrl(UUID blobId) {
+  public StoragePresignedUrlDTO presignPreviewUrl(Long blobId) {
     requireActive(blobId);
     return StoragePresignedUrls.from(
         s3PresignService.presignDownload(StorageObjectKeys.blobPreview(blobId), null));
@@ -175,7 +174,7 @@ public class StorageBlobManager {
   /** 后台维护用：回收残留 DELETING blob 的 S3 对象并条件删除其行，返回处理行数。 */
   public int sweepDeleting() {
     int swept = 0;
-    for (UUID blobId : blobRepository.listDeletingIds(StorageBlobManager.MAX_SWEEP_BATCH)) {
+    for (Long blobId : blobRepository.listDeletingIds(StorageBlobManager.MAX_SWEEP_BATCH)) {
       try {
         if (!registerDeletingObjects(blobId)) {
           continue;
@@ -191,7 +190,7 @@ public class StorageBlobManager {
     return swept;
   }
 
-  private StorageBlob requireActive(UUID blobId) {
+  private StorageBlob requireActive(Long blobId) {
     StorageBlob blob = blobRepository.getById(blobId);
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
       throw DomainException.notFound("blob", "unknown blob: " + blobId);
@@ -203,7 +202,7 @@ public class StorageBlobManager {
    * 短事务复核零引用、删除该 blob 的派生关系并逐个释放派生图，同时把该 blob 的两个对象登记为耐久清理记录；只有提交成功才允许事务外删除对象，
    * 因此对象删除不会与将来的迟到写入形成无事实残留，也不需要在 S3 I/O 期间持有事务。
    */
-  private boolean registerDeletingObjects(UUID blobId) {
+  private boolean registerDeletingObjects(Long blobId) {
     Boolean registered =
         transactionTemplate.execute(
             status -> {
@@ -211,10 +210,10 @@ public class StorageBlobManager {
               if (blob == null || blob.getRefCount() != 0L) {
                 return false;
               }
-              List<UUID> viewBlobIds = blobRepository.deleteImageModelViews(blobId);
+              List<Long> viewBlobIds = blobRepository.deleteImageModelViews(blobId);
               if (!viewBlobIds.isEmpty()) {
                 lockBlobs(viewBlobIds);
-                for (UUID viewBlobId : viewBlobIds) {
+                for (Long viewBlobId : viewBlobIds) {
                   if (!release(viewBlobId)) {
                     throw new IllegalStateException(
                         "image model view reference could not be released: " + viewBlobId);
@@ -230,7 +229,7 @@ public class StorageBlobManager {
     return Boolean.TRUE.equals(registered);
   }
 
-  private void deleteObjects(UUID blobId) {
+  private void deleteObjects(Long blobId) {
     // 先删预览再删原始：预览是最外层产物，原始对象保留到最后，行删除永远最后执行。
     s3StorageService.deleteObjectIfExists(StorageObjectKeys.blobPreview(blobId));
     s3StorageService.deleteObjectIfExists(StorageObjectKeys.blobOriginal(blobId));

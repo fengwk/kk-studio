@@ -40,18 +40,7 @@ import './environment-config.css'
 
 type Translate = (key: TranslationKey, values?: InterpolationValues) => string
 
-function isLspEnvError(field: string, lspServerNames: readonly string[]): boolean {
-  if (lspServerNames.some((serverName) => field === `daemonConfig.lsp.servers.${serverName}`)) {
-    return false
-  }
-  return lspServerNames.some((serverName) =>
-    field === `daemonConfig.lsp.servers.${serverName}.env`
-    || field.startsWith(`daemonConfig.lsp.servers.${serverName}.env.`),
-  )
-}
-
-/** 只展示字段级提示，不把内部路径或异常原文当作产品文案。 */
-function fieldMessage(t: Translate, field: string, lspServerNames: readonly string[]): string {
+function fieldMessage(t: Translate, field: string): string {
   if (field === 'name') return t('ai.environment.form.invalidName')
   if (field === 'note') return t('ai.environment.form.invalidNote')
   if (field === 'daemonConfig') return t('ai.environment.form.invalidConfig')
@@ -64,10 +53,6 @@ function fieldMessage(t: Translate, field: string, lspServerNames: readonly stri
   if (isAgentsPathsError(field)) return t('ai.environment.form.invalidAgentsPath')
   if (field === 'daemonConfig.localAgent') return t('ai.environment.form.invalidConcurrency')
   if (field.startsWith('mcpSecretPatch')) return t('ai.environment.mcp.invalidSecrets')
-  if (field.startsWith('daemonConfig.lsp')) {
-    if (isLspEnvError(field, lspServerNames)) return t('ai.environment.lsp.invalidEnv')
-    return t('ai.environment.form.invalidLsp')
-  }
   return t('ai.environment.form.invalidField', { field })
 }
 
@@ -126,8 +111,7 @@ export function EnvironmentConfigModal({
     const description = target?.getAttribute('aria-describedby')
     if (description) document.getElementById(description)?.scrollIntoView?.({ block: 'nearest' })
   }, [failure])
-  const lspServerNames = servers.lsp.map((server) => server.name)
-  const message = errorField ? fieldMessage(t, errorField, lspServerNames) : undefined
+  const message = errorField ? fieldMessage(t, errorField) : undefined
   const messageFor = (field: string) => errorField === field ? message : undefined
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
   const configurationProblemNotices = (capability: string) => environment?.configurationProblems
@@ -141,10 +125,9 @@ export function EnvironmentConfigModal({
     ))
 
   function readDaemonConfig() {
-    const { lsp, mcpServers, secretRows } = serverConfig(servers, baseline?.daemonConfig)
+    const { mcpServers, secretRows } = serverConfig(servers, baseline?.daemonConfig)
     const daemonConfig = validateDaemonConfig({
       bashExecutable: optionalText(bashExecutable),
-      lsp,
       proxyUrl: proxyUrl.trim() ? proxyUrl.trim() : null,
       builtinAgentsMdPaths,
       localAgent: concurrency.trim() ? { maxConcurrentSessions: Number(concurrency) } : baseline?.daemonConfig.localAgent != null ? null : undefined,
@@ -274,10 +257,6 @@ export function EnvironmentConfigModal({
             value={bashExecutable} onChange={(e) => setBashExecutable(e.target.value)} placeholder="/bin/bash"
             error={messageFor('daemonConfig.bashExecutable')} />
 
-          <EnvironmentServerFields section="lsp" drafts={servers} onChange={(drafts) => { setServers(drafts); setFailure(null) }} errorField={errorField} errorMessage={message}>
-            {configurationProblemNotices('lsp')}
-          </EnvironmentServerFields>
-
           <EnvironmentTextField label={t('ai.environment.form.proxyUrl')} help={t('ai.environment.form.proxyHelp')}
             value={proxyUrl} onChange={(e) => setProxyUrl(e.target.value)} placeholder={t('ai.environment.form.proxyPlaceholder')}
             error={messageFor('daemonConfig.proxyUrl')} />
@@ -312,7 +291,7 @@ export function EnvironmentConfigModal({
           </div>
           {configurationProblemNotices('local-agent')}
           {errorField === 'daemonConfig.mcpServers' && <div data-environment-form-error tabIndex={-1}><FieldError role="alert">{message}</FieldError></div>}
-          <EnvironmentServerFields section="mcp" drafts={servers} onChange={(drafts) => { setServers(drafts); setFailure(null) }} errorField={errorField} errorMessage={message}>
+          <EnvironmentServerFields drafts={servers} onChange={(drafts) => { setServers(drafts); setFailure(null) }} errorField={errorField} errorMessage={message}>
             {configurationProblemNotices('mcp')}
           </EnvironmentServerFields>
 

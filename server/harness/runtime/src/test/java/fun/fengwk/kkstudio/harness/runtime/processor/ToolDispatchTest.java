@@ -4,8 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
@@ -38,10 +45,19 @@ import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitConfirmer;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
+import fun.fengwk.kkstudio.harness.spi.ToolGateway;
+import fun.fengwk.kkstudio.harness.spi.ToolResultHistoryMaterializer;
+import fun.fengwk.kkstudio.harness.spi.driver.ToolDeclarationPlanner;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
+import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
+import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -53,14 +69,19 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 
 /**
  * {@link ToolDispatch#dispatchReadyTools} 的直接行为：同一文件键只派发第一个仍 live 的调用，其余保持等待；不同键与无键调用同时派发。
@@ -265,6 +286,175 @@ class ToolDispatchTest {
             .requiredEnvironmentId());
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"ALLOW", "APPROVED", "YOLO", "DENY", "CANCEL", "STALE"})
+  void backgroundShellRegistersOnlyWhenAuthorizedAndOwned(String path) {
+    var store = new InMemoryHarnessStore((node, env, now) -> true);
+    Batch batch = seed(store, backgroundShell("1"));
+    UUID id = batch.toolIds().getFirst();
+    var drivers = new DriverRegistry(List.of(new FakeAgentDriver(() -> (TurnResolution) null)));
+    var gateway = mock(ToolGateway.class);
+    if (path.equals("YOLO")) {
+      store.transaction(
+          tx -> {
+            var thread = tx.threads().lock(batch.threadId()).orElseThrow();
+            tx.threads().update(thread.setRootYolo(UUID.randomUUID(), NOW));
+            return null;
+          });
+    }
+    dispatch(store, batch);
+    try (var scheduler = Executors.newSingleThreadScheduledExecutor();
+        var processor = shellProcessor(store, gateway, drivers, scheduler)) {
+      when(gateway.preflight(any(), any()))
+          .thenAnswer(
+              ignored -> {
+                assertTrue(processor.hasActiveExecution());
+                return switch (path) {
+                  case "APPROVED" -> new ToolGateway.Ask("needs approval", null);
+                  case "DENY" -> new ToolGateway.Deny(
+                      new ToolInvocationError("DENIED", "not allowed"));
+                  case "CANCEL" -> {
+                    assertTrue(processor.cancel(id));
+                    yield new ToolGateway.Allow();
+                  }
+                  case "STALE" -> {
+                    store.setNow(NOW.plusSeconds(301));
+                    claimTool(store).orElseThrow();
+                    yield new ToolGateway.Allow();
+                  }
+                  default -> new ToolGateway.Allow();
+                };
+              });
+      var expected =
+          switch (path) {
+            case "CANCEL" -> ProcessResult.RESCHEDULED;
+            case "STALE" -> ProcessResult.LOST_OWNERSHIP;
+            default -> ProcessResult.TERMINATED;
+          };
+      assertEquals(expected, processor.process(claimTool(store).orElseThrow()));
+      if (path.equals("APPROVED")) {
+        assertEquals(ToolInvocationStatus.WAITING_APPROVAL, readTool(store, id).status());
+        assertTrue(store.transaction(tx -> tx.shellJobs().find(id)).isEmpty());
+        var runtime = new HarnessRuntime(store, drivers, () -> new CompactionConfig(20_000));
+        runtime.decideTurnToolApproval(
+            TurnControlCommands.approval(
+                runtime,
+                new ToolApprovalCommand(
+                    batch.threadId(), id, ToolApprovalDecision.ALLOWED, UUID.randomUUID(), null)));
+        assertEquals(ProcessResult.TERMINATED, processor.process(claimTool(store).orElseThrow()));
+      }
+      assertFalse(processor.hasActiveExecution());
+      verify(gateway, never()).admit(any());
+      if (path.equals("YOLO")) {
+        verify(gateway, never()).preflight(any(), any());
+      } else {
+        verify(gateway).preflight(any(), any());
+      }
+      var job = store.transaction(tx -> tx.shellJobs().find(id));
+      var jobWork = store.transaction(tx -> tx.work().find(new WorkTarget(WorkTargetType.JOB, id)));
+      switch (path) {
+        case "CANCEL", "STALE", "DENY" -> {
+          assertTrue(job.isEmpty());
+          assertTrue(jobWork.isEmpty());
+          var tool = readTool(store, id);
+          assertEquals(
+              path.equals("DENY") ? ToolInvocationStatus.FAILED : ToolInvocationStatus.READY,
+              tool.status());
+          assertEquals(0, tool.attempt());
+        }
+        default -> {
+          assertEquals(NOW.plusSeconds(1), job.orElseThrow().deadlineAt());
+          assertEquals(ENV, jobWork.orElseThrow().requiredEnvironmentId());
+          assertEquals(ToolInvocationStatus.SUCCEEDED, readTool(store, id).status());
+          assertTrue(claimTool(store).isEmpty());
+        }
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"0", "-1", "86401", "1.5", "1.0", "\"1\"", "null", "18446744073709551617"})
+  void invalidBackgroundTimeoutFailsDeclarationAndCompletesReadyWork(String timeout) {
+    var store = new InMemoryHarnessStore((node, env, now) -> true);
+    var batch = seed(store, backgroundShell(timeout));
+    UUID id = batch.toolIds().getFirst();
+    var tool = readTool(store, id);
+    var declaration = new ToolDeclarationPlanner().plan(tool.call(), List.of(tool.binding()));
+    assertFalse(declaration.valid());
+    assertEquals("INVALID_TOOL_ARGUMENTS", declaration.error().kind());
+
+    dispatch(store, batch);
+    var gateway = mock(ToolGateway.class);
+    var drivers = new DriverRegistry(List.of(new FakeAgentDriver(() -> (TurnResolution) null)));
+    try (var scheduler = Executors.newSingleThreadScheduledExecutor();
+        var processor = shellProcessor(store, gateway, drivers, scheduler)) {
+      var claim = claimTool(store).orElseThrow();
+      assertEquals(ProcessResult.TERMINATED, processor.process(claim));
+      var failed = readTool(store, id);
+      assertEquals(ToolInvocationStatus.FAILED, failed.status());
+      assertEquals(declaration.error(), failed.error());
+      assertEquals(0, failed.attempt());
+      assertTrue(store.transaction(tx -> tx.shellJobs().find(id)).isEmpty());
+      store.setNow(NOW.plusSeconds(301));
+      assertTrue(claimTool(store).isEmpty());
+      assertEquals(ProcessResult.LOST_OWNERSHIP, processor.process(claim));
+      assertEquals(failed, readTool(store, id));
+      verify(gateway, never()).preflight(any(), any());
+      verify(gateway, never()).admit(any());
+    }
+  }
+
+  private static ToolProcessor shellProcessor(
+      InMemoryHarnessStore store,
+      ToolGateway gateway,
+      DriverRegistry drivers,
+      ScheduledExecutorService scheduler) {
+    return new ToolProcessor(
+        store,
+        gateway,
+        mock(RealtimeEventSink.class),
+        new ToolProcessorConfig(
+            () -> new ProcessorLeaseConfig(Duration.ofMinutes(5), Duration.ofMinutes(1)),
+            () -> {
+              throw new AssertionError("background dispatch must not retry execution");
+            },
+            () -> Duration.ofSeconds(1),
+            () -> Duration.ofSeconds(1),
+            Duration.ofMinutes(10)),
+        Clock.fixed(NOW, ZoneOffset.UTC),
+        scheduler,
+        Runnable::run,
+        mock(LocalExecutionLifecycle.class),
+        mock(ExecutionExitConfirmer.class),
+        mock(ToolResultHistoryMaterializer.class),
+        drivers,
+        (identity, request) -> Optional.empty());
+  }
+
+  private static Optional<ClaimedWork> claimTool(InMemoryHarnessStore store) {
+    return store.transaction(
+        tx ->
+            tx.work()
+                .claimNext(
+                    WorkTargetType.TOOL,
+                    UUID.randomUUID(),
+                    Duration.ofMinutes(5),
+                    UUID.randomUUID()));
+  }
+
+  private static ToolInvocation readTool(InMemoryHarnessStore store, UUID id) {
+    return store.transaction(tx -> tx.tools().find(id).orElseThrow());
+  }
+
+  private static ToolSpec backgroundShell(String timeout) {
+    return new ToolSpec(
+        "shell",
+        "{\"command\":\"true\",\"background\":true,\"timeout_seconds\":" + timeout + "}",
+        EnvironmentSupport.REQUIRED,
+        true);
+  }
+
   private record Dispatch(
       boolean dispatched, List<Integer> callIndexes, Map<Integer, Work> works) {}
 
@@ -448,7 +638,13 @@ class ToolDispatchTest {
             spec.toolName(),
             "description of " + spec.toolName(),
             spec.toolName(),
-            new InputSchema("arguments", Map.of("path", new StringSchema("path")), Set.of(), false),
+            new InputSchema(
+                "arguments",
+                spec.toolName().equals("shell")
+                    ? Map.of("command", new StringSchema("command"))
+                    : Map.of("path", new StringSchema("path")),
+                Set.of(),
+                false),
             ToolSideEffect.NON_IDEMPOTENT,
             Duration.ofSeconds(30));
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);

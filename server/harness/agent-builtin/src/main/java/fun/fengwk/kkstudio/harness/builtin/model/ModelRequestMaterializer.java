@@ -118,12 +118,12 @@ public final class ModelRequestMaterializer {
 
   private static ProviderCacheControl cacheControl(
       EntryPath path, ModelRequestSpec spec, List<ProviderMessage> messages, Entry lastAssistant) {
-    String sessionId = path.root().sessionId().toString();
+    Long sessionId = path.root().sessionId();
     PromptCacheRetention retention = spec.variant().promptCacheRetention();
     PrefixReuse reuse = branchPrefixReuse(path, spec, messages, lastAssistant);
     return reuse == null
         ? ProviderCacheControl.session(retention, sessionId)
-        : new ProviderCacheControl(retention, sessionId, reuse);
+        : new ProviderCacheControl(retention, sessionId.toString(), reuse);
   }
 
   /** 只使用产生切点 assistant 的请求事实；实际端点的兼容性和发送时效由编码器检查。 */

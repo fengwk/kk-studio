@@ -28,7 +28,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Tool execution 的 durable 终态写入：RUNNING 登记、retry 回退、成功结果物化与失败 / 取消 / 未知收敛。
@@ -52,10 +51,10 @@ final class ToolTerminalWrites {
 
   /** READY -&gt; RUNNING（attempt+1）+ version+1 并登记退出事实；事务提交成功但未登记时返回 {@code null}。 */
   ExecutionExitFact registerRunning(
-      UUID executionId,
+      Long executionId,
       ClaimedWork claim,
-      UUID threadId,
-      UUID invocationId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       ToolInvocationRequest request) {
     Objects.requireNonNull(request, "request");
@@ -94,7 +93,7 @@ final class ToolTerminalWrites {
    * token。不调用 markRunning，不修改 version。
    */
   ExecutionExitFact registerReattach(
-      UUID executionId, ClaimedWork claim, UUID threadId, UUID invocationId, int attempt) {
+      Long executionId, ClaimedWork claim, Long threadId, Long invocationId, int attempt) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElse(null);
@@ -123,7 +122,7 @@ final class ToolTerminalWrites {
   }
 
   /** RUNNING -&gt; READY + version+1 + reschedule；不 request THREAD。 */
-  boolean retry(ClaimedWork claim, UUID threadId, UUID invocationId, int attempt, Duration delay) {
+  boolean retry(ClaimedWork claim, Long threadId, Long invocationId, int attempt, Duration delay) {
     return Boolean.TRUE.equals(
         store.transaction(
             tx -> {
@@ -152,8 +151,8 @@ final class ToolTerminalWrites {
    */
   boolean success(
       ClaimedWork claim,
-      UUID threadId,
-      UUID invocationId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       ToolInvocationRequest request,
       ToolResult result) {
@@ -223,8 +222,8 @@ final class ToolTerminalWrites {
   /** 收敛为失败 / 取消 / 未知终态，并请求 THREAD Work 让模型看到结果。 */
   boolean terminal(
       ClaimedWork claim,
-      UUID threadId,
-      UUID invocationId,
+      Long threadId,
+      Long invocationId,
       int attempt,
       TerminalKind kind,
       ToolInvocationError error) {
@@ -275,7 +274,7 @@ final class ToolTerminalWrites {
     }
     for (ResultContent content : result.contents()) {
       if (content instanceof ResourceResultContent resource
-          && resource.resource().sessionBlobId() == null) {
+          && resource.resource().fileToken() == null) {
         throw new ToolOutcomeMaterializationException(
             "stable tool outcome resources must be session resources");
       }
