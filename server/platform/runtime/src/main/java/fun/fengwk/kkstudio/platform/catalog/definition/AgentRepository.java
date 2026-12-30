@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Owner-scoped Agent persistence; product permissions are enforced by callers. */
 @Repository
@@ -300,17 +302,23 @@ public class AgentRepository {
         .set();
   }
 
-  boolean activeSubagents(Long owner, List<Long> ids) {
-    return ids.isEmpty()
-        || jdbcClient
-                .sql(
-                    "select count(*) from agent where owner_user_id=:owner and id in (:ids) and"
-                        + " deleted_at is null")
-                .param("owner", owner)
-                .param("ids", ids)
-                .query(Long.class)
-                .single()
-            == ids.size();
+  Map<Long, AgentRuntime.SubagentRuntime> findActiveSubagents(Long owner, List<Long> ids) {
+    return jdbcClient
+        .sql(
+            "select id,name,description,environment_id from agent"
+                + " where owner_user_id=:owner and id=any(:ids) and deleted_at is null")
+        .param("owner", owner)
+        .param("ids", idArray(ids))
+        .query(
+            (rs, row) ->
+                new AgentRuntime.SubagentRuntime(
+                    rs.getObject("id", Long.class),
+                    rs.getString("name"),
+                    rs.getString("description"),
+                    rs.getObject("environment_id", Long.class)))
+        .list()
+        .stream()
+        .collect(Collectors.toMap(AgentRuntime.SubagentRuntime::id, Function.identity()));
   }
 
   /** Locks the Agents that reference skills ahead of a skill-library removal, in Long order. */
