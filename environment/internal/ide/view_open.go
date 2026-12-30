@@ -158,18 +158,20 @@ func (s *Service) failOpenRegistration(ctx context.Context, parsed parsedOpen, e
 	} else if reason == nil {
 		reason = NewError("managed view registration drifted", "CLEANUP_FAILED")
 	}
-	cleanupFailed := false
+	cleanupFailed := true
 	if s.currentCrashEpoch() == crashAtStart && currentGeneration(s.manager) == session.Generation {
 		cleanupCtx, cancel := s.cleanupContext(ctx)
 		closed, closeErr := s.manager.CloseView(cleanupCtx, parsed.viewID, epoch, ManagedViewCloseDiscard)
 		cancel()
 		cleanupFailed = closeErr != nil || closed == nil || closed.State != ManagedViewClosed || !closed.Cleanup.Complete
-	} else if s.currentCrashEpoch() == crashAtStart {
-		cleanupFailed = true
 	}
 	s.mu.Lock()
-	retainForCrash := s.crashEpoch != crashAtStart && (s.crashRecovery != nil || s.crashUnconverged)
-	if cleanupFailed || retainForCrash {
+	crashed := s.crashEpoch != crashAtStart
+	if crashed {
+		// Recovery supersedes the old process's cleanup result, even if it finished first.
+		cleanupFailed = s.crashRecovery != nil || s.crashUnconverged
+	}
+	if cleanupFailed {
 		view := &viewRecord{viewID: parsed.viewID, browserSession: parsed.browserSession, chatSpaceID: parsed.chatSpaceID, eventNode: parsed.eventNode, connectionID: parsed.connectionID, claimID: parsed.claimID, bindingEpoch: epoch, directory: directory, workspacePath: workspacePath, state: viewClosing, cleanupFailed: true, createdAt: s.scheduler.Now(), streams: make(map[*activeIdeStream]struct{}), sessionGeneration: session.Generation}
 		_, _ = s.commitRevisionLocked()
 		s.views[view.viewID] = view
@@ -177,7 +179,10 @@ func (s *Service) failOpenRegistration(ctx context.Context, parsed parsedOpen, e
 		s.emit(IdeServiceEvent{Kind: "cleanup-failed", ViewID: view.viewID, Message: "failed view registration could not be cleaned up"})
 	} else {
 		s.mu.Unlock()
-		_ = os.Remove(workspacePath)
+		// As in releaseInvalidatedViewsLocked, keep the descriptor for draft recovery.
+		if !crashed {
+			_ = os.Remove(workspacePath)
+		}
 	}
 	return reason
 }
