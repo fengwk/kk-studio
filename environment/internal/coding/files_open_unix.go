@@ -14,5 +14,6 @@ func mutationLstat(path string) (os.FileInfo, error) { return os.Lstat(path) }
 
 // Pass O_NONBLOCK at open time; enabling it afterward is too late for a FIFO.
 const readOpenFlags = syscall.O_NONBLOCK | syscall.O_NOCTTY
+const readDirOpenFlags = readOpenFlags
 
 func statReadPath(path string) (os.FileInfo, error) { return os.Stat(path) }

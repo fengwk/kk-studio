@@ -21,6 +21,10 @@ func mutationLstat(path string) (os.FileInfo, error) {
 
 const readOpenFlags = syscall.FILE_FLAG_OVERLAPPED
 
+// ReadDir calls GetFileInformationByHandleEx synchronously and can hang
+// on an overlapped directory handle (restic/restic#21791).
+const readDirOpenFlags = 0
+
 func statReadPath(path string) (os.FileInfo, error) {
 	// os.Stat can defer obtaining the file ID until SameFile. Capture it now
 	// from a handle so the later comparison cannot resolve the path again.
