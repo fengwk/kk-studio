@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, sleep } from '../lib/http.mjs'
 import {
   assertDistributedContext,
@@ -270,6 +271,11 @@ export async function ensureDistributedCRouteOwner(ctx, targetNode = 'a') {
   throw new Error(`distributed-c did not become READY on ${targetNode}: ${JSON.stringify(lastOwners)}`)
 }
 
+function assertCardConfig(actual, expected, label) {
+  assertExactFields(actual, ['bashExecutable', 'builtinAgentsMdPaths', 'localAgent', 'proxyUrl'], label)
+  assert(isDeepStrictEqual(actual, expected), `${label} did not round-trip`)
+}
+
 registerCase({
   id: 'distributed.shared_state',
   level: 'L5',
@@ -285,16 +291,18 @@ registerCase({
 
     try {
       // 1. 在 node A 创建临时 Environment
+      const createBody = environmentCreateBody(envName)
       const createRes = await ctx.callNode(
         'a',
         'POST',
         '/api/platform/environments',
-        environmentCreateBody(envName),
+        createBody,
       )
       const created = createRes.json
       assertDistributedId(created?.id, 'created Environment ID')
       assert(created.name === envName, `expected name ${envName}, got ${created.name}`)
       assertExactFields(created, OFFLINE_ENVIRONMENT_FIELDS, 'node A created environment')
+      assertCardConfig(created.daemonConfig, createBody.daemonConfig, 'node A created daemonConfig')
       assertDecimalVersion(created.version, 'created.version')
       createdId = created.id
       latestVersion = created.version
@@ -306,6 +314,7 @@ registerCase({
       assert(fromB.name === envName, 'node B get: name mismatch')
       assert(fromB.version === latestVersion, 'node B get: version mismatch')
       assertExactFields(fromB, OFFLINE_ENVIRONMENT_FIELDS, 'node B environment')
+      assertCardConfig(fromB.daemonConfig, createBody.daemonConfig, 'node B initial daemonConfig')
 
       // 3. Bind-code issuance is owner-scoped and deliberately does not advance the config CAS version.
       const bindCodeOnB = await ctx.callNode(
@@ -349,6 +358,7 @@ registerCase({
       assert(updatedOnB.name === envName, 'node B update: name must stay immutable')
       assert(updatedOnB.note === updatedNote, 'node B update: note mismatch')
       assert(updatedOnB.relayOnly === false, 'node B update: relayOnly mismatch')
+      assertCardConfig(updatedOnB.daemonConfig, updatedConfig, 'node B update daemonConfig')
       assert(updatedOnB.version !== latestVersion, 'node B update: version must advance')
       assertDecimalVersion(updatedOnB.version, 'updatedOnB.version')
       latestVersion = updatedOnB.version
@@ -363,23 +373,7 @@ registerCase({
       assert(afterUpdateOnA.version === latestVersion, 'node A after update: version mismatch')
       assert(afterUpdateOnA.note === updatedNote, 'node A after update: note mismatch')
       assert(afterUpdateOnA.relayOnly === false, 'node A after update: relayOnly mismatch')
-      assertExactFields(
-        afterUpdateOnA.daemonConfig,
-        ['bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPaths', 'localAgent'],
-        'node A after update daemonConfig',
-      )
-      assert(
-        afterUpdateOnA.daemonConfig.bashExecutable === updatedConfig.bashExecutable,
-        'node A after update: bashExecutable mismatch',
-      )
-      assert(
-        afterUpdateOnA.daemonConfig.proxyUrl === updatedConfig.proxyUrl,
-        'node A after update: proxyUrl mismatch',
-      )
-      assert(
-        JSON.stringify(afterUpdateOnA.daemonConfig.lsp) === JSON.stringify(updatedConfig.lsp),
-        'node A after update: lsp mismatch',
-      )
+      assertCardConfig(afterUpdateOnA.daemonConfig, updatedConfig, 'node A after update daemonConfig')
 
       // 4c. PUT 不接受 name：同一 PUT path 携带真实更新 body + 非法 name 必须 400 validation 且不写入
       await expectHttpError(
@@ -403,10 +397,7 @@ registerCase({
       assert(fromA.name === envName, 'node A verify: name must stay immutable')
       assert(fromA.version === latestVersion, 'node A verify: version mismatch')
       assert(fromA.note === updatedNote, 'node A verify: note must stay unchanged after rejected rename')
-      assert(
-        fromA.daemonConfig?.proxyUrl === updatedConfig.proxyUrl,
-        'node A verify: config must stay unchanged after rejected rename',
-      )
+      assertCardConfig(fromA.daemonConfig, updatedConfig, 'node A after rejected rename daemonConfig')
 
       // 5. 跨节点直接删除（在 node B 发起）。
       await ctx.callNode(

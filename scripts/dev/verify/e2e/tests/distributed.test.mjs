@@ -325,7 +325,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   const artifacts = []
 
   const snapshot = () => ({
-    id: environmentId, name: environmentName, note, relayOnly, daemonConfig,
+    id: environmentId, name: environmentName, note, relayOnly, daemonConfig: structuredClone(daemonConfig),
     status: 'OFFLINE', statusExpiresAt: null, configurationProblems: [], capabilities: [],
     version, createdAt: 1, updatedAt: 1,
   })
@@ -339,16 +339,17 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
     }
   }
 
+  const cardConfigFields = ['bashExecutable', 'builtinAgentsMdPaths', 'localAgent', 'proxyUrl']
+
   function validateDaemonConfig(value, requestPath) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       throw problemError(400, 'validation', 'daemonConfig is invalid', requestPath)
     }
     assert.deepEqual(
       Object.keys(value).sort(),
-      ['bashExecutable', 'builtinAgentsMdPaths', 'localAgent', 'lsp', 'proxyUrl'],
-      'PUT daemonConfig must be the complete canonical object',
+      cardConfigFields,
+      'daemonConfig must contain exactly the card fields, without lsp',
     )
-    assert.ok(value.lsp && typeof value.lsp === 'object')
     assert.ok(Array.isArray(value.builtinAgentsMdPaths))
     assert.ok(value.proxyUrl === null || typeof value.proxyUrl === 'string')
     assert.ok(value.bashExecutable === null || typeof value.bashExecutable === 'string')
@@ -362,6 +363,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
       const url = new URL(requestPath, 'http://node.test')
       const pathname = url.pathname
       if (method === 'POST' && pathname === '/api/platform/environments') {
+        validateDaemonConfig(body.daemonConfig, pathname)
         environmentName = body.name
         note = body.note
         daemonConfig = body.daemonConfig
@@ -438,7 +440,7 @@ test('shared-state case edits through node B, rejects rename on the card PUT and
   assert.deepEqual(validPut.body.daemonConfig, daemonConfigFixture({ proxyUrl: 'http://127.0.0.1:7891' }))
   assert.deepEqual(
     Object.keys(validPut.body.daemonConfig).sort(),
-    ['bashExecutable', 'builtinAgentsMdPaths', 'localAgent', 'lsp', 'proxyUrl'],
+    cardConfigFields,
   )
 
   assert.equal(invalidPut.path, environmentPath)
