@@ -405,6 +405,30 @@ describe('thread-snapshot-cache', () => {
       expect(harnessService.getThreadSnapshot).toHaveBeenCalledTimes(1)
     })
 
+    it('rejects a mergeable delta on the cursorless retry', async () => {
+      const client = new QueryClient()
+      const threadId = '11'
+      const key = queryKeys.threads.snapshot(threadId)
+      const thread = makeThread({ threadId, rootThreadId: threadId, sessionId: '12', headEntryId: '21' })
+      thread.branchSettings.agentId = '13'
+      const entry = (id: string, parent: string | null) => ({ ...makeEntry(id, parent), sessionId: '12' })
+      const cached = makeSnapshot({ thread, entries: [entry('21', null)] })
+      client.setQueryData(key, structuredClone(cached))
+      const updated = { ...thread, version: '2', headEntryId: '23' }
+      const fetch = vi.spyOn(harnessService, 'getThreadSnapshot')
+        .mockResolvedValueOnce(makeSnapshot({ thread: updated, baseEntryId: '22', entries: [entry('23', '22')] }))
+        .mockResolvedValueOnce(makeSnapshot({
+          thread: updated, baseEntryId: '21', entries: [entry('22', '21'), entry('23', '22')],
+        }))
+
+      await expect(fetchThreadSnapshot(client, threadId)).rejects.toThrow('complete baseline')
+      expect(fetch.mock.calls).toStrictEqual([
+        [threadId, { afterEntryId: '21', signal: undefined }],
+        [threadId, { signal: undefined }],
+      ])
+      expect(client.getQueryData(key)).toEqual(cached)
+    })
+
     it('explicitly refetches full exactly once when returned delta is missing baseline', async () => {
       const queryClient = new QueryClient()
       const threadId = 'thread-1'

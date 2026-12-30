@@ -214,7 +214,9 @@ export async function fetchThreadSnapshot(
   if (getThreadSnapshotEpoch(queryClient, threadId) !== initialEpoch && currentCached != null) {
     return currentCached
   }
-  const mergedFull = mergeThreadSnapshotCache(currentCached, fullIncoming)
+  const mergedFull = fullIncoming.baseEntryId === null
+    ? mergeThreadSnapshotCache(currentCached, fullIncoming)
+    : undefined
   if (mergedFull == null) {
     throw new Error('The Thread snapshot response did not contain a complete baseline')
   }
