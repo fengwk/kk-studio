@@ -100,12 +100,12 @@ async function openManagement(user: TestUser, name: string): Promise<HTMLElement
 }
 
 function expectCardActions(card: HTMLElement, name: string) {
-  const labels = ['安装 / 覆盖', '管理', '编辑配置', '删除环境']
+  const labels = [`安装 / 覆盖 ${name}`, `管理 ${name}`, `管理共享：${name}`, `编辑配置 ${name}`, `删除环境 ${name}`]
   const actions = card.querySelector('.resource-card-actions')
   expect(actions).not.toBeNull()
   const buttons = within(actions as HTMLElement).getAllByRole('button')
   expect(buttons).toHaveLength(labels.length)
-  labels.forEach((label, index) => expect(buttons[index]).toHaveAccessibleName(`${label} ${name}`))
+  labels.forEach((label, index) => expect(buttons[index]).toHaveAccessibleName(label))
 }
 
 /** 管理动作执行前先关闭管理弹窗，再打开原有的确认/命令流程。 */

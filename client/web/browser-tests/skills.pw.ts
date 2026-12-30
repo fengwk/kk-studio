@@ -15,7 +15,6 @@ const copy = {
     add: '添加技能包', address: /仓库地址/, token: '访问令牌', preview: '预览', update: '保存技能包',
     check: '检查更新：tools', remove: '删除技能包：tools', name: /包名/, confirm: '确认删除',
     installed: '已安装技能', sync: '同步', manage: '管理 build-host',
-    sharing: '管理共享：Coder', sharingHint: '它及其子 Agent 选用的技能，会按需安装到空间成员运行它时使用的环境中，包括未共享到此空间的环境。',
     invalidRepository: '请输入 GitHub 的 owner/repo、不含凭据的 HTTPS 地址、git@host:owner/repo.git 或 ssh://git@host/owner/repo.git。', turn: '回合',
     skills: '技能', project: '使用项目技能', turnSkills: '本轮技能', forbidden: '无权查看',
   },
@@ -23,7 +22,6 @@ const copy = {
     add: 'Add skill package', address: /Repository/, token: 'Access token', preview: 'Preview', update: 'Save package',
     check: 'Check for updates: tools', remove: 'Delete skill package: tools', name: /Package name/, confirm: 'Confirm deletion',
     installed: 'Installed skills', sync: 'Sync', manage: 'Manage build-host',
-    sharing: 'Sharing: Coder', sharingHint: 'Skills selected by it or its sub-Agents will be installed as needed on the environments space members use to run it, including environments not shared in this space.',
     invalidRepository: 'Enter GitHub owner/repo, an HTTPS Git URL without credentials, git@host:owner/repo.git or ssh://git@host/owner/repo.git.', turn: 'Turn',
     skills: 'Skills', project: 'Use project skills', turnSkills: 'Skills in this turn', forbidden: 'Not authorized',
   },
@@ -135,22 +133,6 @@ for (const locale of ['zh-CN', 'en-US'] as const) for (const width of [1440, 390
       await deletion.getByRole('button', { name: text.confirm }).click()
       await expect(page.getByRole('heading', { name: 'tools' })).toHaveCount(0)
       await shot(page, 'deleted')
-    })
-
-    test('warns about installed skills when sharing an Agent', async ({ page }) => {
-      await page.route('**/api/**', route => {
-        const path = new URL(route.request().url()).pathname
-        if (path === '/api/platform/agents') return route.fulfill({ json: [agent] })
-        if (path === '/api/platform/skill-repositories') return route.fulfill({ json: [testSkillRepository()] })
-        if (path === '/api/chat-spaces') return route.fulfill({ json: [{ id: 'space', title: 'Research' }] })
-        return route.fulfill({ json: [] })
-      })
-      await page.goto(`/browser-tests/skills-harness.html?locale=${locale}&section=agents`)
-      await expect(page.getByText('review', { exact: true })).toBeVisible()
-      await page.getByRole('button', { name: text.sharing }).click()
-      await expect(page.getByRole('alertdialog', { name: text.sharing }).getByText(text.sharingHint)).toBeVisible()
-      await expectContained(page, width)
-      await shot(page, 'sharing')
     })
 
     test('states the accepted repository forms when the address is rejected', async ({ page }) => {

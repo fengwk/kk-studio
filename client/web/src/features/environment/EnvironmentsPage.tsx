@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useState } from 'react'
+import { SharingDialog } from '@/platform/DirectSharing'
 import { Badge } from '@/shared/ui/data/Badge'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Box, CircleAlert, Download, Pencil, Plus, SlidersHorizontal, Trash2 } from 'lucide-react'
@@ -76,6 +77,7 @@ export function EnvironmentsPage() {
   const { t, locale } = useI18n()
   const queryClient = useQueryClient()
 
+  const [sharing, setSharing] = useState<EnvironmentDTO>()
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [installTarget, setInstallTarget] = useState<EnvironmentDTO | null>(null)
   const [uninstallTarget, setUninstallTarget] = useState<EnvironmentDTO | null>(null)
@@ -282,6 +284,8 @@ export function EnvironmentsPage() {
                         <SlidersHorizontal aria-hidden="true" />
                         {t('ai.environment.manage')}
                       </Button>
+                      <Button variant="secondary" size="compact" aria-label={t('chatSpace.agentSharingTitle', { name: environment.name })}
+                        onClick={() => setSharing(environment)}>{t('chatSpace.agentSharing')}</Button>
                       <Button variant="secondary" size="compact" aria-label={`${t('ai.environment.form.edit')} ${environment.name}`}
                         onClick={() => setEditor({ mode: 'edit', environment })}>
                         <Pencil aria-hidden="true" />{t('ai.environment.form.edit')}
@@ -332,6 +336,7 @@ export function EnvironmentsPage() {
         )}
       </div>
 
+      {sharing && <SharingDialog kind="environments" id={sharing.id} name={sharing.name} onClose={() => setSharing(undefined)} />}
       {editor && (
         <EnvironmentConfigModal
           environment={editor.mode === 'edit' ? editor.environment : undefined}
