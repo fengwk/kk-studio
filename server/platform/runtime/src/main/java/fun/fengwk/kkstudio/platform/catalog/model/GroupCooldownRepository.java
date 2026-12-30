@@ -5,17 +5,16 @@ import org.springframework.jdbc.core.RowMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Optional;
-import java.util.UUID;
 
 /** PostgreSQL group cooldowns keyed by owner-scoped group and member model identities. */
 public final class GroupCooldownRepository {
 
   public boolean isCooling(
-      UUID ownerUserId,
+      Long ownerUserId,
       Sql sql,
-      UUID groupModelId,
+      Long groupModelId,
       long groupVersion,
-      UUID memberModelId,
+      Long memberModelId,
       String memberVariant) {
     sql.checkOpen();
     return sql.queryOne(
@@ -42,11 +41,11 @@ public final class GroupCooldownRepository {
   }
 
   public Optional<Guard> lock(
-      UUID ownerUserId,
+      Long ownerUserId,
       Sql sql,
-      UUID groupModelId,
+      Long groupModelId,
       long groupVersion,
-      UUID memberModelId,
+      Long memberModelId,
       String memberVariant) {
     sql.checkOpen();
     Long currentVersion =

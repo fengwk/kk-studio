@@ -13,7 +13,7 @@ func TestLoadConfigurationCacheOptionalBashAndProxy(t *testing.T) {
 	bashJSON, _ := json.Marshal(configured)
 	proxy := "http://proxy.example:8080"
 	proxyJSON, _ := json.Marshal(proxy)
-	document := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":` + string(bashJSON) + `,"proxyUrl":` + string(proxyJSON) + `}}`
+	document := `{"environmentId":"9007199254740993","deploymentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","configuration":{"bashExecutable":` + string(bashJSON) + `,"proxyUrl":` + string(proxyJSON) + `}}`
 	got, err := loadTestFoundationCache(t, document)
 	if err != nil {
 		t.Fatal(err)

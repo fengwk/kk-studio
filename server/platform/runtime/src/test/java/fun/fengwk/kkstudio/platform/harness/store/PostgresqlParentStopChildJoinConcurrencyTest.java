@@ -17,6 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -36,9 +39,14 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.StopPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -46,16 +54,20 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessResult;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -67,13 +79,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 
 /**
@@ -114,27 +126,60 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
   }
 
   private record ExecutionTreeFixture(
-      UUID sessionId,
-      UUID rootEntryId,
-      UUID parentHeadEntryId,
+      Long sessionId,
+      Long rootEntryId,
+      Long parentHeadEntryId,
       long parentVersion,
-      UUID parentThreadId,
-      UUID childThreadId,
-      UUID turnStartId,
-      UUID userMsgId,
-      UUID modelId,
-      UUID joinInvocationId) {}
+      Long parentThreadId,
+      Long childThreadId,
+      Long turnStartId,
+      Long userMsgId,
+      Long modelId,
+      Long joinInvocationId) {}
 
   private ExecutionTreeFixture seedParentAndChild(Instant now, boolean modelSucceeded) {
+    return seedParentAndChild(
+        now, modelSucceeded ? StoreTestSupport.assistantResponse() : null, false);
+  }
+
+  private ExecutionTreeFixture seedParentAndChild(
+      Instant now, ProviderResponse childResponse, boolean existingParentTools) {
     PostgresqlThreadProcessorTestSupport.AdmittedRoot admitted =
         PostgresqlThreadProcessorTestSupport.seedAdmittedRoot(
             store, runtime, "parent stop fixture");
+    if (existingParentTools) {
+      store.transaction(
+          tx -> {
+            tx.threads().lock(admitted.threadId()).orElseThrow();
+            seedModel(
+                tx,
+                admitted.threadId(),
+                admitted.turnStartEntryId(),
+                admitted.userEntryId(),
+                StoreTestSupport.assistantResponse("call-0", "call-1"),
+                now);
+            tx.work().request(new WorkTarget(WorkTargetType.THREAD, admitted.threadId()));
+            return null;
+          });
+      var parentClaim =
+          store
+              .transaction(
+                  tx ->
+                      tx.work()
+                          .claimNext(
+                              WorkTargetType.THREAD,
+                              UUID.randomUUID(),
+                              Duration.ofSeconds(30),
+                              null))
+              .orElseThrow();
+      assertEquals(ThreadProcessResult.COMPLETED, createThreadProcessor().process(parentClaim));
+    }
     TurnIdentity identity = admitted.identity();
     return store.transaction(
         tx -> {
-          UUID sessionId = admitted.sessionId();
-          UUID rootEntryId = admitted.rootEntryId();
-          UUID parentThreadId = admitted.threadId();
+          Long sessionId = admitted.sessionId();
+          Long rootEntryId = admitted.rootEntryId();
+          Long parentThreadId = admitted.threadId();
           ThreadState parent = tx.threads().find(parentThreadId).orElseThrow();
           TurnIdentity childIdentity =
               new TurnIdentity(
@@ -146,9 +191,9 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                   identity.delegationPath(),
                   identity.authorizationEpoch());
 
-          UUID childThreadId = tx.nextId();
-          UUID turnStartId = tx.nextId();
-          UUID userMsgId = tx.nextId();
+          Long childThreadId = tx.nextId();
+          Long turnStartId = tx.nextId();
+          Long userMsgId = tx.nextId();
 
           tx.entries()
               .insert(
@@ -183,7 +228,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                       now,
                       now));
 
-          UUID childCommandKey = tx.nextId();
+          UUID childCommandKey = TestIds.key(tx.nextId());
           UserMessageCommandPayload cmdPayload =
               new UserMessageCommandPayload(
                   AgentMessage.user("calculate 1+1"), childIdentity, null, null);
@@ -202,36 +247,9 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
           tx.commands()
               .update(List.of(StoreTestSupport.withConsumedTurnStart(childCmd, turnStartId)));
 
-          UUID modelId = tx.nextId();
-          ModelRequestSpec request = succeededRequest();
-          ProviderResponse response = StoreTestSupport.assistantResponse();
-          ModelInvocation model =
-              new ModelInvocation(
-                  modelId,
-                  childThreadId,
-                  turnStartId,
-                  userMsgId,
-                  request,
-                  ModelInvocationStatus.READY,
-                  0,
-                  null,
-                  null,
-                  null,
-                  null,
-                  List.of(),
-                  now,
-                  now,
-                  null,
-                  null);
-          builtin(store, tx).insertModelInvocation(model);
-          var running = model.markRunning(now);
-          builtin(store, tx).updateModelInvocation(running);
-          if (modelSucceeded) {
-            var succeeded = running.succeed(response, running.streamCheckpoint(), now);
-            builtin(store, tx).updateModelInvocation(succeeded);
-          }
+          Long modelId = seedModel(tx, childThreadId, turnStartId, userMsgId, childResponse, now);
 
-          UUID joinInvocationId = tx.nextId();
+          Long joinInvocationId = tx.nextId();
           tx.joins()
               .insert(
                   new ThreadJoin(
@@ -266,6 +284,157 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
         });
   }
 
+  private Long seedModel(
+      HarnessStore.Transaction tx,
+      Long threadId,
+      Long turnStartId,
+      Long userMsgId,
+      ProviderResponse response,
+      Instant now) {
+    Long modelId = tx.nextId();
+    ModelRequestSpec request = succeededRequest();
+    ModelInvocation model =
+        new ModelInvocation(
+            modelId,
+            threadId,
+            turnStartId,
+            userMsgId,
+            request,
+            ModelInvocationStatus.READY,
+            0,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            now,
+            now,
+            null,
+            null);
+    var models = builtin(store, tx);
+    models.insertModelInvocation(model);
+    var running = model.markRunning(now);
+    models.updateModelInvocation(running);
+    if (response != null) {
+      models.updateModelInvocation(running.succeed(response, running.streamCheckpoint(), now));
+    }
+    return modelId;
+  }
+
+  @ParameterizedTest
+  @EnumSource(names = {"COMPLETE", "LENGTH"})
+  void stopFencesTreeWithPendingGenerationExistingToolSiblingsAndRunningJob(
+      GenerationStopReason stopReason) {
+    var response = StoreTestSupport.assistantResponse("call-0");
+    var childResponse =
+        new ProviderResponse(
+            response.blocks(),
+            stopReason,
+            response.usage(),
+            response.requestId(),
+            response.serviceTier(),
+            List.of(),
+            null);
+    var fixture = seedParentAndChild(T1, childResponse, true);
+    var parentWork = new WorkTarget(WorkTargetType.THREAD, fixture.parentThreadId());
+    var childWork = new WorkTarget(WorkTargetType.THREAD, fixture.childThreadId());
+    var modelWork = new WorkTarget(BuiltinWorkType.MODEL, fixture.modelId());
+    var existing =
+        store.transaction(tx -> tx.tools().loadByAssistantEntry(fixture.parentHeadEntryId()));
+    assertEquals(2, existing.size());
+    var environmentId = EnvironmentId.of(store.nextId());
+    PostgresqlHarnessStoreFixture.seedEnvironment(environmentId.value());
+    Long jobId =
+        store.transaction(
+            tx -> {
+              tx.threads().lockTree(fixture.parentThreadId());
+              tx.threads().lock(fixture.childThreadId()).orElseThrow();
+              Long id = tx.nextId();
+              Instant now = tx.now();
+              assertEquals(
+                  ShellJobLimits.Admission.ACCEPTED,
+                  StoreTestSupport.registerShellJob(
+                      tx,
+                      new ShellJob(
+                          id,
+                          fixture.childThreadId(),
+                          fixture.turnStartId(),
+                          environmentId,
+                          "job-call",
+                          "Test",
+                          "{\"command\":\"echo ok\",\"workdir\":\"/tmp\"}",
+                          ShellJobStatus.READY,
+                          null,
+                          null,
+                          null,
+                          now,
+                          now,
+                          null,
+                          null,
+                          now.plusSeconds(60))));
+              tx.shellJobs().update(tx.shellJobs().lockForUpdate(id).orElseThrow().start(now));
+              return id;
+            });
+    var jobWork = new WorkTarget(WorkTargetType.JOB, jobId);
+    store.transaction(
+        tx -> {
+          tx.threads().lock(fixture.parentThreadId()).orElseThrow();
+          tx.threads().lock(fixture.childThreadId()).orElseThrow();
+          tx.work().request(parentWork);
+          tx.work().request(modelWork);
+          assertTrue(tx.work().find(childWork).isPresent());
+          assertTrue(tx.work().find(jobWork).isPresent());
+          for (var tool : existing) {
+            assertTrue(tx.work().find(new WorkTarget(WorkTargetType.TOOL, tool.id())).isPresent());
+          }
+          return null;
+        });
+
+    var stopped =
+        runtime.stopTurn(
+            TurnControlCommands.stop(
+                runtime,
+                new StopCommand(
+                    fixture.parentThreadId(), UUID.randomUUID(), fixture.parentVersion())));
+    assertEquals(2, stopped.stoppedThreads().size());
+    store.transaction(
+        tx -> {
+          assertTrue(tx.work().find(parentWork).isEmpty());
+          assertTrue(tx.work().find(childWork).isEmpty());
+          assertTrue(tx.work().find(modelWork).isEmpty());
+          for (var tool : existing) {
+            assertTrue(tx.work().find(new WorkTarget(WorkTargetType.TOOL, tool.id())).isEmpty());
+          }
+          assertTrue(tx.tools().loadByAssistantEntry(fixture.parentHeadEntryId()).isEmpty());
+          assertTrue(builtin(store, tx).findModelInvocation(fixture.modelId()).isEmpty());
+          for (Long id : List.of(fixture.parentThreadId(), fixture.childThreadId())) {
+            var thread = tx.threads().find(id).orElseThrow();
+            assertEquals(ThreadExecutionControl.STOPPED, thread.executionControl());
+            var outcomes =
+                tx.entries().loadPath(thread.headEntryId()).entries().stream()
+                    .filter(
+                        entry ->
+                            entry.payload() instanceof MessagePayload p
+                                && p.toolResultMetadata() != null)
+                    .map(entry -> ((MessagePayload) entry.payload()).toolResultMetadata().status())
+                    .toList();
+            assertEquals(
+                id.equals(fixture.parentThreadId())
+                    ? List.of(ToolResultStatus.CANCELLED, ToolResultStatus.CANCELLED)
+                    : List.of(
+                        stopReason == GenerationStopReason.COMPLETE
+                            ? ToolResultStatus.CANCELLED
+                            : ToolResultStatus.FAILED),
+                outcomes);
+          }
+          var job = tx.shellJobs().find(jobId).orElseThrow();
+          assertEquals(ShellJobStatus.RUNNING, job.status());
+          assertEquals(JobCancelReason.OWNER_STOPPED, job.cancelReason());
+          assertTrue(tx.work().find(jobWork).isPresent());
+          return null;
+        });
+  }
+
   private ThreadProcessor createThreadProcessor() {
     TurnResolver resolver =
         (threadId, rootSessionId, path, preparationJson) ->
@@ -277,10 +446,30 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
         new ThreadProcessorConfig(() -> Duration.ofSeconds(5), () -> new CompactionConfig(20_000)));
   }
 
+  private static boolean awaitAdvisoryWaiter(JdbcTemplate jdbc, int blockerPid)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (System.nanoTime() < deadline) {
+      if (Boolean.TRUE.equals(
+          jdbc.queryForObject(
+              """
+          select exists (select 1 from pg_locks
+              where locktype = 'advisory' and not granted and ? = any(pg_blocking_pids(pid)))
+          """,
+              Boolean.class,
+              blockerPid))) {
+        return true;
+      }
+      Thread.sleep(10);
+    }
+    return false;
+  }
+
   private static HarnessStore latchingTreeLockStore(
       HarnessStore delegate,
-      UUID targetRoot,
-      CountDownLatch treeLockedLatch,
+      Long targetRoot,
+      JdbcTemplate jdbc,
+      CompletableFuture<Integer> treeLockOwner,
       CountDownLatch canCommitLatch) {
     return (HarnessStore)
         Proxy.newProxyInstance(
@@ -300,7 +489,9 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                                   Object res = next.invoke();
                                   if ("threads.lockTree".equals(call.operation())
                                       && targetRoot.equals(call.argument(0))) {
-                                    treeLockedLatch.countDown();
+                                    treeLockOwner.complete(
+                                        jdbc.queryForObject(
+                                            "select pg_backend_pid()", Integer.class));
                                     try {
                                       if (!canCommitLatch.await(10, TimeUnit.SECONDS)) {
                                         throw new IllegalStateException(
@@ -337,13 +528,15 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                             WorkTargetType.THREAD, UUID.randomUUID(), Duration.ofSeconds(30), null))
             .orElseThrow();
 
-    CountDownLatch parentTreeLocked = new CountDownLatch(1);
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    var parentTreeLocked = new CompletableFuture<Integer>();
     CountDownLatch parentCanCommit = new CountDownLatch(1);
     CountDownLatch childProcessorStarted = new CountDownLatch(1);
     CountDownLatch childProcessorFinished = new CountDownLatch(1);
 
     HarnessStore latchingStore =
-        latchingTreeLockStore(store, fixture.parentThreadId(), parentTreeLocked, parentCanCommit);
+        latchingTreeLockStore(
+            store, fixture.parentThreadId(), jdbc, parentTreeLocked, parentCanCommit);
     HarnessRuntime latchingRuntime =
         new HarnessRuntime(
             latchingStore,
@@ -364,7 +557,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                               fixture.parentThreadId(), stopRequestId, fixture.parentVersion()))));
 
       // 等待父级 Stop 拿到 PG 树级 advisory lock
-      assertTrue(parentTreeLocked.await(10, TimeUnit.SECONDS));
+      int stopPid = parentTreeLocked.get(10, TimeUnit.SECONDS);
 
       // 线程 2：子级 ThreadProcessor 执行 claim，其内部 lockThreadWithParent 会尝试获取同一根节点的 tree lock
       Future<ThreadProcessResult> childFuture =
@@ -380,15 +573,15 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
 
       assertTrue(childProcessorStarted.await(10, TimeUnit.SECONDS));
 
-      // 关键断言：子级 processor 正在被 PostgreSQL advisory lock 阻塞，无法在短时间内完成
-      assertThrows(
-          TimeoutException.class,
-          () -> childFuture.get(150, TimeUnit.MILLISECONDS),
-          "Child processor must be blocked on PostgreSQL tree advisory lock held by parent stop transaction");
-      assertEquals(1L, childProcessorFinished.getCount(), "Child processor must still be waiting");
-
-      // 允许父级 Stop 事务提交
-      parentCanCommit.countDown();
+      try {
+        assertTrue(
+            awaitAdvisoryWaiter(jdbc, stopPid),
+            "Child processor must wait on Stop's PostgreSQL tree advisory lock");
+        assertEquals(
+            1L, childProcessorFinished.getCount(), "Child processor must still be waiting");
+      } finally {
+        parentCanCommit.countDown();
+      }
       StopResult stopResult = stopFuture.get(10, TimeUnit.SECONDS);
       assertNotNull(stopResult);
       assertFalse(stopResult.replayed());
@@ -662,7 +855,7 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                   ThreadState child = tx.threads().lock(fixture.childThreadId()).orElseThrow();
 
                   // 2. 插入部分 Entry
-                  UUID partialEntryId = tx.nextId();
+                  Long partialEntryId = tx.nextId();
                   tx.entries()
                       .insert(
                           new Entry(

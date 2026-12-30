@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.ide.browser;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.util.Objects;
@@ -40,8 +41,8 @@ public record IdeBrowserUseIntentQuery(
     return Uuids.parseCanonical(claimId, "claimId");
   }
 
-  public UUID user() {
-    return Uuids.parseCanonical(userId, "userId");
+  public Long user() {
+    return DecimalLongs.parsePositive(userId, "userId");
   }
 
   public static IdeBrowserUseIntentQuery of(
@@ -50,7 +51,7 @@ public record IdeBrowserUseIntentQuery(
       EnvironmentId environmentId,
       UUID viewId,
       UUID claimId,
-      UUID userId) {
+      Long userId) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(browserSessionId, "browserSessionId");
     Objects.requireNonNull(environmentId, "environmentId");

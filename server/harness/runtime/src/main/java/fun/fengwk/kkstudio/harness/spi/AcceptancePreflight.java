@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.harness.spi;
 
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 
-import java.util.UUID;
-
 /**
  * 用户消息接受前的窄 preflight 端口：在 store 事务内、幂等重放检查之后、任何 durable command 写入之前被调用（只对全新用户输入调用），返回最终持久化形态的
  * {@link AgentMessage}。命令的幂等键与请求指纹由调用方保留原值。
@@ -20,5 +18,5 @@ public interface AcceptancePreflight {
   /** 恒等 preflight：原样返回入参消息。 */
   AcceptancePreflight IDENTITY = (sessionId, message) -> message;
 
-  AgentMessage prepare(UUID sessionId, AgentMessage message);
+  AgentMessage prepare(Long sessionId, AgentMessage message);
 }

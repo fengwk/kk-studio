@@ -235,19 +235,17 @@ class ControlProtocolValidatorP2pTransferTest {
             ControlProtocolValidator.validate(
                 localTurnControl(
                     LocalTurnControl.newBuilder()
-                        .setRunId("turn-a")
+                        .setRunId(111L)
                         .setRequestId("request-a")
                         .setSteer(
-                            LocalTurnSteer.newBuilder()
-                                .setExecutionId("exec-a")
-                                .setInput("continue"))
+                            LocalTurnSteer.newBuilder().setExecutionId(9113L).setInput("continue"))
                         .build())));
     assertDoesNotThrow(
         () ->
             ControlProtocolValidator.validate(
                 localTurnResult(
                     LocalTurnResult.newBuilder()
-                        .setRunId("turn-a")
+                        .setRunId(111L)
                         .setRequestId("request-a")
                         .setControlReceiptJson("{\"accepted\":true}")
                         .build())));
@@ -255,7 +253,7 @@ class ControlProtocolValidatorP2pTransferTest {
         "localTurnResult.controlReceiptJson must be a JSON object",
         localTurnResult(
             LocalTurnResult.newBuilder()
-                .setRunId("turn-a")
+                .setRunId(111L)
                 .setRequestId("request-a")
                 .setControlReceiptJson("[]")
                 .build()));

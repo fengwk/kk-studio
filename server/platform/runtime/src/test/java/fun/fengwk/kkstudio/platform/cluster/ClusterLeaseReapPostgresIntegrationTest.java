@@ -17,6 +17,7 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentWorkRoutes;
@@ -49,8 +50,8 @@ import java.util.function.Supplier;
 class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
 
   private static final Duration LEASE = Duration.ofSeconds(45);
-  private static final UUID THREAD_ID = id(1);
-  private static final UUID ENVIRONMENT_ID = id(2);
+  private static final Long THREAD_ID = TestIds.id(1);
+  private static final Long ENVIRONMENT_ID = TestIds.id(2);
   private static final EnvironmentId ENVIRONMENT = EnvironmentId.of(ENVIRONMENT_ID);
 
   private JdbcClient jdbc;
@@ -75,18 +76,18 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
   @Test
   void reapsOldestBoundedRowsWithoutTouchingBusinessStateOrLiveOwners() {
     seedExpiredBatch(101, 230);
-    UUID environmentOwner = id(500);
-    UUID absentNode = id(501);
+    UUID environmentOwner = TestIds.key(500);
+    UUID absentNode = TestIds.key(501);
     seedNode(environmentOwner, -7400);
-    seedNode(id(502), -7200);
-    UUID withinGrace = id(504);
+    seedNode(TestIds.key(502), -7200);
+    UUID withinGrace = TestIds.key(504);
     seedNode(withinGrace, -30);
     seedSubscription(withinGrace, -30);
     seedSubscription(absentNode, 600);
-    seedSubscription(id(503), -7200);
+    seedSubscription(TestIds.key(503), -7200);
     seedEnvironmentConnection(environmentOwner, 3600);
 
-    UUID localNode = id(10);
+    UUID localNode = TestIds.key(10);
     AtomicLong clock = new AtomicLong();
     try (var context = new AnnotationConfigApplicationContext()) {
       context.registerBean(
@@ -100,14 +101,14 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       assertEquals(5, count("realtime_subscription"));
       assertEquals(6, count("cluster_node"));
       assertEquals(1, count("realtime_subscription where lease_until > statement_timestamp()"));
-      assertEquals(1, count("realtime_subscription where cluster_node_id = ?", id(101)));
-      assertEquals(1, count("realtime_subscription where cluster_node_id = ?", id(102)));
+      assertEquals(1, count("realtime_subscription where cluster_node_id = ?", TestIds.key(101)));
+      assertEquals(1, count("realtime_subscription where cluster_node_id = ?", TestIds.key(102)));
       assertEquals(1, count("realtime_subscription where cluster_node_id = ?", absentNode));
       assertEquals(1, count("realtime_subscription where cluster_node_id = ?", withinGrace));
       assertEquals(1, count("cluster_node where id = ?", withinGrace));
-      assertEquals(1, count("cluster_node where id = ?", id(101)));
-      assertEquals(1, count("cluster_node where id = ?", id(102)));
-      assertEquals(1, count("cluster_node where id = ?", id(103)));
+      assertEquals(1, count("cluster_node where id = ?", TestIds.key(101)));
+      assertEquals(1, count("cluster_node where id = ?", TestIds.key(102)));
+      assertEquals(1, count("cluster_node where id = ?", TestIds.key(103)));
       assertEquals(0, count("cluster_node where id = ?", environmentOwner));
       assertEquals(
           "retained",
@@ -151,8 +152,8 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     CountDownLatch allowCommit = new CountDownLatch(1);
     PlatformTransactionManager heldCommitManager =
         new CommitBarrier(dataSource, beforeCommit, allowCommit);
-    ClusterNodeLifecycle first = lifecycle(id(20), new AtomicLong(), heldCommitManager);
-    ClusterNodeLifecycle second = lifecycle(id(21), new AtomicLong());
+    ClusterNodeLifecycle first = lifecycle(TestIds.key(20), new AtomicLong(), heldCommitManager);
+    ClusterNodeLifecycle second = lifecycle(TestIds.key(21), new AtomicLong());
     ExecutorService workers = Executors.newFixedThreadPool(2);
     try {
       first.start();
@@ -166,11 +167,13 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
           128,
           count("realtime_subscription"),
           "second transaction should reap the two unlocked rows");
-      assertEquals(128, count("cluster_node where id >= ? and id <= ?", id(601), id(730)));
+      assertEquals(
+          128, count("cluster_node where id >= ? and id <= ?", TestIds.key(601), TestIds.key(730)));
       allowCommit.countDown();
       firstHeartbeat.get(5, TimeUnit.SECONDS);
       assertEquals(0, count("realtime_subscription"));
-      assertEquals(0, count("cluster_node where id >= ? and id <= ?", id(601), id(730)));
+      assertEquals(
+          0, count("cluster_node where id >= ? and id <= ?", TestIds.key(601), TestIds.key(730)));
     } finally {
       allowCommit.countDown();
       workers.shutdownNow();
@@ -178,8 +181,8 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
       second.stop();
     }
 
-    UUID renewedNode = id(700);
-    UUID unrelatedNode = id(701);
+    UUID renewedNode = TestIds.key(700);
+    UUID unrelatedNode = TestIds.key(701);
     seedNode(renewedNode, -7200);
     seedSubscription(renewedNode, -7200);
     seedNode(unrelatedNode, -7200);
@@ -200,7 +203,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
         statement.setObject(1, renewedNode);
         statement.executeUpdate();
       }
-      ClusterNodeLifecycle reaper = lifecycle(id(22), new AtomicLong());
+      ClusterNodeLifecycle reaper = lifecycle(TestIds.key(22), new AtomicLong());
       try {
         reaper.start();
         reaper.heartbeat().join();
@@ -218,8 +221,8 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
   /** 节点租约过期即回收，即使环境连接仍未过期；连接行保留，节点按同一 ID 重新登记后路由与实时订阅立即恢复。 */
   @Test
   void expiredNodeWithLiveConnectionIsReapedAndHeartbeatRestoresRouting() {
-    UUID nodeA = id(10);
-    UUID nodeB = id(810);
+    UUID nodeA = TestIds.key(10);
+    UUID nodeB = TestIds.key(810);
     ClusterProperties properties = properties();
     JdbcClusterNodeRegistry registryA = new JdbcClusterNodeRegistry(jdbc, nodeA, properties);
     JdbcClusterNodeRegistry registryB = new JdbcClusterNodeRegistry(jdbc, nodeB, properties);
@@ -306,8 +309,8 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     AtomicInteger resyncs = new AtomicInteger();
     CountDownLatch resyncStarted = new CountDownLatch(1);
     CountDownLatch continueResync = new CountDownLatch(1);
-    UUID nodeId = id(40);
-    UUID otherNode = id(900);
+    UUID nodeId = TestIds.key(40);
+    UUID otherNode = TestIds.key(900);
     RealtimeSubscriptionService subscriptions = subscriptions(nodeId, clock);
     ClusterNodeLifecycle lifecycle = lifecycle(nodeId, clock, subscriptions);
     seedNode(otherNode, 3600);
@@ -335,7 +338,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
                   + "where cluster_node_id = ?")
           .param(nodeId)
           .update();
-      ClusterNodeLifecycle reaper = lifecycle(id(41), new AtomicLong());
+      ClusterNodeLifecycle reaper = lifecycle(TestIds.key(41), new AtomicLong());
       try {
         reaper.start();
         reaper.heartbeat().join();
@@ -373,7 +376,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
    */
   @Test
   void subscriptionTableLockCannotHangHeartbeat() throws Exception {
-    ClusterNodeLifecycle lifecycle = lifecycle(id(50), new AtomicLong());
+    ClusterNodeLifecycle lifecycle = lifecycle(TestIds.key(50), new AtomicLong());
     ExecutorService worker = Executors.newSingleThreadExecutor();
     try (Connection blocker = newConnection()) {
       blocker.setAutoCommit(false);
@@ -479,7 +482,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
   }
 
   private void seedEnvironmentConnection(UUID owner, long secondsFromNow) {
-    UUID ownerUserId = EnvironmentTestFixtures.insertOwner(jdbcTemplate);
+    Long ownerUserId = EnvironmentTestFixtures.insertOwner(jdbcTemplate);
     jdbc.sql(
             """
         insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)
@@ -498,13 +501,13 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
             statement_timestamp() + (? * interval '1 second') - interval '1 minute',
             statement_timestamp() + (? * interval '1 second'))
         """)
-        .params(ENVIRONMENT_ID, owner, id(998), secondsFromNow, secondsFromNow)
+        .params(ENVIRONMENT_ID, owner, TestIds.key(998), secondsFromNow, secondsFromNow)
         .update();
   }
 
   private void seedThread() {
-    UUID session = id(3);
-    UUID entry = id(4);
+    Long session = TestIds.id(3);
+    Long entry = TestIds.id(4);
     jdbc.sql("insert into harness_session (id, title, created_at) values (?, 'lease-test', now())")
         .params(session)
         .update();
@@ -529,10 +532,6 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
 
   private long count(String relation, Object... parameters) {
     return jdbcTemplate.queryForObject("select count(*) from " + relation, Long.class, parameters);
-  }
-
-  private static UUID id(long value) {
-    return new UUID(0L, value);
   }
 
   private static final class CommitBarrier extends DataSourceTransactionManager {

@@ -147,7 +147,7 @@ class PostgresqlWorkNotificationTest {
     assertCaughtNotifyFailureRollsBackStaleCompletion();
   }
 
-  private void requestWork(UUID threadId, WorkTarget target) {
+  private void requestWork(Long threadId, WorkTarget target) {
     inTransaction(
         store,
         tx -> {

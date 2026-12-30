@@ -116,7 +116,7 @@ public class StorageUploadRepository {
   /**
    * 仅当上传仍处于未绑定且未被清理请求/claim 的 PENDING 状态时，单调记录已签发预签名 PUT 的最晚到期时刻。 调用方必须在本调用提交成功后才允许把预签名 URL 返回给客户端。
    */
-  public boolean recordPresignedPutExpiry(UUID id, Instant expiresAt) {
+  public boolean recordPresignedPutExpiry(Long id, Instant expiresAt) {
     Objects.requireNonNull(id, "id");
     Objects.requireNonNull(expiresAt, "expiresAt");
     return jdbcClient
@@ -138,12 +138,12 @@ public class StorageUploadRepository {
         == 1;
   }
 
-  public StorageUpload getById(UUID id) {
+  public StorageUpload getById(Long id) {
     return findOne(SELECT_BY_ID_SQL, id);
   }
 
   /** 按上传 ID 升序锁定给定行；空集合直接返回。 */
-  public List<StorageUpload> lockByIds(Collection<UUID> ids) {
+  public List<StorageUpload> lockByIds(Collection<Long> ids) {
     if (ids.isEmpty()) {
       return List.of();
     }
@@ -155,12 +155,12 @@ public class StorageUploadRepository {
   }
 
   /** 行级锁定读取（{@code for update}），用于 complete 绑定与 READY 消费。 */
-  public StorageUpload getByIdForUpdate(UUID id) {
+  public StorageUpload getByIdForUpdate(Long id) {
     return findOne(SELECT_BY_ID_SQL + " for update", id);
   }
 
   /** 仅锁定请求者自己的上传行，供免传复用与清理/消费串行化。 */
-  public StorageUpload getOwnedByIdForUpdate(UUID id, UUID ownerUserId) {
+  public StorageUpload getOwnedByIdForUpdate(Long id, Long ownerUserId) {
     return jdbcClient
         .sql(SELECT_BY_ID_SQL + " and owner_user_id = :ownerUserId for update")
         .param("id", id)
@@ -171,7 +171,7 @@ public class StorageUploadRepository {
   }
 
   /** CAS 标记显式清理请求；调用方必须在同一事务内按 READY 状态恰好 release 一次。 */
-  public boolean markCleanupRequested(UUID id, Instant requestedAt) {
+  public boolean markCleanupRequested(Long id, Instant requestedAt) {
     return jdbcClient
             .sql(
                 """
@@ -188,7 +188,7 @@ public class StorageUploadRepository {
   }
 
   /** 仅当仍未被清理请求/claim、且未过期（{@code created_at > expiryCutoff}）的 PENDING 时绑定 blob。 */
-  public boolean setBlobIdIfNull(UUID id, UUID blobId, Instant expiryCutoff) {
+  public boolean setBlobIdIfNull(Long id, Long blobId, Instant expiryCutoff) {
     return jdbcClient
             .sql(
                 """
@@ -214,18 +214,18 @@ public class StorageUploadRepository {
    * <p>{@code expiryCutoff} 是同一份 upload TTL 快照换算出的 {@code now - TTL}；{@code created_at <=
    * expiryCutoff} 即过期。
    */
-  public List<UUID> listCleanupCandidateIds(int limit, Instant now, Instant expiryCutoff) {
+  public List<Long> listCleanupCandidateIds(int limit, Instant now, Instant expiryCutoff) {
     return jdbcClient
         .sql(LIST_CLEANUP_CANDIDATES_SQL)
         .param("limit", limit)
         .param("now", PostgresJdbcTypes.toOffsetDateTime(now))
         .param("expiryCutoff", PostgresJdbcTypes.toOffsetDateTime(expiryCutoff))
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
   /** 按 id claim 指定清理事实；不能抢占有效 lease。 */
-  public StorageUpload claimById(UUID id, Instant now, Instant leaseUntil, UUID cleanupToken) {
+  public StorageUpload claimById(Long id, Instant now, Instant leaseUntil, UUID cleanupToken) {
     return jdbcClient
         .sql(CLAIM_BY_ID_SQL)
         .param("cleanupToken", cleanupToken)
@@ -238,7 +238,7 @@ public class StorageUploadRepository {
   }
 
   /** token-fenced 删除 PENDING 清理事实。 */
-  public boolean finalizePending(UUID id, UUID cleanupToken) {
+  public boolean finalizePending(Long id, UUID cleanupToken) {
     return jdbcClient
             .sql(
                 """
@@ -252,7 +252,7 @@ public class StorageUploadRepository {
   }
 
   /** token/blob-fenced 删除 READY 清理事实；成功后调用方在同一短事务 release blob。 */
-  public boolean finalizeReady(UUID id, UUID blobId, UUID cleanupToken) {
+  public boolean finalizeReady(Long id, Long blobId, UUID cleanupToken) {
     return jdbcClient
             .sql(
                 """
@@ -266,16 +266,16 @@ public class StorageUploadRepository {
         == 1;
   }
 
-  private StorageUpload findOne(String sql, UUID id) {
+  private StorageUpload findOne(String sql, Long id) {
     return jdbcClient.sql(sql).param("id", id).query(ROW_MAPPER).optional().orElse(null);
   }
 
   private static StorageUpload mapRow(ResultSet rs, int rowNum) throws SQLException {
     StorageUpload upload = new StorageUpload();
-    upload.setId(rs.getObject("id", UUID.class));
-    upload.setOwnerUserId(rs.getObject("owner_user_id", UUID.class));
-    upload.setCandidateBlobId(rs.getObject("candidate_blob_id", UUID.class));
-    upload.setBlobId(rs.getObject("blob_id", UUID.class));
+    upload.setId(rs.getObject("id", Long.class));
+    upload.setOwnerUserId(rs.getObject("owner_user_id", Long.class));
+    upload.setCandidateBlobId(rs.getObject("candidate_blob_id", Long.class));
+    upload.setBlobId(rs.getObject("blob_id", Long.class));
     upload.setFilename(rs.getString("filename"));
     upload.setDeclaredMediaType(rs.getString("declared_media_type"));
     upload.setDeclaredSize(rs.getLong("declared_size_bytes"));

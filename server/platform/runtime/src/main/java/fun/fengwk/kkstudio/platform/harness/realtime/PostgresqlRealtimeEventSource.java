@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
@@ -28,7 +27,7 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
 
   private static final Logger log = LoggerFactory.getLogger(PostgresqlRealtimeEventSource.class);
 
-  private final Map<UUID, List<Subscriber>> subscribersByThread = new HashMap<>();
+  private final Map<Long, List<Subscriber>> subscribersByThread = new HashMap<>();
   private final ReentrantLock lifecycleLock = new ReentrantLock();
 
   /**
@@ -47,7 +46,7 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
 
   @Override
   public AutoCloseable subscribe(
-      UUID threadId, Consumer<RealtimeEvent> onEvent, Runnable onResync) {
+      Long threadId, Consumer<RealtimeEvent> onEvent, Runnable onResync) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(onEvent, "onEvent");
     Objects.requireNonNull(onResync, "onResync");
@@ -156,7 +155,7 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
   }
 
   /** 仅在 lifecycleLock 内调用，复制目标 Thread 当前 subscriber 快照。 */
-  private List<Subscriber> snapshot(UUID threadId) {
+  private List<Subscriber> snapshot(Long threadId) {
     List<Subscriber> subscribers = subscribersByThread.get(threadId);
     if (subscribers == null) {
       return List.of();
@@ -251,7 +250,7 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
 
   private final class Subscriber {
 
-    private final UUID threadId;
+    private final Long threadId;
     private final Consumer<RealtimeEvent> onEvent;
     private final Runnable onResync;
     private final ReentrantLock callbackLock = new ReentrantLock();
@@ -261,7 +260,7 @@ public final class PostgresqlRealtimeEventSource implements RealtimeEventSource 
     private boolean closed;
     private int activeCallbacks;
 
-    private Subscriber(UUID threadId, Consumer<RealtimeEvent> onEvent, Runnable onResync) {
+    private Subscriber(Long threadId, Consumer<RealtimeEvent> onEvent, Runnable onResync) {
       this.threadId = threadId;
       this.onEvent = onEvent;
       this.onResync = onResync;

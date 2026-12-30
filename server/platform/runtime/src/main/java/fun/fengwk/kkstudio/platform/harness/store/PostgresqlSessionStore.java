@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.L
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Session 聚合的 PostgreSQL 实现。 */
 final class PostgresqlSessionStore implements SessionStore {
@@ -39,7 +38,7 @@ final class PostgresqlSessionStore implements SessionStore {
   }
 
   @Override
-  public Optional<Session> find(UUID id) {
+  public Optional<Session> find(Long id) {
     tx.checkOpen();
     return tx.queryOne(
         "select * from harness_session where id = ?", PostgresqlHarnessRows.SESSION, id);
@@ -65,7 +64,7 @@ final class PostgresqlSessionStore implements SessionStore {
   }
 
   @Override
-  public Optional<Session> lockForKeyShare(UUID id) {
+  public Optional<Session> lockForKeyShare(Long id) {
     tx.checkOpen();
     if (tx.isLocked(LockKey.session(id))) {
       return find(id);
@@ -81,7 +80,7 @@ final class PostgresqlSessionStore implements SessionStore {
   }
 
   @Override
-  public Optional<Session> lockForUpdate(UUID id) {
+  public Optional<Session> lockForUpdate(Long id) {
     tx.checkOpen();
     LockKey exclusive = new LockKey(LockRank.SESSION, "session-update:" + id, null);
     if (tx.isLocked(exclusive)) {
@@ -103,7 +102,7 @@ final class PostgresqlSessionStore implements SessionStore {
 
   /** 删除指定 Session 并从事务局部缓存中驱逐该 Session 的全部 EntryPath。 */
   @Override
-  public boolean delete(UUID sessionId) {
+  public boolean delete(Long sessionId) {
     tx.checkOpen();
     Objects.requireNonNull(sessionId, "sessionId");
     tx.entryPathCache().values().removeIf(path -> path.root().sessionId().equals(sessionId));

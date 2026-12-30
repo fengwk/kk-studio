@@ -8,7 +8,7 @@ export class Convergence {
     this.clearTimer(this.idle);
     this.idle = undefined;
     // A person deciding on a background task's request is not an idle runtime.
-    if (!this.waiting || this.running || !this.jobs.active.size || this.approvals?.size || this.disposed) return;
+    if (!this.waiting || this.running || !this.jobs.active.size || this.approvals?.size || this.disposed || this.stopping) return;
     this.idle = this.setTimer(async () => {
       this.stopping = true;
       try { await this.stopJobs('TIMED_OUT'); this.steps.close(false); this.finish({ kind: 'completed', code: 'idle_timeout' }); }
@@ -45,7 +45,7 @@ export class Convergence {
       return;
     }
     if (this.receiptPending || this.steps.pendingInputs) {
-      if (!this.grace) this.grace = this.setTimer(() => { this.grace = undefined; this.receiptPending = false; this.steps.settleInputs(); this.check(); }, this.graceMillis);
+      if (!this.grace) this.grace = this.setTimer(() => { this.grace = undefined; if (this.stopping) return; this.receiptPending = false; this.steps.settleInputs(); this.check(); }, this.graceMillis);
       return;
     }
     this.finish(this.outcome);

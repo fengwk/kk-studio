@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery;
 
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 @Component
 public class ExecutionThreadHistoryOperation implements ExecutionOperations.Operation {
@@ -34,8 +33,8 @@ public class ExecutionThreadHistoryOperation implements ExecutionOperations.Oper
   @Override
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 5)
   public ExecutionResult execute(Execution execution, List<String> args) {
-    UUID thread;
-    UUID anchor;
+    Long thread;
+    Long anchor;
     boolean around;
     boolean detail;
     int limit;

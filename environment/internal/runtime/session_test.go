@@ -183,7 +183,7 @@ func TestRuntimeSettingsAcceptEmptyHandshake(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.handleSettings(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err != nil {
+	if err := r.handleSettings(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err != nil {
 		t.Fatal(err)
 	}
 	if !r.bound {
@@ -194,7 +194,7 @@ func TestRuntimeSettingsAcceptEmptyHandshake(t *testing.T) {
 // Does not send READY until the first environment snapshot has finished applying.
 func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 	c := newTestConnection()
-	initial := freshRuntimeConfigForTest(t, "env")
+	initial := freshRuntimeConfigForTest(t, testEnvironmentID)
 	status := NewStatusTracker()
 	started, release := make(chan struct{}), make(chan struct{})
 	manager, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
@@ -214,12 +214,12 @@ func TestRuntimeSendsReadyAfterConfigurationApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer manager.Close()
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
 	wire := initialRuntimeConfig(t).ProtocolConfiguration()
-	configMessage := &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: wire}}}
+	configMessage := &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(1), Config: wire}}}
 	c.push(configMessage)
 	c.push(configMessage)
-	r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: fixedConnectionFactory{connection: c}, EnvironmentConfig: manager, Status: status})
+	r, err := NewRuntime(RuntimeOptions{EnvironmentID: testEnvironmentID, DaemonVersion: "1.0.0", Connections: fixedConnectionFactory{connection: c}, EnvironmentConfig: manager, Status: status})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestRuntimeAuthorityEpochAcrossReconnectGrace(t *testing.T) {
 			first, second := newTestConnection(), newTestConnection()
 			queueHandshake(first)
 			factory := &sequenceConnectionFactory{connections: []Connection{first, second}}
-			r, err := NewRuntime(RuntimeOptions{EnvironmentID: "env", Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env")})
+			r, err := NewRuntime(RuntimeOptions{EnvironmentID: testEnvironmentID, Connections: factory, InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 2 * time.Millisecond, EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -359,10 +359,10 @@ func TestRuntimeRejectsOtherEnvironmentScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := r.handleSettings(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err != nil {
+	if err := r.handleSettings(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}); err != nil {
 		t.Fatal(err)
 	}
-	err = r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT, EnvironmentId: stringPtr("another-env"), Payload: &protocol.Envelope_Heartbeat{Heartbeat: &protocol.Heartbeat{}}})
+	err = r.handle(context.Background(), &protocol.Envelope{MessageType: protocol.MessageType_HEARTBEAT, EnvironmentId: int64Ptr(testEnvironmentID + 1), Payload: &protocol.Envelope_Heartbeat{Heartbeat: &protocol.Heartbeat{}}})
 	if err == nil || err.Error() != "envelope is bound to a different environment" {
 		t.Fatalf("unexpected scope mismatch result: %v", err)
 	}
@@ -375,9 +375,9 @@ func TestRuntimeExecutesInvocation(t *testing.T) {
 	options.Connections = fixedConnectionFactory{connection: c}
 	options.DaemonVersion = "1.0.0"
 	initial := options.EnvironmentConfig.Current()
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ProtocolConfiguration()}}})
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: stringPtr("env"), InvocationId: stringPtr("123e4567-e89b-42d3-a456-426614174000"), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{"ok":true}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(initial.ConfigVersion), Config: initial.ProtocolConfiguration()}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_INVOKE, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr("123e4567-e89b-42d3-a456-426614174000"), Payload: &protocol.Envelope_Invoke{Invoke: &protocol.Invoke{CapabilityId: stringPtr("echo"), ArgumentsJson: stringPtr(`{"ok":true}`), TimeoutMillis: int64Ptr(0), MaxOutputBytes: int64Ptr(1024), ImageInputTier: imageTierPtr(protocol.ImageInputTier_P720)}}})
 	options.Capabilities = map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 		if !json.Valid(call.Arguments) {
 			t.Fatal("arguments were not JSON")

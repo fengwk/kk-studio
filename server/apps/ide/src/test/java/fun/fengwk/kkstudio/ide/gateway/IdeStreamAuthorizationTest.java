@@ -45,8 +45,7 @@ import java.util.function.Consumer;
 /** Tests authorization review and the effect of revocation on active exchanges. */
 @Timeout(value = 15, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class IdeStreamAuthorizationTest {
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final String CHAT_SPACE_ACCESS = "chat_space_access";
 
   @Test

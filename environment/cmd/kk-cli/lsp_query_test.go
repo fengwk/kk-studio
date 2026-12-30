@@ -7,6 +7,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -20,7 +21,7 @@ func TestLSPQueryCLI(t *testing.T) {
 	registry := new(executionipc.Registry)
 	requests := make(chan executionipc.Request, 1)
 	server, err := executionipc.Listen(registry, func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		if request.Args[1] == "0" {
+		if slices.Contains(request.Args, "2") && request.Operation == executionipc.LSPGotoDefinition {
 			return nil, executionipc.Diagnostic("line must be a positive integer")
 		}
 		requests <- request
@@ -37,7 +38,7 @@ func TestLSPQueryCLI(t *testing.T) {
 		err := run(t.Context(), append([]string{"lsp"}, args...), &out, nil)
 		return out.String(), err
 	}
-	if out, err := invoke("goto-definition", "main.go", "1"); out != "" || !errors.Is(err, executionipc.ErrExecutionRequired) {
+	if out, err := invoke("goto-definition", "main.go", "--line", "1"); out != "" || !errors.Is(err, executionipc.ErrExecutionRequired) {
 		t.Fatalf("without handle: output=%q error=%v, want execution required", out, err)
 	}
 	identity := executionipc.Identity{ExecutionID: "execution", ControlID: "turn", CWD: t.TempDir()}
@@ -52,11 +53,10 @@ func TestLSPQueryCLI(t *testing.T) {
 		op   executionipc.Operation
 		want []string
 	}{
-		{[]string{"goto-definition", "main.go", "1"}, executionipc.LSPGotoDefinition, []string{filepath.Join(cwd, "main.go"), "1"}},
-		{[]string{"workspace-symbols", "main.go", "-name", "0"}, executionipc.LSPWorkspaceSymbols, []string{filepath.Join(cwd, "main.go"), "-name", "0"}},
-		{[]string{"java-decompile", "Main.java", "Foo.class"}, executionipc.LSPJavaDecompile, []string{filepath.Join(cwd, "Main.java"), filepath.Join(cwd, "Foo.class")}},
-		{[]string{"java-decompile", "Main.java", "file:///Foo.class"}, executionipc.LSPJavaDecompile, []string{filepath.Join(cwd, "Main.java"), "file:///Foo.class"}},
-		{[]string{"java-decompile", "Main.java", jdtResult}, executionipc.LSPJavaDecompile, []string{filepath.Join(cwd, "Main.java"), jdtResult}},
+		{[]string{"goto-definition", "main.go", "--line", "1"}, executionipc.LSPGotoDefinition, []string{filepath.Join(cwd, "main.go"), "--line", "1"}},
+		{[]string{"workspace-symbols", "main.go", "--query", "-name"}, executionipc.LSPWorkspaceSymbols, []string{filepath.Join(cwd, "main.go"), "--limit", "20", "--query", "-name"}},
+		{[]string{"java-decompile", "Main.java", "--target", "Foo.class"}, executionipc.LSPJavaDecompile, []string{filepath.Join(cwd, "Main.java"), "--target", filepath.Join(cwd, "Foo.class")}},
+		{[]string{"java-decompile", "Main.java", "--target", jdtResult}, executionipc.LSPJavaDecompile, []string{filepath.Join(cwd, "Main.java"), "--target", jdtResult}},
 	} {
 		if out, err := invoke(tc.args...); out != "result\nsecond line\n" || err != nil {
 			t.Fatalf("%v: output=%q error=%v", tc.args, out, err)
@@ -65,11 +65,14 @@ func TestLSPQueryCLI(t *testing.T) {
 			t.Fatalf("%v: request=%+v, want %s %v", tc.args, got, tc.op, tc.want)
 		}
 	}
-	if out, err := invoke("goto-definition", "main.go", "0"); out != "" || err == nil || err.Error() != "line must be a positive integer" {
-		t.Fatalf("rejected line: output=%q error=%v, want the Daemon's diagnostic", out, err)
+	if out, err := invoke("goto-definition", "main.go", "--line", "0"); out != "" || err == nil || !strings.HasPrefix(err.Error(), "usage:") {
+		t.Fatalf("rejected line: output=%q error=%v, want local syntax rejection", out, err)
+	}
+	if out, err := invoke("goto-definition", "main.go", "--line", "2"); out != "" || err == nil || err.Error() != "line must be a positive integer" {
+		t.Fatalf("daemon diagnostic: output=%q error=%v", out, err)
 	}
 	revoke()
-	if out, err := invoke("goto-definition", "main.go", "1"); out != "" || !errors.Is(err, executionipc.ErrExecutionRequired) {
+	if out, err := invoke("goto-definition", "main.go", "--line", "1"); out != "" || !errors.Is(err, executionipc.ErrExecutionRequired) {
 		t.Fatalf("revoked handle: output=%q error=%v, want execution required", out, err)
 	}
 }

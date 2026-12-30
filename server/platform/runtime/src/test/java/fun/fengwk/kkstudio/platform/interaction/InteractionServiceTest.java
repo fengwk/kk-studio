@@ -27,13 +27,12 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 /** 人工交互写入必须先锁 Chat Space 回合授权，再调用 turn-scoped Runtime API。 */
 class InteractionServiceTest {
 
-  private static UUID id(long value) {
-    return new UUID(0L, value);
+  private static Long id(long value) {
+    return (value);
   }
 
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(id(1), StudioRole.USER);
@@ -100,7 +99,7 @@ class InteractionServiceTest {
   /** Missing resources fail before acquiring authorization locks or invoking the Runtime write. */
   @Test
   void missingThreadFailsBeforeWrites() {
-    UUID threadId = id(999);
+    Long threadId = id(999);
     when(runtime.findRootThreadId(threadId)).thenReturn(Optional.empty());
     TurnToolInputSubmissionCommand submit =
         new TurnToolInputSubmissionCommand(

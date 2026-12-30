@@ -11,7 +11,7 @@ import java.util.List;
 /** Rejection cases pin the protocol validator's concrete errors for malformed messages. */
 class ControlProtocolValidatorRejectionTest {
 
-  private static final String ENVIRONMENT_ID = ControlProtocolFixtures.ENVIRONMENT_ID;
+  private static final Long ENVIRONMENT_ID = ControlProtocolFixtures.ENVIRONMENT_ID;
 
   private static Envelope.Builder envelope(MessageType type) {
     return Envelope.newBuilder().setMessageType(type).setEnvironmentId(ENVIRONMENT_ID);
@@ -38,9 +38,9 @@ class ControlProtocolValidatorRejectionTest {
             .addOperations(
                 EnvOperationKey.newBuilder()
                     .setKind(EnvOperationKey.Kind.EXEC)
-                    .setOperationId(id)
-                    .setSourceExecutionId(id)
-                    .setControlId(id));
+                    .setOperationId(3L)
+                    .setSourceExecutionId(4L)
+                    .setControlId(5L));
     var envelope = envelope(MessageType.ENV_OPERATION_RECEIPT_QUERY);
     assertDoesNotThrow(
         () ->
@@ -48,25 +48,19 @@ class ControlProtocolValidatorRejectionTest {
     assertDoesNotThrow(
         () ->
             ControlProtocolValidator.validate(
-                envelope.setEnvOperationReceiptQuery(query.addSettleOperationIds(id)).build()));
+                envelope.setEnvOperationReceiptQuery(query.addSettleOperationIds(3L)).build()));
     String error = "invalid or duplicate env operation settle ID";
     assertRejected(
-        error, envelope.setEnvOperationReceiptQuery(query.addSettleOperationIds(id)).build());
+        error, envelope.setEnvOperationReceiptQuery(query.addSettleOperationIds(3L)).build());
     assertRejected(
         error,
         envelope
-            .setEnvOperationReceiptQuery(
-                query
-                    .clearSettleOperationIds()
-                    .addSettleOperationIds("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"))
+            .setEnvOperationReceiptQuery(query.clearSettleOperationIds().addSettleOperationIds(0L))
             .build());
     assertRejected(
         error,
         envelope
-            .setEnvOperationReceiptQuery(
-                query
-                    .clearSettleOperationIds()
-                    .addSettleOperationIds("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"))
+            .setEnvOperationReceiptQuery(query.clearSettleOperationIds().addSettleOperationIds(6L))
             .build());
   }
 
@@ -128,7 +122,7 @@ class ControlProtocolValidatorRejectionTest {
   }
 
   private static LocalTurnControl.Builder localAction() {
-    return LocalTurnControl.newBuilder().setRunId("turn-a").setRequestId("request-a");
+    return LocalTurnControl.newBuilder().setRunId(111L).setRequestId("request-a");
   }
 
   @Test
@@ -141,8 +135,8 @@ class ControlProtocolValidatorRejectionTest {
     assertDoesNotThrow(() -> ControlProtocolValidator.validate(localTurnControl(valid)));
 
     assertRejected(
-        "localTurnControl.listModels must not declare runId",
-        localTurnControl(valid.toBuilder().setRunId("turn-a").build()));
+        "localTurnControl query must not declare runId",
+        localTurnControl(valid.toBuilder().setRunId(111L).build()));
     assertRejected(
         "localTurnControl.listModels.cwd must be an absolute path",
         localTurnControl(
@@ -163,7 +157,7 @@ class ControlProtocolValidatorRejectionTest {
             ControlProtocolValidator.validate(
                 envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(valid).build()));
 
-    LocalTurnResult withRunId = valid.toBuilder().setRunId("turn-a").build();
+    LocalTurnResult withRunId = valid.toBuilder().setRunId(111L).build();
     assertRejected(
         "localTurnResult must not declare runId for query result",
         envelope(MessageType.LOCAL_TURN_RESULT).setLocalTurnResult(withRunId).build());
@@ -186,7 +180,7 @@ class ControlProtocolValidatorRejectionTest {
         () ->
             ControlProtocolValidator.validate(
                 envelope(MessageType.LOCAL_TURN_RESULT)
-                    .setLocalTurnResult(failure.setRunId("turn-a"))
+                    .setLocalTurnResult(failure.setRunId(111L))
                     .build()));
   }
 
@@ -211,23 +205,23 @@ class ControlProtocolValidatorRejectionTest {
 
     // Every action requires its identifying fields; an authorization timestamp must be positive.
     assertRejected(
-        "localTurnControl.abort.executionId must not be blank",
+        "localTurnControl.abort.executionId must be present and in 1..9223372036854775807",
         localTurnControl(localAction().setAbort(LocalTurnAbort.getDefaultInstance()).build()));
     assertRejected(
-        "localTurnControl.steer.executionId must not be blank",
+        "localTurnControl.steer.executionId must be present and in 1..9223372036854775807",
         localTurnControl(localAction().setSteer(LocalTurnSteer.getDefaultInstance()).build()));
 
     LocalLaunchAuthorization invalidTimestamp =
         LocalLaunchAuthorization.newBuilder()
-            .setControlId("66666666-6666-4666-8666-666666666666")
-            .setExecutionId("55555555-5555-4555-8555-555555555555")
+            .setControlId(9109L)
+            .setExecutionId(9110L)
             .setDaemonInstanceId("33333333-3333-4333-8333-333333333333")
             .setRouteGeneration("44444444-4444-4444-8444-444444444444")
             .setIssuedAtMillis(0)
             .build();
-    for (String controlId : List.of("", "not-a-uuid", "66666666-6666-4666-8666-66666666666A")) {
+    for (long controlId : List.of(0L, -1L, Long.MIN_VALUE)) {
       assertRejected(
-          "localTurnControl.start.authorization.controlId must be a canonical lowercase UUID",
+          "localTurnControl.start.authorization.controlId must be present and in 1..9223372036854775807",
           localTurnControl(
               localAction()
                   .setStart(
@@ -266,7 +260,10 @@ class ControlProtocolValidatorRejectionTest {
 
     assertRejected(
         "invoke.execution.cwd must be an absolute path",
-        invoke.toBuilder().setInvoke(scoped).build());
+        invoke.toBuilder()
+            .setInvocationId(ControlProtocolFixtures.EXECUTION_ID.toString())
+            .setInvoke(scoped)
+            .build());
   }
 
   @Test
@@ -277,15 +274,13 @@ class ControlProtocolValidatorRejectionTest {
         localTurnControl(
             localAction()
                 .setSteer(
-                    LocalTurnSteer.newBuilder()
-                        .setExecutionId("55555555-5555-4555-8555-555555555555")
-                        .setInput("x".repeat(65537)))
+                    LocalTurnSteer.newBuilder().setExecutionId(9110L).setInput("x".repeat(65537)))
                 .build()));
 
     // Unknown enum numbers must be rejected even when correlation identifiers are present.
     LocalTurnResult unknownState =
         LocalTurnResult.newBuilder()
-            .setRunId("turn-a")
+            .setRunId(111L)
             .setRequestId("request-a")
             .setStateValue(999)
             .build();
@@ -334,7 +329,10 @@ class ControlProtocolValidatorRejectionTest {
             .build();
     assertRejected(
         "invoke.execution is only valid for process.exec",
-        invoke.toBuilder().setInvoke(invalidCombination).build());
+        invoke.toBuilder()
+            .setInvocationId(ControlProtocolFixtures.EXECUTION_ID.toString())
+            .setInvoke(invalidCombination)
+            .build());
 
     // A result with an operation id still needs a recognized lifecycle phase.
     UpdateResult unknownPhase =

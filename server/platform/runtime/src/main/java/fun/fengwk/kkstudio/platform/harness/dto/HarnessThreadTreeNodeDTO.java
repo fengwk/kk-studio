@@ -23,7 +23,7 @@ public class HarnessThreadTreeNodeDTO {
   /** 冻结执行身份对应的环境名；内置 Agent 为 null。 */
   private @Nullable String agentEnvironmentName;
 
-  /** Thread 主键：canonical UUID string。 */
+  /** Thread 主键：规范正十进制字符串。 */
   private String threadId;
 
   /** Thread 创建时确定的用途。 */

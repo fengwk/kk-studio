@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 等待环境候选：按 {@code (真实执行根, 所需环境)} 聚合的一组待领取 TOOL 调用；环境是否在线由调用方判断。
@@ -16,13 +15,19 @@ import java.util.UUID;
  * <p>候选只描述调用已 READY、TOOL Work 已到期且无有效执行 lease，不判断环境是否在线。
  */
 public record PendingEnvironmentWait(
-    UUID rootThreadId,
+    Long rootThreadId,
     EnvironmentId environmentId,
     Instant representativeCreatedAt,
-    UUID representativeInvocationId,
+    Long representativeInvocationId,
     int waitingCount) {
 
   public PendingEnvironmentWait {
+    if (rootThreadId != null && rootThreadId <= 0) {
+      throw new IllegalArgumentException("rootThreadId must be positive");
+    }
+    if (representativeInvocationId != null && representativeInvocationId <= 0) {
+      throw new IllegalArgumentException("representativeInvocationId must be positive");
+    }
     Objects.requireNonNull(rootThreadId, "rootThreadId");
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(representativeCreatedAt, "representativeCreatedAt");

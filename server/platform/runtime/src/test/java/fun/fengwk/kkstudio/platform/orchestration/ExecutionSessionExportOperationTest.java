@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import static fun.fengwk.kkstudio.platform.orchestration.OrchestrationTestIds.nextId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -47,27 +48,26 @@ import java.util.UUID;
 class ExecutionSessionExportOperationTest {
   @Test
   void markdownUsesVisiblePayloadAndContainsOnlyTheCapturedPrefix() {
-    UUID session = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    Entry root =
-        new Entry(UUID.randomUUID(), session, null, new RootPayload(settings()), Instant.EPOCH);
+    Long session = nextId();
+    Long threadId = nextId();
+    Entry root = new Entry(nextId(), session, null, new RootPayload(settings()), Instant.EPOCH);
     Entry system =
         new Entry(
-            UUID.randomUUID(),
+            nextId(),
             session,
             root.id(),
             new SystemPayload(Map.of("1-role", "private SYSTEM text"), List.of(), List.of(), true),
             Instant.EPOCH);
     Entry user =
         new Entry(
-            UUID.randomUUID(),
+            nextId(),
             session,
             system.id(),
             new MessagePayload(AgentMessage.user("visible text"), null, null),
             Instant.EPOCH.plusSeconds(1));
     Entry assistant =
         new Entry(
-            UUID.randomUUID(),
+            nextId(),
             session,
             user.id(),
             new MessagePayload(
@@ -88,7 +88,7 @@ class ExecutionSessionExportOperationTest {
             Instant.EPOCH.plusSeconds(2));
     Entry toolEntry =
         new Entry(
-            UUID.randomUUID(),
+            nextId(),
             session,
             assistant.id(),
             new MessagePayload(
@@ -106,7 +106,7 @@ class ExecutionSessionExportOperationTest {
                             "{}"))),
                 null,
                 new ToolResultMetadata(
-                    UUID.randomUUID(), assistant.id(), 0, ToolResultStatus.SUCCEEDED, null, null)),
+                    nextId(), assistant.id(), 0, ToolResultStatus.SUCCEEDED, null, null)),
             Instant.EPOCH.plusSeconds(3));
     ThreadState thread =
         new ThreadState(
@@ -128,15 +128,7 @@ class ExecutionSessionExportOperationTest {
             Instant.EPOCH);
 
     var execution =
-        new Execution(
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            session,
-            threadId,
-            UUID.randomUUID(),
-            UUID.randomUUID(),
-            "/work");
+        new Execution(nextId(), nextId(), nextId(), session, threadId, nextId(), nextId(), "/work");
     var histories = mock(ExecutionSessionHistory.class);
     when(histories.fixedSessionHistories(execution, session))
         .thenReturn(
@@ -188,8 +180,6 @@ class ExecutionSessionExportOperationTest {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings(
-        UUID.nameUUIDFromBytes("agent".getBytes(StandardCharsets.UTF_8)),
-        new ExecutionSelection("local", "{}"));
+    return new BranchSettings(nextId(), new ExecutionSelection("local", "{}"));
   }
 }

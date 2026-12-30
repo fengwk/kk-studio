@@ -6,7 +6,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.catalog.ProviderService;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentNameReference;
@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.UUID;
 
 /** Applies a create-only plan atomically using the interactive write services. */
 @AllArgsConstructor
@@ -57,7 +56,7 @@ public class ConfigSyncApplier {
   private final PluginConfigurationService pluginConfigurationService;
 
   @Transactional
-  public void apply(UUID ownerUserId, ConfigSyncPlan plan) {
+  public void apply(Long ownerUserId, ConfigSyncPlan plan) {
     jdbcClient
         .sql("select true from pg_advisory_xact_lock(?::int, ?::int)")
         .param(IMPORT_LOCK_NAMESPACE)
@@ -90,7 +89,7 @@ public class ConfigSyncApplier {
   }
 
   /** Lock pre-existing Agent dependencies of the whole plan before Provider or Model writes. */
-  private void lockExistingAgents(UUID ownerUserId, ConfigSyncPlan plan) {
+  private void lockExistingAgents(Long ownerUserId, ConfigSyncPlan plan) {
     Set<String> importedNames = new HashSet<>();
     Set<String> referencedNames = new LinkedHashSet<>();
     for (var spec : plan.agents()) {
@@ -100,7 +99,7 @@ public class ConfigSyncApplier {
     referencedNames.removeIf(
         name -> importedNames.contains(ConfigSyncRefs.nameKey(ConfigSyncKind.AGENTS, name)));
 
-    Map<UUID, Agent> existingById = new HashMap<>();
+    Map<Long, Agent> existingById = new HashMap<>();
     for (String name : referencedNames) {
       Agent candidate =
           agentRepository.getByReference(ownerUserId, AgentNameReference.fromKey(name));
@@ -110,7 +109,7 @@ public class ConfigSyncApplier {
       existingById.put(candidate.id(), candidate);
     }
     List<Agent> existing = new ArrayList<>(existingById.values());
-    existing.sort(Comparator.comparing(Agent::id, UuidOrder.COMPARATOR));
+    existing.sort(Comparator.comparing(Agent::id));
     for (Agent candidate : existing) {
       Agent locked = agentRepository.getByIdForUpdate(ownerUserId, candidate.id());
       if (locked == null || locked.deleted()) {
@@ -120,7 +119,7 @@ public class ConfigSyncApplier {
   }
 
   /** Successive create calls must reuse the same ordered locks for existing Models and Groups. */
-  private void lockExistingModels(UUID ownerUserId, ConfigSyncPlan plan) {
+  private void lockExistingModels(Long ownerUserId, ConfigSyncPlan plan) {
     Set<String> imported = new HashSet<>();
     Set<String> references = new LinkedHashSet<>();
     for (var model : plan.models()) {
@@ -145,7 +144,7 @@ public class ConfigSyncApplier {
   }
 
   /** Acquire referenced Provider locks in name order before model writes. */
-  private void applyProviders(UUID ownerUserId, ConfigSyncPlan plan) {
+  private void applyProviders(Long ownerUserId, ConfigSyncPlan plan) {
     Map<String, ConfigSyncParser.ProviderSpec> targets = new TreeMap<>();
     for (var spec : plan.providers()) {
       targets.put(spec.name(), spec);
@@ -165,9 +164,9 @@ public class ConfigSyncApplier {
   }
 
   /** Only rows inserted in this transaction are eligible for edge updates. */
-  private void applyAgents(UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
-    Map<String, UUID> environmentIds = resolveEnvironmentIds(ownerUserId, agents);
-    Map<String, UUID> skillIds = lockSkills(ownerUserId, agents);
+  private void applyAgents(Long ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
+    Map<String, Long> environmentIds = resolveEnvironmentIds(ownerUserId, agents);
+    Map<String, Long> skillIds = lockSkills(ownerUserId, agents);
     for (var spec : agents) {
       AgentCreateDTO create = new AgentCreateDTO();
       copyAgent(ownerUserId, spec, create, environmentIds, skillIds);
@@ -205,34 +204,35 @@ public class ConfigSyncApplier {
   /**
    * Lock the skills of all imported Agents at once so successive creates cannot lock out of order.
    */
-  private Map<String, UUID> lockSkills(UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
+  private Map<String, Long> lockSkills(Long ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
     Set<String> names = new LinkedHashSet<>();
     agents.forEach(spec -> names.addAll(spec.skillNames()));
-    Map<String, UUID> ids = agentRepository.lockSkillsByName(ownerUserId, names);
+    Map<String, Long> ids = agentRepository.lockSkillsByName(ownerUserId, names);
     if (!ids.keySet().containsAll(names)) {
       throw DomainException.notFound("skill");
     }
     return ids;
   }
 
-  private Map<String, UUID> resolveEnvironmentIds(
-      UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
+  private Map<String, Long> resolveEnvironmentIds(
+      Long ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
     if (agents.stream().noneMatch(spec -> spec.environmentName() != null)) {
       return Map.of();
     }
-    Map<String, UUID> ids = new HashMap<>();
+    Map<String, Long> ids = new HashMap<>();
     for (EnvironmentDTO environment : environmentService.list(ownerUserId)) {
-      ids.put(environment.getName(), UUID.fromString(environment.getId()));
+      ids.put(
+          environment.getName(), DecimalLongs.parsePositive(environment.getId(), "environmentId"));
     }
     return ids;
   }
 
   private void copyAgent(
-      UUID ownerUserId,
+      Long ownerUserId,
       ConfigSyncParser.AgentSpec spec,
       AgentEditablePropertiesDTO target,
-      Map<String, UUID> environmentIds,
-      Map<String, UUID> skillIds) {
+      Map<String, Long> environmentIds,
+      Map<String, Long> skillIds) {
     AgentEditablePropertiesDTO source = spec.properties();
     target.setDescription(source.getDescription());
     target.setDriver(source.getDriver());
@@ -248,7 +248,7 @@ public class ConfigSyncApplier {
     target.setNativeAgent(source.getNativeAgent());
     target.setLaunchArgs(source.getLaunchArgs());
     if (spec.environmentName() != null) {
-      UUID environmentId = environmentIds.get(spec.environmentName());
+      Long environmentId = environmentIds.get(spec.environmentName());
       if (environmentId == null) {
         throw DomainException.validation("agent", "portable environment reference is not active");
       }

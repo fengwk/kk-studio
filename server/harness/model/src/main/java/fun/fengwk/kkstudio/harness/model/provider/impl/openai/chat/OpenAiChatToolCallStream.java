@@ -54,9 +54,9 @@ final class OpenAiChatToolCallStream {
   }
 
   private void mergeFragment(int wireIndex, JsonNode fragment) {
-    JsonNode nativeSlot = nativeMessage.toolCall(wireIndex);
+    JsonNode nativeSlot = nativeMessage.mergeToolCall(wireIndex, fragment);
     // type=function 可以先于 function 对象到达；无已知 function 意图的调用只保留原生事实。
-    if (!carriesFunctionIntent(nativeSlot) || carriesNonFunctionType(fragment)) {
+    if (carriesNonFunctionType(nativeSlot)) {
       return;
     }
     ToolCallBuilder builder = builders.get(wireIndex);
@@ -65,10 +65,6 @@ final class OpenAiChatToolCallStream {
     } else {
       appendFragment(builder, fragment);
     }
-  }
-
-  private static boolean carriesFunctionIntent(JsonNode nativeSlot) {
-    return nativeSlot != null && !carriesNonFunctionType(nativeSlot);
   }
 
   private static boolean carriesNonFunctionType(JsonNode slot) {

@@ -105,27 +105,31 @@ func (s *Service) revokeViewAccess(ctx context.Context, command *protocol.IdeCom
 
 	s.mu.Lock()
 	view := s.views[viewID]
-	if view == nil || view.browserSession != browserSession || view.bindingEpoch != command.GetBindingEpoch() || view.accessRevoking {
+	if view == nil || view.browserSession != browserSession ||
+		(view.bindingEpoch != command.GetBindingEpoch() && view.revokedFromEpoch != command.GetBindingEpoch()) {
 		snapshot := s.snapshotLocked()
 		s.mu.Unlock()
 		return successSnapshot(snapshot), nil
 	}
-	if _, err := s.commitRevisionLocked(); err != nil {
-		s.mu.Unlock()
-		return nil, err
-	}
-	// Fence user access and leases before waiting for any in-flight view operation.
-	// Keep the internal bridge available to prove that cleanup will not lose drafts.
-	view.accessRevoking = true
-	s.clearExpiryLocked(view)
-	if view.nativeCloseCancel != nil {
-		view.nativeCloseCancel(errIDEAccessRevoked)
-		view.nativeCloseCancel = nil
-	}
-	for stream := range view.streams {
-		if stream.epoch == view.bindingEpoch {
+	// Fence access before waiting for any in-flight operation. A later explicit
+	// revocation may continue an incomplete cleanup, but cannot restore access.
+	if !view.accessRevoking {
+		if _, err := s.commitRevisionLocked(); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+		view.accessRevoking = true
+		view.revokedFromEpoch = command.GetBindingEpoch()
+		s.clearExpiryLocked(view)
+		if view.nativeCloseCancel != nil {
+			view.nativeCloseCancel(errIDEAccessRevoked)
+			view.nativeCloseCancel = nil
+		}
+		for stream := range view.streams {
 			stream.cancel()
 		}
+		s.resolver.UnbindView(viewID, view.bindingEpoch)
+		s.bridge.ReleaseBinding(viewID, view.bindingEpoch)
 	}
 	s.mu.Unlock()
 
@@ -149,21 +153,15 @@ func (s *Service) revokeViewAccess(ctx context.Context, command *protocol.IdeCom
 	s.mu.Unlock()
 
 	s.resolver.UnbindView(viewID, epoch)
-	cleanup := func(cause error) (*protocol.IdeResult, error) {
-		s.bridge.Revoke(viewID, epoch)
-		s.emit(IdeServiceEvent{Kind: "cleanup-failed", ViewID: viewID, Message: SafeMessage(cause)})
-		return nil, cause
-	}
+	s.bridge.ReleaseBinding(viewID, epoch)
 	if err := s.waitViewStreams(ctx, view); err != nil {
-		return cleanup(err)
+		return nil, s.cleanupFailed(view, err)
 	}
-	if _, err := s.snapshotRecovery(ctx, view, true); err != nil {
-		return cleanup(err)
+	if !view.recoveryConfirmed && !view.nativeClosed {
+		if _, err := s.snapshotRecovery(ctx, view, true); err != nil {
+			return nil, s.cleanupFailed(view, err)
+		}
+		view.recoveryConfirmed = true
 	}
-	s.bridge.Revoke(viewID, epoch)
-	result, err := s.finishClose(ctx, view, ManagedViewCloseExpired)
-	if err != nil {
-		return nil, err
-	}
-	return result, nil
+	return s.finishClose(ctx, view, ManagedViewCloseExpired)
 }

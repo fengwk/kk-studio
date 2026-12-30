@@ -8,6 +8,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.util.Objects;
@@ -18,7 +19,7 @@ import java.util.UUID;
  * {@code harness_stream_catchup} 专用通知的严格 JSON codec。
  *
  * <p>Envelope 只包含产生请求的节点与精确追帧目标：{@code originNodeId}、{@code threadId}、{@code invocationId}、{@code
- * attempt}。任何额外/缺失字段、重复键、尾随 token、非 canonical UUID 或非正整数 attempt 都被拒绝；编码结果也是固定的 canonical
+ * attempt}。任何额外/缺失字段、重复键、尾随 token、非 规范正十进制字符串 或非正整数 attempt 都被拒绝；编码结果也是固定的 canonical
  * JSON，供接收方做逐字节回环判定。
  */
 public final class HarnessStreamCatchupNotificationCodec {
@@ -57,13 +58,19 @@ public final class HarnessStreamCatchupNotificationCodec {
     Envelope envelope =
         new Envelope(
             requiredCanonicalUuid(node, "originNodeId"),
-            requiredCanonicalUuid(node, "threadId"),
-            requiredCanonicalUuid(node, "invocationId"),
+            requiredEntityId(node, "threadId"),
+            requiredEntityId(node, "invocationId"),
             JsonCodecSupport.requiredPositiveInt(node, "attempt", "stream catchup notification"));
     if (!encode(envelope).equals(payload)) {
       throw new IllegalArgumentException("stream catchup notification must use canonical JSON");
     }
     return envelope;
+  }
+
+  private static Long requiredEntityId(ObjectNode node, String field) {
+    return DecimalLongs.parsePositive(
+        JsonCodecSupport.requiredText(node, field, "stream catchup notification"),
+        "stream catchup notification." + field);
   }
 
   private static UUID requiredCanonicalUuid(ObjectNode node, String field) {
@@ -72,7 +79,7 @@ public final class HarnessStreamCatchupNotificationCodec {
       return Uuids.parseCanonical(text, "stream catchup notification." + field);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException(
-          "stream catchup notification." + field + " must use canonical UUID text", error);
+          "stream catchup notification." + field + " must use 规范正十进制字符串 text", error);
     }
   }
 
@@ -85,7 +92,7 @@ public final class HarnessStreamCatchupNotificationCodec {
   }
 
   /** 只包含跨节点追帧必需事实的不可变 envelope。 */
-  public record Envelope(UUID originNodeId, UUID threadId, UUID invocationId, int attempt) {
+  public record Envelope(UUID originNodeId, Long threadId, Long invocationId, int attempt) {
 
     public Envelope {
       Objects.requireNonNull(originNodeId, "originNodeId");

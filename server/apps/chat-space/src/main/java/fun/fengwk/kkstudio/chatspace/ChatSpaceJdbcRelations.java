@@ -254,6 +254,7 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
             """
             select i.session_id, i.space_id, i.environment_id, i.cwd
             from chat_space_session i
+            join chat_space_group g on g.id = i.group_id and g.kind <> 'TRASH'
             join chat_space_member m on m.space_id = i.space_id and m.user_id = :actor
             where i.session_id = any(:sessions)
             """)
@@ -275,15 +276,23 @@ class ChatSpaceJdbcRelations implements SpaceRelations {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<Placement> lockPlacement(UUID spaceId, UUID sessionId) {
-    return jdbc.sql(PLACEMENT + " and space_id = :space for share")
-        .param("session", sessionId)
-        .param("space", spaceId)
-        .query(Placement.class)
-        .optional();
+    boolean locked =
+        jdbc.sql(
+                "select session_id from chat_space_session where space_id = :space and session_id = :session for share")
+            .param("session", sessionId)
+            .param("space", spaceId)
+            .query(UUID.class)
+            .optional()
+            .isPresent();
+    return locked ? placement(sessionId) : Optional.empty();
   }
 
   private static final String PLACEMENT =
-      "select space_id, environment_id, cwd from chat_space_session where session_id = :session";
+      """
+      select i.space_id, i.environment_id, i.cwd from chat_space_session i
+      join chat_space_group g on g.id = i.group_id and g.kind <> 'TRASH'
+      where i.session_id = :session
+      """;
 
   static String shareTable(AssetKind kind) {
     return switch (kind) {

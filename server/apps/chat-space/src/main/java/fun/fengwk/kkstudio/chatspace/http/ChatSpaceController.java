@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.chatspace.http;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -12,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
@@ -39,7 +43,6 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPositionDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
-import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -255,69 +258,64 @@ public class ChatSpaceController {
         directory.createGroup(
             actor.userId(),
             spaceId,
-            new ChatSpaceDirectory.CreateGroup(
-                request.parentId(),
-                request.name(),
-                ChatSpaceInput.version(request.expectedTreeVersion())));
-    return new ChatSpaceGroupCreatedDTO(created.group().id(), Long.toString(created.treeVersion()));
+            new ChatSpaceDirectory.CreateGroup(request.parentId(), request.name()));
+    return new ChatSpaceGroupCreatedDTO(created.id());
   }
 
   @PatchMapping("/{spaceId}/groups/{groupId}")
-  public ChatSpaceTreeVersionDTO renameGroup(
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void renameGroup(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
       @PathVariable UUID groupId,
       @RequestBody ChatSpaceGroupPatchDTO request) {
-    return ChatSpaceTreeVersionDTO.of(
-        directory.renameGroup(
-            actor.userId(),
-            spaceId,
-            groupId,
-            request.name(),
-            ChatSpaceInput.version(request.expectedTreeVersion())));
+    directory.renameGroup(
+        actor.userId(),
+        spaceId,
+        new ChatSpaceDirectory.Rename(groupId, request.name(), request.expectedName()));
   }
 
   @DeleteMapping("/{spaceId}/groups/{groupId}")
-  public ChatSpaceTreeVersionDTO deleteGroup(
-      StudioPrincipal actor,
-      @PathVariable UUID spaceId,
-      @PathVariable UUID groupId,
-      @RequestParam String expectedTreeVersion) {
-    return ChatSpaceTreeVersionDTO.of(
-        directory.deleteGroup(
-            actor.userId(), spaceId, groupId, ChatSpaceInput.version(expectedTreeVersion)));
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteGroup(
+      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID groupId) {
+    directory.deleteGroup(actor.userId(), spaceId, groupId);
   }
 
   @PutMapping("/{spaceId}/groups/{groupId}/position")
-  public ChatSpaceTreeVersionDTO moveGroup(
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void moveGroup(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
       @PathVariable UUID groupId,
       @RequestBody ChatSpaceGroupPositionDTO request) {
-    return ChatSpaceTreeVersionDTO.of(
-        directory.moveGroup(
-            actor.userId(),
-            spaceId,
+    directory.moveGroup(
+        actor.userId(),
+        spaceId,
+        new ChatSpaceDirectory.Move(
             groupId,
             request.parentId(),
-            request.position(),
-            ChatSpaceInput.version(request.expectedTreeVersion())));
+            request.expectedParentId(),
+            request.beforeId(),
+            request.afterId()));
   }
 
   @PutMapping("/{spaceId}/sessions/{id}/position")
-  public ChatSpaceTreeVersionDTO moveSession(
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void moveSession(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
       @PathVariable UUID id,
       @RequestBody ChatSpaceSessionPositionDTO request) {
-    return ChatSpaceTreeVersionDTO.of(
-        directory.moveSession(
-            actor.userId(),
-            spaceId,
+    directory.moveSession(
+        actor.userId(),
+        spaceId,
+        new ChatSpaceDirectory.Move(
             id,
             request.groupId(),
-            request.position(),
-            ChatSpaceInput.version(request.expectedTreeVersion())));
+            request.expectedGroupId(),
+            request.beforeId(),
+            request.afterId()));
   }
 
   @PostMapping("/{spaceId}/sessions")
@@ -347,28 +345,66 @@ public class ChatSpaceController {
   }
 
   @PatchMapping("/{spaceId}/sessions/{id}")
-  public ChatSpaceTreeVersionDTO renameSession(
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void renameSession(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
       @PathVariable UUID id,
       @RequestBody ChatSpaceSessionPatchDTO request) {
-    return ChatSpaceTreeVersionDTO.of(
-        sessions.rename(
-            actor.userId(),
-            spaceId,
-            id,
-            request.title(),
-            ChatSpaceInput.version(request.expectedTreeVersion())));
+    sessions.rename(
+        actor.userId(),
+        spaceId,
+        new ChatSpaceDirectory.Rename(id, request.title(), request.expectedTitle()));
   }
 
   @DeleteMapping("/{spaceId}/sessions/{id}")
-  public ChatSpaceTreeVersionDTO deleteSession(
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void removeSession(
       StudioPrincipal actor,
       @PathVariable UUID spaceId,
       @PathVariable UUID id,
-      @RequestParam String expectedTreeVersion) {
-    return ChatSpaceTreeVersionDTO.of(
-        sessions.delete(actor.userId(), spaceId, id, ChatSpaceInput.version(expectedTreeVersion)));
+      @RequestParam String expectedGroupId) {
+    UUID group = expectedGroupId.equals("root") ? null : ChatSpaceInput.uuid(expectedGroupId);
+    sessions.remove(actor.userId(), spaceId, new ChatSpaceSessions.Remove(id, group));
+  }
+
+  @PostMapping("/{spaceId}/trash/{id}/delete-confirmation")
+  public ChatSpaceSessions.DeletePreview prepareTrashDelete(
+      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID id) {
+    return sessions.prepareDelete(actor.userId(), spaceId, id);
+  }
+
+  @DeleteMapping("/{spaceId}/trash/{id}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void deleteTrash(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID id,
+      @RequestHeader("Trash-Confirmation") UUID confirmation) {
+    sessions.deletePermanently(
+        actor.userId(), spaceId, new ChatSpaceSessions.ConfirmedDelete(id, confirmation));
+  }
+
+  @GetMapping("/{spaceId}/trash")
+  public List<ChatSpaceSessions.TrashItem> trash(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @RequestParam(required = false) UUID from,
+      @RequestParam(defaultValue = "20") int limit) {
+    return sessions.trash(actor.userId(), spaceId, from, limit);
+  }
+
+  public record TrashRestoreDTO(@JsonProperty(required = true) @Nullable UUID parentId) {}
+
+  @PostMapping("/{spaceId}/trash/{id}/restore")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void restore(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID id,
+      @RequestBody TrashRestoreDTO request) {
+    sessions.restore(
+        actor.userId(), spaceId, new ChatSpaceSessions.Restore(id, request.parentId()));
   }
 
   private static ChatSpaceDTO toDto(ChatSpaceService.Space space) {
@@ -377,7 +413,6 @@ public class ChatSpaceController {
         space.title(),
         space.defaultForUserId(),
         space.archivedAt(),
-        Long.toString(space.version()),
-        Long.toString(space.treeVersion()));
+        Long.toString(space.version()));
   }
 }

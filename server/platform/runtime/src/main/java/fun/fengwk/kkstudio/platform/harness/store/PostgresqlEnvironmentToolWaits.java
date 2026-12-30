@@ -7,7 +7,6 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 「等待环境」的只读查询：把 {@code harness_tool_invocation} 与 {@code durable_work} 的等待事实聚合为待处理投影。
@@ -53,7 +52,7 @@ final class PostgresqlEnvironmentToolWaits {
              representative_invocation_id,
              waiting_count
       from grouped
-      where (representative_created_at, representative_invocation_id) > (?, ?)
+      where cast(? as bigint) is null or (representative_created_at, representative_invocation_id) > (?, ?)
       order by representative_created_at, representative_invocation_id
       limit ?
       """;
@@ -65,26 +64,27 @@ final class PostgresqlEnvironmentToolWaits {
   }
 
   List<PendingEnvironmentWait> listCandidates(
-      Instant afterRepresentativeCreatedAt, UUID afterRepresentativeInvocationId, int limit) {
+      Instant afterRepresentativeCreatedAt, Long afterRepresentativeInvocationId, int limit) {
     tx.checkOpen();
-    Objects.requireNonNull(afterRepresentativeCreatedAt, "afterRepresentativeCreatedAt");
-    Objects.requireNonNull(afterRepresentativeInvocationId, "afterRepresentativeInvocationId");
+    PostgresqlToolStore.requirePageCursor(
+        afterRepresentativeCreatedAt, afterRepresentativeInvocationId);
     if (limit <= 0) {
       throw new IllegalArgumentException("limit must be positive");
     }
     return tx.queryList(
         LIST_PENDING_ENVIRONMENT_WAITS,
         PostgresqlHarnessRows.PENDING_ENVIRONMENT_WAIT,
+        afterRepresentativeInvocationId,
         PostgresqlHarnessRows.timestamp(afterRepresentativeCreatedAt),
         afterRepresentativeInvocationId,
         limit);
   }
 
   /** 指定调用的等待事实；空集合直接返回空结果，不构造空 IN 子句。 */
-  List<EnvironmentToolWait> listWaits(Collection<UUID> invocationIds) {
+  List<EnvironmentToolWait> listWaits(Collection<Long> invocationIds) {
     tx.checkOpen();
     Objects.requireNonNull(invocationIds, "invocationIds");
-    List<UUID> ids = List.copyOf(invocationIds);
+    List<Long> ids = List.copyOf(invocationIds);
     if (ids.isEmpty()) {
       return List.of();
     }

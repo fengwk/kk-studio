@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode"
+	"unicode/utf8"
+
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
+	"github.com/fengwk/kk-studio/environment/internal/id"
 )
 
 // validateMessage dispatches one envelope payload to the validator for its message family. Case
@@ -35,7 +39,7 @@ func validateMessage(e *Envelope) error {
 			return err
 		}
 		if x.TempPublicationResult.ReceiptId != nil {
-			return uuid(x.TempPublicationResult.GetReceiptId(), "tempPublicationResult.receiptId")
+			return positiveID(x.TempPublicationResult.GetReceiptId(), "tempPublicationResult.receiptId")
 		}
 	case *Envelope_EnvOperationReceiptQuery:
 		q := x.EnvOperationReceiptQuery
@@ -80,7 +84,7 @@ func validateMessage(e *Envelope) error {
 		if err := uuid(x.ResourceUploadCommit.GetTransferId(), "resourceUploadCommit.transferId"); err != nil {
 			return err
 		}
-		return uuid(x.ResourceUploadCommit.GetUploadId(), "resourceUploadCommit.uploadId")
+		return positiveID(x.ResourceUploadCommit.GetUploadId(), "resourceUploadCommit.uploadId")
 	case *Envelope_Update:
 		if err := uuid(x.Update.GetOperationId(), "update.operationId"); err != nil {
 			return err
@@ -106,8 +110,24 @@ func validateMessage(e *Envelope) error {
 		return validateCapabilityConfigResult(x.CapabilityConfigResult)
 	case *Envelope_LocalTurnControl:
 		v := x.LocalTurnControl
-		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.RunId) > 256 || (v.RunId == "" && v.GetProbe() == nil && v.GetListModels() == nil && v.GetInventory() == nil) {
+		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 {
 			return invalid("local turn control requires action and request identity")
+		}
+		switch v.Action.(type) {
+		case *LocalTurnControl_Probe, *LocalTurnControl_ListModels, *LocalTurnControl_Inventory:
+			if v.RunId != nil {
+				return invalid("local discovery control must not declare a runId")
+			}
+		default:
+			if err := positiveID(v.GetRunId(), "localTurnControl.runId"); err != nil {
+				return err
+			}
+			if err := validateLocalExecutionIDs(v); err != nil {
+				return err
+			}
+		}
+		if action, ok := v.Action.(*LocalTurnControl_Probe); ok && action.Probe == nil {
+			return invalid("local runtime probe is required")
 		}
 		if action, ok := v.Action.(*LocalTurnControl_ListModels); ok && action.ListModels == nil {
 			return invalid("local model query is required")
@@ -127,9 +147,6 @@ func validateMessage(e *Envelope) error {
 			}
 		}
 		if query := v.GetListModels(); query != nil {
-			if v.GetRunId() != "" {
-				return invalid("local model query must not declare a turn ID")
-			}
 			if query.GetRuntime() == "" || len(query.GetRuntime()) > 256 {
 				return invalid("local model query requires a runtime")
 			}
@@ -138,9 +155,6 @@ func validateMessage(e *Envelope) error {
 			}
 		}
 		if query := v.GetInventory(); query != nil {
-			if v.GetRunId() != "" {
-				return invalid("local inventory query must not declare a turn ID")
-			}
 			if err := validateLocalInventoryQuery(query); err != nil {
 				return err
 			}
@@ -150,8 +164,17 @@ func validateMessage(e *Envelope) error {
 		}
 	case *Envelope_LocalTurnResult:
 		v := x.LocalTurnResult
-		if v.RequestId == "" || len(v.RequestId) > 256 || len(v.RunId) > 256 || v.State < 0 || v.State > LocalTurnState_LOCAL_TURN_EXITED || v.History < 0 || v.History > LocalTurnHistory_LOCAL_HISTORY_EPOCH_MISMATCH || v.AckedCursor > v.LastCursor || v.NoStartEvidence < 0 || v.NoStartEvidence > LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE {
+		if v.RequestId == "" || len(v.RequestId) > 256 || v.State < 0 || v.State > LocalTurnState_LOCAL_TURN_EXITED || v.History < 0 || v.History > LocalTurnHistory_LOCAL_HISTORY_EPOCH_MISMATCH || v.AckedCursor > v.LastCursor || v.NoStartEvidence < 0 || v.NoStartEvidence > LocalNoStartEvidence_LOCAL_NO_START_PRE_PROCESS_FAILURE {
 			return invalid("invalid local turn result")
+		}
+		if v.RunId != nil && v.GetRunId() <= 0 || v.ExecutionId != nil && (v.GetExecutionId() <= 0 || v.RunId == nil) {
+			return invalid("invalid local turn result identity")
+		}
+		if (v.Models != nil || v.Inventory != nil || len(v.Capabilities) != 0) && v.RunId != nil {
+			return invalid("local discovery result must not declare a runId")
+		}
+		if v.RunId == nil && (v.State != LocalTurnState_LOCAL_TURN_UNKNOWN || v.NoStartEvidence != LocalNoStartEvidence_LOCAL_NO_START_UNSPECIFIED || v.Terminal != nil || v.Exit != nil || v.StreamEpoch != "" || v.LastCursor != 0 || v.History != LocalTurnHistory_LOCAL_HISTORY_UNAVAILABLE) {
+			return invalid("local turn result requires runId")
 		}
 		switch v.NoStartEvidence {
 		case LocalNoStartEvidence_LOCAL_NO_START_DEFINITIVE_REJECTION, LocalNoStartEvidence_LOCAL_NO_START_SEALED:
@@ -174,12 +197,38 @@ func validateMessage(e *Envelope) error {
 	return nil
 }
 
+func validateLocalExecutionIDs(v *LocalTurnControl) error {
+	var authorization *LocalLaunchAuthorization
+	switch action := v.Action.(type) {
+	case *LocalTurnControl_Start:
+		authorization = action.Start.GetAuthorization()
+	case *LocalTurnControl_Compact:
+		authorization = action.Compact.GetAuthorization()
+	case *LocalTurnControl_Attach:
+		authorization = action.Attach.GetAuthorization()
+	case *LocalTurnControl_Abort:
+		return positiveID(action.Abort.GetExecutionId(), "localTurnControl.abort.executionId")
+	case *LocalTurnControl_Answer:
+		return positiveID(action.Answer.GetExecutionId(), "localTurnControl.answer.executionId")
+	case *LocalTurnControl_Steer:
+		return positiveID(action.Steer.GetExecutionId(), "localTurnControl.steer.executionId")
+	case *LocalTurnControl_Approve:
+		return positiveID(action.Approve.GetExecutionId(), "localTurnControl.approve.executionId")
+	case *LocalTurnControl_StopJob:
+		return positiveID(action.StopJob.GetExecutionId(), "localTurnControl.stopJob.executionId")
+	}
+	if err := positiveID(authorization.GetExecutionId(), "localTurnControl.authorization.executionId"); err != nil {
+		return err
+	}
+	return positiveID(authorization.GetControlId(), "localTurnControl.authorization.controlId")
+}
+
 func validateExecutionIdentity(v *ExecutionIdentity, path string) error {
 	if v == nil {
 		return invalid(path + " is required")
 	}
-	if !canonicalUUID.MatchString(v.ExecutionId) || !canonicalUUID.MatchString(v.ControlId) {
-		return invalid(path + " requires canonical executionId and controlId UUIDs")
+	if v.ExecutionId <= 0 || v.ControlId <= 0 {
+		return invalid(path + " requires positive executionId and controlId")
 	}
 	if !absolutePath(v.GetCwd()) || strings.IndexByte(v.GetCwd(), 0) >= 0 {
 		return invalid(path + ".cwd must be an absolute path without NUL")
@@ -258,11 +307,22 @@ func ValidateExecutionArguments(operation string, args []string) error {
 	if len(args) > 256 {
 		return invalid("executionCall.args exceeds its limit")
 	}
+	spec, studio := executionipc.StudioExecutionSyntax(operation)
+	offset := 0
+	if studio && spec.Subject != "" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		offset = 1
+	}
 	for i, arg := range args {
+		if !utf8.ValidString(arg) {
+			return invalid("executionCall.args contains an invalid argument")
+		}
 		if utf16Length(arg) > 4096 {
 			return invalid("executionCall.args exceeds its limit")
 		}
-		multiline := (operation == "plugin.call" && i > 0) || (i%2 == 1 && delegateMultilineValue(operation, args[i-1]))
+		multiline := operation == "plugin.call" && i > 0
+		if studio && i > offset && (i-offset)%2 == 1 && args[i-1] == "--message" {
+			multiline = true
+		}
 		for _, c := range arg {
 			if unicode.IsControl(c) && !(multiline && (c == '\r' || c == '\n' || c == '\t')) {
 				return invalid("executionCall.args contains an invalid argument")
@@ -276,11 +336,11 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		}
 		switch args[0] {
 		case "start":
-			if len(args) != 4 || !canonicalUUID.MatchString(args[1]) || !canonicalUUID.MatchString(args[2]) || args[3] == "" {
-				return invalid("env.exec start requires operation, target and workdir")
+			if len(args) != 4 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || args[3] == "" {
+				return invalid("env.exec start requires an operation key, target ID and workdir")
 			}
 		case "status", "not-started":
-			if len(args) != 2 || !canonicalUUID.MatchString(args[1]) {
+			if len(args) != 2 || !id.Valid(args[1]) {
 				return invalid("env.exec status requires an operation ID")
 			}
 		default:
@@ -292,19 +352,19 @@ func ValidateExecutionArguments(operation string, args []string) error {
 		}
 		switch args[0] {
 		case "start":
-			if len(args) != 6 || !canonicalUUID.MatchString(args[1]) || !canonicalUUID.MatchString(args[2]) || !canonicalUUID.MatchString(args[3]) || args[4] == "" || args[5] == "" {
+			if len(args) != 6 || !canonicalUUID.MatchString(args[1]) || !id.Valid(args[2]) || !id.Valid(args[3]) || args[4] == "" || args[5] == "" {
 				return invalid("env.cp start requires operation, source, destination, source path and destination path")
 			}
 		case "status", "not-started", "publish-local":
-			if len(args) != 2 || !canonicalUUID.MatchString(args[1]) {
+			if len(args) != 2 || !id.Valid(args[1]) {
 				return invalid("env.cp command requires an operation ID")
 			}
 		default:
 			return invalid("env.cp command is not allowed")
 		}
-	case "workspace.inspect", "workspace.checkpoint", "workspace.diff", "session.create",
-		"thread.branch", "thread.send", "thread.stop", "thread.wait":
-		return validateDelegateExecutionArguments(operation, args)
+	}
+	if studio {
+		return validateStudioArguments(operation, spec, args)
 	}
 	return nil
 }
@@ -370,6 +430,9 @@ func validateInvoke(v *Invoke) error {
 		return invalid("invoke.argumentsJson is required")
 	}
 	if err := jsonField(v.GetArgumentsJson(), "invoke.argumentsJson", MaxFrameSize, true); err != nil {
+		return err
+	}
+	if err := validateArgumentIDs(v.GetCapabilityId(), v.GetArgumentsJson()); err != nil {
 		return err
 	}
 	if v.TimeoutMillis == nil || v.GetTimeoutMillis() < 0 || v.GetTimeoutMillis() > maxSafeInteger {

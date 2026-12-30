@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.UUID;
@@ -33,7 +34,7 @@ class PostgresqlExecutionExitOwnerExitTest {
   @Test
   void ownerExitIsDurableForALocalExecutionOnly() {
     StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
-    UUID executionId = registerLocal(turn.threadId(), turn.turnStartEntryId());
+    Long executionId = registerLocal(turn.threadId(), turn.turnStartEntryId());
 
     ExecutionExitFact confirmed =
         store.transaction(
@@ -60,8 +61,8 @@ class PostgresqlExecutionExitOwnerExitTest {
         store.transaction(
             tx -> {
               tx.threads().lock(turn.threadId()).orElseThrow();
-              UUID parentId = tx.nextId();
-              UUID invocationId = tx.nextId();
+              Long parentId = tx.nextId();
+              Long invocationId = tx.nextId();
               ExecutionExitLedger.register(
                   tx,
                   parentId,
@@ -73,7 +74,7 @@ class PostgresqlExecutionExitOwnerExitTest {
                   null,
                   null,
                   turn.turnStartEntryId());
-              UUID remoteId = tx.nextId();
+              Long remoteId = tx.nextId();
               return ExecutionExitLedger.register(
                   tx,
                   remoteId,
@@ -83,7 +84,7 @@ class PostgresqlExecutionExitOwnerExitTest {
                   ownerLease,
                   ExecutionExitKind.REMOTE,
                   parentId,
-                  EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
+                  EnvironmentId.of(TestIds.id(901)),
                   turn.turnStartEntryId());
             });
 
@@ -101,11 +102,11 @@ class PostgresqlExecutionExitOwnerExitTest {
         store.transaction(tx -> tx.exits().find(remote.executionId()).orElseThrow()).state());
   }
 
-  private UUID registerLocal(UUID threadId, UUID turnStartEntryId) {
+  private Long registerLocal(Long threadId, Long turnStartEntryId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          UUID executionId = tx.nextId();
+          Long executionId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               executionId,

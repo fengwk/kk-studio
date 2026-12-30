@@ -122,7 +122,7 @@ func TestPeerSessionSharesRelayReusesAndReleasesAfterIdle(t *testing.T) {
 	}()
 
 	target := PeerTarget{
-		EnvironmentID:    "123e4567-e89b-42d3-a456-426614174000",
+		EnvironmentID:    9007199254740993,
 		DaemonInstanceID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 		PublicKey:        base64.RawURLEncoding.EncodeToString(targetKey.Public),
 	}
@@ -240,7 +240,7 @@ func TestPeerSessionWaitersSeeInboundRegistrationDuringRelayDial(t *testing.T) {
 		}
 	}()
 	target := PeerTarget{
-		EnvironmentID:    "123e4567-e89b-42d3-a456-426614174000",
+		EnvironmentID:    9007199254740993,
 		DaemonInstanceID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
 		PublicKey:        base64.RawURLEncoding.EncodeToString(targetKey.Public),
 	}

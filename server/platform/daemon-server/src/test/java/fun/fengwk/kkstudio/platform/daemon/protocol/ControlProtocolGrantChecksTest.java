@@ -12,7 +12,7 @@ import java.util.Arrays;
 import java.util.UUID;
 
 class ControlProtocolGrantChecksTest {
-  private static final String ENVIRONMENT = "11111111-1111-1111-1111-111111111111";
+  private static final Long ENVIRONMENT = 9108L;
 
   @Test
   void grantUpdatesAndAcknowledgementsPassTheControlCodec() throws Exception {
@@ -29,8 +29,8 @@ class ControlProtocolGrantChecksTest {
             .setKey(GrantKey.newBuilder().setSubjectKey(ByteString.copyFrom(new byte[32])))
             .build();
     Grant upload = grant("file", operationId, 0, file.toByteString());
-    String executionId = UUID.randomUUID().toString();
-    String controlId = UUID.randomUUID().toString();
+    Long executionId = 501L;
+    Long controlId = 502L;
     Grant read =
         grant(
             "file",
@@ -230,8 +230,8 @@ class ControlProtocolGrantChecksTest {
             FileStreamGrant.newBuilder()
                 .setCopy(
                     FileCopyGrant.newBuilder()
-                        .setExecutionId(UUID.randomUUID().toString())
-                        .setControlId(UUID.randomUUID().toString())
+                        .setExecutionId(9106L)
+                        .setControlId(9107L)
                         .setReadPath(path)
                         .setWritePath(path))
                 .build()

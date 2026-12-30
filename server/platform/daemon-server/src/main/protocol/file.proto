@@ -25,9 +25,12 @@ message FileReply {
   // SEND, RESULT, READ, READY, COMPLETE or REPORT_UNAVAILABLE, a temp failure status, or a copy
   // outcome.
   string status = 1;
-  string receipt_id = 2;
+  // Studio's temporary publication receipt, present only on a successful temp upload/status.
+  // Daemon-managed entry handles belong to FileReadGrant/TempPublication, not this reply.
+  optional int64 receipt_id = 5;
   optional int64 size = 3;
   string sha256 = 4;
+  reserved 2;
 }
 
 message FileStreamGrant {
@@ -53,12 +56,13 @@ message FileReadGrant {
 }
 
 message FileCopyGrant {
-  string execution_id = 1;
-  string control_id = 2;
+  int64 execution_id = 5;
+  int64 control_id = 6;
   // Absolute source path the peer may read.
   string read_path = 3;
   // Absolute destination path the peer may write.
   string write_path = 4;
+  reserved 1, 2;
 }
 
 // Issued only to Studio under a random reference. It carries no path: the Daemon writes nothing
@@ -74,32 +78,35 @@ message FileSkillGrant {}
 // Studio only reads the first inventory by sending FIN instead of a plan: the Daemon changes
 // nothing and answers with FIN alone. An empty plan, in contrast, deletes every skill.
 message SkillPackage {
-  // Canonical lowercase UUID; also the directory name.
-  string id = 1;
+  // Positive KK Skill ID; its canonical decimal text is the directory name.
+  int64 id = 5;
   // Lowercase hex SHA-256 of the ZIP.
   string sha256 = 2;
   // ZIP size in bytes, at most 17 MiB.
   int64 size = 3;
   // Name declared by the package's SKILL.md.
   string name = 4;
+  reserved 1;
 }
 
 message SkillInventory {
   repeated SkillPackage installed = 1;
   // The skill that could not be installed or removed. An install failure ends the
   // synchronization; the remaining packages are read and discarded.
-  string failed_id = 2;
+  optional int64 failed_id = 4;
   // DIGEST_MISMATCH, INVALID_PACKAGE, PACKAGE_TOO_LARGE, INVALID_SKILL, NAME_MISMATCH,
   // INSTALL_FAILED or REMOVE_FAILED.
   string error_code = 3;
+  reserved 2;
 }
 
 message SkillSyncPlan {
   // Installed skills that may stay. Everything else under skills/ is deleted, generated files
   // included, except the skills listed in install.
-  repeated string retain_ids = 1;
+  repeated int64 retain_ids = 3;
   // Skills to install or replace.
   repeated SkillPackage install = 2;
+  reserved 1;
 }
 
 // Bound to the authenticated Environment connection, not a capability invocation.
@@ -120,5 +127,6 @@ message TempPublication {
 message TempPublicationResult {
   string request_id = 1;
   // Absent when Studio denies registration or cannot complete it.
-  optional string receipt_id = 2;
+  optional int64 receipt_id = 3;
+  reserved 2;
 }

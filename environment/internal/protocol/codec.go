@@ -10,7 +10,25 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-const ControlProtocolVersion = 1
+const ControlProtocolVersion = 2
+
+// DecodeRegisterAck validates the identities returned after authenticated registration.
+func DecodeRegisterAck(body []byte) (*RegisterAck, error) {
+	var ack RegisterAck
+	if err := proto.Unmarshal(body, &ack); err != nil {
+		return nil, invalid("invalid registration acknowledgement")
+	}
+	if err := checkUnknownAt(ack.ProtoReflect(), "registerAck"); err != nil {
+		return nil, err
+	}
+	if err := uuid(ack.GetRouteGeneration(), "registerAck.routeGeneration"); err != nil {
+		return nil, err
+	}
+	if err := uuid(ack.GetDeploymentId(), "registerAck.deploymentId"); err != nil {
+		return nil, err
+	}
+	return &ack, nil
+}
 
 // DecodeCapabilitySelection rejects unexpected handshake variants and unknown fields.
 func DecodeCapabilitySelection(body []byte) (*CapabilitySelection, error) {
@@ -81,8 +99,8 @@ func ValidateEnvelope(e *Envelope) error {
 	if payloadValue.Kind() != reflect.Pointer || payloadValue.IsNil() || payloadValue.Elem().Field(0).IsNil() {
 		return fmt.Errorf("envelope.%s is required", payload.Name())
 	}
-	if e.EnvironmentId == nil || !canonicalUUID.MatchString(e.GetEnvironmentId()) {
-		return fmt.Errorf("environment_id must be a canonical lowercase UUID")
+	if e.GetEnvironmentId() <= 0 {
+		return fmt.Errorf("environment_id must be positive")
 	}
 	if err := validateScope(e); err != nil {
 		return err

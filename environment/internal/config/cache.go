@@ -9,7 +9,9 @@ import (
 	"regexp"
 	"strconv"
 
+	"github.com/fengwk/kk-studio/environment/internal/id"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
+	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -17,26 +19,26 @@ import (
 const maxConfigBytes = 8 * protocol.MaxFrameSize
 
 var (
-	canonicalUUID  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 	decimalVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
 )
 
 type configurationCache struct {
 	EnvironmentID string          `json:"environmentId"`
+	DeploymentID  string          `json:"deploymentId"`
 	Version       string          `json:"version"`
 	Configuration json.RawMessage `json:"configuration"`
 }
 
 // EncodeConfigurationCache persists only the foundation protocol configuration.
-func EncodeConfigurationCache(environmentID string, version int64, accepted *protocol.DaemonConfiguration) ([]byte, error) {
-	if accepted == nil || version < 0 || len(accepted.ProtoReflect().GetUnknown()) != 0 {
+func EncodeConfigurationCache(environmentID int64, deploymentID string, version int64, accepted *protocol.DaemonConfiguration) ([]byte, error) {
+	if environmentID <= 0 || !uuid.Canonical(deploymentID) || accepted == nil || version < 0 || len(accepted.ProtoReflect().GetUnknown()) != 0 {
 		return nil, errors.New("configuration cache is invalid")
 	}
 	data, err := protojson.Marshal(CanonicalConfiguration(accepted))
 	if err != nil {
 		return nil, errors.New("cannot encode configuration snapshot")
 	}
-	cache, err := json.Marshal(configurationCache{EnvironmentID: environmentID, Version: strconv.FormatInt(version, 10), Configuration: data})
+	cache, err := json.Marshal(configurationCache{EnvironmentID: strconv.FormatInt(environmentID, 10), DeploymentID: deploymentID, Version: strconv.FormatInt(version, 10), Configuration: data})
 	if err != nil || len(cache) > maxConfigBytes {
 		return nil, errors.New("configuration cache is invalid")
 	}
@@ -61,7 +63,8 @@ func loadConfigurationCache(base DaemonConfig) (DaemonConfig, error) {
 	if err := jsonv2.Unmarshal(data, &cache, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return DaemonConfig{}, errors.New("configuration cache is invalid")
 	}
-	if !canonicalUUID.MatchString(cache.EnvironmentID) || cache.EnvironmentID != base.EnvironmentID {
+	environmentID, err := id.Parse(cache.EnvironmentID)
+	if err != nil || environmentID != base.EnvironmentID || cache.DeploymentID != base.DeploymentID {
 		return DaemonConfig{}, errors.New("configuration cache belongs to a different environment")
 	}
 	version, err := strconv.ParseInt(cache.Version, 10, 64)

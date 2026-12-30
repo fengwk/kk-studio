@@ -18,7 +18,7 @@ func terminalEvent(kind string) bool {
 	return kind == "ended"
 }
 
-func (s *Service) observe(id string, r *journalRecord, e Event) {
+func (s *Service) observe(id int64, r *journalRecord, e Event) {
 	body, err := json.Marshal(e)
 	if err != nil {
 		s.mu.Lock()
@@ -57,7 +57,7 @@ func (s *Service) observe(id string, r *journalRecord, e Event) {
 			}
 			fact, factErr := terminalFact(e)
 			if factErr != nil {
-				slog.Warn("Local runtime ended with an unreadable terminal outcome", "nativeExecutionId", id, "error", factErr)
+				slog.Warn("Local runtime ended with an unreadable terminal outcome", "runId", id, "error", factErr)
 				if r.Epoch == "" {
 					r.Epoch = rand.Text()
 				}
@@ -151,7 +151,7 @@ func droppedSubagentItem(body []byte) ([]byte, error) {
 	return json.Marshal(item)
 }
 
-func (s *Service) finish(id string, r *journalRecord, scope *ScopeExit) {
+func (s *Service) finish(id int64, r *journalRecord, scope *ScopeExit) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.live, id)
@@ -167,7 +167,7 @@ func (s *Service) finish(id string, r *journalRecord, scope *ScopeExit) {
 		if scope.Status.Signal != nil {
 			signal = *scope.Status.Signal
 		}
-		slog.Debug("Local turn process scope settled", "nativeExecutionId", id, "confirmed", scope.Confirmed, "code", code, "signal", signal)
+		slog.Debug("Local turn process scope settled", "runId", id, "confirmed", scope.Confirmed, "code", code, "signal", signal)
 		if scope.Confirmed {
 			r.State = exited
 			r.clearHolds()
@@ -186,7 +186,7 @@ func (s *Service) finish(id string, r *journalRecord, scope *ScopeExit) {
 	}
 }
 
-func (s *Service) append(id string, r *journalRecord, e *p.AgentTurnEvent) bool {
+func (s *Service) append(id int64, r *journalRecord, e *p.AgentTurnEvent) bool {
 	if r.Epoch == "" {
 		return s.save(id, r)
 	}

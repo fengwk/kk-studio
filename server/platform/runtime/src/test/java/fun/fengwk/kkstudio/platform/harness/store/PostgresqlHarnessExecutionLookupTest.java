@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -58,6 +59,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.spi.ToolGateway;
@@ -118,10 +120,9 @@ import java.util.stream.Collectors;
 
 /** PostgreSQL coverage for live host command sources and their independent remote receipts. */
 class PostgresqlHarnessExecutionLookupTest {
-  private static final EnvironmentId ENVIRONMENT =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENVIRONMENT = EnvironmentId.of(TestIds.id(901));
 
-  private final Map<UUID, DriverExecution> localRuns = new HashMap<>();
+  private final Map<Long, DriverExecution> localRuns = new HashMap<>();
 
   private DriverRegistry lookupDrivers() {
     return new DriverRegistry(lookupDriver("builtin"), lookupDriver("local"));
@@ -159,7 +160,7 @@ class PostgresqlHarnessExecutionLookupTest {
     assertEquals(seed.sessionId(), active.sessionId());
     assertEquals(seed.threadId(), active.rootThreadId());
     assertEquals(ENVIRONMENT, active.environmentId());
-    assertTrue(runtime.findActiveExecution(UUID.randomUUID()).isEmpty());
+    assertTrue(runtime.findActiveExecution(nextFixtureId()).isEmpty());
 
     store.transaction(
         tx -> {
@@ -202,7 +203,7 @@ class PostgresqlHarnessExecutionLookupTest {
             seed.turnStartId(),
             ImageInputTier.P1080);
     var observer = mock(ToolGateway.RemoteExecutionObserver.class);
-    when(observer.tryStart(any(UUID.class), any(EnvironmentId.class), any(String.class)))
+    when(observer.tryStart(any(Long.class), any(EnvironmentId.class), any(String.class)))
         .thenReturn(true);
     var capturedRequest = new AtomicReference<EnvironmentCapabilityExecutionRequest>();
     var transport = mock(EnvironmentCapabilityTransport.class);
@@ -264,7 +265,7 @@ class PostgresqlHarnessExecutionLookupTest {
   void targetRevocationFencesOnlyTheRegisteredEnvExecGeneration() {
     Seed seed = seedRunningShell();
     TargetFixture target = targetFixture();
-    UUID operationId = UUID.randomUUID();
+    Long operationId = nextFixtureId();
     var ownerLease =
         store.transaction(
             tx -> {
@@ -333,7 +334,7 @@ class PostgresqlHarnessExecutionLookupTest {
   void rejectsEnvOperationRegistrationWhenCachedTimePredatesLeaseExpiry() {
     Seed seed = seedRunningShell();
     TargetFixture target = targetFixture();
-    UUID operationId = UUID.randomUUID();
+    Long operationId = nextFixtureId();
     WorkTarget workTarget = new WorkTarget(WorkTargetType.TOOL, seed.invocationId());
     var leaseToken =
         store.transaction(
@@ -399,21 +400,21 @@ class PostgresqlHarnessExecutionLookupTest {
   @Test
   void resolvesCrossSessionSubagentShellAndAuthorizesPublicRootPlacement() {
     var baseline = StoreTestSupport.seedThreadBaseline(store);
-    UUID childAgent = UUID.randomUUID();
-    UUID parentAgent = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
+    Long childAgent = nextFixtureId();
+    Long parentAgent = nextFixtureId();
+    Long controlId = nextFixtureId();
     var identity =
         new TurnIdentity(
             controlId,
-            UUID.randomUUID(),
-            new UUID(0L, 999L),
-            new TurnIdentity.AgentRef(childAgent, UUID.randomUUID(), "builtin"),
-            new TurnIdentity.Placement(ENVIRONMENT.value(), UUID.randomUUID(), "/workspace"),
+            nextFixtureId(),
+            TestIds.id(999),
+            new TurnIdentity.AgentRef(childAgent, nextFixtureId(), "builtin"),
+            new TurnIdentity.Placement(ENVIRONMENT.value(), nextFixtureId(), "/workspace"),
             List.of(parentAgent),
             0);
     var request =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
+            nextFixtureId(),
             baseline.threadId(),
             "child task",
             "explorer",
@@ -496,14 +497,14 @@ class PostgresqlHarnessExecutionLookupTest {
   void rejectsCrossSessionShellBorrowingWrongRootOrNonUserRoot() {
     var ownerRoot = StoreTestSupport.seedThreadBaseline(store);
     var otherRoot = StoreTestSupport.seedThreadBaseline(store);
-    UUID borrowedSession = UUID.randomUUID();
-    UUID borrowedThread = UUID.randomUUID();
-    UUID borrowedRootEntry = UUID.randomUUID();
-    UUID wrongParentThread = UUID.randomUUID();
-    UUID wrongParentSession = UUID.randomUUID();
-    UUID wrongParentEntry = UUID.randomUUID();
+    Long borrowedSession = nextFixtureId();
+    Long borrowedThread = nextFixtureId();
+    Long borrowedRootEntry = nextFixtureId();
+    Long wrongParentThread = nextFixtureId();
+    Long wrongParentSession = nextFixtureId();
+    Long wrongParentEntry = nextFixtureId();
 
-    var borrowedIdentity = shellIdentity(List.of(UUID.randomUUID()));
+    var borrowedIdentity = shellIdentity(List.of(nextFixtureId()));
     PostgresqlHarnessStoreFixture.seedAccounts(borrowedIdentity);
     var wrongRoot =
         store.transaction(
@@ -526,7 +527,7 @@ class PostgresqlHarnessExecutionLookupTest {
         runtime.startSubagentTask(
             new SubagentTaskStart(
                 new SubagentTaskRequest(
-                    UUID.randomUUID(),
+                    nextFixtureId(),
                     ownerRoot.threadId(),
                     "child",
                     "explorer",
@@ -535,7 +536,7 @@ class PostgresqlHarnessExecutionLookupTest {
                     "Child",
                     null),
                 ownerRoot.rootEntryId(),
-                UUID.randomUUID(),
+                nextFixtureId(),
                 null,
                 10,
                 10,
@@ -544,7 +545,7 @@ class PostgresqlHarnessExecutionLookupTest {
     ThreadState nonUserRoot =
         store.readSnapshot(tx -> tx.threads().find(realChildReceipt.threadId()).orElseThrow());
 
-    var nonUserIdentity = shellIdentity(List.of(UUID.randomUUID()));
+    var nonUserIdentity = shellIdentity(List.of(nextFixtureId()));
     PostgresqlHarnessStoreFixture.seedAccounts(nonUserIdentity);
     var nonUserRootSeed =
         store.transaction(
@@ -563,10 +564,10 @@ class PostgresqlHarnessExecutionLookupTest {
             });
     assertTrue(runtime.findActiveExecution(nonUserRootSeed.remoteId()).isEmpty());
 
-    UUID sessionId = UUID.randomUUID();
-    UUID threadId = UUID.randomUUID();
-    UUID rootEntryId = UUID.randomUUID();
-    var ownerMismatchIdentity = shellIdentity(List.of(UUID.randomUUID()));
+    Long sessionId = nextFixtureId();
+    Long threadId = nextFixtureId();
+    Long rootEntryId = nextFixtureId();
+    var ownerMismatchIdentity = shellIdentity(List.of(nextFixtureId()));
     PostgresqlHarnessStoreFixture.seedAccounts(ownerMismatchIdentity);
     Seed ownerMismatch =
         store.transaction(
@@ -601,19 +602,19 @@ class PostgresqlHarnessExecutionLookupTest {
         epoch);
   }
 
-  private static TurnIdentity shellIdentity(List<UUID> path) {
+  private static TurnIdentity shellIdentity(List<Long> path) {
     return new TurnIdentity(
         UUID.randomUUID(),
         UUID.randomUUID(),
-        new UUID(0L, 999L),
-        new TurnIdentity.AgentRef(UUID.randomUUID(), UUID.randomUUID(), "builtin"),
+        TestIds.id(999),
+        new TurnIdentity.AgentRef(nextFixtureId(), UUID.randomUUID(), "builtin"),
         new TurnIdentity.Placement(ENVIRONMENT.value(), UUID.randomUUID(), "/workspace"),
         path,
         0);
   }
 
   private static ThreadState subagentState(
-      UUID id, UUID sessionId, UUID parentId, UUID rootId, UUID headEntryId) {
+      Long id, Long sessionId, Long parentId, Long rootId, Long headEntryId) {
     var now = StoreTestSupport.T1;
     return new ThreadState(
         id,
@@ -636,14 +637,14 @@ class PostgresqlHarnessExecutionLookupTest {
 
   private static Seed registerShellTurn(
       HarnessStore.Transaction tx, ThreadState thread, TurnIdentity identity, String toolCallId) {
-    UUID sessionId = thread.sessionId();
-    UUID threadId = thread.id();
-    UUID turnStartId = UUID.randomUUID();
-    UUID userEntryId = UUID.randomUUID();
-    UUID assistantId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
-    UUID parentExecutionId = UUID.randomUUID();
-    UUID remoteId = UUID.randomUUID();
+    Long sessionId = thread.sessionId();
+    Long threadId = thread.id();
+    Long turnStartId = nextFixtureId();
+    Long userEntryId = nextFixtureId();
+    Long assistantId = nextFixtureId();
+    Long invocationId = nextFixtureId();
+    Long parentExecutionId = nextFixtureId();
+    Long remoteId = nextFixtureId();
     UUID ownerLease = UUID.randomUUID();
     var now = StoreTestSupport.T1;
     var turnStart =
@@ -699,7 +700,8 @@ class PostgresqlHarnessExecutionLookupTest {
             null,
             null,
             now,
-            now);
+            now,
+            null);
     tx.tools().insert(List.of(ready));
     ToolInvocation approved =
         tx.tools().lock(invocationId).orElseThrow().markApprovalNotRequired(now);
@@ -862,10 +864,10 @@ class PostgresqlHarnessExecutionLookupTest {
   @Test
   void localTurnWithoutWorkerLeaseCanRegisterChildrenAndSettleReceiptsAfterClosing() {
     var local = seedLocalTurn();
-    UUID source = ENVIRONMENT.value();
+    Long source = ENVIRONMENT.value();
     TargetFixture target = targetFixture();
-    UUID started = UUID.randomUUID();
-    UUID notStarted = UUID.randomUUID();
+    Long started = nextFixtureId();
+    Long notStarted = nextFixtureId();
     var ledger = target.ledger();
     var startedRegistration =
         new PostgresqlEnvOperationLedger.Registration(
@@ -891,7 +893,7 @@ class PostgresqlHarnessExecutionLookupTest {
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(local.threadId()).orElseThrow();
-          UUID assistant = tx.nextId();
+          Long assistant = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -900,7 +902,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       thread.headEntryId(),
                       StoreTestSupport.assistantPayload(),
                       tx.now()));
-          UUID end = tx.nextId();
+          Long end = tx.nextId();
           tx.entries()
               .insert(
                   new Entry(
@@ -955,7 +957,7 @@ class PostgresqlHarnessExecutionLookupTest {
 
     EnvOperationKey wrongSource =
         ledger.find(started).orElseThrow().key().toBuilder()
-            .setSourceExecutionId(UUID.randomUUID().toString())
+            .setSourceExecutionId(nextFixtureId().toString())
             .build();
     ledger.accept(target.route(), execReceipt(wrongSource, ExecOutcome.State.EXITED));
     assertEquals(
@@ -964,7 +966,7 @@ class PostgresqlHarnessExecutionLookupTest {
     assertTrue(store.readSnapshot(tx -> tx.work().find(wake)).isEmpty());
     EnvOperationKey wrongTurn =
         ledger.find(started).orElseThrow().key().toBuilder()
-            .setControlId(UUID.randomUUID().toString())
+            .setControlId(nextFixtureId().toString())
             .build();
     ledger.accept(target.route(), execReceipt(wrongTurn, ExecOutcome.State.EXITED));
     assertEquals(
@@ -1005,7 +1007,7 @@ class PostgresqlHarnessExecutionLookupTest {
     var local = seedLocalTurn();
     TargetFixture target = targetFixture();
     var ledger = target.ledger();
-    UUID operation = UUID.randomUUID();
+    Long operation = nextFixtureId();
     assertTrue(
         ledger.register(
             new PostgresqlEnvOperationLedger.Registration(
@@ -1082,14 +1084,12 @@ class PostgresqlHarnessExecutionLookupTest {
     assertEquals(
         Set.of(liveExec, liveCopy, expiredExec, expiredCopy, endedExec, endedCopy),
         query.getOperationsList().stream()
-            .map(key -> UUID.fromString(key.getOperationId()))
+            .map(key -> Long.valueOf(key.getOperationId()))
             .collect(Collectors.toSet()));
     assertEquals(4, query.getSettleOperationIdsCount());
     assertEquals(
         Set.of(expiredExec, expiredCopy, endedExec, endedCopy),
-        query.getSettleOperationIdsList().stream()
-            .map(UUID::fromString)
-            .collect(Collectors.toSet()));
+        query.getSettleOperationIdsList().stream().map(Long::valueOf).collect(Collectors.toSet()));
     var result = EnvOperationReceiptResult.newBuilder().setRequestId(query.getRequestId());
     for (var key : query.getOperationsList()) {
       boolean settle = query.getSettleOperationIdsList().contains(key.getOperationId());
@@ -1187,9 +1187,9 @@ class PostgresqlHarnessExecutionLookupTest {
             < 0);
   }
 
-  private UUID registerForProbe(
-      TargetFixture target, LocalSeed source, UUID copyFrom, Duration age) {
-    var id = UUID.randomUUID();
+  private Long registerForProbe(
+      TargetFixture target, LocalSeed source, Long copyFrom, Duration age) {
+    var id = nextFixtureId();
     assertTrue(
         target
             .ledger()
@@ -1228,8 +1228,8 @@ class PostgresqlHarnessExecutionLookupTest {
 
   private TargetFixture targetFixture() {
     JdbcClient jdbc = JdbcClient.create(PostgresqlHarnessStoreFixture.dataSource());
-    UUID owner = UUID.randomUUID();
-    UUID environment = UUID.randomUUID();
+    Long owner = nextFixtureId();
+    Long environment = nextFixtureId();
     UUID instance = UUID.randomUUID();
     UUID generation = UUID.randomUUID();
     UUID node = UUID.randomUUID();
@@ -1285,25 +1285,25 @@ class PostgresqlHarnessExecutionLookupTest {
       UUID node) {}
 
   private LocalSeed seedLocalTurn() {
-    UUID actorId = UUID.randomUUID();
-    UUID agentOwnerId = UUID.randomUUID();
-    UUID environmentOwnerId = UUID.randomUUID();
+    Long actorId = nextFixtureId();
+    Long agentOwnerId = nextFixtureId();
+    Long environmentOwnerId = nextFixtureId();
     PostgresqlHarnessStoreFixture.seedAccounts(actorId, agentOwnerId, environmentOwnerId);
     return store.transaction(
         tx -> {
-          UUID session = tx.nextId();
-          UUID thread = tx.nextId();
-          UUID root = tx.nextId();
-          UUID start = tx.nextId();
-          UUID turn = tx.nextId();
+          Long session = tx.nextId();
+          Long thread = tx.nextId();
+          Long root = tx.nextId();
+          Long start = tx.nextId();
+          Long turn = tx.nextId();
           var now = tx.now();
-          UUID agent = tx.nextId();
+          Long agent = tx.nextId();
           var settings = new BranchSettings(agent, StoreTestSupport.executionSelection());
           var identity =
               new TurnIdentity(
                   tx.nextId(),
                   actorId,
-                  new UUID(0L, 999L),
+                  TestIds.id(999),
                   new TurnIdentity.AgentRef(agent, agentOwnerId, "local"),
                   new TurnIdentity.Placement(ENVIRONMENT.value(), environmentOwnerId, "/workspace"),
                   List.of(),
@@ -1318,7 +1318,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       root,
                       new TurnStartPayload(TurnStartReason.INPUT, settings, thread, identity),
                       now));
-          UUID input = tx.nextId();
+          Long input = tx.nextId();
           tx.entries()
               .insert(new Entry(input, session, start, StoreTestSupport.userMessagePayload(), now));
           tx.threads().insert(StoreTestSupport.threadState(thread, session, input, 1, 0, now, now));
@@ -1338,7 +1338,7 @@ class PostgresqlHarnessExecutionLookupTest {
         });
   }
 
-  private record LocalSeed(UUID id, UUID threadId, UUID startId, TurnIdentity identity) {}
+  private record LocalSeed(Long id, Long threadId, Long startId, TurnIdentity identity) {}
 
   private static HarnessCatalog gatewayCatalog() {
     Tool task = mock(Tool.class, CALLS_REAL_METHODS);
@@ -1364,21 +1364,21 @@ class PostgresqlHarnessExecutionLookupTest {
   }
 
   private Seed seedRunningShell(boolean child) {
-    UUID actor = UUID.randomUUID();
-    UUID agent = UUID.randomUUID();
-    UUID agentOwner = UUID.randomUUID();
-    UUID controlId = UUID.randomUUID();
-    UUID environment = ENVIRONMENT.value();
-    UUID sessionId = UUID.randomUUID();
-    UUID threadId = child ? new UUID(0, 2) : UUID.randomUUID();
-    UUID rootThreadId = child ? new UUID(0, 1) : threadId;
-    UUID rootId = UUID.randomUUID();
-    UUID userEntryId = UUID.randomUUID();
-    UUID turnStartId = UUID.randomUUID();
-    UUID assistantId = UUID.randomUUID();
-    UUID invocationId = UUID.randomUUID();
-    UUID parentExecutionId = UUID.randomUUID();
-    UUID remoteId = UUID.randomUUID();
+    Long actor = nextFixtureId();
+    Long agent = nextFixtureId();
+    Long agentOwner = nextFixtureId();
+    Long controlId = nextFixtureId();
+    Long environment = ENVIRONMENT.value();
+    Long sessionId = nextFixtureId();
+    Long threadId = child ? TestIds.id(2) : nextFixtureId();
+    Long rootThreadId = child ? TestIds.id(1) : threadId;
+    Long rootId = nextFixtureId();
+    Long userEntryId = nextFixtureId();
+    Long turnStartId = nextFixtureId();
+    Long assistantId = nextFixtureId();
+    Long invocationId = nextFixtureId();
+    Long parentExecutionId = nextFixtureId();
+    Long remoteId = nextFixtureId();
     UUID ownerLease = UUID.randomUUID();
     String toolCallId = "shell-call";
     var settings = new BranchSettings(agent, StoreTestSupport.executionSelection());
@@ -1386,9 +1386,9 @@ class PostgresqlHarnessExecutionLookupTest {
         new TurnIdentity(
             controlId,
             actor,
-            new UUID(0L, 999L),
+            TestIds.id(999),
             new TurnIdentity.AgentRef(agent, agentOwner, "builtin"),
-            new TurnIdentity.Placement(environment, new UUID(0L, 998L), "/workspace"),
+            new TurnIdentity.Placement(environment, TestIds.id(998), "/workspace"),
             List.of(),
             0);
     PostgresqlHarnessStoreFixture.seedAccounts(identity);
@@ -1477,7 +1477,8 @@ class PostgresqlHarnessExecutionLookupTest {
                   null,
                   null,
                   now,
-                  now);
+                  now,
+                  null);
           tx.tools().insert(List.of(ready));
           ToolInvocation locked = tx.tools().lock(invocationId).orElseThrow();
           ToolInvocation approved = locked.markApprovalNotRequired(now);
@@ -1520,15 +1521,15 @@ class PostgresqlHarnessExecutionLookupTest {
   }
 
   private record Seed(
-      UUID actorId,
-      UUID controlId,
-      UUID sessionId,
-      UUID threadId,
-      UUID rootThreadId,
-      UUID invocationId,
-      UUID parentExecutionId,
-      UUID remoteId,
+      Long actorId,
+      Long controlId,
+      Long sessionId,
+      Long threadId,
+      Long rootThreadId,
+      Long invocationId,
+      Long parentExecutionId,
+      Long remoteId,
       TurnIdentity identity,
-      UUID turnStartId,
-      UUID assistantEntryId) {}
+      Long turnStartId,
+      Long assistantEntryId) {}
 }

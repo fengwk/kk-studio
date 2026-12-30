@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.UUID;
@@ -21,10 +23,8 @@ import java.util.UUID;
  */
 class PostgresqlRemoteExitReceiptLookupTest {
 
-  private static final EnvironmentId ENVIRONMENT_ID =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-  private static final EnvironmentId OTHER_ENVIRONMENT_ID =
-      EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(TestIds.id(901));
+  private static final EnvironmentId OTHER_ENVIRONMENT_ID = EnvironmentId.of(TestIds.id(902));
 
   private HarnessStore store;
   private PostgresqlExecutionExitReceiptLookup lookup;
@@ -44,11 +44,11 @@ class PostgresqlRemoteExitReceiptLookupTest {
   @Test
   void acknowledgesOnlyMatchingDurableRemoteReceipt() {
     StoreTestSupport.TurnBaseline turn = StoreTestSupport.seedTurnBaseline(store);
-    UUID acknowledged = registerRemote(turn.threadId(), ENVIRONMENT_ID);
-    UUID unconfirmed = registerRemote(turn.threadId(), ENVIRONMENT_ID);
-    UUID abandoned = registerRemote(turn.threadId(), ENVIRONMENT_ID);
-    UUID otherEnvironment = registerRemote(turn.threadId(), OTHER_ENVIRONMENT_ID);
-    UUID local = registerLocal(turn.threadId());
+    Long acknowledged = registerRemote(turn.threadId(), ENVIRONMENT_ID);
+    Long unconfirmed = registerRemote(turn.threadId(), ENVIRONMENT_ID);
+    Long abandoned = registerRemote(turn.threadId(), ENVIRONMENT_ID);
+    Long otherEnvironment = registerRemote(turn.threadId(), OTHER_ENVIRONMENT_ID);
+    Long local = registerLocal(turn.threadId());
     confirm(turn.threadId(), acknowledged, ExecutionExitState.REMOTE_ACKNOWLEDGED);
     abandon(turn.threadId(), abandoned);
     confirm(turn.threadId(), otherEnvironment, ExecutionExitState.REMOTE_ACKNOWLEDGED);
@@ -59,16 +59,16 @@ class PostgresqlRemoteExitReceiptLookupTest {
     assertFalse(lookup.isAcknowledged(ENVIRONMENT_ID, abandoned));
     assertFalse(lookup.isAcknowledged(ENVIRONMENT_ID, otherEnvironment));
     assertFalse(lookup.isAcknowledged(ENVIRONMENT_ID, local));
-    assertFalse(lookup.isAcknowledged(ENVIRONMENT_ID, UUID.randomUUID()));
+    assertFalse(lookup.isAcknowledged(ENVIRONMENT_ID, nextFixtureId()));
   }
 
-  private UUID registerRemote(UUID threadId, EnvironmentId environmentId) {
+  private Long registerRemote(Long threadId, EnvironmentId environmentId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          UUID invocationId = tx.nextId();
+          Long invocationId = tx.nextId();
           UUID ownerLeaseToken = UUID.randomUUID();
-          UUID parentId = tx.nextId();
+          Long parentId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               parentId,
@@ -79,7 +79,7 @@ class PostgresqlRemoteExitReceiptLookupTest {
               ExecutionExitKind.TOOL,
               null,
               null);
-          UUID remoteExecutionId = tx.nextId();
+          Long remoteExecutionId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               remoteExecutionId,
@@ -94,11 +94,11 @@ class PostgresqlRemoteExitReceiptLookupTest {
         });
   }
 
-  private UUID registerLocal(UUID threadId) {
+  private Long registerLocal(Long threadId) {
     return store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
-          UUID executionId = tx.nextId();
+          Long executionId = tx.nextId();
           ExecutionExitLedger.register(
               tx,
               executionId,
@@ -113,7 +113,7 @@ class PostgresqlRemoteExitReceiptLookupTest {
         });
   }
 
-  private void abandon(UUID threadId, UUID executionId) {
+  private void abandon(Long threadId, Long executionId) {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();
@@ -124,7 +124,7 @@ class PostgresqlRemoteExitReceiptLookupTest {
         });
   }
 
-  private void confirm(UUID threadId, UUID executionId, ExecutionExitState state) {
+  private void confirm(Long threadId, Long executionId, ExecutionExitState state) {
     store.transaction(
         tx -> {
           tx.threads().lock(threadId).orElseThrow();

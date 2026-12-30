@@ -61,8 +61,8 @@ class AnthropicPrecisionRegressionTest {
           new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
   private final ModelDescriptor model =
       new ModelDescriptor(
-          "test-anthropic",
-          "claude-3-5-sonnet",
+          9007199254741002L,
+          9007199254741002L,
           "claude-3-5-sonnet",
           Set.of(ModelInputModality.TEXT),
           true,

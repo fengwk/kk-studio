@@ -2,8 +2,8 @@ package fun.fengwk.kkstudio.platform.harness.read;
 
 import tools.jackson.databind.JsonNode;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.ToolArguments;
+import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.tool.ReadWindowArguments;
@@ -13,7 +13,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolExecutionRequest;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 
-import java.net.URI;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -35,13 +34,15 @@ public final class PlatformResourceReadGateway implements ResourceReadGateway {
       JsonNode arguments = ToolArguments.parse(request.call().argumentsJson());
       ReadWindowArguments window = ReadWindowArguments.parse(arguments);
       String uri = ToolArguments.text(arguments, "path");
-      UUID fileId = parseFileResource(uri);
+      UUID fileToken = ResourceRef.fileToken(uri);
+      if (fileToken == null) {
+        throw new IllegalArgumentException("resource uri must carry a canonical file UUID");
+      }
       ToolExecutionContext context = request.context();
       var result =
           reader.readResource(
-              context.rootSessionId(),
               context.mediaCapabilities(),
-              fileId,
+              fileToken,
               window.offset(),
               window.limit(),
               window.columnOffset(),
@@ -55,24 +56,6 @@ public final class PlatformResourceReadGateway implements ResourceReadGateway {
       };
     } catch (PlatformReadException | IllegalArgumentException failure) {
       return ToolResult.error(callId, failure.getMessage());
-    }
-  }
-
-  private static UUID parseFileResource(String value) {
-    URI uri = URI.create(value);
-    if (!"resource".equals(uri.getScheme())
-        || !"files".equals(uri.getRawAuthority())
-        || uri.getRawQuery() != null
-        || uri.getRawFragment() != null
-        || uri.getRawPath() == null
-        || !uri.getRawPath().startsWith("/")) {
-      throw new IllegalArgumentException("resource uri must use the files namespace");
-    }
-    String fileId = uri.getRawPath().substring(1);
-    try {
-      return Uuids.parseCanonical(fileId, "resource file id");
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException("resource uri must carry a canonical file UUID", error);
     }
   }
 }

@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.platform.orchestration.ExecutionThreadPage;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 @Component
 public class ChatSpaceThreadSearch implements ExecutionOperations.Operation {
@@ -63,8 +62,8 @@ public class ChatSpaceThreadSearch implements ExecutionOperations.Operation {
         || query.getBytes(StandardCharsets.UTF_8).length > 1024) {
       return invalid();
     }
-    UUID target;
-    UUID anchor;
+    Long target;
+    Long anchor;
     int limit;
     String scope;
     try {
@@ -80,12 +79,12 @@ public class ChatSpaceThreadSearch implements ExecutionOperations.Operation {
     if (!visibleSession(execution, execution.rootSession())) {
       return forbidden();
     }
-    UUID threadTarget = scope == null ? execution.rootThread() : target;
+    Long threadTarget = scope == null ? execution.rootThread() : target;
     var candidate =
         threadTarget == null
             ? null
             : placement.threadRoots(List.of(threadTarget)).stream().findFirst().orElse(null);
-    List<UUID> threads;
+    List<Long> threads;
     if (scope == null || candidate != null) {
       // An explicit internal or foreign Thread is not an invitation to search a broader scope.
       if (candidate == null
@@ -98,7 +97,7 @@ public class ChatSpaceThreadSearch implements ExecutionOperations.Operation {
     } else if (target != null && visibleSession(execution, target)) {
       threads = history.publicThreads(List.of(target));
     } else {
-      List<UUID> sessions;
+      List<Long> sessions;
       try {
         sessions = directorySessions(execution.space(), target);
       } catch (ScopeLimit exceeded) {
@@ -127,37 +126,41 @@ public class ChatSpaceThreadSearch implements ExecutionOperations.Operation {
         json, history.search(threads, anchor, query, limit), limit, false);
   }
 
-  private boolean visibleSession(Execution execution, UUID session) {
+  private boolean visibleSession(Execution execution, Long session) {
     return access
         .visiblePlacement(execution.actor(), session)
         .filter(p -> execution.space().equals(p.spaceId()))
         .isPresent();
   }
 
-  private @Nullable List<UUID> directorySessions(UUID space, @Nullable UUID group) {
+  private @Nullable List<Long> directorySessions(Long space, @Nullable Long group) {
     if (group == null) {
       return jdbc.sql(
-              "select session_id from chat_space_session where space_id = :space limit :max")
+              """
+          select i.session_id from chat_space_session i
+          join chat_space_group g on g.id = i.group_id and g.kind <> 'TRASH'
+          where i.space_id = :space limit :max
+          """)
           .param("space", space)
           .param("max", SCOPE_LIMIT + 1)
-          .query(UUID.class)
+          .query(Long.class)
           .list();
     }
     var groups =
         jdbc.sql(
                 """
         with recursive subtree as (
-          select id from chat_space_group where id = :group and space_id = :space
+          select id from chat_space_group where id = :group and space_id = :space and kind = 'NORMAL'
           union all
           select g.id from subtree s join chat_space_group g on g.parent_group_id = s.id
-          where g.space_id = :space
+          where g.space_id = :space and g.kind = 'NORMAL'
         )
         select id from subtree limit :max
         """)
             .param("space", space)
             .param("group", group)
             .param("max", SCOPE_LIMIT + 1)
-            .query(UUID.class)
+            .query(Long.class)
             .list();
     if (groups.isEmpty()) {
       return null;
@@ -174,7 +177,7 @@ public class ChatSpaceThreadSearch implements ExecutionOperations.Operation {
         .param("space", space)
         .param("groups", groups)
         .param("max", SCOPE_LIMIT + 1)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 

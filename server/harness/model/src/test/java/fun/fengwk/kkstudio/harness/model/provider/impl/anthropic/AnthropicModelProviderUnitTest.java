@@ -78,8 +78,8 @@ class AnthropicModelProviderUnitTest {
 
     ModelDescriptor model =
         new ModelDescriptor(
-            "anthropic-unit",
-            "claude-3-5-sonnet",
+            9007199254741014L,
+            9007199254741002L,
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -134,7 +134,7 @@ class AnthropicModelProviderUnitTest {
             request.systemInstruction(),
             request.messages(),
             request.tools(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "session-limit-test"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254740998L));
 
     createProvider(scripted, descriptor, "sk-ant-test").stream(
         custom, new RecordingStreamHandler());
@@ -211,8 +211,8 @@ class AnthropicModelProviderUnitTest {
 
     ModelDescriptor reasoningModel =
         new ModelDescriptor(
-            "anthropic-unit",
-            "claude-3-7-sonnet",
+            9007199254741014L,
+            9007199254741005L,
             "claude-3-7-sonnet",
             Set.of(ModelInputModality.TEXT),
             true,

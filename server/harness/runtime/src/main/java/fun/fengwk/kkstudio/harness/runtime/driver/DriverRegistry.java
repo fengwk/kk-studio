@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 
 /** 集中管理全部装配的 AgentDriver，按 Turn 身份中的 Driver 标识路由。 */
@@ -92,7 +91,7 @@ public final class DriverRegistry implements DriverThreadDeletion {
   }
 
   /** Stop 提交后 best-effort 取消；在 DriverRegistry 边界只串行调用，不改变 Stop 已提交事实。 */
-  public void cancelWork(UUID executionId) {
+  public void cancelWork(Long executionId) {
     Objects.requireNonNull(executionId, "executionId");
     for (AgentDriver driver : drivers.values()) {
       driver.cancelWork(executionId);
@@ -107,7 +106,7 @@ public final class DriverRegistry implements DriverThreadDeletion {
   }
 
   @Override
-  public List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<UUID> threadIds) {
+  public List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<Long> threadIds) {
     List<WorkTarget> targets = new ArrayList<>();
     for (AgentDriver driver : orderedDrivers()) {
       targets.addAll(
@@ -118,7 +117,7 @@ public final class DriverRegistry implements DriverThreadDeletion {
 
   @Override
   public void deleteLocked(
-      HarnessStore.Transaction tx, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
+      HarnessStore.Transaction tx, List<Long> threadIds, List<WorkTarget> lockedWorkTargets) {
     for (AgentDriver driver : orderedDrivers()) {
       driver.deleteLockedThreadState(
           DriverCommits.storageOf(tx, driver.id()), threadIds, lockedWorkTargets);

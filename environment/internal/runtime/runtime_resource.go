@@ -63,8 +63,8 @@ func (r *Runtime) RequestTicket(ctx context.Context, invocationID string, reques
 }
 
 // Commit requests publication of one uploaded resource and waits for its correlated ticket.
-func (r *Runtime) Commit(ctx context.Context, invocationID, transferID, uploadID string) (*protocol.ResourceUploadTicket, error) {
-	envelope := &protocol.Envelope{MessageType: protocol.MessageType_RESOURCE_UPLOAD_COMMIT, InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_ResourceUploadCommit{ResourceUploadCommit: &protocol.ResourceUploadCommit{TransferId: stringPtr(transferID), UploadId: stringPtr(uploadID)}}}
+func (r *Runtime) Commit(ctx context.Context, invocationID, transferID string, uploadID int64) (*protocol.ResourceUploadTicket, error) {
+	envelope := &protocol.Envelope{MessageType: protocol.MessageType_RESOURCE_UPLOAD_COMMIT, InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_ResourceUploadCommit{ResourceUploadCommit: &protocol.ResourceUploadCommit{TransferId: stringPtr(transferID), UploadId: int64Ptr(uploadID)}}}
 	response, err := r.resourceExchange(ctx, protocol.MessageType_RESOURCE_UPLOAD_TICKET, invocationID, transferID, envelope)
 	if err != nil {
 		return nil, err

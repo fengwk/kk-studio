@@ -58,7 +58,7 @@ func (p Provider) readCapability(ctx context.Context, call runtime.CapabilityCal
 		return readDirectory(ctx, call, args)
 	}
 	if !info.Mode().IsRegular() {
-		return errorResult(call.InvocationID, failRun("path is not a regular file", "INVALID_ARGUMENT")), nil
+		return errorResult(call.InvocationID, rejectInput("path is not a regular file")), nil
 	}
 	return readFile(ctx, call, args, info.Size(), p.LSPStatus)
 }
@@ -227,7 +227,7 @@ func directoryPageWithTotal(names []string, total, offset, limit, prefixBytes in
 		}
 		if candidateBytes > maxDirectoryResponseBytes {
 			if index == start {
-				return nil, start, fmt.Errorf("directory read response exceeds %d bytes on first entry: %d bytes", maxDirectoryResponseBytes, candidateBytes)
+				return nil, start, rejectInput(fmt.Sprintf("directory read response exceeds %d bytes on first entry: %d bytes", maxDirectoryResponseBytes, candidateBytes))
 			}
 			break
 		}
@@ -365,7 +365,15 @@ func readAllAndClose(file *os.File, limit int64) ([]byte, error) {
 func readImage(ctx context.Context, call runtime.CapabilityCall, imageType string, tier imagescaler.Tier, data []byte) (runtime.CapabilityResult, error) {
 	result, err := imagescaler.ScaleContext(ctx, imageType, data, tier, call.MaxOutputBytes)
 	if err != nil {
-		return errorResult(call.InvocationID, err), nil
+		var limit *imagescaler.OutputLimitError
+		switch {
+		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+			return errorResult(call.InvocationID, err), nil
+		case errors.As(err, &limit):
+			return readOutputLimitError(call, limit.ActualBytes), nil
+		default:
+			return errorResult(call.InvocationID, rejectInput(err.Error())), nil
+		}
 	}
 	content := runtime.ResultContent{Type: "binary", Bytes: result.Bytes, MediaType: result.MediaType, Size: int64(len(result.Bytes))}
 	details := map[string]int{"originalWidth": result.OriginalWidth, "originalHeight": result.OriginalHeight, "displayWidth": result.DisplayWidth, "displayHeight": result.DisplayHeight}

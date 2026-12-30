@@ -15,7 +15,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -54,7 +53,7 @@ public class StorageBlobRepository {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
-  public Map<UUID, StorageBlob> getByIds(Collection<UUID> ids) {
+  public Map<Long, StorageBlob> getByIds(Collection<Long> ids) {
     if (ids.isEmpty()) {
       return Map.of();
     }
@@ -72,18 +71,18 @@ public class StorageBlobRepository {
    *
    * <p>锁强度与引用计数更新一致：阻塞其他计数写入，但不与外键检查的 {@code KEY SHARE} 冲突，因此引用行的插入不受锁序约束。
    */
-  public void lockByIds(Collection<UUID> ids) {
+  public void lockByIds(Collection<Long> ids) {
     if (ids.isEmpty()) {
       return;
     }
     jdbcClient
         .sql("select id from storage_blob where id in (:ids) order by id for no key update")
         .param("ids", ids)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
-  public StorageBlob getById(UUID id) {
+  public StorageBlob getById(Long id) {
     return jdbcClient
         .sql("select " + COLUMNS + " from storage_blob where id = :id")
         .param("id", id)
@@ -92,7 +91,7 @@ public class StorageBlobRepository {
         .orElse(null);
   }
 
-  public ImageModelView getImageModelView(UUID sourceBlobId, ImageInputTier tier) {
+  public ImageModelView getImageModelView(Long sourceBlobId, ImageInputTier tier) {
     return jdbcClient
         .sql(
             "select source_blob_id, image_tier, view_blob_id, original_width, original_height, "
@@ -103,9 +102,9 @@ public class StorageBlobRepository {
         .query(
             (rs, rowNum) ->
                 new ImageModelView(
-                    rs.getObject("source_blob_id", UUID.class),
+                    rs.getObject("source_blob_id", Long.class),
                     ImageInputTier.fromWireName(rs.getString("image_tier")),
-                    rs.getObject("view_blob_id", UUID.class),
+                    rs.getObject("view_blob_id", Long.class),
                     rs.getInt("original_width"),
                     rs.getInt("original_height"),
                     rs.getInt("display_width"),
@@ -116,14 +115,14 @@ public class StorageBlobRepository {
 
   /** 在锁住 ACTIVE 原始 blob 后注册唯一档位视图；成功时由调用方持有一份 view blob 引用。 */
   public boolean insertImageModelView(ImageModelView view) {
-    UUID sourceBlobId = view.sourceBlobId();
+    Long sourceBlobId = view.sourceBlobId();
     boolean sourceActive =
         jdbcClient
             .sql(
                 "select id from storage_blob where id = :sourceBlobId and ref_count > 0 "
                     + "for no key update")
             .param("sourceBlobId", sourceBlobId)
-            .query(UUID.class)
+            .query(Long.class)
             .optional()
             .isPresent();
     if (!sourceActive) {
@@ -143,29 +142,29 @@ public class StorageBlobRepository {
         .param("originalHeight", view.originalHeight())
         .param("displayWidth", view.displayWidth())
         .param("displayHeight", view.displayHeight())
-        .query(UUID.class)
+        .query(Long.class)
         .optional()
         .isPresent();
   }
 
   /** 原图零引用回收时移除其视图关系并返回各 relation 所拥有的 view blob 引用。 */
-  public List<UUID> deleteImageModelViews(UUID sourceBlobId) {
+  public List<Long> deleteImageModelViews(Long sourceBlobId) {
     return jdbcClient
         .sql(
             "delete from storage_image_model_view where source_blob_id = :sourceBlobId "
                 + "returning view_blob_id")
         .param("sourceBlobId", sourceBlobId)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
   /** 原子插入候选或 retain 同内容的 ACTIVE 行，返回实际取得引用的 blob id。 */
-  public UUID retainOrInsertActive(StorageBlob blob) {
-    return bindBlob(jdbcClient.sql(INSERT_ACTIVE_SQL), blob).query(UUID.class).single();
+  public Long retainOrInsertActive(StorageBlob blob) {
+    return bindBlob(jdbcClient.sql(INSERT_ACTIVE_SQL), blob).query(Long.class).single();
   }
 
   /** 原子 retain：仅当行仍有正引用时 {@code ref_count + 1}，否则返回 false。 */
-  public boolean incrementRefCount(UUID id) {
+  public boolean incrementRefCount(Long id) {
     return jdbcClient
             .sql(
                 """
@@ -179,7 +178,7 @@ public class StorageBlobRepository {
   }
 
   /** 原子 release：仅当 {@code ref_count > 0} 时减一；零引用即派生为 DELETING。 */
-  public boolean releaseOnce(UUID id) {
+  public boolean releaseOnce(Long id) {
     return jdbcClient
             .sql(
                 """
@@ -193,7 +192,7 @@ public class StorageBlobRepository {
   }
 
   /** 删除零引用行：仅在 S3 对象已删除后调用。 */
-  public boolean deleteDeleting(UUID id) {
+  public boolean deleteDeleting(Long id) {
     return jdbcClient
             .sql("delete from storage_blob where id = :id and ref_count = 0")
             .param("id", id)
@@ -202,7 +201,7 @@ public class StorageBlobRepository {
   }
 
   /** 列出可清扫的 DELETING 行；仍被上传行引用的 Blob 等待 finalize，不占用清扫批次。 */
-  public List<UUID> listDeletingIds(int limit) {
+  public List<Long> listDeletingIds(int limit) {
     return jdbcClient
         .sql(
             """
@@ -213,7 +212,7 @@ public class StorageBlobRepository {
             order by b.updated_at limit :limit
             """)
         .param("limit", limit)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
@@ -230,7 +229,7 @@ public class StorageBlobRepository {
 
   private static StorageBlob mapRow(ResultSet rs, int rowNum) throws SQLException {
     StorageBlob blob = new StorageBlob();
-    blob.setId(rs.getObject("id", UUID.class));
+    blob.setId(rs.getObject("id", Long.class));
     blob.setSha256(rs.getString("sha256"));
     blob.setSizeBytes(rs.getLong("size_bytes"));
     blob.setMediaType(rs.getString("media_type"));
@@ -246,9 +245,9 @@ public class StorageBlobRepository {
   }
 
   public record ImageModelView(
-      UUID sourceBlobId,
+      Long sourceBlobId,
       ImageInputTier tier,
-      UUID viewBlobId,
+      Long viewBlobId,
       int originalWidth,
       int originalHeight,
       int displayWidth,

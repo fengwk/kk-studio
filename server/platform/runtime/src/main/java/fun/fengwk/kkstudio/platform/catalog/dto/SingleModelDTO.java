@@ -4,14 +4,13 @@ import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
-import java.util.UUID;
 
 /** 单 MODEL 资源。 */
 @Data
 public non-sealed class SingleModelDTO implements ModelDTO {
 
   /** Stable model identity. */
-  private UUID id;
+  private Long id;
 
   /** Owner-scoped logical name. */
   private String name;

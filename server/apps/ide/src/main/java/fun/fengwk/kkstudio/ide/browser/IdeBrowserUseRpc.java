@@ -43,6 +43,6 @@ public final class IdeBrowserUseRpc {
       boolean present,
       ConnectionIdentity identity,
       UUID browserSessionId,
-      UUID userId,
+      Long userId,
       IdeBrowserUse usage) {}
 }

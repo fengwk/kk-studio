@@ -21,7 +21,7 @@ import (
 
 // Cancellation after the peer admits the inner exec OPEN releases the session without asking for status or exit evidence.
 func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
-	const targetID = "33333333-3333-4333-8333-333333333333"
+	const targetID = "333"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -170,7 +170,7 @@ func TestExecDaemonCancellationAfterOpenReleasesPeer(t *testing.T) {
 
 // Real Mux target messages and status receipts must retain their meaning through HTTP IPC to the CLI.
 func TestEnvExecPreservesTargetOutcome(t *testing.T) {
-	const targetID = "33333333-3333-4333-8333-333333333333"
+	const targetID = "333"
 	for _, test := range []struct {
 		name  string
 		state protocol.ExecOutcome_State
@@ -232,7 +232,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 			}()
 			t.Setenv(executionipc.AddressEnv, ipc.Addr())
 			t.Setenv(executionipc.HandleEnv, handle)
-			err = runEnvExec(ctx, []string{"--env", targetID, "--workdir", "/workspace", "--", "command"}, io.Discard, io.Discard)
+			err = streamEnvExec(ctx, executionipc.ExecRequest{Target: targetID, Workdir: "/workspace", Argv: []string{"command"}}, io.Discard, io.Discard)
 			select {
 			case peerErr := <-peerDone:
 				if peerErr != nil {
@@ -259,7 +259,7 @@ func TestEnvExecPreservesTargetOutcome(t *testing.T) {
 }
 
 func TestExecDaemonPreservesUnavailablePeerFailure(t *testing.T) {
-	const targetID = "33333333-3333-4333-8333-333333333333"
+	const targetID = "333"
 	var calls []executionipc.Request
 	d := execDaemon{
 		forward: func(_ context.Context, _ executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
@@ -285,7 +285,7 @@ func TestExecDaemonPreservesUnavailablePeerFailure(t *testing.T) {
 }
 
 func TestExecDaemonRejectsInvalidExecStartBeforeOpeningPeer(t *testing.T) {
-	const targetID = "33333333-3333-4333-8333-333333333333"
+	const targetID = "333"
 	for _, tc := range []struct {
 		name string
 		argv []string

@@ -6,12 +6,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
 import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
-
-import java.util.UUID;
 
 final class JobReceiptJsonCodec {
   private JobReceiptJsonCodec() {}
@@ -19,6 +19,7 @@ final class JobReceiptJsonCodec {
   static JsonNode encode(JobReceipt job) {
     ObjectNode n = HistoryValueCodecs.NODES.objectNode();
     n.put("jobId", job.jobId());
+    n.put("source", job.source().name());
     n.put("kind", job.kind().name());
     n.put("status", job.status().name());
     n.put("title", job.title());
@@ -40,7 +41,7 @@ final class JobReceiptJsonCodec {
     ObjectNode n = object(value, "job");
     requireFields(
         n,
-        orderedSet("jobId", "kind", "status", "title"),
+        orderedSet("jobId", "kind", "status", "title", "source"),
         orderedSet("toolCallId", "childThreadId", "report", "error", "cancelReason"),
         "job");
     String child = JsonCodecSupport.nullableText(n, "childThreadId", "job");
@@ -50,7 +51,7 @@ final class JobReceiptJsonCodec {
         JobStatus.valueOf(JsonCodecSupport.text(n, "status")),
         JsonCodecSupport.text(n, "title"),
         JsonCodecSupport.nullableText(n, "toolCallId", "job"),
-        child == null ? null : UUID.fromString(child),
+        child == null ? null : DecimalLongs.parsePositive(child, "childThreadId"),
         JsonCodecSupport.nullableText(n, "report", "job"),
         JsonCodecSupport.nullableText(n, "error", "job"),
         n.get("cancelReason") == null || n.get("cancelReason").isNull()
@@ -58,6 +59,7 @@ final class JobReceiptJsonCodec {
             : JsonCodecSupport.readEnum(
                 JobCancelReason.class,
                 JsonCodecSupport.text(n, "cancelReason"),
-                "job.cancelReason"));
+                "job.cancelReason"),
+        JobSource.valueOf(JsonCodecSupport.text(n, "source")));
   }
 }

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.store;
 
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationAttempt;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -22,7 +21,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Builtin 私有模型事务视图；与 Runtime transaction 共享同一连接、时钟、锁序与 poisoning 状态。 */
 final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, BuiltinStore {
@@ -36,7 +34,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
   }
 
   @Override
-  public List<ModelInvocation> findModelInvocationsByThread(UUID threadId) {
+  public List<ModelInvocation> findModelInvocationsByThread(Long threadId) {
     tx.checkOpen();
     List<ModelInvocation> models =
         new ArrayList<>(
@@ -44,7 +42,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
                 "select * from builtin_model_invocation where thread_id = ?",
                 PostgresqlBuiltinRows.MODEL_INVOCATION,
                 threadId));
-    models.sort(Comparator.comparing(ModelInvocation::id, UuidOrder.COMPARATOR));
+    models.sort(Comparator.comparing(ModelInvocation::id));
     return List.copyOf(models);
   }
 
@@ -61,13 +59,13 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
   }
 
   @Override
-  public Optional<UUID> workOwner(UUID targetId) {
+  public Optional<Long> workOwner(Long targetId) {
     tx.checkOpen();
     return findModelInvocation(targetId).map(ModelInvocation::threadId);
   }
 
   @Override
-  public boolean workTargetExists(UUID targetId) {
+  public boolean workTargetExists(Long targetId) {
     tx.checkOpen();
     return Boolean.TRUE.equals(
         tx.queryForObject(
@@ -77,7 +75,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
   }
 
   @Override
-  public Optional<ModelInvocation> findModelInvocation(UUID id) {
+  public Optional<ModelInvocation> findModelInvocation(Long id) {
     tx.checkOpen();
     return tx.queryOne(
         "select * from builtin_model_invocation where id = ?",
@@ -86,7 +84,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
   }
 
   @Override
-  public Optional<ModelInvocation> lockModelInvocation(UUID id) {
+  public Optional<ModelInvocation> lockModelInvocation(Long id) {
     tx.checkOpen();
     LockKey lockKey = LockKey.driver(id);
     tx.requireCanLock(lockKey);
@@ -101,7 +99,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
 
   @Override
   public Optional<GenerationAttempt> generationAttempt(
-      UUID threadId, UUID turnStartEntryId, UUID headEntryId) {
+      Long threadId, Long turnStartEntryId, Long headEntryId) {
     tx.checkOpen();
     return tx.queryOne(
         """
@@ -111,7 +109,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
         """,
         (rs, row) ->
             new GenerationAttempt(
-                rs.getObject("id", UUID.class),
+                rs.getObject("id", Long.class),
                 rs.getInt("attempt"),
                 ModelInvocationStatus.valueOf(rs.getString("status"))
                     .generationStatus(rs.getBoolean("has_failures"))),
@@ -121,7 +119,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
   }
 
   @Override
-  public Optional<ModelInvocation> findModelInvocationByTurn(UUID threadId, UUID turnStartEntryId) {
+  public Optional<ModelInvocation> findModelInvocationByTurn(Long threadId, Long turnStartEntryId) {
     tx.checkOpen();
     return tx.queryOne(
         """
@@ -258,7 +256,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
   }
 
   @Override
-  public void deleteModelInvocation(UUID modelInvocationId) {
+  public void deleteModelInvocation(Long modelInvocationId) {
     tx.checkOpen();
     Objects.requireNonNull(modelInvocationId, "modelInvocationId");
     ModelInvocation model =
@@ -279,7 +277,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
     tx.notifyThreadSnapshotChanged(model.threadId());
   }
 
-  private boolean hasToolInvocationChildren(UUID modelInvocationId) {
+  private boolean hasToolInvocationChildren(Long modelInvocationId) {
     ModelInvocation model =
         findModelInvocation(modelInvocationId)
             .orElseThrow(
@@ -338,7 +336,7 @@ final class PostgresqlModelTransaction implements PostgresqlDriverWorkStorage, B
   }
 
   private void requireValidModelResultEntry(ModelInvocation invocation) {
-    UUID resultEntryId = invocation.resultEntryId();
+    Long resultEntryId = invocation.resultEntryId();
     if (resultEntryId == null) {
       return;
     }

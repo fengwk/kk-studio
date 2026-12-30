@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -13,15 +14,16 @@ import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.harness.access.ThreadWorkspaces;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.temp.TempArchiveStager;
 import fun.fengwk.kkstudio.platform.temp.TempUploadArchiveRepository;
+import fun.fengwk.kkstudio.platform.temp.TempUploadReceipt.ArchiveSource;
 import fun.fengwk.kkstudio.platform.temp.TempUploadReceiptService;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /** Transfers a verified host original into durable Session ownership. */
 @Service
@@ -35,7 +37,7 @@ public final class TempAttachmentArchiveService {
   private final SessionBlobRefManager refs;
   private final SpaceAccess access;
   private final SpaceRelations relations;
-  private final SessionBlobAccess downloads;
+  private final ObjectProvider<ThreadWorkspaces> workspaces;
   private final TransactionTemplate writes;
 
   // The composition root supplies the relay adapter; only first-time saves need it.
@@ -48,7 +50,7 @@ public final class TempAttachmentArchiveService {
       SessionBlobRefManager refs,
       SpaceAccess access,
       SpaceRelations relations,
-      SessionBlobAccess downloads,
+      ObjectProvider<ThreadWorkspaces> workspaces,
       PlatformTransactionManager transactions) {
     this.receipts = receipts;
     this.authorization = authorization;
@@ -58,33 +60,31 @@ public final class TempAttachmentArchiveService {
     this.refs = refs;
     this.access = access;
     this.relations = relations;
-    this.downloads = downloads;
+    this.workspaces = workspaces;
     this.writes = new TransactionTemplate(transactions);
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
-  public @Nullable UUID find(UUID actor, UUID spaceId, UUID sessionId, UUID receiptId) {
+  public @Nullable Long find(Long actor, Long spaceId, Long sessionId, Long receiptId) {
     requirePlacement(actor, spaceId, sessionId);
     return archives.find(sessionId, receiptId).orElse(null);
   }
 
-  public UUID archive(UUID actor, UUID spaceId, UUID sessionId, UUID receiptId) {
+  public Long archive(Long actor, Long spaceId, Long sessionId, Long receiptId) {
     var placement = requirePlacement(actor, spaceId, sessionId);
     var existing = archives.find(sessionId, receiptId);
     if (existing.isPresent()) {
       return existing.get();
     }
     var source = authorization.authorizeArchive(actor, spaceId, sessionId, receiptId);
-    if (!source.environmentId().equals(placement.environmentId())
-        || !source.cwd().equals(placement.cwd())) {
-      throw notFound();
-    }
-    UUID stagedUpload = transfer.stage(actor, spaceId, receiptId, source).uploadId();
+    requireSourceDirectory(sessionId, placement, source);
+    Long stagedUpload = transfer.stage(actor, spaceId, receiptId, source.reference()).uploadId();
     try {
       return Objects.requireNonNull(
           writes.execute(
               status ->
-                  commitArchive(actor, spaceId, sessionId, receiptId, placement, stagedUpload)));
+                  commitArchive(
+                      actor, spaceId, sessionId, receiptId, placement, source, stagedUpload)));
     } catch (RuntimeException failure) {
       try {
         uploads.delete(stagedUpload);
@@ -96,13 +96,14 @@ public final class TempAttachmentArchiveService {
     }
   }
 
-  private UUID commitArchive(
-      UUID actor,
-      UUID spaceId,
-      UUID sessionId,
-      UUID receiptId,
+  private Long commitArchive(
+      Long actor,
+      Long spaceId,
+      Long sessionId,
+      Long receiptId,
       Placement placement,
-      UUID uploadId) {
+      ArchiveSource source,
+      Long uploadId) {
     access.lockUse(
         actor,
         spaceId,
@@ -112,13 +113,16 @@ public final class TempAttachmentArchiveService {
       throw notFound();
     }
     // Placement locks are shared; the receipt lock serializes writers before the archive lookup.
-    receipts.lockArchiveSource(sessionId, receiptId);
-    UUID blobId =
+    if (!source.equals(receipts.lockArchiveSource(sessionId, receiptId))) {
+      throw notFound();
+    }
+    Long blobId =
         archives
             .find(sessionId, receiptId)
             .orElseGet(
                 () -> {
-                  UUID blob = uploads.lockReady(uploadId).blobId();
+                  requireSourceDirectory(sessionId, placement, source);
+                  Long blob = uploads.lockReady(uploadId).blobId();
                   refs.retainRef(sessionId, blob);
                   archives.insert(sessionId, receiptId, blob);
                   return blob;
@@ -127,12 +131,39 @@ public final class TempAttachmentArchiveService {
     return blobId;
   }
 
-  public void requireDownload(UUID actor, UUID spaceId, UUID sessionId, UUID blobId) {
-    requirePlacement(actor, spaceId, sessionId);
-    downloads.requireSpaceActiveBlob(actor, sessionId, blobId);
+  private void requireSourceDirectory(Long sessionId, Placement placement, ArchiveSource source) {
+    var reference = source.reference();
+    if (!reference.environmentId().equals(placement.environmentId())) {
+      throw notFound();
+    }
+    String cwd = placement.cwd();
+    if (cwd == null) {
+      ThreadWorkspaces resolver = workspaces.getIfAvailable();
+      if (resolver == null) {
+        throw notFound();
+      }
+      cwd =
+          resolver
+              .find(source.rootThreadId())
+              .filter(
+                  dir ->
+                      sessionId.equals(dir.sessionId())
+                          && placement.environmentId().equals(dir.environmentId()))
+              .orElseThrow(TempAttachmentArchiveService::notFound)
+              .cwd();
+    }
+    if (!reference.cwd().equals(cwd)) {
+      throw notFound();
+    }
   }
 
-  private Placement requirePlacement(UUID actor, UUID spaceId, UUID sessionId) {
+  /** Authorize access to the archived temporary attachment, not an arbitrary Blob number. */
+  public Long requireDownload(Long actor, Long spaceId, Long sessionId, Long receiptId) {
+    requirePlacement(actor, spaceId, sessionId);
+    return archives.find(sessionId, receiptId).orElseThrow(TempAttachmentArchiveService::notFound);
+  }
+
+  private Placement requirePlacement(Long actor, Long spaceId, Long sessionId) {
     return access
         .visiblePlacement(actor, sessionId)
         .filter(placement -> spaceId.equals(placement.spaceId()))

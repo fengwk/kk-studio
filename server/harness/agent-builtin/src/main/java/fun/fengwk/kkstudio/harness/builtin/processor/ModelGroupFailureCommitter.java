@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorExceptions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /** 模型组失败的推进事务：目录守卫先于 Thread、私有 invocation 与 Work 锁，冷却与失败审计一起提交。 */
 @Slf4j
@@ -30,10 +29,10 @@ final class ModelGroupFailureCommitter {
   private final DriverWorkCommits commits;
   private final ModelProcessorConfig config;
   private final ClaimedWork claim;
-  private final UUID threadId;
-  private final UUID invocationId;
+  private final Long threadId;
+  private final Long invocationId;
   private final int attempt;
-  private final String providerRef;
+  private final Long providerRef;
   private final boolean groupInvocation;
   private final ModelStreamPublisher stream;
 
@@ -41,10 +40,10 @@ final class ModelGroupFailureCommitter {
       DriverWorkCommits commits,
       ModelProcessorConfig config,
       ClaimedWork claim,
-      UUID threadId,
-      UUID invocationId,
+      Long threadId,
+      Long invocationId,
       int attempt,
-      String providerRef,
+      Long providerRef,
       boolean groupInvocation,
       ModelStreamPublisher stream) {
     this.commits = Objects.requireNonNull(commits);

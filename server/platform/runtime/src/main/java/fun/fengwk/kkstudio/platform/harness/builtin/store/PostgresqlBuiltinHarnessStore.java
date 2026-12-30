@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.builtin.store;
 
 import org.springframework.transaction.PlatformTransactionManager;
 
+import fun.fengwk.kkstudio.common.id.IdGenerator;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
@@ -13,8 +14,6 @@ import javax.sql.DataSource;
 
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
-import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /** 把 Builtin 私有存储装配到 Harness 的同一 PostgreSQL 事务中。 */
@@ -23,7 +22,7 @@ public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore 
   public PostgresqlBuiltinHarnessStore(
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
-      Supplier<UUID> idGenerator,
+      IdGenerator idGenerator,
       NotificationBus notificationBus) {
     this(dataSource, transactionManager, idGenerator, notificationBus, List.of());
   }
@@ -31,7 +30,7 @@ public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore 
   public PostgresqlBuiltinHarnessStore(
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
-      Supplier<UUID> idGenerator,
+      IdGenerator idGenerator,
       NotificationBus notificationBus,
       List<PostgresqlDriverStorageFactory> additionalDrivers) {
     this(dataSource, transactionManager, idGenerator, notificationBus, additionalDrivers, null);
@@ -40,7 +39,7 @@ public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore 
   public PostgresqlBuiltinHarnessStore(
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
-      Supplier<UUID> idGenerator,
+      IdGenerator idGenerator,
       NotificationBus notificationBus,
       List<PostgresqlDriverStorageFactory> additionalDrivers,
       WorkspaceCheckpointHook checkpointHook) {

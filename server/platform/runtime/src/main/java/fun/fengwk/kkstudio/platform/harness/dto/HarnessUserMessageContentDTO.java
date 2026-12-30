@@ -33,7 +33,7 @@ public sealed interface HarnessUserMessageContentDTO {
   /** 既有 blob 资源；{@code preview} 为前端展示用的可空预览文本，{@code imageTier} 只对图片有意义。 */
   @JsonTypeName("RESOURCE")
   record ResourceDTO(
-      String blobId,
+      String fileToken,
       String name,
       @Nullable String preview,
       @Nullable HarnessImageInputTier imageTier)

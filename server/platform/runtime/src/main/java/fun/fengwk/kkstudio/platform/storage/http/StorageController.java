@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
@@ -17,7 +19,6 @@ import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 全局 Blob 存储 HTTP 边界。
@@ -48,17 +49,25 @@ public class StorageController {
   /** 完成上传：校验直传对象的大小与 SHA-256 后绑定 blob，返回 READY。 */
   @PostMapping("/uploads/{uploadId}/complete")
   public StorageUploadDTO complete(
-      @PathVariable("uploadId") UUID uploadId,
+      @PathVariable("uploadId") String uploadId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal) {
-    return uploadService.complete(uploadId, principal.userId());
+    return uploadService.complete(parseUploadId(uploadId), principal.userId());
   }
 
   /** 逻辑删除上传：事务内持久化 cleanup request，READY 同事务 release upload 引用；对象与行由 Storage Maintenance 异步回收。 */
   @DeleteMapping("/uploads/{uploadId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void delete(
-      @PathVariable("uploadId") UUID uploadId,
+      @PathVariable("uploadId") String uploadId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal) {
-    uploadService.delete(uploadId, principal.userId());
+    uploadService.delete(parseUploadId(uploadId), principal.userId());
+  }
+
+  private static Long parseUploadId(String value) {
+    try {
+      return DecimalLongs.parsePositive(value, "uploadId");
+    } catch (IllegalArgumentException invalid) {
+      throw DomainException.validation("uploadId", "Expected a canonical positive upload ID");
+    }
   }
 }

@@ -61,8 +61,8 @@ class OpenAiChatProtocolOptionsTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     reasoningModel =
         new ModelDescriptor(
-            "openai",
-            "gpt-4o-reasoning",
+            9007199254740997L,
+            9007199254741016L,
             "gpt-4o-reasoning",
             Set.of(ModelInputModality.TEXT),
             true,
@@ -71,8 +71,8 @@ class OpenAiChatProtocolOptionsTest {
             false);
     plainModel =
         new ModelDescriptor(
-            "openai",
-            "gpt-4o",
+            9007199254740997L,
+            9007199254741011L,
             "gpt-4o",
             Set.of(ModelInputModality.TEXT),
             true,

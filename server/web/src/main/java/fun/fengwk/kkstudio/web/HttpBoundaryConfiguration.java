@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 
 import java.beans.PropertyEditorSupport;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** HTTP 输入使用独立的严格读取配置，不改变持久化、插件和集群客户端使用的 mapper。 */
@@ -159,6 +160,9 @@ public class HttpBoundaryConfiguration implements WebMvcConfigurer {
   /** 防止 Spring 在转换器拒绝后回退到宽松的默认属性编辑器。 */
   @ControllerAdvice
   public static class CanonicalUuidBinding {
+    private static final Set<String> ENTITY_PARAMETERS =
+        Set.of("environmentId", "sessionId", "blobId", "receiptId", "spaceId");
+
     @InitBinder
     public void bind(WebDataBinder binder) {
       binder.registerCustomEditor(
@@ -169,15 +173,20 @@ public class HttpBoundaryConfiguration implements WebMvcConfigurer {
               setValue(UUID_CONVERTER.convert(text));
             }
           });
-      binder.registerCustomEditor(Long.class, longEditor());
-      binder.registerCustomEditor(long.class, longEditor());
+      String name = binder.getObjectName();
+      Converter<String, Long> converter =
+          ENTITY_PARAMETERS.contains(name)
+              ? text -> DecimalLongs.parsePositive(text, name)
+              : LONG_CONVERTER;
+      binder.registerCustomEditor(Long.class, longEditor(converter));
+      binder.registerCustomEditor(long.class, longEditor(converter));
     }
 
-    private PropertyEditorSupport longEditor() {
+    private PropertyEditorSupport longEditor(Converter<String, Long> converter) {
       return new PropertyEditorSupport() {
         @Override
         public void setAsText(String text) {
-          setValue(LONG_CONVERTER.convert(text));
+          setValue(converter.convert(text));
         }
       };
     }

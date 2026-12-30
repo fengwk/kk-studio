@@ -1,6 +1,9 @@
 package fun.fengwk.kkstudio.harness.environment.capability;
 
+import tools.jackson.databind.JsonNode;
+
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.schema.InputValidator;
 
 import java.util.Objects;
@@ -25,7 +28,22 @@ public record EnvironmentCapabilityCall(String id, String argumentsJson) {
   public EnvironmentCapabilityCall validateFor(EnvironmentCapabilityDescriptor descriptor) {
     Objects.requireNonNull(descriptor, "descriptor");
     InputValidator.validate(argumentsJson, descriptor.inputSchema());
+    if (EnvironmentCapabilityIds.AGENT_CONTEXT.equals(descriptor.id())) {
+      for (JsonNode skillId : JsonValues.readTree(argumentsJson).path("skillIds")) {
+        DecimalLongs.parsePositive(skillId.stringValue(), "skillIds");
+      }
+    } else if (EnvironmentCapabilityIds.HOST_WORKSPACE.equals(descriptor.id())) {
+      JsonNode arguments = JsonValues.readTree(argumentsJson);
+      validateIdIfPresent(arguments, "sessionId");
+      validateIdIfPresent(arguments, "threadId");
+    }
     return this;
+  }
+
+  private static void validateIdIfPresent(JsonNode arguments, String field) {
+    if (arguments.has(field)) {
+      DecimalLongs.parsePositive(arguments.get(field).stringValue(), field);
+    }
   }
 
   private static String requireNonBlank(String value, String name) {

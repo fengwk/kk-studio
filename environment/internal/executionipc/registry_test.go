@@ -18,14 +18,14 @@ func testCWD(t *testing.T) string {
 func TestIssueRequiresAbsoluteNULFreeCWDAndSnapshotsIt(t *testing.T) {
 	for _, cwd := range []string{"", "workspace", "/workspace\x00/tmp"} {
 		t.Run(cwd, func(t *testing.T) {
-			if _, _, err := new(Registry).Issue(t.Context(), Identity{ExecutionID: "execution", ControlID: "turn", CWD: cwd}); err == nil {
+			if _, _, err := new(Registry).Issue(t.Context(), Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: cwd}); err == nil {
 				t.Fatalf("Issue accepted invalid cwd %q", cwd)
 			}
 		})
 	}
 
 	registry := new(Registry)
-	identity := Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)}
+	identity := Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)}
 	wantCWD := identity.CWD
 	handle, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
@@ -39,7 +39,7 @@ func TestIssueRequiresAbsoluteNULFreeCWDAndSnapshotsIt(t *testing.T) {
 
 func TestIssueCreatesDistinct256BitHandles(t *testing.T) {
 	registry := new(Registry)
-	identity := Identity{ExecutionID: "execution", ControlID: "turn", CWD: testCWD(t)}
+	identity := Identity{ExecutionID: 9007199254740993, ControlID: 9007199254740994, CWD: testCWD(t)}
 	first, _, err := registry.Issue(t.Context(), identity)
 	if err != nil {
 		t.Fatal(err)

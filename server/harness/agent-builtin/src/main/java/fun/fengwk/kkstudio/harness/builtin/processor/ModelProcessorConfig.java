@@ -29,7 +29,7 @@ public record ModelProcessorConfig(
     Supplier<Duration> admitFailureDelayProvider,
     ModelStreamConfig streamConfig,
     ToolHistoryActionResolver toolHistoryActionResolver,
-    Function<String, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
+    Function<Long, ModelHttpErrorPolicy> httpErrorPolicyProvider) {
 
   public ModelProcessorConfig {
     Objects.requireNonNull(revoked, "revoked");

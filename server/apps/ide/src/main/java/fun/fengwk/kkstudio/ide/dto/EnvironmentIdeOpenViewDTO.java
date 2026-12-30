@@ -17,8 +17,6 @@ import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 
-import java.util.UUID;
-
 /** 开窗请求携带已登记意图与可选的显式 ChatSpace 使用范围；viewId 只出现在路径中。 */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "action")
 @JsonSubTypes({
@@ -40,9 +38,9 @@ public sealed interface EnvironmentIdeOpenViewDTO {
 
   @Nullable String chatSpaceId();
 
-  default @Nullable UUID parsedChatSpaceId() {
+  default @Nullable Long parsedChatSpaceId() {
     String value = chatSpaceId();
-    return value == null ? null : Uuids.parseCanonical(value, "chatSpaceId");
+    return value == null ? null : DecimalLongs.parsePositive(value, "chatSpaceId");
   }
 
   IdeOpenIntent toIntent();

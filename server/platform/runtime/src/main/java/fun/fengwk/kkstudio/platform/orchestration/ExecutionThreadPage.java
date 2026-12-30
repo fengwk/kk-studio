@@ -1,9 +1,10 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery.Item;
 import fun.fengwk.kkstudio.platform.harness.store.PublicThreadHistoryQuery.Rows;
@@ -14,7 +15,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** CLI thread query argument and response limits, shared by platform and product handlers. */
 public final class ExecutionThreadPage {
@@ -37,12 +37,8 @@ public final class ExecutionThreadPage {
     return result;
   }
 
-  public static UUID id(String value) {
-    UUID id = Uuids.parseCanonicalOrNull(value);
-    if (id == null) {
-      throw new IllegalArgumentException();
-    }
-    return id;
+  public static Long id(String value) {
+    return DecimalLongs.parsePositive(value, "id");
   }
 
   public static int limit(Map<String, String> options) {
@@ -90,10 +86,13 @@ public final class ExecutionThreadPage {
       items.add(item);
     }
     boolean more = bytes || rows.more() || rows.items().size() > limit;
-    UUID next = more ? items.getLast().entryId() : null;
+    Long next = more ? items.getLast().entryId() : null;
     return ExecutionOperations.success(
         json, new Page(history ? items.reversed() : items, next, bytes ? "BYTE_LIMIT" : null));
   }
 
-  private record Page(List<Item> items, @Nullable UUID nextFrom, @Nullable String omitted) {}
+  private record Page(
+      List<Item> items,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) @Nullable Long nextFrom,
+      @Nullable String omitted) {}
 }

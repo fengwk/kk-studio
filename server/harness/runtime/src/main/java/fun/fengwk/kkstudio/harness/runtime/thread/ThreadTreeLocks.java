@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 线程树锁辅助工具：仅供真正修改树结构或跨 Thread 写入的事务，在获取任何 Session/Thread/Work 业务行锁之前获取执行树事务级锁。
@@ -25,7 +24,7 @@ public final class ThreadTreeLocks {
    * @param threadId 目标线程 ID，不能为 null
    * @return 加锁前读到的目标 Thread（未加行锁）；不存在时以目标 ID 作为根加锁并返回空
    */
-  public static Optional<ThreadState> lockForThread(HarnessStore.Transaction tx, UUID threadId) {
+  public static Optional<ThreadState> lockForThread(HarnessStore.Transaction tx, Long threadId) {
     Objects.requireNonNull(tx, "tx");
     Objects.requireNonNull(threadId, "threadId");
     Optional<ThreadState> thread = tx.threads().find(threadId);

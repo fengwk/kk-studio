@@ -13,14 +13,17 @@ import fun.fengwk.kkstudio.platform.harness.access.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.settings.ImageCountLimit;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.StorageFileGrants;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService.ReadyUpload;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -28,6 +31,7 @@ import java.util.function.Supplier;
 /** 在命令接受事务内校验单条用户消息的资源并消费上传，仅为实际保留的附件建立 Session 持有。 */
 public final class UserMessageContentPreparer {
 
+  private final StorageFileGrants grants;
   private final SessionBlobRefManager refManager;
   private final StorageBlobManager blobManager;
   private final StorageUploadService uploadService;
@@ -42,7 +46,9 @@ public final class UserMessageContentPreparer {
       StorageBlobManager blobManager,
       StorageUploadService uploadService,
       Supplier<ImageInputTier> defaultImageTier,
-      IntSupplier maxImagesPerRequest) {
+      IntSupplier maxImagesPerRequest,
+      StorageFileGrants grants) {
+    this.grants = Objects.requireNonNull(grants, "grants");
     this.refManager = Objects.requireNonNull(refManager, "refManager");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
     this.uploadService = Objects.requireNonNull(uploadService, "uploadService");
@@ -52,13 +58,26 @@ public final class UserMessageContentPreparer {
 
   /** 用户消息应用系统和协议中更严格的图片上限。 */
   public AgentMessage prepare(
-      UUID userId, UUID sessionId, AgentMessage message, Integer protocolMaxImages) {
+      Long userId, Long sessionId, AgentMessage message, Integer protocolMaxImages) {
     Objects.requireNonNull(userId, "userId");
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(message, "message");
-    List<UUID> uploadIds = attachmentUploadIds(message);
+    List<Long> uploadIds = attachmentUploadIds(message);
+    var referenced = new LinkedHashMap<UUID, Long>();
+    for (AgentMessageContent content : message.contents()) {
+      if (content instanceof TextMessageContent text) {
+        ResourceUri.referencedFiles(text.text())
+            .forEach(token -> referenced.computeIfAbsent(token, this::resolve));
+      } else if (content instanceof ResourceMessageContent resource) {
+        referenced.computeIfAbsent(resource.fileToken(), this::resolve);
+      }
+    }
+    var blobs = new TreeSet<Long>(referenced.values());
     if (!uploadIds.isEmpty()) {
-      uploadService.lockUploadsAndBlobs(uploadIds);
+      blobs.addAll(uploadService.lockUploads(uploadIds));
+    }
+    if (!blobs.isEmpty()) {
+      blobManager.lockBlobs(blobs);
     }
     int imageLimit =
         ImageCountLimit.effectiveLimit(maxImagesPerRequest.getAsInt(), protocolMaxImages);
@@ -67,21 +86,30 @@ public final class UserMessageContentPreparer {
     for (AgentMessageContent content : message.contents()) {
       if (content instanceof AttachmentMessageContent attachment) {
         ReadyUpload ready = lockReady(userId, attachment.uploadId());
-        ResourceMessageContent resource = attachmentToResource(ready, attachment);
-        if (imageBudget.keep(resource)) {
+        ImageInputTier tier = imageTierForBlob(ready.blobId(), attachment.imageTier());
+        if (imageBudget.keep(tier)) {
           refManager.retainRef(sessionId, ready.blobId());
-          contents.add(resource);
+          contents.add(attachmentToResource(ready, grants.issue(ready.blobId()), tier));
         }
         // 超限上传也只可消费一次；保留项必须先取得 Session 引用再释放上传引用。
         uploadService.delete(attachment.uploadId());
       } else if (content instanceof ResourceMessageContent resource) {
-        ResourceMessageContent owned = requireOwnedResource(sessionId, resource);
-        if (imageBudget.keep(owned)) {
+        Long blobId = referenced.get(resource.fileToken());
+        requireActive(blobId);
+        ResourceMessageContent owned =
+            withToken(
+                resource, resource.fileToken(), imageTierForBlob(blobId, resource.imageTier()));
+        if (imageBudget.keep(owned.imageTier())) {
+          refManager.retainRef(sessionId, blobId);
           contents.add(owned);
         }
       } else {
         if (content instanceof TextMessageContent text) {
-          requireExistingReferencedResources(sessionId, text.text());
+          for (UUID token : ResourceUri.referencedFiles(text.text())) {
+            Long blobId = referenced.get(token);
+            requireActive(blobId);
+            refManager.retainRef(sessionId, blobId);
+          }
         }
         contents.add(content);
       }
@@ -98,8 +126,8 @@ public final class UserMessageContentPreparer {
     return new AgentMessage(message.role(), contents);
   }
 
-  private static List<UUID> attachmentUploadIds(AgentMessage message) {
-    List<UUID> uploadIds = new ArrayList<>();
+  private static List<Long> attachmentUploadIds(AgentMessage message) {
+    List<Long> uploadIds = new ArrayList<>();
     for (AgentMessageContent content : message.contents()) {
       if (content instanceof AttachmentMessageContent attachment) {
         uploadIds.add(attachment.uploadId());
@@ -108,7 +136,7 @@ public final class UserMessageContentPreparer {
     return uploadIds;
   }
 
-  private ReadyUpload lockReady(UUID userId, UUID uploadId) {
+  private ReadyUpload lockReady(Long userId, Long uploadId) {
     try {
       return uploadService.lockReady(uploadId, userId);
     } catch (DomainException error) {
@@ -128,8 +156,8 @@ public final class UserMessageContentPreparer {
       this.limit = limit;
     }
 
-    private boolean keep(ResourceMessageContent resource) {
-      if (resource.imageTier() == null) {
+    private boolean keep(ImageInputTier tier) {
+      if (tier == null) {
         return true;
       }
       if (kept < limit) {
@@ -143,46 +171,39 @@ public final class UserMessageContentPreparer {
 
   /** 瞬时 ATTACHMENT 换算为 durable RESOURCE：blobId/filename 只来自权威上传事实。 */
   private ResourceMessageContent attachmentToResource(
-      ReadyUpload ready, AttachmentMessageContent attachment) {
+      ReadyUpload ready, UUID fileToken, ImageInputTier tier) {
     return ResourceMessageContent.media(
-        ready.blobId(),
+        fileToken,
         ready.filename(),
         null,
-        imageTierForBlob(ready.blobId(), attachment.imageTier()),
+        tier,
         ready.originalWidth(),
         ready.originalHeight(),
         ready.storedWidth(),
         ready.storedHeight());
   }
 
-  /** 自由文本中的资源 URI 只能引用当前 Session 已持有的 Blob。 */
-  private void requireExistingReferencedResources(UUID sessionId, String text) {
-    for (UUID blobId : ResourceUri.referencedFiles(text)) {
-      if (!refManager.contains(sessionId, blobId)) {
-        throw HarnessVisibility.notFound();
-      }
-      StorageBlob blob = blobManager.getBlob(blobId);
-      if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
-        throw HarnessVisibility.notFound();
-      }
+  private Long resolve(UUID token) {
+    return grants.resolve(token).orElseThrow(HarnessVisibility::notFound);
+  }
+
+  private void requireActive(Long blobId) {
+    StorageBlob blob = blobManager.getBlob(blobId);
+    if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
+      throw HarnessVisibility.notFound();
     }
   }
 
-  /** RESOURCE 只复用当前 Session 已持有的 durable ref，不新增 retain，也不信任跨 Session blob id。 */
-  private ResourceMessageContent requireOwnedResource(
-      UUID sessionId, ResourceMessageContent resource) {
-    if (!refManager.contains(sessionId, resource.blobId())) {
-      throw HarnessVisibility.notFound();
-    }
-    ImageInputTier imageTier = imageTierForBlob(resource.blobId(), resource.imageTier());
-    if (imageTier == resource.imageTier()) {
+  private static ResourceMessageContent withToken(
+      ResourceMessageContent resource, UUID token, ImageInputTier tier) {
+    if (tier == resource.imageTier()) {
       return resource;
     }
     return ResourceMessageContent.media(
-        resource.blobId(),
+        token,
         resource.name(),
         resource.preview(),
-        imageTier,
+        tier,
         resource.originalWidth(),
         resource.originalHeight(),
         resource.displayWidth(),
@@ -193,7 +214,7 @@ public final class UserMessageContentPreparer {
    * 只有图片媒体真正使用档位：wire 上的档位对 ATTACHMENT/RESOURCE 缺省即系统设置的默认档位，非图片媒体在这里收敛为 null，绝不持久化
    * 无意义的档位（音频、视频、PDF 与外部化文本都不携带档位）。
    */
-  private ImageInputTier imageTierForBlob(UUID blobId, ImageInputTier requested) {
+  private ImageInputTier imageTierForBlob(Long blobId, ImageInputTier requested) {
     StorageBlob blob = blobManager.getBlob(blobId);
     if (blob == null
         || blob.getState() != StorageBlobState.ACTIVE

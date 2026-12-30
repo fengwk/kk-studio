@@ -320,6 +320,9 @@ func (c *Client) Definition(ctx context.Context, path string, line, character in
 	if err != nil {
 		return nil, err
 	}
+	if len(result) == 0 && c.projectImportFailed.Load() {
+		return nil, &LspError{Message: "LSP project import failed"}
+	}
 	return c.formatDefinitionLocations(result), nil
 }
 func (c *Client) WorkspaceSymbols(ctx context.Context, query string, limit int) ([]string, error) {
@@ -335,6 +338,9 @@ func (c *Client) WorkspaceSymbols(ctx context.Context, query string, limit int) 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(result) == 0 && c.projectImportFailed.Load() {
+		return nil, &LspError{Message: "LSP project import failed"}
 	}
 	return formatSymbols(result, limit), nil
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/mux"
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
 	"github.com/fengwk/kk-studio/environment/internal/skillstore"
-	"github.com/fengwk/kk-studio/environment/internal/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -68,7 +67,7 @@ func syncSkills(ctx context.Context, stream *mux.Stream, store *skillstore.Store
 	result = new(protocol.SkillInventory)
 	if failedID, err := store.Retain(retainedSkills(installed, plan)); err != nil {
 		slog.Warn("skill could not be removed", "skillId", failedID, "error", err)
-		result.FailedId, result.ErrorCode = failedID, skillstore.CodeRemoveFailed
+		result.FailedId, result.ErrorCode = proto.Int64(failedID), skillstore.CodeRemoveFailed
 	}
 	for index, pkg := range plan.GetInstall() {
 		archive := make([]byte, pkg.GetSize())
@@ -81,7 +80,7 @@ func syncSkills(ctx context.Context, stream *mux.Stream, store *skillstore.Store
 		}
 		if err != nil {
 			slog.Warn("skill could not be installed", "skillId", pkg.GetId(), "error", err)
-			result.FailedId, result.ErrorCode = pkg.GetId(), skillstore.Code(err)
+			result.FailedId, result.ErrorCode = proto.Int64(pkg.GetId()), skillstore.Code(err)
 			// Studio may still be writing. Consume the rest so it can reach the reply.
 			for _, skipped := range plan.GetInstall()[index+1:] {
 				if _, err := io.CopyN(io.Discard, stream, skipped.GetSize()); err != nil {
@@ -108,12 +107,12 @@ func syncSkills(ctx context.Context, stream *mux.Stream, store *skillstore.Store
 
 // retainedSkills keeps the complete installations Studio allows, and the previous versions of the
 // skills about to be replaced.
-func retainedSkills(installed []*protocol.SkillPackage, plan *protocol.SkillSyncPlan) map[string]struct{} {
-	complete := make(map[string]struct{}, len(installed))
+func retainedSkills(installed []*protocol.SkillPackage, plan *protocol.SkillSyncPlan) map[int64]struct{} {
+	complete := make(map[int64]struct{}, len(installed))
 	for _, pkg := range installed {
 		complete[pkg.GetId()] = struct{}{}
 	}
-	keep := make(map[string]struct{})
+	keep := make(map[int64]struct{})
 	for _, id := range plan.GetRetainIds() {
 		if _, ok := complete[id]; ok {
 			keep[id] = struct{}{}
@@ -132,11 +131,11 @@ func readSkillPlan(stream io.Reader) (*protocol.SkillSyncPlan, error) {
 	}
 	invalid := errors.New("invalid skill synchronization plan")
 	for _, id := range plan.GetRetainIds() {
-		if !uuid.Canonical(id) {
+		if id <= 0 {
 			return nil, invalid
 		}
 	}
-	seen := make(map[string]struct{}, len(plan.GetInstall()))
+	seen := make(map[int64]struct{}, len(plan.GetInstall()))
 	for _, pkg := range plan.GetInstall() {
 		if _, duplicate := seen[pkg.GetId()]; duplicate || !skillstore.ValidPackage(pkg) || len(pkg.ProtoReflect().GetUnknown()) != 0 {
 			return nil, invalid

@@ -62,8 +62,8 @@ class OpenAiChatThinkingTest {
             new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(10)));
     modelDesc =
         new ModelDescriptor(
-            "deepseek",
-            "deepseek-reasoner",
+            9007199254741020L,
+            9007199254741020L,
             "deepseek-reasoner",
             Set.of(ModelInputModality.TEXT),
             true,

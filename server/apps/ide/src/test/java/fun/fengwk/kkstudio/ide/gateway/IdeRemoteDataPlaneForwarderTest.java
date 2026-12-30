@@ -42,8 +42,7 @@ import java.util.Map;
 import java.util.UUID;
 
 class IdeRemoteDataPlaneForwarderTest {
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
   private static final ClusterOwnerRoute OWNER = ClusterOwnerRoute.local(UUID.randomUUID());
 
@@ -301,7 +300,7 @@ class IdeRemoteDataPlaneForwarderTest {
     when(request.getScheme()).thenReturn("https");
     when(request.getServerName()).thenReturn("studio.example.test");
     when(request.getServerPort()).thenReturn(port);
-    when(request.getContentLengthLong()).thenReturn(-1L);
+    when(request.getContentLengthLong()).thenReturn(0L);
     when(request.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
     when(request.getHeaders(anyString())).thenReturn(Collections.emptyEnumeration());
     return request;

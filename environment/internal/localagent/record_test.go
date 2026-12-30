@@ -1,6 +1,8 @@
 package localagent
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/native"
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
@@ -21,7 +24,8 @@ func writeRecord(t *testing.T, cardRoot string, fields map[string]any) string {
 	record := map[string]any{
 		"Format": 1,
 		"Authorization": map[string]any{
-			"execution_id":       uuid.New(),
+			"execution_id":       "9007199254740993",
+			"control_id":         "9007199254740992",
 			"daemon_instance_id": uuid.New(),
 			"route_generation":   uuid.New(),
 			"issued_at_millis":   time.Now().UnixMilli(),
@@ -42,7 +46,7 @@ func writeRecord(t *testing.T, cardRoot string, fields map[string]any) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, uuid.New()+".json")
+	path := filepath.Join(dir, "9007199254740993.json")
 	if err := native.WritePrivateFile(path, body); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +63,27 @@ func TestDecodeRecordRejectsInvalidJSON(t *testing.T) {
 				t.Fatal("invalid record was accepted")
 			}
 		})
+	}
+}
+
+func TestJournalRejectsNoncanonicalIdentity(t *testing.T) {
+	body := readRecord(t, nil)
+	for _, value := range []string{`9007199254740993`, `"09007199254740993"`, `"9223372036854775808"`, `"0"`} {
+		if _, err := decodeRecord(bytes.Replace(body, []byte(`"9007199254740993"`), []byte(value), 1)); err == nil {
+			t.Errorf("accepted authorization identity %s", value)
+		}
+	}
+
+	path := writeRecord(t, t.TempDir(), nil)
+	dir := filepath.Dir(path)
+	if err := os.Rename(path, filepath.Join(dir, "0"+filepath.Base(path))); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(context.Background(), nil, dir, "127.0.0.1:1", new(executionipc.Registry), nil, func() int { return 1 })
+	if err == nil {
+		s.StopAdmission()
+		s.Wait()
+		t.Fatal("accepted a noncanonical journal filename")
 	}
 }
 

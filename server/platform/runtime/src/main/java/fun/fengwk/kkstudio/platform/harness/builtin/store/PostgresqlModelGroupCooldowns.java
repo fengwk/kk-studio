@@ -2,14 +2,12 @@ package fun.fengwk.kkstudio.platform.harness.builtin.store;
 
 import org.springframework.jdbc.core.RowMapper;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupCooldowns;
 import fun.fengwk.kkstudio.platform.catalog.model.GroupCooldownRepository;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
 
 import java.time.Instant;
 import java.util.Optional;
-import java.util.UUID;
 
 /** Transaction-bound Catalog view for Builtin model group cooldowns. */
 final class PostgresqlModelGroupCooldowns implements ModelGroupCooldowns {
@@ -45,21 +43,16 @@ final class PostgresqlModelGroupCooldowns implements ModelGroupCooldowns {
   }
 
   @Override
-  public boolean isCooling(
-      String groupRef, long groupVersion, String memberModelRef, String memberVariant) {
-    UUID groupId = Uuids.parseCanonical(groupRef, "groupRef");
-    UUID memberId = Uuids.parseCanonical(memberModelRef, "memberModelRef");
-    UUID ownerUserId = groupOwner(groupId);
+  public boolean isCooling(Long groupId, long groupVersion, Long memberId, String memberVariant) {
+    Long ownerUserId = groupOwner(groupId);
     return ownerUserId != null
         && REPOSITORY.isCooling(ownerUserId, sql, groupId, groupVersion, memberId, memberVariant);
   }
 
   @Override
   public Optional<Guard> lock(
-      String groupRef, long groupVersion, String memberModelRef, String memberVariant) {
-    UUID groupId = Uuids.parseCanonical(groupRef, "groupRef");
-    UUID memberId = Uuids.parseCanonical(memberModelRef, "memberModelRef");
-    UUID ownerUserId = groupOwner(groupId);
+      Long groupId, long groupVersion, Long memberId, String memberVariant) {
+    Long ownerUserId = groupOwner(groupId);
     if (ownerUserId == null) {
       return Optional.empty();
     }
@@ -68,10 +61,10 @@ final class PostgresqlModelGroupCooldowns implements ModelGroupCooldowns {
         .map(repositoryGuard -> repositoryGuard::freeze);
   }
 
-  private UUID groupOwner(UUID groupId) {
+  private Long groupOwner(Long groupId) {
     return sql.queryOne(
             "select owner_user_id from model where id = ? and kind = 'GROUP'",
-            (rs, rowNumber) -> rs.getObject(1, UUID.class),
+            (rs, rowNumber) -> rs.getObject(1, Long.class),
             groupId)
         .orElse(null);
   }

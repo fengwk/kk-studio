@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次已接受 turn 的冻结计划：写入 system change、安装 READY invocation 并返回 MODEL Work 请求。
@@ -40,8 +39,8 @@ final class BuiltinAcceptedTurn implements TurnResolution.Accepted {
 
   @Override
   public List<DriverWorkRequest> install(
-      DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
-    UUID invocationId = commit.nextId();
+      DriverCommit commit, Long threadId, Long turnStartEntryId, Long requestHeadEntryId) {
+    Long invocationId = commit.nextId();
     Instant now = commit.now();
     commit
         .privateStorage(BuiltinStore.class)

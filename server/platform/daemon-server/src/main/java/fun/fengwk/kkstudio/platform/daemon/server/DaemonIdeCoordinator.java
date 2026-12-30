@@ -74,7 +74,7 @@ final class DaemonIdeCoordinator {
       Envelope envelope =
           Envelope.newBuilder()
               .setMessageType(MessageType.IDE_COMMAND)
-              .setEnvironmentId(environmentId.value().toString())
+              .setEnvironmentId(environmentId.value())
               .setInvocationId(invocationId.toString())
               .setIdeCommand(command)
               .build();

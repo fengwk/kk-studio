@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.inTransaction;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -22,6 +23,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -56,14 +58,14 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         store,
         tx -> {
           tx.threads().lock(seeded.threadId()).orElseThrow();
-          for (UUID id : seeded.toolIds()) {
+          for (Long id : seeded.toolIds()) {
             tx.work().request(new WorkTarget(WorkTargetType.TOOL, id), WAITING_ENVIRONMENT);
           }
         });
     seedReadyEnvironmentLease(WAITING_ENVIRONMENT);
-    UUID online = seeded.toolIds().get(0);
-    UUID future = seeded.toolIds().get(1);
-    UUID leased = seeded.toolIds().get(2);
+    Long online = seeded.toolIds().get(0);
+    Long future = seeded.toolIds().get(1);
+    Long leased = seeded.toolIds().get(2);
     forceWorkAvailableAfter(new WorkTarget(WorkTargetType.TOOL, future), Duration.ofMinutes(5));
     forceWorkAvailableAfter(new WorkTarget(WorkTargetType.TOOL, leased), Duration.ofMinutes(15));
     jdbc.update(
@@ -115,17 +117,17 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             .allMatch(row -> row.workAvailable() && row.workFreshnessAt() == null));
     assertEquals(
         List.of(),
-        store.transaction(tx -> tx.tools().listEnvironmentWaits(List.of(UUID.randomUUID()))));
+        store.transaction(tx -> tx.tools().listEnvironmentWaits(List.of(nextFixtureId()))));
   }
 
   @Override
   protected HarnessStore createStore() {
     HarnessStore store = PostgresqlHarnessStoreFixture.resetAndCreate();
     jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
-    seedEnvironment(jdbc, EnvironmentId.parse("11111111-1111-1111-1111-111111111111"));
-    seedEnvironment(jdbc, EnvironmentId.parse("22222222-2222-2222-2222-222222222222"));
-    seedEnvironment(jdbc, EnvironmentId.parse("33333333-3333-3333-3333-333333333333"));
-    seedEnvironment(jdbc, EnvironmentId.parse("44444444-4444-4444-4444-444444444444"));
+    seedEnvironment(jdbc, EnvironmentId.of(TestIds.id(901)));
+    seedEnvironment(jdbc, EnvironmentId.of(TestIds.id(902)));
+    seedEnvironment(jdbc, EnvironmentId.of(TestIds.id(903)));
+    seedEnvironment(jdbc, EnvironmentId.of(TestIds.id(904)));
     return store;
   }
 
@@ -230,7 +232,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   protected void claimNextWorkReturnsClaimedWorkWithEnvironmentAffinity() {
     HarnessStore store = createStore();
     UUID node = UUID.randomUUID();
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId env = EnvironmentId.of(TestIds.id(901));
     seedEnvironmentConnection(jdbc, env, node, "READY");
 
     SeededTool seeded = seedTool(store);
@@ -275,17 +277,13 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     // node2: env-2 (READY, fresh lease)
     // node1: env-stale (READY, expired lease)
     // node1: env-connecting (CONNECTING, fresh lease)
-    seedEnvironmentConnection(
-        jdbc, EnvironmentId.parse("11111111-1111-1111-1111-111111111111"), node1, "READY");
-    seedEnvironmentConnection(
-        jdbc, EnvironmentId.parse("22222222-2222-2222-2222-222222222222"), node2, "READY");
-    seedEnvironmentConnection(
-        jdbc, EnvironmentId.parse("33333333-3333-3333-3333-333333333333"), node1, "READY");
+    seedEnvironmentConnection(jdbc, EnvironmentId.of(TestIds.id(901)), node1, "READY");
+    seedEnvironmentConnection(jdbc, EnvironmentId.of(TestIds.id(902)), node2, "READY");
+    seedEnvironmentConnection(jdbc, EnvironmentId.of(TestIds.id(903)), node1, "READY");
     jdbc.update(
         "update environment_connection set last_seen_at = statement_timestamp() - interval '20 seconds', lease_until = statement_timestamp() - interval '10 seconds' where environment_id = ?",
-        UUID.fromString("33333333-3333-3333-3333-333333333333"));
-    seedEnvironmentConnection(
-        jdbc, EnvironmentId.parse("44444444-4444-4444-4444-444444444444"), node1, "CONNECTING");
+        TestIds.id(903));
+    seedEnvironmentConnection(jdbc, EnvironmentId.of(TestIds.id(904)), node1, "CONNECTING");
 
     // 播种 5 个 Tool Work
     SeededTool toolSeed1 = seedTool(store);
@@ -301,7 +299,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           tx.work()
               .request(
                   new WorkTarget(WorkTargetType.TOOL, toolSeed1.toolId()),
-                  EnvironmentId.parse("11111111-1111-1111-1111-111111111111"));
+                  EnvironmentId.of(TestIds.id(901)));
         });
     inTransaction(
         store,
@@ -310,7 +308,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           tx.work()
               .request(
                   new WorkTarget(WorkTargetType.TOOL, toolSeed2.toolId()),
-                  EnvironmentId.parse("22222222-2222-2222-2222-222222222222"));
+                  EnvironmentId.of(TestIds.id(902)));
         });
     inTransaction(
         store,
@@ -319,7 +317,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           tx.work()
               .request(
                   new WorkTarget(WorkTargetType.TOOL, toolSeed3.toolId()),
-                  EnvironmentId.parse("33333333-3333-3333-3333-333333333333"));
+                  EnvironmentId.of(TestIds.id(903)));
         });
     inTransaction(
         store,
@@ -328,7 +326,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           tx.work()
               .request(
                   new WorkTarget(WorkTargetType.TOOL, toolSeed4.toolId()),
-                  EnvironmentId.parse("44444444-4444-4444-4444-444444444444"));
+                  EnvironmentId.of(TestIds.id(904)));
         });
     inTransaction(
         store,
@@ -452,7 +450,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   }
 
   /** 持久化 lease_until 列：无记录抛 EmptyResultDataAccessException，列值为 null 直接失败。 */
-  private static Instant persistedLeaseUntil(JdbcTemplate jdbc, UUID targetId) {
+  private static Instant persistedLeaseUntil(JdbcTemplate jdbc, Long targetId) {
     Timestamp leaseUntil =
         jdbc.queryForObject(
             """
@@ -466,7 +464,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   }
 
   /** 数据库时钟下 lease_until 的剩余毫秒数：无记录或 lease_until 为 null 时失败，不当作 0。 */
-  private static long remainingLeaseMillis(JdbcTemplate jdbc, UUID targetId) {
+  private static long remainingLeaseMillis(JdbcTemplate jdbc, Long targetId) {
     Double milliseconds =
         jdbc.queryForObject(
             """
@@ -480,7 +478,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   }
 
   /** 数据库时钟下 available_at 距「此刻」的毫秒数：无记录或 available_at 为 null 时失败，不当作 0。 */
-  private static long remainingDueWaitMillis(JdbcTemplate jdbc, UUID targetId) {
+  private static long remainingDueWaitMillis(JdbcTemplate jdbc, Long targetId) {
     Double milliseconds =
         jdbc.queryForObject(
             """
@@ -497,7 +495,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   @Test
   void releaseMakesWorkImmediatelyClaimableAndPreservesIdentity() {
     Baseline baseline = seedThreadBaseline(store);
-    UUID threadId = baseline.threadId();
+    Long threadId = baseline.threadId();
     WorkTarget target = new WorkTarget(WorkTargetType.THREAD, threadId);
 
     store.transaction(
@@ -541,11 +539,11 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   void releaseToolWorkMakesItImmediatelyClaimableWithAffinityPreserved() {
     UUID node1 = UUID.randomUUID();
     UUID node2 = UUID.randomUUID();
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId env = EnvironmentId.of(TestIds.id(901));
     seedEnvironmentConnection(jdbc, env, node1, "READY");
 
     SeededTool seededTool = seedTool(store);
-    UUID toolId = seededTool.toolId();
+    Long toolId = seededTool.toolId();
     WorkTarget target = new WorkTarget(WorkTargetType.TOOL, toolId);
 
     store.transaction(
@@ -624,15 +622,15 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   @Test
   void claimNextDeletesOrphanJobWorkAndClaimsFollowingLiveJobWork() {
     UUID node = UUID.randomUUID();
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId env = EnvironmentId.of(TestIds.id(901));
     seedEnvironmentConnection(jdbc, env, node, "READY");
 
     TurnBaseline baseline = seedTurnBaseline(store);
-    UUID liveJobId =
+    Long liveJobId =
         store.transaction(
             tx -> {
               tx.threads().lock(baseline.threadId()).orElseThrow();
-              UUID id = tx.nextId();
+              Long id = tx.nextId();
               Instant now = tx.now();
               assertEquals(
                   ShellJobLimits.Admission.ACCEPTED,
@@ -658,9 +656,9 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
               return id;
             });
 
-    // 插入两条早于 liveJob 的孤立 JOB Work（含大于 liveJobId 的 UUID，验证不污染锁高水位）。
-    UUID orphanHighId = UUID.fromString("ffffffff-ffff-4fff-8fff-ffffffffffff");
-    UUID orphanMidId = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    // 插入两条早于 liveJob 的孤立 JOB Work（含大于 liveJobId 的 ID，验证不污染锁高水位）。
+    Long orphanHighId = TestIds.id(576460752303423487L);
+    Long orphanMidId = TestIds.id(307445734499190920L);
     insertOrphanWork("JOB", orphanHighId, env.value(), "30 seconds");
     insertOrphanWork("JOB", orphanMidId, env.value(), "20 seconds");
 
@@ -680,7 +678,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   @Test
   void claimNextDeletesOrphanThreadToolAndModelWorkWithoutPoisoningQueues() {
     UUID node = UUID.randomUUID();
-    EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId env = EnvironmentId.of(TestIds.id(901));
     seedEnvironmentConnection(jdbc, env, node, "READY");
 
     Baseline baseline = seedThreadBaseline(store);
@@ -691,7 +689,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           tx.threads().lock(baseline.threadId()).orElseThrow();
           tx.work().request(liveThread);
         });
-    UUID orphanThreadId = UUID.randomUUID();
+    Long orphanThreadId = nextFixtureId();
     insertOrphanWork("THREAD", orphanThreadId, null, "30 seconds");
 
     ClaimedWork claimedThread =
@@ -711,7 +709,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           tx.threads().lock(seededTool.threadId()).orElseThrow();
           tx.work().request(liveTool, env);
         });
-    UUID orphanToolId = UUID.randomUUID();
+    Long orphanToolId = nextFixtureId();
     insertOrphanWork("TOOL", orphanToolId, env.value(), "30 seconds");
 
     ClaimedWork claimedTool =
@@ -723,7 +721,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     assertEquals(0, countDurableWork("TOOL", orphanToolId));
 
     // 全孤立队列：清理孤立 MODEL Work 并提交删除，返回 empty。
-    UUID orphanModelId = UUID.randomUUID();
+    Long orphanModelId = nextFixtureId();
     insertOrphanWork(BuiltinWorkType.MODEL.value(), orphanModelId, null, "30 seconds");
     assertTrue(
         store
@@ -745,7 +743,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           tx.work().request(liveThread);
         });
     for (int i = 0; i < 70; i++) {
-      insertOrphanWork("THREAD", UUID.randomUUID(), null, (100 - i) + " seconds");
+      insertOrphanWork("THREAD", nextFixtureId(), null, (100 - i) + " seconds");
     }
 
     // 首轮按上限清理一批孤立行并提交，避免单事务无界锁行。
@@ -773,12 +771,12 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   void claimNextNeverDeletesUnroutableWork() {
     UUID node1 = UUID.randomUUID();
     UUID node2 = UUID.randomUUID();
-    EnvironmentId envOffline = EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
-    EnvironmentId envOtherNode = EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
+    EnvironmentId envOffline = EnvironmentId.of(TestIds.id(902));
+    EnvironmentId envOtherNode = EnvironmentId.of(TestIds.id(903));
     seedEnvironmentConnection(jdbc, envOtherNode, node2, "READY");
 
-    UUID offlineJobId = UUID.randomUUID();
-    UUID otherNodeJobId = UUID.randomUUID();
+    Long offlineJobId = nextFixtureId();
+    Long otherNodeJobId = nextFixtureId();
     insertOrphanWork("JOB", offlineJobId, envOffline.value(), "30 seconds");
     insertOrphanWork("JOB", otherNodeJobId, envOtherNode.value(), "20 seconds");
 
@@ -803,12 +801,12 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             tx ->
                 new PostgresqlDriverWorkStorage() {
                   @Override
-                  public Optional<UUID> workOwner(UUID targetId) {
+                  public Optional<Long> workOwner(Long targetId) {
                     return Optional.empty();
                   }
 
                   @Override
-                  public boolean workTargetExists(UUID targetId) {
+                  public boolean workTargetExists(Long targetId) {
                     throw new DataAccessResourceFailureException("simulated database outage");
                   }
                 });
@@ -820,7 +818,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
             PostgresqlHarnessStoreFixture.notificationBus(dataSource),
             List.of(failingFactory));
 
-    UUID workTargetId = UUID.randomUUID();
+    Long workTargetId = nextFixtureId();
     insertOrphanWork(failingType.value(), workTargetId, null, "30 seconds");
 
     assertThrows(
@@ -842,8 +840,8 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
           tx.threads().lock(baseline.threadId()).orElseThrow();
           tx.work().request(liveThread);
         });
-    UUID orphan1 = UUID.randomUUID();
-    UUID orphan2 = UUID.randomUUID();
+    Long orphan1 = nextFixtureId();
+    Long orphan2 = nextFixtureId();
     insertOrphanWork("THREAD", orphan1, null, "40 seconds");
     insertOrphanWork("THREAD", orphan2, null, "30 seconds");
 
@@ -883,7 +881,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   }
 
   private void insertOrphanWork(
-      String targetKind, UUID targetId, UUID requiredEnvironmentId, String ageInterval) {
+      String targetKind, Long targetId, Long requiredEnvironmentId, String ageInterval) {
     jdbc.update(
         """
         insert into durable_work (
@@ -899,7 +897,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         requiredEnvironmentId);
   }
 
-  private int countDurableWork(String targetKind, UUID targetId) {
+  private int countDurableWork(String targetKind, Long targetId) {
     Integer count =
         jdbc.queryForObject(
             "select count(*) from durable_work where target_kind = ? and target_id = ?",
@@ -910,7 +908,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   }
 
   private static void seedEnvironment(JdbcTemplate jdbc, EnvironmentId env) {
-    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
+    Long ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
         insert into environment (id, owner_user_id, name, description, registration_token_hash, config, version)

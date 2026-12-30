@@ -60,7 +60,7 @@ func TestProductionExecutionOperationRegistration(t *testing.T) {
 			t.Errorf("%s advertised version = %d, want registered %d", name, got, version)
 		}
 	}
-	for _, operation := range []string{"agent.list", "agent.inspect", "thread.status"} {
+	for _, operation := range []string{"space.list", "user.inspect", "thread.status"} {
 		for _, name := range []string{"local-agent", "process.exec"} {
 			if !slices.Contains(byName[name].Operations, operation) {
 				t.Errorf("%s must register %s", name, operation)

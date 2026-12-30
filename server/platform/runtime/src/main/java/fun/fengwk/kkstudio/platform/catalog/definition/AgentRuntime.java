@@ -7,7 +7,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.Model;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Current Catalog Agent and selected model resolved into runtime objects without JSON snapshots.
@@ -24,11 +23,11 @@ public record AgentRuntime(
     subagents = List.copyOf(Objects.requireNonNull(subagents, "subagents"));
   }
 
-  public UUID agentId() {
+  public Long agentId() {
     return agent.id();
   }
 
-  public UUID ownerId() {
+  public Long ownerId() {
     return agent.ownerUserId();
   }
 
@@ -37,7 +36,7 @@ public record AgentRuntime(
   }
 
   public record SubagentRuntime(
-      UUID id, String name, String description, @Nullable UUID environmentId) {
+      Long id, String name, String description, @Nullable Long environmentId) {
     public SubagentRuntime {
       id = Objects.requireNonNull(id, "id");
       name = Objects.requireNonNull(name, "name");

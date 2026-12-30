@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
@@ -84,12 +85,12 @@ public class HarnessTurnSubmissionService {
    * Ordinary user submission path guarded by ThreadOperationAdmission; never accepts a
    * MergeAcceptance or merge operation identity.
    */
-  public TurnReceipt submit(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
+  public TurnReceipt submit(Long actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
     return submit(actorId, input, null, null);
   }
 
   public TurnReceipt submit(
-      UUID actorId,
+      Long actorId,
       HarnessRuntimeRequestMapper.TurnSubmission input,
       @Nullable Runnable beforeAccept,
       @Nullable Runnable afterAccept) {
@@ -141,7 +142,7 @@ public class HarnessTurnSubmissionService {
                             append, imageLimits.resolve(agent.ownerId(), agent.model()), target));
               }));
     }
-    return start(actorId, input, beforeAccept, afterAccept);
+    return start(actorId, input, CommandKeyKind.EXTERNAL, beforeAccept, afterAccept);
   }
 
   /**
@@ -150,11 +151,11 @@ public class HarnessTurnSubmissionService {
    * the lease and merge operation before atomically recording the dispatch control reference.
    */
   public void submitWorkspaceMerge(
-      UUID actorId,
-      UUID threadId,
+      Long actorId,
+      Long threadId,
       UUID key,
-      UUID expectedHeadEntryId,
-      UUID agentId,
+      Long expectedHeadEntryId,
+      Long agentId,
       @Nullable ExecutionSelection modelOverride,
       AgentMessage message,
       MergeAcceptance mergeAcceptance) {
@@ -173,14 +174,18 @@ public class HarnessTurnSubmissionService {
                   var selection = selectMessage(actorId, input);
                   boolean replay =
                       startProbe.replayOrCheckHead(
-                          input.threadId(), input.key(), input.expectedHeadEntryId());
+                          input.threadId(),
+                          CommandKeyKind.MERGE,
+                          input.key(),
+                          input.expectedHeadEntryId());
                   return new MergeProbe(selection, replay);
                 }));
     if (probe.replay()) {
       writes.executeWithoutResult(
           status -> {
             var current = selectMessage(actorId, input);
-            mergeAcceptance.acceptInTransaction(() -> accept(actorId, input, current, null));
+            mergeAcceptance.acceptInTransaction(
+                () -> accept(actorId, input, current, null, CommandKeyKind.MERGE));
           });
       return;
     }
@@ -189,15 +194,17 @@ public class HarnessTurnSubmissionService {
         status -> {
           var current = selectMessage(actorId, input);
           String preparation = turnPreparation.freeze(prepared, current);
-          mergeAcceptance.acceptInTransaction(() -> accept(actorId, input, current, preparation));
+          mergeAcceptance.acceptInTransaction(
+              () -> accept(actorId, input, current, preparation, CommandKeyKind.MERGE));
         });
   }
 
   private record MergeProbe(TurnPreparation.Selection selection, boolean replay) {}
 
   private TurnReceipt start(
-      UUID actorId,
+      Long actorId,
       HarnessRuntimeRequestMapper.TurnSubmission input,
+      CommandKeyKind keyKind,
       @Nullable Runnable beforeAccept,
       @Nullable Runnable afterAccept) {
     Probe probe =
@@ -207,14 +214,14 @@ public class HarnessTurnSubmissionService {
                   var selection = selectMessage(actorId, input);
                   boolean replay =
                       startProbe.replayOrCheckHead(
-                          input.threadId(), input.key(), input.expectedHeadEntryId());
+                          input.threadId(), keyKind, input.key(), input.expectedHeadEntryId());
                   return new Probe(
                       selection,
                       replay
                           ? withHooks(
                               beforeAccept,
                               afterAccept,
-                              () -> accept(actorId, input, selection, null))
+                              () -> accept(actorId, input, selection, null, keyKind))
                           : null);
                 }));
     if (probe.replay() != null) {
@@ -229,18 +236,20 @@ public class HarnessTurnSubmissionService {
               threadOperations.requireFree(input.threadId());
               String preparation = turnPreparation.freeze(prepared, current);
               return withHooks(
-                  beforeAccept, afterAccept, () -> accept(actorId, input, current, preparation));
+                  beforeAccept,
+                  afterAccept,
+                  () -> accept(actorId, input, current, preparation, keyKind));
             }));
   }
 
   /** Idle compaction qualifies as a new execution, independently of the history's Actor. */
-  CompactThreadResult compactIdle(UUID actorId, UUID threadId, UUID expectedHead) {
+  CompactThreadResult compactIdle(Long actorId, Long threadId, Long expectedHead) {
     var history = runtime.getThreadHistory(threadId);
-    UUID selectionHead = history.thread().headEntryId();
+    Long selectionHead = history.thread().headEntryId();
     var localTarget = LocalCompactionTarget.find(history.path(), threadId).orElse(null);
     // The history path is immutable and bound to its head. Resolve the Agent outside the
     // read-committed admission transaction so no repeatable-read snapshot is opened inside it.
-    UUID priorAgentId =
+    Long priorAgentId =
         localTarget == null
             ? runtime.getManualCompactionAgentId(threadId).orElse(null)
             : localTarget.agent().agentId();
@@ -277,13 +286,13 @@ public class HarnessTurnSubmissionService {
   }
 
   private TurnPreparation.Selection selectCompaction(
-      UUID actorId,
-      UUID threadId,
-      UUID expectedHead,
+      Long actorId,
+      Long threadId,
+      Long expectedHead,
       @Nullable TurnIdentity localTarget,
-      @Nullable UUID priorAgentId,
-      UUID selectionHead) {
-    UUID agentId;
+      @Nullable Long priorAgentId,
+      Long selectionHead) {
+    Long agentId;
     if (localTarget != null) {
       agentId = localTarget.agent().agentId();
     } else if (priorAgentId != null) {
@@ -304,7 +313,7 @@ public class HarnessTurnSubmissionService {
     return select(TurnPreparation.Purpose.COMPACTION, actorId, threadId, qualified);
   }
 
-  private QualifiedAgent qualifyCompaction(UUID actorId, UUID threadId, UUID agentId) {
+  private QualifiedAgent qualifyCompaction(Long actorId, Long threadId, Long agentId) {
     Grant grant = authorization.lockStart(actorId, threadId, agentId);
     AgentRuntime agent = agents.readCurrentAgent(agentId, grant.agentOwnerId());
     if (!agent.ownerId().equals(grant.agentOwnerId()) || "local".equals(agent.driverId())) {
@@ -314,7 +323,7 @@ public class HarnessTurnSubmissionService {
     return new QualifiedAgent(grant, agent);
   }
 
-  private QualifiedAgent qualifyFrozenLocal(UUID actorId, UUID threadId, TurnIdentity localTarget) {
+  private QualifiedAgent qualifyFrozenLocal(Long actorId, Long threadId, TurnIdentity localTarget) {
     var agentRef = localTarget.agent();
     Grant grant = authorization.lockStart(actorId, threadId, agentRef.agentId());
     AgentRuntime agent = agents.readCurrentAgent(agentRef.agentId(), grant.agentOwnerId());
@@ -329,7 +338,7 @@ public class HarnessTurnSubmissionService {
   }
 
   private TurnPreparation.Selection selectMessage(
-      UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
+      Long actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
     return select(
         TurnPreparation.Purpose.MESSAGE,
         actorId,
@@ -338,7 +347,7 @@ public class HarnessTurnSubmissionService {
   }
 
   private QualifiedAgent qualify(
-      UUID actorId, UUID threadId, UUID agentId, @Nullable ExecutionSelection modelOverride) {
+      Long actorId, Long threadId, Long agentId, @Nullable ExecutionSelection modelOverride) {
     Grant grant = authorization.lockStart(actorId, threadId, agentId);
     if (modelOverride != null && !grant.agentOwnerId().equals(actorId)) {
       throw DomainException.validation("modelOverride", "A shared Agent cannot be overridden");
@@ -351,8 +360,8 @@ public class HarnessTurnSubmissionService {
   }
 
   private TurnPreparation.Selection select(
-      TurnPreparation.Purpose purpose, UUID actorId, UUID threadId, QualifiedAgent qualified) {
-    UUID sessionId =
+      TurnPreparation.Purpose purpose, Long actorId, Long threadId, QualifiedAgent qualified) {
+    Long sessionId =
         runtime.findThreadSessionId(threadId).orElseThrow(() -> DomainException.notFound("thread"));
     return turnPreparation.select(
         purpose,
@@ -364,10 +373,11 @@ public class HarnessTurnSubmissionService {
   }
 
   private TurnReceipt accept(
-      UUID actorId,
+      Long actorId,
       HarnessRuntimeRequestMapper.TurnSubmission input,
       TurnPreparation.Selection selection,
-      @Nullable String preparationJson) {
+      @Nullable String preparationJson,
+      CommandKeyKind keyKind) {
     AgentRuntime agent = selection.agent();
     return acceptance.submitTurn(
         new TurnCommand.Start(
@@ -380,7 +390,8 @@ public class HarnessTurnSubmissionService {
             AgentRuntimeAdapter.ref(agent),
             selection.placement(),
             selection.spaceId(),
-            preparationJson),
+            preparationJson,
+            keyKind),
         imageLimits.resolve(agent.ownerId(), agent.model()),
         null);
   }

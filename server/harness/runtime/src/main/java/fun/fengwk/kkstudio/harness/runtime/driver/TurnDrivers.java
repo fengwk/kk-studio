@@ -11,7 +11,6 @@ import fun.fengwk.kkstudio.harness.spi.driver.NoDriverState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * The single driver-routing rule for an existing Thread: the driver of the Thread's own open
@@ -23,7 +22,7 @@ public final class TurnDrivers {
   private TurnDrivers() {}
 
   /** Identity of the latest execution anchor when owned by the given Thread. */
-  public static TurnIdentity latestOwnedIdentity(EntryCurrentState state, UUID threadId) {
+  public static TurnIdentity latestOwnedIdentity(EntryCurrentState state, Long threadId) {
     Objects.requireNonNull(state, "state");
     Objects.requireNonNull(threadId, "threadId");
     for (Entry entry :
@@ -43,7 +42,7 @@ public final class TurnDrivers {
 
   /** Driver selected by the Thread's own most recent executable turn, or null when it has none. */
   public static AgentDriver driver(
-      EntryCurrentState state, UUID threadId, DriverRegistry registry) {
+      EntryCurrentState state, Long threadId, DriverRegistry registry) {
     Objects.requireNonNull(registry, "registry");
     TurnIdentity identity = latestOwnedIdentity(state, threadId);
     return identity == null ? null : registry.of(identity);

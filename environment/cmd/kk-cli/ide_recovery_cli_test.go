@@ -72,18 +72,17 @@ func seededBackup(viewID string, complete bool) ide.RecoveryBackup {
 
 func runRecovery(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
-	handled, code := runMaintenance(context.Background(), args, &stdout, &stderr)
-	if !handled {
-		t.Fatalf("maintenance dispatcher did not handle arguments %q", args)
+	var stdout bytes.Buffer
+	if err := run(context.Background(), args, &stdout, nil); err != nil {
+		return 1, stdout.String(), err.Error() + "\n"
 	}
-	return code, stdout.String(), stderr.String()
+	return 0, stdout.String(), ""
 }
 
 // Listing reports only safe metadata, including on-disk size, ordered by view id.
 func TestIDERecoveryListMetadata(t *testing.T) {
 	dataDir := seedRecovery(t, seededBackup(recoveryViewB, false), seededBackup(recoveryViewA, true))
-	code, stdout, stderr := runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir)
+	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", dataDir)
 	if code != 0 || stderr != "" {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}
@@ -111,7 +110,7 @@ func TestIDERecoveryListMetadata(t *testing.T) {
 
 // A missing recovery directory and unreadable records stay non-fatal, path-free reports.
 func TestIDERecoveryListDegradedRecords(t *testing.T) {
-	code, stdout, stderr := runRecovery(t, "ide-recovery", "list", "--data-dir", t.TempDir())
+	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", t.TempDir())
 	if code != 0 || stderr != "" || strings.TrimSpace(stdout) != "{\n  \"backups\": []\n}" {
 		t.Fatalf("empty listing code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -121,7 +120,7 @@ func TestIDERecoveryListDegradedRecords(t *testing.T) {
 	writeFile(t, filepath.Join(directory, recoveryViewB+".json"), "{")
 	writeFile(t, filepath.Join(directory, "unrelated.json"), "{}")
 	writeFile(t, filepath.Join(directory, "notes.txt"), "ignore me")
-	code, stdout, stderr = runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir)
+	code, stdout, stderr = runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", dataDir)
 	if code != 0 || stderr != "" {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}
@@ -139,7 +138,7 @@ func TestIDERecoveryListDegradedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, directory, "not a directory")
-	code, stdout, stderr = runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir)
+	code, stdout, stderr = runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", dataDir)
 	if code != 1 || stdout != "" || stderr != "IDE recovery list failed: recovery directory is unreadable: ENOTDIR\n" {
 		t.Fatalf("unreadable listing code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -150,7 +149,7 @@ func TestIDERecoveryExportWritesOwnerOnlyCopy(t *testing.T) {
 	dataDir := seedRecovery(t, seededBackup(recoveryViewA, true))
 	original := readFile(t, filepath.Join(ideRecoveryDirectory(config.DaemonConfig{DataDir: dataDir}), recoveryViewA+".json"))
 	output := filepath.Join(t.TempDir(), "export.json")
-	code, stdout, stderr := runRecovery(t, "ide-recovery", "export", recoveryViewA, output, "--data-dir", dataDir)
+	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewA, "--output", output, "--data-dir", dataDir)
 	if code != 0 || stderr != "" {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}
@@ -209,7 +208,7 @@ func TestIDERecoveryArchiveReleasesQuota(t *testing.T) {
 		{recoveryViewA, canonical, original},
 	} {
 		output := filepath.Join(t.TempDir(), "archive.json")
-		code, stdout, stderr := runRecovery(t, "ide-recovery", "archive", tc.arg, output, "--data-dir", dataDir)
+		code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "archive", "--draft", tc.arg, "--output", output, "--data-dir", dataDir)
 		if code != 0 || stderr != "" || !strings.Contains(stdout, "(complete)") {
 			t.Fatalf("archive %s: code=%d stdout=%q stderr=%q", tc.arg, code, stdout, stderr)
 		}
@@ -250,7 +249,7 @@ func TestIDERecoveryArchiveFailuresKeepSource(t *testing.T) {
 	output := filepath.Join(targetDir, "archive.json")
 	attempt := func(path, want string) {
 		t.Helper()
-		code, stdout, stderr := runRecovery(t, "ide-recovery", "archive", recoveryViewA, path, "--data-dir", dataDir)
+		code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "archive", "--draft", recoveryViewA, "--output", path, "--data-dir", dataDir)
 		if code != 1 || stdout != "" || !strings.Contains(stderr, want) || strings.Contains(stderr, dataDir) {
 			t.Fatalf("code=%d stdout=%q stderr=%q, want %q", code, stdout, stderr, want)
 		}
@@ -285,7 +284,7 @@ func TestIDERecoveryArchiveFailuresKeepSource(t *testing.T) {
 // An incomplete record exports with explicit status rather than implied safety.
 func TestIDERecoveryExportIncompleteStatus(t *testing.T) {
 	dataDir := seedRecovery(t, seededBackup(recoveryViewA, false))
-	code, stdout, stderr := runRecovery(t, "ide-recovery", "export", recoveryViewA, filepath.Join(t.TempDir(), "export.json"), "--data-dir", dataDir)
+	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewA, "--output", filepath.Join(t.TempDir(), "export.json"), "--data-dir", dataDir)
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "(incomplete)") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -316,15 +315,15 @@ func TestIDERecoveryExportRefusesUnsafeDestination(t *testing.T) {
 		args []string
 		want string
 	}{
-		{name: "existing file", args: []string{"export", recoveryViewA, existing}, want: "output file already exists"},
-		{name: "existing directory", args: []string{"export", recoveryViewA, blocked}, want: "output file already exists"},
-		{name: "inside recovery", args: []string{"export", recoveryViewA, filepath.Join(directory, recoveryViewB+".json")}, want: "output path must be outside the IDE recovery directory"},
-		{name: "recovery directory", args: []string{"export", recoveryViewA, directory}, want: "output path must be outside the IDE recovery directory"},
-		{name: "aliased recovery directory", args: []string{"export", recoveryViewA, aliasedDirectory}, want: "output path must be outside the IDE recovery directory"},
-		{name: "symlinked recovery", args: []string{"export", recoveryViewA, filepath.Join(link, recoveryViewB+".json")}, want: "output path must be outside the IDE recovery directory"},
+		{name: "existing file", args: []string{"export", "--draft", recoveryViewA, "--output", existing}, want: "output file already exists"},
+		{name: "existing directory", args: []string{"export", "--draft", recoveryViewA, "--output", blocked}, want: "output file already exists"},
+		{name: "inside recovery", args: []string{"export", "--draft", recoveryViewA, "--output", filepath.Join(directory, recoveryViewB+".json")}, want: "output path must be outside the IDE recovery directory"},
+		{name: "recovery directory", args: []string{"export", "--draft", recoveryViewA, "--output", directory}, want: "output path must be outside the IDE recovery directory"},
+		{name: "aliased recovery directory", args: []string{"export", "--draft", recoveryViewA, "--output", aliasedDirectory}, want: "output path must be outside the IDE recovery directory"},
+		{name: "symlinked recovery", args: []string{"export", "--draft", recoveryViewA, "--output", filepath.Join(link, recoveryViewB+".json")}, want: "output path must be outside the IDE recovery directory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{"ide-recovery"}, tc.args...)
+			args := append([]string{"daemon", "ide-recovery"}, tc.args...)
 			code, stdout, stderr := runRecovery(t, append(args, "--data-dir", dataDir)...)
 			if code != 1 || stdout != "" || stderr != "IDE recovery export failed: "+tc.want+"\n" {
 				t.Fatalf("code=%d stdout=%q stderr=%q, want %q", code, stdout, stderr, tc.want)
@@ -352,12 +351,12 @@ func TestIDERecoveryRefusesNonRegularRecords(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(directory, recoveryViewB+".json")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	code, stdout, stderr := runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir)
+	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", dataDir)
 	if code != 0 || stderr != "" || strings.Count(stdout, "recovery backup is not a regular file") != 2 {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	output := filepath.Join(t.TempDir(), "export.json")
-	code, stdout, stderr = runRecovery(t, "ide-recovery", "export", recoveryViewB, output, "--data-dir", dataDir)
+	code, stdout, stderr = runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewB, "--output", output, "--data-dir", dataDir)
 	if code != 1 || stdout != "" || stderr != "IDE recovery export failed: recovery backup is not a regular file\n" {
 		t.Fatalf("symlink export code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -381,31 +380,31 @@ func TestIDERecoveryValidation(t *testing.T) {
 		args []string
 		want string
 	}{
-		{name: "unknown subcommand", args: []string{"restore", "--data-dir", dataDir}, want: ideRecoveryUsage},
-		{name: "missing subcommand", args: []string{"--data-dir", dataDir}, want: ideRecoveryUsage},
-		{name: "missing data dir", args: []string{"list"}, want: ideRecoveryUsage},
-		{name: "repeated data dir", args: []string{"list", "--data-dir", dataDir, "--data-dir", dataDir}, want: ideRecoveryUsage},
-		{name: "list positional", args: []string{"list", recoveryViewA, "--data-dir", dataDir}, want: ideRecoveryUsage},
-		{name: "export arity", args: []string{"export", recoveryViewA, "--data-dir", dataDir}, want: ideRecoveryUsage},
-		{name: "relative data dir", args: []string{"list", "--data-dir", "relative"}, want: "IDE recovery data directory is unavailable: directory must be an absolute path\n"},
+		{name: "unknown subcommand", args: []string{"restore", "--data-dir", dataDir}, want: ideRecoveryUsage + "\n"},
+		{name: "missing subcommand", args: []string{"--data-dir", dataDir}, want: ideRecoveryUsage + "\n"},
+		{name: "missing data dir", args: []string{"list"}, want: ideRecoveryUsage + "\n"},
+		{name: "repeated data dir", args: []string{"list", "--data-dir", dataDir, "--data-dir", dataDir}, want: ideRecoveryUsage + "\n"},
+		{name: "list positional", args: []string{"list", recoveryViewA, "--data-dir", dataDir}, want: ideRecoveryUsage + "\n"},
+		{name: "export arity", args: []string{"export", recoveryViewA, "--data-dir", dataDir}, want: ideRecoveryUsage + "\n"},
+		{name: "relative data dir", args: []string{"list", "--data-dir", "relative"}, want: ideRecoveryUsage + "\n"},
 		{name: "missing data dir path", args: []string{"list", "--data-dir", filepath.Join(dataDir, "absent")}, want: "IDE recovery data directory is unavailable: directory does not exist\n"},
 		{name: "data dir is a file", args: []string{"list", "--data-dir", dataFile}, want: "IDE recovery data directory is unavailable: directory is not a directory\n"},
-		{name: "invalid view id", args: []string{"export", "not-a-view", filepath.Join(t.TempDir(), "o.json"), "--data-dir", dataDir}, want: "IDE recovery export failed: viewId must be a canonical lowercase UUID\n"},
-		{name: "relative output", args: []string{"export", recoveryViewA, "out.json", "--data-dir", dataDir}, want: "IDE recovery export failed: output path must be an absolute path\n"},
-		{name: "unknown view", args: []string{"export", recoveryViewB, filepath.Join(t.TempDir(), "o.json"), "--data-dir", dataDir}, want: "IDE recovery export failed: recovery backup was not found\n"},
-		{name: "missing output parent", args: []string{"export", recoveryViewA, filepath.Join(t.TempDir(), "absent", "o.json"), "--data-dir", dataDir}, want: "IDE recovery export failed: output file could not be created: ENOENT\n"},
-		{name: "corrupt record", args: []string{"export", recoveryViewB, filepath.Join(t.TempDir(), "o.json"), "--data-dir", corruptDir}, want: "IDE recovery export failed: recovery backup is corrupt\n"},
-		{name: "invalid timestamp", args: []string{"export", recoveryViewB, filepath.Join(t.TempDir(), "o.json"), "--data-dir", invalidTimeDir}, want: "IDE recovery export failed: recovery backup timestamp is invalid\n"},
+		{name: "invalid view id", args: []string{"export", "--draft", "not-a-view", "--output", filepath.Join(t.TempDir(), "o.json"), "--data-dir", dataDir}, want: "IDE recovery export failed: viewId must be a canonical lowercase UUID\n"},
+		{name: "relative output", args: []string{"export", "--draft", recoveryViewA, "--output", "out.json", "--data-dir", dataDir}, want: ideRecoveryUsage + "\n"},
+		{name: "unknown view", args: []string{"export", "--draft", recoveryViewB, "--output", filepath.Join(t.TempDir(), "o.json"), "--data-dir", dataDir}, want: "IDE recovery export failed: recovery backup was not found\n"},
+		{name: "missing output parent", args: []string{"export", "--draft", recoveryViewA, "--output", filepath.Join(t.TempDir(), "absent", "o.json"), "--data-dir", dataDir}, want: "IDE recovery export failed: output file could not be created: ENOENT\n"},
+		{name: "corrupt record", args: []string{"export", "--draft", recoveryViewB, "--output", filepath.Join(t.TempDir(), "o.json"), "--data-dir", corruptDir}, want: "IDE recovery export failed: recovery backup is corrupt\n"},
+		{name: "invalid timestamp", args: []string{"export", "--draft", recoveryViewB, "--output", filepath.Join(t.TempDir(), "o.json"), "--data-dir", invalidTimeDir}, want: "IDE recovery export failed: recovery backup timestamp is invalid\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			code, stdout, stderr := runRecovery(t, append([]string{"ide-recovery"}, tc.args...)...)
+			code, stdout, stderr := runRecovery(t, append([]string{"daemon", "ide-recovery"}, tc.args...)...)
 			if code != 1 || stdout != "" || stderr != tc.want {
 				t.Fatalf("code=%d stdout=%q stderr=%q, want stderr %q", code, stdout, stderr, tc.want)
 			}
 		})
 	}
 
-	code, stdout, stderr := runRecovery(t, "ide-recovery", "list", "--data-dir", invalidTimeDir)
+	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", invalidTimeDir)
 	if code != 0 || stderr != "" || strings.Contains(stdout, "not-a-time") || !strings.Contains(stdout, `"problem": "recovery backup timestamp is invalid"`) {
 		t.Fatalf("invalid timestamp listing code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -422,7 +421,7 @@ func TestIDERecoveryPermissionAndCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(blocked, 0o700) })
-	code, stdout, stderr := runRecovery(t, "ide-recovery", "export", recoveryViewA, filepath.Join(blocked, "out.json"), "--data-dir", dataDir)
+	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewA, "--output", filepath.Join(blocked, "out.json"), "--data-dir", dataDir)
 	if code != 1 || stdout != "" || stderr != "IDE recovery export failed: output file could not be created: EACCES\n" {
 		t.Fatalf("blocked destination code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -433,14 +432,14 @@ func TestIDERecoveryPermissionAndCleanup(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(unreadable, 0o600) })
 	output := filepath.Join(t.TempDir(), "out.json")
-	code, stdout, stderr = runRecovery(t, "ide-recovery", "export", recoveryViewB, output, "--data-dir", dataDir)
+	code, stdout, stderr = runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewB, "--output", output, "--data-dir", dataDir)
 	if code != 1 || stdout != "" || stderr != "IDE recovery export failed: recovery backup is unreadable: EACCES\n" {
 		t.Fatalf("unreadable record code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
 		t.Fatalf("failed export left output behind: %v", err)
 	}
-	code, stdout, stderr = runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir)
+	code, stdout, stderr = runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", dataDir)
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "recovery backup is unreadable: EACCES") {
 		t.Fatalf("degraded listing code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -449,24 +448,22 @@ func TestIDERecoveryPermissionAndCleanup(t *testing.T) {
 // The command needs no daemon configuration and is advertised by help.
 func TestIDERecoveryIsLocalAndAdvertised(t *testing.T) {
 	var helpOutput bytes.Buffer
-	if err := run(context.Background(), []string{"--help"}, &helpOutput, nil); err != nil || !strings.Contains(helpOutput.String(), "ide-recovery list|export|archive") {
+	if err := run(context.Background(), []string{"--help"}, &helpOutput, nil); err != nil || !strings.Contains(helpOutput.String(), "recover IDE drafts") {
 		t.Fatalf("help output=%q err=%v", helpOutput.String(), err)
 	}
 	dataDir := seedRecovery(t, seededBackup(recoveryViewA, true))
 	if _, err := os.Stat(filepath.Join(dataDir, "daemon.json")); !os.IsNotExist(err) {
 		t.Fatalf("fixture unexpectedly has daemon configuration: %v", err)
 	}
-	if code, _, stderr := runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir); code != 0 || stderr != "" {
+	if code, _, stderr := runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", dataDir); code != 0 || stderr != "" {
 		t.Fatalf("recovery required configuration: code=%d stderr=%q", code, stderr)
 	}
 }
 
-// Other daemon arguments are not claimed by the recovery command.
-func TestIDERecoveryLeavesOtherCommandsAlone(t *testing.T) {
-	for _, args := range [][]string{nil, {"--version"}, {"daemon", "start", "Worker"}} {
-		if handled, _ := runIDERecoveryCLI(args, &bytes.Buffer{}, &bytes.Buffer{}); handled {
-			t.Fatalf("%q was claimed", args)
-		}
+// Recovery is no longer a top-level command.
+func TestIDERecoveryRequiresDaemonGroup(t *testing.T) {
+	if err := run(t.Context(), []string{"ide-recovery", "list"}, &bytes.Buffer{}, nil); err == nil {
+		t.Fatal("legacy recovery route is still accepted")
 	}
 }
 
@@ -487,7 +484,7 @@ func TestIDERecoveryPriorRecord(t *testing.T) {
 		CreatedAt: "2025-02-03T04:05:06Z", Complete: true, Documents: []ide.RecoveryDocument{},
 	})
 
-	code, stdout, stderr := runRecovery(t, "ide-recovery", "list", "--data-dir", dataDir)
+	code, stdout, stderr := runRecovery(t, "daemon", "ide-recovery", "list", "--data-dir", dataDir)
 	if code != 0 || stderr != "" {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}
@@ -514,7 +511,7 @@ func TestIDERecoveryPriorRecord(t *testing.T) {
 	}
 
 	canonical := filepath.Join(t.TempDir(), "canonical.json")
-	code, stdout, stderr = runRecovery(t, "ide-recovery", "export", recoveryViewA, canonical, "--data-dir", dataDir)
+	code, stdout, stderr = runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewA, "--output", canonical, "--data-dir", dataDir)
 	if code != 0 || stderr != "" {
 		t.Fatalf("canonical export code=%d stderr=%q", code, stderr)
 	}
@@ -522,7 +519,7 @@ func TestIDERecoveryPriorRecord(t *testing.T) {
 		t.Fatalf("canonical stdout = %q, want %q", stdout, want)
 	}
 	previous := filepath.Join(t.TempDir(), "prior.json")
-	code, stdout, stderr = runRecovery(t, "ide-recovery", "export", recoveryViewA+".prior", previous, "--data-dir", dataDir)
+	code, stdout, stderr = runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewA+".prior", "--output", previous, "--data-dir", dataDir)
 	if code != 0 || stderr != "" {
 		t.Fatalf("prior export code=%d stderr=%q", code, stderr)
 	}
@@ -544,11 +541,11 @@ func TestIDERecoveryPriorRecord(t *testing.T) {
 	}
 
 	// A view whose canonical record is gone keeps its prior copy listable and exportable.
-	if code, _, stderr = runRecovery(t, "ide-recovery", "export", recoveryViewB, filepath.Join(t.TempDir(), "b.json"), "--data-dir", dataDir); code != 1 || stderr != "IDE recovery export failed: recovery backup was not found\n" {
+	if code, _, stderr = runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewB, "--output", filepath.Join(t.TempDir(), "b.json"), "--data-dir", dataDir); code != 1 || stderr != "IDE recovery export failed: recovery backup was not found\n" {
 		t.Fatalf("missing canonical code=%d stderr=%q", code, stderr)
 	}
 	priorOnly := filepath.Join(t.TempDir(), "b-prior.json")
-	if code, _, stderr = runRecovery(t, "ide-recovery", "export", recoveryViewB+".prior", priorOnly, "--data-dir", dataDir); code != 0 || stderr != "" {
+	if code, _, stderr = runRecovery(t, "daemon", "ide-recovery", "export", "--draft", recoveryViewB+".prior", "--output", priorOnly, "--data-dir", dataDir); code != 0 || stderr != "" {
 		t.Fatalf("prior-only export code=%d stderr=%q", code, stderr)
 	}
 	if _, err := os.Stat(priorOnly); err != nil {

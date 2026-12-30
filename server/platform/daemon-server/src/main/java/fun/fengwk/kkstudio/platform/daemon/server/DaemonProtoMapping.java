@@ -44,7 +44,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.UpdateProgress;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 控制协议的 proto → 领域映射。
@@ -130,7 +129,7 @@ final class DaemonProtoMapping {
         case JSON -> contents.add(new JsonResultContent(c.getJson().getJson()));
         case RESOURCE -> {
           ResourceContent rc = c.getResource();
-          String uri = ResourceRef.blobUploadUri(UUID.fromString(rc.getUploadId()));
+          String uri = ResourceRef.blobUploadUri(rc.getUploadId());
           ResourceRef ref =
               new ResourceRef(
                   uri,
@@ -149,7 +148,7 @@ final class DaemonProtoMapping {
   /** 组装 INVOKE：能力参数原样透传，输出上限取自当前 settings，图片档位按能力身份确定。 */
   static Envelope invokeEnvelope(
       EnvironmentId environmentId,
-      UUID invocationId,
+      String invocationId,
       EnvironmentCapabilityExecutionRequest request,
       EnvironmentServerSettings currentSettings) {
     EnvironmentCapabilityDescriptor descriptor = request.descriptor();
@@ -164,8 +163,8 @@ final class DaemonProtoMapping {
     if (execution != null) {
       invoke.setExecution(
           ExecutionIdentity.newBuilder()
-              .setExecutionId(execution.executionId().toString())
-              .setControlId(execution.controlId().toString())
+              .setExecutionId(execution.executionId())
+              .setControlId(execution.controlId())
               .setCwd(execution.cwd())
               .build());
     }
@@ -179,8 +178,8 @@ final class DaemonProtoMapping {
     }
     return Envelope.newBuilder()
         .setMessageType(MessageType.INVOKE)
-        .setEnvironmentId(environmentId.value().toString())
-        .setInvocationId(invocationId.toString())
+        .setEnvironmentId(environmentId.value())
+        .setInvocationId(invocationId)
         .setInvoke(invoke.build())
         .build();
   }

@@ -44,7 +44,7 @@ final class DaemonTransferCoordinator {
       DaemonConnectionSession session,
       ActiveInvocation active,
       UUID transferId,
-      UUID commitUploadId,
+      Long commitUploadId,
       DaemonResourceTicketService.Ticket directTicket) {}
 
   PreparedTransfer prepareUploadReserve(
@@ -97,7 +97,7 @@ final class DaemonTransferCoordinator {
   PreparedTransfer prepareUploadCommit(
       DaemonConnectionSession session, ActiveInvocation active, ResourceUploadCommit commit) {
     UUID transferId = UUID.fromString(commit.getTransferId());
-    UUID commitUploadId = UUID.fromString(commit.getUploadId());
+    Long commitUploadId = commit.getUploadId();
     active.transfersLock.lock();
     try {
       TransferBinding existing = active.transfers.get(transferId);
@@ -111,7 +111,7 @@ final class DaemonTransferCoordinator {
           throw new ControlProtocolException(
               "resource upload commit references a released transfer: " + transferId);
         }
-        UUID owned = existing.currentUploadId;
+        Long owned = existing.currentUploadId;
         if (owned == null || !owned.equals(commitUploadId)) {
           throw new ControlProtocolException(
               "resource upload commit uploadId does not match the issued ticket: " + transferId);
@@ -150,7 +150,7 @@ final class DaemonTransferCoordinator {
     }
     boolean commit = prepared.commitUploadId() != null;
     DaemonResourceTicketService.Ticket ticket;
-    UUID producedUploadId = null;
+    Long producedUploadId = null;
     binding.lock.lock();
     try {
       if (binding.released) {
@@ -166,16 +166,12 @@ final class DaemonTransferCoordinator {
           ticket =
               commit
                   ? ticketService.commit(
-                      active.environmentId,
-                      active.invocationId.toString(),
-                      prepared.commitUploadId())
+                      active.environmentId, active.invocationId, prepared.commitUploadId())
                   : binding.currentUploadId != null
                       ? ticketService.renew(
-                          active.environmentId,
-                          active.invocationId.toString(),
-                          binding.currentUploadId)
+                          active.environmentId, active.invocationId, binding.currentUploadId)
                       : ticketService.reserve(
-                          active.environmentId, active.invocationId.toString(), binding.request);
+                          active.environmentId, active.invocationId, binding.request);
           if (ticket.uploadId() != null
               && binding.currentUploadId != null
               && !binding.currentUploadId.equals(ticket.uploadId())) {
@@ -217,8 +213,8 @@ final class DaemonTransferCoordinator {
     Envelope ticketEnvelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.RESOURCE_UPLOAD_TICKET)
-            .setEnvironmentId(active.environmentId.value().toString())
-            .setInvocationId(active.invocationId.toString())
+            .setEnvironmentId(active.environmentId.value())
+            .setInvocationId(active.invocationId)
             .setResourceUploadTicket(toWireTicket(prepared.transferId(), ticket))
             .build();
     prepared.session().offer(ticketEnvelope);
@@ -231,7 +227,7 @@ final class DaemonTransferCoordinator {
     switch (ticket) {
       case DaemonResourceTicketService.Ticket.Pending pending -> {
         builder.setState(TicketState.TICKET_PENDING);
-        builder.setUploadId(pending.uploadId().toString());
+        builder.setUploadId(pending.uploadId());
         DaemonPresignedPut put = pending.presignedPut();
         PresignedPut.Builder putBuilder =
             PresignedPut.newBuilder().setMethod(put.method()).setUrl(put.url());
@@ -243,7 +239,7 @@ final class DaemonTransferCoordinator {
       }
       case DaemonResourceTicketService.Ticket.Ready ready -> {
         builder.setState(TicketState.TICKET_READY);
-        builder.setUploadId(ready.uploadId().toString());
+        builder.setUploadId(ready.uploadId());
       }
       case DaemonResourceTicketService.Ticket.Failed failed -> {
         builder.setState(TicketState.TICKET_FAILED);
@@ -253,12 +249,12 @@ final class DaemonTransferCoordinator {
     return builder.build();
   }
 
-  Set<UUID> requireCompletedUploads(ActiveInvocation active, EnvironmentCapabilityResult result) {
-    Set<UUID> referenced = new HashSet<>();
-    List<UUID> declared = new ArrayList<>();
+  Set<Long> requireCompletedUploads(ActiveInvocation active, EnvironmentCapabilityResult result) {
+    Set<Long> referenced = new HashSet<>();
+    List<Long> declared = new ArrayList<>();
     for (ResultContent content : result.contents()) {
       if (content instanceof ResourceResultContent resource) {
-        UUID uploadId = resource.resource().blobUploadId();
+        Long uploadId = resource.resource().blobUploadId();
         if (uploadId == null) {
           throw new ControlProtocolException(
               "resource content must reference a global upload in a terminal result");
@@ -280,7 +276,7 @@ final class DaemonTransferCoordinator {
     } finally {
       active.transfersLock.unlock();
     }
-    Map<UUID, TransferBinding> byUploadId = new HashMap<>();
+    Map<Long, TransferBinding> byUploadId = new HashMap<>();
     for (TransferBinding binding : bindings) {
       binding.lock.lock();
       try {
@@ -296,7 +292,7 @@ final class DaemonTransferCoordinator {
         continue;
       }
       ResourceRef ref = resource.resource();
-      UUID uploadId = ref.blobUploadId();
+      Long uploadId = ref.blobUploadId();
       TransferBinding binding = byUploadId.get(uploadId);
       if (binding == null) {
         throw new ControlProtocolException(
@@ -308,7 +304,7 @@ final class DaemonTransferCoordinator {
   }
 
   void releaseUnreferencedTransfers(
-      ActiveInvocation active, Set<UUID> referenced, DaemonResourceTicketService ticketService) {
+      ActiveInvocation active, Set<Long> referenced, DaemonResourceTicketService ticketService) {
     List<TransferBinding> abandoned = new ArrayList<>();
     active.transfersLock.lock();
     try {
@@ -345,7 +341,7 @@ final class DaemonTransferCoordinator {
 
   private void releaseBinding(
       ActiveInvocation active, TransferBinding binding, DaemonResourceTicketService ticketService) {
-    UUID uploadId;
+    Long uploadId;
     binding.lock.lock();
     try {
       if (binding.released) {
@@ -360,7 +356,7 @@ final class DaemonTransferCoordinator {
       return;
     }
     try {
-      ticketService.release(active.environmentId, active.invocationId.toString(), uploadId);
+      ticketService.release(active.environmentId, active.invocationId, uploadId);
     } catch (RuntimeException error) {
       LOG.log(
           Level.WARNING,

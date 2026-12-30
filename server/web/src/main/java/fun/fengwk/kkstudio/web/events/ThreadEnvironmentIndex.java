@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.events;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource.Event;
@@ -11,14 +12,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.BiFunction;
 
 /** One local environment upstream, indexed by actual snapshot dependencies. */
 final class ThreadEnvironmentIndex {
   private final NotificationInvalidationSource source;
-  private final BiFunction<UUID, HarnessThreadSnapshotDTO, Set<UUID>> placements;
-  private final Map<UUID, Set<Watch>> dependents = new HashMap<>();
+  private final BiFunction<Long, HarnessThreadSnapshotDTO, Set<Long>> placements;
+  private final Map<Long, Set<Watch>> dependents = new HashMap<>();
   private final Set<Watch> watches = new HashSet<>();
   private final Set<Watch> reading = new HashSet<>();
 
@@ -29,7 +29,7 @@ final class ThreadEnvironmentIndex {
 
   ThreadEnvironmentIndex(
       NotificationInvalidationSource source,
-      BiFunction<UUID, HarnessThreadSnapshotDTO, Set<UUID>> placements) {
+      BiFunction<Long, HarnessThreadSnapshotDTO, Set<Long>> placements) {
     this.source = source;
     this.placements = placements;
   }
@@ -80,8 +80,8 @@ final class ThreadEnvironmentIndex {
 
   final class Watch {
     private final Runnable request;
-    private final Set<UUID> hints = new HashSet<>();
-    private Set<UUID> dependencies = Set.of();
+    private final Set<Long> hints = new HashSet<>();
+    private Set<Long> dependencies = Set.of();
     private boolean closed;
 
     private Watch(Runnable request) {
@@ -98,12 +98,14 @@ final class ThreadEnvironmentIndex {
       }
     }
 
-    void update(UUID threadId, List<HarnessThreadSnapshotDTO> snapshots) {
-      Set<UUID> next = new HashSet<>(placements.apply(threadId, snapshots.getFirst()));
+    void update(Long threadId, List<HarnessThreadSnapshotDTO> snapshots) {
+      Set<Long> next = new HashSet<>(placements.apply(threadId, snapshots.getFirst()));
       for (var snapshot : snapshots) {
         for (var tool : snapshot.getToolInvocations()) {
           if (tool.getRequiredEnvironmentId() != null) {
-            next.add(UUID.fromString(tool.getRequiredEnvironmentId()));
+            next.add(
+                DecimalLongs.parsePositive(
+                    tool.getRequiredEnvironmentId(), "requiredEnvironmentId"));
           }
         }
       }
@@ -115,7 +117,7 @@ final class ThreadEnvironmentIndex {
         removeDependencies();
         unindexed.remove(this);
         dependencies = next;
-        for (UUID id : next) {
+        for (Long id : next) {
           dependents.computeIfAbsent(id, ignored -> new HashSet<>()).add(this);
         }
         missed = !closed && !Collections.disjoint(next, hints);
@@ -143,7 +145,7 @@ final class ThreadEnvironmentIndex {
     }
 
     private void removeDependencies() {
-      for (UUID id : dependencies) {
+      for (Long id : dependencies) {
         Set<Watch> group = dependents.get(id);
         group.remove(this);
         if (group.isEmpty()) {

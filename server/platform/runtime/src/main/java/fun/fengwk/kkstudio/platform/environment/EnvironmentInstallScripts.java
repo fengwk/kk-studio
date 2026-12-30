@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 /** Renders per-Environment wrappers for the official Daemon installer. */
@@ -35,7 +34,7 @@ public final class EnvironmentInstallScripts {
 
   /** Install and connect the selected Environment using the official installer. */
   public static String install(
-      UUID environmentId,
+      Long environmentId,
       String studioOrigin,
       DaemonOperatingSystem operatingSystem,
       String releaseVersion) {
@@ -72,7 +71,7 @@ public final class EnvironmentInstallScripts {
    * When {@code deleteCardData} is {@code true}, it removes the entire local card directory.
    */
   public static String uninstall(
-      UUID environmentId,
+      Long environmentId,
       DaemonOperatingSystem operatingSystem,
       String releaseVersion,
       boolean deleteCardData) {

@@ -72,6 +72,19 @@ class ProviderModelDiscoveryTest {
     return new ProviderModelDiscovery(new JdkHttpRequestSender(client), Duration.ofSeconds(5));
   }
 
+  @Test
+  void invalidCredentialDoesNotEscapeThroughHeaderException() {
+    for (ProviderType type : ProviderType.values()) {
+      var error =
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> discovery().listModelIds(type, baseUrl("/v1"), "synthetic\r\nvalue"));
+      assertEquals("invalid provider credential header value", error.getMessage());
+      assertNull(error.getCause());
+    }
+    assertNull(requestTarget.get());
+  }
+
   /** OpenAI 兼容接口：Bearer 认证，data[].id 去重排序。 */
   @Test
   void listsOpenAiCompatibleModelsSortedAndDistinct() {

@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.spi.store;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Thread 深删时对 Driver 私有状态的两阶段协作端口。
@@ -17,9 +16,9 @@ public interface DriverThreadDeletion {
   /**
    * 按 Driver 自己的锁阶梯锁定待删除 Thread 的私有行，返回这些行持有的 Work target。
    *
-   * @param threadIds 已按 UUID 升序、且 Thread 行已锁定的待删除集合
+   * @param threadIds 已按 数字 ID 升序、且 Thread 行已锁定的待删除集合
    */
-  List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<UUID> threadIds);
+  List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<Long> threadIds);
 
   /**
    * 在 Work 与 ToolInvocation 已删除后删除已锁定的 Driver 私有行。
@@ -28,5 +27,5 @@ public interface DriverThreadDeletion {
    * @param lockedWorkTargets 第一阶段返回并已锁定/删除 Work 的 target
    */
   void deleteLocked(
-      HarnessStore.Transaction tx, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets);
+      HarnessStore.Transaction tx, List<Long> threadIds, List<WorkTarget> lockedWorkTargets);
 }

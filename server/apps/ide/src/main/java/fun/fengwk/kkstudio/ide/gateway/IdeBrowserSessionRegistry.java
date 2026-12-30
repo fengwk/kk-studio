@@ -124,7 +124,7 @@ public final class IdeBrowserSessionRegistry {
     }
   }
 
-  boolean accountSessionCurrent(StudioSessionDigest digest, UUID userId) {
+  boolean accountSessionCurrent(StudioSessionDigest digest, Long userId) {
     return accounts
         .authenticateByDigest(digest)
         .map(StudioPrincipal::userId)

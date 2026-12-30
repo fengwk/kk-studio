@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 final class ActiveInvocation implements EnvironmentCapabilityExecutionHandle {
 
   final EnvironmentId environmentId;
-  final UUID invocationId;
+  final String invocationId;
   final String capability;
   final EnvironmentCapabilityExecutionListener listener;
   final Duration terminalDeliveryGrace;
@@ -49,7 +49,7 @@ final class ActiveInvocation implements EnvironmentCapabilityExecutionHandle {
 
   ActiveInvocation(
       EnvironmentId environmentId,
-      UUID invocationId,
+      String invocationId,
       String capability,
       EnvironmentCapabilityExecutionListener listener,
       Duration terminalDeliveryGrace,
@@ -122,8 +122,8 @@ final class ActiveInvocation implements EnvironmentCapabilityExecutionHandle {
     Envelope cancelEnvelope =
         Envelope.newBuilder()
             .setMessageType(MessageType.CANCEL)
-            .setEnvironmentId(environmentId.value().toString())
-            .setInvocationId(invocationId.toString())
+            .setEnvironmentId(environmentId.value())
+            .setInvocationId(invocationId)
             .setCancel(Cancel.getDefaultInstance())
             .build();
     DaemonOfferResult outcome = offered.offerResult(cancelEnvelope);

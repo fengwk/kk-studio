@@ -103,7 +103,7 @@ final class DaemonProtocolDispatcher {
       } else {
         try {
           if (envelope.hasEnvironmentId()
-              && !environmentId.value().toString().equals(envelope.getEnvironmentId())) {
+              && !environmentId.value().equals(envelope.getEnvironmentId())) {
             throw new ControlProtocolException(
                 "envelope environmentId does not match bound connection: "
                     + envelope.getEnvironmentId());
@@ -135,9 +135,9 @@ final class DaemonProtocolDispatcher {
                   environmentId, envelope.getUpdateResult(), updateListener, deferred);
             }
             case IDE_RESULT -> {
-              UUID invocationId = parseInvocationId(envelope);
+              String invocationId = envelope.getInvocationId();
               ideCoordinator.handleIdeResult(
-                  invocationId, envelope.getIdeResult(), session, deferred);
+                  UUID.fromString(invocationId), envelope.getIdeResult(), session, deferred);
             }
             case GRANT_ACK -> session.acknowledgeGrant(envelope);
             case ENV_OPERATION_RECEIPT_RESULT -> session.receipts.accept(
@@ -146,7 +146,7 @@ final class DaemonProtocolDispatcher {
                 envelope.getLocalTurnResult(), session, deferred);
             case EXECUTION_CALL -> {
               executionCallWork =
-                  new ExecutionCallWork(parseInvocationId(envelope), envelope.getExecutionCall());
+                  new ExecutionCallWork(envelope.getInvocationId(), envelope.getExecutionCall());
             }
             case ERROR -> handleError(envelope);
             default -> throw new ControlProtocolException(
@@ -197,15 +197,18 @@ final class DaemonProtocolDispatcher {
           EXECUTION_EXITED,
           RESOURCE_UPLOAD_REQUEST,
           RESOURCE_UPLOAD_COMMIT -> {
+        if (envelope.getInvocationId().isEmpty()) {
+          throw new ControlProtocolException("invocationId is required");
+        }
         String original =
-            invocationTracker.knownCapability(environmentId, parseInvocationId(envelope));
+            invocationTracker.knownCapability(environmentId, envelope.getInvocationId());
         yield original == null ? session.isCurrent() : session.supports(original);
       }
       default -> true;
     };
   }
 
-  private record ExecutionCallWork(UUID invocationId, ExecutionCall call) {}
+  private record ExecutionCallWork(String invocationId, ExecutionCall call) {}
 
   private void submitExecutionCall(ExecutionCallWork work) {
     try {
@@ -229,14 +232,13 @@ final class DaemonProtocolDispatcher {
     try {
       result =
           Objects.requireNonNull(
-              executionCallHandler.handle(
-                  environmentId, work.invocationId().toString(), work.call()),
+              executionCallHandler.handle(environmentId, work.invocationId(), work.call()),
               "execution call result");
       ControlProtocolCodec.validateBinary(
           Envelope.newBuilder()
               .setMessageType(MessageType.EXECUTION_RESULT)
-              .setEnvironmentId(environmentId.value().toString())
-              .setInvocationId(work.invocationId().toString())
+              .setEnvironmentId(environmentId.value())
+              .setInvocationId(work.invocationId())
               .setExecutionResult(result)
               .build());
     } catch (RuntimeException error) {
@@ -254,15 +256,15 @@ final class DaemonProtocolDispatcher {
     };
   }
 
-  private void sendExecutionResult(UUID invocationId, ExecutionResult result) {
+  private void sendExecutionResult(String invocationId, ExecutionResult result) {
     if (!session.executionSessionActive()) {
       return;
     }
     Envelope response =
         Envelope.newBuilder()
             .setMessageType(MessageType.EXECUTION_RESULT)
-            .setEnvironmentId(environmentId.value().toString())
-            .setInvocationId(invocationId.toString())
+            .setEnvironmentId(environmentId.value())
+            .setInvocationId(invocationId)
             .setExecutionResult(result)
             .build();
     if (!session.offer(response)) {
@@ -290,7 +292,7 @@ final class DaemonProtocolDispatcher {
 
   /** 控制消息必须由本连接已登记且仍活跃的 invocation 发出。 */
   private ActiveInvocation requireRegisteredInvocation(Envelope envelope, String purpose) {
-    UUID invocationId = parseInvocationId(envelope);
+    String invocationId = envelope.getInvocationId();
     ActiveInvocation active = invocationTracker.registeredInvocation(environmentId, invocationId);
     if (active == null) {
       throw new ControlProtocolException(
@@ -299,12 +301,12 @@ final class DaemonProtocolDispatcher {
     return active;
   }
 
-  private void sendExecutionExitAck(UUID invocationId) {
+  private void sendExecutionExitAck(String invocationId) {
     Envelope acknowledgement =
         Envelope.newBuilder()
             .setMessageType(MessageType.EXECUTION_EXIT_ACK)
-            .setEnvironmentId(environmentId.value().toString())
-            .setInvocationId(invocationId.toString())
+            .setEnvironmentId(environmentId.value())
+            .setInvocationId(invocationId)
             .setExecutionExitAck(ExecutionExitAck.getDefaultInstance())
             .build();
     DaemonOfferResult outcome;
@@ -329,7 +331,7 @@ final class DaemonProtocolDispatcher {
     Envelope.Builder builder =
         Envelope.newBuilder()
             .setMessageType(MessageType.ERROR)
-            .setEnvironmentId(environmentId.value().toString());
+            .setEnvironmentId(environmentId.value());
     builder.getErrorBuilder().setMessage(message);
     boolean flush = false;
     Envelope errorEnvelope = builder.build();
@@ -401,10 +403,5 @@ final class DaemonProtocolDispatcher {
         error ->
             DaemonFailures.log(
                 DaemonConnectionSession.class, "callback for " + environmentId, error));
-  }
-
-  /** invocationId 的必填与 canonical UUID 校验由协议层负责；这里只转换为 UUID。 */
-  private static UUID parseInvocationId(Envelope envelope) {
-    return UUID.fromString(envelope.getInvocationId());
   }
 }

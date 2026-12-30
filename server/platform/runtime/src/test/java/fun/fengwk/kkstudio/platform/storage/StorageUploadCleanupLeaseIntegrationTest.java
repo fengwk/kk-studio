@@ -87,7 +87,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
   /** 测试意图：候选列表只读——列出当下可清理的行供逐行处理，列出动作本身绝不写入 cleanup lease、不加行锁。 */
   @Test
   void candidateListingIsReadOnlyAndSelectsCleanupFacts() {
-    List<UUID> expired = new ArrayList<>();
+    List<Long> expired = new ArrayList<>();
     for (int i = 0; i < 3; i++) {
       StorageUploadDTO upload =
           storage.reserve(
@@ -96,10 +96,10 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
               1,
               storage.sha256Hex(new byte[] {(byte) i}));
       storage.backdateUpload(upload.getId());
-      expired.add(UUID.fromString(upload.getId()));
+      expired.add(Long.valueOf(upload.getId()));
     }
 
-    List<UUID> candidates =
+    List<Long> candidates =
         tx.execute(
             status -> uploadRepository.listCleanupCandidateIds(16, Instant.now(), Instant.now()));
 
@@ -122,7 +122,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
         insert into storage_upload (id, candidate_blob_id, filename, declared_media_type,
             declared_size_bytes, declared_sha256, created_at, cleanup_requested_at,
             cleanup_lease_token, cleanup_lease_until)
-        select lpad(i::text, 32, '0')::uuid, gen_random_uuid(), 'test', 'text/plain', 1,
+        select i, 10000 + i, 'test', 'text/plain', 1,
             repeat('a', 64),
             case when i in (3, 5) then ?::timestamptz else ? end,
             case when i in (1, 4) then ?::timestamptz when i = 6 then ? end,
@@ -137,7 +137,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
         Timestamp.from(now.plusMillis(1)),
         Timestamp.from(now));
 
-    List<UUID> expected = List.of(new UUID(0, 1), new UUID(0, 2), new UUID(0, 3), new UUID(0, 6));
+    List<Long> expected = List.of(1L, 2L, 3L, 6L);
     assertEquals(expected, uploadRepository.listCleanupCandidateIds(10, now, cutoff));
     assertEquals(expected.subList(0, 3), uploadRepository.listCleanupCandidateIds(3, now, cutoff));
   }
@@ -158,14 +158,13 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
     leaseUntils.add(now);
     leaseUntils.add(now.plusMillis(1));
 
-    int index = 0;
+    long index = 0;
     for (Instant createdAt : createdAts) {
       for (Instant requestedAt : requestedAts) {
         // 未认领租约的两种来源：仅未过期/过期、显式请求/无请求。
-        insertCleanupRow(new UUID(0, ++index), createdAt, requestedAt, null, null);
+        insertCleanupRow(++index, createdAt, requestedAt, null, null);
         for (Instant leaseUntil : leaseUntils) {
-          insertCleanupRow(
-              new UUID(0, ++index), createdAt, requestedAt, UUID.randomUUID(), leaseUntil);
+          insertCleanupRow(++index, createdAt, requestedAt, UUID.randomUUID(), leaseUntil);
         }
       }
     }
@@ -182,10 +181,10 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
             "expiryCutoff",
             PostgresJdbcTypes.toOffsetDateTime(cutoff));
     var named = new NamedParameterJdbcTemplate(jdbc);
-    List<UUID> expected = named.queryForList(originalSql, params, UUID.class);
+    List<Long> expected = named.queryForList(originalSql, params, Long.class);
     assertTrue(expected.size() >= 20);
     for (int limit : new int[] {1, 3, 16, expected.size() + 10}) {
-      List<UUID> actual = uploadRepository.listCleanupCandidateIds(limit, now, cutoff);
+      List<Long> actual = uploadRepository.listCleanupCandidateIds(limit, now, cutoff);
       assertEquals(expected.subList(0, Math.min(limit, expected.size())), actual, "limit=" + limit);
       assertEquals(new HashSet<>(actual).size(), actual.size(), "branches must be disjoint");
     }
@@ -201,24 +200,24 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
         """
         insert into storage_upload (id, candidate_blob_id, filename, declared_media_type,
             declared_size_bytes, declared_sha256, created_at)
-        select gen_random_uuid(), gen_random_uuid(), 'fresh', 'text/plain', 1, repeat('a', 64), ?
-        from generate_series(1, 30000)
+        select 10000 + i, 20000 + i, 'fresh', 'text/plain', 1, repeat('a', 64), ?
+        from generate_series(1, 30000) i
         """,
         Timestamp.from(now));
     jdbc.update(
         """
         insert into storage_upload (id, candidate_blob_id, filename, declared_media_type,
             declared_size_bytes, declared_sha256, created_at, cleanup_lease_token, cleanup_lease_until)
-        select gen_random_uuid(), gen_random_uuid(), 'held', 'text/plain', 1, repeat('a', 64), ?,
+        select 50000 + i, 60000 + i, 'held', 'text/plain', 1, repeat('a', 64), ?,
             gen_random_uuid(), ?
-        from generate_series(1, 2000)
+        from generate_series(1, 2000) i
         """,
         Timestamp.from(now.minusSeconds(7200)),
         Timestamp.from(now.plusSeconds(3600)));
     for (int i = 0; i < 100; i++) {
-      insertCleanupRow(new UUID(1, i), cutoff, null, null, null);
-      insertCleanupRow(new UUID(2, i), now, now.minusSeconds(10), null, null);
-      insertCleanupRow(new UUID(3, i), cutoff, null, UUID.randomUUID(), now.minusSeconds(10));
+      insertCleanupRow(1000L + i, cutoff, null, null, null);
+      insertCleanupRow(2000L + i, now, now.minusSeconds(10), null, null);
+      insertCleanupRow(3000L + i, cutoff, null, UUID.randomUUID(), now.minusSeconds(10));
     }
     jdbc.execute("analyze storage_upload");
 
@@ -241,15 +240,16 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
   }
 
   private void insertCleanupRow(
-      UUID id, Instant createdAt, Instant requestedAt, UUID leaseToken, Instant leaseUntil) {
+      Long id, Instant createdAt, Instant requestedAt, UUID leaseToken, Instant leaseUntil) {
     jdbc.update(
         """
         insert into storage_upload (id, candidate_blob_id, filename, declared_media_type,
             declared_size_bytes, declared_sha256, created_at, cleanup_requested_at,
             cleanup_lease_token, cleanup_lease_until)
-        values (?, gen_random_uuid(), 'row', 'text/plain', 1, repeat('a', 64), ?, ?, ?, ?)
+        values (?, ?, 'row', 'text/plain', 1, repeat('a', 64), ?, ?, ?, ?)
         """,
         id,
+        nextId(),
         Timestamp.from(createdAt),
         requestedAt == null ? null : Timestamp.from(requestedAt),
         leaseToken,
@@ -263,7 +263,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
         storage.reserve(
             "exclusive.bin", "application/octet-stream", 1, storage.sha256Hex(new byte[] {1}));
     storage.backdateUpload(pending.getId());
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     Instant now = Instant.now();
 
     StorageUpload first =
@@ -296,7 +296,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
         storage.reserve(
             "fence.bin", "application/octet-stream", 1, storage.sha256Hex(new byte[] {1}));
     storage.backdateUpload(pending.getId());
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     Instant firstNow = Instant.now();
 
     StorageUpload first =
@@ -342,7 +342,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
             "retry.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
     storage.backdateUpload(pending.getId());
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
     s3Storage.failNextDelete(tempKey, new IllegalStateException("temporary S3 failure"));
 
@@ -372,7 +372,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
         storage.reserve(
             "pending.bin", "application/octet-stream", content.length, storage.sha256Hex(content));
     storage.putUploadContent(pending.getId(), content, "application/octet-stream");
-    UUID pendingId = UUID.fromString(pending.getId());
+    Long pendingId = Long.valueOf(pending.getId());
     Instant now = Instant.now();
     tx.execute(
         status ->
@@ -388,9 +388,9 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
     storage.putUploadContent(readyPending.getId(), content, "application/octet-stream");
     StorageUploadDTO ready =
         uploadService.complete(
-            UUID.fromString(readyPending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(readyPending.getId())));
-    UUID readyId = UUID.fromString(ready.getId());
+            Long.valueOf(readyPending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(readyPending.getId())));
+    Long readyId = Long.valueOf(ready.getId());
     tx.execute(
         status ->
             uploadRepository.claimById(readyId, now, now.plusSeconds(30), token("ready-cleanup")));
@@ -409,7 +409,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
     StorageUploadDTO pending =
         storage.reserve(
             "requested.bin", "application/octet-stream", 1, storage.sha256Hex(new byte[] {4}));
-    UUID uploadId = UUID.fromString(pending.getId());
+    Long uploadId = Long.valueOf(pending.getId());
 
     s3Storage.clearNetworkCalls();
     uploadService.delete(uploadId);
@@ -451,7 +451,7 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
             "application/octet-stream",
             content.length,
             storage.sha256Hex(content));
-    UUID pendingId = UUID.fromString(pending.getId());
+    Long pendingId = Long.valueOf(pending.getId());
     uploadService.delete(pendingId);
     s3Storage.clearNetworkCalls();
     assertStorageVerification(
@@ -468,9 +468,9 @@ class StorageUploadCleanupLeaseIntegrationTest extends PostgresSpringTestSupport
     storage.putUploadContent(readyPending.getId(), content, "application/octet-stream");
     StorageUploadDTO ready =
         uploadService.complete(
-            UUID.fromString(readyPending.getId()),
-            StorageIntegrationSupport.ownerOf(jdbc, UUID.fromString(readyPending.getId())));
-    UUID readyId = UUID.fromString(ready.getId());
+            Long.valueOf(readyPending.getId()),
+            StorageIntegrationSupport.ownerOf(jdbc, Long.valueOf(readyPending.getId())));
+    Long readyId = Long.valueOf(ready.getId());
     uploadService.delete(readyId);
 
     assertStorageVerification(

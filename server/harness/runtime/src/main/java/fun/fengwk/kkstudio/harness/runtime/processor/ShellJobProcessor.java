@@ -45,7 +45,6 @@ import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 
 import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -127,7 +126,7 @@ public final class ShellJobProcessor implements AutoCloseable {
       }
       boolean prepareSettled = false;
       try {
-        UUID localId = UUID.randomUUID();
+        Long localId = store.nextId();
         var local =
             lifecycle.begin(
                 new ExecutionIdentity(
@@ -240,7 +239,7 @@ public final class ShellJobProcessor implements AutoCloseable {
       boolean launch,
       Duration remaining) {}
 
-  private ShellJob lock(HarnessStore.Transaction tx, UUID id) {
+  private ShellJob lock(HarnessStore.Transaction tx, Long id) {
     ShellJob peek = tx.shellJobs().find(id).orElse(null);
     if (peek == null) {
       return null;
@@ -338,7 +337,7 @@ public final class ShellJobProcessor implements AutoCloseable {
         remaining.isNegative() || remaining.isZero() ? Duration.ofMillis(1) : remaining);
   }
 
-  public boolean cancel(UUID jobId) {
+  public boolean cancel(Long jobId) {
     Execution execution = executions.execution(jobId);
     if (execution == null) {
       return false;

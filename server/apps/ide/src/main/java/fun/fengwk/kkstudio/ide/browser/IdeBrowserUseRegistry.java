@@ -63,14 +63,14 @@ public final class IdeBrowserUseRegistry {
 
   private static final class Entry {
     private final long generation;
-    private final UUID userId;
+    private final Long userId;
     private final UUID loginSessionId;
     private boolean active = true;
     private IdeBrowserUse usage;
     private Map<UUID, Pending> pending = Map.of();
     private final LinkedHashSet<EnvironmentId> mutatingEnvironments = new LinkedHashSet<>();
 
-    private Entry(long generation, UUID userId, UUID loginSessionId) {
+    private Entry(long generation, Long userId, UUID loginSessionId) {
       this.generation = generation;
       this.userId = userId;
       this.loginSessionId = loginSessionId;
@@ -92,7 +92,7 @@ public final class IdeBrowserUseRegistry {
    *
    * @throws IllegalStateException 同一 identity 已存在活动登记
    */
-  public long register(ConnectionIdentity identity, UUID userId, UUID loginSessionId) {
+  public long register(ConnectionIdentity identity, Long userId, UUID loginSessionId) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(userId, "userId");
     Objects.requireNonNull(loginSessionId, "loginSessionId");
@@ -231,7 +231,7 @@ public final class IdeBrowserUseRegistry {
   }
 
   /** 当前物理连接通过事件 WebSocket 握手认证的用户。 */
-  public Optional<UUID> userId(ConnectionIdentity identity) {
+  public Optional<Long> userId(ConnectionIdentity identity) {
     Objects.requireNonNull(identity, "identity");
     Entry entry = connections.get(identity);
     if (entry == null) {

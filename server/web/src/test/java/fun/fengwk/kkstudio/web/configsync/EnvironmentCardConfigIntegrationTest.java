@@ -53,7 +53,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
     assertEquals("host note", created.path("note").asText());
     assertEquals("/bin/bash", created.at("/daemonConfig/bashExecutable").asText());
     assertEquals("http://127.0.0.1:7890", created.at("/daemonConfig/proxyUrl").asText());
-    assertEquals("jdtls", created.at("/daemonConfig/lsp/servers/jdtls/command/0").asText());
+    assertFalse(created.path("daemonConfig").has("lsp"));
     assertEquals(CARD_FIELDS, Set.copyOf(created.propertyNames()));
     assertEquals("host note", storedNote(id));
     assertEquals(0, storedVersion(id));
@@ -130,15 +130,13 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
             put(path)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
-                    "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":{\"servers\":{}}}}"))
+                    "{\"expectedVersion\":\"0\",\"relayOnly\":false,\"daemonConfig\":{\"lsp\":null}}"))
         .andExpect(status().isBadRequest())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.type").value("about:blank"))
         .andExpect(jsonPath("$.status").value(400))
         .andExpect(jsonPath("$.code").value("validation"))
-        .andExpect(
-            jsonPath("$.detail")
-                .value("daemonConfig.lsp.servers: must declare at least one server"))
+        .andExpect(jsonPath("$.detail").value("daemonConfig.lsp is not allowed"))
         .andExpect(jsonPath("$.reason").doesNotExist())
         .andExpect(jsonPath("$.resource").doesNotExist());
 
@@ -229,25 +227,7 @@ class EnvironmentCardConfigIntegrationTest extends ConfigSyncTestSupport {
   }
 
   private static Map<String, Object> config() {
-    return Map.of(
-        "bashExecutable",
-        "/bin/bash",
-        "proxyUrl",
-        "http://127.0.0.1:7890",
-        "lsp",
-        Map.of(
-            "servers",
-            Map.of(
-                "jdtls",
-                Map.of(
-                    "command",
-                    List.of("jdtls", "--stdio"),
-                    "extensions",
-                    List.of(".java"),
-                    "rootMarkers",
-                    List.of("pom.xml"),
-                    "firstMatchMarkers",
-                    List.of(".git")))));
+    return Map.of("bashExecutable", "/bin/bash", "proxyUrl", "http://127.0.0.1:7890");
   }
 
   private static Map<String, Object> changedConfig() {

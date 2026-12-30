@@ -7,8 +7,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -21,7 +21,6 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * history Entry payload 的包内严格 value codec：BranchSettings / ModelSelection /
@@ -86,7 +85,7 @@ final class HistoryValueCodecs {
 
   static ObjectNode encodeModelSelection(ModelSelection selection) {
     ObjectNode node = NODES.objectNode();
-    node.put("modelRef", selection.modelRef());
+    node.put("modelRef", selection.modelRef().toString());
     node.put("variant", selection.variant());
     return node;
   }
@@ -95,7 +94,7 @@ final class HistoryValueCodecs {
     ObjectNode node = object(value, context);
     JsonCodecSupport.requireFields(node, MODEL_SELECTION_FIELDS, context);
     return new ModelSelection(
-        JsonCodecSupport.requiredNonBlankText(node, "modelRef", context),
+        requiredPositiveId(node, "modelRef", context),
         JsonCodecSupport.nullableText(node, "variant", context));
   }
 
@@ -273,13 +272,13 @@ final class HistoryValueCodecs {
     return JsonCodecSupport.readEnum(kind, JsonCodecSupport.text(node, field), context);
   }
 
-  /** 仅接受 canonical（小写、{@code UUID.toString()} 往返一致）UUID；非规范写法一律拒绝。 */
-  static UUID requiredPositiveId(ObjectNode node, String field, String context) {
-    return Uuids.parseCanonical(
+  /** 仅接受规范正十进制字符串。 */
+  static Long requiredPositiveId(ObjectNode node, String field, String context) {
+    return DecimalLongs.parsePositive(
         JsonCodecSupport.requiredNonBlankText(node, field, context), context + "." + field);
   }
 
-  static UUID nullablePositiveId(ObjectNode node, String field, String context) {
+  static Long nullablePositiveId(ObjectNode node, String field, String context) {
     JsonNode value = node.get(field);
     if (value.isNull()) {
       return null;
@@ -287,6 +286,6 @@ final class HistoryValueCodecs {
     if (!value.isString()) {
       throw new IllegalArgumentException(context + "." + field + " must be text or null");
     }
-    return Uuids.parseCanonical(value.stringValue(), context + "." + field);
+    return DecimalLongs.parsePositive(value.stringValue(), context + "." + field);
   }
 }

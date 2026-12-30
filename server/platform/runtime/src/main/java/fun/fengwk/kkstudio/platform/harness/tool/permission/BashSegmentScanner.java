@@ -24,9 +24,8 @@ final class BashSegmentScanner {
     StringBuilder current = new StringBuilder();
     Quote quote = null;
     int parenDepth = 0;
-    int doubleBracketDepth = 0;
+    boolean inConditional = false;
     boolean inComment = false;
-    boolean previousRedirection = false;
     List<BashHeredoc.PendingHeredoc> pendingHeredocs = new ArrayList<>();
 
     for (int i = 0; i < input.length(); i++) {
@@ -36,7 +35,7 @@ final class BashSegmentScanner {
       if (inComment) {
         if (ch == '\n') {
           inComment = false;
-          if (parenDepth == 0 && doubleBracketDepth == 0) {
+          if (parenDepth == 0 && !inConditional) {
             pushCurrent(segments, current, pendingHeredocs);
             BashHeredoc.ConsumeResult consumed =
                 BashHeredoc.consumePending(input, i, segments, pendingHeredocs);
@@ -64,7 +63,7 @@ final class BashSegmentScanner {
           continue;
         }
         current.append(ch);
-        if (ch == '\\' && next != null) {
+        if (ch == '\\' && next != null && BashExecutableToken.isDoubleQuoteEscape(next)) {
           current.append(next);
           i++;
           continue;
@@ -86,20 +85,20 @@ final class BashSegmentScanner {
         i++;
         continue;
       }
-      if (ch == '\\' && next != null) {
-        previousRedirection = false;
+      if (ch == '\\') {
+        if (next == null) {
+          return unsupported("trailing_escape", segments);
+        }
         current.append(ch).append(next);
         i++;
         continue;
       }
       if (ch == '\'') {
-        previousRedirection = false;
         quote = Quote.SINGLE;
         current.append(ch);
         continue;
       }
       if (ch == '"') {
-        previousRedirection = false;
         quote = Quote.DOUBLE;
         current.append(ch);
         continue;
@@ -110,14 +109,21 @@ final class BashSegmentScanner {
       if ((ch == '<' || ch == '>') && next != null && next == '(') {
         return unsupported("process_substitution", segments);
       }
-      if (ch == '[' && next != null && next == '[') {
-        doubleBracketDepth++;
+      if (!inConditional
+          && ch == '['
+          && current.chars().allMatch(c -> c == ' ' || c == '\t')
+          && BashCommandText.startsMarker(input, i, "[[")) {
+        inConditional = true;
         current.append("[[");
         i++;
         continue;
       }
-      if (doubleBracketDepth > 0 && ch == ']' && next != null && next == ']') {
-        doubleBracketDepth--;
+      if (inConditional
+          && parenDepth == 0
+          && ch == ']'
+          && BashCommandText.isCommentStart(current)
+          && BashCommandText.startsMarker(input, i, "]]")) {
+        inConditional = false;
         current.append("]]");
         i++;
         continue;
@@ -135,10 +141,15 @@ final class BashSegmentScanner {
         current.append(ch);
         continue;
       }
-      if (parenDepth == 0 && doubleBracketDepth == 0) {
-        int operatorLength = topLevelOperatorLength(input, i, previousRedirection);
+      if (parenDepth == 0 && !inConditional) {
+        int redirectionLength = redirectionOperatorLength(input, i);
+        if (redirectionLength > 0) {
+          current.append(input, i, i + redirectionLength);
+          i += redirectionLength - 1;
+          continue;
+        }
+        int operatorLength = topLevelOperatorLength(input, i);
         if (operatorLength > 0) {
-          previousRedirection = false;
           pushCurrent(segments, current, pendingHeredocs);
           if (ch == '\n' && !pendingHeredocs.isEmpty()) {
             BashHeredoc.ConsumeResult consumed =
@@ -153,7 +164,6 @@ final class BashSegmentScanner {
           continue;
         }
       }
-      previousRedirection = ch == '<' || ch == '>';
       current.append(ch);
     }
 
@@ -163,7 +173,7 @@ final class BashSegmentScanner {
     if (parenDepth > 0) {
       return unsupported("unclosed_paren", segments);
     }
-    if (doubleBracketDepth > 0) {
+    if (inConditional) {
       return unsupported("unclosed_double_bracket", segments);
     }
     pushSegment(segments, current.toString());
@@ -198,18 +208,24 @@ final class BashSegmentScanner {
     }
   }
 
-  /** 识别顶层控制运算符，同时排除 {@code &>}、{@code >&}、{@code >|} 等重定向。 */
-  private static int topLevelOperatorLength(String input, int index, boolean previousRedirection) {
+  /** 先整体消费可能与控制运算符重叠的重定向；是否可授权仍由权限层判断。 */
+  private static int redirectionOperatorLength(String input, int index) {
+    for (String operator : List.of("&>>", "<<<", "<<-", "&>", ">&", "<&", ">|", ">>", "<<", "<>")) {
+      if (input.startsWith(operator, index)) {
+        return operator.length();
+      }
+    }
+    return 0;
+  }
+
+  private static int topLevelOperatorLength(String input, int index) {
     char ch = input.charAt(index);
     Character next = index + 1 < input.length() ? input.charAt(index + 1) : null;
     if (ch == '&' && next != null && next == '&') {
       return 2;
     }
-    if (ch == '&' && (next == null || next != '>') && !previousRedirection) {
+    if (ch == '&') {
       return 1;
-    }
-    if (ch == '|' && previousRedirection) {
-      return 0;
     }
     if (ch == '|' && next != null && (next == '|' || next == '&')) {
       return 2;

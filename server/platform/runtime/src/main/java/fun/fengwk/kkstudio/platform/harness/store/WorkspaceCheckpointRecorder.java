@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.L
 
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Registers public root turn-end workspace checkpoints in the turn-closing transaction. A prior
@@ -71,7 +70,7 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
     // Deferring Work requests until callback completion lets business THREAD/TOOL work locks settle
     // first; WORK_TYPE rank 1000 then always acquires ascending Work locks without bypassing
     // WorkStore.
-    for (UUID turnEndEntryId : tx.workspaceWorkRequests()) {
+    for (Long turnEndEntryId : tx.workspaceWorkRequests()) {
       if (WorkspaceCheckpoints.isPendingEntry(tx, turnEndEntryId)) {
         tx.work().request(new WorkTarget(WorkspaceCheckpoints.WORK_TYPE, turnEndEntryId));
       }
@@ -101,7 +100,7 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
       return;
     }
 
-    UUID fallbackEnvironment = null;
+    Long fallbackEnvironment = null;
     if (start.identity() != null && start.identity().placement() != null) {
       fallbackEnvironment = start.identity().placement().environmentId();
     }
@@ -121,7 +120,7 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
       return;
     }
     Directory directory = placement.get();
-    UUID environmentId = directory.environmentId();
+    Long environmentId = directory.environmentId();
 
     if (directory.mode() != WorkspaceMode.MANAGED) {
       insertUnavailable(
@@ -203,7 +202,7 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
    * Background shells, unfinished internal child tasks on the same execution tree, unconfirmed
    * tool/runtime exits and parallel non-terminal tools can all write after this logical TURN_END.
    */
-  private static boolean hasConcurrentWriters(PostgresqlHarnessTransaction tx, UUID rootThreadId) {
+  private static boolean hasConcurrentWriters(PostgresqlHarnessTransaction tx, Long rootThreadId) {
     return Boolean.TRUE.equals(
         tx.queryForObject(
             """
@@ -250,10 +249,10 @@ public class WorkspaceCheckpointRecorder implements WorkspaceCheckpointHook {
 
   private static void insertUnavailable(
       PostgresqlHarnessTransaction tx,
-      UUID sessionId,
-      UUID turnEndEntryId,
-      UUID threadId,
-      UUID environmentId,
+      Long sessionId,
+      Long turnEndEntryId,
+      Long threadId,
+      Long environmentId,
       String reason) {
     tx.updateJdbc(
         """

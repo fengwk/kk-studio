@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.job.JobKind;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.api.job.JobTitles;
 import fun.fengwk.kkstudio.harness.api.job.JobView;
@@ -16,7 +17,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -33,7 +33,7 @@ public final class SubagentJobs {
     var facts =
         tx.joins().loadChildJobFacts(parent.id()).stream()
             .collect(Collectors.toMap(ChildJobFacts::childThreadId, Function.identity()));
-    Map<UUID, Integer> backgroundByChild = new LinkedHashMap<>();
+    Map<Long, Integer> backgroundByChild = new LinkedHashMap<>();
     for (var join : joins) {
       var fact = facts.get(join.childThreadId());
       int background = fact.childJoins() + fact.shellJobs();
@@ -41,7 +41,7 @@ public final class SubagentJobs {
         backgroundByChild.put(join.childThreadId(), background);
       }
     }
-    Map<UUID, ThreadRuntimeStatus> childStatuses = new HashMap<>();
+    Map<Long, ThreadRuntimeStatus> childStatuses = new HashMap<>();
     if (!backgroundByChild.isEmpty()) {
       List<ThreadState> children = tx.threads().findAll(backgroundByChild.keySet());
       List<ThreadRuntimeStatus> statuses = ExecutionActivity.readStatuses(tx, children, drivers);
@@ -74,7 +74,8 @@ public final class SubagentJobs {
                   join.createdAt(),
                   null,
                   null,
-                  !fact.stopped());
+                  !fact.stopped(),
+                  JobSource.KK);
             })
         .toList();
   }

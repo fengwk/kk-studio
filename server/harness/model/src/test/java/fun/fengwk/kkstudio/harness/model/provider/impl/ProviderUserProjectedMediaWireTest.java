@@ -45,7 +45,7 @@ import java.util.stream.Stream;
 /**
  * 「TOOL 原生位置不支持、USER 位置支持」时平台追加 USER 媒体消息的真实协议编码契约（离线，不调用任何 Provider）。
  *
- * <p>平台物化器在该场景下产出：TOOL 结果保留确定性文本事实，其后追加一条 USER 消息，先给出真实来源 toolCallId/blobId 的说明文本，再携带
+ * <p>平台物化器在该场景下产出：TOOL 结果保留确定性文本事实，其后追加一条 USER 消息，先给出真实来源 toolCallId/fileToken 的说明文本，再携带
  * 真实媒体块。本测试只把这一形态交给四个真实编码器，逐格验证：
  *
  * <ul>
@@ -179,7 +179,14 @@ class ProviderUserProjectedMediaWireTest {
   private static ProviderRequest request(ModelInputModality modality, String mediaType) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "provider", "test-model", "test-model", ALL_MODALITIES, true, false, false, false);
+            9007199254740994L,
+            9007199254741000L,
+            "test-model",
+            ALL_MODALITIES,
+            true,
+            false,
+            false,
+            false);
     return new ProviderRequest(
         model,
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),

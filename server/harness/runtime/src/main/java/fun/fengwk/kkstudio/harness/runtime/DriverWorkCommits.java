@@ -17,7 +17,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Function;
 
 /** 绑定 Driver 与已认领 Work 的短事务。不开放公共 Store、head 更新或任意 Work 写入。 */
@@ -66,7 +65,7 @@ public final class DriverWorkCommits {
       return tx.driverStorage(driverId, type);
     }
 
-    public Optional<ThreadState> lockThread(UUID id) {
+    public Optional<ThreadState> lockThread(Long id) {
       if (thread != null && !thread.id().equals(id)) {
         throw new IllegalStateException("Driver Work commit can lock only one Thread");
       }
@@ -75,11 +74,11 @@ public final class DriverWorkCommits {
       return found;
     }
 
-    public Optional<Entry> findEntry(UUID id) {
+    public Optional<Entry> findEntry(Long id) {
       return tx.entries().find(id);
     }
 
-    public EntryPath loadPath(UUID head) {
+    public EntryPath loadPath(Long head) {
       return tx.entries().loadPath(head);
     }
 
@@ -122,7 +121,7 @@ public final class DriverWorkCommits {
     }
 
     public ExecutionExitFact registerExecution(
-        UUID executionId, int attempt, UUID turnStartEntryId) {
+        Long executionId, int attempt, Long turnStartEntryId) {
       requireOwned();
       return ExecutionExitLedger.register(
           tx,

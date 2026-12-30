@@ -20,16 +20,15 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 final class PostgresqlShellJobStore implements ShellJobStore {
   private static final RowMapper<ShellJob> ROW =
       (rs, row) ->
           new ShellJob(
-              rs.getObject("id", UUID.class),
-              rs.getObject("thread_id", UUID.class),
-              rs.getObject("turn_start_entry_id", UUID.class),
-              EnvironmentId.of(rs.getObject("environment_id", UUID.class)),
+              rs.getObject("id", Long.class),
+              rs.getObject("thread_id", Long.class),
+              rs.getObject("turn_start_entry_id", Long.class),
+              EnvironmentId.of(rs.getObject("environment_id", Long.class)),
               rs.getString("tool_call_id"),
               rs.getString("title"),
               rs.getString("request"),
@@ -103,14 +102,14 @@ final class PostgresqlShellJobStore implements ShellJobStore {
   }
 
   @Override
-  public Optional<ShellJob> find(UUID id) {
+  public Optional<ShellJob> find(Long id) {
     tx.checkOpen();
     return tx.queryOne(
         "select * from harness_shell_job where id = ?", ROW, Objects.requireNonNull(id, "id"));
   }
 
   @Override
-  public Optional<ShellJob> lockForUpdate(UUID id) {
+  public Optional<ShellJob> lockForUpdate(Long id) {
     Optional<ShellJob> found = find(id);
     if (found.isEmpty()) {
       return found;
@@ -126,9 +125,9 @@ final class PostgresqlShellJobStore implements ShellJobStore {
   }
 
   @Override
-  public List<ShellJob> loadUnfinishedByThreads(Collection<UUID> threadIds) {
+  public List<ShellJob> loadUnfinishedByThreads(Collection<Long> threadIds) {
     tx.checkOpen();
-    List<UUID> ids = threadIds.stream().distinct().toList();
+    List<Long> ids = threadIds.stream().distinct().toList();
     if (ids.isEmpty()) {
       return List.of();
     }
@@ -141,7 +140,7 @@ final class PostgresqlShellJobStore implements ShellJobStore {
   }
 
   @Override
-  public List<ShellJob> loadUnfinished(UUID threadId) {
+  public List<ShellJob> loadUnfinished(Long threadId) {
     tx.checkOpen();
     return tx.queryList(
         "select * from harness_shell_job where thread_id = ? and status in ('READY','RUNNING') order by id",
@@ -195,7 +194,7 @@ final class PostgresqlShellJobStore implements ShellJobStore {
   }
 
   @Override
-  public void delete(UUID id) {
+  public void delete(Long id) {
     ShellJob job = find(id).orElseThrow();
     tx.requireLocked(LockKey.thread(job.threadId()));
     tx.requireLocked(LockKey.shellJob(id));

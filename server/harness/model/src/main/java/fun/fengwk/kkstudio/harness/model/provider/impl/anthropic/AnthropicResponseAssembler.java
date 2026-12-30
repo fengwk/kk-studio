@@ -87,9 +87,6 @@ final class AnthropicResponseAssembler {
 
   private void assembleRedactedThinking(
       AnthropicWireBlock block, List<ProviderContentBlock> responseBlocks) {
-    if (block.redactedData == null) {
-      return;
-    }
     responseBlocks.add(
         new ProviderRedactedThinkingBlock(
             block.redactedData, blockData(block.rawBlock, Set.of("data"))));

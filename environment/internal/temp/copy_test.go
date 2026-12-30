@@ -15,11 +15,11 @@ import (
 )
 
 func TestCopyReceiptClaimsAndReplaysScopedOutcome(t *testing.T) {
-	manager, err := Open(t.TempDir(), uuid.New())
+	manager, err := Open(t.TempDir(), testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
-	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	execution, turn, operation := int64(9007199254740993), int64(2), int64(3)
 	if got := manager.CopyStatus(execution, turn, operation); got != CopyUnknown {
 		t.Fatalf("unstarted status = %q", got)
 	}
@@ -29,10 +29,10 @@ func TestCopyReceiptClaimsAndReplaysScopedOutcome(t *testing.T) {
 	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || started {
 		t.Fatalf("duplicate in-flight claim = %q, %t", status, started)
 	}
-	if status, started := manager.BeginCopy(uuid.New(), turn, operation); status != CopyPending || !started {
+	if status, started := manager.BeginCopy(execution+1, turn, operation); status != CopyPending || !started {
 		t.Fatalf("other execution claim = %q, %t", status, started)
 	}
-	if status, started := manager.BeginCopy(execution, uuid.New(), operation); status != CopyPending || !started {
+	if status, started := manager.BeginCopy(execution, 20, operation); status != CopyPending || !started {
 		t.Fatalf("other turn claim = %q, %t", status, started)
 	}
 
@@ -48,19 +48,19 @@ func TestCopyReceiptClaimsAndReplaysScopedOutcome(t *testing.T) {
 	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyComplete || started {
 		t.Fatalf("duplicate terminal claim = %q, %t", status, started)
 	}
-	if got := manager.CopyStatus(uuid.New(), turn, operation); got != CopyUnknown {
+	if got := manager.CopyStatus(execution+2, turn, operation); got != CopyUnknown {
 		t.Fatalf("unrelated execution exposed receipt: %q", got)
 	}
 }
 
 func TestCopyNotStartedTombstoneIsImmutableAndRetainedUntilDefaultDeadline(t *testing.T) {
-	manager, err := Open(t.TempDir(), uuid.New())
+	manager, err := Open(t.TempDir(), testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2025, time.January, 2, 3, 4, 5, 0, time.UTC)
 	manager.now = func() time.Time { return now }
-	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	execution, turn, operation := int64(9007199254740993), int64(2), int64(3)
 	if got := manager.ReconcileCopyAbsent(execution, turn, operation); got != CopyNotStarted {
 		t.Fatalf("tombstone result = %q", got)
 	}
@@ -83,13 +83,13 @@ func TestCopyNotStartedTombstoneIsImmutableAndRetainedUntilDefaultDeadline(t *te
 }
 
 func TestCopyReceiptExpiryNeverProvesNotStartedOrAllowsReplay(t *testing.T) {
-	manager, err := Open(t.TempDir(), uuid.New())
+	manager, err := Open(t.TempDir(), testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2025, time.January, 2, 3, 4, 5, 0, time.UTC)
 	manager.now = func() time.Time { return now }
-	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	execution, turn, operation := int64(9007199254740993), int64(2), int64(3)
 	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || !started {
 		t.Fatalf("claim = %q, %t", status, started)
 	}
@@ -107,20 +107,20 @@ func TestCopyReceiptExpiryNeverProvesNotStartedOrAllowsReplay(t *testing.T) {
 }
 
 func TestCopyHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.T) {
-	manager, err := Open(t.TempDir(), uuid.New())
+	manager, err := Open(t.TempDir(), testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2025, time.January, 2, 3, 4, 5, 0, time.UTC)
 	manager.now = func() time.Time { return now }
 	for i := 0; i < copyOutcomeLimit; i++ {
-		if got := manager.ReconcileCopyAbsent(uuid.New(), uuid.New(), uuid.New()); got != CopyNotStarted {
+		if got := manager.ReconcileCopyAbsent(int64(i)+1, 2, 3); got != CopyNotStarted {
 			t.Fatalf("absence %d = %q", i, got)
 		}
 	}
 	// Expire the bounded receipts so only historical evidence is saturated.
 	now = now.Add(CopyOperationTimeout + 5*time.Minute)
-	execution, turn, operation := uuid.New(), uuid.New(), uuid.New()
+	execution, turn, operation := int64(9007199254740993), int64(2), int64(3)
 	if !manager.MarkCopyAdmitted(execution, turn, operation) {
 		t.Fatal("new operation admission refused after history saturation")
 	}
@@ -130,28 +130,28 @@ func TestCopyHistorySaturationPreservesUnknownAndAdmitsNewOperations(t *testing.
 	if status, started := manager.BeginCopy(execution, turn, operation); status != CopyPending || started {
 		t.Fatalf("recent duplicate claim = %q, %t", status, started)
 	}
-	if got := manager.ReconcileCopyAbsent(uuid.New(), uuid.New(), uuid.New()); got != CopyUnknown {
+	if got := manager.ReconcileCopyAbsent(copyOutcomeLimit+1, 2, 3); got != CopyUnknown {
 		t.Fatalf("absence after history saturation = %q; want UNKNOWN", got)
 	}
 }
 
 func TestCopyReceiptRejectsInvalidScopeAndBoundsPendingOperations(t *testing.T) {
-	manager, err := Open(t.TempDir(), uuid.New())
+	manager, err := Open(t.TempDir(), testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, started := manager.BeginCopy("bad", uuid.New(), uuid.New()); status != CopyFailed || started {
+	if status, started := manager.BeginCopy(0, 2, 3); status != CopyFailed || started {
 		t.Fatalf("invalid scope claim = %q, %t", status, started)
 	}
-	manager.FinishCopy(uuid.New(), uuid.New(), uuid.New(), CopyComplete)
+	manager.FinishCopy(1, 2, 3, CopyComplete)
 
 	for i := 0; i < copyOutcomeLimit; i++ {
-		execution := uuid.New()
-		if status, started := manager.BeginCopy(execution, uuid.New(), uuid.New()); status != CopyPending || !started {
+		execution := int64(i) + 100
+		if status, started := manager.BeginCopy(execution, 2, 3); status != CopyPending || !started {
 			t.Fatalf("claim %d = %q, %t", i, status, started)
 		}
 	}
-	if status, started := manager.BeginCopy(uuid.New(), uuid.New(), uuid.New()); status != CopyUnknown || started {
+	if status, started := manager.BeginCopy(1, 2, 3); status != CopyUnknown || started {
 		t.Fatalf("over-capacity claim = %q, %t", status, started)
 	}
 }

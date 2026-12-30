@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
 import java.time.Duration;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Model 执行端口：先做纯本地准入，再在调用线程上阻塞执行一次冻结的 Model invocation。
@@ -35,7 +34,7 @@ public interface ModelGateway {
    * ProviderRequest。
    */
   record Execution(
-      UUID invocationId,
+      Long invocationId,
       int proposedAttempt,
       ProviderType providerType,
       ProviderRequest request,

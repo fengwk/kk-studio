@@ -31,7 +31,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 把一次快照按引用选择导出为纯结构 YAML 文档。
@@ -81,7 +80,7 @@ public final class ConfigSyncExporter {
         snapshot.requireAgentAvailable(agent);
       }
     }
-    Map<UUID, String> environmentNames = new HashMap<>();
+    Map<Long, String> environmentNames = new HashMap<>();
     for (Environment env : snapshot.availableEnvironments()) {
       environmentNames.put(env.getId(), env.getName());
     }
@@ -170,7 +169,7 @@ public final class ConfigSyncExporter {
   }
 
   private Map<String, Object> exportAgent(
-      Agent agent, Map<UUID, String> environmentNames, ConfigSyncSnapshot snapshot) {
+      Agent agent, Map<Long, String> environmentNames, ConfigSyncSnapshot snapshot) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", agent.name());
     putIfNotNull(map, "description", agent.description());

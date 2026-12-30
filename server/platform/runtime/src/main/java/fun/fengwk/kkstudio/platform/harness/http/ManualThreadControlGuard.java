@@ -3,8 +3,6 @@ package fun.fengwk.kkstudio.platform.harness.http;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 
-import java.util.UUID;
-
 /**
  * 人工 Thread 控制边界：只允许对执行根执行 Thread 级控制。
  *
@@ -18,7 +16,7 @@ final class ManualThreadControlGuard {
   private ManualThreadControlGuard() {}
 
   /** 目标必须是执行根，否则以 409 拒绝人工控制。 */
-  static void requireExecutionRoot(HarnessRuntime runtime, UUID threadId) {
+  static void requireExecutionRoot(HarnessRuntime runtime, Long threadId) {
     if (runtime.findRootThreadId(threadId).filter(root -> !root.equals(threadId)).isPresent()) {
       throw DomainException.conflict(
           "MANUAL_THREAD_CONTROL_ROOT_REQUIRED",

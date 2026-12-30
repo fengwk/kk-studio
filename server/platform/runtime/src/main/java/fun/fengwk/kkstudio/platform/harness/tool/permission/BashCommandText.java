@@ -34,6 +34,13 @@ final class BashCommandText {
     return false;
   }
 
+  /** 调用方先确认词首且未被引号或转义保护。 */
+  static boolean startsMarker(String input, int index, String marker) {
+    int end = index + marker.length();
+    return input.startsWith(marker, index)
+        && (end == input.length() || " \t\n;&|<>()".indexOf(input.charAt(end)) >= 0);
+  }
+
   /** {@code #} 只有在词首或空白之后才开始注释。 */
   static boolean isCommentStart(CharSequence current) {
     if (current.isEmpty()) {

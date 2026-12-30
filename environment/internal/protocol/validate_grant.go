@@ -1,6 +1,11 @@
 package protocol
 
-import "unicode/utf8"
+import (
+	"unicode/utf8"
+
+	"github.com/fengwk/kk-studio/environment/internal/id"
+	"google.golang.org/protobuf/proto"
+)
 
 const (
 	// maxGrantParamsBytes bounds the capability-owned scope carried by one stream grant.
@@ -10,8 +15,8 @@ const (
 	maxSTUNURLBytes     = 512
 )
 
-// validateGrantUpdate checks the base structure of an authorization update. Capability-owned
-// stream parameters are decoded and checked by the capability that admits the stream.
+// validateGrantUpdate checks authorization update structure and stream identity. The capability
+// admitting the stream checks the remaining scope parameters.
 func validateGrantUpdate(u *GrantUpdate) error {
 	if u.GetSequence() == 0 {
 		return invalid("grantUpdate.sequence must be positive")
@@ -58,7 +63,18 @@ func validateGrantKey(k *GrantKey) error {
 			return invalid("connection grant key must not carry a reference")
 		}
 		return nil
-	case "file", "exec", "ide-data":
+	case "exec":
+		if !id.Valid(k.GetReference()) {
+			return invalid("exec grant reference must be a positive decimal operation ID")
+		}
+		return nil
+	case "file":
+		// Revocations have only the key, not the original file grant kind.
+		if !id.Valid(k.GetReference()) && !canonicalUUID.MatchString(k.GetReference()) {
+			return invalid("file grant reference must be a positive decimal operation ID or a canonical UUID")
+		}
+		return nil
+	case "ide-data":
 		return uuid(k.GetReference(), "grant.key.reference")
 	default:
 		return invalid("grant.key.streamType is not allowed")
@@ -89,7 +105,43 @@ func validateGrant(g *Grant) error {
 			return invalid("file and exec grants require params and no binding epoch")
 		}
 	}
+	switch g.GetKey().GetStreamType() {
+	case "file":
+		return validateFileGrantReference(g.GetKey().GetReference(), g.GetParams())
+	case "exec":
+		var grant ExecStreamGrant
+		if err := proto.Unmarshal(g.GetParams(), &grant); err != nil {
+			return invalid("invalid exec grant params")
+		}
+		if err := checkUnknownAt(grant.ProtoReflect(), "exec grant params"); err != nil {
+			return err
+		}
+		if grant.GetExecutionId() <= 0 || grant.GetControlId() <= 0 {
+			return invalid("exec grant requires positive executionId and controlId")
+		}
+	}
 	return nil
+}
+
+func validateFileGrantReference(reference string, params []byte) error {
+	var grant FileStreamGrant
+	if err := proto.Unmarshal(params, &grant); err != nil {
+		return invalid("invalid file grant params")
+	}
+	if err := checkUnknownAt(grant.ProtoReflect(), "file grant params"); err != nil {
+		return err
+	}
+	switch kind := grant.GetKind().(type) {
+	case *FileStreamGrant_Copy:
+		if !id.Valid(reference) || kind.Copy.GetExecutionId() <= 0 || kind.Copy.GetControlId() <= 0 {
+			return invalid("copy grant requires a positive decimal reference and positive executionId and controlId")
+		}
+		return nil
+	case *FileStreamGrant_Upload, *FileStreamGrant_Read, *FileStreamGrant_Skill:
+		return uuid(reference, "file grant reference")
+	default:
+		return invalid("file grant kind is required")
+	}
 }
 
 // validateP2PSignal checks one signaling message independent of its direction; the receiving
@@ -114,8 +166,8 @@ func validateP2PSignal(s *P2PSignal) error {
 	default:
 		return invalid("p2pSignal requires an offer, answer or failure")
 	}
-	if s.GetEnvironmentId() != "" {
-		if err := uuid(s.GetEnvironmentId(), "p2pSignal.environmentId"); err != nil {
+	if s.EnvironmentId != nil {
+		if err := positiveID(s.GetEnvironmentId(), "p2pSignal.environmentId"); err != nil {
 			return err
 		}
 	}

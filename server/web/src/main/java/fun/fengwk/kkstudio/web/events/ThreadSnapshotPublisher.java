@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.events;
 
 import lombok.extern.slf4j.Slf4j;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.ToolInvocationDTO;
 
@@ -12,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -25,16 +25,16 @@ import java.util.function.Consumer;
 final class ThreadSnapshotPublisher {
 
   private final Executor executor;
-  private final BiFunction<UUID, List<UUID>, List<HarnessThreadSnapshotDTO>> projector;
+  private final BiFunction<Long, List<Long>, List<HarnessThreadSnapshotDTO>> projector;
   private final ScheduledExecutorService scheduler;
-  private final Map<UUID, State> states = new LinkedHashMap<>();
+  private final Map<Long, State> states = new LinkedHashMap<>();
 
   private final ThreadEnvironmentIndex environments;
 
   ThreadSnapshotPublisher(
       ThreadEnvironmentIndex environments,
       Executor executor,
-      BiFunction<UUID, List<UUID>, List<HarnessThreadSnapshotDTO>> projector,
+      BiFunction<Long, List<Long>, List<HarnessThreadSnapshotDTO>> projector,
       ScheduledExecutorService scheduler) {
     this.environments = Objects.requireNonNull(environments);
     this.executor = Objects.requireNonNull(executor, "executor");
@@ -43,15 +43,15 @@ final class ThreadSnapshotPublisher {
   }
 
   Handle subscribe(
-      UUID threadId,
-      UUID afterEntryId,
+      Long threadId,
+      Long afterEntryId,
       Consumer<HarnessThreadSnapshotDTO> onSnapshot,
       Runnable onFailure) {
     return new Subscriber(threadId, afterEntryId, onSnapshot, onFailure);
   }
 
   private final class State {
-    private final UUID threadId;
+    private final Long threadId;
     private final Map<Subscriber, Subscriber> subscribers = new LinkedHashMap<>();
     private ThreadEnvironmentIndex.Watch watch;
     private boolean running;
@@ -61,7 +61,7 @@ final class ThreadSnapshotPublisher {
     private long requestSequence;
     private ScheduledFuture<?> freshnessTask;
 
-    private State(UUID threadId) {
+    private State(Long threadId) {
       this.threadId = threadId;
     }
 
@@ -107,7 +107,7 @@ final class ThreadSnapshotPublisher {
     private void projectUntilClean() {
       while (true) {
         List<BatchEntry> batch;
-        List<UUID> cursors;
+        List<Long> cursors;
         long batchSequence;
         ThreadEnvironmentIndex.Watch current;
         synchronized (states) {
@@ -133,7 +133,7 @@ final class ThreadSnapshotPublisher {
 
         Instant projectionStartedAt = Instant.now();
         List<HarnessThreadSnapshotDTO> snapshots;
-        Map<UUID, HarnessThreadSnapshotDTO> snapshotsByCursor = new LinkedHashMap<>();
+        Map<Long, HarnessThreadSnapshotDTO> snapshotsByCursor = new LinkedHashMap<>();
         try {
           current.begin();
           snapshots = projector.apply(threadId, cursors);
@@ -194,7 +194,10 @@ final class ThreadSnapshotPublisher {
                   && subscribers.containsKey(subscriber)
                   && subscriber.generation == entry.generation()) {
                 String headEntryId = snapshot.getThread().getHeadEntryId();
-                subscriber.afterEntryId = headEntryId == null ? null : UUID.fromString(headEntryId);
+                subscriber.afterEntryId =
+                    headEntryId == null
+                        ? null
+                        : DecimalLongs.parsePositive(headEntryId, "headEntryId");
               }
             }
           } catch (RuntimeException deliveryFailure) {
@@ -296,7 +299,7 @@ final class ThreadSnapshotPublisher {
     }
   }
 
-  private record BatchEntry(Subscriber subscriber, UUID cursor, long generation) {}
+  private record BatchEntry(Subscriber subscriber, Long cursor, long generation) {}
 
   interface Handle extends AutoCloseable {
     void activate();
@@ -308,18 +311,18 @@ final class ThreadSnapshotPublisher {
   }
 
   private final class Subscriber implements Handle {
-    private final UUID threadId;
+    private final Long threadId;
     private final Consumer<HarnessThreadSnapshotDTO> onSnapshot;
     private final Runnable onFailure;
-    private UUID afterEntryId;
+    private Long afterEntryId;
     private State state;
     private long generation;
     private boolean active;
     private boolean closed;
 
     private Subscriber(
-        UUID threadId,
-        UUID afterEntryId,
+        Long threadId,
+        Long afterEntryId,
         Consumer<HarnessThreadSnapshotDTO> onSnapshot,
         Runnable onFailure) {
       this.threadId = Objects.requireNonNull(threadId, "threadId");

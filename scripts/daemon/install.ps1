@@ -234,7 +234,8 @@ function Assert-PrivateFile {
         [AllowEmptyString()][string] $Path,
         [Parameter(Mandatory = $true)][string] $ExpectedOwnerSid,
         [string] $Name = "managed file",
-        [long] $MaximumBytes = 536870912
+        [long] $MaximumBytes = 536870912,
+        [switch] $ProgramChild
     )
     Assert-AbsoluteWindowsPath -Value $Path -Name "$Name"
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
@@ -246,7 +247,7 @@ function Assert-PrivateFile {
     if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
         Throw-Failure "$Name must not be a reparse point"
     }
-    if ($item.Length -le 0 -or $item.Length -gt $MaximumBytes) {
+    if ((-not $ProgramChild -and $item.Length -eq 0) -or $item.Length -gt $MaximumBytes) {
         Throw-Failure "$Name must be nonempty and bounded"
     }
 
@@ -256,7 +257,7 @@ function Assert-PrivateFile {
     if ($ownerSid -ne $ExpectedOwnerSid) {
         Throw-Failure "$Name must be owned by the current user"
     }
-    if (-not $acl.AreAccessRulesProtected) {
+    if (-not $ProgramChild -and -not $acl.AreAccessRulesProtected) {
         Throw-Failure "$Name ACL inheritance must be disabled"
     }
 
@@ -331,14 +332,14 @@ function New-PrivateAcl {
 }
 
 function Assert-PrivateDirectory {
-    param([Parameter(Mandatory = $true)][string] $Path)
+    param([Parameter(Mandatory = $true)][string] $Path, [switch] $ProgramChild)
     Assert-NoReparseAncestors -Path $Path
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
         Throw-Failure "managed storage must be a directory"
     }
     $acl = Get-Acl -LiteralPath $Path
     if ((Convert-AccountNameToSid -AccountName $acl.Owner) -ne $script:CurrentSid -or
-        -not $acl.AreAccessRulesProtected) {
+        (-not $ProgramChild -and -not $acl.AreAccessRulesProtected)) {
         Throw-Failure "managed directory must be current-user owned with protected ACL inheritance"
     }
     $canWrite = $false
@@ -1413,6 +1414,11 @@ function Find-RecoveryTask {
         Select-Object -First 1
 }
 
+function Get-RecoveryPowerShell {
+    # The recovery action always uses Windows PowerShell, even if update was invoked in pwsh.
+    return Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+}
+
 function Assert-ManagedRecoveryTask {
     param([Parameter(Mandatory = $true)] $Task)
     if ($Task.TaskName -cne $script:RecoveryTaskName -or
@@ -1420,7 +1426,7 @@ function Assert-ManagedRecoveryTask {
         Throw-Failure "拒绝操作同名但非受管的更新恢复任务。"
     }
     $actions = @($Task.Actions)
-    $expectedExecutable = Join-Path $PSHOME "powershell.exe"
+    $expectedExecutable = Get-RecoveryPowerShell
     $expectedScript = Join-Path $script:WorkDirectory "managed-recovery.ps1"
     $expectedArguments = ConvertTo-WindowsCommandLine -Arguments @(
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $expectedScript,
@@ -1450,7 +1456,7 @@ function Register-UpgradeRecoveryTask {
         Throw-Failure "独立更新恢复程序缺失。"
     }
     $null = Assert-PrivateFile -Path $scriptPath -ExpectedOwnerSid $script:CurrentSid
-    $powerShell = Join-Path $PSHOME "powershell.exe"
+    $powerShell = Get-RecoveryPowerShell
     $arguments = ConvertTo-WindowsCommandLine -Arguments @(
         "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $scriptPath,
         "-Command", "recover", "-EnvironmentId", $script:TargetEnvironmentId)
@@ -1502,8 +1508,19 @@ function Flush-ManagedProgram {
                 $pending.Push($item.FullName)
             }
             else {
-                $stream = [IO.File]::Open($item.FullName, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
-                try { $stream.Flush($true) } finally { $stream.Dispose() }
+                # Windows requires a writable handle to flush file buffers. Preserve the archive's attributes.
+                $attributes = $item.Attributes
+                $readOnly = ($attributes -band [IO.FileAttributes]::ReadOnly) -ne 0
+                if ($readOnly) {
+                    [IO.File]::SetAttributes($item.FullName, ($attributes -band (-bnot [IO.FileAttributes]::ReadOnly)))
+                }
+                try {
+                    $stream = [IO.File]::Open($item.FullName, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+                    try { $stream.Flush($true) } finally { $stream.Dispose() }
+                }
+                finally {
+                    if ($readOnly) { [IO.File]::SetAttributes($item.FullName, $attributes) }
+                }
             }
         }
     }
@@ -1525,11 +1542,11 @@ function Assert-BoundedManagedProgram {
             $entryCount++
             if ($entryCount -gt 100000) { Throw-Failure "受管程序文件数量超出快照上限。" }
             if ($item.PSIsContainer) {
-                Assert-PrivateDirectory -Path $item.FullName
+                Assert-PrivateDirectory -Path $item.FullName -ProgramChild
                 $pending.Push($item.FullName)
             }
             else {
-                $null = Assert-PrivateFile -Path $item.FullName -ExpectedOwnerSid $script:CurrentSid
+                $null = Assert-PrivateFile -Path $item.FullName -ExpectedOwnerSid $script:CurrentSid -ProgramChild
                 $totalBytes += [long]$item.Length
                 if ($totalBytes -gt 1073741824) { Throw-Failure "旧程序超过更新事务的 1 GiB 快照上限。" }
             }

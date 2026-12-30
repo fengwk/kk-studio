@@ -9,7 +9,7 @@ import (
 
 // TestRuntimeStartedFramesFollowReplayContract verifies false is omitted and true is explicitly declared.
 func TestRuntimeStartedFramesFollowReplayContract(t *testing.T) {
-	const environmentID = "123e4567-e89b-42d3-a456-426614174000"
+	const environmentID = testEnvironmentID
 	connection := newTestConnection()
 	runtime, err := NewRuntime(RuntimeOptions{
 		EnvironmentID:     environmentID,
@@ -28,14 +28,14 @@ func TestRuntimeStartedFramesFollowReplayContract(t *testing.T) {
 		t.Fatal(started.Err)
 	}
 	settings := &protocol.Envelope{
-		MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr(environmentID),
+		MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(environmentID),
 		Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}},
 	}
 	if err := runtime.handleSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	if err := runtime.handleEnvironmentConfig(context.Background(), &protocol.Envelope{
-		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr(environmentID),
+		MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(environmentID),
 		Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{
 			Version: int64Ptr(1), Config: &protocol.DaemonConfiguration{},
 		}},

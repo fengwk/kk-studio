@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
@@ -27,7 +26,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -39,12 +37,12 @@ final class NewExecutionRoots {
 
   static Optional<TurnReceipt> createSession(
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       String sessionName,
       BranchSettings initialSettings,
       OpeningTurn firstTurn,
-      Consumer<UUID> insertPlacement,
+      Consumer<Long> insertPlacement,
       AcceptancePreflight preflight,
       DriverRegistry drivers) {
     String name = Names.normalize(sessionName);
@@ -88,13 +86,13 @@ final class NewExecutionRoots {
    */
   static ThreadState createForkedSession(
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       String sessionName,
-      UUID sourceThreadId,
-      UUID turnEndEntryId,
-      Consumer<UUID> insertPlacement,
-      BiConsumer<UUID, List<Entry>> retainCopied,
+      Long sourceThreadId,
+      Long turnEndEntryId,
+      Consumer<Long> insertPlacement,
+      BiConsumer<Long, List<Entry>> retainCopied,
       DriverRegistry drivers) {
     String name = Names.normalize(sessionName);
     String hash =
@@ -139,31 +137,31 @@ final class NewExecutionRoots {
 
   private static ThreadState createSession(
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID threadId,
+      Long sessionId,
+      Long threadId,
       String name,
       String hash,
       BranchSettings settings,
-      Consumer<UUID> insertPlacement,
-      BiFunction<UUID, Instant, UUID> initialHead) {
+      Consumer<Long> insertPlacement,
+      BiFunction<Long, Instant, Long> initialHead) {
     var now = tx.now();
     if (!tx.sessions().insertIfAbsent(new Session(sessionId, name, now))) {
       throw idleRootIdReused();
     }
     // The placement foreign key is checked immediately. Product locks precede this call.
     insertPlacement.accept(sessionId);
-    UUID root = tx.nextId();
+    Long root = tx.nextId();
     tx.entries().insert(new Entry(root, sessionId, null, new RootPayload(settings), now));
-    UUID head = initialHead.apply(root, now);
+    Long head = initialHead.apply(root, now);
     return insertIdleRoot(tx, sessionId, threadId, head, Names.rootThreadName(), hash, now);
   }
 
   static TurnReceipt createBranch(
       HarnessStore.Transaction tx,
-      UUID sourceThreadId,
-      UUID expectedHeadEntryId,
-      UUID turnEndEntryId,
-      UUID threadId,
+      Long sourceThreadId,
+      Long expectedHeadEntryId,
+      Long turnEndEntryId,
+      Long threadId,
       String threadName,
       OpeningTurn firstTurn,
       AcceptancePreflight preflight,
@@ -226,17 +224,19 @@ final class NewExecutionRoots {
     return value;
   }
 
-  private static void lockTrees(HarnessStore.Transaction tx, UUID... ids) {
-    Stream.of(ids).distinct().sorted(UuidOrder.COMPARATOR).forEach(tx.threads()::lockTree);
+  private static void lockTrees(HarnessStore.Transaction tx, Long... ids) {
+    Stream.of(ids).distinct().sorted().forEach(tx.threads()::lockTree);
   }
 
-  private static String hash(String kind, UUID threadId, OpeningTurn firstTurn, Object... values) {
+  private static String hash(String kind, Long threadId, OpeningTurn firstTurn, Object... values) {
     var json = HarnessJson.STRICT_DECIMAL.createArrayNode().add(kind).add(threadId.toString());
     for (Object value : values) {
       json.add(HarnessJson.STRICT_DECIMAL.valueToTree(value));
     }
     if (firstTurn != null) {
-      json.add(firstTurn.actorId().toString()).add(firstTurn.idempotencyKey().toString());
+      json.add(firstTurn.actorId().toString())
+          .add(firstTurn.keyKind().name())
+          .add(firstTurn.idempotencyKey().toString());
       // The start payload has no client head. Creation intent includes the actual cut separately.
       json.add(
           TurnAdmission.requestDigest(
@@ -257,7 +257,7 @@ final class NewExecutionRoots {
       HarnessStore.Transaction tx, ThreadState thread, OpeningTurn opening) {
     var command =
         tx.commands()
-            .findByIdempotencyKey(thread.id(), opening.idempotencyKey())
+            .findByIdempotencyKey(thread.id(), opening.keyKind(), opening.idempotencyKey())
             .orElseThrow(
                 () ->
                     conflict(
@@ -272,9 +272,9 @@ final class NewExecutionRoots {
 
   private static ThreadState insertIdleRoot(
       HarnessStore.Transaction tx,
-      UUID sessionId,
-      UUID threadId,
-      UUID headId,
+      Long sessionId,
+      Long threadId,
+      Long headId,
       String name,
       String hash,
       Instant now) {
@@ -301,7 +301,7 @@ final class NewExecutionRoots {
   }
 
   private static ThreadState lockAndReplayIdleRoot(
-      HarnessStore.Transaction tx, UUID sourceId, UUID targetId, UUID sessionId, String hash) {
+      HarnessStore.Transaction tx, Long sourceId, Long targetId, Long sessionId, String hash) {
     lockTrees(tx, sourceId, targetId, sessionId);
     ThreadState existing = tx.threads().find(targetId).orElse(null);
     if (existing == null) {
@@ -319,7 +319,7 @@ final class NewExecutionRoots {
         HarnessConflictReason.THREAD_ID_REUSED.name(), "thread or fork session id already exists");
   }
 
-  private static ThreadState lockIdleSource(HarnessStore.Transaction tx, UUID sourceId) {
+  private static ThreadState lockIdleSource(HarnessStore.Transaction tx, Long sourceId) {
     ThreadState source =
         tx.threads()
             .find(sourceId)
@@ -330,7 +330,7 @@ final class NewExecutionRoots {
     return source;
   }
 
-  static Entry requireTurnEndCut(HarnessStore.Transaction tx, ThreadState source, UUID cutId) {
+  static Entry requireTurnEndCut(HarnessStore.Transaction tx, ThreadState source, Long cutId) {
     return tx.entries()
         .find(cutId)
         .filter(

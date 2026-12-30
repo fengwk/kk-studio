@@ -445,12 +445,14 @@ func (x *Invoke) GetExecution() *ExecutionIdentity {
 
 // Studio vouches for this identity on INVOKE; local IPC bearers never cross control.
 type ExecutionIdentity struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ExecutionId   string                 `protobuf:"bytes,1,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
-	ControlId     string                 `protobuf:"bytes,2,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
-	Cwd           string                 `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ExecutionId int64                  `protobuf:"varint,4,opt,name=execution_id,json=executionId,proto3" json:"execution_id,omitempty"`
+	ControlId   int64                  `protobuf:"varint,5,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
+	Cwd         string                 `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	// Studio sets this only when the executing principal owns the Environment.
+	EnvironmentOwner bool `protobuf:"varint,6,opt,name=environment_owner,json=environmentOwner,proto3" json:"environment_owner,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ExecutionIdentity) Reset() {
@@ -483,18 +485,18 @@ func (*ExecutionIdentity) Descriptor() ([]byte, []int) {
 	return file_host_proto_rawDescGZIP(), []int{1}
 }
 
-func (x *ExecutionIdentity) GetExecutionId() string {
+func (x *ExecutionIdentity) GetExecutionId() int64 {
 	if x != nil {
 		return x.ExecutionId
 	}
-	return ""
+	return 0
 }
 
-func (x *ExecutionIdentity) GetControlId() string {
+func (x *ExecutionIdentity) GetControlId() int64 {
 	if x != nil {
 		return x.ControlId
 	}
-	return ""
+	return 0
 }
 
 func (x *ExecutionIdentity) GetCwd() string {
@@ -502,6 +504,13 @@ func (x *ExecutionIdentity) GetCwd() string {
 		return x.Cwd
 	}
 	return ""
+}
+
+func (x *ExecutionIdentity) GetEnvironmentOwner() bool {
+	if x != nil {
+		return x.EnvironmentOwner
+	}
+	return false
 }
 
 // Envelope invocation_id correlates calls and results, independently of the execution ID.
@@ -1148,7 +1157,7 @@ func (x *JsonContent) GetJson() string {
 
 type ResourceContent struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	UploadId      *string                `protobuf:"bytes,1,opt,name=upload_id,json=uploadId,proto3,oneof" json:"upload_id,omitempty"`
+	UploadId      *int64                 `protobuf:"varint,7,opt,name=upload_id,json=uploadId,proto3,oneof" json:"upload_id,omitempty"`
 	MediaType     *string                `protobuf:"bytes,2,opt,name=media_type,json=mediaType,proto3,oneof" json:"media_type,omitempty"`
 	Name          *string                `protobuf:"bytes,3,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	Size          *int64                 `protobuf:"varint,4,opt,name=size,proto3,oneof" json:"size,omitempty"`
@@ -1188,11 +1197,11 @@ func (*ResourceContent) Descriptor() ([]byte, []int) {
 	return file_host_proto_rawDescGZIP(), []int{13}
 }
 
-func (x *ResourceContent) GetUploadId() string {
+func (x *ResourceContent) GetUploadId() int64 {
 	if x != nil && x.UploadId != nil {
 		return *x.UploadId
 	}
-	return ""
+	return 0
 }
 
 func (x *ResourceContent) GetMediaType() string {
@@ -1579,7 +1588,7 @@ type ResourceUploadTicket struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TransferId    *string                `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3,oneof" json:"transfer_id,omitempty"`
 	State         TicketState            `protobuf:"varint,2,opt,name=state,proto3,enum=kkstudio.environment.control.TicketState" json:"state,omitempty"`
-	UploadId      *string                `protobuf:"bytes,3,opt,name=upload_id,json=uploadId,proto3,oneof" json:"upload_id,omitempty"`
+	UploadId      *int64                 `protobuf:"varint,6,opt,name=upload_id,json=uploadId,proto3,oneof" json:"upload_id,omitempty"`
 	PresignedPut  *PresignedPut          `protobuf:"bytes,4,opt,name=presigned_put,json=presignedPut,proto3" json:"presigned_put,omitempty"`
 	Message       *string                `protobuf:"bytes,5,opt,name=message,proto3,oneof" json:"message,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1630,11 +1639,11 @@ func (x *ResourceUploadTicket) GetState() TicketState {
 	return TicketState_TICKET_STATE_UNSPECIFIED
 }
 
-func (x *ResourceUploadTicket) GetUploadId() string {
+func (x *ResourceUploadTicket) GetUploadId() int64 {
 	if x != nil && x.UploadId != nil {
 		return *x.UploadId
 	}
-	return ""
+	return 0
 }
 
 func (x *ResourceUploadTicket) GetPresignedPut() *PresignedPut {
@@ -1722,7 +1731,7 @@ func (x *PresignedPut) GetExpiresAtEpochMs() int64 {
 type ResourceUploadCommit struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TransferId    *string                `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3,oneof" json:"transfer_id,omitempty"`
-	UploadId      *string                `protobuf:"bytes,2,opt,name=upload_id,json=uploadId,proto3,oneof" json:"upload_id,omitempty"`
+	UploadId      *int64                 `protobuf:"varint,3,opt,name=upload_id,json=uploadId,proto3,oneof" json:"upload_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1764,11 +1773,11 @@ func (x *ResourceUploadCommit) GetTransferId() string {
 	return ""
 }
 
-func (x *ResourceUploadCommit) GetUploadId() string {
+func (x *ResourceUploadCommit) GetUploadId() int64 {
 	if x != nil && x.UploadId != nil {
 		return *x.UploadId
 	}
-	return ""
+	return 0
 }
 
 // First messages on the Studio-opened capabilities stream. A valid empty list still has a body.
@@ -2063,8 +2072,8 @@ type EnvOperationReceiptQuery struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	RequestId  string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	Operations []*EnvOperationKey     `protobuf:"bytes,2,rep,name=operations,proto3" json:"operations,omitempty"`
-	// Unique canonical UUIDs naming operations in this query.
-	SettleOperationIds []string `protobuf:"bytes,3,rep,name=settle_operation_ids,json=settleOperationIds,proto3" json:"settle_operation_ids,omitempty"`
+	// Unique positive KK operation IDs naming operations in this query.
+	SettleOperationIds []int64 `protobuf:"varint,4,rep,packed,name=settle_operation_ids,json=settleOperationIds,proto3" json:"settle_operation_ids,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -2113,7 +2122,7 @@ func (x *EnvOperationReceiptQuery) GetOperations() []*EnvOperationKey {
 	return nil
 }
 
-func (x *EnvOperationReceiptQuery) GetSettleOperationIds() []string {
+func (x *EnvOperationReceiptQuery) GetSettleOperationIds() []int64 {
 	if x != nil {
 		return x.SettleOperationIds
 	}
@@ -2123,9 +2132,9 @@ func (x *EnvOperationReceiptQuery) GetSettleOperationIds() []string {
 type EnvOperationKey struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Kind              EnvOperationKey_Kind   `protobuf:"varint,1,opt,name=kind,proto3,enum=kkstudio.environment.control.EnvOperationKey_Kind" json:"kind,omitempty"`
-	OperationId       string                 `protobuf:"bytes,2,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
-	SourceExecutionId string                 `protobuf:"bytes,3,opt,name=source_execution_id,json=sourceExecutionId,proto3" json:"source_execution_id,omitempty"`
-	ControlId         string                 `protobuf:"bytes,4,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
+	OperationId       int64                  `protobuf:"varint,5,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	SourceExecutionId int64                  `protobuf:"varint,6,opt,name=source_execution_id,json=sourceExecutionId,proto3" json:"source_execution_id,omitempty"`
+	ControlId         int64                  `protobuf:"varint,7,opt,name=control_id,json=controlId,proto3" json:"control_id,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -2167,25 +2176,25 @@ func (x *EnvOperationKey) GetKind() EnvOperationKey_Kind {
 	return EnvOperationKey_KIND_UNSPECIFIED
 }
 
-func (x *EnvOperationKey) GetOperationId() string {
+func (x *EnvOperationKey) GetOperationId() int64 {
 	if x != nil {
 		return x.OperationId
 	}
-	return ""
+	return 0
 }
 
-func (x *EnvOperationKey) GetSourceExecutionId() string {
+func (x *EnvOperationKey) GetSourceExecutionId() int64 {
 	if x != nil {
 		return x.SourceExecutionId
 	}
-	return ""
+	return 0
 }
 
-func (x *EnvOperationKey) GetControlId() string {
+func (x *EnvOperationKey) GetControlId() int64 {
 	if x != nil {
 		return x.ControlId
 	}
-	return ""
+	return 0
 }
 
 type EnvOperationReceiptResult struct {
@@ -2350,12 +2359,13 @@ const file_host_proto_rawDesc = "" +
 	"\x0f_timeout_millisB\x10\n" +
 	"\x0e_expected_fileB\x13\n" +
 	"\x11_max_output_bytesB\x13\n" +
-	"\x11_image_input_tier\"g\n" +
+	"\x11_image_input_tier\"\xa0\x01\n" +
 	"\x11ExecutionIdentity\x12!\n" +
-	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12\x1d\n" +
+	"\fexecution_id\x18\x04 \x01(\x03R\vexecutionId\x12\x1d\n" +
 	"\n" +
-	"control_id\x18\x02 \x01(\tR\tcontrolId\x12\x10\n" +
-	"\x03cwd\x18\x03 \x01(\tR\x03cwd\"\xe7\x01\n" +
+	"control_id\x18\x05 \x01(\x03R\tcontrolId\x12\x10\n" +
+	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12+\n" +
+	"\x11environment_owner\x18\x06 \x01(\bR\x10environmentOwnerJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03\"\xe7\x01\n" +
 	"\rExecutionCall\x12M\n" +
 	"\texecution\x18\x01 \x01(\v2/.kkstudio.environment.control.ExecutionIdentityR\texecution\x12\x1c\n" +
 	"\toperation\x18\x02 \x01(\tR\toperation\x12\x12\n" +
@@ -2403,9 +2413,9 @@ const file_host_proto_rawDesc = "" +
 	"\x05_text\"/\n" +
 	"\vJsonContent\x12\x17\n" +
 	"\x04json\x18\x01 \x01(\tH\x00R\x04json\x88\x01\x01B\a\n" +
-	"\x05_json\"\x8b\x02\n" +
+	"\x05_json\"\x91\x02\n" +
 	"\x0fResourceContent\x12 \n" +
-	"\tupload_id\x18\x01 \x01(\tH\x00R\buploadId\x88\x01\x01\x12\"\n" +
+	"\tupload_id\x18\a \x01(\x03H\x00R\buploadId\x88\x01\x01\x12\"\n" +
 	"\n" +
 	"media_type\x18\x02 \x01(\tH\x01R\tmediaType\x88\x01\x01\x12\x17\n" +
 	"\x04name\x18\x03 \x01(\tH\x02R\x04name\x88\x01\x01\x12\x17\n" +
@@ -2419,7 +2429,7 @@ const file_host_proto_rawDesc = "" +
 	"\x05_sizeB\t\n" +
 	"\a_sha256B\n" +
 	"\n" +
-	"\b_preview\"3\n" +
+	"\b_previewJ\x04\b\x01\x10\x02\"3\n" +
 	"\x06Failed\x12\x1d\n" +
 	"\amessage\x18\x01 \x01(\tH\x00R\amessage\x88\x01\x01B\n" +
 	"\n" +
@@ -2444,19 +2454,19 @@ const file_host_proto_rawDesc = "" +
 	"\v_media_typeB\a\n" +
 	"\x05_nameB\a\n" +
 	"\x05_sizeB\t\n" +
-	"\a_sha256\"\xb9\x02\n" +
+	"\a_sha256\"\xbf\x02\n" +
 	"\x14ResourceUploadTicket\x12$\n" +
 	"\vtransfer_id\x18\x01 \x01(\tH\x00R\n" +
 	"transferId\x88\x01\x01\x12?\n" +
 	"\x05state\x18\x02 \x01(\x0e2).kkstudio.environment.control.TicketStateR\x05state\x12 \n" +
-	"\tupload_id\x18\x03 \x01(\tH\x01R\buploadId\x88\x01\x01\x12O\n" +
+	"\tupload_id\x18\x06 \x01(\x03H\x01R\buploadId\x88\x01\x01\x12O\n" +
 	"\rpresigned_put\x18\x04 \x01(\v2*.kkstudio.environment.control.PresignedPutR\fpresignedPut\x12\x1d\n" +
 	"\amessage\x18\x05 \x01(\tH\x02R\amessage\x88\x01\x01B\x0e\n" +
 	"\f_transfer_idB\f\n" +
 	"\n" +
 	"_upload_idB\n" +
 	"\n" +
-	"\b_message\"\xb0\x02\n" +
+	"\b_messageJ\x04\b\x03\x10\x04\"\xb0\x02\n" +
 	"\fPresignedPut\x12\x1b\n" +
 	"\x06method\x18\x01 \x01(\tH\x00R\x06method\x88\x01\x01\x12\x15\n" +
 	"\x03url\x18\x02 \x01(\tH\x01R\x03url\x88\x01\x01\x12Q\n" +
@@ -2467,14 +2477,14 @@ const file_host_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\t\n" +
 	"\a_methodB\x06\n" +
 	"\x04_urlB\x16\n" +
-	"\x14_expires_at_epoch_ms\"|\n" +
+	"\x14_expires_at_epoch_ms\"\x82\x01\n" +
 	"\x14ResourceUploadCommit\x12$\n" +
 	"\vtransfer_id\x18\x01 \x01(\tH\x00R\n" +
 	"transferId\x88\x01\x01\x12 \n" +
-	"\tupload_id\x18\x02 \x01(\tH\x01R\buploadId\x88\x01\x01B\x0e\n" +
+	"\tupload_id\x18\x03 \x01(\x03H\x01R\buploadId\x88\x01\x01B\x0e\n" +
 	"\f_transfer_idB\f\n" +
 	"\n" +
-	"_upload_id\"\x93\x02\n" +
+	"_upload_idJ\x04\b\x02\x10\x03\"\x93\x02\n" +
 	"\x13CapabilityHandshake\x12K\n" +
 	"\acatalog\x18\x01 \x01(\v2/.kkstudio.environment.control.CapabilityCatalogH\x00R\acatalog\x12Q\n" +
 	"\tselection\x18\x02 \x01(\v21.kkstudio.environment.control.CapabilitySelectionH\x00R\tselection\x12T\n" +
@@ -2489,24 +2499,24 @@ const file_host_proto_rawDesc = "" +
 	"\x0e_runtime_build\"/\n" +
 	"\x13CapabilitySelection\x12\x18\n" +
 	"\aenabled\x18\x01 \x03(\tR\aenabled\"\x1c\n" +
-	"\x1aCapabilitySelectionApplied\"\xba\x01\n" +
+	"\x1aCapabilitySelectionApplied\"\xc0\x01\n" +
 	"\x18EnvOperationReceiptQuery\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12M\n" +
 	"\n" +
 	"operations\x18\x02 \x03(\v2-.kkstudio.environment.control.EnvOperationKeyR\n" +
 	"operations\x120\n" +
-	"\x14settle_operation_ids\x18\x03 \x03(\tR\x12settleOperationIds\"\xfd\x01\n" +
+	"\x14settle_operation_ids\x18\x04 \x03(\x03R\x12settleOperationIdsJ\x04\b\x03\x10\x04\"\x8f\x02\n" +
 	"\x0fEnvOperationKey\x12F\n" +
 	"\x04kind\x18\x01 \x01(\x0e22.kkstudio.environment.control.EnvOperationKey.KindR\x04kind\x12!\n" +
-	"\foperation_id\x18\x02 \x01(\tR\voperationId\x12.\n" +
-	"\x13source_execution_id\x18\x03 \x01(\tR\x11sourceExecutionId\x12\x1d\n" +
+	"\foperation_id\x18\x05 \x01(\x03R\voperationId\x12.\n" +
+	"\x13source_execution_id\x18\x06 \x01(\x03R\x11sourceExecutionId\x12\x1d\n" +
 	"\n" +
-	"control_id\x18\x04 \x01(\tR\tcontrolId\"0\n" +
+	"control_id\x18\a \x01(\x03R\tcontrolId\"0\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04EXEC\x10\x01\x12\b\n" +
-	"\x04COPY\x10\x02\"\x89\x01\n" +
+	"\x04COPY\x10\x02J\x04\b\x02\x10\x03J\x04\b\x03\x10\x04J\x04\b\x04\x10\x05\"\x89\x01\n" +
 	"\x19EnvOperationReceiptResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12M\n" +

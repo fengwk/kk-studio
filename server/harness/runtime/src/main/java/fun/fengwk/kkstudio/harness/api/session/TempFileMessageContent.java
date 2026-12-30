@@ -1,12 +1,14 @@
 package fun.fengwk.kkstudio.harness.api.session;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** Published host attachment: only its reference is durable, never its media bytes. */
-public record TempFileMessageContent(UUID receiptId, String name, String relativePath)
+public record TempFileMessageContent(Long receiptId, String name, String relativePath)
     implements AgentMessageContent {
   public TempFileMessageContent {
+    if (receiptId != null && receiptId <= 0) {
+      throw new IllegalArgumentException("receiptId must be positive");
+    }
     Objects.requireNonNull(receiptId, "receiptId");
     if (name == null
         || name.isBlank()

@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /** Shared work target and JDBC helpers for workspace checkpoint capture. */
 public final class WorkspaceCheckpoints {
@@ -29,15 +28,15 @@ public final class WorkspaceCheckpoints {
         tx ->
             new PostgresqlDriverWorkStorage() {
               @Override
-              public Optional<UUID> workOwner(UUID targetId) {
+              public Optional<Long> workOwner(Long targetId) {
                 return tx.queryOne(
                     "select thread_id from workspace_checkpoint where turn_end_entry_id = ?",
-                    (rs, row) -> rs.getObject(1, UUID.class),
+                    (rs, row) -> rs.getObject(1, Long.class),
                     targetId);
               }
 
               @Override
-              public boolean workTargetExists(UUID targetId) {
+              public boolean workTargetExists(Long targetId) {
                 return tx.queryOne(
                         "select exists (select 1 from workspace_checkpoint where turn_end_entry_id = ?)",
                         (rs, row) -> rs.getBoolean(1),
@@ -47,7 +46,7 @@ public final class WorkspaceCheckpoints {
             });
   }
 
-  static boolean isPendingThread(PostgresqlHarnessTransaction tx, UUID threadId) {
+  static boolean isPendingThread(PostgresqlHarnessTransaction tx, Long threadId) {
     return Boolean.TRUE.equals(
         tx.queryForObject(
             "select exists (select 1 from workspace_checkpoint where thread_id = ? and "
@@ -57,7 +56,7 @@ public final class WorkspaceCheckpoints {
             threadId));
   }
 
-  static boolean isPendingEntry(PostgresqlHarnessTransaction tx, UUID turnEndEntryId) {
+  static boolean isPendingEntry(PostgresqlHarnessTransaction tx, Long turnEndEntryId) {
     return Boolean.TRUE.equals(
         tx.queryForObject(
             "select exists (select 1 from workspace_checkpoint where turn_end_entry_id = ? and "

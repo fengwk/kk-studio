@@ -7,19 +7,19 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.api.entry.CanonicalNames;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 
 import java.util.Iterator;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * Builtin Driver 执行选择与模型身份的双向映射。
  *
  * <p>Builtin 的 Driver 标识为 {@code "builtin"}；其 Settings 形状精确为 {@code {"modelId": string, "variant":
- * string | null}}，其中 {@code modelId} 是模型 UUID。
+ * string | null}}，其中 {@code modelId} 是模型数字 ID。
  */
 public final class BuiltinExecution {
 
@@ -31,18 +31,21 @@ public final class BuiltinExecution {
 
   private BuiltinExecution() {}
 
-  /** 模型 UUID 与可选 Variant；模型所有者始终是 Agent 的所有者。 */
-  public record Selection(UUID modelId, String variant) {
+  /** 模型数字 ID 与可选 Variant；模型所有者始终是 Agent 的所有者。 */
+  public record Selection(Long modelId, String variant) {
     public Selection {
       Objects.requireNonNull(modelId, "modelId");
+      if (modelId <= 0) {
+        throw new IllegalArgumentException("modelId must be positive");
+      }
       if (variant != null) {
         variant = CanonicalNames.requireName(variant, "variant");
       }
     }
   }
 
-  /** 将模型 UUID 与 Variant 构造为 Builtin ExecutionSelection。 */
-  public static ExecutionSelection of(UUID modelId, String variant) {
+  /** 将模型数字 ID 与 Variant 构造为 Builtin ExecutionSelection。 */
+  public static ExecutionSelection of(Long modelId, String variant) {
     Selection selection = new Selection(modelId, variant);
     ObjectNode node = NODES.objectNode();
     node.put("modelId", selection.modelId().toString());
@@ -94,12 +97,7 @@ public final class BuiltinExecution {
     if (!modelIdNode.isTextual()) {
       throw new IllegalArgumentException("modelId must be a string");
     }
-    UUID modelId;
-    try {
-      modelId = UUID.fromString(modelIdNode.asText());
-    } catch (IllegalArgumentException error) {
-      throw new IllegalArgumentException("modelId must be a UUID", error);
-    }
+    Long modelId = DecimalLongs.parsePositive(modelIdNode.asText(), "modelId");
 
     JsonNode variantNode = node.get("variant");
     String variant;

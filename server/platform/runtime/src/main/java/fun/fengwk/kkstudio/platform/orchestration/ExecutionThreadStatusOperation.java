@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -8,7 +9,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup.Execution;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 /** Current four-state and head projection for a visible public Thread. */
 @Component
@@ -39,18 +38,19 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
   }
 
   private record Response(
-      UUID threadId,
-      UUID sessionId,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long threadId,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long sessionId,
       String name,
       ThreadRuntimeStatus status,
-      UUID headEntryId,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long headEntryId,
       long version,
       Instant updatedAt,
-      @Nullable UUID activeControlId,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) @Nullable Long activeControlId,
       @Nullable Agent agent,
       @Nullable Waiting waiting) {}
 
-  private record Agent(UUID id, @Nullable String name) {}
+  private record Agent(
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long id, @Nullable String name) {}
 
   private record Waiting(long subagents, long backgroundShells) {}
 
@@ -62,11 +62,11 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
   @Override
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ExecutionResult execute(Execution execution, List<String> args) {
-    UUID target;
+    Long target;
     if (args.isEmpty()) {
       target = execution.rootThread();
     } else if (args.size() == 1) {
-      UUID parsed = Uuids.parseCanonicalOrNull(args.getFirst());
+      Long parsed = ExecutionOperations.parseId(args.getFirst());
       if (parsed == null) {
         return invalid();
       }
@@ -125,7 +125,7 @@ public class ExecutionThreadStatusOperation implements ExecutionOperations.Opera
             waiting));
   }
 
-  private Waiting waiting(UUID thread) {
+  private Waiting waiting(Long thread) {
     // Same direct unfinished facts as ExecutionActivity, without loading child or job details.
     return jdbc.sql(
             """

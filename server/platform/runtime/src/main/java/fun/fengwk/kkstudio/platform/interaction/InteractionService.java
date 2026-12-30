@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.access.HarnessTurnAuthorization;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 人工交互（问卷回答与工具审批）的统一事务写入口。先在事务外解析目标 turn，再于 READ_COMMITTED 写事务内锁定 Chat Space 授权后调用 Runtime。
@@ -53,7 +52,7 @@ public class InteractionService {
       StudioPrincipal principal, TurnToolInputSubmissionCommand command) {
     Objects.requireNonNull(principal, "principal");
     Objects.requireNonNull(command, "command");
-    UUID rootThreadId = rootResolver.requireRootId(command.threadId());
+    Long rootThreadId = rootResolver.requireRootId(command.threadId());
     TurnIdentity target =
         runtime.requireThreadTurnIdentity(command.threadId(), command.controlId());
     return lockingTransactions.execute(
@@ -81,7 +80,7 @@ public class InteractionService {
     Objects.requireNonNull(principal, "principal");
     Objects.requireNonNull(command, "command");
     ToolApprovalCommand approval = command.approval();
-    UUID rootThreadId = rootResolver.requireRootId(approval.threadId());
+    Long rootThreadId = rootResolver.requireRootId(approval.threadId());
     TurnIdentity target =
         runtime.requireThreadTurnIdentity(approval.threadId(), command.controlId());
     return lockingTransactions.execute(

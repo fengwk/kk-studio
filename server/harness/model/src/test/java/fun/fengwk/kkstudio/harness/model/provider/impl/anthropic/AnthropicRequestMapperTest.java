@@ -727,7 +727,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("Hello cached world"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-1"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741008L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -748,7 +748,7 @@ class AnthropicRequestMapperTest {
             List.of(
                 userMsg(new ProviderTextBlock("First item"), new ProviderTextBlock("Second item"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-2"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741009L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -770,7 +770,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("Hello")), asstMsg(new ProviderTextBlock("Hi"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-3"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741010L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -798,7 +798,7 @@ class AnthropicRequestMapperTest {
                         new ProviderToolCall(
                             "12345", "calculator", "{\"first\": 2, \"second\": 2}")))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-4"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741011L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -843,7 +843,7 @@ class AnthropicRequestMapperTest {
                     new ProviderToolCall("12345", "calculator", "{\"first\": 2, \"second\": 2}")),
                 toolResultMsg("12345", "calculator", false, new ProviderTextBlock("4"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-5"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741012L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -877,7 +877,7 @@ class AnthropicRequestMapperTest {
                         false,
                         "{}"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-6"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741013L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -926,7 +926,7 @@ class AnthropicRequestMapperTest {
                     new ProviderTextBlock("What is on this image?"),
                     new ProviderImageBlock("image/png", DICE_IMAGE_URL))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-7"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741014L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -951,7 +951,7 @@ class AnthropicRequestMapperTest {
                     new ProviderDocumentBlock(
                         "application/pdf", "data:application/pdf;base64," + BASE64_PDF_DATA))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-8"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741015L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -975,7 +975,7 @@ class AnthropicRequestMapperTest {
                     new ProviderImageBlock("image/png", DICE_IMAGE_URL),
                     new ProviderTextBlock("What is on this image?"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-9"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741016L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -999,7 +999,7 @@ class AnthropicRequestMapperTest {
                     new ProviderImageBlock(
                         "image/jpeg", "data:image/jpeg;base64," + BASE64_IMAGE_DATA))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-10"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741017L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -1020,7 +1020,7 @@ class AnthropicRequestMapperTest {
                     new ProviderDocumentBlock(
                         "application/pdf", "data:application/pdf;base64," + BASE64_PDF_DATA))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-11"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741018L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -1076,7 +1076,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderImageBlock("image/png", DICE_IMAGE_URL))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-12"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741019L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -1106,7 +1106,7 @@ class AnthropicRequestMapperTest {
                     new ProviderDocumentBlock(
                         "application/pdf", "data:application/pdf;base64," + BASE64_PDF_DATA))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-13"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741020L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -1139,7 +1139,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("Cached text"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "affinity-long"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741021L));
 
     AnthropicEncodedRequest encLong = encoder.encode(reqLong, descriptor);
     JsonNode rootLong = MAPPER.readTree(encLong.bodyUtf8Bytes());
@@ -1154,7 +1154,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("Cached text"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-short"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741022L));
 
     AnthropicEncodedRequest encShort = encoder.encode(reqShort, descriptor);
     JsonNode rootShort = MAPPER.readTree(encShort.bodyUtf8Bytes());
@@ -1172,7 +1172,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("Hi"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-sys"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741023L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -1198,7 +1198,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("Hi"))),
             List.of(),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "affinity-long-sys"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741024L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -1228,7 +1228,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("What is the weather?"))),
             List.of(tool1, tool2),
-            ProviderCacheControl.session(PromptCacheRetention.SHORT, "affinity-tools"));
+            ProviderCacheControl.session(PromptCacheRetention.SHORT, 9007199254741025L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -1261,7 +1261,7 @@ class AnthropicRequestMapperTest {
             defaultVariant(),
             List.of(userMsg(new ProviderTextBlock("What is the weather?"))),
             List.of(tool1, tool2),
-            ProviderCacheControl.session(PromptCacheRetention.LONG, "affinity-tools-long"));
+            ProviderCacheControl.session(PromptCacheRetention.LONG, 9007199254741026L));
 
     AnthropicEncodedRequest encoded = encoder.encode(request, descriptor);
     JsonNode root = MAPPER.readTree(encoded.bodyUtf8Bytes());
@@ -1646,8 +1646,8 @@ class AnthropicRequestMapperTest {
       ProviderCacheControl cacheControl) {
     ModelDescriptor model =
         new ModelDescriptor(
-            "test-anthropic",
-            "claude-3-5-sonnet",
+            9007199254741002L,
+            9007199254741002L,
             "claude-3-5-sonnet",
             Set.of(ModelInputModality.TEXT, ModelInputModality.IMAGE, ModelInputModality.DOCUMENT),
             true,

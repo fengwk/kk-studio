@@ -25,7 +25,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** PostgreSQL verifies SYSTEM context reuse, deltas, and branch path inheritance. */
 class PostgresqlSystemContextTest {
@@ -41,7 +40,7 @@ class PostgresqlSystemContextTest {
     sections.put("paths", "Paths");
     sections.put("environment", "Environment");
     SystemContext current = new SystemContext(sections, List.of(), List.of());
-    UUID entryId = appendSystemEntry(store, baseline, baseline(current));
+    Long entryId = appendSystemEntry(store, baseline, baseline(current));
 
     // New store/cache: exercise PostgreSQL's object representation, not the inserted Java object.
     EntryPath coldPath = path(PostgresqlHarnessStoreFixture.create(), baseline.threadId());
@@ -71,7 +70,7 @@ class PostgresqlSystemContextTest {
 
     EntryPath beforeFirstRequest = path(store, baseline.threadId());
     assertTrue(beforeFirstRequest.requiresSystemBaseline());
-    UUID baselineEntryId = appendSystemEntry(store, baseline, baseline(noEnvironment));
+    Long baselineEntryId = appendSystemEntry(store, baseline, baseline(noEnvironment));
     EntryPath afterFirstRequest = path(store, baseline.threadId());
     assertEquals(1, systemEntries(afterFirstRequest));
 
@@ -106,14 +105,14 @@ class PostgresqlSystemContextTest {
     assertTrue(secondEnvironmentChange.addedTools().isEmpty());
     assertTrue(secondEnvironmentChange.removedTools().isEmpty());
 
-    UUID secondChangeEntryId = appendSystemEntry(store, baseline, secondEnvironmentChange);
+    Long secondChangeEntryId = appendSystemEntry(store, baseline, secondEnvironmentChange);
     EntryPath afterSecondEnvironment = path(store, baseline.threadId());
     assertEquals(3, systemEntries(afterSecondEnvironment));
     assertEquals(environmentB, afterSecondEnvironment.systemContext().orElseThrow());
     assertTrue(
         afterSecondEnvironment.systemContext().orElseThrow().changesTo(environmentB).isEmpty());
 
-    UUID branchThreadId = insertBranchThread(store, baseline, secondChangeEntryId);
+    Long branchThreadId = insertBranchThread(store, baseline, secondChangeEntryId);
     EntryPath branchPath = path(store, branchThreadId);
     assertEquals(3, systemEntries(branchPath));
     assertEquals(environmentB, branchPath.systemContext().orElseThrow());
@@ -180,12 +179,12 @@ class PostgresqlSystemContextTest {
         new SchemaJsonCodec().encode(new InputSchema("arguments", Map.of(), Set.of(), false)));
   }
 
-  private static UUID appendSystemEntry(
+  private static Long appendSystemEntry(
       HarnessStore store, Baseline baseline, SystemPayload payload) {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(baseline.threadId()).orElseThrow();
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           Instant now = tx.now();
           tx.entries()
               .insert(new Entry(id, baseline.sessionId(), thread.headEntryId(), payload, now));
@@ -194,10 +193,10 @@ class PostgresqlSystemContextTest {
         });
   }
 
-  private static UUID insertBranchThread(HarnessStore store, Baseline baseline, UUID headEntryId) {
+  private static Long insertBranchThread(HarnessStore store, Baseline baseline, Long headEntryId) {
     return store.transaction(
         tx -> {
-          UUID id = tx.nextId();
+          Long id = tx.nextId();
           Instant now = tx.now();
           tx.threads()
               .insert(
@@ -222,7 +221,7 @@ class PostgresqlSystemContextTest {
         });
   }
 
-  private static EntryPath path(HarnessStore store, UUID threadId) {
+  private static EntryPath path(HarnessStore store, Long threadId) {
     return store.transaction(
         tx -> tx.entries().loadPath(tx.threads().find(threadId).orElseThrow().headEntryId()));
   }

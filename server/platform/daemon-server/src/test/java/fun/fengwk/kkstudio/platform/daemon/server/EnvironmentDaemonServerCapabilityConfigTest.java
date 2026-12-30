@@ -164,7 +164,7 @@ class EnvironmentDaemonServerCapabilityConfigTest {
   private static Envelope result(String capability, long version, String code, String field) {
     return Envelope.newBuilder()
         .setMessageType(MessageType.CAPABILITY_CONFIG_RESULT)
-        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setEnvironmentId(ENVIRONMENT_ID.value())
         .setCapabilityConfigResult(
             CapabilityConfigResult.newBuilder()
                 .setCapability(capability)

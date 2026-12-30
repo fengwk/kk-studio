@@ -57,7 +57,6 @@ const environmentPageCopy = {
 } as const
 const savedConfig = testDaemonConfig({
   bashExecutable: '/bin/bash',
-  lsp: { servers: { ts: { command: ['~/ts-server', "quote'$`"], extensions: ['.ts'], enabled: true, env: {} } } },
   proxyUrl: null,
 })
 
@@ -315,15 +314,13 @@ for (const viewport of [
       ? 'The previous configuration remains active.'
       : '仍在使用之前的配置。'
     const capabilityNames = viewport.locale === 'en-US'
-      ? ['LSP', 'MCP', 'Local Agent']
-      : ['LSP', 'MCP', '本地 Agent']
+      ? ['MCP', 'Local Agent']
+      : ['MCP', '本地 Agent']
     const problems: EnvironmentDTO['configurationProblems'] = [
-      { capability: 'lsp', version: '8', code: 'INVALID_LSP_COMMAND', field: 'lsp.servers.ts.command' },
       { capability: 'mcp', version: '8', code: 'INVALID_MCP_SERVER', field: 'mcpServers.search.url' },
       { capability: 'local-agent', version: '8', code: 'INVALID_LOCAL_AGENT', field: 'localAgent.maxConcurrentSessions' },
     ]
     await api(page, problems, testDaemonConfig({
-      lsp: savedConfig.lsp,
       localAgent: { maxConcurrentSessions: 4 },
       mcpServers: { search: { type: 'http', url: 'https://mcp.example.com/mcp', enabled: true, includeTools: [], excludeTools: [] } },
     }))
@@ -346,14 +343,10 @@ for (const viewport of [
       await expect(notice).toContainText(problem.field!)
       await expect(notice).toContainText(retained)
     }
-    const lsp = dialog.getByRole('group', { name: viewport.locale === 'en-US' ? 'LSP servers ts' : 'LSP 服务器 ts', exact: true })
-    await expect(lsp.getByRole('textbox', { name: viewport.locale === 'en-US' ? 'Command' : '启动命令' })).toHaveValue(/ts-server/)
     await expect(dialog.getByRole('textbox', { name: viewport.locale === 'en-US' ? 'Local Agent concurrency limit' : '本地 Agent 并发上限' })).toHaveValue('4')
     const mcp = dialog.getByRole('group', { name: viewport.locale === 'en-US' ? 'MCP servers search' : 'MCP 服务器 search', exact: true })
     await expect(mcp.getByRole('textbox', { name: 'URL' })).toHaveValue('https://mcp.example.com/mcp')
     await page.screenshot({ path: testInfo.outputPath(`configuration-problems-modal-${viewport.width}x${viewport.height}.png`) })
-    await dialog.getByRole('status').filter({ hasText: 'lsp.servers.ts.command' }).scrollIntoViewIfNeeded()
-    await page.screenshot({ path: testInfo.outputPath(`configuration-problems-lsp-${viewport.width}x${viewport.height}.png`) })
     await expectNoHorizontalOverflow(page, viewport.width)
   })
 }
@@ -420,15 +413,6 @@ for (const width of [1440, 390, 320]) {
     await expect(edit.getByRole('textbox', { name: '备注' })).toHaveValue('saved note')
     await expect(edit.getByRole('textbox', { name: 'Daemon 代理' })).toHaveValue('')
     await expect(edit.getByRole('checkbox', { name: '仅使用中继' })).not.toBeChecked()
-    const lsp = edit.getByRole('group', { name: 'LSP 服务器 ts', exact: true })
-    const lspEnabled = lsp.getByRole('switch', { name: '启用 ts' })
-    await expect(lspEnabled).toBeChecked()
-    await lspEnabled.click()
-    await expect(lspEnabled).not.toBeChecked()
-    await expect(lsp.getByRole('textbox', { name: '启动命令' })).toBeEnabled()
-    await lspEnabled.click()
-    await expect(lsp.getByRole('textbox', { name: '启动命令' })).toHaveValue(/ts-server/)
-    await expect(lsp.getByText('.ts', { exact: true })).toBeVisible()
     await expect(edit.getByRole('button', { name: /帮助：Daemon 代理/ })).toBeVisible()
     await edit.getByRole('button', { name: /帮助：Daemon 代理/ }).focus()
     await expect(page.getByText(/留空表示直连/).first()).toBeVisible()
@@ -473,18 +457,6 @@ for (const width of [1440, 390, 320]) {
       bashExecutable: '/bin/bash',
       builtinAgentsMdPaths: width === 320 ? ['~/.agents/AGENTS.md', longAgentsPath] : ['~/.agents/AGENTS.md'],
       proxyUrl: 'http://127.0.0.1:7890',
-      lsp: {
-        servers: {
-          ts: {
-            enabled: true,
-            command: ['~/ts-server', "quote'$`"],
-            extensions: ['.ts'],
-            rootMarkers: [],
-            firstMatchMarkers: [],
-            env: {},
-          },
-        },
-      },
     })
 
     const beforeInstall = mock.calls.length
@@ -565,7 +537,6 @@ for (const width of [1280, 390]) {
       daemonConfig: {
         bashExecutable: null,
         builtinAgentsMdPaths: ['~/.agents/AGENTS.md'],
-        lsp: null,
         proxyUrl: null,
       },
     })

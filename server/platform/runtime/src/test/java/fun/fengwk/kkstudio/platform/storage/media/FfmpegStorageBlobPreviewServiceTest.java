@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.storage.media;
 
+import static fun.fengwk.kkstudio.platform.storage.TestIds.nextId;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -21,7 +22,6 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.UUID;
 
 /** {@link FfmpegStorageBlobPreviewService} 硬截止与配置校验测试。 */
 class FfmpegStorageBlobPreviewServiceTest {
@@ -34,7 +34,7 @@ class FfmpegStorageBlobPreviewServiceTest {
     StorageMediaProperties properties = new StorageMediaProperties();
     properties.setTempDir(tempDir);
     InMemoryS3StorageService s3 = new InMemoryS3StorageService();
-    UUID blobId = UUID.randomUUID();
+    Long blobId = nextId();
     s3.putDirect(StorageObjectKeys.blobOriginal(blobId), new byte[] {1, 2, 3}, "image/png");
     s3.clearNetworkCalls();
     FfmpegStorageBlobPreviewService service =
@@ -64,7 +64,7 @@ class FfmpegStorageBlobPreviewServiceTest {
 
     assertFalse(
         service.ensurePreview(
-            UUID.randomUUID(), "application/pdf", ReadDeadline.after(Duration.ofSeconds(5))));
+            nextId(), "application/pdf", ReadDeadline.after(Duration.ofSeconds(5))));
     verify(s3, never()).exists(anyString(), any());
     verify(s3, never()).putObject(anyString(), any(), anyLong(), anyString(), any(), any());
   }

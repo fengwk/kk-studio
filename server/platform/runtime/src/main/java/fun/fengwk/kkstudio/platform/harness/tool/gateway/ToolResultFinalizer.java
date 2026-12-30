@@ -125,7 +125,7 @@ public final class ToolResultFinalizer {
     contents.set(
         stored.index(), new ResourceResultContent(staged, stored.preview(), stored.metadata()));
     return Outcome.success(
-        new ToolResult(result.toolCallId(), contents, result.error(), result.detailsJson()));
+        new ToolResult(result.toolCallId(), contents, result.error(), plan.detailsJson()));
   }
 
   /**

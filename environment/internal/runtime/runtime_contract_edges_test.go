@@ -229,13 +229,13 @@ func TestRuntimeReplaysTerminalCompletedWhileDisconnected(t *testing.T) {
 	queueHandshake(first)
 	first.push(invocationEnvelope())
 	queueHandshake(second)
-	second.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
+	second.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
 	factory := &pausedReconnectFactory{first: first, second: second, reconnectStarted: make(chan struct{}), allowReconnect: make(chan struct{})}
 	started, release := make(chan struct{}), make(chan struct{})
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: factory,
+		EnvironmentID: testEnvironmentID, DaemonVersion: "1.0.0", Connections: factory,
 		InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 10 * time.Millisecond,
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 		Capabilities: map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 			close(started)
 			<-release
@@ -286,7 +286,7 @@ func TestRuntimeReplaysTerminalCompletedWhileDisconnected(t *testing.T) {
 	close(factory.allowReconnect)
 	second.waitFor(t, func(frames []*protocol.Envelope) bool {
 		for _, frame := range frames {
-			if frame.MessageType == protocol.MessageType_COMPLETED && frame.GetEnvironmentId() == "env" {
+			if frame.MessageType == protocol.MessageType_COMPLETED && frame.GetEnvironmentId() == testEnvironmentID {
 				return true
 			}
 		}
@@ -403,7 +403,7 @@ func TestRuntimePreservesSuccessfulResultAcrossCancellationRaces(t *testing.T) {
 				t.Fatal("executor did not start")
 			}
 			sendCancel := func() {
-				c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
+				c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
 			}
 			if scenario.cancelBeforeTimer {
 				sendCancel()
@@ -470,10 +470,10 @@ func TestRuntimeStatusProgressSnapshotsAcrossHeartbeatAndReconnect(t *testing.T)
 	queueHandshake(second)
 	factory := &sequenceConnectionFactory{connections: []Connection{first, second}}
 	r, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", DaemonVersion: "1.0.0", Connections: factory,
+		EnvironmentID: testEnvironmentID, DaemonVersion: "1.0.0", Connections: factory,
 		InitialReconnectDelay: time.Millisecond, MaxReconnectDelay: 10 * time.Millisecond,
 		HeartbeatInterval: time.Millisecond,
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -565,7 +565,7 @@ func TestRuntimeCancelledCallPublishesExitAfterExecutorReturns(t *testing.T) {
 		stopRuntime()
 		t.Fatal("executor did not start")
 	}
-	c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: stringPtr("env"), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
+	c.push(&protocol.Envelope{MessageType: protocol.MessageType_CANCEL, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(testInvocationID), Payload: &protocol.Envelope_Cancel{Cancel: &protocol.Cancel{}}})
 	select {
 	case <-cancelled:
 	case <-time.After(time.Second):

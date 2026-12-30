@@ -559,7 +559,6 @@ export interface CreateStudioUserRequestDTO {
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO */
 export interface DaemonConfigDTO {
   bashExecutable?: string | null
-  lsp?: DaemonLspConfiguration | null
   proxyUrl?: string | null
   mcpServers?: Record<string, DaemonMcpServerConfiguration> | null
   builtinAgentsMdPaths: string[]
@@ -569,21 +568,6 @@ export interface DaemonConfigDTO {
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration */
 export interface DaemonLocalAgentConfiguration {
   maxConcurrentSessions: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration */
-export interface DaemonLspConfiguration {
-  servers: Record<string, DaemonLspServerConfiguration>
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration */
-export interface DaemonLspServerConfiguration {
-  enabled: boolean
-  command: string[]
-  extensions?: string[] | null
-  rootMarkers?: string[] | null
-  firstMatchMarkers?: string[] | null
-  env: Record<string, string>
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration */

@@ -9,11 +9,11 @@ import (
 )
 
 func settingsEnvelope() *protocol.Envelope {
-	return &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
+	return &protocol.Envelope{MessageType: protocol.MessageType_SETTINGS, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_Settings{Settings: &protocol.Settings{}}}
 }
 
 func configEnvelope(version int64) *protocol.Envelope {
-	return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: stringPtr("env"), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: &protocol.DaemonConfiguration{}}}}
+	return &protocol.Envelope{MessageType: protocol.MessageType_ENVIRONMENT_CONFIG, EnvironmentId: int64Ptr(testEnvironmentID), Payload: &protocol.Envelope_EnvironmentConfig{EnvironmentConfig: &protocol.EnvironmentConfig{Version: int64Ptr(version), Config: &protocol.DaemonConfiguration{}}}}
 }
 
 // Repeated SETTINGS refreshes resource policy without clearing READY or republishing the handshake.
@@ -24,8 +24,8 @@ func TestRuntimeSettingsRefreshKeepsReadyInvocationAvailable(t *testing.T) {
 	connection.push(settingsEnvelope())
 	connection.push(invocationEnvelope())
 	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentID: testEnvironmentID, Connections: fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 		Capabilities: map[string]CapabilityExecutor{"echo": func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
 			return CapabilityResult{CallID: call.InvocationID}, nil
 		}},
@@ -110,8 +110,8 @@ func TestRuntimeBusinessFramesWaitForReadiness(t *testing.T) {
 	connection := newTestConnection()
 	connection.negotiated = make(chan struct{})
 	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: "env", Connections: fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, "env"),
+		EnvironmentID: testEnvironmentID, Connections: fixedConnectionFactory{connection: connection},
+		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestRuntimeBusinessFramesWaitForReadiness(t *testing.T) {
 		close(done)
 	}()
 	connection.push(invocationEnvelope())
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: stringPtr("env"), InvocationId: stringPtr("missing"), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
+	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr("missing"), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
 	time.Sleep(25 * time.Millisecond)
 	if _, exists := runtime.journal.Get(testInvocationID); exists {
 		t.Fatal("pre-READY INVOKE reached business dispatch")

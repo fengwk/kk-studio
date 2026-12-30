@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"google.golang.org/protobuf/proto"
 	"io"
 	"path/filepath"
 	"strings"
@@ -132,15 +133,15 @@ func TestOversizedNewlineLessOutputAndCrashIsolateSingleTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	turnBad, err := h.StartTurn(ctx, Plan{RunID: "turn-bad", Runtime: "claude", Cwd: cwd, Input: "bad", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-bad"}, nil)
+	turnBad, err := h.StartTurn(ctx, Plan{RunID: nextTestID(), Runtime: "claude", Cwd: cwd, Input: "bad", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-bad"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	turnCrash, err := h.StartTurn(ctx, Plan{RunID: "turn-crash", Runtime: "claude", Cwd: cwd, Input: "crash", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-crash"}, nil)
+	turnCrash, err := h.StartTurn(ctx, Plan{RunID: nextTestID(), Runtime: "claude", Cwd: cwd, Input: "crash", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-crash"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	turnGood, err := h.StartTurn(ctx, Plan{RunID: "turn-good", Runtime: "claude", Cwd: cwd, Input: "good", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-good"}, nil)
+	turnGood, err := h.StartTurn(ctx, Plan{RunID: nextTestID(), Runtime: "claude", Cwd: cwd, Input: "good", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-good"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,13 +219,13 @@ func TestObserverPanicIsIsolatedToCurrentTurnAndReclaimsScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	turnPanic, err := h.StartTurn(ctx, Plan{RunID: "turn-panic", Runtime: "claude", Cwd: cwd, Input: "panic", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-panic"}, func(Event) {
+	turnPanic, err := h.StartTurn(ctx, Plan{RunID: nextTestID(), Runtime: "claude", Cwd: cwd, Input: "panic", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-panic"}, func(Event) {
 		panic("observer boom")
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	turnGood, err := h.StartTurn(ctx, Plan{RunID: "turn-good", Runtime: "claude", Cwd: cwd, Input: "good", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-good"}, nil)
+	turnGood, err := h.StartTurn(ctx, Plan{RunID: nextTestID(), Runtime: "claude", Cwd: cwd, Input: "good", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-good"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,16 +355,16 @@ func TestServiceLaunchAndProbePanicIsolation(t *testing.T) {
 
 	// 2. StartTurn panic inside Service.launch must settle the turn and release the concurrency slot.
 	route := Route{Instance: uuid.New(), Generation: uuid.New()}
-	runID := uuid.New()
+	runID := nextTestID()
 	auth := &p.LocalLaunchAuthorization{
-		ExecutionId:      uuid.New(),
-		ControlId:        uuid.New(),
+		ExecutionId:      nextTestID(),
+		ControlId:        nextTestID(),
 		DaemonInstanceId: route.Instance,
 		RouteGeneration:  route.Generation,
 		IssuedAtMillis:   time.Now().UnixMilli(),
 	}
 	startRes := service.Control(t.Context(), route, &p.LocalTurnControl{
-		RunId:     runID,
+		RunId:     proto.Int64(runID),
 		RequestId: "start-panic",
 		Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{
 			Authorization: auth,
@@ -407,7 +408,7 @@ func TestOversizedSingleLineAndOneShotReclaimScopeAndJoinGoroutines(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		turn, err := h.StartTurn(ctx, Plan{RunID: "turn-longline", Runtime: "claude", Cwd: cwd, Input: "long", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-long"}, nil)
+		turn, err := h.StartTurn(ctx, Plan{RunID: nextTestID(), Runtime: "claude", Cwd: cwd, Input: "long", IPCAddr: "127.0.0.1:1", ExecutionHandle: "handle-long"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

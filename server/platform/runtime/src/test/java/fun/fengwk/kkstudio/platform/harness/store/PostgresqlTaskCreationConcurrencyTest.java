@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.store;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStoreFixture.nextFixtureId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -33,7 +34,6 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,7 +45,7 @@ import java.util.function.BiFunction;
 /** 真实 PostgreSQL 上任务创建入口的并发语义，使用闩门控制时序，不使用固定休眠。 */
 class PostgresqlTaskCreationConcurrencyTest {
 
-  private static final UUID AGENT_ID = UUID.randomUUID();
+  private static final Long AGENT_ID = nextFixtureId();
 
   private HarnessStore store;
   private HarnessRuntime runtime;
@@ -67,7 +67,7 @@ class PostgresqlTaskCreationConcurrencyTest {
     var parent = seedThreadBaseline(store);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
+            nextFixtureId(),
             parent.threadId(),
             "subagent prompt",
             "agent",
@@ -75,7 +75,7 @@ class PostgresqlTaskCreationConcurrencyTest {
             null,
             "Task title",
             "call-1");
-    UUID expectedChild = request.childThreadId();
+    Long expectedChild = request.childThreadId();
 
     CountDownLatch firstInputEntered = new CountDownLatch(1);
     CountDownLatch releaseFirstInput = new CountDownLatch(1);
@@ -132,10 +132,10 @@ class PostgresqlTaskCreationConcurrencyTest {
   @Test
   void laterResumeDelegationAppendsToConcurrentlyStartedJobWithoutNewJoin() throws Exception {
     var parent = seedThreadBaseline(store);
-    UUID childId = seedIdleSubagent(parent);
+    Long childId = seedIdleSubagent(parent);
     SubagentTaskRequest firstRequest =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
+            nextFixtureId(),
             parent.threadId(),
             "first task",
             null,
@@ -145,7 +145,7 @@ class PostgresqlTaskCreationConcurrencyTest {
             "c1");
     SubagentTaskRequest secondRequest =
         new SubagentTaskRequest(
-            UUID.randomUUID(), parent.threadId(), "follow-up", null, null, childId, null, "c2");
+            nextFixtureId(), parent.threadId(), "follow-up", null, null, childId, null, "c2");
 
     CountDownLatch firstInputEntered = new CountDownLatch(1);
     CountDownLatch releaseFirstInput = new CountDownLatch(1);
@@ -216,7 +216,7 @@ class PostgresqlTaskCreationConcurrencyTest {
     var parent = seedThreadBaseline(store);
     SubagentTaskRequest request =
         new SubagentTaskRequest(
-            UUID.randomUUID(),
+            nextFixtureId(),
             parent.threadId(),
             "late task",
             "agent",
@@ -224,7 +224,7 @@ class PostgresqlTaskCreationConcurrencyTest {
             null,
             "Late task",
             "c1");
-    UUID childId = request.childThreadId();
+    Long childId = request.childThreadId();
     int sessionsBefore = jdbc.queryForObject("select count(*) from harness_session", Integer.class);
 
     CountDownLatch preparing = new CountDownLatch(1);
@@ -272,19 +272,19 @@ class PostgresqlTaskCreationConcurrencyTest {
 
   private SubagentTaskStart subagentStart(
       SubagentTaskRequest request,
-      UUID parentHead,
+      Long parentHead,
       BiFunction<ThreadState, Long, UserMessageCommandPayload> input) {
     return new SubagentTaskStart(request, parentHead, AGENT_ID, request.maxTurns(), 5, 5, 5, input);
   }
 
-  private UUID seedIdleSubagent(StoreTestSupport.Baseline parent) {
+  private Long seedIdleSubagent(StoreTestSupport.Baseline parent) {
     return store.transaction(
         tx -> {
           tx.threads().lockTree(parent.threadId());
           tx.threads().lock(parent.threadId()).orElseThrow();
-          UUID sessionId = tx.nextId();
-          UUID rootEntryId = tx.nextId();
-          UUID threadId = tx.nextId();
+          Long sessionId = tx.nextId();
+          Long rootEntryId = tx.nextId();
+          Long threadId = tx.nextId();
           Instant now = tx.now();
           tx.sessions().insert(new Session(sessionId, "idle-child-session", now));
           tx.entries()
@@ -318,7 +318,7 @@ class PostgresqlTaskCreationConcurrencyTest {
         });
   }
 
-  private int count(String tableAndWhere, UUID id) {
+  private int count(String tableAndWhere, Long id) {
     return jdbc.queryForObject("select count(*) from " + tableAndWhere, Integer.class, id);
   }
 

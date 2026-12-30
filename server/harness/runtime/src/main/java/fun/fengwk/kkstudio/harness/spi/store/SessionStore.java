@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.spi.store;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * Session 聚合的事务内视图。
@@ -19,17 +18,17 @@ public interface SessionStore {
   boolean insertIfAbsent(Session session);
 
   /** 按 id 读取 Session；不存在返回 {@link Optional#empty()}。 */
-  Optional<Session> find(UUID id);
+  Optional<Session> find(Long id);
 
   /** 更新 Session 显示名称。要求行已在本事务锁定，并通过 {@link Session#validateTransition}。 */
   void update(Session session);
 
   /** 锁定 Session 行（FOR KEY SHARE）；不存在返回空且不产生锁。 */
-  Optional<Session> lockForKeyShare(UUID id);
+  Optional<Session> lockForKeyShare(Long id);
 
   /** 锁定 Session 行（FOR UPDATE），仅用于删除 / 归属独占操作；不存在返回空且不产生锁。 */
-  Optional<Session> lockForUpdate(UUID id);
+  Optional<Session> lockForUpdate(Long id);
 
   /** 删除 Session 行并返回是否删除；全部 Entry 必须先删除。 */
-  boolean delete(UUID sessionId);
+  boolean delete(Long sessionId);
 }

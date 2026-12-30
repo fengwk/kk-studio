@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
@@ -35,7 +34,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Supplier;
 
 /** 待办使用同一可见范围。批量解析每页候选的持久执行根和成员权限，仅为返回的条目补齐展示信息。 */
@@ -46,8 +44,7 @@ public class InteractionQueryService {
   static final int MAX_LIMIT = 100;
 
   private static final Comparator<InteractionCursor> ORDER =
-      Comparator.comparing(InteractionCursor::createdAt)
-          .thenComparing(InteractionCursor::id, UuidOrder.COMPARATOR);
+      Comparator.comparing(InteractionCursor::createdAt).thenComparing(InteractionCursor::id);
 
   private final HarnessVisibility visibility;
   private final EnvironmentService environments;
@@ -70,7 +67,7 @@ public class InteractionQueryService {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public InteractionPageDTO listInteractions(
-      StudioPrincipal principal, @Nullable UUID rootThreadId, @Nullable String cursor, int limit) {
+      StudioPrincipal principal, @Nullable Long rootThreadId, @Nullable String cursor, int limit) {
     if (limit < 1 || limit > MAX_LIMIT) {
       throw DomainException.validation("interaction", "limit must be between 1 and " + MAX_LIMIT);
     }
@@ -93,13 +90,17 @@ public class InteractionQueryService {
       return InteractionCursor.parse(cursor);
     } catch (IllegalArgumentException malformed) {
       throw DomainException.validation(
-          "interaction", "cursor must be <epochMilli>:<uuid>", malformed);
+          "interaction", "cursor must be <epochMilli>:<id>", malformed);
     }
   }
 
   private interface LocalSource {
     List<? extends Row> page(
-        UUID actorId, @Nullable UUID root, Instant afterTime, UUID afterId, int limit);
+        Long actorId,
+        @Nullable Long root,
+        @Nullable Instant afterTime,
+        @Nullable Long afterId,
+        int limit);
   }
 
   private record VisibleItem(InteractionCursor key, Supplier<InteractionDTO> projection) {}
@@ -108,7 +109,7 @@ public class InteractionQueryService {
   private final class Scan {
     private final HarnessRuntime runtime;
     private final StudioPrincipal principal;
-    private final @Nullable UUID rootFilter;
+    private final @Nullable Long rootFilter;
     private final InteractionCursor after;
     private final int limit;
     private final ArrayList<VisibleItem> firstItems = new ArrayList<>();
@@ -118,7 +119,7 @@ public class InteractionQueryService {
     private Scan(
         HarnessRuntime runtime,
         StudioPrincipal principal,
-        @Nullable UUID rootFilter,
+        @Nullable Long rootFilter,
         InteractionCursor after,
         int limit) {
       this.runtime = runtime;
@@ -244,7 +245,7 @@ public class InteractionQueryService {
       }
     }
 
-    private Map<UUID, VisibleThread> visibleThreads(Collection<UUID> ids) {
+    private Map<Long, VisibleThread> visibleThreads(Collection<Long> ids) {
       return visibility.visibleThreads(principal, ids);
     }
 
@@ -252,7 +253,7 @@ public class InteractionQueryService {
       return thread != null && (rootFilter == null || rootFilter.equals(thread.root().rootId()));
     }
 
-    private boolean isVisibleRoot(@Nullable VisibleThread thread, UUID rootId) {
+    private boolean isVisibleRoot(@Nullable VisibleThread thread, Long rootId) {
       return thread != null && rootId.equals(thread.root().rootId()) && inScope(thread);
     }
 

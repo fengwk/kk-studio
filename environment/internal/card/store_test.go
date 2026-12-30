@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,8 +22,8 @@ func TestOpenResolvesNameUUIDAndAmbiguity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open(exact name): %v", err)
 	}
-	if named.Metadata.EnvironmentID != testEnvironmentID {
-		t.Errorf("name resolved environment ID = %q", named.Metadata.EnvironmentID)
+	if named.Metadata.EnvironmentID != 9007199254740993 {
+		t.Errorf("name resolved environment ID = %d", named.Metadata.EnvironmentID)
 	}
 	if err := named.Close(); err != nil {
 		t.Fatal(err)
@@ -30,12 +31,12 @@ func TestOpenResolvesNameUUIDAndAmbiguity(t *testing.T) {
 	if _, err := store.Open("Shared name"); !errors.Is(err, ErrAmbiguous) {
 		t.Fatalf("Open(ambiguous name) error = %v, want ErrAmbiguous", err)
 	}
-	running, err := store.Open(strings.ToUpper(testEnvironmentID))
+	running, err := store.Open(testDeploymentID + "." + testEnvironmentID)
 	if err != nil {
 		t.Fatalf("Open(uppercase UUID): %v", err)
 	}
-	if running.Metadata.EnvironmentID != testEnvironmentID {
-		t.Errorf("resolved environment ID = %q", running.Metadata.EnvironmentID)
+	if running.Metadata.EnvironmentID != 9007199254740993 {
+		t.Errorf("resolved environment ID = %d", running.Metadata.EnvironmentID)
 	}
 	if err := running.Close(); err != nil {
 		t.Fatalf("Close(): %v", err)
@@ -79,7 +80,7 @@ func TestReplacePublishesMetadataAndTokenWhileHoldingCardLock(t *testing.T) {
 		t.Fatalf("Open(): %v", err)
 	}
 	replacement := Metadata{
-		StudioOrigin: "https://studio.example", EnvironmentID: testEnvironmentID,
+		StudioOrigin: "https://studio.example", DeploymentID: testDeploymentID, EnvironmentID: 9007199254740993,
 		EnvironmentName: "After", StudioPublicKey: testPublicKey,
 	}
 	if err := store.Replace(existing, replacement, "replacement-token"); err != nil {
@@ -110,14 +111,14 @@ func TestReplaceRejectsInvalidOrStaleReplacementWithoutChangingCard(t *testing.T
 	}
 	defer existing.Close()
 	invalid := Metadata{
-		StudioOrigin: "https://studio.example", EnvironmentID: testEnvironmentID,
+		StudioOrigin: "https://studio.example", DeploymentID: testDeploymentID, EnvironmentID: 9007199254740993,
 		EnvironmentName: "After", StudioPublicKey: "invalid-key",
 	}
 	if err := store.Replace(existing, invalid, "replacement-token"); err == nil {
 		t.Fatal("Replace() accepted invalid metadata")
 	}
 	valid := Metadata{
-		StudioOrigin: "https://studio.example", EnvironmentID: testEnvironmentID,
+		StudioOrigin: "https://studio.example", DeploymentID: testDeploymentID, EnvironmentID: 9007199254740993,
 		EnvironmentName: "After", StudioPublicKey: testPublicKey,
 	}
 	if err := store.Replace(existing, valid, "invalid token\n"); err == nil {
@@ -166,7 +167,7 @@ func TestOpenRecoversInterruptedReplacement(t *testing.T) {
 			if err := native.WritePrivateFile(filepath.Join(dir, tokenFile), []byte(replacement)); err != nil {
 				t.Fatal(err)
 			}
-			data, err := json.Marshal(Metadata{StudioOrigin: "https://studio.example", EnvironmentID: testEnvironmentID,
+			data, err := json.Marshal(Metadata{StudioOrigin: "https://studio.example", DeploymentID: testDeploymentID, EnvironmentID: 9007199254740993,
 				EnvironmentName: "After", StudioPublicKey: testPublicKey})
 			if err != nil {
 				t.Fatal(err)
@@ -221,7 +222,7 @@ func TestPrivateHelpersCreateProtectedCardStorage(t *testing.T) {
 	if err := verifyPrivate(root, true); err != nil {
 		t.Fatalf("verify card storage: %v", err)
 	}
-	dir := filepath.Join(root, testEnvironmentID)
+	dir := filepath.Join(root, testDeploymentID+"."+testEnvironmentID)
 	if err := makePrivateDirectory(dir); err != nil {
 		t.Fatalf("make card directory: %v", err)
 	}
@@ -243,12 +244,16 @@ func createTestCard(t *testing.T, store Store, id, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(root, id)
+	dir := filepath.Join(root, testDeploymentID+"."+id)
 	if err := makePrivateDirectory(dir); err != nil {
 		t.Fatal(err)
 	}
+	number, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
 	metadata, err := json.Marshal(Metadata{
-		StudioOrigin: "https://studio.example", EnvironmentID: id,
+		StudioOrigin: "https://studio.example", DeploymentID: testDeploymentID, EnvironmentID: number,
 		EnvironmentName: name, StudioPublicKey: testPublicKey,
 	})
 	if err != nil {

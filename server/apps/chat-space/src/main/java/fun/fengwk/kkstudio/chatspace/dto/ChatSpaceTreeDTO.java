@@ -7,7 +7,7 @@ import fun.fengwk.kkstudio.platform.harness.access.WorkspaceMode;
 import java.util.List;
 import java.util.UUID;
 
-public record ChatSpaceTreeDTO(String treeVersion, List<Group> groups, List<Session> sessions) {
+public record ChatSpaceTreeDTO(List<Group> groups, List<Session> sessions) {
   public record Group(UUID id, @Nullable UUID parentId, String name, int position) {}
 
   public record Thread(UUID id, String title, String cwd) {}

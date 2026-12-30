@@ -6,6 +6,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePattern;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositive;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePresent;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
@@ -49,7 +50,7 @@ final class ControlProtocolIdeChecks {
       if (command.getAction() != IdeAction.OPEN_VIEW) {
         throw new ControlProtocolException("chatSpaceId is only valid for OPEN_VIEW");
       }
-      requireUuid(true, command.getChatSpaceId(), "ideCommand.chatSpaceId");
+      requirePositiveId(true, command.getChatSpaceId(), "ideCommand.chatSpaceId");
     }
     switch (command.getAction()) {
       case RELEASE_CONNECTION -> {
@@ -287,7 +288,8 @@ final class ControlProtocolIdeChecks {
     for (int index = 0; index < result.getViewsCount(); index++) {
       IdeViewSummary view = result.getViews(index);
       if (view.hasChatSpaceId()) {
-        requireUuid(true, view.getChatSpaceId(), "ideResult.views[" + index + "].chatSpaceId");
+        requirePositiveId(
+            true, view.getChatSpaceId(), "ideResult.views[" + index + "].chatSpaceId");
       }
       validateView(view, "ideResult.views[" + index + "]");
       if (view.getBindingEpoch() > result.getRevision()) {

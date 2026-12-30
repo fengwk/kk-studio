@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireNoUnknown;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
 
@@ -86,8 +87,8 @@ final class ControlProtocolGrantChecks {
               path + ".bindingEpoch must be zero and params required for exec grants");
         }
         ExecStreamGrant exec = parseExecGrant(grant, path);
-        requireUuid(true, exec.getExecutionId(), path + ".exec.executionId");
-        requireUuid(true, exec.getControlId(), path + ".exec.controlId");
+        requirePositiveId(true, exec.getExecutionId(), path + ".exec.executionId");
+        requirePositiveId(true, exec.getControlId(), path + ".exec.controlId");
         requireText(true, exec.getWorkdir(), path + ".exec.workdir", 4096, true);
       }
       case "ide-data" -> {
@@ -153,8 +154,8 @@ final class ControlProtocolGrantChecks {
       case COPY -> {
         FileCopyGrant copy = grant.getCopy();
         requireNoUnknown(copy, path + ".copy");
-        requireUuid(true, copy.getExecutionId(), path + ".copy.executionId");
-        requireUuid(true, copy.getControlId(), path + ".copy.controlId");
+        requirePositiveId(true, copy.getExecutionId(), path + ".copy.executionId");
+        requirePositiveId(true, copy.getControlId(), path + ".copy.controlId");
         if (copy.getReadPath().isEmpty() && copy.getWritePath().isEmpty()) {
           throw new ControlProtocolException(path + ".copy must declare a path");
         }

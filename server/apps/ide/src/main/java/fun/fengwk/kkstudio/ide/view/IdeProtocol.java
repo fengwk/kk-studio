@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.ide.view;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConnectionIdentity;
@@ -35,6 +34,9 @@ final class IdeProtocol {
   }
 
   static IdeViewSnapshotStore.View toSnapshotView(IdeViewSummary view) {
+    if (view.hasChatSpaceId() && view.getChatSpaceId() <= 0) {
+      throw protocolFailure("daemon did not return a positive chatSpaceId");
+    }
     try {
       return new IdeViewSnapshotStore.View(
           protocolUuid(view.getViewId(), "viewId"),
@@ -48,7 +50,7 @@ final class IdeProtocol {
           view.getState(),
           view.getReleaseDeferred(),
           view.getBindingReleased(),
-          view.hasChatSpaceId() ? protocolUuid(view.getChatSpaceId(), "chatSpaceId") : null);
+          view.hasChatSpaceId() ? view.getChatSpaceId() : null);
     } catch (DomainException error) {
       throw error;
     } catch (RuntimeException error) {
@@ -71,29 +73,6 @@ final class IdeProtocol {
     dto.setWorkspacePath(view.workspacePath());
     dto.setState(EnvironmentIdeViewState.valueOf(view.state().name()));
     return dto;
-  }
-
-  static EnvironmentIdeManagedWindowDTO toManagedWindow(IdeViewSnapshotStore.View view) {
-    return new EnvironmentIdeManagedWindowDTO(
-        view.viewId().toString(),
-        directoryName(view.directory()),
-        EnvironmentIdeViewState.valueOf(view.state().name()),
-        view.releaseDeferred());
-  }
-
-  private static String directoryName(String directory) {
-    if (directory == null) {
-      return null;
-    }
-    String path = directory.replace('\\', '/');
-    int end = path.length();
-    while (end > 0 && path.charAt(end - 1) == '/') {
-      end--;
-    }
-    if (end == 0 || (end == 2 && path.charAt(1) == ':' && end < path.length())) {
-      return null;
-    }
-    return path.substring(path.lastIndexOf('/', end - 1) + 1, end);
   }
 
   /** Daemon 拒绝回执到结构化领域错误的唯一映射。 */

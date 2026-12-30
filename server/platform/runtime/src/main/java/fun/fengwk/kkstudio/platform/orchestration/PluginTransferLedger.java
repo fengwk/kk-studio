@@ -34,13 +34,13 @@ final class PluginTransferLedger {
     SETTLED
   }
 
-  record Binding(UUID executionId, Execution execution, String target) {}
+  record Binding(Long executionId, Execution execution, String target) {}
 
   static final class Entry {
     final Binding binding;
-    final Map<String, UUID> uploads = new LinkedHashMap<>();
+    final Map<String, Long> uploads = new LinkedHashMap<>();
     // Written by the invocation while RUNNING; settlement makes it visible to cleanup.
-    final Set<UUID> stagedOutputs = new LinkedHashSet<>();
+    final Set<Long> stagedOutputs = new LinkedHashSet<>();
     Phase phase = Phase.RESERVING;
     long expires = System.nanoTime() + TTL;
     ExecutionResult receipt;
@@ -93,7 +93,7 @@ final class PluginTransferLedger {
     }
   }
 
-  void release(UUID upload) {
+  void release(Long upload) {
     try {
       storage.release(upload);
     } catch (RuntimeException failure) {
@@ -103,7 +103,7 @@ final class PluginTransferLedger {
   }
 
   private void releaseUploads(Entry entry) {
-    Set<UUID> uploads;
+    Set<Long> uploads;
     synchronized (entry) {
       uploads = new LinkedHashSet<>(entry.uploads.values());
       uploads.addAll(entry.stagedOutputs);

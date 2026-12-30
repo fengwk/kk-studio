@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.SqlArrayValue;
@@ -10,7 +11,6 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.UUID;
 
 /** Bounded read model. Callers must authorize scope in the same repeatable-read transaction. */
 @Repository
@@ -25,7 +25,7 @@ public class PublicThreadHistoryQuery {
       with recursive walk as (
         select t.id as thread_id, e.id, e.parent_entry_id, e.kind, e.sequence, 0 as depth,
           cast(null as varchar) as boundary,
-          case when cast(:anchor as uuid) is null then -1 when e.id = :anchor and (%s) then 0 end as anchor_depth,
+          case when cast(:anchor as bigint) is null then -1 when e.id = :anchor and (%s) then 0 end as anchor_depth,
           0 as older
         from harness_thread t join harness_entry e on e.id = t.head_entry_id
         where t.id = any(:threads) and t.kind = 'USER'
@@ -97,7 +97,7 @@ public class PublicThreadHistoryQuery {
         select v.* from visible v cross join page_start s
         where v.rank > s.skip and v.rank <= s.skip + :limit
       ), info as (
-        select (cast(:anchor as uuid) is null or exists (
+        select (cast(:anchor as bigint) is null or exists (
           select from scanned w where w.id = :anchor and (%s)
         )) as anchor_valid,
         (select count(*) = :scan from scanned) and not exists (select from scanned where parent_entry_id is null or older >= :limit) as exhausted,
@@ -145,10 +145,10 @@ public class PublicThreadHistoryQuery {
       ), anchor as (select sequence, id from matches where id = :anchor),
       page as (
         select m.* from matches m
-        where cast(:anchor as uuid) is null or (m.sequence, m.id) < (select sequence, id from anchor)
+        where cast(:anchor as bigint) is null or (m.sequence, m.id) < (select sequence, id from anchor)
         order by m.sequence desc, m.id desc limit :limit + 1
       )
-      select budget.*, (cast(:anchor as uuid) is null or exists(select from anchor)) as anchor_valid,
+      select budget.*, (cast(:anchor as bigint) is null or exists(select from anchor)) as anchor_valid,
         false as more, page.*, cast(null as text) as outcome
       from budget left join page on true order by page.sequence desc, page.id desc
       """
@@ -160,7 +160,7 @@ public class PublicThreadHistoryQuery {
     this.jdbc = jdbc;
   }
 
-  public List<UUID> publicThreads(Collection<UUID> sessions) {
+  public List<Long> publicThreads(Collection<Long> sessions) {
     if (sessions.isEmpty()) {
       return List.of();
     }
@@ -172,13 +172,13 @@ public class PublicThreadHistoryQuery {
         """)
         .param("sessions", array(sessions))
         .param("max", SCOPE_LIMIT + 1)
-        .query(UUID.class)
+        .query(Long.class)
         .list();
   }
 
   public record Item(
-      UUID threadId,
-      UUID entryId,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long threadId,
+      @JsonFormat(shape = JsonFormat.Shape.STRING) Long entryId,
       String kind,
       @Nullable String role,
       @Nullable String outcome,
@@ -187,13 +187,13 @@ public class PublicThreadHistoryQuery {
 
   public record Rows(boolean anchorValid, boolean exhausted, boolean more, List<Item> items) {}
 
-  public Rows history(UUID thread, @Nullable UUID anchor, boolean around, int limit, int chars) {
+  public Rows history(Long thread, @Nullable Long anchor, boolean around, int limit, int chars) {
     return statement(HISTORY, List.of(thread), anchor, false, limit, chars)
         .param("around", around)
         .query(PublicThreadHistoryQuery::rows);
   }
 
-  public Rows search(Collection<UUID> threads, @Nullable UUID anchor, String query, int limit) {
+  public Rows search(Collection<Long> threads, @Nullable Long anchor, String query, int limit) {
     return statement(SEARCH, threads, anchor, true, limit, 256)
         .param("query", query)
         .query(PublicThreadHistoryQuery::rows);
@@ -201,8 +201,8 @@ public class PublicThreadHistoryQuery {
 
   private JdbcClient.StatementSpec statement(
       String sql,
-      Collection<UUID> threads,
-      @Nullable UUID anchor,
+      Collection<Long> threads,
+      @Nullable Long anchor,
       boolean search,
       int limit,
       int chars) {
@@ -215,8 +215,8 @@ public class PublicThreadHistoryQuery {
         .param("scan", SCAN_LIMIT + 1);
   }
 
-  private static SqlArrayValue array(Collection<UUID> ids) {
-    return new SqlArrayValue("uuid", ids.toArray());
+  private static SqlArrayValue array(Collection<Long> ids) {
+    return new SqlArrayValue("bigint", ids.toArray());
   }
 
   private static Rows rows(ResultSet rs) throws SQLException {
@@ -226,11 +226,11 @@ public class PublicThreadHistoryQuery {
     boolean more = rs.getBoolean("more");
     var items = new ArrayList<Item>();
     do {
-      UUID entry = rs.getObject("id", UUID.class);
+      Long entry = rs.getObject("id", Long.class);
       if (entry != null) {
         items.add(
             new Item(
-                rs.getObject("thread_id", UUID.class),
+                rs.getObject("thread_id", Long.class),
                 entry,
                 rs.getString("kind"),
                 rs.getString("role"),

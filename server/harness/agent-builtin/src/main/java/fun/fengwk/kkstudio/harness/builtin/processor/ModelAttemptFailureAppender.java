@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** 把 ModelInvocation 的 failedAttempts 按顺序物化为透明历史 Entry。 */
 public final class ModelAttemptFailureAppender {
@@ -22,15 +21,15 @@ public final class ModelAttemptFailureAppender {
    * <p>失败记录不改变 ModelInvocation.resultEntryId，也不关闭 Turn。调用方负责在返回 head 后追加真正的
    * Assistant/AssistantError/AssistantAborted 结果和 TURN_END。
    */
-  public static UUID append(
-      DriverCommit commit, UUID sessionId, UUID parentEntryId, ModelInvocation invocation) {
+  public static Long append(
+      DriverCommit commit, Long sessionId, Long parentEntryId, ModelInvocation invocation) {
     Objects.requireNonNull(commit, "commit");
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(parentEntryId, "parentEntryId");
     Objects.requireNonNull(invocation, "invocation");
-    UUID parent = parentEntryId;
+    Long parent = parentEntryId;
     for (ModelAttemptFailure failure : invocation.failedAttempts()) {
-      UUID entryId = commit.nextId();
+      Long entryId = commit.nextId();
       commit.insertEntry(
           new Entry(entryId, sessionId, parent, payload(failure), failure.failedAt()));
       parent = entryId;

@@ -13,7 +13,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Serializes a product's user-wide invariants before any space row is locked. */
 @Component
@@ -31,8 +30,8 @@ public class StudioUserLock {
     }
   }
 
-  /** Reads users in UUID order. Missing participants cannot authorize an admission. */
-  public Availability availability(Set<UUID> ids, boolean lock) {
+  /** Reads users in Long order. Missing participants cannot authorize an admission. */
+  public Availability availability(Set<Long> ids, boolean lock) {
     return jdbc.sql(
             "select count(*) <> :expected or bool_or(disabled_at is not null) as disabled,"
                 + " max(reenabled_at) as reenabled_at, max(authorization_epoch) as authorization_epoch from ("
@@ -47,7 +46,7 @@ public class StudioUserLock {
   }
 
   /** Batch read of per-account eligibility, without locking any user rows. */
-  public Map<UUID, Availability> availabilityByUser(Set<UUID> ids) {
+  public Map<Long, Availability> availabilityByUser(Set<Long> ids) {
     if (ids.isEmpty()) {
       return Map.of();
     }
@@ -56,12 +55,12 @@ public class StudioUserLock {
             select id, disabled_at is not null as disabled, reenabled_at, authorization_epoch
             from studio_user where id = any(:ids)
             """)
-        .param("ids", new SqlArrayValue("uuid", ids.toArray()))
+        .param("ids", new SqlArrayValue("bigint", ids.toArray()))
         .query(
             rs -> {
-              Map<UUID, Availability> result = new HashMap<>();
+              Map<Long, Availability> result = new HashMap<>();
               while (rs.next()) {
-                result.put(rs.getObject("id", UUID.class), availability(rs));
+                result.put(rs.getObject("id", Long.class), availability(rs));
               }
               return Map.copyOf(result);
             });
@@ -82,7 +81,7 @@ public class StudioUserLock {
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
-  public boolean shareEnabled(UUID userId) {
+  public boolean shareEnabled(Long userId) {
     return jdbc.sql("select disabled_at is null from studio_user where id = :id for share")
         .param("id", userId)
         .query(Boolean.class)
@@ -91,7 +90,7 @@ public class StudioUserLock {
   }
 
   @Transactional(propagation = Propagation.MANDATORY)
-  public @Nullable Access shareAccess(UUID userId) {
+  public @Nullable Access shareAccess(Long userId) {
     return jdbc.sql(
             "select disabled_at is null as enabled, authorization_epoch from studio_user where id = :id for share")
         .param("id", userId)

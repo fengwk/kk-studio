@@ -808,7 +808,7 @@ public class ChatSpaceScheduleDispatcher {
               Objects.requireNonNull(initialCommit, "initialCommit"));
         }
         if (!replay) {
-          spaces.advanceTree(schedule.chatSpaceId());
+          spaces.directoryChanged(schedule.chatSpaceId());
         }
         // Branch admission still holds the source row lock. Pending input can leave head unchanged.
         if (!harness.isTreeConverged(target.threadId())) {

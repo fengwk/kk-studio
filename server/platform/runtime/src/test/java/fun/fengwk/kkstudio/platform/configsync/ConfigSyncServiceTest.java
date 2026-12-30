@@ -22,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.tool.HarnessCatalog;
+import fun.fengwk.kkstudio.platform.account.TestIds;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportRequestDTO;
@@ -38,7 +39,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /**
  * 测试意图：锁定应用服务编排——inventory/export 在单一只读快照上构图与展开依赖；import 把解析、计划与事务写入串起来，并保证
@@ -107,7 +107,7 @@ class ConfigSyncServiceTest {
     env.setDeletedAt(Instant.parse("2026-01-01T00:00:00Z"));
     var orphan =
         Agent.builder()
-            .id(UUID.randomUUID())
+            .id(TestIds.next())
             .name("a")
             .config(new AgentConfig.Local(env.getId(), "pi", null, null, null, List.of()))
             .build();
@@ -165,16 +165,16 @@ class ConfigSyncServiceTest {
     var oldEnv = ConfigSyncFixtures.environment("retired");
     oldEnv.setDeletedAt(Instant.parse("2026-01-01T00:00:00Z"));
     var newEnv = ConfigSyncFixtures.environment("retired");
-    newEnv.setId(UUID.randomUUID());
+    newEnv.setId(TestIds.next());
     var oldAgent =
         Agent.builder()
-            .id(UUID.randomUUID())
+            .id(TestIds.next())
             .name("a")
             .config(new AgentConfig.Local(oldEnv.getId(), "pi", null, null, null, List.of()))
             .build();
     var newAgent =
         oldAgent.toBuilder()
-            .id(UUID.randomUUID())
+            .id(TestIds.next())
             .config(new AgentConfig.Local(newEnv.getId(), "claude", null, null, null, List.of()))
             .build();
     var parent =

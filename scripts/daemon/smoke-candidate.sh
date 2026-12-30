@@ -200,9 +200,13 @@ if [[ $joined == *'show --property=FragmentPath --value'* ]]; then
   [ -f "$unit" ] && printf '%s\n' "$unit"
   exit 0
 fi
+if [[ $joined == *'show '*' --property=MainPID --value' ]]; then
+  if [ -s "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then cat "$pidfile"; else printf '0\n'; fi
+  exit 0
+fi
 action=
 for arg in "${args[@]}"; do
-  case $arg in daemon-reload|enable|reset-failed|restart|stop|is-active|status|disable) action=$arg ;; esac
+  case $arg in daemon-reload|enable|reset-failed|restart|start|stop|is-active|status|disable) action=$arg ;; esac
 done
 service=${args[${#args[@]}-1]}
 stop_daemon() {
@@ -221,7 +225,7 @@ case $action in
   daemon-reload|enable|reset-failed|disable|status) exit 0 ;;
   is-active) [ -s "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null ;;
   stop) stop_daemon ;;
-  restart)
+  restart|start)
     stop_daemon
     starts_file=$state/start-count
     starts=$(cat "$starts_file" 2>/dev/null || printf '0')
@@ -236,9 +240,9 @@ case $action in
     printf '%s' "$((starts+1))" >"$starts_file"
     [[ $service =~ ^kk-cli-([0-9a-f-]+)\.service$ ]] || exit 1
     id=${BASH_REMATCH[1]}
-    lib="$HOME/.kk-studio/environments/$id/lib"
+    root="$HOME/.kk-studio/environments/$id"
     # Unlike this shim, a real service manager does not inherit the installer's lock pipe.
-    nohup "$lib/kk-cli" daemon start "$id" --runtime-dir "$lib" >>"$state/daemon.log" 2>&1 </dev/null 9>&- &
+    nohup "$root/managed-launcher.sh" "$root" "$id" >>"$state/daemon.log" 2>&1 </dev/null 9>&- &
     echo "$!" >"$pidfile"
     sleep 0.2
     kill -0 "$(cat "$pidfile")" 2>/dev/null

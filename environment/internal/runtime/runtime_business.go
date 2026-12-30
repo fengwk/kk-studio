@@ -93,6 +93,6 @@ func (r *Runtime) writeBusiness(ctx context.Context, active *activeConnection, e
 	if !ready {
 		return errControlDisconnected
 	}
-	e.EnvironmentId = stringPtr(r.options.EnvironmentID)
+	e.EnvironmentId = int64Ptr(r.options.EnvironmentID)
 	return active.connection.SendBusiness(ctx, e)
 }
