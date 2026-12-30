@@ -1,6 +1,7 @@
 import { isValidElement, memo, useMemo, type ComponentProps, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
-import { fromMarkdown } from 'mdast-util-from-markdown'
+import { unified } from 'unified'
+import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
@@ -56,6 +57,7 @@ const REHYPE_RAW_TEXT_SPAN = (() => (tree: HastNode) => {
 }) as unknown as RehypePlugins[number]
 
 const REMARK_PLUGINS: NonNullable<ReactMarkdownProps['remarkPlugins']> = [remarkGfm, remarkMath]
+const REFERENCE_PARSER = unified().use(remarkParse).use(REMARK_PLUGINS).freeze()
 const REHYPE_PLUGINS: RehypePlugins = [
   [rehypeKatex, { throwOnError: false, strict: 'ignore', output: 'html' }],
   rehypeHighlight,
@@ -95,12 +97,11 @@ const MarkdownSegmentView = memo(
   (prev, next) => prev.content === next.content && prev.preserveRawText === next.preserveRawText,
 )
 
-// 复用 remark 的 Markdown 解析函数识别定义，不能把代码块里的同形文本当成链接。
+// 与渲染共用语法扩展，避免把公式、代码块里的同形文本或 GFM 脚注当成链接定义。
 function referenceDefinitions(source: string) {
   if (!source) return ''
-  return fromMarkdown(source).children.flatMap((node) => {
-    // GFM 脚注不是链接定义，不能复制到其他段。
-    if (node.type !== 'definition' || node.identifier.startsWith('^') || !node.position) return []
+  return REFERENCE_PARSER.parse(source).children.flatMap((node) => {
+    if (node.type !== 'definition' || !node.position) return []
     return source.slice(node.position.start.offset, node.position.end.offset) + '\n\n'
   }).join('')
 }

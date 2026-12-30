@@ -126,7 +126,11 @@ describe('MarkdownRenderer', () => {
       return svg
     })
     expect(screen.queryByRole('link')).toBeNull()
-    view.rerender(<MarkdownRenderer content={`${content}\n\n[REF]: /guide\n\n[local][ref]`} />)
+    const withMath = [content, '', '$$', '', '[ref]: /fake', '', '$$'].join('\n')
+    view.rerender(<MarkdownRenderer content={withMath} />)
+    expect(view.container.querySelector('.katex-display')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).toBeNull()
+    view.rerender(<MarkdownRenderer content={`${withMath}\n\n[REF]: /guide\n\n[local][ref]`} />)
     expect(screen.getByRole('link', { name: 'guide' })).toHaveAttribute('href', '/guide')
     expect(screen.getByRole('link', { name: 'local' })).toHaveAttribute('href', '/guide')
     expect(view.container.querySelector('.md-viz svg')).toBe(diagram)
