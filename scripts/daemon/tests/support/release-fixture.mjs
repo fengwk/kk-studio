@@ -23,8 +23,8 @@ const TESTS_DIR = path.join(REPOSITORY_ROOT, 'scripts/daemon/tests')
 const PTY_RUN = path.join(TESTS_DIR, 'support/pty_run.py')
 const SCRIPTS_DIR = path.join(REPOSITORY_ROOT, 'scripts/daemon')
 
-export const ENVIRONMENT_ID = '11111111-1111-4111-8111-111111111111'
-export const SECOND_ENVIRONMENT_ID = '22222222-2222-4222-8222-222222222222'
+export const SELECTOR = '11111111-1111-4111-8111-111111111111.9007199254740993'
+export const SECOND_SELECTOR = '22222222-2222-4222-8222-222222222222.9007199254740993'
 
 export function writeExecutable(file, content) {
   mkdirSync(path.dirname(file), { recursive: true })
@@ -196,7 +196,7 @@ case "$1" in
         [ "$FAKE_BIND_FAIL" = invalid ] && { printf '%s\\n' 'BIND_CODE_INVALID: ask Studio for a new binding code' >&2; exit 1; }
         if [ "$FAKE_BIND_FAIL" = malicious ]; then printf 'BIND_FAILED: rejected code %s\\n' "$bind_code" >&2; exit 1; fi
         mkdir -p "$bind_root" || exit 1
-        printf '{"environmentId":"%s","bound":true}\\n' "$6" > "$bind_root/daemon.json" &&
+        printf '{"deploymentId":"%s","environmentId":"%s","bound":true}\\n' "\${6%.*}" "\${6#*.}" > "$bind_root/daemon.json" &&
           printf 'fixture-bound-credential\\n' > "$bind_root/daemon.token"
         ;;
       start)
@@ -254,15 +254,16 @@ esac
 `
   }
 
-  bindCard(environmentId = ENVIRONMENT_ID) {
-    this.environmentId = environmentId
-    const directory = path.join(this.installRoot, 'environments', environmentId)
+  bindCard(selector = SELECTOR) {
+    const [deploymentId, environmentId] = selector.split('.')
+    this.environmentId = selector
+    const directory = path.join(this.installRoot, 'environments', selector)
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     for (const privateDirectory of [this.installRoot, path.join(this.installRoot, 'environments'), directory]) {
       chmodSync(privateDirectory, 0o700)
     }
     writeText(path.join(directory, 'daemon.json'), JSON.stringify({
-      studioOrigin: 'https://studio.example.com', environmentId, environmentName: 'test',
+      studioOrigin: 'https://studio.example.com', deploymentId, environmentId, environmentName: 'test',
       studioPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
     }), 0o600)
     writeText(path.join(directory, 'daemon.token'), 'daemon-token-for-tests', 0o600)
@@ -302,13 +303,13 @@ esac
   }
 
   get envRoot() {
-    return path.join(this.installRoot, 'environments', this.environmentId ?? ENVIRONMENT_ID)
+    return path.join(this.installRoot, 'environments', this.environmentId ?? SELECTOR)
   }
 
   get unitPath() {
     return this.hostOs === 'Linux'
-      ? path.join(this.home, `.config/systemd/user/kk-cli-${this.environmentId ?? ENVIRONMENT_ID}.service`)
-      : path.join(this.home, `Library/LaunchAgents/fun.fengwk.kkstudio.kk-cli.${this.environmentId ?? ENVIRONMENT_ID}.plist`)
+      ? path.join(this.home, `.config/systemd/user/kk-cli-${this.environmentId ?? SELECTOR}.service`)
+      : path.join(this.home, `Library/LaunchAgents/fun.fengwk.kkstudio.kk-cli.${this.environmentId ?? SELECTOR}.plist`)
   }
 }
 

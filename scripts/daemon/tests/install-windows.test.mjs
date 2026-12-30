@@ -53,7 +53,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     assertIncludesAll(usage, [
       '-EnvironmentId',
       '-Version',
-      'Fixed layout under %USERPROFILE%\\.kk-studio\\environments:\n  install.lock (shared local operation lock)\n  <environment-id>\\: daemon.json, daemon.token, daemon.lock, lib, ide, .work,\n  last-operation.json',
+      'Fixed layout under %USERPROFILE%\\.kk-studio\\environments:\n  install.lock (shared local operation lock)\n  <selector>\\: daemon.json, daemon.token, daemon.lock, lib, ide, .work,\n  last-operation.json',
       'last-operation.json',
       'install.lock',
       'kk-cli and the code-server runtime',
@@ -71,18 +71,19 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     ])
   })
 
-  it('requires the canonical UUID and an explicit version', () => {
+  it('requires the canonical selector and an explicit version', () => {
     assertIncludesAll(scriptText(), [
       '[ValidateSet("install", "update", "status", "uninstall", "help", "recover")]',
       '[string] $EnvironmentId',
-      '$script:EnvironmentIdPattern = "^[0-9a-f]{8}-',
+      '$script:UuidPattern = "^[0-9a-f]{8}-',
       '$script:InstallParameterNames = @("EnvironmentId", "Version", "Studio")',
       '$script:UpdateParameterNames = @("EnvironmentId", "Version")',
     ])
     assertIncludesAll(functionBody('Assert-EnvironmentId'), [
-      '$Value -cnotmatch $script:EnvironmentIdPattern',
+      '$parts[0] -cnotmatch $script:UuidPattern',
+      '[long]::TryParse($parts[1], [ref] $number)',
       'canonical lowercase UUID',
-      '$script:TargetEnvironmentId = $Value',
+      '$script:TargetSelector = $Value',
     ])
     assertIncludesAll(functionBody('Get-ReleaseArchive'), [
       'Assert-Version -Value $Version',
@@ -109,7 +110,7 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
     const bind = functionBody('Invoke-DaemonBind')
     assertIncludesAll(bind, [
       '"daemon", "bind", "--studio", $script:StudioOrigin',
-      '"--env", $script:TargetEnvironmentId',
+      '"--env", $script:TargetSelector',
       'RedirectStandardInput = $true',
       'EnvironmentVariables.Remove("KK_STUDIO_BIND_CODE")',
       'StandardInput.BaseStream',
@@ -143,12 +144,12 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
 })
 
 describe('Windows installer security: card isolation, credentials and task ownership fail closed', () => {
-  it('scopes the task and every managed path by the environment UUID', () => {
+  it('scopes the task and every managed path by the environment selector', () => {
     assertIncludesAll(scriptText(), [
-      '"kk-cli-$($script:CurrentSid)-$($script:TargetEnvironmentId)"',
-      'Managed by $($script:ManagedBy); ownerSid=$($script:CurrentSid); environmentId=$($script:TargetEnvironmentId)',
+      '"kk-cli-$($script:CurrentSid)-$($script:TargetSelector)"',
+      'Managed by $($script:ManagedBy); ownerSid=$($script:CurrentSid); selector=$($script:TargetSelector)',
       '$script:EnvironmentsRoot = Join-Path $script:InstallRoot "environments"',
-      '$script:EnvironmentRoot = Join-Path $script:EnvironmentsRoot $script:TargetEnvironmentId',
+      '$script:EnvironmentRoot = Join-Path $script:EnvironmentsRoot $script:TargetSelector',
       '$script:WorkDirectory = Join-Path $script:EnvironmentRoot ".work"',
       '$script:LastOperation = Join-Path $script:EnvironmentRoot "last-operation.json"',
     ])
@@ -283,7 +284,7 @@ describe('Windows installer security: card isolation, credentials and task owner
 
   it('starts the bound card directly and supplies the staged distribution directory', () => {
     assertIncludesAll(functionBody('New-DaemonArgumentList'), [
-      'return @("daemon", "start", $script:TargetEnvironmentId, "--runtime-dir", $script:InstalledLib)',
+      'return @("daemon", "start", $script:TargetSelector, "--runtime-dir", $script:InstalledLib)',
     ])
     assertIncludesNone(functionBody('New-DaemonArgumentList'), ['ToBase64String', 'daemon.json', 'daemon.token'])
     assertIncludesAll(functionBody('Invoke-InstallPreflight'), ['-WorkingDirectory $script:InstalledLib', '-DaemonExecutable $script:InstalledDaemon'])
@@ -780,7 +781,7 @@ describe('Windows installer lifecycle: validation and lock ownership precede eve
       'Assert-Version',
     ])
     assertIncludesAll(functionBody('Invoke-DaemonCheck'), [
-      '@("daemon", "check", $script:TargetEnvironmentId)',
+      '@("daemon", "check", $script:TargetSelector)',
       '$result.ExitCode -ne 0',
     ])
   })

@@ -14,20 +14,20 @@ import (
 
 const jobDirectoryKind = "kk-studio-update-"
 
-func jobPrefix(environmentID, dataDir string) string {
-	return native.EnvironmentTempPrefix(jobDirectoryKind, environmentID, dataDir)
+func jobPrefix(selector, dataDir string) string {
+	return native.EnvironmentTempPrefix(jobDirectoryKind, selector, dataDir)
 }
 
 // CleanupJobDirectories removes update job directories left below tempDir by an interrupted
 // Daemon or job. The caller holds daemon.lock. A job outlives the Daemon that launched it and is
 // still running while it starts the new version, so its directory is kept until it exits.
-func CleanupJobDirectories(tempDir, environmentID, dataDir string) error {
+func CleanupJobDirectories(tempDir, selector, dataDir string) error {
 	root, err := os.OpenRoot(tempDir)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	_, err = native.RemoveLeftoverDirectories(root, jobPrefix(environmentID, dataDir), jobRunning)
+	_, err = native.RemoveLeftoverDirectories(root, jobPrefix(selector, dataDir), jobRunning)
 	return err
 }
 

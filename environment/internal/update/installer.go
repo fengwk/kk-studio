@@ -116,7 +116,7 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 		return Outcome{}, err
 	}
 	installerConfig := InstallerConfig{
-		EnvironmentID:   daemonConfig.Selector(),
+		Selector:        daemonConfig.Selector(),
 		ProxyURL:        daemonConfig.ProxyURL,
 		DataDir:         daemonConfig.DataDir,
 		DistributionDir: daemonConfig.DistributionDir,
@@ -130,7 +130,7 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 	if err := pruneJobFailureFiles(installerConfig.DataDir, maxRetainedJobFailures); err != nil && r.options.Log != nil {
 		r.options.Log("stale outer update job diagnostics could not be fully pruned")
 	}
-	work, cleanupWork, err := prepareJobDirectory(r.options.TempDir, jobPrefix(installerConfig.EnvironmentID, installerConfig.DataDir))
+	work, cleanupWork, err := prepareJobDirectory(r.options.TempDir, jobPrefix(installerConfig.Selector, installerConfig.DataDir))
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -257,15 +257,15 @@ func preparedOutcome(work, environmentRoot string, command Command) Outcome {
 	}
 }
 
-func managedEnvironmentRoot(home, environmentID string) string {
-	return filepath.Join(home, ".kk-studio", "environments", environmentID)
+func managedEnvironmentRoot(home, selector string) string {
+	return filepath.Join(home, ".kk-studio", "environments", selector)
 }
 
 func requireManagedInstallation(value InstallerConfig, home, platform string) error {
 	if !filepath.IsAbs(home) {
 		return errors.New("online update requires the official managed installation")
 	}
-	root := managedEnvironmentRoot(home, value.EnvironmentID)
+	root := managedEnvironmentRoot(home, value.Selector)
 	if !equalPath(platform, value.DataDir, root) ||
 		!equalPath(platform, value.DistributionDir, filepath.Join(root, "lib")) {
 		return errors.New("online update requires the official managed installation")
@@ -558,7 +558,7 @@ func unixInvocation(work, installer, environmentRoot string, value InstallerConf
 			args = append(args, name+"="+environment[name])
 		}
 	}
-	return append(args, "bash", filepath.Join(work, "run.sh"), work, installer, environmentRoot, operationID, targetVersion, strconv.Itoa(permitTimeoutSeconds), "update", "--env", value.EnvironmentID, "--version", targetVersion)
+	return append(args, "bash", filepath.Join(work, "run.sh"), work, installer, environmentRoot, operationID, targetVersion, strconv.Itoa(permitTimeoutSeconds), "update", "--env", value.Selector, "--version", targetVersion)
 }
 
 const unixRunner = `#!/bin/bash
@@ -662,7 +662,7 @@ try {
   }
   Unregister-ScheduledTask -TaskName %s -Confirm:$false -ErrorAction Continue
   Remove-Item -LiteralPath %s -Recurse -Force -ErrorAction Continue
-}`, psQuote(proxy), psQuote(proxy), psQuote(operationID), ready, permitTimeoutSeconds, permit, psQuote(installer), psQuote(value.EnvironmentID), psQuote(targetVersion), psQuote(environmentRoot), psQuote(operationID), operationID, targetVersion, psQuote(jobFailureName(operationID)), psQuote(unit), psQuote(work))
+}`, psQuote(proxy), psQuote(proxy), psQuote(operationID), ready, permitTimeoutSeconds, permit, psQuote(installer), psQuote(value.Selector), psQuote(targetVersion), psQuote(environmentRoot), psQuote(operationID), operationID, targetVersion, psQuote(jobFailureName(operationID)), psQuote(unit), psQuote(work))
 }
 
 func windowsRegistrationScript(action, unit string) string {
@@ -695,7 +695,7 @@ func environmentMap(values []string) map[string]string {
 
 // InstallerConfig is the minimal frozen local context required to verify official update ownership.
 type InstallerConfig struct {
-	EnvironmentID   string
+	Selector        string
 	ProxyURL        *string
 	DataDir         string
 	DistributionDir string

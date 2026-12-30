@@ -73,7 +73,7 @@ func TestClientForProxyRejectsInvalidOrUnenforceableProxy(t *testing.T) {
 
 // Ensures the Unix update job explicitly clears inherited proxy variables for direct access.
 func TestUnixInvocationClearsInheritedProxyForDirectUpdate(t *testing.T) {
-	args := unixInvocation("/tmp/work", "/tmp/work/install.sh", "/home/user/.kk-studio/environments/env", InstallerConfig{EnvironmentID: installerTestEnvironmentID}, "2.0.0", installerTestEnvironmentID, "/home/user", map[string]string{
+	args := unixInvocation("/tmp/work", "/tmp/work/install.sh", "/home/user/.kk-studio/environments/env", InstallerConfig{Selector: installerTestSelector}, "2.0.0", installerTestOperationID, "/home/user", map[string]string{
 		"PATH": "/usr/bin", "HTTP_PROXY": "http://inherited.example:8080", "https_proxy": "http://inherited.example:8080",
 	})
 	for _, expected := range []string{"https_proxy=", "HTTPS_PROXY=", "http_proxy=", "HTTP_PROXY=", "no_proxy=", "NO_PROXY="} {

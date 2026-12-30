@@ -39,7 +39,7 @@ func TestInstallerRunnerBuildsDarwinAndWindowsJobs(t *testing.T) {
 					return os.WriteFile(filepath.Join(temp, entries[0].Name(), "ready"), nil, 0600)
 				},
 			})
-			outcome, err := runner.prepare(context.Background(), Command{OperationID: installerTestEnvironmentID, TargetVersion: "2.0.0"}, installerConfig(home), nil)
+			outcome, err := runner.prepare(context.Background(), Command{OperationID: installerTestOperationID, TargetVersion: "2.0.0"}, installerConfig(home), nil)
 			if err != nil || outcome.Phase != PhasePrepared {
 				t.Fatalf("prepared result=%+v err=%v", outcome, err)
 			}
@@ -91,7 +91,7 @@ func TestInstallerRunnerBoundariesAndSafeLauncherErrors(t *testing.T) {
 		Launch:     func(context.Context, string, []string) error { return errors.New("secret launch diagnostic") },
 		Log:        func(message string) { logs = append(logs, message) },
 	})
-	outcome, err := failed.HandleUpdate(context.Background(), Command{OperationID: installerTestEnvironmentID, TargetVersion: "2.0.0"}, installerConfig(home), nil)
+	outcome, err := failed.HandleUpdate(context.Background(), Command{OperationID: installerTestOperationID, TargetVersion: "2.0.0"}, installerConfig(home), nil)
 	if err != nil || outcome.Phase != PhaseFailed || strings.Contains(outcome.Message, "secret") || len(logs) != 1 || strings.Contains(logs[0], "secret") {
 		t.Fatalf("unsafe failure outcome=%+v logs=%v err=%v", outcome, logs, err)
 	}
@@ -115,14 +115,14 @@ func TestInstallerDownloadContextAndRedirectPolicy(t *testing.T) {
 		return response, nil
 	})}
 	runner := NewInstallerRunner(InstallerRunnerOptions{Platform: "linux", Architecture: "amd64", Home: home, TempDir: temp, HTTPClient: client, Launch: func(context.Context, string, []string) error { t.Fatal("redirected script was launched"); return nil }})
-	outcome, err := runner.HandleUpdate(context.Background(), Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.0.0"}, installerConfig(home), nil)
+	outcome, err := runner.HandleUpdate(context.Background(), Command{OperationID: installerTestOperationID, TargetVersion: "1.0.0"}, installerConfig(home), nil)
 	if err != nil || outcome.Phase != PhaseFailed || requests != 1 {
 		t.Fatalf("redirect handling outcome=%+v err=%v requests=%d", outcome, err, requests)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := runner.prepare(ctx, Command{OperationID: installerTestEnvironmentID, TargetVersion: "1.0.0"}, installerConfig(home), nil); err == nil {
+	if _, err := runner.prepare(ctx, Command{OperationID: installerTestOperationID, TargetVersion: "1.0.0"}, installerConfig(home), nil); err == nil {
 		t.Fatal("cancelled preparation succeeded")
 	}
 	if err := waitForReady(ctx, filepath.Join(temp, "missing-ready")); !errors.Is(err, context.Canceled) {
@@ -145,7 +145,7 @@ func TestInstallerDiagnosticReadBoundsAndSuccess(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`{"operationId":"`+installerTestEnvironmentID+`","result":"succeeded"}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"operationId":"`+installerTestOperationID+`","result":"succeeded"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(path, path+".link"); err == nil {
@@ -159,15 +159,15 @@ func TestInstallerDiagnosticReadBoundsAndSuccess(t *testing.T) {
 	if _, err := readBoundedFile(path, 4097); err == nil {
 		t.Fatal("oversized diagnostic was read")
 	}
-	if err := os.WriteFile(path, []byte(`{"operationId":"`+installerTestEnvironmentID+`","result":"succeeded"}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"operationId":"`+installerTestOperationID+`","result":"succeeded"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	job := filepath.Join(filepath.Dir(path), jobFailureName(installerTestEnvironmentID))
-	if err := os.WriteFile(job, []byte(`{"operationId":"`+installerTestEnvironmentID+`","phase":"job","result":"failed"}`), 0600); err != nil {
+	job := filepath.Join(filepath.Dir(path), jobFailureName(installerTestOperationID))
+	if err := os.WriteFile(job, []byte(`{"operationId":"`+installerTestOperationID+`","phase":"job","result":"failed"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	reported := make(chan string, 1)
-	stop := watchFailure(path, installerTestEnvironmentID, func(message string) { reported <- message })
+	stop := watchFailure(path, installerTestOperationID, func(message string) { reported <- message })
 	select {
 	case message := <-reported:
 		t.Fatalf("successful operation reported failure: %q", message)
@@ -180,10 +180,10 @@ func TestInstallerDiagnosticReadBoundsAndSuccess(t *testing.T) {
 func TestManagedUpdatePathValidation(t *testing.T) {
 	home := t.TempDir()
 	value := installerConfig(home)
-	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, DataDir: strings.ToUpper(value.DataDir), DistributionDir: strings.ToUpper(value.DistributionDir)}, home, "windows"); err != nil {
+	if err := requireManagedInstallation(InstallerConfig{Selector: value.Selector(), DataDir: strings.ToUpper(value.DataDir), DistributionDir: strings.ToUpper(value.DistributionDir)}, home, "windows"); err != nil {
 		t.Fatalf("Windows case-insensitive card paths = %v", err)
 	}
-	if err := requireManagedInstallation(InstallerConfig{EnvironmentID: value.EnvironmentID, DataDir: value.DataDir, DistributionDir: value.DistributionDir}, "relative-home", "linux"); err == nil {
+	if err := requireManagedInstallation(InstallerConfig{Selector: value.Selector(), DataDir: value.DataDir, DistributionDir: value.DistributionDir}, "relative-home", "linux"); err == nil {
 		t.Fatal("relative home directory was accepted")
 	}
 	if installerURL("windows", "1.0.0") != "https://raw.githubusercontent.com/fengwk/kk-studio/v1.0.0/scripts/daemon/install.ps1" {
@@ -235,7 +235,7 @@ func TestUnixRunnerExecutesInstallerRecordsFailureAndCleansWorkspace(t *testing.
 	if err := os.WriteFile(filepath.Join(work, "permit"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	operationID := installerTestEnvironmentID
+	operationID := installerTestOperationID
 	managedWork := filepath.Join(environmentRoot, ".work")
 	if err := os.Mkdir(managedWork, 0700); err != nil {
 		t.Fatal(err)
@@ -367,14 +367,14 @@ func TestLateJobFailurePreservesNewerInstallation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			id := installerTestEnvironmentID
+			id := installerTestOperationID
 			installer := filepath.Join(work, installerFileName(runtime.GOOS))
 			if err := os.WriteFile(installer, []byte("exit 23\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			var cmd *exec.Cmd
 			if runtime.GOOS == "windows" {
-				action := windowsActionScript(work, installer, root, InstallerConfig{EnvironmentID: id}, "2.0.0", id, "synthetic")
+				action := windowsActionScript(work, installer, root, InstallerConfig{Selector: installerTestSelector}, "2.0.0", id, "synthetic")
 				action = strings.Replace(action, "AddSeconds(120)", "AddSeconds(0)", 1)
 				action = "function Unregister-ScheduledTask {}\n" + action
 				cmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodePowerShell(action))
