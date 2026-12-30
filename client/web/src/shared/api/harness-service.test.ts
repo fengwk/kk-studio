@@ -66,6 +66,21 @@ describe('harnessService.sendThreadTurn', () => {
     const body = { controlId: 'turn-1', contents: [{ type: 'TEXT' as const, text: 'next' }] }
 
     await harnessService.sendThreadTurn(THREAD_ID, body, IDEMPOTENCY_KEY)
+    // eslint-disable-next-line no-constant-condition
+    if (false) {
+      const withHead = { ...body, expectedHeadEntryId: 'entry-1' }
+      const withAgent = { ...body, agentId: 'agent-1' }
+      const withOverride = { ...body, modelOverride: { type: 'LOCAL' as const, effort: 'high' } }
+      const mixed = { ...withHead, agentId: 'agent-1' }
+      // @ts-expect-error Append 禁止携带启动头。
+      harnessService.sendThreadTurn(THREAD_ID, withHead, IDEMPOTENCY_KEY)
+      // @ts-expect-error Append 禁止携带 Agent。
+      harnessService.sendThreadTurn(THREAD_ID, withAgent, IDEMPOTENCY_KEY)
+      // @ts-expect-error Append 禁止携带模型覆盖。
+      harnessService.sendThreadTurn(THREAD_ID, withOverride, IDEMPOTENCY_KEY)
+      // @ts-expect-error 完整 Start 也不能携带 controlId。
+      harnessService.sendThreadTurn(THREAD_ID, mixed, IDEMPOTENCY_KEY)
+    }
     expect(JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string)).toEqual(body)
     expect(body).not.toHaveProperty('agentId')
   })
