@@ -12,12 +12,12 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /** 绑定 Spring JDBC 与 {@code PROPAGATION_REQUIRED} 短事务的默认钩子。 */
-final class JdbcDurableWorkJdbc implements DurableWorkJdbc {
+public final class JdbcDurableWorkJdbc implements DurableWorkJdbc {
 
   private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
 
-  JdbcDurableWorkJdbc(JdbcClient jdbc, PlatformTransactionManager transactionManager) {
+  public JdbcDurableWorkJdbc(JdbcClient jdbc, PlatformTransactionManager transactionManager) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.transactions =
         new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
