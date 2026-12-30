@@ -50,7 +50,7 @@ func (l *indexLock) release() {
 	l.active = false
 }
 
-func (l *indexLock) replaceWith(resultPath string) error {
+func (l *indexLock) prepare(resultPath string) error {
 	result, err := os.Open(resultPath)
 	if err != nil {
 		return err
@@ -67,6 +67,21 @@ func (l *indexLock) replaceWith(resultPath string) error {
 	current, err := os.Lstat(l.lockPath)
 	if err != nil || !os.SameFile(current, l.info) {
 		return fmt.Errorf("index.lock identity changed before install")
+	}
+	return nil
+}
+
+// Publish without overwriting a concurrent creation. Keep the lock until the gitfile is published.
+func (l *indexLock) installMissing(resultPath string) error {
+	if err := l.prepare(resultPath); err != nil {
+		return err
+	}
+	return os.Link(l.lockPath, l.indexPath)
+}
+
+func (l *indexLock) replaceWith(resultPath string) error {
+	if err := l.prepare(resultPath); err != nil {
+		return err
 	}
 	if err := os.Rename(l.lockPath, l.indexPath); err != nil {
 		return fmt.Errorf("atomically replace worktree index: %w", err)

@@ -61,25 +61,33 @@ func readRegularFile(path string, maxBytes int64) ([]byte, error) {
 }
 
 func writeNewJSON(path string, value any) error {
+	file, err := createNewJSON(path, value)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func createNewJSON(path string, value any) (*os.File, error) {
 	parentInfo, err := os.Lstat(filepath.Dir(path))
 	if err != nil || parentInfo.Mode()&os.ModeSymlink != 0 || !parentInfo.IsDir() {
-		return fmt.Errorf("%w: control marker parent is unsafe", ErrUnsafeContent)
+		return nil, fmt.Errorf("%w: control marker parent is unsafe", ErrUnsafeContent)
 	}
 	data, err := json.Marshal(value)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	data = append(data, '\n')
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := file.Write(data); err != nil {
 		_ = file.Close()
 		_ = os.Remove(path)
-		return err
+		return nil, err
 	}
-	return file.Close()
+	return file, nil
 }
 
 func requireOwnership(path string, want ownershipMarker) (ownershipMarker, error) {

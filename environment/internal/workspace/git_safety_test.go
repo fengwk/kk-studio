@@ -27,7 +27,7 @@ func TestAtomicSnapshotTransactionFailureDoesNotMoveRefsOrIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	op1 := snapshotRef(threadA, "direct-fail-1")
-	if err := m.writeSnapshotRefs(ctx, sessionA, branchRef(threadA), candidate, strings.Repeat("0", 40), op1, false); err == nil {
+	if err := m.writeSnapshotRefs(ctx, sessionA, threadA, candidate, strings.Repeat("0", 40), op1, false); err == nil {
 		t.Fatal("stale branch update unexpectedly succeeded")
 	}
 	if got := gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "rev-parse", branchRef(threadA)); got != base {
@@ -44,7 +44,7 @@ func TestAtomicSnapshotTransactionFailureDoesNotMoveRefsOrIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "update-ref", op2, otherCommit)
-	if err := m.writeSnapshotRefs(ctx, sessionA, branchRef(threadA), candidate, base, op2, false); err == nil {
+	if err := m.writeSnapshotRefs(ctx, sessionA, threadA, candidate, base, op2, false); err == nil {
 		t.Fatal("create collision unexpectedly succeeded")
 	}
 	if got := gitRaw(t, "", "--git-dir="+m.repoDir(sessionA), "rev-parse", branchRef(threadA)); got != base {

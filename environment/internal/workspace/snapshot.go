@@ -331,15 +331,36 @@ func snapshotRef(threadID int64, operationKey string) string {
 	return "refs/kk-studio/snapshots/" + hex.EncodeToString(sum[:])
 }
 
-// writeSnapshotRefs atomically updates/verifies the Thread branch and creates the operation ref.
-func (m *Manager) writeSnapshotRefs(ctx context.Context, sessionID int64, branchRefName, commit, oldHead, opRef string, verifyOnly bool) error {
+func pendingIndexRef(threadID int64) string {
+	return "refs/kk-studio/index-pending/" + strconv.FormatInt(threadID, 10)
+}
+
+func (m *Manager) requireIndexComplete(ctx context.Context, sessionID, threadID int64) error {
+	commit, pending, err := m.optionalRef(ctx, sessionID, pendingIndexRef(threadID))
+	if err != nil {
+		return err
+	}
+	if pending {
+		return fmt.Errorf("%w: snapshot index recovery required for %s", ErrWorkspaceUnhealthy, commit)
+	}
+	return nil
+}
+
+// Publish the operation and any outstanding index work in the same transaction.
+func (m *Manager) writeSnapshotRefs(ctx context.Context, sessionID, threadID int64, commit, oldHead, opRef string, syncIndex bool) error {
 	var input strings.Builder
-	if verifyOnly {
+	branchRefName := branchRef(threadID)
+	if commit == oldHead {
 		input.WriteString("verify " + branchRefName + " " + oldHead + "\n")
 	} else {
 		input.WriteString("update " + branchRefName + " " + commit + " " + oldHead + "\n")
 	}
 	input.WriteString("create " + opRef + " " + commit + "\n")
+	if syncIndex {
+		input.WriteString("create " + pendingIndexRef(threadID) + " " + commit + "\n")
+	} else {
+		input.WriteString("verify " + pendingIndexRef(threadID) + "\n")
+	}
 	if _, err := m.runGit(ctx, m.root, nil, strings.NewReader(input.String()), 4096,
 		m.bareArgs(sessionID, "update-ref", "--stdin")...); err != nil {
 		return fmt.Errorf("atomic snapshot ref transaction: %w", err)
@@ -373,14 +394,8 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID int64, opera
 		return SnapshotResult{}, fmt.Errorf("%w: Thread branch is missing", ErrWorkspaceUnhealthy)
 	}
 	opRef := snapshotRef(threadID, operationKey)
-	if mapped, ok, err := m.optionalRef(ctx, sessionID, opRef); err != nil {
-		return SnapshotResult{}, err
-	} else if ok {
-		commit, err := m.resolveCommit(ctx, sessionID, mapped)
-		if err != nil {
-			return SnapshotResult{}, err
-		}
-		return SnapshotResult{Commit: commit, ReusedOperation: true}, nil
+	if result, err := m.snapshotReplay(ctx, sessionID, threadID, opRef); err != nil || result.ReusedOperation {
+		return result, err
 	}
 
 	wt := m.threadDir(sessionID, threadID)
@@ -405,8 +420,8 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID int64, opera
 		}
 	}
 	if reusedTree {
-		if err := m.writeSnapshotRefs(ctx, sessionID, branchRef(threadID), commit, head, opRef, true); err != nil {
-			return m.handleSnapshotRefError(ctx, sessionID, opRef, err)
+		if err := m.writeSnapshotRefs(ctx, sessionID, threadID, commit, head, opRef, false); err != nil {
+			return m.handleSnapshotRefError(ctx, sessionID, threadID, opRef, err)
 		}
 		return SnapshotResult{Commit: commit, ReusedTree: true}, nil
 	}
@@ -426,28 +441,54 @@ func (m *Manager) Snapshot(ctx context.Context, sessionID, threadID int64, opera
 			_ = os.Remove(workCopy + ".lock")
 		}
 	}()
-	if err := m.writeSnapshotRefs(ctx, sessionID, branchRef(threadID), commit, head, opRef, false); err != nil {
-		return m.handleSnapshotRefError(ctx, sessionID, opRef, err)
+	if err := m.writeSnapshotRefs(ctx, sessionID, threadID, commit, head, opRef, changed); err != nil {
+		return m.handleSnapshotRefError(ctx, sessionID, threadID, opRef, err)
 	}
 	if changed {
 		if err := indexGuard.replaceWith(workCopy); err != nil {
-			return SnapshotResult{Commit: commit}, fmt.Errorf("snapshot refs committed (%s), index sync needs attention: %w", commit, err)
+			return SnapshotResult{}, errors.Join(fmt.Errorf("snapshot index sync failed: %w", err), m.rollbackRefs(ctx, sessionID, threadID, commit, head, opRef))
+		}
+		input := fmt.Sprintf("verify %s %s\nverify %s %s\ndelete %s %s\n", branchRef(threadID), commit, opRef, commit, pendingIndexRef(threadID), commit)
+		if _, err := m.runGit(ctx, m.root, nil, strings.NewReader(input), 4096, m.bareArgs(sessionID, "update-ref", "--no-deref", "--stdin")...); err != nil {
+			return SnapshotResult{}, fmt.Errorf("%w: snapshot index completion unconfirmed for %s; recovery required: %w", ErrWorkspaceUnhealthy, commit, err)
 		}
 	}
 	return SnapshotResult{Commit: commit}, nil
 }
 
-func (m *Manager) handleSnapshotRefError(ctx context.Context, sessionID int64, opRef string, txErr error) (SnapshotResult, error) {
+// Read the operation first: an observed mapping alone does not prove index publication.
+func (m *Manager) snapshotReplay(ctx context.Context, sessionID, threadID int64, opRef string) (SnapshotResult, error) {
+	mapped, found, err := m.optionalRef(ctx, sessionID, opRef)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	if err := m.requireIndexComplete(ctx, sessionID, threadID); err != nil || !found {
+		return SnapshotResult{}, err
+	}
+	// A rollback removes both refs. Recheck the mapping without taking Git write locks.
+	current, _, err := m.optionalRef(ctx, sessionID, opRef)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	if current != mapped {
+		return SnapshotResult{}, fmt.Errorf("%w: snapshot mapping changed during replay", ErrWorkspaceUnhealthy)
+	}
+	commit, err := m.resolveCommit(ctx, sessionID, mapped)
+	if err != nil {
+		return SnapshotResult{}, err
+	}
+	return SnapshotResult{Commit: commit, ReusedOperation: true}, nil
+}
+
+func (m *Manager) handleSnapshotRefError(ctx context.Context, sessionID, threadID int64, opRef string, txErr error) (SnapshotResult, error) {
 	if ctx.Err() != nil {
 		return SnapshotResult{}, ctx.Err()
 	}
-	// A concurrent creator of opRef is authoritative; never move refs or index again.
-	if existing, found, lookupErr := m.optionalRef(ctx, sessionID, opRef); lookupErr == nil && found {
-		if resolved, resolveErr := m.resolveCommit(ctx, sessionID, existing); resolveErr == nil {
-			return SnapshotResult{Commit: resolved, ReusedOperation: true}, nil
-		}
+	result, err := m.snapshotReplay(ctx, sessionID, threadID, opRef)
+	if result.ReusedOperation {
+		return result, nil
 	}
-	return SnapshotResult{}, txErr
+	return SnapshotResult{}, errors.Join(txErr, err)
 }
 
 func (m *Manager) diffResolved(ctx context.Context, sessionID int64, fromCommit, toCommit string) ([]FileChange, error) {
