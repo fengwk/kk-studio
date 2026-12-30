@@ -321,12 +321,22 @@ func (h *host) reserve(ctx context.Context, plan Plan, operation string, fingerp
 	return turn, true, nil
 }
 
+func (h *host) releaseTurn(id int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.turns, id)
+}
+
 func (h *host) Abort(ctx context.Context, runID int64) (ControlResult, error) {
 	return h.control(ctx, runID, command{Type: "abort"})
 }
 
+func (a QuestionAnswer) validKind() bool {
+	return a.Kind == "answered" || a.Kind == "declined"
+}
+
 func (h *host) Answer(ctx context.Context, runID int64, requestID string, answer QuestionAnswer) (ControlResult, error) {
-	if requestID == "" || (answer.Kind != "answered" && answer.Kind != "declined") {
+	if requestID == "" || !answer.validKind() {
 		return ControlResult{}, errors.New("invalid question answer")
 	}
 	return h.control(ctx, runID, command{Type: "answer", RequestID: requestID, Answer: &answer})

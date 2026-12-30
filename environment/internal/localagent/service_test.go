@@ -212,6 +212,11 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	if _, err := stream.Next(ctx, 4); !errors.Is(err, io.EOF) {
 		t.Fatalf("stream must finish: %v", err)
 	}
+	service.work.Wait()
+	assertTurnReleased(t, host, id)
+	if got := call(start); got.ErrorCode != "" || got.State != exited || got.Terminal == nil || !got.Exit.GetConfirmed() || got.StreamEpoch != epoch {
+		t.Fatalf("start replay after exit: %v", got)
+	}
 	service.StopAdmission()
 	service.Wait()
 	if len(supervisor.specs) != 1 {
@@ -219,16 +224,29 @@ func TestJournalTurnLifecycle(t *testing.T) {
 	}
 }
 
+func assertTurnReleased(t *testing.T, runtimeHost LocalRuntimeHost, id int64) {
+	t.Helper()
+	if _, ok := runtimeHost.(*host).turns[id]; ok {
+		t.Fatal("host retained finished turn")
+	}
+}
+
 type controlCallHost struct {
 	startTestHost
-	calls int
+	calls   int
+	onAbort func()
 }
 
 func (h *controlCallHost) call() (ControlResult, error) {
 	h.calls++
 	return ControlResult{Kind: "accepted"}, nil
 }
-func (h *controlCallHost) Abort(context.Context, int64) (ControlResult, error) { return h.call() }
+func (h *controlCallHost) Abort(context.Context, int64) (ControlResult, error) {
+	if h.onAbort != nil {
+		h.onAbort()
+	}
+	return h.call()
+}
 func (h *controlCallHost) Approve(context.Context, int64, string, string, string) (ControlResult, error) {
 	return h.call()
 }
@@ -261,6 +279,8 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 	blank.GetSteer().Input = "\u00a0"
 	malformed := answer("question")
 	malformed.GetAnswer().AnswerJson = "{"
+	unsupported := answer("question")
+	unsupported.GetAnswer().AnswerJson = `{"kind":"future"}`
 	receipt := steer(execution)
 	receipt.ReceiptOnly = true
 	receiptStopJob := &p.LocalTurnControl{RunId: proto.Int64(run), RequestId: "request", ReceiptOnly: true, Action: &p.LocalTurnControl_StopJob{StopJob: &p.LocalTurnStopJob{ExecutionId: execution, JobId: "job-1"}}}
@@ -290,6 +310,7 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 		{name: "blank input", control: blank, want: "INVALID_INPUT"},
 		{name: "stop without a job", control: stopJob, want: "INVALID_INPUT"},
 		{name: "malformed answer", control: malformed, want: "INVALID_ANSWER"},
+		{name: "unsupported answer", control: unsupported, want: "INVALID_ANSWER"},
 		{name: "run without a live process", control: steer(execution), change: stopped, want: "NOT_ACTIVE"},
 		{name: "ended run", control: abort, change: func(_ *Service, r *journalRecord) { r.Terminal = &p.LocalTurnTerminal{} }, want: "NOT_ACTIVE"},
 		{name: "input over another Daemon instance", control: steer(execution), change: func(_ *Service, r *journalRecord) { r.Authorization.DaemonInstanceId = uuid.New() }, want: "UNKNOWN_EXECUTION"},
@@ -330,7 +351,40 @@ func TestControlRejectedBeforeDelivery(t *testing.T) {
 			if got.ErrorCode != tc.want || got.GetRunId() != tc.control.GetRunId() || got.RequestId != "request" || got.GetExecutionId() != wantExecution || host.calls != tc.calls {
 				t.Fatalf("code=%q execution=%d calls=%d, want %q %d %d", got.ErrorCode, got.GetExecutionId(), host.calls, tc.want, wantExecution, tc.calls)
 			}
+			if tc.control == unsupported {
+				retry := answer("question")
+				retry.RequestId = "corrected"
+				if reply := s.Control(t.Context(), Route{Instance: instance}, retry, true); reply.ErrorCode != "" || reply.ControlReceiptJson == "" || host.calls != 1 {
+					t.Fatalf("corrected answer: %v calls=%d", reply, host.calls)
+				}
+			}
 		})
+	}
+}
+
+func TestAbortReceiptAfterTerminalClearsQuestion(t *testing.T) {
+	h := new(controlCallHost)
+	s := startTestService(t, h, 1)
+	route := Route{uuid.New(), uuid.New()}
+	id, execution := nextTestID(), nextTestID()
+	r := &journalRecord{Authorization: &p.LocalLaunchAuthorization{ControlId: nextTestID(), ExecutionId: execution, DaemonInstanceId: route.Instance}, State: running, Epoch: "epoch", Requests: map[string]requestReceipt{}, Expires: time.Now().Add(time.Hour)}
+	ready := make(chan struct{})
+	close(ready)
+	s.mu.Lock()
+	s.records[id], s.live[id] = r, &liveTurn{ready: ready, revoke: func() {}}
+	s.mu.Unlock()
+	s.observe(id, r, Event{Type: "question", StreamEpoch: r.Epoch, Seq: 1, RequestID: "question"})
+	if r.Question != "question" {
+		t.Fatal("question not pending")
+	}
+	// The host delivers the terminal frame after dispatch but before acknowledging ABORT.
+	h.onAbort = func() {
+		s.observe(id, r, Event{Type: "ended", StreamEpoch: r.Epoch, Seq: 2, Outcome: json.RawMessage(`{"kind":"completed"}`)})
+	}
+	q := &p.LocalTurnControl{RunId: proto.Int64(id), RequestId: "stop", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
+	got := s.Control(t.Context(), route, q, true)
+	if h.calls != 1 || got.ErrorCode != "" || got.ControlReceiptJson == "" || got.State != logicalEnd || got.Terminal == nil || got.QuestionId != "" {
+		t.Fatalf("abort calls=%d receipt=%v", h.calls, got)
 	}
 }
 
