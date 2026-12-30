@@ -44,6 +44,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -183,6 +184,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   @Autowired private JdbcTemplate jdbc;
   @Autowired private EnvironmentDaemonServer daemonServer;
   @Autowired private JdbcClusterNodeRegistry clusterNodes;
+  // Tests starting this singleton must dirty the owner context: stop() is irreversible.
   @Autowired private HarnessWorkDispatcher ownerWorkers;
   @Autowired private GatewayConfiguration ownerGateway;
   @Autowired private HikariDataSource ownerPool;
@@ -201,6 +203,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   private boolean ownerWorkersStarted;
 
   @Test
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
   void independentClientsRaceAndReplayOneTurnAcrossNodes() throws Exception {
     URI owner = startNodes();
     DaemonHost host = provisionDaemon(owner, "turn-replay");
@@ -360,6 +363,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
   }
 
   @Test
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
   void preparesSessionsAndTurnsThroughNonOwnerNode() throws Exception {
     URI ownerOrigin = startNodes();
     URI secondOrigin = secondOrigin();
