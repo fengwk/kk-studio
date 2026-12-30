@@ -6,23 +6,30 @@
 
 ## 卡片模型与直接删除流程
 
-- **所有者与不可变名称**：每张 `Environment` 归创建用户所有（系统管理员无额外特权）。名称创建后不可修改。环境号是部署内稳定的正整数，以正十进制字符串对外传输，用于连接路由和任务亲和性；宿主机按 `<deploymentId>.<environmentId>` 区分不同部署的卡片。部分唯一索引（`where deleted_at is null`）保证未删除卡片在个人名下名称唯一。
-- **删除前先断开连接**：调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 时先锁定所有者名下的卡片并校验版本，再检查在线状态。`CONNECTING` 和 `READY` 在租约期内都阻止删除，成功删除返回 204。离线环境的 ID 仍被用作 `durable_work.route_key` 时直接软删除；路由键不设环境外键，由 Work 的只读接口查验。不存在 Work 引用时按下图尝试物理删除：
+每张 `Environment` 归创建用户所有（系统管理员无额外特权）。名称创建后不可修改。环境号是部署内稳定的正整数，以正十进制字符串对外传输，用于连接路由和任务亲和性；宿主机按 `<deploymentId>.<environmentId>` 区分不同部署的卡片。部分唯一索引（`where deleted_at is null`）保证未删除卡片在个人名下名称唯一。
+
+**并发修改怎么处理？** [卡片服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentService.java)更新配置、签发绑定码或删除时先锁定本人名下未删除的卡片（找不到返回 `404`），再比较 `expectedVersion`。不匹配时[错误响应](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/advice/ProblemAdvice.java)为 `409`，`code` 是 `version_conflict`，`errors` 包含 `expectedVersion` 和 `actualVersion`。应重新读取卡片并核对变更。
+
+配置更新和成功兑换绑定码都会增加版本；仅签发不增加，因此同版本连续签发时只有最后一次的码有效。
+
+调用 `DELETE /api/platform/environments/{id}?expectedVersion=` 通过版本检查后，才判断能否删除：
 
 ```mermaid
 ---
-title: Environment 删除流程
+title: 卡片删除
 ---
 flowchart TD
-  Req["DELETE /environments/{id}"] --> Online{"环境仍在线？"}
-  Online -- "是" --> Reject["拒绝 409 ENVIRONMENT_ONLINE<br>引导先在宿主机卸载断开"]
-  Online -- "否" --> SP["SAVEPOINT 尝试物理删除"]
-  SP -- "无历史引用" --> Phys["物理删除"]
-  SP -- "外键冲突 23503" --> Soft["回滚保存点 → 软删<br>清空凭据 · 释放名称名额"]
-  Phys & Soft --> Emit["广播 environment_deleted<br>发布环境失效领域事件"]
+  Online{"连接仍在线？"} -->|是| Reject["拒绝删除"]
+  Online -->|否| Work{"任务仍依赖环境？"}
+  Work -->|是| Soft["软删除"]
+  Work -->|否| SP["设保存点<br>尝试物理删除"]
+  SP -->|外键冲突| Roll["回滚到保存点"] --> Soft
+  SP -->|成功| Phys["移除卡片行"]
 ```
 
-存在历史会话、定时排期或临时上传等外键引用时，系统自动降级软删除并清空注册令牌与绑定码，从主列表隐藏且立即释放同名名额。提交后广播删除通知断开残留连接并通知 IDE，领域事件监听器在提交后清理共享、暂停排期并停止失权运行。
+租约有效的 `CONNECTING` 和 `READY` 都返回 `409`（`reason = ENVIRONMENT_ONLINE`），须先断开。离线后，[删除事务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java)先通过 Work 只读接口查 `durable_work.route_key`，因为它没有环境外键。尝试物理删除时，只有历史会话、排期、临时上传等导致的外键冲突（`23503`）才转软删除。
+
+两种删除都返回 `204`。软删除保留行，清空注册令牌摘要、绑定码摘要与期限，隐藏卡片并释放名称。事务内登记 `environment_deleted` 通知并发布环境失效事件；提交后断开残留连接、通知 IDE，监听器清理共享、暂停排期并停止失权运行。
 
 ## 在线路由租约、账号停用与宿主配置
 
@@ -34,11 +41,15 @@ flowchart TD
 | 租约令牌 `lease_token` | 每次准入重新生成。就绪、心跳和断开都核对环境 ID、节点 ID 和令牌，旧连接不能续租或释放新连接。 |
 | 账号授权代次 `owner_authorization_epoch` | 准入时在所有者账号共享锁下记录账号的 `authorization_epoch`。路由与续租要求账号启用且两值相等。 |
 
-**连接与重连。** 卡片不存在、已删除或注册凭据无效时拒绝准入（`Rejected`）。凭据有效但所有者停用时返回 `RetryLater`。账号启用后，预期路由代次不匹配会被拒绝；匹配但原租约仍有效且账号代次未变时返回 `RetryLater`。准入成功先进入 `CONNECTING`，就绪后转为 `READY`。
+### 连接与重连
+
+卡片不存在、已删除或注册凭据无效时拒绝准入（`Rejected`）。凭据有效但所有者停用时返回 `RetryLater`。账号启用后，预期路由代次不匹配会被拒绝；匹配但原租约仍有效且账号代次未变时返回 `RetryLater`。准入成功先进入 `CONNECTING`，就绪后转为 `READY`。
 
 正常断开立即释放租约，不留重连宽限期，保留最近一次就绪的宿主信息。若节点失联未释放，单凭节点租约到期不能抢占仍有效的连接。账号停用则会改变账号代次，即使同一毫秒内恢复，原连接也不能继续使用。停用不删除绑定或注册凭据，恢复后 Daemon 可用原凭据重新准入，无需等旧租约到期。各节点收到通知后复核并关闭失效连接；通知丢失时由重新订阅和心跳复核。
 
-**请求发往哪里。** [环境路由查询](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentOwnerRoutes.java)在同一条 SQL 中读取连接并左连节点。卡片必须未删除，账号检查通过，连接的 `lease_until` 必须晚于数据库语句开始时间。执行、IDE 和升级要求 `READY`，只有查询运行快照也接受 `CONNECTING`。
+### 请求发往哪里
+
+[环境路由查询](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/registry/EnvironmentOwnerRoutes.java)在同一条 SQL 中读取连接并左连节点。卡片必须未删除，账号检查通过，连接的 `lease_until` 必须晚于数据库语句开始时间。执行、IDE 和升级要求 `READY`，只有查询运行快照也接受 `CONNECTING`。
 
 - 本机连接无需节点注册记录。转发到其他节点还要求已配置跨节点路由、目标节点租约有效且内部地址可用。查询运行态或启动升级找不到路由、跨节点传输失败或超时时返回 `409 ENVIRONMENT_UNAVAILABLE`。查询运行态限时 5 秒，启动升级限时 15 秒（发布信息探测 10 秒，另留 5 秒给准入、发送与响应）。这不是安装时限。升级请求超时不证明目标节点没有接到命令，先查运行快照再决定是否重试。
 - 普通心跳续租并更新 `last_seen_at` 和 `updated_at`，不发 `environment_changed`。状态或配置错误变化会触发通知，租约自然到期则不会。释放时活跃时间按租约边界截断，不能用记录更新时间判断在线状态。
@@ -48,9 +59,17 @@ flowchart TD
 卡片的备注与 Daemon 配置分别存储在 `description` 和 `config`。所有者通过 `PUT /api/platform/environments/{id}` 提交 `expectedVersion`，也可设置 `relayOnly`：非所有者使用该卡片时，受此策略检查的文件直连和环境间直连禁用，仍可使用中继；涉及两张卡片的直连分别检查源和目标。它不改变执行权、管理权或连接租约。
 
 - **热配置与密钥补丁**：卡片支持在线编辑备注、Bash 路径、代理、全局规则路径、MCP 与 Local Agent 并发上限（`version` 同时作乐观锁与配置版本）。MCP 秘密环境变量与请求头经 `mcpSecretPatch`（`KEEP`/`SET`/`CLEAR`）提交，读取只回传布尔配置态。
-- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。已完成准备的请求固定到当时的 Daemon 实例，先查该实例的 `READY` 连接，再查持有节点的有效内部地址，不能改发到刚接管环境的新实例。所有远程等待都在数据库事务外完成，避免占住连接池。
+- **宿主准备与事务外跨节点路由**：宿主准备（目录与运行时等）及目录列表、技能/规则发现等宿主查询由持有连接的节点执行；请求落在其他节点时，通过环境 RPC 转交；运行态与更新查询也由受管环境域按节点路由。所有远程等待都在数据库事务外完成，避免占住连接池。
 - **Daemon Grant 节点 RPC**：L3 作出授权决策并发起 Grant 同步或吊销；L2 受管环境域的节点 RPC 处理器负责相应跨节点调用。
-- **LSP 在宿主机查询**：Server 只协商 `lsp` 能力，不下发语言服务器配置，也不代理定义查询、工作区符号搜索或 Java 反编译。Builtin 和 Local 的活跃执行通过 `kk-cli lsp` 向本机 Daemon 查询。先用 `kk-cli lsp list` 查看服务状态，再核对主机上的运行时依赖和文件路径。
+
+已完成准备的请求固定到当时的 Daemon 实例。先查该实例的 `READY` 连接，跨节点时再查持有节点的有效内部地址。即使环境号和 Server 节点都没变，也不能改发给新进程。对照[宿主路由](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/preparation/EnvironmentHostRoutes.java)和[节点租约与实例匹配测试](../../../server/platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/environment/preparation/EnvironmentHostRoutesNodeLeaseIntegrationTest.java)，分别检查实例、连接租约与远端节点租约。
+
+### 宿主语言服务
+
+语言服务器协议（LSP）查询不走上述节点转发。Server 协商 `lsp` 能力，不下发语言服务器配置。Builtin 和 Local 的活跃执行通过 `kk-cli lsp` 调用本机 Daemon：
+
+1. 先用 `kk-cli lsp list` 查看服务状态，再核对宿主运行时依赖。[服务管理](../../../environment/cmd/kk-cli/execution_tools.go)对卸载另查环境所有者身份，服务仍在使用时也可拒绝卸载。
+2. 定义查询、工作区符号搜索或 Java 反编译找不到文件时，检查调用方的工作目录（`cwd`）。[CLI 路径解析](../../../environment/cmd/kk-cli/lsp_query.go)在调用端转为绝对路径，不以 Daemon 的启动目录为基准；反编译的 `jdt://` 目标不转为本地路径。
 
 ## 主机软件与平台技能
 

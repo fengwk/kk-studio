@@ -4,6 +4,11 @@
 
 ## 持久化表分层总览
 
+表名决定谁可以写，外键不转移写权。下列路径相对 [Platform 源码](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform)，具体前缀见[归属规则](../../../scripts/dev/verify/repository/rules/tables.mjs)。跨包读表也要遵守分层依赖；`login_session`、`system_identity`、`snowflake_id_worker` 和两组驱动私有表禁止跨包读取。
+
+- L1：节点由 `cluster` 写入，发号槽位归 `persistence/id`。
+- L2：账号归 `account`，设置与传输身份归 `settings`。个人目录按 `provider`、`model`、`agent`、`skill` 前缀分别归 `catalog/provider`、`catalog/model`、`catalog/definition`、`catalog/skill`。因此 `agent_skill` 由 Agent 一侧写入。
+
 ```mermaid
 ---
 title: 管理表
@@ -20,10 +25,10 @@ block-beta
     LS["login_session"]:::info
   end
 
-  SS["L2 · 设置与传输身份（2 表）"]:::info
+  SS["L2 · 设置与传输身份：system_setting、system_identity"]:::info
 
   block:cat["L2 · 个人目录（9 表）"]
-    columns 3
+    columns 2
     C1["provider"]
     C2["model"]
     C3["model_group_member"]
@@ -37,42 +42,23 @@ block-beta
 
 ```
 
+L2 环境归 `environment`，插件归 `pluginhost/persistence`。`storage/persistence` 管理正式对象和会话文件引用，`temp` 管理宿主上传与归档。为何删除回执不会删掉正式文件？下图箭头从带外键的表指向被引用的表。
+
 ```mermaid
 ---
-title: 资源表
+title: 归档依赖
 ---
-block-beta
-  columns 1
-
-  block:env["L2 · 受管环境（2 表）"]
-    columns 2
-    E1["environment"]
-    E2["environment_connection"]
-  end
-
-  block:plg["L2 · 插件宿主（3 表）"]
-    columns 3
-    P1["plugin_configuration"]
-    P2["plugin_credential"]
-    P3["plugin_auth_attempt"]
-  end
-
-  block:store["L2 · 对象存储（6 表）"]
-    columns 2
-    S1["storage_blob"]
-    S2["storage_upload"]
-    S3["storage_image_model_view"]
-    S4["storage_object_cleanup"]
-    S5["session_blob_ref"]
-    S6["storage_file_grant"]
-  end
-
-  block:tmp["L2 · 临时上传（2 表）"]
-    columns 2
-    T1["temp_upload"]
-    T2["temp_upload_archive"]
-  end
+flowchart TD
+  R["临时上传回执"] --> T["目标或消费分支"]
+  R --> E["环境卡片"]
+  A["归档记录"] --> F["会话文件引用"]
+  F --> S["会话"]
+  F --> B["正式文件"]
 ```
+
+[归档记录](#temp_upload_archive)只保留历史回执号，不以它作外键。决定归档存续的是[会话文件引用](#session_blob_ref)，不是[回执](#temp_upload)是否过期。
+
+L3 的 `harness_*` 和 `workspace_checkpoint` 由 `harness/store` 写入，订阅归 `harness/realtime`。驱动私有表分别归 `harness/builtin/store` 和 `harness/local`。
 
 ```mermaid
 ---
@@ -127,6 +113,8 @@ block-beta
 | **L2 临时上传**（2，`platform.temp` 写入） | `temp_upload`、`temp_upload_archive` | 宿主临时文件回执与会话内归档；回执随目标分支或消费分支级联删除，全部回执由过期扫描回收；归档随会话 Blob 引用删除 |
 
 ## 逐表字段结构（47 表）
+
+PK 表示主键，FK 表示外键，CAS 表示比较预期版本后才写入。排查环境可用性时先查[卡片](#environment)，再查[连接](#environment_connection)；排查附件时从[上传预约](#storage_upload)的实际 `blob_id` 追到[正式对象](#storage_blob)，不要直接使用预分配的 `candidate_blob_id`。
 
 ### L2 账号认证（2 表）
 
@@ -324,7 +312,11 @@ block-beta
 
 #### `environment`
 
-普通配置更新不改注册令牌摘要或绑定码。签发绑定码会替换原码摘要并重新计时，成功兑换会写入新注册令牌摘要，同时清空绑定码及其截止时间；软删除清空这三列。`relay_only = true` 只限制非所有者使用 P2P。
+字段表的说明逐字引用 Schema 注释。判断注册令牌何时返回，以[绑定服务](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentService.java)为准：创建卡片和下载安装脚本都不返回注册令牌，只有成功兑换绑定码才返回新令牌明文。
+
+- 普通配置更新不改注册令牌摘要或绑定码。`relay_only = true` 只限制非所有者使用点对点连接（P2P）。
+- 签发绑定码替换原码摘要并重新计时，不增加版本。兑换成功写入新注册令牌摘要，同时清空绑定码及其截止时间。软删除清空这三列。
+- 配置更新、兑换成功、软删除各使 `version` 加一。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -344,6 +336,8 @@ block-beta
 | `updated_at` | `timestamptz(3)` | `NOT NULL`，默认当前时间 | 最后更新时间（毫秒精度），应用侧维护 |
 
 #### `environment_connection`
+
+先按环境号找连接，按 `daemon_instance_id` 核对宿主进程，再看 `cluster_node_id` 决定是否转发。只有跨节点转发才要求有效的节点租约；本机连接仍须通过连接租约和账号授权检查。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -368,6 +362,8 @@ block-beta
 
 #### `storage_blob`
 
+`media_type` 不能单独证明媒体解析成功。探针跳过或解析失败时取对象 Content-Type，缺失或空白用 `application/octet-stream`，宽高与时长为空。
+
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK，`NOT NULL`，正数 | 正式不可变 Blob 标识（同时作 S3 对象键基础） |
@@ -383,7 +379,7 @@ block-beta
 
 #### `storage_file_grant`
 
-正式文件地址 `resource://files/<UUID>` 中的 UUID 是读取令牌，不是数字 `blob_id`。授权表只存令牌摘要并映射到 Blob；读取仍须经过平台鉴权。签发不延长文件保留期，Blob 物理删除时级联清除授权。
+正式文件地址 `resource://files/<UUID>` 中的 UUID 是读取令牌，不是数字 `blob_id`。授权表只存令牌摘要并映射到 Blob；读取仍须经过平台鉴权。签发不延长文件保留期。最后一条会话引用移除时撤销授权，不等 Blob 引用归零；物理删除 Blob 也会级联清除授权。
 
 | 字段 | 类型 | 约束与默认 | 说明 |
 | --- | --- | --- | --- |
@@ -395,9 +391,11 @@ block-beta
 
 `candidate_blob_id` 唯一，但去重后实际绑定的 `blob_id` 可以不同。未进入清理且未过期时，`blob_id` 为空表示 `PENDING`，非空表示 `READY`。过期按 `created_at` 和现行上传有效期判断，与 PUT 签名到期时间分开。主动取消也会设置 `cleanup_requested_at`。清理租约的令牌与截止时间必须同时为空或同时有值。
 
-四个图片尺寸字段必须全为空或全为正整数。
+**上传声明的校验顺序：**
 
-用户直传 `image/*` 时只接受 `image/jpeg`、`image/png`、`image/webp`、`image/gif`、`image/heic`、`image/heif`，四项必填。预约时校验原始像素数不超过 4000 万、上传像素数不超过原始像素数；完成或复用时核对实际 MIME 和上传宽高。声明的 `declared_size_bytes` 非空且不小于 0；规范化后的媒体类型以 `image/` 开头时还必须大于 0 且不超过 100 MiB（104857600 字节），不满足在预约或暂存校验时拒绝；非图片允许 0 字节和超过 100 MiB，完成时超出探针尺寸范围（`<= 0` 或 `> 100 MiB`）按 HEAD 元数据回退而不读取对象正文。服务端暂存图片可省略尺寸，探针结果记在 `storage_blob`，不回填上传声明。
+1. 字节：`declared_size_bytes` 非空且不小于 0。规范化类型以 `image/` 开头时，预约或暂存要求 `0 < sizeBytes <= 100 MiB`（104857600 字节）。非图片允许 0 字节和超过 100 MiB；此时媒体探针只用 HEAD 元数据，不读取正文。
+2. 格式与尺寸：用户直传图片必填原始和上传两组宽高。只要声明尺寸，就必须四项全为正整数，类型为 `image/jpeg`、`image/png`、`image/webp`、`image/gif`、`image/heic` 或 `image/heif`。原始像素数最多 4000 万，上传像素数不得超过原始像素数。
+3. 完成或复用：核对声明的图片类型和上传宽高。服务端暂存可省略尺寸，探测结果记在 `storage_blob`，不回填上传声明。
 
 后台清理候选查询只读列出候选（不写库、不加行锁）：三条互斥分支各自按 `due_at, id` 升序预取 `limit` 条，合并后再按 `due_at, id` 升序截取前 `limit` 条（`expiryCutoff` 按同一上传有效期快照换算）。各分支的 `due_at`、过滤条件与部分索引如下：
 
