@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.chatspace;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -68,10 +69,17 @@ class ChatSpaceScheduleRepository {
         .optional();
   }
 
-  List<ScheduleDefinition> list(Long spaceId) {
+  List<ScheduleDefinition> list(Long spaceId, @Nullable Long from, @Nullable Integer limit) {
     return jdbc.sql(
-            "select " + SCHEDULE_COLUMNS + SCHEDULE_FROM + " where s.space_id=:space order by s.id")
+            "select "
+                + SCHEDULE_COLUMNS
+                + SCHEDULE_FROM
+                + " where s.space_id=:space"
+                + (from == null ? "" : " and s.id > :afterId")
+                + " order by s.id limit :limit")
         .param("space", spaceId)
+        .param("afterId", from)
+        .param("limit", limit)
         .query(this::mapSchedule)
         .list();
   }

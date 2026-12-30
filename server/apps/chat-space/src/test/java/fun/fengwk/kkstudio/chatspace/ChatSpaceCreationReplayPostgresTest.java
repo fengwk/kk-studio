@@ -361,6 +361,10 @@ class ChatSpaceCreationReplayPostgresTest {
         finish.countDown();
       }
       var created = first.get(10, TimeUnit.SECONDS);
+      var trash = context.getBean(ChatSpaceSessions.class);
+      trash.removeCurrent(actor, space, created.sessionId());
+      assertNotFound(() -> sessions.create(actor, space, key, request));
+      trash.restore(actor, space, new ChatSpaceSessions.Restore(created.sessionId(), null));
       var replay = sessions.create(actor, space, key, request);
       assertEquals(created, replay);
       var reserved = target(key, "ACCEPTED");
@@ -797,6 +801,13 @@ class ChatSpaceCreationReplayPostgresTest {
     assertEquals(source.contents(), messageInHistory(receipt.threadId()).contents());
     assertEquals(List.of(source.created().sessionId()), fileHolders(source.blob()));
     assertEquals(1, blobCount(source.blob()));
+    harness.stopRoot(receipt.threadId());
+    var trash = context.getBean(ChatSpaceSessions.class);
+    trash.removeCurrent(actor, space, receipt.sessionId());
+    assertNotFound(() -> sessions.branch(actor, space, source.created().threadId(), key, request));
+    trash.restore(actor, space, new ChatSpaceSessions.Restore(receipt.sessionId(), null));
+    assertEquals(receipt, sessions.branch(actor, space, source.created().threadId(), key, request));
+    assertTrue(harness.getThreadSnapshot(receipt.threadId()).queuedCommands().isEmpty());
     verify(workspace).fork(unresolved, COMMIT);
     verify(workspace).fork(reserved, COMMIT);
     verify(workspace, never()).snapshot(any(), any());
@@ -839,6 +850,42 @@ class ChatSpaceCreationReplayPostgresTest {
     }
     verify(workspace).prepare(reserved);
     verify(workspace, times(3)).inspect(reserved);
+  }
+
+  @Test
+  void lostSnapshotReplyWithoutCheckoutIntentCannotBeTakenOver() {
+    var source = sourceWithFile(WorkspaceMode.MANAGED);
+    var key = UUID.randomUUID();
+    var request =
+        new ChatSpaceBranchCreateDTO(
+            "Current files",
+            null,
+            source.cut(),
+            agent,
+            List.of(new ResourceDTO(source.token().toString(), "file.txt", null, null)),
+            true);
+    doThrow(EnvironmentHostQueries.unavailable("Lost snapshot reply"))
+        .when(workspace)
+        .snapshot(any(), any());
+    assertReason(
+        EnvironmentHostQueries.HOST_PREPARATION_UNAVAILABLE,
+        () -> sessions.branch(actor, space, source.created().threadId(), key, request));
+    var reserved = target(key, "PREPARING");
+    assertTrue(
+        jdbc.sql(
+                "select checkout_environment_id is null from chat_space_creation where thread_id=?")
+            .param(reserved.threadId())
+            .query(Boolean.class)
+            .single());
+    expire(key);
+    assertReason(
+        "CREATION_IN_PROGRESS",
+        () -> sessions.branch(actor, space, source.created().threadId(), key, request));
+    assertEquals(reserved, target(key, "PREPARING"));
+    assertTrue(harness.findThreadState(reserved.threadId()).isEmpty());
+    verify(workspace).snapshot(any(), any());
+    verify(workspace, never()).fork(any(), any());
+    verify(workspace, never()).inspect(reserved);
   }
 
   @Test

@@ -214,9 +214,7 @@ public class ChatSpaceSessionCreation {
                           hash,
                           null,
                           mode == WorkspaceMode.MANAGED ? environment : null);
-                  if (reservation.state() == State.ACCEPTED) {
-                    requireVisible(reservation);
-                  } else {
+                  if (reservation.state() != State.ACCEPTED) {
                     requireGroup(space, request.groupId());
                   }
                   Long environmentOwner =
@@ -416,7 +414,6 @@ public class ChatSpaceSessionCreation {
                               ? directory.environmentId()
                               : null);
                   if (reservation.state() == State.ACCEPTED) {
-                    requireVisible(reservation);
                     var branchThread = reservation.threadId();
                     var existing =
                         harness
@@ -899,20 +896,6 @@ public class ChatSpaceSessionCreation {
 
   void requireGroup(Long space, @Nullable Long group) {
     ChatSpaceGroups.resolve(jdbc, space, group);
-  }
-
-  private void requireVisible(Reservation reservation) {
-    if (!jdbc.sql(
-            """
-        select exists(select 1 from chat_space_session i join chat_space_group g on g.id = i.group_id
-        where i.space_id = :space and i.session_id = :session and g.kind <> 'TRASH')
-        """)
-        .param("space", reservation.spaceId())
-        .param("session", reservation.sessionId())
-        .query(Boolean.class)
-        .single()) {
-      throw ChatSpaceService.notFound();
-    }
   }
 
   private void abort(Reservation reservation, DomainException failure) {

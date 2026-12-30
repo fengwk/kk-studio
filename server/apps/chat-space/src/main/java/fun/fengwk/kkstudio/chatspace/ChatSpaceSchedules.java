@@ -68,8 +68,14 @@ public class ChatSpaceSchedules {
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ChatSpaceScheduleDTO> list(Long actor, Long spaceId) {
+    return list(actor, spaceId, null, null);
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  List<ChatSpaceScheduleDTO> list(
+      Long actor, Long spaceId, @Nullable Long from, @Nullable Integer limit) {
     spaces.requireMember(actor, spaceId);
-    return repository.list(spaceId).stream().map(ScheduleMappings::toDto).toList();
+    return repository.list(spaceId, from, limit).stream().map(ScheduleMappings::toDto).toList();
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
