@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
@@ -21,6 +23,21 @@ import java.util.UUID;
 class IdeMuxHttpServletRequestTest {
   private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
+
+  @Test
+  void relativeWorkerScopeMatchesLocalView() {
+    var local = new MockHttpServletRequest();
+    String base = IdeDataPaths.viewBase(local, ENV, VIEW);
+    local.setRequestURI(base + "nested/sw.js");
+    var mux = request("http", "localhost", 80, "/nested/sw.js", null, Map.of(), new byte[0]);
+    for (var source : List.of(local, mux)) {
+      var response = new MockHttpServletResponse();
+      String header = "Service-Worker-Allowed";
+      IdeDataHeaderPolicy.applyResponseHeaders(
+          200, Map.of(header, List.of("./child/")), source, response, ENV, VIEW);
+      assertEquals(base + "nested/child/", response.getHeader(header));
+    }
+  }
 
   @Test
   void exposesHttpMetadataHeadersCookiesAndDecodedParameters() {
@@ -47,10 +64,11 @@ class IdeMuxHttpServletRequestTest {
     assertEquals(0, request.getRemotePort());
     assertEquals(-1, request.getContentLength());
     assertEquals(-1L, request.getContentLengthLong());
-    assertEquals("/files", request.getRequestURI());
-    assertEquals("/files", request.getServletPath());
+    String path = IdeDataPaths.viewBase(request, ENV, VIEW) + "files";
+    assertEquals(path, request.getRequestURI());
+    assertEquals(path, request.getServletPath());
     assertEquals("", request.getContextPath());
-    assertEquals("https://[2001:db8::1]/files", request.getRequestURL().toString());
+    assertEquals("https://[2001:db8::1]" + path, request.getRequestURL().toString());
     assertEquals("a=one+two&a=three%2Ffour&empty=&flag", request.getQueryString());
     assertEquals("one two", request.getParameter("a"));
     assertArrayEquals(new String[] {"one two", "three/four"}, request.getParameterValues("a"));
@@ -77,7 +95,9 @@ class IdeMuxHttpServletRequestTest {
             null,
             Map.of("Cookie", List.of("other=value")),
             new byte[] {1, 2, 3});
-    assertEquals("http://ide.test:8080/", request.getRequestURL().toString());
+    assertEquals(
+        "http://ide.test:8080" + IdeDataPaths.viewBase(request, ENV, VIEW),
+        request.getRequestURL().toString());
     assertFalse(request.isSecure());
     assertNull(request.getQueryString());
     assertTrue(enumeration(request.getParameterNames()).isEmpty());

@@ -157,6 +157,7 @@ final class IdeMuxHttpProtocol {
     out.writeShort(headers.size());
     for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
       if (!IdeDataHeaderPolicy.isValidHeaderName(entry.getKey())
+          || entry.getValue().isEmpty()
           || entry.getValue().size() > MAX_HEADER_VALUES) {
         throw new IOException("Invalid IDE HTTP headers");
       }

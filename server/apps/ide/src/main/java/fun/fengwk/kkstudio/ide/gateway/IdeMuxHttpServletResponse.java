@@ -74,7 +74,12 @@ final class IdeMuxHttpServletResponse extends HttpServletResponseWrapper {
   @Override
   public void addHeader(String name, String value) {
     if (!committed && value != null) {
-      headers.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+      List<String> values = findValues(name);
+      if (values.isEmpty()) {
+        values = new ArrayList<>();
+        headers.put(name, values);
+      }
+      values.add(value);
     }
   }
 

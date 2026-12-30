@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -41,6 +40,7 @@ class IdeGatewayBoundaryJettyTest {
 
   private Server server;
   private ServerConnector studioConnector;
+  private ServerConnector ideConnector;
   private int idePort;
   private ClassLoader previousContextLoader;
   private URLClassLoader fixtureClassLoader;
@@ -59,13 +59,12 @@ class IdeGatewayBoundaryJettyTest {
         new URLClassLoader(new URL[] {resources.toUri().toURL()}, previousContextLoader);
     Thread.currentThread().setContextClassLoader(fixtureClassLoader);
 
-    try (ServerSocket reserved = new ServerSocket(0)) {
-      idePort = reserved.getLocalPort();
-    }
     server = new Server();
-    ServerConnector ideConnector = new ServerConnector(server);
+    ideConnector = new ServerConnector(server);
     ideConnector.setHost("127.0.0.1");
-    ideConnector.setPort(idePort);
+    ideConnector.setPort(0);
+    ideConnector.open();
+    idePort = ideConnector.getLocalPort();
     server.addConnector(ideConnector);
     studioConnector = new ServerConnector(server);
     studioConnector.setHost("127.0.0.1");
@@ -101,6 +100,9 @@ class IdeGatewayBoundaryJettyTest {
         server.stop();
       }
     } finally {
+      if (ideConnector != null) {
+        ideConnector.close();
+      }
       Thread.currentThread().setContextClassLoader(previousContextLoader);
       if (fixtureClassLoader != null) {
         fixtureClassLoader.close();

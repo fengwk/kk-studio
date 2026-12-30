@@ -297,6 +297,7 @@ public class IdeGatewayDataPlane {
           error.getClass().getSimpleName());
       IdeDataHeaderPolicy.transferFailed(response, HttpServletResponse.SC_BAD_GATEWAY, error);
     } finally {
+      boolean interrupted = Thread.interrupted();
       pumpStopping.set(true);
       try {
         exchange.close();
@@ -305,6 +306,9 @@ public class IdeGatewayDataPlane {
       }
       pumpThread.interrupt();
       awaitPumpStopped(pumpThread);
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 
@@ -405,6 +409,9 @@ public class IdeGatewayDataPlane {
               command -> Thread.ofVirtual().start(command))
           .get(IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     } catch (Exception error) {
+      if (error instanceof InterruptedException) {
+        Thread.currentThread().interrupt();
+      }
       log.info(
           "local tunnel response headers failed; phase=LOCAL_TUNNEL_RESPONSE_HEADERS;"
               + " environmentId={}; viewId={}; exception={}",

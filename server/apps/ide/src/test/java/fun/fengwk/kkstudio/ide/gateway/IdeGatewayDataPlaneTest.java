@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -21,6 +22,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
@@ -54,8 +56,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.lang.reflect.Proxy;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -71,6 +77,7 @@ import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -486,7 +493,7 @@ class IdeGatewayDataPlaneTest {
   }
 
   @Test
-  void localHttpLargeResponseStreamingBoundedMemory() throws Exception {
+  void localHttpWritesFirstChunkBeforeReadingRest() throws Exception {
     EnvironmentOwnerRoutes registry = localRegistry();
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
@@ -516,7 +523,9 @@ class IdeGatewayDataPlaneTest {
 
     AtomicInteger bytesReceived = new AtomicInteger();
     HttpServletResponse res = mock(HttpServletResponse.class);
-    ServletOutputStream slowOut =
+    int chunkSize = 16 * 1024;
+    var firstWritten = new CompletableFuture<Void>();
+    ServletOutputStream browserOut =
         new ServletOutputStream() {
           @Override
           public boolean isReady() {
@@ -528,22 +537,19 @@ class IdeGatewayDataPlaneTest {
 
           @Override
           public void write(int b) {
-            bytesReceived.incrementAndGet();
+            write(new byte[] {(byte) b}, 0, 1);
           }
 
           @Override
           public void write(byte[] b, int off, int len) {
-            bytesReceived.addAndGet(len);
-            try {
-              Thread.sleep(1); // simulate slow consumer
-            } catch (InterruptedException ignored) {
+            if (bytesReceived.addAndGet(len) >= chunkSize) {
+              firstWritten.complete(null);
             }
           }
         };
-    when(res.getOutputStream()).thenReturn(slowOut);
+    when(res.getOutputStream()).thenReturn(browserOut);
 
     int totalChunks = 50;
-    int chunkSize = 16 * 1024; // 800 KB total
     CompletableFuture<Void> daemonSide =
         startDaemonSide(
             tunnel,
@@ -552,16 +558,21 @@ class IdeGatewayDataPlaneTest {
                   FakeIdeExchange.response(
                       200, Map.of("Content-Type", List.of("application/octet-stream"))));
               byte[] chunk = new byte[chunkSize];
-              for (int i = 0; i < totalChunks; i++) {
-                exchange
-                    .fakeStream()
-                    .peer()
-                    .write(ByteBuffer.wrap(chunk))
-                    .toCompletableFuture()
-                    .join();
+              try {
+                for (int i = 0; i < totalChunks; i++) {
+                  exchange
+                      .fakeStream()
+                      .peer()
+                      .write(ByteBuffer.wrap(chunk))
+                      .toCompletableFuture()
+                      .join();
+                  if (i == 0) {
+                    firstWritten.orTimeout(5, TimeUnit.SECONDS).join();
+                  }
+                }
+              } finally {
+                exchange.fakeStream().peer().endOutput();
               }
-              // 半关闭只负责让网关读到 EOF，不能等它的完成结果。
-              exchange.fakeStream().peer().endOutput();
             });
 
     String rawPathAndQuery = "/large-file.bin?workspace=%2Fworkspace";
@@ -1140,29 +1151,47 @@ class IdeGatewayDataPlaneTest {
     }
   }
 
+  private IdeGatewayDataPlane localPlane(EnvironmentIdeStream tunnel, IdeGatewayOrigins config) {
+    var tunnels = mock(EnvironmentIdeStreams.class);
+    when(tunnels.local(ENV)).thenReturn(Optional.of(tunnel));
+    when(tunnel.identity()).thenReturn(IDENTITY);
+    return new IdeGatewayDataPlane(
+        localRegistry(),
+        tunnels,
+        browserAuthorizer(),
+        provenSessionHandler(),
+        mock(IdeRemoteDataPlaneForwarder.class),
+        config,
+        streamAuthorization);
+  }
+
+  @Test
+  void invalidStaticVersionPreventsDocumentOpen(@TempDir Path dir) throws Exception {
+    Files.writeString(
+        dir.resolve("kk-studio-managed-runtime.json"), "{\"codeServerVersion\":\"bad/version\"}");
+    var previous = Thread.currentThread().getContextClassLoader();
+    IdeGatewayOrigins config;
+    try (var loader = new URLClassLoader(new URL[] {dir.toUri().toURL()}, previous)) {
+      Thread.currentThread().setContextClassLoader(loader);
+      config = new IdeGatewayOrigins("http://localhost");
+    } finally {
+      Thread.currentThread().setContextClassLoader(previous);
+    }
+    var tunnel = mock(EnvironmentIdeStream.class);
+    var plane = localPlane(tunnel, config);
+    var req = browserRequest();
+    when(req.getMethod()).thenReturn("GET");
+    when(req.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
+    var res = mock(HttpServletResponse.class);
+    plane.handleBrowserTraffic(ENV, VIEW, "/?workspace=%2Fworkspace", req, res);
+    verify(res).sendError(503);
+    verify(tunnel, never()).open(any());
+  }
+
   @Test
   void localHttpHeadRequestReturnsWithoutBody() throws Exception {
-    EnvironmentOwnerRoutes registry = localRegistry();
-    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
-
-    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
-    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
-
-    IdeDataViewAuthorizer authorizer = browserAuthorizer();
-    when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
-        .thenReturn(
-            Optional.of(
-                new IdeDataViewAuthorizer.IdeDataViewAccess(
-                    IDENTITY, VIEW, 1L, Set.of("/workspace"))));
-
-    IdeBrowserSessionHandler sessionHandler = provenSessionHandler();
-    IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
-
-    IdeGatewayDataPlane dataPlane =
-        new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, origins, streamAuthorization);
-
-    // 1. HEAD request returns without writing body
+    var tunnel = mock(EnvironmentIdeStream.class);
+    var dataPlane = localPlane(tunnel, origins);
     HttpServletRequest headReq = browserRequest();
     when(headReq.getMethod()).thenReturn("HEAD");
     when(headReq.getContextPath()).thenReturn("");
@@ -1170,13 +1199,20 @@ class IdeGatewayDataPlaneTest {
     when(headReq.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
     HttpServletResponse headRes = mock(HttpServletResponse.class);
 
-    CompletableFuture<Void> headDaemonSide =
-        startDaemonSide(
-            tunnel, exchange -> exchange.respond(FakeIdeExchange.response(200, Map.of())));
+    var exchange = mock(EnvironmentIdeStream.Exchange.class);
+    when(tunnel.open(any())).thenReturn(exchange);
+    when(exchange.readResponse()).thenReturn(FakeIdeExchange.response(200, Map.of()));
+    when(exchange.read())
+        .thenReturn(CompletableFuture.completedFuture(ByteBuffer.wrap(new byte[] {1})))
+        .thenReturn(CompletableFuture.completedFuture(null));
+    when(exchange.endOutput()).thenReturn(CompletableFuture.completedFuture(null));
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/file.txt", headReq, headRes);
-    awaitDaemonSide(headDaemonSide);
     verify(headRes).setStatus(200);
+    verify(exchange, never()).read();
+    verify(exchange).close();
+    verify(headRes, never()).getOutputStream();
+    verify(headRes, never()).sendError(any(Integer.class));
   }
 
   @Test
@@ -1338,6 +1374,76 @@ class IdeGatewayDataPlaneTest {
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/file.txt", req, res);
 
     verify(res).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+  }
+
+  @Test
+  void interruptedHeaderWaitClosesExchangeAndStopsPump() throws Exception {
+    var tunnel = mock(EnvironmentIdeStream.class);
+    var plane = localPlane(tunnel, origins);
+    var req = browserRequest();
+    when(req.getMethod()).thenReturn("POST");
+    when(req.getHeader("Origin")).thenReturn("http://localhost");
+    when(req.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+    when(req.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
+    when(req.getContentLengthLong()).thenReturn(1L);
+    var input = mock(ServletInputStream.class);
+    when(req.getInputStream()).thenReturn(input);
+    var pump = new CompletableFuture<Thread>();
+    var release = new CompletableFuture<Void>();
+    when(input.read(any(byte[].class)))
+        .thenAnswer(
+            call -> {
+              pump.complete(Thread.currentThread());
+              try {
+                release.get(5, TimeUnit.SECONDS);
+              } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+              }
+              return -1;
+            });
+    var exchange = mock(EnvironmentIdeStream.Exchange.class);
+    when(tunnel.open(any())).thenReturn(exchange);
+    var reading = new CompletableFuture<Thread>();
+    var closed = new CompletableFuture<Void>();
+    when(exchange.readResponse())
+        .thenAnswer(
+            call -> {
+              reading.complete(Thread.currentThread());
+              closed.get(5, TimeUnit.SECONDS);
+              throw new IOException("closed");
+            });
+    doAnswer(
+            call -> {
+              closed.complete(null);
+              return null;
+            })
+        .when(exchange)
+        .close();
+    var res = mock(HttpServletResponse.class);
+    var result =
+        new FutureTask<Boolean>(
+            () -> {
+              plane.handleBrowserTraffic(ENV, VIEW, "/upload", req, res);
+              assertFalse(pump.getNow(Thread.currentThread()).isAlive());
+              return Thread.currentThread().isInterrupted();
+            });
+    Thread caller = Thread.startVirtualThread(result);
+    try {
+      pump.get(5, TimeUnit.SECONDS);
+      Thread reader = reading.get(5, TimeUnit.SECONDS);
+      caller.interrupt();
+      boolean interrupted = result.get(5, TimeUnit.SECONDS);
+      verify(res).sendError(502);
+      verify(exchange).close();
+      verify(input).close();
+      assertTrue(reader.join(Duration.ofSeconds(5)));
+      assertTrue(interrupted);
+    } finally {
+      release.complete(null);
+      closed.complete(null);
+      caller.interrupt();
+      caller.join(5000);
+    }
   }
 
   @Test
