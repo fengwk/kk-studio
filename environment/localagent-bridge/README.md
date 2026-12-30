@@ -11,7 +11,7 @@ stdin/stdout 每行一个 UTF-8 JSON 对象，stderr 仅用于诊断。每条命
 - 恢复必须返回请求的会话 ID。仅 `start` 指定了 `nativeSessionId` 且 `freshSessionPrefix` 为字符串时，恢复失败才尝试新建一次。新会话把非空前缀与输入用两个换行拼接。输入派发后不重发。会话未打开时首帧就是失败的 `ended`（`session_open_failed`）。
 - 仅 Claude 接受 `nativeAgent`，指定后 `launchArgs` 不能再含 `--agent` 或 `--agent=…`。运行时明确拒绝的非空启动参数或追加系统提示会导致打开失败。Factory 和 Grok 恢复会话时沿用会话保存的提示，不重复传入追加提示。
 
-控制命令为 `abort`、`steer{requestId,input}`、`stop_job{jobId}`、`answer{requestId,answer}`、`approve{requestId,decision,reason}`（`decision` 为 `allow` 或 `deny`）。等待期间通过 OAR `deliver` 投递追加输入；停止全部任务后才关闭会话。不支持的控制显式返回 `unsupported`；无法确认命令是否到达时返回 `unknown`，不自动重试。
+控制命令为 `abort`、`steer{requestId,input}`、`stop_job{jobId}`、`answer{requestId,answer}`、`approve{requestId,decision,reason}`（`decision` 为 `allow` 或 `deny`）。运行或等待期间，`steer` 都通过 OAR `deliver` 投递追加输入，使用独立的 `inputId` 关联原生回执；停止全部任务后才关闭会话。不支持的控制显式返回 `unsupported`；无法确认命令是否到达时返回 `unknown`，不自动重试。
 
 除 `result` 外，所有帧含 `type`、`streamEpoch`、从 1 连续递增的 `seq`。
 
@@ -42,7 +42,7 @@ OAR `task_*` 事件是任务事实。pi 另外读取工具结果 `details.job`�
 
 任务缓存只保存在本次桥接进程内存中：前台/ambient 晋升元数据与近期终态缓存各最多 **1024** 项，全部存活、缓存与淘汰标记身份合计最多 **65536** 个。缓存字段、淘汰与重新接纳规则、`stop_job` 分支和会话结束的定稿顺序统一见[Environment 规格中的桥接任务身份与终态去重](../../docs/environment/spec.md#运行时与能力引擎限额)；停止全部任务（含两小时空闲超时）与剩余任务定稿都按存活任务顺序逐项执行。
 
-主步骤结束后，有存活任务则输出 `waiting` 并保持会话；没有任务但有未消费回执或尚未生效的追加输入时，共用一个最多 5 秒的宽限；否则结束。`deliver` 尚未返回时暂停宽限计时。宽限内恢复原生回合或出现新步骤则继续执行；到期先关闭当前步骤，对已经接收的追加输入输出 `input` 帧，再结束；结果未知的输入不补发 `input`（控制回执保持 `unknown`）。新模型步骤消费回执，取消任务不产生待消费回执。仅等待后台任务时启用两小时无原生事件上限：进入等待时启动，每个原生事件重置，恢复执行时取消，再次等待重新计时；超时先逐项输出剩余任务的终态，再结束会话。运行中的工具和未答问卷没有此上限，由用户停止。时限可通过 `serve` 的测试选项注入。
+主步骤结束后，有存活任务则输出 `waiting` 并保持会话；没有任务但有未消费回执或尚未生效的追加输入时，共用一个最多 5 秒的宽限；否则结束。`deliver` 尚未返回时暂停宽限计时。宽限内恢复原生回合或出现新步骤则继续执行；到期先关闭当前步骤，对已经接收的追加输入输出 `input` 帧，再结束；结果未知的输入不补发 `input`（控制回执保持 `unknown`）。新模型步骤消费回执，取消任务不产生待消费回执。仅等待后台任务时启用两小时无原生事件上限：进入等待时启动，每个原生事件重置。有待审批请求时暂停计时，审批处理后若仍在等待则重新计时。恢复执行时取消，再次等待重新计时；超时先逐项输出剩余任务的终态，再结束会话。运行中的工具和未答问卷没有此上限，由用户停止。时限可通过 `serve` 的测试选项注入。
 
 Codex 子会话没有任务事件时，以子会话自己的开始与结束事件判断是否仍在运行。主步骤结束后仍在运行的子会话显示为不可单独停止的 `SUBAGENT` 任务。子 Agent 过程帧仅供查看，不参与收敛判断；每个子 Agent 最多 1 MiB，每次运行最多 4 MiB、64 个子 Agent，达到上限后只更新状态并标记 `truncated`。
 

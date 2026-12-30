@@ -233,6 +233,7 @@ function collectProbeFailures(evidence) {
     for (const name of IDE_CHECKS) {
       if (ide[name]?.ok !== true) failures.push(`ide ${label} ${name}: ${ide[name]?.error || ide[name]?.status || 'not-run'}`);
     }
+    if (ide.savedOnDisk !== true) failures.push(`ide ${label} savedOnDisk: edited line not verified`);
     if (ide.cleanupError) failures.push(`ide ${label} cleanup: ${ide.cleanupError}`);
   }
   return failures;

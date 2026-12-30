@@ -40,18 +40,18 @@ Daemon 不会在断连重连后重放 Studio 调用。只有提供幂等键并�
 | 命令 | 作用域与结果 |
 | --- | --- |
 | `space show` | 查看当前空间、公开分支所在目录及 Agent、环境的定位窗口、当前工作区模式和路径。窗口带省略计数，不是完整列表。 |
-| `space list [TARGET] [--from ID] [--limit N]` | 列出显式指定的集合或可见分组、会话的直接条目。`topics` 从目录顶部开始，会话下列公开分支。环境列表含在线状态。不带 `TARGET` 会因 CLI 补入的分页参数被服务端拒绝；可用 `space show` 查看集合。 |
+| `space list [TARGET] [--from ID] [--limit N]` | 不带 `TARGET` 只列 `topics`、`agents`、`environments` 三个集合名，不接受分页。指定集合、分组或会话时列直接条目。`topics` 从目录顶部开始，会话下只列公开分支。环境列表含在线状态。 |
 | `space info ID` | 按 `list` / `find` 返回的 ID 查看当前空间内可见资源详情；Agent、环境可包含所有者和共享信息，不返回凭据。 |
 | `space find NAME [--in TARGET] [--from ID] [--limit N]` | 按名称做不区分大小写的子串匹配；不传 `--in` 时搜索本空间目录和可见资产，指定分组则搜索其子树。 |
 
-`TARGET` 可用 `topics`、`agents`、`environments`，或同空间可见分组、会话的数字 ID。帮助列出的 `root` 在 `space list` / `space find --in` 会被服务端拒绝，查目录顶部用 `topics`。分页默认 20，范围 1–100；继续使用响应的 `nextFrom`，不要换搜索词或范围。锚点须仍匹配原查询，否则返回 `UNAVAILABLE`。页大小还受 64 KiB 上限约束，响应的 `budgetLimited` 表明按字节缩短。
+`TARGET` 可用 `topics`、`agents`、`environments`，或同空间可见分组、会话的数字 ID。`root` 是写入时的父级标记，不是集合名。分页默认 20，范围 1–100；继续使用响应的 `nextFrom`，不要换搜索词或范围。锚点须仍匹配原查询，否则返回 `UNAVAILABLE`。页大小还受 64 KiB 上限约束，响应的 `budgetLimited` 表明按字节缩短。
 
 ### 1.2 `user` — 查看个人资产
 
 | 命令 | 结果 |
 | --- | --- |
 | `user info` | 当前执行用户的账号信息。 |
-| `user list [TARGET] [--from ID] [--limit N]` | 指定 `agents` 或 `environments` 列本人所有的该类资产。不带主体会因 CLI 补入的分页参数被服务端拒绝。 |
+| `user list [TARGET] [--from ID] [--limit N]` | 不带主体只列 `agents` 和 `environments` 两个集合名，不接受分页。指定集合时列本人所有的该类资产。 |
 | `user inspect ID` | 查看本人所有的指定 Agent 或环境，不读取他人共享的资产。 |
 | `user find NAME [--in TARGET] [--from ID] [--limit N]` | 按名称查找本人资产，缺省搜索两类；分页同 `space`。 |
 

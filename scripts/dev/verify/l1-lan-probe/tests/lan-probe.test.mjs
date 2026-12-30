@@ -14,9 +14,12 @@ const { collectProbeFailures } = browserModule.default ?? browserModule
 
 function passingEvidence() {
   const checks = Object.fromEntries(['twoTabs', 'websocket', 'sha256', 'rtc'].map((name) => [name, { ok: true }]))
-  const ide = () => Object.fromEntries(
-    ['load', 'secureContext', 'openEditSave', 'search', 'terminal', 'refresh', 'webview'].map((name) => [name, { ok: true }]),
-  )
+  const ide = () => ({
+    savedOnDisk: true,
+    ...Object.fromEntries(
+      ['load', 'secureContext', 'openEditSave', 'search', 'terminal', 'refresh', 'webview'].map((name) => [name, { ok: true }]),
+    ),
+  })
   return {
     synthetic: { bridge: { checks: structuredClone(checks) }, localhost: { checks: structuredClone(checks) } },
     ide: { bridge: ide(), localhost: ide() },
@@ -43,6 +46,14 @@ test('collectProbeFailures flags failed, not-run, or missing checks and run erro
   const ideFailure = passingEvidence()
   ideFailure.ide.bridge.terminal = { ok: false, status: 'failed', error: 'marker missing' }
   assert.ok(collectProbeFailures(ideFailure).some((line) => line.includes('bridge') && line.includes('terminal')))
+
+  const unconfirmedSave = passingEvidence()
+  unconfirmedSave.ide.bridge.savedOnDisk = false
+  delete unconfirmedSave.ide.localhost.savedOnDisk
+  assert.deepEqual(collectProbeFailures(unconfirmedSave), [
+    'ide bridge savedOnDisk: edited line not verified',
+    'ide localhost savedOnDisk: edited line not verified',
+  ])
 
   const missingLabel = passingEvidence()
   missingLabel.ide.localhost = undefined
