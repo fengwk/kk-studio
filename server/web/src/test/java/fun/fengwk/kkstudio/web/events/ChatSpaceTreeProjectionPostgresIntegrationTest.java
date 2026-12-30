@@ -169,18 +169,22 @@ class ChatSpaceTreeProjectionPostgresIntegrationTest extends StudioNodeTestSuppo
           assertTrue(pendingWrite.await(10, TimeUnit.SECONDS));
           awaitFence(fences);
           assertTrue(hints.isEmpty(), "an open transaction must not publish invalidations");
-          // The two transactions touch different group IDs. The subscriber must still see the
-          // committed peer write while the first transaction holds its row lock.
-          peerDirectory.renameGroup(memberId, space, new Rename(second.id(), "Committed", "B"));
-          assertGroupDelta(owner, space, FIRST, second.id(), "Committed");
-          assertGroupDelta(member, space, FIRST, second.id(), "Committed");
-          assertEquals(space.toString(), hints.poll(10, TimeUnit.SECONDS));
+          // Directory writes lock the space. Another space must still publish across nodes.
+          var concurrent =
+              directory.createGroup(memberId, privateSpace, new CreateGroup(null, "Concurrent"));
+          assertGroupDelta(unrelated, privateSpace, FIRST, concurrent.id(), "Concurrent");
+          assertEquals(privateSpace.toString(), hints.poll(10, TimeUnit.SECONDS));
         } finally {
           releaseWrite.countDown();
           rollback.get(10, TimeUnit.SECONDS);
         }
         awaitFence(fences);
         assertTrue(hints.isEmpty(), "rollback must not publish an invalidation");
+
+        peerDirectory.renameGroup(memberId, space, new Rename(second.id(), "Committed", "B"));
+        assertGroupDelta(owner, space, FIRST, second.id(), "Committed");
+        assertGroupDelta(member, space, FIRST, second.id(), "Committed");
+        assertEquals(space.toString(), hints.poll(10, TimeUnit.SECONDS));
 
         spaces.removeMember(ownerId, space, memberId);
         assertDenied(next(member), TREE, space, FIRST);
