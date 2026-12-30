@@ -11,6 +11,7 @@
 
 | 装配域 | 职责与运行参数 |
 | --- | --- |
+| **部署身份与取号** | 从数据库读取 `system_identity.deployment_id`；依赖数据库初始化的 `snowflakeIdGenerator` 在生产管理员初始化之前取得有效工作槽窗口。启动无可用窗口时失败；运行期无有效窗口时拒绝发号。关闭生成器停止续租和发号 |
 | **插件目录与实例缓存** | 冻结启动期插件目录；按 `(ownerUserId, pluginId)` 有界缓存实例，最多缓存 **128** 个实例、空闲超时 **5 分钟**，每 **1 分钟**回收空闲实例；监听 `plugin_changed` 仅唤醒凭据刷新 |
 | **执行内核与驱动装配** | 装配 Builtin / Local 双驱动、持久化与锁、内置工具目录、插件资源网关、执行处理器、租约心跳、退出确认日志、本地优先实时总线与 Daemon 会话监听（异实例接管时令旧 IDE 代次返回空正文 HTTP 409） |
 | **产品调度与监听** | 装配 ChatSpace 定时排期调度器、双通道 PostgreSQL LISTEN 与事件分发保护；订阅 `system_settings_changed` 回读并更新共享快照，本节点 Daemon 服务端通过快照提供方按需读取最新设置 |
@@ -19,18 +20,18 @@
 
 - **生命周期相位**：Spring 按相位从大到小停止，启动顺序相反。空间排期调度为 `Integer.MAX_VALUE`，执行内核排空为 `Integer.MAX_VALUE - 1`，集群节点注册与数据库通知为 `Integer.MAX_VALUE - 2`。应用任务会向内核提交回合，必须先停；内核排空期间节点租约仍然有效，在线客户端仍能收到变更通知。
 - **排期停止**：调度器停止领取后最多等待 **10 秒**，到期仍未结束的任务被中断。这段时间不计入下表的截止时间。
-- **开关与幂等**：`workersEnabled = false` 时仍先恢复执行日志，保留控制与查询接口。`start` 和 `stop` 加锁串行，重复调用幂等。
+- **开关与幂等**：`workersEnabled = false` 时仍先恢复执行日志，保留控制与查询接口，但不启动分发器，`isRunning()` 返回 `false`。`start` 和 `stop` 加锁串行，重复调用幂等。
 - **启停失败**：`dispatcher.start()` 失败时尝试停止分发器并复位运行态，回滚异常附在原异常上。正常停机时若 `dispatcher.stop()` 抛错，则保留运行态允许重试，尚未开始计算排空期限。
 
-[执行生命周期](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeLifecycle.java)在停止认领后读取当前 `leaseDuration`，按单调时钟计算截止时间。总时限为 `drainTimeout + leaseDuration`，默认 **60 秒 + 30 秒 = 90 秒**。
+[执行生命周期](../../../server/web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessRuntimeLifecycle.java)在停止认领后读取当前系统设置 `advanced.processorLeaseDurationMillis`，按单调时钟计算截止时间。总时限为 `kk-studio.harness.runtime.drain-timeout` 加处理器租约时长，默认 **60 秒 + 30 秒 = 90 秒**；分发器认领租约不计入这个预算。
 
 | 顺序 | 等待上限 | 动作和结束条件 |
 | --- | --- | --- |
 | 等待自然结束 | `drainTimeout` | 不取消任何本机执行 |
-| 移交剩余工作 | 剩余时间 | 在单条虚拟线程内依次释放模型调用的租约，停止发送 `CANCEL`、发 `GOAWAY`、释放路由租约，释放后台命令和可重新接回的远端工具的租约。执行先放弃所有权再被中断，中断不写入任务结果。超时或中断时请求中断移交线程，不等待，不能据此认定远端已确认 |
+| 移交剩余工作 | 剩余时间 | 在单条虚拟线程内先移交驱动工作（Builtin 模型调用、Local Agent 执行），再停止发送 `CANCEL`、发 `GOAWAY`、释放路由租约，最后释放后台命令和可重新接回的远端工具的租约。Local 移交关闭本机能力流并释放认领，不写执行结果，迟到的认领也不启动执行。执行先放弃所有权再被中断，中断不写入任务结果。超时或中断时请求中断移交线程，不等待，不能据此认定远端已确认 |
 | 确认本机退出 | 剩余时间 | 等待被中断的执行结束并持久化退出证据，然后关闭执行生命周期。若仍无法证明退出，保留日志锁至 JVM 退出 |
 
-Spring 每个停机相位的等待配置 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE` 默认 100 秒，与上述内核截止时间分开计算。
+Spring 每个停机相位的等待配置 `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE` 默认 100 秒，与上述内核截止时间分开计算。调大排空或处理器租约时长时一并核对停机相位和容器退出期限。`KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY` 指向每个 Server 实例独占的持久目录。
 
 等待自然结束抛错仍会尝试移交。移交线程内任一步骤向外抛错会跳过该线程的后续步骤；工具处理器内部对单个候选项的运行时异常则记录后继续。协调线程仍尝试再次等待本机执行并关闭生命周期，复位启动标记后抛出已记录的首个异常。等待移交被中断时保留协调线程的中断标记。
 
