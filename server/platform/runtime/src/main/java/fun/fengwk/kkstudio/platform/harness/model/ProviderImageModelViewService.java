@@ -75,7 +75,10 @@ public final class ProviderImageModelViewService {
       }
     }
 
-    ProviderImageScaler.Scaled scaled = scaleSource(sourceBlobId, mediaType, sizeBytes, tier);
+    ProviderImageScaler.Scaled scaled =
+        ProviderInlineBlobReader.withDownloadPermit(
+            ProviderInlineBlobReader.DEFAULT_DOWNLOADS,
+            () -> scaleSource(sourceBlobId, mediaType, sizeBytes, tier));
     if (!scaled.resized()) {
       ModelView view =
           new ModelView(
