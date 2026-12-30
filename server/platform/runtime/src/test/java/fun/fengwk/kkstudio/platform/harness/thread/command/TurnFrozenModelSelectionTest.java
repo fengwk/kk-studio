@@ -62,8 +62,8 @@ class TurnFrozenModelSelectionTest {
         resolver.resolve(OWNER_ID, model(OWNER_ID, PROVIDER_ID, "upstream-model-v7"), "default");
 
     TurnModelSelectionResolver.MemberRuntime member = selection.members().getFirst();
-    assertEquals(MODEL_ID.toString(), selection.descriptor().modelRef());
-    assertEquals(PROVIDER_ID.toString(), selection.descriptor().providerRef());
+    assertEquals(MODEL_ID, selection.descriptor().modelRef());
+    assertEquals(PROVIDER_ID, selection.descriptor().providerRef());
     assertEquals("upstream-model-v7", selection.descriptor().modelId());
     assertEquals(ProviderType.OPENAI_RESPONSES, member.providerType());
     assertEquals("default", member.variant().id());
@@ -155,7 +155,7 @@ class TurnFrozenModelSelectionTest {
         selection.members().stream().map(member -> member.variant().id()).toList());
     assertEquals(4096, selection.contextWindow());
     assertEquals(Set.of(ModelInputModality.TEXT), selection.descriptor().inputModalities());
-    assertEquals(MODEL_ID.toString(), selection.descriptor().modelRef());
+    assertEquals(MODEL_ID, selection.descriptor().modelRef());
     assertEquals(30, selection.group().cooldownSeconds());
   }
 

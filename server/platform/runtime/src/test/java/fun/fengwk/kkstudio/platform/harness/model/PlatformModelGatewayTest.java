@@ -48,8 +48,8 @@ import java.util.function.Function;
 class PlatformModelGatewayTest {
 
   private static final Duration BUSY_DELAY = Duration.ofSeconds(7);
-  private static final String PROVIDER_KEY = "22";
-  private static final String MODEL_KEY = "23";
+  private static final Long PROVIDER_KEY = 22L;
+  private static final Long MODEL_KEY = 23L;
   private static final TurnIdentity TURN_IDENTITY =
       new TurnIdentity(
           Long.valueOf(41L),

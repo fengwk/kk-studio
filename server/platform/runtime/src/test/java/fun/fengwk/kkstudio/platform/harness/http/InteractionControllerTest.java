@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.platform.harness.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -14,6 +16,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -21,6 +24,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
@@ -72,20 +77,15 @@ class InteractionControllerTest {
             new InteractionDTO.Input(
                 INVOCATION.toString(),
                 THREAD.toString(),
-                "session-1",
+                "201",
                 THREAD.toString(),
-                "workspace-1",
+                "202",
                 "call-1",
                 "ask_user",
                 "{\"questions\":[]}",
                 Instant.parse("2026-03-01T10:00:00Z")),
             new InteractionDTO.EnvironmentWait(
-                THREAD.toString(),
-                "workspace-1",
-                "env-1",
-                "dev",
-                2,
-                Instant.parse("2026-03-01T10:00:01Z"))));
+                THREAD.toString(), "202", "203", "dev", 2, Instant.parse("2026-03-01T10:00:01Z"))));
     when(queryService.listInteractions(PRINCIPAL, null, null, 50)).thenReturn(page);
 
     mvc.perform(get("/api/harness/interactions"))
@@ -93,14 +93,14 @@ class InteractionControllerTest {
         .andExpect(jsonPath("$.items[0].type").value("INPUT"))
         .andExpect(jsonPath("$.items[0].toolInvocationId").value(INVOCATION.toString()))
         .andExpect(jsonPath("$.items[0].threadId").value(THREAD.toString()))
-        .andExpect(jsonPath("$.items[0].spaceId").value("workspace-1"))
+        .andExpect(jsonPath("$.items[0].spaceId").value("202"))
         .andExpect(jsonPath("$.items[0].source").doesNotExist())
         .andExpect(jsonPath("$.items[0].owner").doesNotExist())
         .andExpect(jsonPath("$.items[0].argumentsJson").value("{\"questions\":[]}"))
         .andExpect(jsonPath("$.items[0].createdAt").hasJsonPath())
         .andExpect(jsonPath("$.items[0].waitingCount").doesNotExist())
         .andExpect(jsonPath("$.items[1].type").value("ENVIRONMENT_WAIT"))
-        .andExpect(jsonPath("$.items[1].environmentId").value("env-1"))
+        .andExpect(jsonPath("$.items[1].environmentId").value("203"))
         .andExpect(jsonPath("$.items[1].waitingCount").value(2))
         .andExpect(jsonPath("$.items[1].toolInvocationId").doesNotExist());
 
@@ -124,9 +124,16 @@ class InteractionControllerTest {
   }
 
   @Test
-  void rejectsMalformedPathOrQueryValuesBeforeTheService() throws Exception {
-    mvc.perform(get("/api/harness/interactions").param("rootThreadId", "not-a-uuid"))
-        .andExpect(status().isBadRequest());
+  void rejectsMalformedQueryValuesBeforeTheService() throws Exception {
+    // Standalone MVC has no web ProblemAdvice. Verify the domain validation it maps to HTTP 400.
+    var failure =
+        assertThrows(
+            ServletException.class,
+            () -> mvc.perform(get("/api/harness/interactions").param("rootThreadId", "0101")));
+    var validation = assertInstanceOf(DomainException.class, failure.getCause());
+    assertEquals(DomainErrorCode.VALIDATION, validation.code());
+    assertEquals("request", validation.resource());
+    assertTrue(validation.getMessage().startsWith("rootThreadId "), validation.getMessage());
     mvc.perform(get("/api/harness/interactions").param("limit", "many"))
         .andExpect(status().isBadRequest());
 
@@ -226,9 +233,9 @@ class InteractionControllerTest {
             new InteractionDTO.LocalQuestion(
                 "question-1",
                 THREAD.toString(),
-                "session-1",
+                "201",
                 THREAD.toString(),
-                "workspace-1",
+                "202",
                 TURN.toString(),
                 runId.toString(),
                 "q-1",

@@ -172,12 +172,12 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
-  /** 涉及 session_id 的唯一索引只用于主键与排期的复合外键。 */
+  /** 涉及 session_id 的唯一索引只用于主键、排期和工作区的复合外键。 */
   @Test
-  void sessionIdHasOnlyIdentityAndScheduleUniqueIndexes() throws SQLException {
+  void sessionIdHasOnlyIdentityScheduleAndWorkspaceUniqueIndexes() throws SQLException {
     try (Connection conn = newConnection()) {
       assertEquals(
-          2L,
+          3L,
           queryLong(
               conn,
               "select count(*) from pg_index i join pg_attribute a on a.attrelid = i.indrelid"
@@ -196,6 +196,13 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
               "select count(*) from pg_constraint where conrelid = 'chat_space_session'::regclass"
                   + " and conname = 'uk_chat_space_session_space'"
                   + " and pg_get_constraintdef(oid) = 'UNIQUE (space_id, session_id)'"));
+      assertEquals(
+          1L,
+          queryLong(
+              conn,
+              "select count(*) from pg_constraint where conrelid = 'chat_space_session'::regclass"
+                  + " and conname = 'uk_chat_space_session_mode'"
+                  + " and pg_get_constraintdef(oid) = 'UNIQUE (session_id, workspace_mode)'"));
     }
   }
 

@@ -22,15 +22,12 @@ import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
 import fun.fengwk.kkstudio.common.result.TextArtifactMetadata;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
-import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.ToolOutcomeMaterializationException;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.HarnessPostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.orchestration.UserMessageContentPreparer;
-import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageS3TestConfiguration;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
@@ -54,9 +51,11 @@ import java.util.UUID;
       "kk-studio.storage.s3.access-key=local-test-access-key",
       "kk-studio.storage.s3.secret-key=local-test-secret-key"
     })
-class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends PostgresSpringTestSupport {
+class GlobalStorageToolResultHistoryMaterializerIntegrationTest
+    extends HarnessPostgresSpringTestSupport {
 
   private static final Long SESSION_ID = 7001L;
+  private static final UUID UNISSUED_TOKEN = new UUID(1, 1);
 
   @Autowired private GlobalStorageToolResultHistoryMaterializer materializer;
   @Autowired private StorageUploadService uploadService;
@@ -167,7 +166,7 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
   void rejectsTextReferenceWithoutValidFileToken() {
     StorageUploadService.StagedUpload staged =
         stage("private.txt", "text/plain", "private".getBytes(StandardCharsets.UTF_8));
-    String text = "resource://files/" + UUID.randomUUID();
+    String text = ResourceRef.sessionResourceUri(UNISSUED_TOKEN);
 
     assertThrows(
         ToolOutcomeMaterializationException.class,
@@ -185,11 +184,11 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
   }
 
   @Test
-  void secondUsersSessionCannotClaimPrivateResourceWithoutFileToken() {
+  void secondUsersToolResultRequiresValidFileTokenForNewHold() {
     TwoUserSessions users = createTwoUserSessions();
     StorageUploadService.StagedUpload staged =
         stage("first-user.txt", "text/plain", "private".getBytes(StandardCharsets.UTF_8));
-    transaction.executeWithoutResult(status -> refManager.retainRef(SESSION_ID, staged.blobId()));
+    UUID fileToken = issueForFirstSession(staged.blobId());
 
     assertThrows(
         ToolOutcomeMaterializationException.class,
@@ -198,37 +197,65 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
                 users.secondSession(),
                 new ToolResult(
                     "call-1",
-                    List.of(new TextResultContent("resource://files/" + UUID.randomUUID())),
+                    List.of(new TextResultContent(ResourceRef.sessionResourceUri(UNISSUED_TOKEN))),
                     false,
                     "{}")));
 
     assertEquals(1, countSessionRef(SESSION_ID, staged.blobId()));
     assertEquals(0, countSessionRef(users.secondSession(), staged.blobId()));
+
+    String link = ResourceRef.sessionResourceUri(fileToken);
+    var inconsistent =
+        new ResourceRef(
+            link, "application/pdf", staged.filename(), staged.sizeBytes(), staged.sha256());
+    var error =
+        assertThrows(
+            ToolOutcomeMaterializationException.class,
+            () ->
+                inTransaction(
+                    users.secondSession(),
+                    new ToolResult(
+                        "call-1", List.of(new ResourceResultContent(inconsistent)), false, "{}")));
+    assertEquals("session resource failed integrity validation", error.getMessage());
+    assertEquals(0, countSessionRef(users.secondSession(), staged.blobId()));
+
+    var result = new ToolResult("call-1", List.of(new TextResultContent(link)), false, "{}");
+    assertEquals(result, inTransaction(users.secondSession(), result));
+    assertEquals(1, countSessionRef(SESSION_ID, staged.blobId()));
+    assertEquals(1, countSessionRef(users.secondSession(), staged.blobId()));
   }
 
   @Test
-  void secondUsersMessageCannotReferencePrivateResourceWithoutFileToken() {
+  void secondUsersMessageRequiresValidFileTokenForNewHold() {
     TwoUserSessions users = createTwoUserSessions();
     StorageUploadService.StagedUpload staged =
         stage("first-user.txt", "text/plain", "private".getBytes(StandardCharsets.UTF_8));
-    transaction.executeWithoutResult(status -> refManager.retainRef(SESSION_ID, staged.blobId()));
+    UUID fileToken = issueForFirstSession(staged.blobId());
     var messageUploads = mock(StorageUploadService.class);
     UserMessageContentPreparer preparer =
         new UserMessageContentPreparer(
             refManager, blobManager, messageUploads, () -> ImageInputTier.P720, () -> 2, grants);
-    UserMessageCommandPayload command =
-        new UserMessageCommandPayload(
-            new AgentMessage(
-                AgentMessageRole.USER,
-                List.of(new TextMessageContent("resource://files/" + UUID.randomUUID()))));
-
-    assertThrows(
-        DomainException.class,
-        () -> preparer.prepare(users.secondUser(), users.secondSession(), command.message(), null));
-    verifyNoInteractions(messageUploads);
-
+    var unknown = AgentMessage.user(ResourceRef.sessionResourceUri(UNISSUED_TOKEN));
+    var missing =
+        assertThrows(
+            DomainException.class,
+            () ->
+                transaction.execute(
+                    status ->
+                        preparer.prepare(
+                            users.secondUser(), users.secondSession(), unknown, null)));
+    assertEquals("RESOURCE_NOT_FOUND", missing.reason());
     assertEquals(1, countSessionRef(SESSION_ID, staged.blobId()));
     assertEquals(0, countSessionRef(users.secondSession(), staged.blobId()));
+
+    var shared = AgentMessage.user(ResourceRef.sessionResourceUri(fileToken));
+    assertEquals(
+        shared,
+        transaction.execute(
+            status -> preparer.prepare(users.secondUser(), users.secondSession(), shared, null)));
+    assertEquals(1, countSessionRef(SESSION_ID, staged.blobId()));
+    assertEquals(1, countSessionRef(users.secondSession(), staged.blobId()));
+    verifyNoInteractions(messageUploads);
   }
 
   @Test
@@ -244,6 +271,14 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
                 "tool",
                 new ToolResult(
                     "call-1", List.of(new ResourceResultContent(ref(staged))), false, "{}")));
+  }
+
+  private UUID issueForFirstSession(Long blobId) {
+    return transaction.execute(
+        status -> {
+          refManager.retainRef(SESSION_ID, blobId);
+          return grants.issue(blobId);
+        });
   }
 
   private StorageUploadService.StagedUpload stage(
@@ -266,15 +301,17 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
     Long secondUser = nextTestId();
     Long firstSpace = nextTestId();
     Long secondSpace = nextTestId();
+    Long firstGroup = nextTestId();
+    Long secondGroup = nextTestId();
     Long firstEnvironment = nextTestId();
     Long secondEnvironment = nextTestId();
     Long secondSession = nextTestId();
     jdbc.update(
         "insert into studio_user(id, username, password_hash, role) values (?, ?, 'x', 'USER'), (?, ?, 'x', 'USER')",
         firstUser,
-        "first-" + firstUser.toString().substring(0, 8),
+        "first-" + firstUser,
         secondUser,
-        "second-" + secondUser.toString().substring(0, 8));
+        "second-" + secondUser);
     jdbc.update(
         "insert into harness_session (id, title, created_at) values (?, ?, current_timestamp)",
         secondSession,
@@ -300,14 +337,22 @@ class GlobalStorageToolResultHistoryMaterializerIntegrationTest extends Postgres
         secondSpace,
         secondUser);
     jdbc.update(
-        "insert into chat_space_session"
-            + " (workspace_mode, space_id, position, session_id, created_by_user_id, environment_id, cwd)"
-            + " values ('EXISTING',?, 0, ?, ?, ?, '/workspace'), ('EXISTING',?, 0, ?, ?, ?, '/workspace')",
+        "insert into chat_space_group (id, space_id, kind, name) values (?, ?, 'ROOT', 'Root'), (?, ?, 'ROOT', 'Root')",
+        firstGroup,
         firstSpace,
+        secondGroup,
+        secondSpace);
+    jdbc.update(
+        "insert into chat_space_session"
+            + " (workspace_mode, space_id, group_id, position, session_id, created_by_user_id, environment_id, cwd)"
+            + " values ('EXISTING', ?, ?, 0, ?, ?, ?, '/workspace'), ('EXISTING', ?, ?, 0, ?, ?, ?, '/workspace')",
+        firstSpace,
+        firstGroup,
         SESSION_ID,
         firstUser,
         firstEnvironment,
         secondSpace,
+        secondGroup,
         secondSession,
         secondUser,
         secondEnvironment);

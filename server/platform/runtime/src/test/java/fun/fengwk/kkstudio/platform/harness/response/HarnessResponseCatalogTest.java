@@ -4,6 +4,7 @@ import static fun.fengwk.kkstudio.platform.harness.HarnessTestIds.nextTestId;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -35,6 +36,7 @@ import fun.fengwk.kkstudio.harness.api.job.JobReceipt;
 import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.JobStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinExecution;
+import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
@@ -235,23 +237,20 @@ class HarnessResponseCatalogTest {
   void rejectsHistoryWhoseModelRefIsNotCanonicalId() {
     AgentAccessQuery agents = mock(AgentAccessQuery.class);
     ModelRepository models = mock(ModelRepository.class);
-    Entry failure =
-        entry(
-            nextTestId(),
-            nextTestId(),
-            new ModelAttemptFailurePayload(
-                new ModelAttemptSnapshot(1, 1L, "", ""),
-                ModelSelection.model("model-a", "default"),
-                Instant.EPOCH,
-                new AssistantError("RATE_LIMIT", "slow down"),
-                Instant.EPOCH));
-
-    assertEquals(
-        "modelRef must be a canonical Long: model-a",
+    var payload =
+        new ModelAttemptFailurePayload(
+            new ModelAttemptSnapshot(1, 1L, "", ""),
+            ModelSelection.model(301L, "default"),
+            Instant.EPOCH,
+            new AssistantError("RATE_LIMIT", "slow down"),
+            Instant.EPOCH);
+    var codec = new HistoryEntryPayloadJsonCodec();
+    var corrupted = codec.encodeNode(payload);
+    corrupted.withObjectProperty("model").put("modelRef", "model-a");
+    var error =
         assertThrows(
-                IllegalArgumentException.class,
-                () -> catalog(agents, models).lookup(List.of(), List.of(failure), List.of()))
-            .getMessage());
+            IllegalArgumentException.class, () -> codec.decodeNode(payload.type(), corrupted));
+    assertTrue(error.getMessage().contains("modelRef"), error.getMessage());
     verifyNoInteractions(agents, models);
   }
 

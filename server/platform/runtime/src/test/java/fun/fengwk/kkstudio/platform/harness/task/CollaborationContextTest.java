@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 
 import java.util.List;
@@ -17,7 +16,7 @@ class CollaborationContextTest {
     Long space = nextTestId();
     Long session = nextTestId();
     Long thread = nextTestId();
-    var environment = EnvironmentId.of(nextTestId());
+    var environment = nextTestId();
     var first =
         new CollaborationContext(
             space,

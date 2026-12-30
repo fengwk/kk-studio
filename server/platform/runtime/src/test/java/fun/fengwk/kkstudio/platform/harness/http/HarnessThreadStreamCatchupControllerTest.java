@@ -21,10 +21,10 @@ class HarnessThreadStreamCatchupControllerTest {
     Long threadId = 2L;
     Long invocationId = 3L;
     HarnessThreadStreamCatchupDTO request = new HarnessThreadStreamCatchupDTO();
-    request.setInvocationId(invocationId);
+    request.setInvocationId(invocationId.toString());
     request.setAttempt(4);
 
-    controller.catchUp(threadId, request, principal);
+    controller.catchUp(threadId.toString(), request, principal);
 
     verify(service).catchUp(principal, threadId, invocationId, 4);
   }

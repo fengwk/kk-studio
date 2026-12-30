@@ -44,7 +44,6 @@ import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettingsProvider;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
-import fun.fengwk.kkstudio.platform.testing.TestEnvironments;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -66,8 +65,8 @@ import java.util.function.Supplier;
  */
 final class ToolGatewayTestSupport {
 
-  static final EnvironmentId ENV_A = TestEnvironments.environmentId("env-1");
-  static final EnvironmentId ENV_B = TestEnvironments.environmentId("env-2");
+  static final EnvironmentId ENV_A = EnvironmentId.of(101L);
+  static final EnvironmentId ENV_B = EnvironmentId.of(102L);
   static final Long INVOCATION_ID = 42L;
   static final Long THREAD_ID = 7L;
   static final Long SESSION_ID = 9L;
@@ -166,7 +165,7 @@ final class ToolGatewayTestSupport {
   static ToolGateway.Execution execution(
       ToolInvocationRequest request, ToolGateway.RemoteExecutionObserver remoteExecutions) {
     return new ToolGateway.Execution(
-        INVOCATION_ID, scope(), request, ToolApproval.notRequired(), remoteExecutions, 43L);
+        INVOCATION_ID, scope(), request, ToolApproval.notRequired(), remoteExecutions, null);
   }
 
   static ToolExecutionGateway gateway(

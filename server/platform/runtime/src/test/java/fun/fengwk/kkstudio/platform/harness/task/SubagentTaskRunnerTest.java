@@ -61,6 +61,7 @@ class SubagentTaskRunnerTest {
   private final Long parentThreadId = nextTestId();
   private final Long rootThreadId = nextTestId();
   private final Long invocationId = nextTestId();
+  private final Long newChildThreadId = nextTestId();
   private final Long parentHeadEntryId = nextTestId();
   private final Long rootSessionId = nextTestId();
   private final Long parentActorId = nextTestId();
@@ -129,7 +130,7 @@ class SubagentTaskRunnerTest {
         resumeThreadId,
         title,
         "call-1",
-        resumeThreadId == null ? nextTestId() : null);
+        resumeThreadId == null ? newChildThreadId : null);
   }
 
   private void stubTarget(List<String> allowed, Long environment) {

@@ -453,8 +453,7 @@ class ProviderReplayMaterializationTransportTest {
   private static ProviderRequest request(
       List<ProviderMessage> messages, Set<ModelInputModality> modalities) {
     ModelDescriptor model =
-        new ModelDescriptor(
-            "test-provider", "test-model", "test-model", modalities, false, true, false, false);
+        new ModelDescriptor(91L, 92L, "test-model", modalities, false, true, false, false);
     return new ProviderRequest(
         model,
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),

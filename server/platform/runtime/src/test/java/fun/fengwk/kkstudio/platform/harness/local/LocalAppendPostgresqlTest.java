@@ -1190,7 +1190,8 @@ class LocalAppendPostgresqlTest {
     assertTrue(
         LocalAgentDriver.decodePlan(next.plan())
             .inputs()
-            .contains(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "append-1")));
+            .contains(
+                new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "append-1")));
   }
 
   @Test
@@ -1257,7 +1258,8 @@ class LocalAppendPostgresqlTest {
                       throw new AssertionError();
                     },
                     null,
-                    null);
+                    null,
+                    HarnessJson.STRICT_DECIMAL.createObjectNode());
             return null;
           });
     }
@@ -1334,7 +1336,8 @@ class LocalAppendPostgresqlTest {
     assertTrue(plan.appendSystemPrompt().contains("changed reminder"));
     assertTrue(
         plan.inputs()
-            .contains(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "append-1")));
+            .contains(
+                new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "append-1")));
   }
 
   @Test
@@ -1348,7 +1351,8 @@ class LocalAppendPostgresqlTest {
     assertTrue(
         LocalAgentDriver.decodePlan(next.plan())
             .inputs()
-            .contains(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "append-2")));
+            .contains(
+                new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "append-2")));
 
     var runtime = localRuntime();
     DomainException conflict =
@@ -1374,7 +1378,8 @@ class LocalAppendPostgresqlTest {
     assertTrue(plan.appendSystemPrompt().contains("fixture reminder"));
     assertTrue(
         plan.inputs()
-            .contains(new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, "append-1")));
+            .contains(
+                new LocalTurnPlan.Input(LocalTurnPlan.InputType.TEXT, null, null, "append-1")));
   }
 
   private void completeTurn() {

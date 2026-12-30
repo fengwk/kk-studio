@@ -117,7 +117,7 @@ class LocalJobStopPostgresqlTest {
             new DriverRegistry(driver, new FakeAgentDriver("builtin")),
             () -> new CompactionConfig(1024));
     var identity = runtime.findActiveTurn(seed.threadId()).orElseThrow();
-    var projector = new LocalStepProjector(run, "claude");
+    var projector = new LocalStepProjector("claude");
     var cp =
         projector
             .apply(

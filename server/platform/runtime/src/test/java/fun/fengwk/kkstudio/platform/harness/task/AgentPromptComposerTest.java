@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostAgentContext;
-import fun.fengwk.kkstudio.platform.testing.TestEnvironments;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -175,8 +174,7 @@ class AgentPromptComposerTest {
             List.of("shell", "read", "task"),
             List.of(new SubagentBinding("agent<&>", "sub & desc")),
             collaboration(
-                new CurrentEnvironmentContext(
-                    TestEnvironments.environmentId("env-1"), "NAS<&>", DaemonOperatingSystem.LINUX),
+                new CurrentEnvironmentContext(101L, "NAS<&>", DaemonOperatingSystem.LINUX),
                 CHAT_SPACE_ID,
                 SESSION_ID,
                 THREAD_ID,
@@ -193,9 +191,7 @@ class AgentPromptComposerTest {
     assertTrue(sections.get("1-role").contains("Use <&> literally."));
     assertTrue(
         prompt.contains(
-            "<environment>NAS&lt;&amp;&gt; ("
-                + TestEnvironments.environmentId("env-1")
-                + ", linux/arm&amp;64)</environment>"));
+            "<environment>NAS&lt;&amp;&gt; (" + 101L + ", linux/arm&amp;64)</environment>"));
     assertTrue(prompt.contains("<cwd>/work/&lt;project&gt;&amp;</cwd>"));
     assertFalse(prompt.contains("plugin&lt;&amp;&gt;"));
     assertTrue(prompt.contains("skill&lt;&amp;&gt;"));
@@ -318,7 +314,6 @@ class AgentPromptComposerTest {
   }
 
   private static CurrentEnvironmentContext environment() {
-    return new CurrentEnvironmentContext(
-        TestEnvironments.environmentId("env-1"), "NAS", DaemonOperatingSystem.LINUX);
+    return new CurrentEnvironmentContext(101L, "NAS", DaemonOperatingSystem.LINUX);
   }
 }

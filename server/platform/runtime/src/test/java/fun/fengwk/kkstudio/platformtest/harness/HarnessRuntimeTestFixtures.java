@@ -52,7 +52,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -64,14 +63,13 @@ import java.util.UUID;
 public final class HarnessRuntimeTestFixtures {
 
   public static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
-  public static final UUID DEFAULT_AGENT_ID = new UUID(0L, 42L);
-  private static final UUID OWNER_THREAD_ID = id(10);
+  public static final Long DEFAULT_AGENT_ID = 42L;
+  private static final Long OWNER_THREAD_ID = id(10);
   private static final String CREATION_REQUEST_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-  /** 规范测试身份：低 64 位递增，便于断言。 */
-  public static UUID id(long value) {
-    return new UUID(0L, value);
+  public static Long id(long value) {
+    return value;
   }
 
   public static String idText(long value) {
@@ -91,10 +89,7 @@ public final class HarnessRuntimeTestFixtures {
   }
 
   public static BranchSettings settings() {
-    return new BranchSettings(
-        DEFAULT_AGENT_ID,
-        BuiltinExecution.of(
-            UUID.nameUUIDFromBytes("gpt-5".getBytes(StandardCharsets.UTF_8)), "default"));
+    return new BranchSettings(DEFAULT_AGENT_ID, BuiltinExecution.of(994L, "default"));
   }
 
   public static Entry rootEntry() {
@@ -106,7 +101,7 @@ public final class HarnessRuntimeTestFixtures {
   }
 
   /** 指定 owner 的 TURN_START：generation 归属校验要求 Thread、open Turn 与 generation 三者一致。 */
-  public static Entry turnStartEntry(UUID ownerThreadId) {
+  public static Entry turnStartEntry(Long ownerThreadId) {
     return new Entry(
         id(2),
         id(1),
@@ -134,27 +129,27 @@ public final class HarnessRuntimeTestFixtures {
     return new Entry(id(4), id(1), id(3), payload, NOW);
   }
 
-  public static ThreadState thread(UUID headEntryId) {
+  public static ThreadState thread(Long headEntryId) {
     return thread(id(1), headEntryId);
   }
 
-  public static ThreadState thread(UUID id, UUID headEntryId) {
+  public static ThreadState thread(Long id, Long headEntryId) {
     return thread(id, null, ThreadExecutionControl.RUNNABLE, headEntryId);
   }
 
   /** 可执行（RUNNABLE）且本地仍有执行的 Thread：投影出模型/工具/排队等非 IDLE 状态。 */
-  public static ThreadState activeThread(UUID id, UUID headEntryId) {
+  public static ThreadState activeThread(Long id, Long headEntryId) {
     return thread(id, null, ThreadExecutionControl.RUNNABLE, headEntryId);
   }
 
   /** 显式停止（STOPPED）的 Thread：不再启动模型执行，对外状态为 STOPPED。 */
-  public static ThreadState stoppedThread(UUID id, UUID headEntryId) {
+  public static ThreadState stoppedThread(Long id, Long headEntryId) {
     return thread(id, null, ThreadExecutionControl.STOPPED, headEntryId);
   }
 
   /** 显式指定不可变执行父关系与持久执行控制的 Thread（根 Thread 传 null 父）。 */
   public static ThreadState thread(
-      UUID id, UUID parentThreadId, ThreadExecutionControl executionControl, UUID headEntryId) {
+      Long id, Long parentThreadId, ThreadExecutionControl executionControl, Long headEntryId) {
     return new ThreadState(
         id,
         id(1),
@@ -177,7 +172,7 @@ public final class HarnessRuntimeTestFixtures {
   }
 
   /** rename 后的 Thread state：name 替换为 "new thread name"、version 由 3 精确递增到 4。 */
-  public static ThreadState renamedThread(UUID id) {
+  public static ThreadState renamedThread(Long id) {
     return new ThreadState(
         id,
         id(1),
@@ -270,7 +265,7 @@ public final class HarnessRuntimeTestFixtures {
   }
 
   /** IDLE 快照（指定 thread id）。 */
-  public static ThreadSnapshot idleSnapshot(UUID threadId) {
+  public static ThreadSnapshot idleSnapshot(Long threadId) {
     EntryPath path = new EntryPath(List.of(rootEntry()));
     return snapshot(
         thread(threadId, id(1)),
@@ -286,7 +281,7 @@ public final class HarnessRuntimeTestFixtures {
   }
 
   /** 带执行父关系的空闲快照：无本地工作和未完成的直接委派，活动状态为 IDLE。 */
-  public static ThreadSnapshot idleParentSnapshot(UUID parentThreadId) {
+  public static ThreadSnapshot idleParentSnapshot(Long parentThreadId) {
     EntryPath path = new EntryPath(List.of(rootEntry()));
     return snapshot(
         thread(id(1), parentThreadId, ThreadExecutionControl.RUNNABLE, id(1)),
@@ -323,7 +318,7 @@ public final class HarnessRuntimeTestFixtures {
    *
    * <p>续写义务属于当前 Thread，Runtime 将其活动投影为 RUNNING。
    */
-  public static ThreadSnapshot continuationPendingSnapshot(UUID threadId) {
+  public static ThreadSnapshot continuationPendingSnapshot(Long threadId) {
     Entry turnStart =
         new Entry(
             id(2),
@@ -354,7 +349,7 @@ public final class HarnessRuntimeTestFixtures {
         List.of());
   }
 
-  public static ThreadSnapshot completedTurnSnapshot(UUID threadId) {
+  public static ThreadSnapshot completedTurnSnapshot(Long threadId) {
     Entry turnStart =
         new Entry(
             id(2),
@@ -446,7 +441,8 @@ public final class HarnessRuntimeTestFixtures {
         null,
         null,
         NOW,
-        NOW);
+        NOW,
+        null);
   }
 
   public static ThreadCommand queuedUserMessageCommand() {
@@ -457,7 +453,7 @@ public final class HarnessRuntimeTestFixtures {
         id(1),
         4,
         payload,
-        id(50),
+        new UUID(0, 50),
         ThreadCommandPayloadJsonCodec.requestHash(payload),
         null,
         null,
