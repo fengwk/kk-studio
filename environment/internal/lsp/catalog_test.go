@@ -321,13 +321,24 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	s := testLocal(t, LocalOptions{DataDir: t.TempDir(), HTTPClient: server.Client()}, processes, testManifest(server, "zip", body))
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	root := t.TempDir()
-	// Model independent repositories without inheriting the checkout's Maven root.
-	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
-		t.Fatal(err)
+	// Query resolves symlinks before leasing. Keep the original path for Query,
+	// but use the canonical repository root for direct leases and assertions.
+	newRepo := func() (dir, root string) {
+		t.Helper()
+		dir = t.TempDir()
+		// Don't inherit the checkout's Maven root.
+		if err := os.Mkdir(filepath.Join(dir, ".git"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dir, root
 	}
-	writeFixture(t, filepath.Join(root, "pom.xml"), nil)
-	path := filepath.Join(root, "src", "Example.java")
+	dir, root := newRepo()
+	writeFixture(t, filepath.Join(dir, "pom.xml"), nil)
+	path := filepath.Join(dir, "src", "Example.java")
 	writeFixture(t, path, []byte("class Example {}\n"))
 	if _, err := s.Query(ctx, executionipc.LSPGotoDefinition, []string{path, "1", "1"}); err == nil {
 		t.Fatal("missing package permitted query")
@@ -340,7 +351,10 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 		err   error
 	}
 	leased := make(chan leaseResult, 1)
-	go func() { l, err := s.current.service.Pool.Lease(ctx, path); leased <- leaseResult{l, err} }()
+	go func() {
+		l, err := s.current.service.Pool.Lease(ctx, filepath.Join(root, "src", "Example.java"))
+		leased <- leaseResult{l, err}
+	}()
 	select {
 	case <-entered:
 	case <-ctx.Done():
@@ -355,6 +369,8 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 		t.Fatal(result.err)
 	}
 	defer result.lease.Release()
+	// Only the first launch has a waiter. Later launches must not block cleanup.
+	processes.startEntered = nil
 	if _, _, err := s.Uninstall(ctx, "jdtls"); !errors.Is(err, ErrInUse) {
 		t.Fatalf("in-flight uninstall = %v", err)
 	}
@@ -362,18 +378,15 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	if err != nil || !strings.HasSuffix(defined, "target.go:3:5") {
 		t.Fatalf("definition = %q %v", defined, err)
 	}
-	otherRoot := t.TempDir()
-	if err := os.Mkdir(filepath.Join(otherRoot, ".git"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	other := filepath.Join(otherRoot, "Other.java")
+	otherDir, otherRoot := newRepo()
+	other := filepath.Join(otherDir, "Other.java")
 	writeFixture(t, other, []byte("class Other {}\n"))
-	another, err := s.current.service.Pool.Lease(ctx, other)
+	another, err := s.current.service.Pool.Lease(ctx, filepath.Join(otherRoot, "Other.java"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer another.Release()
-	if another.Client == result.lease.Client || processes.lastSpec.Directory != filepath.Dir(other) || result.lease.Client.root != root || processes.starts != 2 {
+	if another.Client == result.lease.Client || processes.lastSpec.Directory != otherRoot || result.lease.Client.root != root || processes.starts != 2 {
 		t.Fatalf("project roots: first=%q want %q, second=%q want %q, reused=%t, starts=%d",
 			result.lease.Client.root, root, processes.lastSpec.Directory, otherRoot, another.Client == result.lease.Client, processes.starts)
 	}
@@ -384,6 +397,9 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	}
 	if text, err := s.Query(ctx, executionipc.LSPWorkspaceSymbols, []string{other, "Example", "50"}); err != nil || text != "No symbols found" {
 		t.Fatalf("independent empty query = %q %v", text, err)
+	}
+	if processes.starts != 2 {
+		t.Fatalf("symbol queries did not reuse the two project servers: starts=%d", processes.starts)
 	}
 	result.lease.Release()
 	another.Release()
