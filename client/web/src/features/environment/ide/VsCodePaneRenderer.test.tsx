@@ -444,7 +444,23 @@ describe('VsCodePaneRenderer', () => {
     }
   })
 
-  it('shows the IDE-origin-unavailable pane status in both locales', () => {
+  it.each([
+    [
+      'IDE_ORIGIN_UNAVAILABLE',
+      'The IDE address is not configured for this Studio. Contact your administrator.',
+      '此 Studio 尚未配置 IDE 地址，请联系管理员',
+    ],
+    [
+      'storageUnavailable',
+      'Browser storage is unavailable; IDE recovery and last-used state will not persist.',
+      '浏览器存储不可用，IDE 恢复信息与最近使用状态将不会保留。',
+    ],
+    [
+      'CLAIM_CONFLICT',
+      'Failed to open workspace IDE',
+      '打开工作区 IDE 失败',
+    ],
+  ])('localizes the IDE claim failure %s in both locales', (code, english, chinese) => {
     const originalLocale = getLocale()
     const props = {
       space: {} as never,
@@ -456,22 +472,19 @@ describe('VsCodePaneRenderer', () => {
       onUnsentChange: vi.fn(),
     }
     mockWorkspace({
-      [VIEW_A]: makeView({ status: 'error', errorMessage: 'IDE_ORIGIN_UNAVAILABLE' }),
-    })
+      [VIEW_A]: makeView({ status: 'error', errorMessage: code }),
+    }, { storageUnavailable: code === 'storageUnavailable' })
 
     try {
       act(() => setLocale('en-US'))
       const { rerender } = render(<VsCodePaneRenderer {...props} />)
-      expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(
-        'The IDE address is not configured for this Studio. Contact your administrator.',
-      )
-      expect(screen.queryByText('IDE_ORIGIN_UNAVAILABLE')).not.toBeInTheDocument()
+      expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(english)
+      expect(screen.getByTestId('ide-error-banner')).not.toHaveTextContent(code)
+      expect(screen.queryByTestId('ide-storage-unavailable')).not.toBeInTheDocument()
 
       act(() => setLocale('zh-CN'))
       rerender(<VsCodePaneRenderer {...props} />)
-      expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(
-        '此 Studio 尚未配置 IDE 地址，请联系管理员',
-      )
+      expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(chinese)
     } finally {
       act(() => setLocale(originalLocale))
     }

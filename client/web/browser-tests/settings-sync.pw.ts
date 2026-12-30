@@ -11,6 +11,18 @@ test('sync tab exposes only the import and export actions', async ({ page }) => 
   await expect(page.getByRole('button', { name: '保存' })).toHaveCount(0)
 })
 
+test('sync inventory error and its retry action fit together at 360px', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto(`${HARNESS}?failInventory`)
+  const alert = page.getByRole('alert').filter({ hasText: '配置加载失败。' })
+  const retry = alert.getByRole('button', { name: '重试' })
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  await expect(retry).toBeInViewport({ ratio: 1 })
+  await retry.click()
+  await expect(alert).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '导出' })).toBeEnabled()
+})
+
 test('export modal groups agents/models/providers together and defaults to the full selection', async ({
   page,
 }) => {

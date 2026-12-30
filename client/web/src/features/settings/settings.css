@@ -87,12 +87,6 @@
   line-height: 1.5;
 }
 
-.settings-error-banner[data-kind='stale'] {
-  border-color: var(--warning-border);
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
 .settings-field {
   display: flex;
   flex-direction: column;
@@ -123,23 +117,6 @@
 .settings-input:disabled {
   color: var(--fg-muted);
   cursor: not-allowed;
-}
-
-select.settings-input {
-  appearance: none;
-  -webkit-appearance: none;
-  color-scheme: dark;
-  background-color: var(--surface-raised);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2371e79a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 12px 12px;
-  padding-right: 32px;
-}
-
-select.settings-input option {
-  background: var(--surface-raised);
-  color: var(--fg);
 }
 
 .settings-input[data-invalid='true'] {
@@ -341,8 +318,4 @@ select.settings-input option {
 
 .settings-sync-result-section[data-state='created'] h3 {
   color: var(--accent);
-}
-
-.settings-sync-result-section[data-state='updated'] h3 {
-  color: var(--warning);
 }

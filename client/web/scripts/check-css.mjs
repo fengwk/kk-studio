@@ -165,6 +165,12 @@ export function checkCss(root, { updateBaseline = false } = {}) {
   }))
   if (fs.existsSync(baselinePath)) {
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+    if (!updateBaseline) {
+      const stylesheets = new Set(cssSources.map(({ file }) => path.relative(root, file)))
+      for (const file of Object.keys(baseline)) {
+        if (!stylesheets.has(file)) violations.push(`${file} [baseline] stylesheet no longer exists; run check-css.mjs --update-baseline`)
+      }
+    }
     for (const [file, counts] of Object.entries(current)) {
       for (const [rule, count] of Object.entries(counts)) {
         const previous = baseline[file]?.[rule] ?? 0

@@ -225,7 +225,6 @@ function PluginConnection({
             <Button
               type="button"
               variant="secondary"
-              className="btn-outline"
               disabled={pending || cannotStart}
               onClick={handleOpenLogin}
               aria-label={

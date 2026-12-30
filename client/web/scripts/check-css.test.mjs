@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkCss, debtCounts, selectorTargets } from './check-css.mjs'
@@ -28,6 +28,25 @@ it('counts only declarations outside the visual contract', () => {
     .bad { outline-offset: 2px; transition: opacity 120ms, all 200ms; color: inherit !important; }
     @media (forced-colors: active), print { .bad { color: inherit !important; } }
   `)).toEqual({ spacing: 2, 'box-shadow': 1, outline: 1, 'transition-all': 1, important: 2 })
+})
+
+it('rejects a removed stylesheet in the baseline until it is pruned', () => {
+  const root = mkdtempSync(join(tmpdir(), 'check-css-'))
+  try {
+    mkdirSync(join(root, 'src'))
+    mkdirSync(join(root, 'scripts'))
+    writeFileSync(join(root, 'src/styles.css'), ':root { /* @palette:start */ /* @palette:end */ }\n')
+    const baseline = join(root, 'scripts/check-css-baseline.json')
+    writeFileSync(baseline, '{"src/removed.css":{"spacing":1}}\n')
+    expect(checkCss(root)).toEqual([
+      'src/removed.css [baseline] stylesheet no longer exists; run check-css.mjs --update-baseline',
+    ])
+    expect(checkCss(root, { updateBaseline: true })).toEqual([])
+    expect(JSON.parse(readFileSync(baseline, 'utf8'))).toEqual({})
+    expect(checkCss(root)).toEqual([])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 it('rejects a new debt file and an override even when a baseline already exists', () => {

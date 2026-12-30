@@ -1,4 +1,5 @@
 import { ApiError } from '@/shared/api/client'
+import type { TranslationKey } from '@/shared/i18n'
 import type { IdeViewStatus } from '@/features/environment/ide/ide-view-state'
 
 /** Client-side failure from the ready Environment's capability manifest, before a claim. */
@@ -23,6 +24,20 @@ const IDE_FAILURE_REASONS = [
 export type IdeFailureReason = (typeof IDE_FAILURE_REASONS)[number]
 
 const REASON_SET = new Set<string>(IDE_FAILURE_REASONS)
+
+/** Claim messages can be an internal code or already displayable text. */
+export function ideErrorMessageKey(message: string | undefined): TranslationKey | undefined {
+  switch (message) {
+    case 'storageUnavailable':
+      return 'ai.ide.storageUnavailable'
+    case 'CHAT_SPACE_ACCESS_REVOKED':
+      return 'ai.ide.chatSpaceAccessRevoked'
+    case 'IDE_ORIGIN_UNAVAILABLE':
+      return 'ai.ide.originUnavailable'
+    default:
+      return !message || REASON_SET.has(message) ? 'ai.ide.error' : undefined
+  }
+}
 
 export function ideFailureReason(error: unknown): IdeFailureReason | null {
   if (!(error instanceof ApiError) || error.reason == null || !REASON_SET.has(error.reason)) {

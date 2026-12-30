@@ -66,10 +66,6 @@ export const environmentCatalog = {
     'en-US': 'This IDE view belongs to another browser session. Open a new view for this tab.',
     'zh-CN': '该 IDE 视图属于其他浏览器会话，请为当前标签页打开新视图。',
   },
-  'ai.ide.cleanupPending': {
-    'en-US': 'The IDE view is still being cleaned up. Wait for cleanup or open a new view.',
-    'zh-CN': 'IDE 视图仍在清理中，请等待清理完成或打开新视图。',
-  },
   'ai.ide.retryClaim': {
     'en-US': 'Reconcile',
     'zh-CN': '对账',
