@@ -10,6 +10,10 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 官方发布只读传输：只允许 HTTPS 官方 GitHub 主机，手动跟随有限次官方重定向，并对正文大小设上界。
@@ -28,20 +32,56 @@ public final class OfficialReleaseHttp {
 
   private static final String USER_AGENT = "kk-studio-official-release";
 
-  private final HttpClient client;
+  @FunctionalInterface
+  interface Sender {
+    HttpResponse<InputStream> send(HttpRequest request) throws IOException, InterruptedException;
+  }
+
+  private final Sender sender;
   private final Duration timeout;
 
   public OfficialReleaseHttp(Duration timeout) {
     this.timeout = timeout;
-    this.client =
+    HttpClient client =
         HttpClient.newBuilder()
             .connectTimeout(timeout)
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
+    this.sender = request -> client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+  }
+
+  OfficialReleaseHttp(Duration timeout, Sender sender) {
+    this.timeout = timeout;
+    this.sender = sender;
   }
 
   /** GET 一个受限官方 URL 的有界正文；越界、超限或非 200 都返回空。 */
   public Optional<byte[]> get(String url, int maxBytes) {
+    if (Thread.currentThread().isInterrupted()) {
+      return Optional.empty();
+    }
+    // ofInputStream 收到响应头即返回；所有跳转和正文读取共用一次等待预算。
+    long deadline = System.nanoTime() + timeout.toNanos();
+    var task = new FutureTask<>(() -> fetch(url, maxBytes));
+    Thread.startVirtualThread(task);
+    try {
+      return task.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+      return Optional.empty();
+    } catch (TimeoutException error) {
+      return Optional.empty();
+    } catch (ExecutionException error) {
+      if (error.getCause() instanceof Error cause) {
+        throw cause;
+      }
+      throw (RuntimeException) error.getCause();
+    } finally {
+      task.cancel(true);
+    }
+  }
+
+  private Optional<byte[]> fetch(String url, int maxBytes) {
     try {
       HttpResponse<InputStream> response = follow(url, "GET");
       if (response == null) {
@@ -103,7 +143,7 @@ public final class OfficialReleaseHttp {
 
   private HttpResponse<InputStream> send(HttpRequest request) throws IOException {
     try {
-      return client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+      return sender.send(request);
     } catch (InterruptedException error) {
       Thread.currentThread().interrupt();
       throw new IOException("official release request interrupted", error);
