@@ -11,10 +11,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
@@ -48,6 +53,7 @@ import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.ExecutionRequest;
 
 import java.time.Clock;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -372,7 +378,7 @@ class ExecutionOperationsTest {
     var writer = mock(Daemon.class);
     when(writer.instanceId()).thenReturn(instance);
     when(grants.readyDaemon(host)).thenReturn(writer);
-    doThrow(DomainException.unavailable("DAEMON_GRANT_UNAVAILABLE", "writer revoke failed"))
+    doThrow(DomainException.unavailable("DAEMON_GRANT_UNAVAILABLE", "writer-detail-marker"))
         .when(grants)
         .revokeOperation(host, instance, EXECUTION, id, stream);
     var readerInstance = new UUID(0, 2);
@@ -381,13 +387,41 @@ class ExecutionOperationsTest {
       when(daemon.instanceId()).thenReturn(readerInstance);
       when(daemon.environmentId()).thenReturn(reader);
       when(grants.readyDaemon(reader)).thenReturn(daemon);
-      doThrow(DomainException.unavailable("DAEMON_GRANT_UNAVAILABLE", "reader revoke failed"))
+      doThrow(DomainException.unavailable("DAEMON_GRANT_UNAVAILABLE", "reader-detail-marker"))
           .when(grants)
           .revokeOperation(reader, readerInstance, EXECUTION, id, stream);
     }
-    assertEquals(
-        new EnvironmentExecutionService.Status(id, outcome, exitCode),
-        service.status(kind, execution, EXECUTION, reference));
+    var logger = (Logger) LoggerFactory.getLogger(EnvironmentExecutionService.class);
+    var logs = new ListAppender<ILoggingEvent>();
+    logs.start();
+    logger.addAppender(logs);
+    try {
+      assertEquals(
+          new EnvironmentExecutionService.Status(id, outcome, exitCode),
+          service.status(kind, execution, EXECUTION, reference));
+    } finally {
+      logger.detachAppender(logs);
+      logs.stop();
+    }
+    var endpoints = new HashSet<String>();
+    endpoints.add("environmentId=" + host);
+    if (reader != null) {
+      endpoints.add("environmentId=" + reader);
+    }
+    var warnings = logs.list.stream().filter(event -> event.getLevel() == Level.WARN).toList();
+    assertEquals(endpoints.size(), warnings.size());
+    for (var warning : warnings) {
+      assertTrue(warning.getThrowableProxy() == null);
+      var message = warning.getFormattedMessage();
+      assertFalse(message.contains("detail-marker"));
+      var fields = List.of(message.split("\\s+"));
+      assertTrue(fields.contains("operationId=" + id));
+      assertTrue(fields.contains("reason=DAEMON_GRANT_UNAVAILABLE"));
+      var environments =
+          fields.stream().filter(field -> field.startsWith("environmentId=")).toList();
+      assertEquals(1, environments.size());
+      assertTrue(endpoints.remove(environments.getFirst()));
+    }
     verify(grants).revokeOperation(host, instance, EXECUTION, id, stream);
     if (reader != null) {
       verify(grants).revokeOperation(reader, readerInstance, EXECUTION, id, stream);
