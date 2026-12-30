@@ -43,7 +43,7 @@ registerCase({
   title: 'Environment 运行快照缺失时明确 unavailable，不伪造空快照',
   docs: 'GET /api/platform/environments/{id}/runtime 在没有本代 READY 快照（无 READY owner 路由）时返回 409 unavailable + ENVIRONMENT_UNAVAILABLE，响应不含 revision/daemonVersion/update 等运行快照字段，绝不伪造 update=null 的假快照；非 canonical environmentId 返回 400 validation；用例创建的 Environment 在结束时按权威 version 清理',
   async run(ctx) {
-    const environment = await createEnvironmentFixture(ctx, `e2e-runtime-absent-${cid().slice(0, 8)}`)
+    const environment = await createEnvironmentFixture(ctx, `e2e-runtime-absent-${cid().slice(0, 8)}`, { daemonConfig: {} })
     const environmentId = requireEnvironmentId(environment.id)
 
     try {
@@ -83,7 +83,7 @@ registerCase({
   title: 'IDE 视图在没有 READY owner 时明确拒绝，不伪造绑定',
   docs: '在新建 Environment 上先以 runtime 的 409 unavailable + ENVIRONMENT_UNAVAILABLE 确认没有 READY 快照，再验证按 viewId 打开无目录视图、恢复视图、切换目录、应用移动布局和关闭均返回 409 unavailable + DAEMON_NOT_READY，且不伪造视图或绑定；非 canonical environmentId 返回 400 validation；结束时按权威 version 清理。本用例只证明无 owner 路由拒绝，不证明 exact-intent 强制校验；READY owner 下的精确意图校验由生产链路集成测试验收',
   async run(ctx) {
-    const environment = await createEnvironmentFixture(ctx, `e2e-ide-no-owner-${cid().slice(0, 8)}`)
+    const environment = await createEnvironmentFixture(ctx, `e2e-ide-no-owner-${cid().slice(0, 8)}`, { daemonConfig: {} })
     const environmentId = requireEnvironmentId(environment.id)
     const viewsPath = `/api/ide/environments/${environmentId}/views`
     const openViewPath = `${viewsPath}/${IDE_VIEW_ID}`

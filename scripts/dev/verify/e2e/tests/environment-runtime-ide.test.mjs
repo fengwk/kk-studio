@@ -34,6 +34,7 @@ function environmentWithoutDaemon() {
     async call(method, path, body) {
       calls.push({ method, path, body })
       if (method === 'POST' && path === '/api/platform/environments') {
+        assert.deepEqual(body.daemonConfig, {}, 'ownerless cases must send an empty card config without LSP')
         return { json: { id: ENVIRONMENT_ID, name: body.name, note: body.note, daemonConfig: body.daemonConfig, version } }
       }
       if (method === 'GET' && path === `/api/platform/environments/${ENVIRONMENT_ID}`) {
@@ -185,10 +186,12 @@ test('environment fixture cleanup deletes at the current version and tolerates a
       async call(method, path, body) {
         assert.equal(method, 'POST')
         assert.equal(path, '/api/platform/environments')
+        assert.deepEqual(body.daemonConfig, {})
         return { json: { id: ENVIRONMENT_ID, version: '7', daemonConfig: body.daemonConfig } }
       },
     },
     'e2e-fixture',
+    { daemonConfig: {} },
   )
   assert.equal(created.id, ENVIRONMENT_ID)
   assert.equal(created.version, '7')
