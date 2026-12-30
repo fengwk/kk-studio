@@ -235,7 +235,22 @@ class AnthropicErrorMapperTest {
     assertFalse(exUnknown.getMessage().contains("fake-sse-credential"));
   }
 
-  private static void assertSafeSseMetadata(ProviderException failure) {}
+  private static void assertSafeSseMetadata(ProviderException failure) {
+    assertNull(failure.httpStatus());
+    assertNull(failure.metadata().retryable());
+    assertNull(failure.metadata().retryAfterMillis());
+  }
+
+  @Test
+  void preservesNestedSseRetryVetoWithoutHttpStatus() {
+    ProviderException failure =
+        AnthropicErrorMapper.mapSseErrorEnvelope(
+            MAPPER.readTree("{\"error\":{\"type\":\"rate_limit_error\",\"retryable\":false}}"));
+    assertEquals(ProviderErrorKind.TRANSIENT, failure.kind());
+    assertNull(failure.httpStatus());
+    assertEquals(Boolean.FALSE, failure.metadata().retryable());
+    assertNull(failure.metadata().retryAfterMillis());
+  }
 
   @Test
   @DisplayName("HTTP 错误消息固定且不包含空白、Unicode 或截断正文")

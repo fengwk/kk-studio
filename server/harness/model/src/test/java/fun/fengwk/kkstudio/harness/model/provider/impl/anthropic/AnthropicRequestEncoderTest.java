@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -585,6 +586,78 @@ class AnthropicRequestEncoderTest {
 
     // 会话 key 是 runtime 事实，Anthropic 无原生 cache-key 选项，绝不写入请求体
     assertFalse(root.toString().contains("9007199254741004"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"name\":\"web_search\"}",
+        "{\"name\":\"web_search\",\"type\":\"custom\"}",
+        "{\"name\":\" \",\"type\":\"web_search_20250305\"}",
+        "{\"name\":\"web_search\",\"type\":\"web_search_20250305\",\"cache_control\":{\"type\":\"ephemeral\"}}"
+      })
+  void rejectsInvalidHostedToolInBaselineAndAddition(String definition) {
+    ProviderMessage user = userMsg(new ProviderTextBlock("hello"));
+    ProviderMessage change =
+        new ProviderMessage(
+            ProviderMessageRole.SYSTEM,
+            List.of(new ProviderSystemHostedToolAdditionBlock(definition)));
+    ModelVariant baseline =
+        new ModelVariant(
+            "default",
+            null,
+            PromptCacheRetention.NONE,
+            new ProviderProtocolOptions("{\"tools\":[" + definition + "]}"));
+    List<ProviderToolDefinition> tools =
+        List.of(new ProviderToolDefinition("calc", "calc", "{\"type\":\"object\"}"));
+    for (ProviderRequest candidate :
+        List.of(
+            request(baseline, List.of(user), tools, ProviderCacheControl.none()),
+            request(defaultVariant(), List.of(user, change), tools, ProviderCacheControl.none()))) {
+      ProviderException error =
+          assertThrows(ProviderException.class, () -> encoder.encode(candidate, descriptor));
+      assertEquals(ProviderErrorKind.INVALID_REQUEST, error.kind());
+      assertTrue(
+          error
+              .getMessage()
+              .contains(
+                  definition.contains("cache_control")
+                      ? "cache_control"
+                      : "supported hosted tool"));
+    }
+  }
+
+  @Test
+  void replacesHostedToolWithSameNameInOrder() {
+    String definition = "{\"name\":\"web_search\",\"type\":\"web_search_20250305\"}";
+    ModelVariant baseline =
+        new ModelVariant(
+            "default",
+            null,
+            PromptCacheRetention.NONE,
+            new ProviderProtocolOptions("{\"tools\":[" + definition + "]}"));
+    ProviderMessage change =
+        new ProviderMessage(
+            ProviderMessageRole.SYSTEM,
+            List.of(
+                new ProviderSystemToolRemovalBlock("web_search"),
+                new ProviderSystemHostedToolAdditionBlock(
+                    "{\"name\":\"web_search\",\"type\":\"web_search_20250305\",\"max_uses\":4}")));
+    ProviderRequest req =
+        request(
+            baseline,
+            List.of(userMsg(new ProviderTextBlock("hi")), change),
+            List.of(new ProviderToolDefinition("calc", "calc", "{\"type\":\"object\"}")),
+            ProviderCacheControl.none());
+    JsonNode root = MAPPER.readTree(encoder.encode(req, descriptor).bodyUtf8Bytes());
+    assertEquals(MAPPER.readTree(definition), root.at("/tools/0"));
+    JsonNode content = root.at("/messages/1/content");
+    assertEquals(2, content.size());
+    assertEquals("tool_removal", content.at("/0/type").asString());
+    assertEquals("web_search", content.at("/0/tool/name").asString());
+    assertEquals("tool_addition", content.at("/1/type").asString());
+    assertEquals("web_search", content.at("/1/tool/definition/name").asString());
+    assertEquals(4, content.at("/1/tool/definition/max_uses").intValue());
   }
 
   @Test
@@ -2159,19 +2232,35 @@ class AnthropicRequestEncoderTest {
   }
 
   /** 意图：验证不同 format (例如 OPENAI_CHAT) 的 native blocks 能够安全降级为 semantic fallback 而不被同格式校验拦截。 */
-  @Test
-  void fallbackWhenReplayFormatDiffers() throws IOException {
+  @ParameterizedTest
+  @ValueSource(strings = {"ANTHROPIC_MESSAGES", "OPENAI_CHAT"})
+  void fallbackWhenReplayFormatDiffers(ProviderReplayFormat format) throws IOException {
+    ProviderBlockData data =
+        new ProviderBlockData(
+            format,
+            descriptor.affinity("claude-3-5-sonnet"),
+            NODES.objectNode().put("futureMeta", "preserved"));
     ProviderMessage user = userMsg(new ProviderTextBlock("hi"));
     ProviderMessage asst =
         asstMsg(
             List.of(
-                new ProviderTextBlock("fallback response"),
-                new ProviderToolCallBlock(new ProviderToolCall("call_1", "calc", "{\"a\":1}"))));
+                new ProviderTextBlock("fallback response", data),
+                new ProviderToolCallBlock(
+                    new ProviderToolCall("call_1", "calc", "{\"a\":1}"), data)));
     ProviderRequest req =
         request(defaultVariant(), List.of(user, asst), List.of(), ProviderCacheControl.none());
     AnthropicEncodedRequest encoded = encoder.encode(req, descriptor);
     JsonNode asstWire = MAPPER.readTree(encoded.bodyUtf8Bytes()).path("messages").get(1);
 
+    assertEquals(2, asstWire.path("content").size());
+    for (JsonNode block : asstWire.path("content")) {
+      if (format == ProviderReplayFormat.ANTHROPIC_MESSAGES) {
+        assertEquals("preserved", block.path("futureMeta").asString());
+      } else {
+        assertFalse(block.has("futureMeta"));
+      }
+    }
+    assertEquals("calc", asstWire.path("content").get(1).path("name").asString());
     assertEquals("text", asstWire.path("content").get(0).path("type").asString(""));
     assertEquals("fallback response", asstWire.path("content").get(0).path("text").asString(""));
     assertEquals("tool_use", asstWire.path("content").get(1).path("type").asString(""));

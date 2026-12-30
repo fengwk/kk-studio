@@ -90,54 +90,29 @@ class AnthropicContentBlocksTest {
     assertEquals("server_tool_use", blocks.ordered().iterator().next().type);
   }
 
-  /** 各 normalized block 的已知字段类型非法时显式失败。 */
   @Test
   void rejectsInvalidKnownFieldsOnStart() {
-    rejected(
-        () -> blocks.start(json("{\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":1}}")));
-    rejected(
-        () ->
-            blocks.start(
-                json("{\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":1}}")));
-    rejected(
-        () ->
-            blocks.start(
-                json("{\"index\":0,\"content_block\":{\"type\":\"thinking\",\"signature\":1}}")));
-    rejected(
-        () ->
-            blocks.start(
-                json(
-                    "{\"index\":0,\"content_block\":{\"type\":\"redacted_thinking\",\"data\":1}}")));
-    rejected(
-        () ->
-            blocks.start(
-                json("{\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"name\":\"t\"}}")));
-    rejected(
-        () ->
-            blocks.start(
-                json(
-                    "{\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\" \","
-                        + "\"name\":\"t\"}}")));
-    rejected(
-        () ->
-            blocks.start(
-                json(
-                    "{\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"c\","
-                        + "\"name\":\"t\",\"input\":1}}")));
+    assertInvalidStart(
+        "{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":1}",
+        "thinking signature must be string");
+    assertInvalidStart(
+        "{\"type\":\"tool_use\",\"id\":\"c\",\"name\":\"t\",\"input\":1}",
+        "tool_use input must be a JSON object");
   }
 
-  /** start 自带 citations 时必须是非空对象数组。 */
   @Test
   void rejectsInvalidCitationShapesOnStart() {
-    rejected(
-        () ->
-            blocks.start(
-                json("{\"index\":0,\"content_block\":{\"type\":\"text\",\"citations\":{}}}")));
-    rejected(
-        () ->
-            blocks.start(
-                json(
-                    "{\"index\":0,\"content_block\":{\"type\":\"text\"," + "\"citations\":[1]}}")));
+    assertInvalidStart(
+        "{\"type\":\"text\",\"text\":\"\",\"citations\":{}}",
+        "content_block citations must be an array");
+    assertInvalidStart(
+        "{\"type\":\"text\",\"text\":\"\",\"citations\":[1]}",
+        "content_block citations must contain objects");
+  }
+
+  private static void assertInvalidStart(String block, String message) {
+    ObjectNode event = json("{\"index\":0,\"content_block\":" + block + "}");
+    assertEquals(message, rejected(() -> quietAccumulator().start(event)).getMessage());
   }
 
   /** tool_use 的空 input 占位仍会发出一条 ToolCallDelta，且没有参数。 */

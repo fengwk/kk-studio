@@ -7,11 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -56,7 +56,7 @@ import java.util.Set;
  */
 class AnthropicOpaqueReplayTest {
 
-  private static final ObjectMapper MAPPER = JsonMapper.builder().build();
+  private static final ObjectMapper MAPPER = HarnessJson.STRICT_DECIMAL;
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
   private static final String SYSTEM_INSTRUCTION = "Test system instruction.";
 
@@ -158,18 +158,15 @@ class AnthropicOpaqueReplayTest {
     assertEquals("answer", content.get(1).path("text").asString(""));
   }
 
-  /** 测试意图：同 affinity 下 tool input 与扩展字段从 Provider block 原样回放。 */
+  /** 测试意图：同 affinity 下从 durable 参数重建 input，保留小数精度、尾零与原生扩展。 */
   @Test
-  void keepsToolInputValuesAndNativeFieldsVerbatim() throws IOException {
+  void rebuildsExactDurableToolInputAndKeepsNativeFields() throws IOException {
     ObjectNode payload = NODES.objectNode();
     payload.put("role", "assistant");
     ObjectNode toolUse = payload.putArray("content").addObject();
     toolUse.put("type", "tool_use");
     toolUse.put("id", "toolu_1");
     toolUse.put("name", "charge");
-    ObjectNode input = toolUse.putObject("input");
-    input.put("amount", new BigDecimal("1.0"));
-    input.putObject("nested").put("fee", new BigDecimal("1.00"));
     toolUse.putObject("futureMeta").put("trace", "t-1");
 
     JsonNode content =
@@ -178,15 +175,18 @@ class AnthropicOpaqueReplayTest {
             List.of(
                 new ProviderToolCallBlock(
                     new ProviderToolCall(
-                        "toolu_1", "charge", "{\"amount\":1.00,\"nested\":{\"fee\":1.000}}"))));
+                        "toolu_1",
+                        "charge",
+                        "{\"amount\":1.23456789012345678900,\"nested\":{\"fee\":1.000}}"))));
 
     assertEquals(1, content.size());
     JsonNode replayed = content.get(0);
     assertEquals("tool_use", replayed.path("type").asString(""));
-    // replay 原生 input 按值透传，opaque 字段完整保留（wire 数值文本保真由 *PrecisionRegressionTest 断言）
-    assertEquals("1.0", replayed.path("input").path("amount").decimalValue().toPlainString());
     assertEquals(
-        "1.0", replayed.path("input").path("nested").path("fee").decimalValue().toPlainString());
+        new BigDecimal("1.23456789012345678900"),
+        replayed.path("input").path("amount").decimalValue());
+    assertEquals(
+        new BigDecimal("1.000"), replayed.path("input").path("nested").path("fee").decimalValue());
     assertEquals("t-1", replayed.path("futureMeta").path("trace").asString(""));
   }
 
