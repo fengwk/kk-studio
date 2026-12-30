@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -28,15 +29,25 @@ import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
 
+import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
+import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
+import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
+import fun.fengwk.kkstudio.harness.model.ModelVariant;
+import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
+import fun.fengwk.kkstudio.harness.model.cache.ProviderCacheControl;
+import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderImageBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMediaCapabilities;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessageRole;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResourceBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageProperties;
@@ -237,6 +248,55 @@ class ProviderImageModelViewServiceDownloadTest {
   }
 
   @Test
+  void busyAdmissionPaysForColdImageButWarmRetryAvoidsAnotherGet() {
+    respond.countDown();
+    var materializer = materializer(100_000);
+    var capacity = new ConcurrencyAdmission(1);
+    var delay = Duration.ofSeconds(1);
+    var gateway =
+        new PlatformModelGateway(
+            (identity, type, request) -> {
+              var effective =
+                  new ProviderRequest(
+                      request.model(),
+                      request.variant(),
+                      request.outputTokens(),
+                      request.systemInstruction(),
+                      materializer.materialize(
+                          request.messages(), IMAGES, type.mediaCapabilities()),
+                      request.tools(),
+                      request.cacheControl());
+              return new ProviderResolutionService.ResolvedExecution(
+                  effective,
+                  new ModelCallTimeoutPolicy(Duration.ofSeconds(30), Duration.ofSeconds(5)),
+                  policy -> fail("capacity rejection must never open a model provider"));
+            },
+            () -> delay,
+            capacity);
+    var request =
+        new ProviderRequest(
+            new ModelDescriptor(91L, 92L, "test-model", IMAGES, false, true, false, false),
+            new ModelVariant("default", null, PromptCacheRetention.NONE, null),
+            1024,
+            "system",
+            imageMessages(ImageInputTier.P720),
+            List.of(),
+            ProviderCacheControl.none());
+    var identity =
+        new TurnIdentity(
+            41L, 21L, 40L, new TurnIdentity.AgentRef(43L, 21L, "builtin"), null, List.of(), 0L);
+    var execution = new ModelGateway.Execution(42L, 1, ProviderType.OPENAI, request, identity);
+
+    try (var held = capacity.tryAcquire().orElseThrow()) {
+      var busy = assertInstanceOf(ModelGateway.Busy.class, gateway.admit(execution));
+      assertEquals(delay, busy.retryAfter());
+      assertEquals(1, gets.get(), "cold preparation precedes capacity rejection");
+      assertInstanceOf(ModelGateway.Busy.class, gateway.admit(execution));
+      assertEquals(1, gets.get(), "warm preparation must not repeat the cold GET");
+    }
+  }
+
+  @Test
   void coldScaledImageChecksActualSizeBeforeStageAndDoesNotGetTheResultAgain() {
     respond.countDown();
     byte[] original = TestImages.png(2000, 1000);
@@ -314,15 +374,16 @@ class ProviderImageModelViewServiceDownloadTest {
 
   private static List<ProviderContentBlock> project(
       ProviderResourceMaterializer materializer, ImageInputTier tier) {
-    var resource =
-        new ProviderResourceBlock(TOKEN, "photo.png", null, null, "", tier, null, null, null, null);
     return materializer
-        .materialize(
-            List.of(new ProviderMessage(ProviderMessageRole.USER, List.of(resource))),
-            IMAGES,
-            new ProviderMediaCapabilities(IMAGES, Set.of()))
+        .materialize(imageMessages(tier), IMAGES, new ProviderMediaCapabilities(IMAGES, Set.of()))
         .getFirst()
         .contents();
+  }
+
+  private static List<ProviderMessage> imageMessages(ImageInputTier tier) {
+    var resource =
+        new ProviderResourceBlock(TOKEN, "photo.png", null, null, "", tier, null, null, null, null);
+    return List.of(new ProviderMessage(ProviderMessageRole.USER, List.of(resource)));
   }
 
   private static ProviderImageBlock image(
