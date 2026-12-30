@@ -15,8 +15,7 @@ import java.util.UUID;
 
 class IdeDataPathsTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
   @Test

@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
@@ -15,7 +14,6 @@ import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentOwnerRoutes;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -113,14 +111,6 @@ public final class IdeOwnerRouter {
         environmentId,
         () -> local.closeView(environmentId, parsedViewId, request, principal),
         owner -> client.closeView(environmentId, owner, parsedViewId, request, principal));
-  }
-
-  public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
-      EnvironmentId environmentId, StudioPrincipal principal) {
-    return route(
-        environmentId,
-        () -> local.listManagedWindows(environmentId, principal.userId()),
-        owner -> client.listManagedWindows(environmentId, owner, principal));
   }
 
   private <T> T route(

@@ -25,8 +25,7 @@ import java.util.concurrent.CompletableFuture;
 /** 意图：发送不确定、超时、中断与传输失败一律成为“结果未知”；只有传输层未就绪才是 DAEMON_NOT_READY，且都保留原始 cause。 */
 class IdeCommandCallerTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final Duration TIMEOUT = Duration.ofMillis(50);
 
   @Test

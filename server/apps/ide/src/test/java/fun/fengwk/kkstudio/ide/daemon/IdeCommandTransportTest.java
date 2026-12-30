@@ -25,7 +25,7 @@ class IdeCommandTransportTest {
   void delegatesCommandAndAbandon() {
     EnvironmentDaemonServer server = mock(EnvironmentDaemonServer.class);
     IdeCommandTransport transport = new IdeCommandTransport(server);
-    EnvironmentId environment = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+    EnvironmentId environment = EnvironmentId.parse("9007199254740993");
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(environment, "daemon");
     UUID invocation = UUID.randomUUID();
     IdeCommand command = IdeCommand.newBuilder().build();

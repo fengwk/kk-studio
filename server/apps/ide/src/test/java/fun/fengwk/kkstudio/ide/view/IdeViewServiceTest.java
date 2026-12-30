@@ -36,11 +36,9 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioSessionDigest;
 import fun.fengwk.kkstudio.platform.account.role.StudioRole;
@@ -75,16 +73,15 @@ import java.util.function.Function;
 /** 意图：C3 控制服务只以权威完整快照授权；显式实例/epoch 围栏、旧 revision 不回退、结构化 reason 与 OPEN 结果未知时的对账都必须保持精确。 */
 class IdeViewServiceTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("11111111-2222-3333-4444-555555555555");
   private static final UUID BROWSER_SESSION =
       UUID.fromString("66666666-7777-8888-9999-aaaaaaaaaaaa");
   private static final UUID EVENT_NODE = UUID.fromString("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
   private static final UUID CONNECTION = UUID.fromString("12345678-1234-1234-1234-123456789abc");
   private static final UUID CLAIM = UUID.fromString("87654321-4321-4321-4321-cba987654321");
-  private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
-  private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
+  private static final Long USER_ID = 9007199254740993L;
+  private static final Long CHAT_SPACE_ID = 9007199254740995L;
   private static final StudioPrincipal PRINCIPAL = new StudioPrincipal(USER_ID, StudioRole.USER);
   private static final String DAEMON_INSTANCE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   private static final String REPLACEMENT_INSTANCE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -205,7 +202,7 @@ class IdeViewServiceTest {
     IdeCommand openCommand = transport.commands.getFirst();
     assertEquals(IdeAction.OPEN_VIEW, openCommand.getAction());
     assertTrue(openCommand.hasChatSpaceId());
-    assertEquals(CHAT_SPACE_ID.toString(), openCommand.getChatSpaceId());
+    assertEquals(CHAT_SPACE_ID.longValue(), openCommand.getChatSpaceId());
     assertEquals(CHAT_SPACE_ID, snapshot().find(VIEW).orElseThrow().chatSpaceId());
 
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
@@ -297,7 +294,7 @@ class IdeViewServiceTest {
     assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
     assertEquals(2, browserUse.admissions.size());
 
-    StudioPrincipal otherPrincipal = new StudioPrincipal(UUID.randomUUID(), StudioRole.USER);
+    StudioPrincipal otherPrincipal = new StudioPrincipal(9007199254740994L, StudioRole.USER);
     assertThrows(
         DomainException.class,
         () -> openView(VIEW.toString(), createRequest(null), otherPrincipal));
@@ -726,7 +723,7 @@ class IdeViewServiceTest {
 
     // Daemon 迟到的低 revision 快照仍然没有该 view：接受结果必须保持当前高 revision 绑定。
     transport.replies.add(snapshot(4L));
-    assertEquals(1, service.listManagedWindows(ENV, USER_ID).size());
+    assertEquals(1, refreshSnapshot().views().size());
 
     IdeViewSnapshotStore.Snapshot current = snapshot();
     assertEquals(5L, current.revision());
@@ -779,13 +776,14 @@ class IdeViewServiceTest {
   }
 
   @Test
-  void listManagedWindowsRevokesReplacedEpochTicket() {
+  void snapshotRefreshRevokesReplacedEpochTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
     EnvironmentIdeViewDTO opened = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     assertOneTicketIssued();
     transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
 
-    assertTrue(service.listManagedWindows(ENV, USER_ID).isEmpty());
+    refreshSnapshot();
+    assertNull(service.boundUser(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE), VIEW, 8L));
     assertEquals(8L, snapshot().find(VIEW).orElseThrow().bindingEpoch());
     assertTrue(tickets.consume(entryToken(opened)).isEmpty());
   }
@@ -796,7 +794,7 @@ class IdeViewServiceTest {
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
 
-    service.listManagedWindows(ENV, USER_ID);
+    refreshSnapshot();
 
     DomainException error =
         assertThrows(
@@ -830,8 +828,7 @@ class IdeViewServiceTest {
     transport.replyAs(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE));
     transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
 
-    DomainException error =
-        assertThrows(DomainException.class, () -> service.listManagedWindows(ENV, USER_ID));
+    DomainException error = assertThrows(DomainException.class, this::refreshSnapshot);
 
     assertEquals("STALE_BINDING", error.reason());
     assertTrue(snapshotIfPresent().isEmpty());
@@ -1009,7 +1006,7 @@ class IdeViewServiceTest {
 
     // 续租读取的权威快照仍包含同一 epoch 的 OPEN 视图，旧目录没有被取消结果修改。
     transport.replies.add(snapshot(5L, summary(7L, CLAIM, "/daemon/dir")));
-    service.listManagedWindows(ENV, USER_ID);
+    refreshSnapshot();
     assertEquals(7L, snapshot().find(VIEW).orElseThrow().bindingEpoch());
     assertEquals("/daemon/dir", snapshot().find(VIEW).orElseThrow().directory());
 
@@ -1172,12 +1169,12 @@ class IdeViewServiceTest {
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
 
     transport.replies.add(snapshot(1L, summary(1L, CLAIM)));
-    service.listManagedWindows(ENV, USER_ID);
+    refreshSnapshot();
 
     blockingTickets.blockEpoch = 1L;
     transport.replies.add(snapshot(2L));
-    CompletableFuture<List<EnvironmentIdeManagedWindowDTO>> lateRev2 =
-        CompletableFuture.supplyAsync(() -> service.listManagedWindows(ENV, USER_ID));
+    CompletableFuture<IdeViewSnapshotStore.Snapshot> lateRev2 =
+        CompletableFuture.supplyAsync(this::refreshSnapshot);
     DaemonConnectionIdentity current =
         replaceGeneration ? new DaemonConnectionIdentity(ENV, REPLACEMENT_INSTANCE) : identity;
     String newTicket;
@@ -1217,11 +1214,10 @@ class IdeViewServiceTest {
     }
   }
 
-  /** 清单只信当前 epoch 的已知归属，不为陌生窗口查询事件节点或签发票据。 */
+  /** 内部快照刷新不为陌生窗口推断归属，也不查询事件节点或签发票据。 */
   @Test
-  void inventoryUsesOnlyEstablishedAccountBindingsForTheSnapshotEpoch() {
+  void snapshotRefreshDoesNotEstablishAccountBindings() {
     UUID unknownViewId = UUID.fromString("88888888-8888-4888-8888-888888888888");
-    UUID otherUser = UUID.fromString("99999999-9999-4999-8999-999999999999");
     IdeViewSummary opened = summary(7L, CLAIM);
     IdeViewSummary unknown =
         opened.toBuilder().setViewId(unknownViewId.toString()).setBindingEpoch(8L).build();
@@ -1230,22 +1226,19 @@ class IdeViewServiceTest {
     IdeViewSummary deferred =
         opened.toBuilder().setDirectory("C:\\private\\project\\").setReleaseDeferred(true).build();
     transport.replies.add(snapshot(10L, deferred, unknown));
-    assertEquals(
-        List.of(
-            new EnvironmentIdeManagedWindowDTO(
-                VIEW.toString(), "project", EnvironmentIdeViewState.OPEN, true)),
-        service.listManagedWindows(ENV, USER_ID));
-    transport.replies.add(snapshot(10L, deferred, unknown));
-    assertTrue(service.listManagedWindows(ENV, otherUser).isEmpty());
+    refreshSnapshot();
+    var identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
+    assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
+    assertNull(service.boundUser(identity, unknownViewId, 8L));
+    assertTrue(snapshot().find(VIEW).orElseThrow().releaseDeferred());
     assertOneTicketIssued();
     IdeViewSummary replacement =
         unknown.toBuilder().setViewId(VIEW.toString()).setBindingEpoch(11L).build();
     transport.replies.add(snapshot(12L, replacement, unknown));
-    assertTrue(service.listManagedWindows(ENV, USER_ID).isEmpty());
+    refreshSnapshot();
+    assertNull(service.boundUser(identity, VIEW, 11L));
     assertEquals(
-        List.of(
-            IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS, IdeAction.LIST_VIEWS, IdeAction.LIST_VIEWS),
-        actions());
+        List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS, IdeAction.LIST_VIEWS), actions());
     assertEquals(1, browserUse.admissions.size());
     assertTrue(browserUse.queries.isEmpty());
     assertEquals(0, browserUse.ownerLookups.get());
@@ -1254,9 +1247,7 @@ class IdeViewServiceTest {
   /** 切主后只能从原认证连接恢复归属；未创建和已关闭的视图不保留归属。 */
   @Test
   void failoverRecoversAuthenticatedOwnerAndEvictsClosedOrFailedBindings() {
-    StudioPrincipal otherPrincipal =
-        new StudioPrincipal(
-            UUID.fromString("99999999-9999-4999-8999-999999999999"), StudioRole.USER);
+    StudioPrincipal otherPrincipal = new StudioPrincipal(9007199254740994L, StudioRole.USER);
 
     // 1. 创建被 Daemon 拒绝（如容量满且未出现在快照中）时，临时预留的 userBinding 必须被清理。
     transport.replies.add(
@@ -1288,14 +1279,8 @@ class IdeViewServiceTest {
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     browserUse.admissionDecision = IdeOpenAdmission.Decision.FIRST;
     assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
-    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
-    List<EnvironmentIdeManagedWindowDTO> recoveredWindows =
-        service.listManagedWindows(ENV, USER_ID);
-    assertEquals(
-        List.of(VIEW.toString()),
-        recoveredWindows.stream().map(EnvironmentIdeManagedWindowDTO::viewId).toList());
     assertNull(snapshot().find(VIEW).orElseThrow().chatSpaceId());
-    verify(chatSpaceAccess, times(5)).canUseEnv(USER_ID, ENV.value(), null);
+    verify(chatSpaceAccess, times(4)).canUseEnv(USER_ID, ENV.value(), null);
 
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
@@ -1494,6 +1479,10 @@ class IdeViewServiceTest {
         .build();
   }
 
+  private IdeViewSnapshotStore.Snapshot refreshSnapshot() {
+    return service.leaseSnapshot(transport.connectionIdentity(ENV).orElseThrow());
+  }
+
   private static IdeViewSummary summary(long epoch, UUID claimId) {
     return summary(epoch, claimId, "/daemon/dir");
   }
@@ -1523,7 +1512,7 @@ class IdeViewServiceTest {
       UUID browserSessionId,
       UUID viewId,
       UUID claimId,
-      UUID userId) {}
+      Long userId) {}
 
   private final class FakeTransport extends IdeCommandTransport {
 
@@ -1594,7 +1583,7 @@ class IdeViewServiceTest {
           UUID viewId = UUID.fromString(summary.getViewId());
           IdeViewSnapshotStore.View old = previous.find(viewId).orElse(null);
           if (old != null && old.chatSpaceId() != null) {
-            view.setChatSpaceId(old.chatSpaceId().toString());
+            view.setChatSpaceId(old.chatSpaceId());
           } else if (old != null) {
             view.clearChatSpaceId();
           }
@@ -1642,7 +1631,7 @@ class IdeViewServiceTest {
     private volatile IdeOpenAdmission.Decision admissionDecision = IdeOpenAdmission.Decision.FIRST;
     private RuntimeException admissionFailure;
     private Runnable onAdmission = () -> {};
-    private volatile UUID authenticatedOwner;
+    private volatile Long authenticatedOwner;
     private RuntimeException ownerLookupFailure;
     private final AtomicInteger ownerLookups = new AtomicInteger();
 
@@ -1665,7 +1654,7 @@ class IdeViewServiceTest {
         EnvironmentId environmentId,
         UUID viewId,
         UUID claimId,
-        UUID userId) {
+        Long userId) {
       queries.add(
           new IntentQuery(eventNodeId, connectionId, browserSessionId, viewId, claimId, userId));
       return matched;
@@ -1673,7 +1662,7 @@ class IdeViewServiceTest {
 
     @Override
     public Optional<Proofs> activeBoundProofs(
-        UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
+        UUID eventNodeId, UUID connectionId, UUID browserSessionId, Long userId) {
       return Optional.empty();
     }
 
@@ -1689,7 +1678,7 @@ class IdeViewServiceTest {
       if (ownerLookupFailure != null) {
         throw ownerLookupFailure;
       }
-      UUID owner = authenticatedOwner;
+      Long owner = authenticatedOwner;
       if (owner == null) {
         return Optional.empty();
       }

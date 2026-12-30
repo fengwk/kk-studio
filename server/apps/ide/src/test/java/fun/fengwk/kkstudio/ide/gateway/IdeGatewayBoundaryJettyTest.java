@@ -34,7 +34,7 @@ import java.util.EnumSet;
 /** Runs origin and packaged-static routing through a real Jetty EE11 servlet filter chain. */
 class IdeGatewayBoundaryJettyTest {
 
-  private static final String ENV = "11111111-1111-1111-1111-111111111111";
+  private static final String ENV = "9007199254740993";
   private static final String VIEW = "22222222-2222-4222-8222-222222222222";
   private static final String VERSION = "4.149.0-test";
   private static final String ASSET = "workbench asset fixture";

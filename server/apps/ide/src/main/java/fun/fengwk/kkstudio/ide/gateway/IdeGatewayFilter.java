@@ -32,9 +32,7 @@ public final class IdeGatewayFilter extends OncePerRequestFilter {
 
   private static final Pattern ROUTE_PATTERN =
       Pattern.compile(
-          "^"
-              + Pattern.quote(IdeGatewayConstants.ROUTE_PREFIX)
-              + "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(/.*)?$");
+          "^" + Pattern.quote(IdeGatewayConstants.ROUTE_PREFIX) + "([1-9][0-9]{0,18})(/.*)?$");
   private static final Pattern RESOURCE_SUFFIX =
       Pattern.compile("[A-Za-z0-9._@+~-]+(?:/[A-Za-z0-9._@+~-]+)*");
   private static final String IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
