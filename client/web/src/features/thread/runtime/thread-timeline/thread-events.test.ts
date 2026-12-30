@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { snapshotToolStream } from '@/features/thread/runtime/thread-realtime/tool-stream'
 import type { EntryType } from '@/shared/api/contracts/ai-runtime'
 import type { ThreadEventRecord } from './thread-events'
 import { buildThreadEventTimeline } from '@/test-support/thread-events.fixture'
@@ -693,6 +694,48 @@ describe('buildThreadEventTimeline', () => {
       activeAssistantOutput: activeAssistantOutput('SUCCEEDED', 1, { resultEntryId: 'end-404' }),
     })
     expect(pending.some((event) => event.source === 'active-model')).toBe(true)
+  })
+
+  it.each([
+    ['CANCELLED', true, 'stopped'],
+    ['UNKNOWN', true, 'failed'],
+    ['FAILED', true, 'failed'],
+    ['SUCCEEDED', true, 'failed'],
+    ['SUCCEEDED', false, 'completed'],
+  ] as const)('projects tool snapshot %s error=%s with and without seeded stream', (status, error, expected) => {
+    const invocation = toolInvocation({
+      status,
+      result: status === 'SUCCEEDED' ? { contents: [], error } : null,
+      error: status === 'SUCCEEDED' ? null : { message: status },
+    })
+    const stream = snapshotToolStream(invocation, invocation.threadId)!
+    for (const toolStreams of [undefined, new Map([[invocation.id, stream]])]) {
+      const [event] = build([], { toolInvocations: [invocation], toolStreams })
+      expect(event?.status).toBe(expected)
+      expect(JSON.parse(event!.rawJson!)).toMatchObject(invocation)
+    }
+  })
+
+  it.each([
+    ['CANCELLED', true, 'stopped'],
+    ['UNKNOWN', true, 'failed'],
+    ['FAILED', true, 'failed'],
+    ['SUCCEEDED', true, 'failed'],
+    ['SUCCEEDED', false, 'completed'],
+    ['FAILED', undefined, 'failed'],
+    ['UNKNOWN', undefined, 'failed'],
+    [undefined, true, 'failed'],
+    [undefined, false, 'completed'],
+  ])('projects durable tool result %s error=%s after refresh', (status, error, expected) => {
+    const payload = messagePayload('TOOL', [
+      { type: 'tool_result', toolCallId: 'call-1', toolName: 'shell', contents: [], ...(error == null ? {} : { error }) },
+    ])
+    if (status) {
+      payload.toolResultMetadata = { assistantEntryId: 'assistant-1', callIndex: 0, status }
+    }
+    const [event] = build([entry('tool-1', 'MESSAGE', payload)])
+    expect(event).toMatchObject({ kind: 'TOOL_RESULT', status: expected })
+    expect(JSON.parse(event!.rawJson!)).toEqual(payload)
   })
 
   it('projects active tool invocation with mapped status anchored after its assistant entry', () => {

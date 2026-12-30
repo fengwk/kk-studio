@@ -447,10 +447,13 @@ function projectToolResultRecord(
   const contents = getRecordList(message.contents)
   const toolResult = contents.find((content) => getString(content.type) === 'tool_result')
   const text = toolResultText(contents)
+  const status = asRecord(payload.toolResultMetadata).status
+  // UNKNOWN 是携带错误的终态，五态审计列表与活跃调用一致，原始状态保留在 rawJson。
+  const failed = status === 'FAILED' || status === 'UNKNOWN' || toolResult?.error === true
   return {
     ...base,
     kind: 'TOOL_RESULT',
-    status: 'completed',
+    status: status === 'CANCELLED' ? 'stopped' : failed ? 'failed' : 'completed',
     title: getString(message.role) || 'TOOL',
     summary: summarizeField(text, translate('ai.runtime.event.emptyText')),
     details: withTime([
