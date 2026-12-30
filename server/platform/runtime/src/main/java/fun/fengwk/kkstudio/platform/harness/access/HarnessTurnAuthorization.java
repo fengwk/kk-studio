@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity.Placement;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Asset;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Delegation;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceAccess.Qualification;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /** Locks the product facts of a user execution before Harness takes any of its locks. */
 @Service
@@ -234,6 +236,84 @@ public class HarnessTurnAuthorization {
                 List.of(),
                 false,
                 allowArchivedSpace);
+    requireCurrentGrant(target, current, checkOriginalGrant);
+  }
+
+  /** Locks both original grants in the same canonical order before any Harness lock is taken. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockInteraction(
+      Long actorId,
+      Long spaceId,
+      Long sourceRoot,
+      TurnIdentity source,
+      Long targetRoot,
+      TurnIdentity target) {
+    var sourcePlacement = interactionPlacement(actorId, spaceId, sourceRoot, source);
+    var targetPlacement = interactionPlacement(actorId, spaceId, targetRoot, target);
+    var assets =
+        List.of(
+            sourcePlacement.agent(), sourcePlacement.environment(),
+            targetPlacement.agent(), targetPlacement.environment());
+    var edges =
+        Stream.concat(delegationEdges(source).stream(), delegationEdges(target).stream())
+            .distinct()
+            .toList();
+    var qualifications = access.lockUse(actorId, spaceId, assets, false, edges);
+    // Placement locks come after all asset and share locks, even for cross-Thread interactions.
+    var ordered =
+        sourcePlacement.sessionId().compareTo(targetPlacement.sessionId()) <= 0
+            ? List.of(sourcePlacement, targetPlacement)
+            : List.of(targetPlacement, sourcePlacement);
+    for (var scope : ordered) {
+      var placement =
+          relations
+              .lockPlacement(spaceId, scope.sessionId())
+              .orElseThrow(HarnessVisibility::notFound);
+      if (!scope.placement().equals(placement)) {
+        throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session placement changed");
+      }
+      var cwd = directoryCwd(placement, scope.rootId(), scope.sessionId());
+      requireCurrentGrant(
+          scope.turn(),
+          grant(spaceId, cwd, qualifications, scope.agent(), scope.environment()),
+          true);
+    }
+  }
+
+  private InteractionPlacement interactionPlacement(
+      Long actorId, Long spaceId, Long rootId, TurnIdentity turn) {
+    if (!actorId.equals(turn.actorId()) || !spaceId.equals(turn.spaceId())) {
+      throw HarnessVisibility.notFound();
+    }
+    var root =
+        harness.threadRoots(List.of(rootId)).stream()
+            .filter(
+                row ->
+                    row.threadId().equals(rootId)
+                        && row.rootId().equals(rootId)
+                        && row.kind() == ThreadKind.USER)
+            .findFirst()
+            .orElseThrow(HarnessVisibility::notFound);
+    var placement =
+        relations
+            .placement(root.sessionId())
+            .filter(row -> row.spaceId().equals(spaceId))
+            .orElseThrow(HarnessVisibility::notFound);
+    return new InteractionPlacement(rootId, root.sessionId(), placement, turn);
+  }
+
+  private record InteractionPlacement(
+      Long rootId, Long sessionId, SpaceRelations.Placement placement, TurnIdentity turn) {
+    Asset agent() {
+      return new Asset(AssetKind.AGENT, rootAgentId(turn));
+    }
+
+    Asset environment() {
+      return new Asset(AssetKind.ENVIRONMENT, placement.environmentId());
+    }
+  }
+
+  private void requireCurrentGrant(TurnIdentity target, Grant current, boolean checkOriginalGrant) {
     if ((checkOriginalGrant && access.revoked(target))
         || !current.spaceId().equals(target.spaceId())
         || !current.agentOwnerId().equals(target.agent().ownerId())

@@ -66,6 +66,17 @@ final class LocalApprovalJournal {
     return journal.path(APPROVALS).get(approvalId) instanceof ObjectNode entry ? entry : null;
   }
 
+  @Nullable ObjectNode findInteraction(Long interactionId) {
+    String expected = interactionId.toString();
+    for (JsonNode entry : journal.path(APPROVALS)) {
+      if (entry instanceof ObjectNode object
+          && expected.equals(entry.path("interactionId").asString(null))) {
+        return object;
+      }
+    }
+    return null;
+  }
+
   static @Nullable JsonNode decision(ObjectNode entry) {
     return entry.get(DECISION);
   }

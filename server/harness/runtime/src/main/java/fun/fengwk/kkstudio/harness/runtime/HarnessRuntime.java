@@ -315,7 +315,13 @@ public final class HarnessRuntime implements JobOperations {
 
   /** Resolves one registered live host command source before product authorization. */
   public Optional<ActiveExecution> findActiveExecution(Long executionId) {
-    return store.readSnapshot(tx -> ActiveExecutionQuery.find(tx, executionId, driverRegistry));
+    return store.readSnapshot(tx -> findActiveExecution(tx, executionId));
+  }
+
+  /** Rechecks an execution in the caller's transaction, including after locking its Thread. */
+  public Optional<ActiveExecution> findActiveExecution(
+      HarnessStore.Transaction tx, Long executionId) {
+    return ActiveExecutionQuery.find(tx, executionId, driverRegistry);
   }
 
   /** Rechecks a command source in the caller's admission transaction holding its tree lock. */

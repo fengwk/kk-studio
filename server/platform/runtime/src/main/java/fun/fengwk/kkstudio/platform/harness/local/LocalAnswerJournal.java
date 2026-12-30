@@ -52,6 +52,11 @@ final class LocalAnswerJournal {
   LocalAnswerReceiptDTO admit(UUID id, String question, String digest, String body) {
     var attempt = journal.withObjectProperty(ATTEMPTS).putObject(id.toString());
     attempt.put("questionId", question);
+    // The native request ID can be reused; keep the platform target for exact CLI replay.
+    var interactionId = journal.get("questionInteractionId");
+    if (interactionId != null) {
+      attempt.set("interactionId", interactionId);
+    }
     attempt.put("digest", digest);
     attempt.set("answerJson", JsonCodecSupport.readTree(HarnessJson.STRICT_DECIMAL, body));
     attempt.put("status", Status.PENDING.name());
