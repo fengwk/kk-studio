@@ -271,7 +271,7 @@ export async function executeFetch<T = unknown>(
 
   try {
     const response = await fetch(inputUrl, {
-      ...(bootstrap && { cache: 'no-store' }),
+      ...((bootstrap || inputUrl.startsWith('/api/me/cli-confirmations/')) && { cache: 'no-store' }),
       method,
       headers,
       body: bodyPayload,

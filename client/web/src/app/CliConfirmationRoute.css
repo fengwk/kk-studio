@@ -1,0 +1,38 @@
+.cli-review {
+  height: 100%;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  overflow: auto;
+  padding: var(--space-4);
+}
+
+.cli-review section {
+  max-width: 34rem;
+  width: 100%;
+  margin-block: var(--space-6);
+  padding: var(--space-5);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+
+.cli-review h1 {
+  margin: 0;
+}
+
+.cli-review bdi,
+.cli-review code {
+  background: var(--bg);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  white-space: break-spaces;
+  user-select: all;
+}
+
+.cli-consequence {
+  color: var(--danger);
+}
