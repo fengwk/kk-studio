@@ -16,11 +16,13 @@
 | 改命令（`CONTINUATION`） | `TURN_START`、助手请求 `edit`，批准并执行后追加工具结果和 `TURN_END` | 续写沿用本次执行身份，把修改结果交给模型 |
 | 答复（`CONTINUATION`） | `TURN_START`、助手说明改了什么、`TURN_END` | 无需继续时结束本次执行 |
 
-**历史回合和执行身份是两种不同的标识。** 当前接口字段 `TurnIdentity.controlId` 在接纳新执行时分配，续写沿用它，不能用它区分上表中的三个回合。冻结的执行身份包含发起人、所属空间、Agent 身份引用、执行环境与环境所有者、工作目录，以及非子任务为空的委派链（根 Agent 到父 Agent）。Agent 的模型、提示词、工具与子 Agent 在每次模型调用时按当前配置读取。
+**历史回合和执行身份是两种不同的标识。** 接纳新执行时分配 `TurnIdentity.controlId`，续写沿用它，不能用它区分上表中的三个回合。执行身份冻结发起人、空间、Agent 引用（含所有者和驱动）、授权代次，以及可选的执行位置（环境、环境所有者和工作目录）。委派链从根 Agent 到父 Agent，非委派执行为空。模型、提示词、工具与子 Agent 在规划模型调用时读取，不冻结在执行身份里。
+
+Session、Thread、Entry、工具调用记录和执行代次等业务 ID 在 Java 中为 `Long`、在 PostgreSQL 中为 `bigint`，在 JSON（含历史载荷）、HTTP 路径和工具参数边界使用规范正十进制字符串，不传 JSON 数字。命令幂等键、`stopRequestId`、`decisionId`、`submissionId` 和通知 ID 仍是 UUID；模型自己的工具调用 ID 与原生程序的会话、任务、请求 ID 是不透明字符串。平台从认证或活跃执行解析调用者，通过端口复核访问；内核不接收账号主体、CLI 票据或部署身份。
 
 首次接纳时核对 `expectedHeadEntryId`，不在每个回合重复保存该指针。追加输入沿用当前控制目标。输入回执按命令序号区分追加请求；追加重放先按原请求指纹和提交者返回原回执，不读取当前模型或设置，同键不同内容或提交者返回 `IDEMPOTENCY_KEY_REUSED`。
 
-消息、工具调用所在的助手回复和工具结果都用 `MESSAGE` 记录。审批期间，待决定的是工具调用，历史里还没有修改结果。每个节点保存从根累计的 `path_turn_count` 和 `path_tool_call_count`，检查路径预算时无需遍历整棵树。
+消息、工具调用所在的助手回复和工具结果都用 `MESSAGE` 记录。审批期间，待决定的是工具调用，历史里还没有修改结果。每个节点保存从根累计的 `path_turn_count` 和 `path_tool_call_count`，读取路径计数时无需遍历整棵树。
 
 **压缩和原生启动不是模型回合。** 它们各自成对记录，不增加回合计数，也不伪造用户消息或助手答复：
 
@@ -38,7 +40,7 @@
 如果想保留原方案，再从读完文件的位置试另一种改法，公开分支操作要求切点是来源用户根分支当前路径上的 **`TURN_END`**。不能选中间的工具调用、另一条分支独有的记录或任意消息，否则返回 `INVALID_TURN_END`。创建分支并立即提交首个回合时，若以预期的当前指针为切点，指针已经变化则先报 `TURN_HEAD_CHANGED`。
 
 - **Branch** 在同一 Session 新建独立的 Thread，初始指针指向切点。两条分支共享此前的 Entry，之后各自追加。共享历史不会接管原分支的续写任务。
-- **Fork** 新建 Session 和根分支，只复制切点（`ROOT` 或已闭合 `TURN_END`）处的可共享有效上下文，分配新 ID 并重建父链与节点间引用。有已完成的摘要压缩时，复制从最新完整摘要 `cutEntryId` 所属完整回合（含该回合）到 Fork 切点的有效后缀（跳过原生压缩区间），并沿保留压缩区间的 `cutEntryId` 逆序补齐引用的先前完整回合；已被摘要覆盖的中间对话不恢复，每个保留回合前紧邻的回合间通知与 `SETTINGS` 一并保留。复制后，压缩 `cutEntryId` 必须对应某个已复制的前序 `TURN_END`，`TURN_END.turnStartEntryId` 与工具结果 `assistantEntryId` 等引用也必须落在复制集合内，否则整个 Fork 失败回滚。工具调用与结果可保留；执行中的任务、排队命令、父子等待关系、原生压缩区间、私有系统内容（如 `SYSTEM` 正文）和原执行身份不复制。
+- **Fork** 新建 Session 和根分支，只复制切点（当前路径上的已闭合 `TURN_END`）处的可共享有效上下文，分配新 ID 并重建父链与节点间引用。有已完成的摘要压缩时，复制从最新完整摘要 `cutEntryId` 所属完整回合（含该回合）到 Fork 切点的有效后缀（跳过原生压缩区间），并沿保留压缩区间的 `cutEntryId` 逆序补齐引用的先前完整回合；已被摘要覆盖的中间对话不恢复，每个保留回合前紧邻的回合间通知与 `SETTINGS` 一并保留。复制后，压缩 `cutEntryId` 必须对应某个已复制的前序 `TURN_END`，`TURN_END.turnStartEntryId` 与工具结果 `assistantEntryId` 等引用也必须落在复制集合内，否则整个 Fork 失败回滚。工具调用与结果可保留；执行中的任务、排队命令、父子等待关系、原生压缩区间、私有系统内容（如 `SYSTEM` 正文）和原执行身份不复制。
 
 子任务继承父执行的发起人、所属空间、环境与工作目录，委派链在父链末尾追加父 Agent。续用已结束的子分支保留其私有历史，但和新建分支一样，按本次工具调用生成新的 `controlId`，以子分支当前指针和准入时的授权代次冻结新身份。只有向仍在运行的任务追加消息才沿用原身份。
 
@@ -48,7 +50,7 @@
 
 ## 分支状态与命令邮箱
 
-用户只向执行根分支提交输入。相同幂等键先查回执，未命中才在锁内判断能否接受：
+用户通过 `POST /api/harness/threads/{threadId}/turns` 向执行根分支提交非空 `contents`，请求头 `Idempotency-Key` 使用 UUID。Start 提供 `expectedHeadEntryId`、`agentId` 和可选 `modelOverride`；Append 只提交 `controlId` 和内容，不能附带 Start 字段。`modelOverride.type=BUILTIN` 要求 `modelId`（模型或模型组 ID），可选 `variant`；`type=LOCAL` 至少指定原生模型选择值 `model` 或推理强度 `effort` 之一。回执返回 `sessionId`、`threadId`、`commandSequence` 和 `controlId`，表示输入已接纳而非模型已完成。相同幂等键先查回执，未命中才在锁内判断能否接受：
 
 - **开始（Start）**：预期历史指针不符返回 `TURN_HEAD_CHANGED`。根分支未空闲，或执行树中仍有未确认退出的执行，返回 `TURN_BUSY`。
 - **追加（Append）**：只接受 `RUNNING` 或 `WAITING` 状态下当前发起人对同一 `controlId` 的追加，否则返回 `TURN_TARGET_INACTIVE`。
@@ -108,6 +110,10 @@ flowchart TD
 - **审批**：需要审批的 `write` / `edit` 先只读生成差异，进入 `WAITING_APPROVAL` 并释放任务。批准只让该调用回到 `READY`；写入前还要核对文件是否变化。拒绝则记为 `FAILED` 并唤醒分支。子代理按执行根的免审批开关决定是否跳过工具预检。
 - **问卷**：`ask_user` 冻结问题并进入 `WAITING_INPUT`。提交时按原问卷校验，结果和回执一起保存；相同提交者用同一提交 ID 重交同一答案不会产生第二份结果。作答不授予工具权限。
 
+待办通过 `GET /api/harness/interactions` 读取，按创建时间及数字 ID 升序分页；`limit` 为 1–100（默认 50），后续请求用返回的 `nextCursor` 作为 `cursor`。可用 `rootThreadId` 限定执行根及后代。列表包含审批、问卷和环境等待，不是所有项都能提交。Builtin 审批使用所属线程的 `PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval`，提交 `controlId`、UUID `decisionId`、`decision`（`ALLOW` 或 `DENY`），可带 `reason`。Builtin 问卷在相同调用路径下 `POST .../input`，提交 `controlId`、UUID `submissionId` 和 `type`；`ANSWER` 另需与路径相同的 `questionId` 和按题目顺序排列的 `answers`，`DECLINE` 不带答案。Local 使用原生运行下的交互入口。
+
+活跃宿主执行也可经 `kk-cli thread interactions` 查可办理事项，并用 `thread approve`、`deny`、`answer`、`decline` 提交。Platform 使用来源执行的发起人复核来源资格及目标执行授权，再调用各自的审批或问卷机制。提交时指定目标根分支与 `--interaction <interactionId>`；重试同一操作时用 `--key` 保留原 UUID 和内容。回执不是原生交付完成的保证，重放不重新打开请求。Web 账号认证、CLI 来源校验和产品授权都在 Platform，不由内核按凭据或提示词推断。
+
 ### 后台任务与委派
 
 - **压缩中的任务身份**：云端压缩成功提交时，从尚未冻结结果的通知 Join 生成后台子任务清单并附在摘要后，保留 Job ID、标题、类型与 `thread_id`。没有任务则不追加；后续结果回执仍按正常规则交付。本地原生压缩不参与。
@@ -117,12 +123,14 @@ flowchart TD
 
 完成或失败回执通过 `JOB_RESULT` 驱动新的 INPUT 步骤，同一边界的回执合并处理。INPUT 步骤优先使用带身份用户消息的执行身份；只有通知时继承本线程最近一个自有执行节点的身份，没有历史身份时仍由既有归约流程处理。通知不参与用户消息的身份分组。主 Agent 在生成期间收到取消回执时不打断当前调用，等安全边界再写入历史，不为它开启回合。停止整个对话后，排队和迟到的回执只写入历史；新用户消息或定时输入才可恢复执行。工具参数、环境要求、预览和失败输出见[内置工具与异步委派](builtin-tools.md)。
 
-**委派重放与准入**：同一任务调用重放先按 `invocation_id` 命中已有 Join 并返回原回执（不要求父执行仍活动）；未命中且为续用时，若目标子 Thread 上已有幂等键等于 `invocationId` 的命令，则返回该命令之前最近的 Join 并标记追加。
+**委派重放与准入**：同一任务调用重放先按 `invocation_id` 命中已有 Join 并返回原回执（不要求父执行仍活动）；未命中且为续用时，若目标子 Thread 上已有用 `invocationId` 派生幂等 UUID 的委派输入命令，则返回该命令之前最近的 Join 并标记追加。
 
 全局 Join 准入锁和执行树锁防止并发请求重复登记或超额。续用目标必须是该父分支的 `SUBAGENT`。
 
-- 追加运行中任务要求父子均未停止且子执行身份仍有效，不新建 Join，不接受 `max_turns`。
+- 追加运行中任务要求父子均未停止且子执行身份仍有效，不新建 Join。
 - 新建任务要求父执行未停止且历史指针未变，依次检查单父未完成 Join 数、执行树深度和全局未完成子任务数。若续用已停止的子分支，必须先等它回到空闲。
+
+**等待提醒**：Builtin 步骤闭合并进入 `WAITING` 时，Runtime 按该步骤记录等待起点并安排持久 `JOB_WAIT`。系统设置 `aiRuntime.jobWaitReminderMinutes` 默认为 **15 分钟**，`0` 禁用。每个等待步骤至多发送一次提醒；重复认领不重置起点。到期仍须匹配原步骤及 `controlId`、通过授权复核、仍处于 `WAITING` 且有正在运行的直接后台任务，否则不通知。提醒可开启新的输入步骤，供模型汇报进度，不停止任务，也不代替任务结果。此机制不调度 Local 原生步骤。
 
 ### 工具结果
 
@@ -132,11 +140,11 @@ flowchart TD
 
 ## 停止与恢复
 
-在 `edit` 等审批时停止，Runtime 可以取消待审批调用；如果修改已经发往宿主机，停止无法撤销已经发生的写入。停止事务把目标分支及其执行后代置为 `STOPPED`，取消待处理输入，保存停止回执，将排队的系统通知写进历史，并处理正在执行的驱动、工具及 Join。重放同一停止请求返回原回执，不会误停后来启动的工作。
+在 `edit` 等审批时停止，Runtime 可以取消待审批调用；如果修改已经发往宿主机，停止无法撤销已经发生的写入。`POST /api/harness/threads/{threadId}/stop` 要求当前 `controlId`、UUID `stopRequestId` 和非负 `expectedVersion`，接受后返回 202。Platform 按执行根复核授权，停止范围仍是指定分支及其执行后代。停止事务取消待处理输入、保存回执、将排队通知写进历史，并将目标子树置为 `STOPPED`。回执重放先于版本比较，不会误停之后启动的工作；新请求遇版本冲突时应重新读取状态，不能拿旧控制 ID 停新执行。
 
 本地运行处于 WAITING 时虽没有打开的历史步骤，停止仍先锁定其存活运行记录，再获取 Work 锁。驱动在停止事务内保存已生成内容、物化已送达未生效的追加并关闭步骤后，Runtime 仍将执行控制持久化为 STOPPED；迟到帧只推进运行游标和确认退出，不改写历史或步骤检查点。
 
-`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生。停止请求 ID 和边界 Entry 的对应关系只保存在停止回执中。没有活跃回合时，Runtime 写入一条 `STOP`，不调用模型，也不增加回合计数。
+`STOPPED` 结果只能由 `USER_STOP` 或 `ACCESS_REVOKED` 产生。停止请求 ID 和边界 Entry 的对应关系只保存在停止回执中。停止先锁执行树及目标涉及的 Session、Thread 和执行资源，最后再锁 Work；已有待提交的模型终态可能生成工具记录，需在 Work 锁之前物化。没有活跃回合时，Runtime 写入一条 `STOP`，不调用模型，也不增加回合计数。
 
 本分支的未关闭回合已不可能继续被模型推进时：回合内已有助手结果（含 `NATIVE_COMPACTION`）且工具结果齐全，直接复用该结果补写 `STOPPED` 的 `TURN_END`；尚无结果时，`INPUT` 回合须已有输入（含回合间通知被该回合接纳或输入段内的通知），其它回合原因允许直接追加取消错误屏障，按 `STOPPED` 关闭。空 `INPUT` 回合或工具结果不全时，先在当前历史切点以 `CANCELLED` 收尾再写独立 `STOP` 边界。驱动已在停止事务中写出 `STOPPED` 的 `TURN_END` 时直接采用，不重复关闭。
 
@@ -153,11 +161,11 @@ flowchart TD
 
 本地日志按 `1 / 2 / 4 / 8 / 16 / 30` 秒退避重放，身份或不变量冲突每 30 秒核对。远端按 `1 / 2 / 4 / 8 / 15` 秒退避探测，总预算为 `EXEC 86752 秒`、`COPY 2150 秒`。
 
-删除要求 `converged()`，并额外拒绝已放弃退出、排队命令、未消费通知或未完成 Join。Worker 在逻辑步骤已关闭但 LOCAL_EXECUTION 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
+内核只在执行已收敛（`converged()`），且无已放弃退出、排队命令、未消费通知或未完成 Join 时允许永久删除。移入垃圾箱不等于永久删除；空间 Owner 的垃圾箱权限与删除范围确认由上层处理，不由内核按执行发起人判定。
+
+Worker 在逻辑步骤已关闭但 LOCAL_EXECUTION 或 REMOTE 退出尚未确认时完成当前 claim，等待真实退出证据唤醒；Driver 的 `liveExecution` 不包含已逻辑结束的运行，不能替代这一物理退出围栏。
 
 本分支无未确认执行且直接子 Join 和压缩结算均已完成后，新的用户或定制消息可让停止的分支恢复为 `RUNNABLE`。通知或设置不会自动恢复它。
-
-子任务的步骤软预算在首次达到上限时提醒，此后每增加 5 步再提醒；运行中追加消息不重置计数，已完成子线程的新 Job 从零计数。提醒按 Join 和已用步骤数生成确定性通知 ID，重试与节点切换不重复发送。
 
 ### 后台任务被重新认领时
 
@@ -198,6 +206,7 @@ Processor、取消入口与清扫共用 `ShellJobs` 的静态方法完成调度�
 Builtin 摘要压缩让后续模型请求读取摘要和保留段，原历史仍可查。Local 的原生压缩由原生程序处理，`NATIVE_COMPACTION` 只记录这次操作，不充当 Builtin 摘要。
 
 - **预算规划**：按当前模型的上下文容量 `C` 计算 `effectiveKeep = min(keepRecentTokens, C/2)`、`effectiveReserve = min(16_384, maxOutputTokens)`、`outputBudget = floor(0.8 * effectiveReserve)`。模型在两次调用之间缩小上下文窗口时，下一次调用先触发压缩：请求估算加上预留预算超过 `C` 时直接返回 `CompactionRequired`，不先计算截断后的输出预算。算出的摘要 `outputBudget` 只冻结在压缩子 Thread 的 `maxOutputTokens`（创建后不可变），压缩子请求与父回合摘要结算都读取该字段；父 Thread 的 `COMPACTION_START` 只保存模式、触发原因、切点、子 Thread 与 Join 标识，不重复保存预算。压缩分支优先使用当前模型；当前模型放不下摘要请求时，回退到当前路径最近一条助手回复记录、且仍存在并属于同一所有者的模型；两者都不可用时拒绝并说明当前模型上下文不足以压缩且无可用压缩模型。压缩分支继承切点 `SYSTEM`；压缩后的新基线从同一执行最近的 `SYSTEM` 段落重建，保留规则与技能。
+- **压缩失败**：自动摘要计划被拒绝时，先写 `COMPACTION_START`、错误和失败的 `COMPACTION_END`；若因阈值触发，则在此边界结束这次计划，不反复解析同一输入。若因模型请求溢出触发，则保留该请求的失败事实。压缩不会以失败摘要覆盖原对话。
 - **切点闭包**：摘要压缩切点固定为已闭合回合的 `TURN_END`。规划要求路径没有开放回合，按 `turnStartEntryId` 划分闭合回合；压缩区间不是回合。切点取「最近一次模型调用回合（`INPUT` / `CONTINUATION` 且含助手消息、模型尝试失败、助手错误或中止记录）之前」与「保留窗口边界」中的较前者，且不早于上一次压缩的 `COMPACTION_END`；无新增可压缩对话时返回空。已完成摘要的 `cutEntryId` 必须在当前路径上、是 `TURN_END` 且位于该次 `COMPACTION_START` 之前，否则按路径数据不一致报错。
 - **空闲手动压缩**：按当前分支设置（含模型覆盖）解析当前 Agent 与上下文窗口；可用性查询与提交共用同一判定，不单独解析 Agent 默认模型。
 - **手动压缩不可用原因**：`THREAD_STOPPED`、`THREAD_BUSY`、`OWNERSHIP_BARRIER`、`NO_RESOLVED_CONTEXT`、`EXECUTION_UNSUPPORTED`、`EXECUTION_REJECTED`、`NOTHING_TO_COMPACT`。
@@ -222,7 +231,7 @@ Driver 可通过 `liveExecution` 返回运行 ID、启动节点锚点、等待�
 
 ## 停止单个云端任务
 
-`POST /api/harness/threads/{threadId}/jobs/{jobId}/cancel` 接收 `{controlId}`，成功返回 204。云端 `jobId` 是该父线程的 `NOTIFY_PARENT` Join 调用 UUID；命中 Join 但不属于该父线程或非通知 Join 返回 404。未命中 Join 时依次匹配本线程的后台 shell 与 Driver 原生任务。
+`POST /api/harness/threads/{threadId}/jobs/{jobId}/cancel` 要求 `{controlId, source}`，成功返回 204。`source=KK` 时 `jobId` 为规范正十进制调用 ID，在本线程的 `NOTIFY_PARENT` Join 与后台 shell 中匹配；其他线程的任务或非通知 Join 返回 404。`source=NATIVE` 直接交给 Driver，不能用同形的 KK 任务替代。
 
 仍在运行的任务要求父执行的发起人与 `controlId` 均匹配；已冻结或子线程已停止时只核验 Join 源命令保存的发起人，不要求旧执行仍活动，也不比较 `controlId`。没有冻结来源身份、非发起人按不可访问资源拒绝。无操作重放不修改历史或版本。
 
@@ -230,7 +239,7 @@ Driver 可通过 `liveExecution` 返回运行 ID、启动节点锚点、等待�
 
 ## 停止原生后台任务
 
-单任务停止入口接受不超过 256 UTF-8 字节的字符串任务 ID。先在执行树锁内匹配云端 Join 和后台 shell；均未匹配时交给当前 Driver 的存活运行，不按 UUID 形状排除原生任务。原生路径依次获取线程锁和运行锁，核验当前执行的发起人与 `controlId`。任务必须仍在检查点存活清单中；运行或任务不存在返回 404，session 未声明 `stopJob` 或任务不可停止返回 `JOB_STOP_UNSUPPORTED`。
+`source=NATIVE` 接受不超过 256 UTF-8 字节的原生任务 ID，不按数字或 UUID 解析。取得执行树锁后，停止交给当前 Driver 的存活运行。原生路径依次获取线程锁和运行锁，核验当前执行的发起人与 `controlId`。任务必须仍在检查点存活清单中；运行或任务不存在返回 404，session 未声明 `stopJob` 或任务不可停止返回 `JOB_STOP_UNSUPPORTED`。
 
 运行 journal 的 `jobStops` 保存 `PENDING`、`SENT`、`UNKNOWN`。接受请求只写 `PENDING` 并请求 LocalTurn Work；Worker 在租约围栏内提交 `UNKNOWN` 后才发送 `stop_job`，明确接受后改为 `SENT`。发送结果不确定或进程中断时不自动重发。请求 ID 从运行 ID、原生任务 ID 与明确拒绝后的尝试序号派生；拒绝会清除标记，允许用户重试且不重放旧的拒绝回执。
 
@@ -244,7 +253,7 @@ Driver 可通过 `liveExecution` 返回运行 ID、启动节点锚点、等待�
 
 - `JOB_RESULT` 保存 `job`，包含任务 ID、类型、标题、状态及可选的工具调用 ID、子线程 ID、报告和错误。`COMPLETED` 的 `report` 是完整报告，其他状态下是部分结果。子任务报告与错误原文完整保存；后台 shell 输出超过 16 KiB 时保留尾部。
 - 模型历史和 token 估算使用同一份 `<job_result>` 文本。生成时转义 XML，错误详情限制为 1000 个 Unicode 码点（含截断标记）。失败或取消且有子线程 ID 时提示如何续接。不拼接 Agent 名称或委派指令。
-- `TASK_BUDGET` 只附带非负整数 `used` 和正整数 `budget`，分别表示已用步骤与软预算。
+- `JOB_WAIT_REMINDER` 保存 `waitReminder`：`elapsedMinutes` 为本轮等待时长，`jobs` 列出当时运行中的直接任务（`id`、`kind`、`elapsedMinutes` 和可选 `title`）。
 
 ### 助手步骤元数据
 
