@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"slices"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
 	"github.com/fengwk/kk-studio/environment/internal/hostmcp"
@@ -15,6 +16,27 @@ import (
 	"github.com/fengwk/kk-studio/environment/internal/temp"
 	"github.com/fengwk/kk-studio/environment/internal/toolcli"
 )
+
+// Local tools do not forward the operation itself, so consult Studio at each authorization point.
+func authorizeLocalOperation(ctx context.Context, forward executionipc.Handler, identity executionipc.Identity, op executionipc.Operation) error {
+	if forward == nil {
+		return executionipc.ErrUnavailable
+	}
+	raw, err := forward(ctx, identity, executionipc.Request{Operation: "cli.capabilities"})
+	if err != nil {
+		return err
+	}
+	var granted struct {
+		Operations []executionipc.Operation `json:"operations"`
+	}
+	if json.Unmarshal(raw, &granted) != nil {
+		return executionipc.ErrUnavailable
+	}
+	if !slices.Contains(granted.Operations, op) {
+		return executionipc.ErrForbidden
+	}
+	return nil
+}
 
 func executionTools(forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, mcp *hostmcp.Manager, servers *lsp.Service, storage *temp.Manager) executionipc.Handler {
 	return func(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
@@ -28,6 +50,9 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			args, ok := nativeLSPQueryOperands(request.Operation, request.Args)
 			if !ok {
 				return nil, executionipc.ErrInvalidArguments
+			}
+			if err := authorizeLocalOperation(ctx, forward, identity, request.Operation); err != nil {
+				return nil, err
 			}
 			text, err := servers.Query(ctx, request.Operation, args)
 			if err != nil {
@@ -51,6 +76,9 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 			}
 			if request.Operation == executionipc.LSPUninstall && !identity.EnvironmentOwner {
 				return nil, executionipc.ErrForbidden
+			}
+			if err := authorizeLocalOperation(ctx, forward, identity, request.Operation); err != nil {
+				return nil, err
 			}
 			if request.Operation == executionipc.LSPList {
 				if len(request.Args) != 0 {

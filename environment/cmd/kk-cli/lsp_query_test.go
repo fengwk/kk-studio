@@ -21,7 +21,13 @@ func TestLocalLSPManagementRequiresOwnerGrantForUninstall(t *testing.T) {
 	}
 	defer servers.Close()
 	registry := new(executionipc.Registry)
-	server, err := executionipc.Listen(registry, executionTools(nil, nil, nil, nil, servers, nil), nil)
+	forward := func(_ context.Context, id executionipc.Identity, req executionipc.Request) (json.RawMessage, error) {
+		if id.ExecutionID != 18 || id.ControlID != 19 || req.Operation != "cli.capabilities" || len(req.Args) != 0 {
+			t.Error("unexpected authorization request")
+		}
+		return json.RawMessage(`{"operations":["lsp.list","lsp.install","lsp.uninstall"]}`), nil
+	}
+	server, err := executionipc.Listen(registry, executionTools(forward, nil, nil, nil, servers, nil), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +64,41 @@ func TestLocalLSPManagementRequiresOwnerGrantForUninstall(t *testing.T) {
 	}
 	if err != nil || json.Unmarshal(data, &removed) != nil || removed.Info.ID != "gopls" || removed.Changed == nil || *removed.Changed {
 		t.Fatalf("owner uninstall: %s %v", data, err)
+	}
+}
+
+func TestLocalLSPRequiresCurrentOperation(t *testing.T) {
+	dir := t.TempDir()
+	servers, err := lsp.NewLocalService(lsp.LocalOptions{DataDir: dir}, nil, lsp.PoolOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer servers.Close()
+	grants := json.RawMessage(`{"operations":["lsp.list"]}`)
+	handler := executionTools(func(context.Context, executionipc.Identity, executionipc.Request) (json.RawMessage, error) {
+		return grants, nil
+	}, nil, nil, nil, servers, nil)
+	identity := executionipc.Identity{ExecutionID: 18, ControlID: 19, CWD: dir, EnvironmentOwner: true}
+	list := executionipc.Request{Operation: executionipc.LSPList}
+	if _, err := handler(t.Context(), identity, list); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []executionipc.Operation{executionipc.LSPInstall, executionipc.LSPUninstall} {
+		if _, err := handler(t.Context(), identity, executionipc.Request{Operation: op, Args: []string{"gopls"}}); !errors.Is(err, executionipc.ErrForbidden) {
+			t.Errorf("%s with READ: %v", op, err)
+		}
+	}
+	grants = json.RawMessage(`{"operations":["lsp.install","lsp.uninstall"]}`)
+	file := filepath.Join(dir, "Main.java")
+	for _, req := range []executionipc.Request{
+		list,
+		{Operation: executionipc.LSPGotoDefinition, Args: []string{file, "--line", "1"}},
+		{Operation: executionipc.LSPWorkspaceSymbols, Args: []string{file, "--limit", "20", "--query", "Main"}},
+		{Operation: executionipc.LSPJavaDecompile, Args: []string{file, "--target", filepath.Join(dir, "Main.class")}},
+	} {
+		if _, err := handler(t.Context(), identity, req); !errors.Is(err, executionipc.ErrForbidden) {
+			t.Errorf("%s without READ: %v", req.Operation, err)
+		}
 	}
 }
 
