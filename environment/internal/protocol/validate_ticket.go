@@ -15,7 +15,7 @@ func validateUploadTicket(t *ResourceUploadTicket) error {
 		if t.UploadId == nil || t.PresignedPut != nil || t.Message != nil {
 			return invalid("READY ticket requires uploadId only")
 		}
-		return uuid(t.GetUploadId(), "uploadTicket.uploadId")
+		return positiveID(t.GetUploadId(), "uploadTicket.uploadId")
 	case TicketState_TICKET_FAILED:
 		if t.UploadId != nil || t.PresignedPut != nil {
 			return invalid("FAILED ticket requires a message only")
@@ -30,7 +30,7 @@ func validatePendingUploadTicket(t *ResourceUploadTicket) error {
 	if t.UploadId == nil || t.PresignedPut == nil || t.Message != nil {
 		return invalid("PENDING ticket requires uploadId and presignedPut only")
 	}
-	if err := uuid(t.GetUploadId(), "uploadTicket.uploadId"); err != nil {
+	if err := positiveID(t.GetUploadId(), "uploadTicket.uploadId"); err != nil {
 		return err
 	}
 	return validatePresignedPut(t.PresignedPut)

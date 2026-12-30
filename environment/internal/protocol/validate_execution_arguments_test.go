@@ -6,9 +6,9 @@ import (
 )
 
 const (
-	executionArgumentID     = "123e4567-e89b-12d3-a456-426614174000"
-	executionArgumentTarget = "123e4567-e89b-12d3-a456-426614174001"
-	executionArgumentFrom   = "123e4567-e89b-12d3-a456-426614174002"
+	executionArgumentID     = "9007199254740993"
+	executionArgumentTarget = "9007199254740994"
+	executionArgumentFrom   = "9007199254740995"
 )
 
 // The daemon accepts only the operation grammar emitted by the exec/copy CLI clients.
@@ -45,7 +45,9 @@ func TestValidateExecutionArgumentsCommands(t *testing.T) {
 		{"env.exec", []string{"start", executionArgumentID, "bad-target", "/work"}},
 		{"env.exec", []string{"start", executionArgumentID, executionArgumentTarget, ""}},
 		{"env.exec", []string{"status"}},
-		{"env.exec", []string{"status", "bad-id"}},
+		{"env.exec", []string{"status", testUUID}},
+		{"env.exec", []string{"status", "01"}},
+		{"env.exec", []string{"status", "9223372036854775808"}},
 		{"env.exec", []string{"not-started", executionArgumentID, "extra"}},
 		{"env.exec", []string{"relocate", "ticket-ref"}},
 		{"env.exec", []string{"publish-local", executionArgumentID}},

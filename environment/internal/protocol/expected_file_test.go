@@ -54,7 +54,7 @@ func TestInvokeWriteExpectedFileWithoutSHA256Golden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = "0805122431323365343536372d653839622d343264332d613435362d3432363631343137343030301a1365787065637465642d66696c652d777269746542270a0866732e777269746512027b7d1800220f0a0d2f746d702f6e65772d66696c65288080403001"
+	const want = "08051a1365787065637465642d66696c652d7772697465b008818080808080801042270a0866732e777269746512027b7d1800220f0a0d2f746d702f6e65772d66696c65288080403001"
 	if hex.EncodeToString(got) != want {
 		t.Fatalf("expectedFile create-only golden = %s", hex.EncodeToString(got))
 	}
@@ -71,7 +71,7 @@ func invokeExpectedFileEnvelope(capability string, expected *ExpectedFile) *Enve
 	imageTier := ImageInputTier_P720
 	return &Envelope{
 		MessageType:   MessageType_INVOKE,
-		EnvironmentId: proto.String("123e4567-e89b-42d3-a456-426614174000"),
+		EnvironmentId: proto.Int64(testEnvironmentID),
 		InvocationId:  proto.String("expected-file-write"),
 		Payload: &Envelope_Invoke{Invoke: &Invoke{
 			CapabilityId: proto.String(capability), ArgumentsJson: proto.String(`{}`), TimeoutMillis: proto.Int64(0),
