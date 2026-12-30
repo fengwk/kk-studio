@@ -7,36 +7,62 @@ import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.asse
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.runtime;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedBaseline;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.seedQueuedCommand;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.turnStartEntry;
+import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageEntry;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessagePayload;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.findJoin;
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.loadCommandsByThread;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
+import fun.fengwk.kkstudio.harness.api.job.ShellJob;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobLimits;
+import fun.fengwk.kkstudio.harness.api.job.ShellJobStatus;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityBusyException;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
+import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionExitConfirmer;
+import fun.fengwk.kkstudio.harness.runtime.execution.TestExecutionLifecycle;
+import fun.fengwk.kkstudio.harness.runtime.processor.ShellJobProcessor;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TurnControlCommands;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessResult;
+import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.Executors;
 
 /**
  * 两态执行控制、子树 Stop 与系统通知物化的定向场景用例（对应方案验收矩阵 J2/S1/S3/N1）。
@@ -118,6 +144,114 @@ class HarnessRuntimeThreadSemanticsScenarioTest {
     assertEquals(
         deliveriesBefore,
         store.transaction(tx -> loadCommandsByThread(tx, root.threadId())).size());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void stopDuringUnsentShellDispatchSettlesParentJoin(boolean busy) {
+    var root = seedBaseline(store);
+    Long child =
+        createChildThread(root.threadId(), root.threadId(), root.sessionId(), root.rootEntryId());
+    Long joinId = store.nextId();
+    seedQueuedCommand(store, child, 1L, userMessagePayload("hello"), TestIds.key(21));
+    insertJoin(joinId, root.threadId(), child, 1L);
+    store.setRouteReadyPredicate((node, env, now) -> true);
+    Long jobId = seedChildShell(child);
+    var remote = mock(EnvironmentCapabilityTransport.class);
+    when(remote.invoke(any(), any(), any()))
+        .thenAnswer(
+            ignored -> {
+              var stop =
+                  TurnControlCommands.stop(
+                      runtime, new StopCommand(child, TestIds.key(22), version(child)));
+              assertStopped(runtime.stopTurn(stop));
+              assertFalse(findJoin(store, joinId).orElseThrow().matched());
+              if (busy) {
+                throw new EnvironmentCapabilityBusyException("outbound queue full");
+              }
+              throw new EnvironmentCapabilityUnavailableException("not sent");
+            });
+
+    try (var scheduler = Executors.newSingleThreadScheduledExecutor();
+        var lifecycle = TestExecutionLifecycle.create(store, CLOCK);
+        var processor =
+            new ShellJobProcessor(
+                store,
+                remote,
+                () -> new ProcessorLeaseConfig(Duration.ofMinutes(5), Duration.ofMinutes(1)),
+                scheduler,
+                Runnable::run,
+                lifecycle,
+                TestExecutionExitConfirmer.create(store, CLOCK),
+                (tx, thread, identity) -> true)) {
+      var claim =
+          store.transaction(
+              tx ->
+                  tx.work()
+                      .claimNext(
+                          WorkTargetType.JOB,
+                          TestIds.key(23),
+                          Duration.ofMinutes(5),
+                          TestIds.key(24))
+                      .orElseThrow());
+      assertEquals(ProcessResult.TERMINATED, processor.process(claim));
+    }
+
+    store.transaction(
+        tx -> {
+          assertEquals(
+              ExecutionExitState.NOT_STARTED, tx.exits().find(jobId).orElseThrow().state());
+          assertTrue(tx.shellJobs().find(jobId).isEmpty());
+          assertTrue(tx.work().find(new WorkTarget(WorkTargetType.JOB, jobId)).isEmpty());
+          var join = tx.joins().find(joinId).orElseThrow();
+          assertNotNull(join.deliveryCommandSequence());
+          assertTrue(tx.stops().findByBoundary(child, join.terminalEntryId()).isPresent());
+          assertTrue(
+              tx.work().find(new WorkTarget(WorkTargetType.THREAD, root.threadId())).isPresent());
+          return null;
+        });
+  }
+
+  private Long seedChildShell(Long childId) {
+    return store.transaction(
+        tx -> {
+          var child = tx.threads().lock(childId).orElseThrow();
+          var now = tx.now();
+          var start =
+              turnStartEntry(tx.nextId(), child.sessionId(), child.headEntryId(), now, childId);
+          var input = userMessageEntry(tx.nextId(), child.sessionId(), start.id(), now);
+          tx.entries().insert(start);
+          tx.entries().insert(input);
+          tx.commands().loadQueued(childId);
+          tx.commands()
+              .update(
+                  List.of(tx.commands().find(childId, 1L).orElseThrow().markApplied(start.id())));
+          tx.threads()
+              .update(child.reserveCommandSequencesAdvanceHeadAndInput(1, input.id(), 1, now));
+          Long jobId = tx.nextId();
+          assertEquals(
+              ShellJobLimits.Admission.ACCEPTED,
+              StoreTestSupport.registerShellJob(
+                  tx,
+                  new ShellJob(
+                      jobId,
+                      childId,
+                      start.id(),
+                      EnvironmentId.of(childId),
+                      "call",
+                      "Build",
+                      "{\"command\":\"echo ok\",\"workdir\":\"/\"}",
+                      ShellJobStatus.READY,
+                      null,
+                      null,
+                      null,
+                      now,
+                      now,
+                      null,
+                      null,
+                      now.plusSeconds(60))));
+          return jobId;
+        });
   }
 
   /** S3：父已 STOPPED 时子结果物化入历史；新实例重启后仍在且只有一条，绝不唤醒已停止模型。 */
