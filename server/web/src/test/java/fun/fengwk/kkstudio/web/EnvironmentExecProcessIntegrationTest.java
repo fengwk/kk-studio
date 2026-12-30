@@ -120,11 +120,13 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
 import fun.fengwk.kkstudio.platform.orchestration.RelayGrants;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.environment.LspInteropFixture;
 
@@ -1242,9 +1244,13 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   }
 
   @Test
-  void realCliManagedMergePreparesGitMaterialsAndRejectsStaleHeads(
-      @TempDir Path temp, @Autowired ChatSpaceMerges merges) throws Exception {
-    managedWorkspaceScenario().merge(temp, merges);
+  void realCliManagedMergeSettlesAfterTargetWriteAndRejectsStaleHeads(
+      @TempDir Path temp,
+      @Autowired ChatSpaceMerges merges,
+      @Autowired HarnessWorkDispatcher dispatcher,
+      @Autowired SystemSettingsService settings)
+      throws Exception {
+    managedWorkspaceScenario().merge(temp, merges, dispatcher, settings);
   }
 
   private RealManagedWorkspaceScenario managedWorkspaceScenario() {
