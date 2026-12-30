@@ -81,10 +81,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /** Embedded Jetty ingress/owner coverage with a faithful duplex NodeMux stream bridge. */
 class IdeGatewayJettyIntegrationTest {
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
-  private static final UUID USER = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final Long USER = 9007199254740993L;
   private static final UUID OWNER_NODE = UUID.randomUUID();
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-owner");

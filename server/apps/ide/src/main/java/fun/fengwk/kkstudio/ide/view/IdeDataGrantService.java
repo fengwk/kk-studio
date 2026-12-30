@@ -46,7 +46,7 @@ public final class IdeDataGrantService {
 
   public Target issue(
       DaemonConnectionIdentity identity,
-      UUID userId,
+      Long userId,
       UUID loginSessionId,
       UUID viewId,
       long bindingEpoch,

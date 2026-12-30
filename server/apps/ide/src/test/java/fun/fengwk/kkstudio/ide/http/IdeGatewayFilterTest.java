@@ -18,6 +18,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayDataPlane;
@@ -33,8 +35,7 @@ import java.util.UUID;
 
 class IdeGatewayFilterTest {
 
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final UUID VIEW = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
   @Test
@@ -168,13 +169,22 @@ class IdeGatewayFilterTest {
     verifyNoInteractions(dataPlane, chain);
   }
 
-  @Test
-  void rejectsMalformedEnvironmentPathWithoutDispatching() throws Exception {
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "not-an-environment",
+        "11111111-1111-1111-1111-111111111111",
+        "0",
+        "01",
+        "+1",
+        "9223372036854775808"
+      })
+  void rejectsMalformedEnvironmentPathWithoutDispatching(String environmentId) throws Exception {
     IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
     IdeGatewayFilter filter = filter(dataPlane);
     FilterChain chain = mock(FilterChain.class);
     // /ide/ 下的无效环境地址应返回 404，而不是当作普通业务路径放行。
-    HttpServletRequest req = request("/ide/not-an-environment/" + VIEW + "/src/main.ts", null);
+    HttpServletRequest req = request("/ide/" + environmentId + "/" + VIEW + "/src/main.ts", null);
     HttpServletResponse res = mock(HttpServletResponse.class);
 
     filter.doFilter(req, res, chain);

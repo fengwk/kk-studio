@@ -24,13 +24,12 @@ import java.time.Duration;
 import java.util.UUID;
 
 class IdeClusterClientTest {
-  private static final EnvironmentId ENV =
-      EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENV = EnvironmentId.parse("9007199254740993");
   private static final String VIEW = "22222222-2222-4222-8222-222222222222";
   private static final ClusterOwnerRoute OWNER =
       ClusterOwnerRoute.remote(UUID.fromString("33333333-3333-4333-8333-333333333333"));
   private static final StudioPrincipal PRINCIPAL =
-      new StudioPrincipal(UUID.fromString("44444444-4444-4444-8444-444444444444"), StudioRole.USER);
+      new StudioPrincipal(9007199254740994L, StudioRole.USER);
   private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
   private final NodeRpc rpc = mock(NodeRpc.class);
@@ -56,18 +55,6 @@ class IdeClusterClientTest {
 
     assertEquals(reason, failure.reason());
     verify(rpc).call(OWNER.nodeInstanceId(), IdeNodeRpc.CLOSE_VIEW, request, TIMEOUT);
-  }
-
-  @Test
-  void admittedReadTimeoutDoesNotReportAnUncertainMutation() throws Exception {
-    var request = new IdeNodeRpc.ListWindows(ENV.value(), PRINCIPAL.userId());
-    when(rpc.call(OWNER.nodeInstanceId(), IdeNodeRpc.LIST_WINDOWS, request, TIMEOUT))
-        .thenThrow(new NodeRpc.Unavailable(true, new SocketTimeoutException()));
-
-    var failure =
-        assertThrows(DomainException.class, () -> client.listManagedWindows(ENV, OWNER, PRINCIPAL));
-
-    assertEquals("IDE_UNAVAILABLE", failure.reason());
   }
 
   @Test

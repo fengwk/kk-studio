@@ -5,12 +5,9 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.BindingCommand;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ChangeDirectory;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.CloseView;
-import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.ListWindows;
 import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.OpenView;
-import fun.fengwk.kkstudio.ide.cluster.IdeNodeRpc.WindowList;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
@@ -22,7 +19,6 @@ import fun.fengwk.kkstudio.platform.cluster.NodeRpc;
 import java.io.IOException;
 import java.net.http.WebSocketHandshakeException;
 import java.time.Duration;
-import java.util.List;
 import java.util.Objects;
 
 /** Sends IDE metadata commands to the READY owner through one non-retrying node RPC. */
@@ -55,8 +51,7 @@ public class IdeClusterClient {
             environmentId.value(),
             viewId,
             new IdeOpenViewCommand(request, studioSessionDigest, studioOrigin, ideOrigin),
-            principal),
-        true);
+            principal));
   }
 
   public EnvironmentIdeViewDTO changeDirectory(
@@ -68,25 +63,7 @@ public class IdeClusterClient {
     return call(
         owner,
         IdeNodeRpc.CHANGE_DIRECTORY,
-        new ChangeDirectory(environmentId.value(), viewId, request, principal),
-        true);
-  }
-
-  public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
-      EnvironmentId environmentId, ClusterOwnerRoute owner, StudioPrincipal principal) {
-    WindowList result =
-        call(
-            owner,
-            IdeNodeRpc.LIST_WINDOWS,
-            new ListWindows(environmentId.value(), principal.userId()),
-            false);
-    if (result == null
-        || result.windows() == null
-        || result.windows().stream().anyMatch(Objects::isNull)) {
-      throw DomainException.unavailable(
-          "IDE_UNAVAILABLE", "cluster IDE owner returned an invalid window list");
-    }
-    return List.copyOf(result.windows());
+        new ChangeDirectory(environmentId.value(), viewId, request, principal));
   }
 
   public void collapseMobile(
@@ -98,8 +75,7 @@ public class IdeClusterClient {
     call(
         owner,
         IdeNodeRpc.COLLAPSE_MOBILE,
-        new BindingCommand(environmentId.value(), viewId, request, principal),
-        true);
+        new BindingCommand(environmentId.value(), viewId, request, principal));
   }
 
   public void closeView(
@@ -111,12 +87,10 @@ public class IdeClusterClient {
     call(
         owner,
         IdeNodeRpc.CLOSE_VIEW,
-        new CloseView(environmentId.value(), viewId, request, principal),
-        true);
+        new CloseView(environmentId.value(), viewId, request, principal));
   }
 
-  private <Q, R> R call(
-      ClusterOwnerRoute owner, NodeRpc.Procedure<Q, R> procedure, Q request, boolean mayExecute) {
+  private <Q, R> R call(ClusterOwnerRoute owner, NodeRpc.Procedure<Q, R> procedure, Q request) {
     try {
       return rpc.call(owner.nodeInstanceId(), procedure, request, REQUEST_TIMEOUT);
     } catch (NodeRpc.Failure failure) {
@@ -130,13 +104,11 @@ public class IdeClusterClient {
               "IDE_UNAUTHORIZED", "cluster IDE authentication failed", failure);
         }
       }
-      String reason = mayExecute && failure.admitted() ? "IDE_OUTCOME_UNKNOWN" : "IDE_UNAVAILABLE";
+      String reason = failure.admitted() ? "IDE_OUTCOME_UNKNOWN" : "IDE_UNAVAILABLE";
       throw DomainException.unavailable(reason, "cluster IDE owner is unreachable", failure);
     } catch (IOException failure) {
       throw DomainException.unavailable(
-          mayExecute ? "IDE_OUTCOME_UNKNOWN" : "IDE_UNAVAILABLE",
-          "cluster IDE owner is unreachable",
-          failure);
+          "IDE_OUTCOME_UNKNOWN", "cluster IDE owner is unreachable", failure);
     }
   }
 
