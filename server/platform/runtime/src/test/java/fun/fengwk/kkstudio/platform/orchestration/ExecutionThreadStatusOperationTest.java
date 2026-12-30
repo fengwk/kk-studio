@@ -45,12 +45,14 @@ class ExecutionThreadStatusOperationTest {
   private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final SpaceAccess access = mock(SpaceAccess.class);
+  private final PublicThreadHistoryQuery query = mock(PublicThreadHistoryQuery.class);
+  private final JdbcClient jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
+  private final ExecutionSessionHistory histories =
+      new ExecutionSessionHistory(runtimes, access, query, jdbc);
   private final ExecutionThreadStatusOperation operation =
-      new ExecutionThreadStatusOperation(
-          new ExecutionSessionHistory(runtimes, access),
-          runtimes,
-          JSON,
-          mock(JdbcClient.class, RETURNS_DEEP_STUBS));
+      new ExecutionThreadStatusOperation(histories, JSON);
+  private final ExecutionThreadHistoryOperation history =
+      new ExecutionThreadHistoryOperation(histories, JSON);
   private final Execution execution =
       new Execution(nextId(), ACTOR, SESSION, SESSION, ROOT, SPACE, ENV, "/work", null);
   private final Placement placement = new Placement(SPACE, ENV, "/work");
@@ -135,10 +137,8 @@ class ExecutionThreadStatusOperationTest {
     when(access.visiblePlacement(ACTOR, other.sessionId()))
         .thenReturn(Optional.of(new Placement(nextId(), ENV, "/work")));
 
-    var query = mock(PublicThreadHistoryQuery.class);
-    var history =
-        new ExecutionThreadHistoryOperation(
-            new ExecutionSessionHistory(runtimes, access), query, JSON);
+    when(runtime.findThreadState(ROOT))
+        .thenReturn(Optional.of(thread(ROOT, SESSION, null, ThreadKind.USER, HEAD)));
     Long revoked = nextId();
     when(runtime.findThreadState(revoked))
         .thenReturn(Optional.of(thread(revoked, nextId(), null, ThreadKind.USER, nextId())));
@@ -152,6 +152,81 @@ class ExecutionThreadStatusOperationTest {
     verify(runtime, never()).getThreadStatuses(any());
     verify(runtime, never()).getThreadHistory(any());
     verifyNoInteractions(query);
+  }
+
+  @Test
+  void rechecksRootEvenWhenTargetIsVisible() {
+    when(runtimes.getObject()).thenReturn(runtime);
+    when(runtime.findThreadState(ROOT))
+        .thenReturn(Optional.of(thread(ROOT, SESSION, null, ThreadKind.USER, HEAD)));
+    Long target = nextId();
+    Long session = nextId();
+    var visible = thread(target, session, null, ThreadKind.USER, nextId());
+    when(runtime.findThreadState(target)).thenReturn(Optional.of(visible));
+    when(access.visiblePlacement(ACTOR, session)).thenReturn(Optional.of(placement));
+    when(runtime.getThreadStatuses(List.of(target)))
+        .thenReturn(List.of(new ThreadStatus(visible, ThreadRuntimeStatus.IDLE, null)));
+    when(query.history(target, null, false, 20, 160))
+        .thenReturn(new PublicThreadHistoryQuery.Rows(true, false, false, List.of()));
+    var args = List.of(target.toString());
+    assertThat(operation.execute(execution, args).getErrorCode())
+        .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    assertThat(history.execute(execution, args).getErrorCode())
+        .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    verify(runtime, never()).getThreadStatuses(any());
+    verifyNoInteractions(query);
+
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    var status = JSON.readTree(operation.execute(execution, args).getResultJson());
+    assertThat(status.path("threadId").asString()).isEqualTo(target.toString());
+    var page = JSON.readTree(history.execute(execution, args).getResultJson());
+    assertThat(page.path("items").isArray()).isTrue();
+    assertThat(page.path("items").size()).isZero();
+    assertThat(page.path("nextFrom").isNull()).isTrue();
+    assertThat(page.path("omitted").isNull()).isTrue();
+  }
+
+  @Test
+  void rejectsMissingOrMismatchedStatus() {
+    when(runtimes.getObject()).thenReturn(runtime);
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    when(runtime.findThreadState(ROOT))
+        .thenReturn(Optional.of(thread(ROOT, SESSION, null, ThreadKind.USER, HEAD)));
+    var other = thread(nextId(), SESSION, null, ThreadKind.USER, nextId());
+    when(runtime.getThreadStatuses(List.of(ROOT)))
+        .thenReturn(List.of())
+        .thenReturn(List.of(new ThreadStatus(other, ThreadRuntimeStatus.IDLE, null)));
+    for (var args : List.of(List.<String>of(), List.of(ROOT.toString()))) {
+      assertThat(operation.execute(execution, args).getErrorCode())
+          .isEqualTo(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    }
+  }
+
+  @Test
+  void hidesWaitingDetailsForOtherActorsOrSpacesBeforeLookingUpAgentOrCounts() {
+    when(runtimes.getObject()).thenReturn(runtime);
+    when(access.visiblePlacement(ACTOR, SESSION)).thenReturn(Optional.of(placement));
+    var root = thread(ROOT, SESSION, null, ThreadKind.USER, HEAD);
+    when(runtime.findThreadState(ROOT)).thenReturn(Optional.of(root));
+    for (Long actor : List.of(ACTOR, nextId())) {
+      var active =
+          new TurnIdentity(
+              nextId(),
+              actor,
+              actor.equals(ACTOR) ? nextId() : SPACE,
+              new TurnIdentity.AgentRef(nextId(), ACTOR, "builtin"),
+              new TurnIdentity.Placement(ENV, ACTOR, "/work"),
+              List.of(),
+              1L);
+      when(runtime.getThreadStatuses(List.of(ROOT)))
+          .thenReturn(List.of(new ThreadStatus(root, ThreadRuntimeStatus.WAITING, active)));
+      var status = JSON.readTree(operation.execute(execution, List.of()).getResultJson());
+      assertThat(status.path("status").asString()).isEqualTo("WAITING");
+      assertThat(status.path("activeControlId").isNull()).isTrue();
+      assertThat(status.path("agent").isNull()).isTrue();
+      assertThat(status.path("waiting").isNull()).isTrue();
+    }
+    verifyNoInteractions(jdbc);
   }
 
   @Test
