@@ -6,16 +6,12 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery.SelectedSkill;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository.SelectedPackage;
 import fun.fengwk.kkstudio.platform.environment.preparation.SkillPlanSource;
-import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 
 /**
@@ -24,9 +20,8 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class EnvironmentSkillPlan implements SkillPlanSource {
-  private final AgentAccessQuery agents;
+  private final EnvironmentRepository repository;
   private final StorageBlobRepository blobs;
-  private final SpaceRelations spaces;
   private final EnvironmentAccessQuery environments;
 
   @Override
@@ -37,17 +32,10 @@ public class EnvironmentSkillPlan implements SkillPlanSource {
             .find(environmentId)
             .filter(row -> !row.deleted() && row.ownerEnabled())
             .orElseThrow(() -> DomainException.notFound("environment"));
-    var owners = new HashSet<>(spaces.environmentMembers(environmentId));
-    owners.add(environment.ownerUserId());
-    var selected = new LinkedHashMap<Long, SelectedSkill>();
-    agents.selectedSkills(owners).forEach(skill -> selected.putIfAbsent(skill.id(), skill));
-    agents
-        .sharedAgentSkills(spaces.sharedAgentIds(environment.ownerUserId()))
-        .forEach(skill -> selected.putIfAbsent(skill.id(), skill));
+    var selected = repository.selectedPackages(environmentId, environment.ownerUserId());
     var packages =
-        blobs.getByIds(selected.values().stream().map(SelectedSkill::blobId).distinct().toList());
-    return selected.values().stream()
-        .sorted(Comparator.comparing(SelectedSkill::id))
+        blobs.getByIds(selected.stream().map(SelectedPackage::blobId).distinct().toList());
+    return selected.stream()
         .map(
             skill -> {
               var blob = packages.get(skill.blobId());
