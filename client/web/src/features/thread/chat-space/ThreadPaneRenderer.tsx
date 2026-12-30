@@ -410,19 +410,20 @@ function RootPane({
                 <WorkspacePanel spaceId={space.id} threadId={threadId} placement={placement} fallbackCwd={threadCwd}
                    canRebuild={!archived && !expired && canStart}
                    ide={environment ? { environmentId: environment.environmentId, environmentName: environment.environmentName, open, openBeside } : undefined} />
-                {archived ? undefined : <ThreadMergePanel
-                targetThreadId={threadId}
-                targetTitle={thread?.name || placement?.title || threadId}
-                targetHeadEntryId={thread?.headEntryId}
-                threads={placement?.threads ?? []}
-                workspaceMode={placement?.workspaceMode}
-                canMerge={!archived && canStart}
-                onPrefill={prompt => {
-                  const existing = controller.draft
-                  controller.setDraft([createTextPart(prompt), ...existing])
-                  composerRef.current?.focus()
-                }}
-              />}
+                {/* Tree canCompare covers Shell and effective CLI READ for the current Branch Agent only. */}
+                {!archived && !expired && canStart && !composerDisabled && !unsent && !controller.draftRestoreError
+                  && selectedAgent?.driver === 'builtin' && selectedAgent.id === threadSettings?.agentId && <ThreadMergePanel
+                    targetThreadId={threadId}
+                    targetTitle={thread?.name || placement?.title || threadId}
+                    targetHeadEntryId={thread?.headEntryId}
+                    threads={placement?.threads ?? []}
+                    workspaceMode={placement?.workspaceMode}
+                    canMerge={settings.selectedAgentResolved}
+                    onPrefill={prompt => {
+                      controller.setDraft([createTextPart(prompt), ...controller.draft])
+                      composerRef.current?.focus()
+                    }}
+                  />}
               </>}
               permission={!archived && showPermission && draft ? {
                 yoloEnabled: draft.yoloEnabled,

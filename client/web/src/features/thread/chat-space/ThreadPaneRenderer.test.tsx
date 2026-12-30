@@ -202,6 +202,27 @@ function placeCaretAtStart(editor: HTMLElement) {
 }
 
 describe('ThreadPaneRenderer', () => {
+  it('removes merge preparation when the target has an unsent draft', async () => {
+    const user = userEvent.setup()
+    queryClient.setQueryData(chatSpaceKeys.agents('space'), [{
+      id: 'agent-assistant', name: 'agent', driver: 'builtin', ownerId: 'other', cliAvailable: true, cliPermissions: ['READ'],
+    }])
+    queryClient.setQueryData(chatSpaceKeys.tree('space'), {
+      groups: [], sessions: [{
+        workspaceMode: 'MANAGED', id: SESSION, title: 'Session', environmentId: 'env', threads: [
+          { id: THREAD, title: 'Main', headEntryId: MESSAGE_ENTRY, canCompare: true, cwd: '/main' },
+          { id: '222', title: 'Topic', headEntryId: '333', canCompare: true, cwd: '/topic' },
+        ],
+      }],
+    })
+    renderThreadPane()
+    const merge = await screen.findByRole('button', { name: /准备合并请求|Prepare merge request/ })
+    const editor = screen.getByRole('textbox')
+    await user.type(editor, 'keep my draft')
+    expect(merge).not.toBeInTheDocument()
+    expect(editor).toHaveTextContent('keep my draft')
+  })
+
   // Both lists can contain the same name. Only the placed ID's status in this space is authoritative.
   it.each([
     { scenario: 'a shared environment online', ownerId: 'other-user', ready: true, sameName: false },
