@@ -165,7 +165,7 @@ func TestCodec_IDERecovery(t *testing.T) {
 }
 
 func TestCodec_IDEActions(t *testing.T) {
-	valid := testEnvelope(MessageType_IDE_COMMAND, "invocation-1", &Envelope_IdeCommand{IdeCommand: &IdeCommand{Action: IdeAction_OPEN_VIEW, ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), ExpectedBindingEpoch: proto.Int64(0), ExpectedDaemonInstanceId: proto.String(testUUID), Mode: IdeOpenMode_CREATE}})
+	valid := testEnvelope(MessageType_IDE_COMMAND, "invocation-1", &Envelope_IdeCommand{IdeCommand: &IdeCommand{Action: IdeAction_OPEN_VIEW, ActorId: proto.Int64(7), ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID), EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID), ExpectedBindingEpoch: proto.Int64(0), ExpectedDaemonInstanceId: proto.String(testUUID), Mode: IdeOpenMode_CREATE}})
 	if _, err := MarshalEnvelope(valid); err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestCodec_IDEFailureSnapshot(t *testing.T) {
 	}
 }
 
-func TestCodec_IDENewCommandShapesAndChatSpaceScope(t *testing.T) {
+func TestCodec_IDENewCommandShapesAndActorScope(t *testing.T) {
 	commandEnvelope := testEnvelope(MessageType_IDE_COMMAND, testInvocationID, nil)
 	release := &IdeCommand{
 		Action: IdeAction_RELEASE_CONNECTION, EventNodeId: proto.String(testUUID),
@@ -314,49 +314,32 @@ func TestCodec_IDENewCommandShapesAndChatSpaceScope(t *testing.T) {
 		Action: IdeAction_OPEN_VIEW, ViewId: proto.String(testUUID), BrowserSessionId: proto.String(testUUID),
 		EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID),
 		ExpectedBindingEpoch: proto.Int64(0), ExpectedDaemonInstanceId: proto.String(testUUID), Mode: IdeOpenMode_CREATE,
-		ChatSpaceId: proto.Int64(9007199254740994),
+		ActorId: proto.Int64(9007199254740994),
 	}
 	openEnvelope := testEnvelope(MessageType_IDE_COMMAND, testInvocationID, &Envelope_IdeCommand{IdeCommand: open})
 	encoded, err = MarshalEnvelope(openEnvelope)
 	if err != nil {
-		t.Fatalf("OPEN_VIEW with chatSpaceId rejected: %v", err)
+		t.Fatalf("OPEN_VIEW with actorId rejected: %v", err)
 	}
 	decoded, err = UnmarshalEnvelope(encoded)
 	if err != nil || !proto.Equal(openEnvelope, decoded) {
-		t.Fatalf("OPEN_VIEW chatSpaceId round trip: envelope=%v err=%v", decoded, err)
+		t.Fatalf("OPEN_VIEW actorId round trip: envelope=%v err=%v", decoded, err)
 	}
-	badChatSpace := proto.Clone(openEnvelope).(*Envelope)
-	badChatSpace.GetIdeCommand().ChatSpaceId = proto.Int64(0)
-	if _, err := MarshalEnvelope(badChatSpace); err == nil {
-		t.Fatal("OPEN_VIEW with zero chatSpaceId accepted")
+	missing := proto.Clone(openEnvelope).(*Envelope)
+	missing.GetIdeCommand().ActorId = nil
+	if _, err := MarshalEnvelope(missing); err == nil {
+		t.Fatal("OPEN_VIEW without actorId accepted")
+	}
+	badActor := proto.Clone(openEnvelope).(*Envelope)
+	badActor.GetIdeCommand().ActorId = proto.Int64(0)
+	if _, err := MarshalEnvelope(badActor); err == nil {
+		t.Fatal("OPEN_VIEW with zero actorId accepted")
 	}
 	for _, command := range []*IdeCommand{bound(IdeAction_REVOKE_VIEW_ACCESS), {Action: IdeAction_LIST_VIEWS}} {
-		command.ChatSpaceId = proto.Int64(9007199254740994)
+		command.ActorId = proto.Int64(9007199254740994)
 		if _, err := MarshalEnvelope(testEnvelope(MessageType_IDE_COMMAND, testInvocationID, &Envelope_IdeCommand{IdeCommand: command})); err == nil {
-			t.Errorf("chatSpaceId accepted for %s", command.Action)
+			t.Errorf("actorId accepted for %s", command.Action)
 		}
-	}
-}
-
-func TestCodec_IDESnapshotChatSpaceScopeID(t *testing.T) {
-	view := &IdeViewSummary{
-		ViewId: proto.String("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), BrowserSessionId: proto.String(testUUID),
-		EventNodeId: proto.String(testUUID), ConnectionId: proto.String(testUUID), ClaimId: proto.String(testUUID),
-		BindingEpoch: proto.Int64(1), WorkspacePath: proto.String("/"), State: IdeViewState_OPEN, ChatSpaceId: proto.Int64(9007199254740994),
-	}
-	envelope := testEnvelope(MessageType_IDE_RESULT, testInvocationID, &Envelope_IdeResult{IdeResult: &IdeResult{Ok: proto.Bool(true), Revision: proto.Int64(1), Views: []*IdeViewSummary{view}}})
-	encoded, err := MarshalEnvelope(envelope)
-	if err != nil {
-		t.Fatalf("snapshot with positive chatSpaceId rejected: %v", err)
-	}
-	decoded, err := UnmarshalEnvelope(encoded)
-	if err != nil || !proto.Equal(envelope, decoded) {
-		t.Fatalf("snapshot chatSpaceId round trip: envelope=%v err=%v", decoded, err)
-	}
-	bad := proto.Clone(envelope).(*Envelope)
-	bad.GetIdeResult().Views[0].ChatSpaceId = proto.Int64(0)
-	if _, err := MarshalEnvelope(bad); err == nil {
-		t.Fatal("snapshot with zero chatSpaceId accepted")
 	}
 }
 

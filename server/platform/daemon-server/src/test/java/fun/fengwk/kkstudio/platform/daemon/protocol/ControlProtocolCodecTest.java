@@ -22,9 +22,9 @@ import java.util.Map;
 /** 控制消息的 binary golden 与应用层边界测试。 */
 class ControlProtocolCodecTest {
 
-  /** 新 IDE 动作和 chatSpaceId 的作用域必须在 binary codec 边界保持一致。 */
+  /** 新 IDE 动作和 actorId 的作用域必须在 binary codec 边界保持一致。 */
   @Test
-  void validatesReleaseRevokeAndChatSpaceWireShapes() {
+  void validatesReleaseRevokeAndActorWireShapes() {
     Envelope command =
         ControlProtocolCodec.decodeBinary(
             ControlProtocolFixtures.goldenUnchecked("ide-command.bin"));
@@ -69,24 +69,30 @@ class ControlProtocolCodecTest {
                     .setIdeCommand(revoke.getIdeCommand().toBuilder().clearBindingEpoch())
                     .build()));
 
-    Envelope openWithScope =
-        command.toBuilder().setIdeCommand(open.toBuilder().setChatSpaceId(9101L)).build();
-    assertEquals(
-        openWithScope,
-        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(openWithScope)));
+    assertEquals(9007199254740993L, open.getActorId());
     assertThrows(
         ControlProtocolException.class,
         () ->
             ControlProtocolCodec.encodeBinary(
-                openWithScope.toBuilder()
-                    .setIdeCommand(openWithScope.getIdeCommand().toBuilder().setChatSpaceId(0L))
+                command.toBuilder().setIdeCommand(open.toBuilder().clearActorId()).build()));
+    Envelope openWithActor =
+        command.toBuilder().setIdeCommand(open.toBuilder().setActorId(9101L)).build();
+    assertEquals(
+        openWithActor,
+        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(openWithActor)));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolCodec.encodeBinary(
+                openWithActor.toBuilder()
+                    .setIdeCommand(openWithActor.getIdeCommand().toBuilder().setActorId(0L))
                     .build()));
     assertThrows(
         ControlProtocolException.class,
         () ->
             ControlProtocolCodec.encodeBinary(
                 revoke.toBuilder()
-                    .setIdeCommand(revoke.getIdeCommand().toBuilder().setChatSpaceId(9101L))
+                    .setIdeCommand(revoke.getIdeCommand().toBuilder().setActorId(9101L))
                     .build()));
     assertThrows(
         ControlProtocolException.class,
@@ -94,32 +100,7 @@ class ControlProtocolCodecTest {
             ControlProtocolCodec.encodeBinary(
                 command.toBuilder()
                     .setIdeCommand(
-                        IdeCommand.newBuilder()
-                            .setAction(IdeAction.LIST_VIEWS)
-                            .setChatSpaceId(9101L))
-                    .build()));
-
-    Envelope result =
-        ControlProtocolCodec.decodeBinary(
-            ControlProtocolFixtures.goldenUnchecked("ide-result.bin"));
-    IdeViewSummary view = result.getIdeResult().getViews(0);
-    Envelope scopedSnapshot =
-        result.toBuilder()
-            .setIdeResult(
-                result.getIdeResult().toBuilder()
-                    .setViews(0, view.toBuilder().setChatSpaceId(9101L)))
-            .build();
-    assertEquals(
-        scopedSnapshot,
-        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(scopedSnapshot)));
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                scopedSnapshot.toBuilder()
-                    .setIdeResult(
-                        scopedSnapshot.getIdeResult().toBuilder()
-                            .setViews(0, view.toBuilder().setChatSpaceId(0L)))
+                        IdeCommand.newBuilder().setAction(IdeAction.LIST_VIEWS).setActorId(9101L))
                     .build()));
   }
 

@@ -37,7 +37,7 @@ func TestValidateBeforeReserve(t *testing.T) {
 	}
 	defer service.Close(context.Background())
 	result := service.HandleCommand(context.Background(), &protocol.IdeCommand{
-		Action: protocol.IdeAction_OPEN_VIEW, BrowserSessionId: stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+		Action: protocol.IdeAction_OPEN_VIEW, ActorId: int64Pointer(7), BrowserSessionId: stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
 		EventNodeId: stringPointer("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), ConnectionId: stringPointer("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
 		ClaimId: stringPointer("dddddddd-dddd-4ddd-8ddd-dddddddddddd"), Mode: protocol.IdeOpenMode_CREATE,
 		ExpectedBindingEpoch: int64Pointer(0), ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999"),
@@ -346,6 +346,11 @@ func TestClaimReplayAndDrift(t *testing.T) {
 	if !first.GetOk() || !second.GetOk() || first.GetViewId() != second.GetViewId() || manager.startCalls != 1 || manager.registerCalls != 1 {
 		t.Fatalf("first=%v second=%v starts=%d registers=%d", first, second, manager.startCalls, manager.registerCalls)
 	}
+	other := openCommandForTest(root, command.GetViewId(), command.GetClaimId())
+	other.ActorId = int64Pointer(command.GetActorId() + 1)
+	if reply := service.HandleCommand(t.Context(), other); reply.GetOk() || reply.GetCode() != "CLAIM_CONFLICT" || manager.registerCalls != 1 {
+		t.Fatalf("cross-actor replay result=%v registers=%d", reply, manager.registerCalls)
+	}
 	drift := openCommandForTest(filepath.Join(root, "different"), command.GetViewId(), command.GetClaimId())
 	conflict := service.HandleCommand(context.Background(), drift)
 	if conflict.GetOk() || conflict.GetCode() != "CLAIM_CONFLICT" || manager.registerCalls != 1 {
@@ -448,7 +453,7 @@ func viewCommandForTest(action protocol.IdeAction, opened *protocol.IdeResult, d
 }
 
 func openCommandForTest(directory, viewID, claimID string) *protocol.IdeCommand {
-	return &protocol.IdeCommand{Action: protocol.IdeAction_OPEN_VIEW, ViewId: stringPointer(viewID), BrowserSessionId: stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), EventNodeId: stringPointer("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), ConnectionId: stringPointer("cccccccc-cccc-4ccc-8ccc-cccccccccccc"), ClaimId: stringPointer(claimID), Mode: protocol.IdeOpenMode_CREATE, Directory: stringPointer(directory), ExpectedBindingEpoch: int64Pointer(0), ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999")}
+	return &protocol.IdeCommand{Action: protocol.IdeAction_OPEN_VIEW, ActorId: int64Pointer(7), ViewId: stringPointer(viewID), BrowserSessionId: stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), EventNodeId: stringPointer("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), ConnectionId: stringPointer("cccccccc-cccc-4ccc-8ccc-cccccccccccc"), ClaimId: stringPointer(claimID), Mode: protocol.IdeOpenMode_CREATE, Directory: stringPointer(directory), ExpectedBindingEpoch: int64Pointer(0), ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999")}
 }
 
 // Verifies a successful coding write path queues a path-scoped refresh for its managed view.
@@ -1028,18 +1033,21 @@ func TestFailedRegistrationCleanupAfterRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := WriteRecoveryBackup(f.cfg, durableBackup(f.cfg, expiryTestViewID, "previous"), defaultRecoveryQuota); err != nil {
-				t.Fatal(err)
-			}
 			f.manager.registerMode = "after-error"
 			f.manager.closeFailures = 1
 			if !converged {
 				f.manager.stopFailures = 1
 			}
 			f.manager.stopGate = make(chan struct{})
+			command := openCommandForTest(root, expiryTestViewID, expiryTestClaimID)
 			cleanupStarted := false
 			f.manager.closeHook = func() {
 				cleanupStarted = true
+				backup := durableBackup(f.cfg, expiryTestViewID, "previous")
+				backup.ActorID = command.GetActorId()
+				if _, err := WriteRecoveryBackup(f.cfg, backup, defaultRecoveryQuota); err != nil {
+					t.Fatal(err)
+				}
 				f.manager.Crash()
 				f.service.mu.Lock()
 				recovery := f.service.crashRecovery
@@ -1051,7 +1059,7 @@ func TestFailedRegistrationCleanupAfterRecovery(t *testing.T) {
 					t.Fatal("recovery blocked on registration cleanup")
 				}
 			}
-			result := f.service.HandleCommand(t.Context(), openCommandForTest(root, expiryTestViewID, expiryTestClaimID))
+			result := f.service.HandleCommand(t.Context(), command)
 			if !cleanupStarted || result.GetOk() || result.GetCode() != "CLEANUP_FAILED" {
 				t.Fatalf("unexpected registration result: %v", result)
 			}

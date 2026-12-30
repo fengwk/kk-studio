@@ -6,7 +6,6 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePattern;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositive;
-import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePositiveId;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePresent;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireText;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireUuid;
@@ -46,23 +45,17 @@ final class ControlProtocolIdeChecks {
   }
 
   static void validateIdeCommand(IdeCommand command) {
-    if (command.hasChatSpaceId()) {
-      if (command.getAction() != IdeAction.OPEN_VIEW) {
-        throw new ControlProtocolException("chatSpaceId is only valid for OPEN_VIEW");
-      }
-      requirePositiveId(true, command.getChatSpaceId(), "ideCommand.chatSpaceId");
-    }
     boolean recovery = command.getAction() == IdeAction.RECOVERY;
-    if (recovery != command.hasRecovery()
-        || command.hasActorId()
-            && (command.getActorId() <= 0
-                || !recovery && command.getAction() != IdeAction.OPEN_VIEW)) {
+    boolean requiresActor = recovery || command.getAction() == IdeAction.OPEN_VIEW;
+    if (requiresActor != command.hasActorId() || requiresActor && command.getActorId() <= 0) {
+      throw new ControlProtocolException("invalid IDE actorId");
+    }
+    if (recovery != command.hasRecovery()) {
       throw new ControlProtocolException("unexpected IDE recovery fields");
     }
     if (recovery) {
       var query = command.getRecovery();
-      if (command.getActorId() <= 0
-          || query.getDocument() < 0
+      if (query.getDocument() < 0
           || query.getOffset() < 0
           || query.getKeyBytes().size() > 64
           || query.getCursorBytes().size() > 64
@@ -318,10 +311,6 @@ final class ControlProtocolIdeChecks {
     String previousViewId = null;
     for (int index = 0; index < result.getViewsCount(); index++) {
       IdeViewSummary view = result.getViews(index);
-      if (view.hasChatSpaceId()) {
-        requirePositiveId(
-            true, view.getChatSpaceId(), "ideResult.views[" + index + "].chatSpaceId");
-      }
       validateView(view, "ideResult.views[" + index + "]");
       if (view.getBindingEpoch() > result.getRevision()) {
         throw new ControlProtocolException(

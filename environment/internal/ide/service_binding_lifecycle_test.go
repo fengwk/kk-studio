@@ -72,12 +72,12 @@ func TestReleaseConnectionRevisionCapacity(t *testing.T) {
 	}
 }
 
-// A connection release revokes only its old epoch and preserves the managed view for same-scope RESUME.
-func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
+// A connection release revokes only its old epoch and preserves the managed view for same-actor RESUME.
+func TestReleaseConnectionPreservesViewAndAllowsSameActorResume(t *testing.T) {
 	const (
 		daemonID = "99999999-9999-4999-8999-999999999999"
 		viewID   = "11111111-1111-4111-8111-111111111111"
-		spaceID  = 9007199254740993
+		actorID  = 9007199254740993
 	)
 	bridge, err := NewBridge()
 	if err != nil {
@@ -94,7 +94,7 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 
 	root := t.TempDir()
 	open := openCommandForTest(root, viewID, "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
-	open.ChatSpaceId = int64Pointer(spaceID)
+	open.ActorId = int64Pointer(actorID)
 	opened := service.HandleCommand(context.Background(), open)
 	if !opened.GetOk() {
 		t.Fatalf("open reply = %v", opened)
@@ -133,7 +133,7 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 		t.Fatalf("release changed lease baseline: proof=%s expiry=%s", view.lastProofAt, view.bindingExpiresAt)
 	}
 	summary := released.GetViews()[0]
-	if !summary.GetBindingReleased() || summary.GetChatSpaceId() != spaceID {
+	if !summary.GetBindingReleased() || view.actorID != actorID {
 		t.Fatalf("released summary = %v", summary)
 	}
 	if _, err := service.ResolveView(context.Background(), testViewRequest(viewID, opened.GetBindingEpoch())); err == nil {
@@ -153,10 +153,10 @@ func TestReleaseConnectionPreservesViewAndAllowsSameScopeResume(t *testing.T) {
 	resume.ConnectionId = stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
-	resume.ChatSpaceId = int64Pointer(spaceID)
+	resume.ActorId = int64Pointer(actorID)
 	resumed := service.HandleCommand(context.Background(), resume)
 	if !resumed.GetOk() || resumed.GetBindingEpoch() <= opened.GetBindingEpoch() {
-		t.Fatalf("same-scope resume = %v", resumed)
+		t.Fatalf("same-actor resume = %v", resumed)
 	}
 	if got := service.views[viewID]; got.bindingReleased || got.workspacePath != workspacePath || got.directory != directory {
 		t.Fatalf("resume did not restore original view: %#v", got)
@@ -411,11 +411,11 @@ func TestRevokeDuringResumeFencesNewEpoch(t *testing.T) {
 	}
 }
 
-// RESUME cannot transfer a view to another personal or shared-space authorization scope.
-func TestResumeRequiresSameChatSpaceScope(t *testing.T) {
+// RESUME cannot transfer a view to another actor.
+func TestResumeRequiresSameActor(t *testing.T) {
 	const (
 		viewID  = "11111111-1111-4111-8111-111111111111"
-		spaceID = 9007199254740993
+		actorID = 9007199254740993
 	)
 	bridge, err := NewBridge()
 	if err != nil {
@@ -430,7 +430,7 @@ func TestResumeRequiresSameChatSpaceScope(t *testing.T) {
 	defer service.Close(context.Background())
 	root := t.TempDir()
 	open := openCommandForTest(root, viewID, "dddddddd-dddd-4ddd-8ddd-dddddddddddd")
-	open.ChatSpaceId = int64Pointer(spaceID)
+	open.ActorId = int64Pointer(actorID)
 	opened := service.HandleCommand(context.Background(), open)
 	if !opened.GetOk() {
 		t.Fatalf("open reply = %v", opened)
@@ -441,7 +441,7 @@ func TestResumeRequiresSameChatSpaceScope(t *testing.T) {
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
 	if result := service.HandleCommand(context.Background(), resume); result.GetOk() || result.GetCode() != "VIEW_OWNED_BY_OTHER_SESSION" {
-		t.Fatalf("different-scope resume = %v", result)
+		t.Fatalf("different-actor resume = %v", result)
 	}
 }
 
