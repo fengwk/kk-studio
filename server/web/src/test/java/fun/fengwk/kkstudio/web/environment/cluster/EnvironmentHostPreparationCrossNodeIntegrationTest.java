@@ -185,6 +185,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     URI owner = startNodes();
     DaemonHost host = provisionDaemon(owner, "turn-replay");
     startDaemon(host);
+    String spaceId = createSpace(secondOrigin());
     var peerGateway = secondContext.getBean(GatewayConfiguration.class);
     int before = ownerGateway.runs.get() + peerGateway.runs.get();
     try (var scenario = new CrossNodeTurnReplay(jdbc, owner, secondOrigin(), trustSslContext())) {
@@ -192,7 +193,8 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
       var gate =
           new SimpleDriverDataSource(
               new Driver(), sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
-      var turn = scenario.submitConcurrently(host.environmentId(), fixture.resolve("home"), gate);
+      var turn =
+          scenario.submitConcurrently(spaceId, host.environmentId(), fixture.resolve("home"), gate);
       ownerWorkers.start();
       ownerWorkersStarted = true;
       workersStart();
@@ -211,11 +213,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     DaemonHost host = provisionDaemon(owner, "creation-recovery");
     startDaemon(host);
     URI originalOrigin = secondOrigin();
-    String space =
-        send(secondClient, request(originalOrigin, "/api/spaces").GET(), 200)
-            .get(0)
-            .required("id")
-            .asString();
+    String space = createSpace(originalOrigin);
     Long agent =
         jdbc.queryForObject(
             """
@@ -338,6 +336,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     assertEquals(link, Files.readString(gitLink));
   }
 
+  private String createSpace(URI origin) throws Exception {
+    return post(origin, "/api/spaces", "{\"title\":\"Cross-node\"}", 200).required("id").asString();
+  }
+
   private HttpRequest.Builder sessionCreation(URI origin, String path, UUID key, String body) {
     return request(origin, path)
         .header("Idempotency-Key", key.toString())
@@ -362,8 +364,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     String envId = host.environmentId();
     Path distribution = host.distribution();
 
-    JsonNode spaces = send(secondClient, request(secondOrigin, "/api/spaces").GET(), 200);
-    String spaceId = spaces.get(0).required("id").asString();
+    String spaceId = createSpace(secondOrigin);
     // The directory picker runs on the same remote host as create, not in the Studio process.
     Path child = Files.createDirectory(cwd.resolve("project with spaces"));
     // A blank child cannot be a picker cursor; it must not invalidate the other choices.
@@ -408,7 +409,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         "{\"name\":\"cross-node-local\",\"driver\":\"local\",\"environmentId\":\""
                             + envId
-                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"tools\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
+                            + "\",\"runtime\":\"claude\",\"nativeAgent\":\"fixture-profile\",\"cliPermissions\":[\"READ\"],\"tools\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     Long localAgentId = Long.valueOf(localAgent.required("id").asString());
     JsonNode unsupportedAgent =
@@ -420,7 +421,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     HttpRequest.BodyPublishers.ofString(
                         "{\"name\":\"cross-node-unsupported\",\"driver\":\"local\",\"environmentId\":\""
                             + envId
-                            + "\",\"runtime\":\"opencode\",\"tools\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
+                            + "\",\"runtime\":\"opencode\",\"cliPermissions\":[\"READ\"],\"tools\":[],\"subagentIds\":[],\"launchArgs\":[]}")),
             201);
     Long unsupportedAgentId = Long.valueOf(unsupportedAgent.required("id").asString());
 
@@ -543,7 +544,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     JsonNode schedule =
         send(
             secondClient,
-            request(secondOrigin, "/api/spaces/" + spaceId + "/schedules")
+            request(secondOrigin, "/api/schedules")
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .header("Content-Type", "application/json")
                 .POST(
@@ -552,9 +553,10 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
             {"title":"Cross-node schedule","message":"scheduled host routing","enabled":true,
              "trigger":{"type":"REPEAT","frequency":"CRON","cron":"* * * * *"},
              "timeZone":"UTC","agentId":"%s",
-             "target":{"type":"NEW_SESSION","environmentId":"%s","workspaceMode":"EXISTING","cwd":"%s"}}
+             "target":{"type":"NEW_SESSION","spaceId":"%s","environmentId":"%s",
+                       "workspaceMode":"EXISTING","cwd":"%s"}}
             """
-                            .formatted(agentId, envId, cwd.toAbsolutePath()))),
+                            .formatted(agentId, spaceId, envId, cwd.toAbsolutePath()))),
             200);
     Long scheduleId = Long.valueOf(schedule.required("id").asString());
     ScheduleDispatcher schedules = secondContext.getBean(ScheduleDispatcher.class);
@@ -563,8 +565,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     JsonNode runs =
         send(
             secondClient,
-            request(secondOrigin, "/api/spaces/" + spaceId + "/schedules/" + scheduleId + "/runs")
-                .GET(),
+            request(secondOrigin, "/api/schedules/" + scheduleId + "/runs").GET(),
             200);
     JsonNode run = runs.required("items").get(0);
     assertEquals("SUBMITTED", run.required("result").asString(), runs.toString());
@@ -683,11 +684,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
     Path projectSkill = Files.createDirectories(cwd.resolve(".agents/skills/local"));
     Files.writeString(
         projectSkill.resolve("SKILL.md"), skillMarkdown("Project Notes", "project description"));
-    String spaceId =
-        send(secondClient, request(second, "/api/spaces").GET(), 200)
-            .get(0)
-            .required("id")
-            .asString();
+    String spaceId = createSpace(second);
     String sessionBody =
         JSON.createObjectNode()
             .put("title", "skills")
@@ -858,6 +855,7 @@ class EnvironmentHostPreparationCrossNodeIntegrationTest extends WebPostgresTest
                     "select default_model_id::text from agent where name='default-assistant'",
                     String.class))
             .put("variant", "default");
+    body.putArray("cliPermissions").add("READ");
     body.set("tools", JSON.valueToTree(List.of("read")));
     body.set("subagentIds", JSON.createArrayNode());
     body.set("launchArgs", JSON.createArrayNode());

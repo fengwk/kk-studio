@@ -48,13 +48,12 @@ final class CrossNodeTurnReplay implements AutoCloseable {
   record Accepted(
       Long sessionId, Long threadId, String path, UUID key, String body, JsonNode receipt) {}
 
-  Accepted submitConcurrently(String environment, Path directory, DataSource barrier)
+  Accepted submitConcurrently(String space, String environment, Path directory, DataSource barrier)
       throws Exception {
     owner.login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD);
     peer.login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD);
     assertEquals(owner.actor, peer.actor);
     assertFalse(owner.token.equals(peer.token), "expected independent logins");
-    String space = owner.get("/api/spaces").get(0).required("id").asString();
     Long agent =
         jdbc.queryForObject(
             "select id from agent where name='default-assistant' and owner_user_id=?",
@@ -248,9 +247,11 @@ final class CrossNodeTurnReplay implements AutoCloseable {
             JSON.writeValueAsString(
                 Map.of("username", username, "password", password, "role", "USER")),
             200);
-    owner.put(space + "/members/" + member.required("id").asString(), "{\"role\":\"MEMBER\"}");
-    owner.put(space + "/agents/" + grant.get("agent_id"), "");
-    owner.put(space + "/environments/" + grant.get("environment_id"), "");
+    String memberId = member.required("id").asString();
+    owner.put(space + "/members/" + memberId, 200);
+    owner.put("/api/platform/agents/" + grant.get("agent_id") + "/shares/" + memberId, 204);
+    owner.put(
+        "/api/platform/environments/" + grant.get("environment_id") + "/shares/" + memberId, 204);
     try (var memberClient = new Client(owner.origin, HttpClient.newHttpClient())) {
       memberClient.login(username, password);
       memberClient.get("/api/harness/threads/" + turn.threadId());
@@ -336,12 +337,12 @@ final class CrossNodeTurnReplay implements AutoCloseable {
       return JSON.readTree(response.body());
     }
 
-    private void put(String path, String body) throws Exception {
+    private void put(String path, int expected) throws Exception {
       var response =
           http.send(
-              authenticated(path).PUT(HttpRequest.BodyPublishers.ofString(body)).build(),
+              authenticated(path).PUT(HttpRequest.BodyPublishers.noBody()).build(),
               BodyHandlers.ofString());
-      assertEquals(200, response.statusCode(), response.body());
+      assertEquals(expected, response.statusCode(), response.body());
     }
 
     @Override
