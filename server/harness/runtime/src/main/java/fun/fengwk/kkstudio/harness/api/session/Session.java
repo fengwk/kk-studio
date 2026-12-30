@@ -2,16 +2,18 @@ package fun.fengwk.kkstudio.harness.api.session;
 
 import java.time.Instant;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * Session 聚合边界：组织一份 append-only Entry Tree，不拥有 Thread；只记录自身 id、显示名称与创建时间。
  *
  * <p>{@code id} 与 {@code createdAt} 创建后不可变；{@code name} 是唯一可变字段，经 {@link #rename} 规范化替换。
  */
-public record Session(UUID id, String name, Instant createdAt) {
+public record Session(Long id, String name, Instant createdAt) {
 
   public Session {
+    if (id != null && id <= 0) {
+      throw new IllegalArgumentException("id must be positive");
+    }
     Objects.requireNonNull(id, "id");
     name = Names.normalize(name);
     createdAt = Objects.requireNonNull(createdAt, "createdAt");

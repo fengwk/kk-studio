@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 
 /**
  * 一次 terminal 结果物化后的事实；Runtime 据此推进 Thread、唤醒与结算 Join。
@@ -19,8 +18,8 @@ import java.util.UUID;
  * @param toolInvocations active Tool phase 新物化的 siblings（供调用方按 READY 槽位请求 Work）
  */
 public record DriverApplied(
-    UUID headEntryId,
-    UUID finalAnswerEntryId,
+    Long headEntryId,
+    Long finalAnswerEntryId,
     boolean terminal,
     boolean continueModel,
     boolean toolPhase,

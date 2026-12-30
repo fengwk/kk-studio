@@ -56,7 +56,7 @@ final class StopNodeConverger {
       List<ToolInvocation> toolSiblings) {}
 
   /** terminal Driver generation 物化后的事实：推进后的 Thread 与可结算的终止边界。 */
-  record Materialized(ThreadState thread, UUID terminalEntryId, UUID finalAnswerEntryId) {}
+  record Materialized(ThreadState thread, Long terminalEntryId, Long finalAnswerEntryId) {}
 
   /** 收敛起点的事实与本次 Stop 全程沿用的 Driver（物化前按原 path 解析）。 */
   private record MaterializedNode(NodeFacts facts, AgentDriver driver) {}
@@ -65,8 +65,8 @@ final class StopNodeConverger {
   record Converged(
       ThreadState thread,
       StoppedThreadReceipt receipt,
-      List<UUID> driverExecutionIds,
-      List<UUID> toolExecutionIds) {}
+      List<Long> driverExecutionIds,
+      List<Long> toolExecutionIds) {}
 
   /** 单节点收敛期间的当前事实：Thread、路径、已锁 Driver 状态与其 sibling，以及据此得出的上下文。 */
   private record NodeFacts(
@@ -89,18 +89,18 @@ final class StopNodeConverger {
       Instant now,
       TurnEndReason reason,
       JobCancelReason cancelReason,
-      UUID actorId,
-      UUID controlId) {
+      Long actorId,
+      Long controlId) {
     MaterializedNode materialized = materializedFacts(tx, original, committedTerminals);
     NodeFacts facts = materialized.facts();
 
     List<ThreadCommand> queuedNotifications =
         original.queued().stream().filter(command -> command.type().isNotification()).toList();
-    List<UUID> toolExecutionIds =
+    List<Long> toolExecutionIds =
         facts.transientSiblings() ? List.of() : nonTerminalSiblingIds(facts.context());
 
     // Tool 结果与子行必须先收敛，Driver 才能删除其私有 parent；Thread head 仍保持原样供 Driver 校验。
-    UUID toolOutcomeHead = null;
+    Long toolOutcomeHead = null;
     if (facts.context() instanceof ThreadContext.ToolActive active) {
       ImageInputTier imageTier =
           facts.driverState().requireImageInputTier("tool batch on thread " + facts.thread().id());
@@ -278,7 +278,7 @@ final class StopNodeConverger {
   }
 
   /** 仍需在事务提交后取消的 process-local Tool execution；terminal sibling 已无执行。 */
-  private static List<UUID> nonTerminalSiblingIds(ThreadContext context) {
+  private static List<Long> nonTerminalSiblingIds(ThreadContext context) {
     if (!(context instanceof ThreadContext.ToolActive active)) {
       return List.of();
     }
@@ -297,7 +297,7 @@ final class StopNodeConverger {
       NodeFacts facts,
       List<ThreadCommand> queuedNotifications,
       DriverStopResult driverStop,
-      UUID toolOutcomeHead,
+      Long toolOutcomeHead,
       Instant now,
       TurnEndReason reason) {
     ThreadState afterDriver = tx.threads().find(facts.thread().id()).orElseThrow();
@@ -329,7 +329,7 @@ final class StopNodeConverger {
       NodeFacts facts,
       List<ThreadCommand> queuedNotifications,
       DriverStopResult driverStop,
-      UUID toolOutcomeHead,
+      Long toolOutcomeHead,
       Instant now,
       TurnEndReason reason) {
     ThreadState thread = facts.thread();

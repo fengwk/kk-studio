@@ -6,7 +6,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.util.List;
-import java.util.UUID;
 
 /**
  * 事务内 Driver 状态的中立视图。
@@ -19,16 +18,16 @@ public interface LockedDriverState {
   DriverActivity activity();
 
   /** 本次 generation 冻结的 request head；无状态时为 {@code null}。 */
-  UUID requestHeadEntryId();
+  Long requestHeadEntryId();
 
   /** 已挂接的结果 Entry；尚未挂接时为 {@code null}。 */
-  UUID resultEntryId();
+  Long resultEntryId();
 
   /** 中立诊断投影；无状态时为 {@code null}。 */
   GenerationProjection projection();
 
   /** Driver generation 的稳定身份；无状态时为 {@code null}。 */
-  default UUID generationId() {
+  default Long generationId() {
     return null;
   }
 
@@ -51,14 +50,14 @@ public interface LockedDriverState {
   }
 
   /** head 是否恰为 request basis 且尚无结果。 */
-  default boolean atBasis(UUID headEntryId) {
+  default boolean atBasis(Long headEntryId) {
     return requestHeadEntryId() != null
         && requestHeadEntryId().equals(headEntryId)
         && resultEntryId() == null;
   }
 
   /** head 是否恰为已挂接的结果。 */
-  default boolean resultAt(UUID headEntryId) {
+  default boolean resultAt(Long headEntryId) {
     return resultEntryId() != null && resultEntryId().equals(headEntryId);
   }
 

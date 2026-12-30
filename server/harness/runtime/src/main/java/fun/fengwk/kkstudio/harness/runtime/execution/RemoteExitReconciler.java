@@ -18,7 +18,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -35,7 +34,7 @@ public final class RemoteExitReconciler {
 
   /** Platform-owned env operations are not capability invocations. */
   public interface EnvironmentOperations {
-    boolean includes(UUID operationId);
+    boolean includes(Long operationId);
 
     /** A null target scans only due operations on this node; READY wakes a single target. */
     void reconcile(EnvironmentId readyTarget);
@@ -121,7 +120,7 @@ public final class RemoteExitReconciler {
                   return List.of();
                 }
                 List<ExecutionExitFact> attachable = new ArrayList<>();
-                Map<UUID, Boolean> runningByInvocationId = new HashMap<>();
+                Map<Long, Boolean> runningByInvocationId = new HashMap<>();
                 for (ExecutionExitFact fact : unconfirmed) {
                   if (fact.capability() == null || envOperations.includes(fact.executionId())) {
                     continue;

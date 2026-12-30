@@ -1,12 +1,14 @@
 package fun.fengwk.kkstudio.harness.api.compaction;
 
 import java.util.Objects;
-import java.util.UUID;
 
 /** A closed-history boundary and trigger for one compaction branch. */
-public record CompactionPreparation(CompactionTrigger trigger, UUID cutEntryId) {
+public record CompactionPreparation(CompactionTrigger trigger, Long cutEntryId) {
 
   public CompactionPreparation {
+    if (cutEntryId != null && cutEntryId <= 0) {
+      throw new IllegalArgumentException("cutEntryId must be positive");
+    }
     trigger = Objects.requireNonNull(trigger, "trigger");
     Objects.requireNonNull(cutEntryId, "cutEntryId");
   }

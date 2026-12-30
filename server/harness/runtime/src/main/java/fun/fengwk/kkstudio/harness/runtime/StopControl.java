@@ -1,10 +1,10 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.UuidOrder;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.command.CommandKeyKind;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.api.history.HistoryStartPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.job.JobCancelReason;
+import fun.fengwk.kkstudio.harness.api.job.JobSource;
 import fun.fengwk.kkstudio.harness.api.job.ShellJob;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
@@ -70,14 +71,14 @@ final class StopControl {
   private static final Comparator<WorkTarget> WORK_TARGET_ORDER =
       Comparator.comparingInt((WorkTarget target) -> target.type().rank())
           .thenComparing(target -> target.type().value())
-          .thenComparing(WorkTarget::id, UuidOrder.COMPARATOR);
+          .thenComparing(WorkTarget::id);
 
   private final HarnessStore store;
   private final DriverRegistry driverRegistry;
   private final StopNodeConverger nodeConverger;
-  private final Consumer<UUID> shellCanceller;
+  private final Consumer<Long> shellCanceller;
 
-  StopControl(HarnessStore store, DriverRegistry driverRegistry, Consumer<UUID> shellCanceller) {
+  StopControl(HarnessStore store, DriverRegistry driverRegistry, Consumer<Long> shellCanceller) {
     this.shellCanceller = Objects.requireNonNull(shellCanceller);
     this.store = Objects.requireNonNull(store, "store");
     this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
@@ -95,10 +96,10 @@ final class StopControl {
 
   private void cancelJoinJob(
       HarnessStore.Transaction tx,
-      UUID parentThreadId,
-      UUID jobId,
-      UUID actorId,
-      UUID controlId,
+      Long parentThreadId,
+      Long jobId,
+      Long actorId,
+      Long controlId,
       Consumer<Commit> afterCommit) {
     var join =
         tx.joins()
@@ -129,7 +130,7 @@ final class StopControl {
       ThreadState child,
       JobCancelReason cancelReason,
       Consumer<Commit> afterCommit) {
-    UUID stopId = tx.nextId();
+    UUID stopId = UUID.randomUUID();
     var tree = StopTreeCollector.collect(tx, child, stopId);
     var locked = lockSessionsAndThreads(tx, tree);
     var target = locked.get(child.id());
@@ -140,7 +141,7 @@ final class StopControl {
     store.afterCommit(() -> afterCommit.accept(commit));
   }
 
-  String cancelOwnJob(UUID threadId, UUID jobId, Consumer<Commit> afterCommit) {
+  String cancelOwnJob(Long threadId, Long jobId, Consumer<Commit> afterCommit) {
     return store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, threadId);
@@ -176,46 +177,49 @@ final class StopControl {
             store.afterCommit(() -> shellCanceller.accept(jobId));
             return "Cancellation requested.";
           }
-          // 子任务与后台 shell 的回执命令都以 Job ID 作为幂等键，任务行删除后仍可辨认。
-          return tx.commands().findByIdempotencyKey(threadId, jobId).isPresent()
+          // 子任务与后台 shell 的回执命令都以 Job ID 派生幂等键，任务行删除后仍可辨认。
+          return tx.commands()
+                  .findByIdempotencyKey(
+                      threadId,
+                      CommandKeyKind.JOB_RESULT,
+                      CommandKeyKind.JOB_RESULT.forInvocation(jobId))
+                  .isPresent()
               ? "Already finished."
               : "Not found.";
         });
   }
 
   void cancelJob(
-      UUID threadId, String jobId, UUID actorId, UUID controlId, Consumer<Commit> afterCommit) {
+      Long threadId,
+      JobSource source,
+      String jobId,
+      Long invocationId,
+      Long actorId,
+      Long controlId,
+      Consumer<Commit> afterCommit) {
     store.transaction(
         tx -> {
           ThreadTreeLocks.lockForThread(tx, threadId);
-          UUID invocation = null;
-          try {
-            invocation = UUID.fromString(jobId);
-          } catch (IllegalArgumentException nativeId) {
-            /* Native IDs are opaque. */
-          }
-          if (invocation != null && tx.joins().find(invocation).isPresent()) {
-            cancelJoinJob(tx, threadId, invocation, actorId, controlId, afterCommit);
+          if (source == JobSource.NATIVE) {
+            cancelNativeJob(tx, threadId, jobId, actorId, controlId);
+          } else if (tx.joins().find(invocationId).isPresent()) {
+            cancelJoinJob(tx, threadId, invocationId, actorId, controlId, afterCommit);
           } else {
             var thread =
                 tx.threads()
                     .lock(threadId)
                     .orElseThrow(() -> DomainException.notFound("job", "Job not found"));
             boolean pending =
-                invocation != null
-                    && tx.shellJobs()
-                        .find(invocation)
-                        .filter(job -> job.cancelReason() == null && !job.status().terminal())
-                        .isPresent();
-            if (invocation != null
-                && ShellJobCancellation.cancel(
-                    tx, thread, invocation, actorId, controlId, driverRegistry)) {
-              UUID cancelled = invocation;
-              if (pending) {
-                store.afterCommit(() -> shellCanceller.accept(cancelled));
-              }
-            } else {
-              cancelNativeJob(tx, threadId, jobId, actorId, controlId);
+                tx.shellJobs()
+                    .find(invocationId)
+                    .filter(job -> job.cancelReason() == null && !job.status().terminal())
+                    .isPresent();
+            if (!ShellJobCancellation.cancel(
+                tx, thread, invocationId, actorId, controlId, driverRegistry)) {
+              throw DomainException.notFound("job", "Job not found");
+            }
+            if (pending) {
+              store.afterCommit(() -> shellCanceller.accept(invocationId));
             }
           }
           return null;
@@ -223,7 +227,7 @@ final class StopControl {
   }
 
   private void cancelNativeJob(
-      HarnessStore.Transaction tx, UUID threadId, String jobId, UUID actorId, UUID controlId) {
+      HarnessStore.Transaction tx, Long threadId, String jobId, Long actorId, Long controlId) {
     var thread =
         tx.threads()
             .lock(threadId)
@@ -232,7 +236,9 @@ final class StopControl {
         TurnDrivers.driver(
             tx.entries().loadCurrent(thread.headEntryId()), thread.id(), driverRegistry);
     if (driver == null
-        || driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).isEmpty()) {
+        || driver.liveExecution(DriverCommits.storageOf(tx, driver.id()), thread).stream()
+            .flatMap(execution -> execution.jobs().stream())
+            .noneMatch(job -> job.source() == JobSource.NATIVE && jobId.equals(job.jobId()))) {
       throw DomainException.notFound("job", "Job not found");
     }
     TurnAdmission.requireActor(tx, thread, controlId, actorId, driverRegistry);
@@ -243,7 +249,7 @@ final class StopControl {
     tx.work().request(request.target(), request.requiredEnvironmentId());
   }
 
-  void stopRoot(UUID rootThreadId, Consumer<Commit> afterCommit) {
+  void stopRoot(Long rootThreadId, Consumer<Commit> afterCommit) {
     store.transaction(
         tx -> {
           tx.threads().lockTree(rootThreadId);
@@ -254,7 +260,7 @@ final class StopControl {
           if (!rootThreadId.equals(root.get().rootThreadId())) {
             throw new IllegalArgumentException("stop target must be an execution root");
           }
-          UUID stopRequestId = tx.nextId();
+          UUID stopRequestId = UUID.randomUUID();
           var tree = StopTreeCollector.collect(tx, root.get(), stopRequestId);
           var lockedThreads = lockSessionsAndThreads(tx, tree);
           var command =
@@ -269,14 +275,14 @@ final class StopControl {
   private record RevokedSubtree(StopCommand command) {}
 
   void stopRevokedTurns(
-      Collection<UUID> rootIds,
+      Collection<Long> rootIds,
       Predicate<TurnIdentity> revoked,
       BiPredicate<TurnIdentity, ExecutionExitFact> revokedExecution,
       Consumer<Commit> afterCommit) {
     store.transaction(
         tx -> {
           List<StopTreeCollector.Tree> roots = new ArrayList<>();
-          for (UUID rootId : rootIds.stream().distinct().sorted(UuidOrder.COMPARATOR).toList()) {
+          for (Long rootId : rootIds.stream().distinct().sorted().toList()) {
             tx.threads().lockTree(rootId);
             tx.threads()
                 .find(rootId)
@@ -286,32 +292,32 @@ final class StopControl {
                         throw new IllegalArgumentException(
                             "revocation target must be an execution root");
                       }
-                      var command = new StopCommand(rootId, tx.nextId(), root.version());
+                      var command = new StopCommand(rootId, UUID.randomUUID(), root.version());
                       roots.add(StopTreeCollector.collect(tx, command));
                     });
           }
           // Acquire each rank across the whole batch. Sequential stopTurn calls would try to
           // take the second tree's row locks after locking Work for the first tree.
-          for (UUID sessionId :
+          for (Long sessionId :
               roots.stream()
                   .flatMap(root -> root.sessionIds().stream())
                   .distinct()
-                  .sorted(UuidOrder.COMPARATOR)
+                  .sorted()
                   .toList()) {
             tx.sessions().lockForKeyShare(sessionId).orElseThrow();
           }
-          Map<UUID, ThreadState> locked = new HashMap<>();
-          for (UUID threadId :
+          Map<Long, ThreadState> locked = new HashMap<>();
+          for (Long threadId :
               roots.stream()
                   .flatMap(root -> root.threadIds().stream())
                   .distinct()
-                  .sorted(UuidOrder.COMPARATOR)
+                  .sorted()
                   .toList()) {
             locked.put(threadId, tx.threads().lock(threadId).orElseThrow());
           }
           List<RevokedSubtree> subtrees = new ArrayList<>();
           List<StopTreeCollector.Candidate> candidates = new ArrayList<>();
-          Map<UUID, UUID> subtreeByThread = new HashMap<>();
+          Map<Long, Long> subtreeByThread = new HashMap<>();
           for (var root : roots) {
             // Parent-first discovery ensures that overlapping matches converge only once.
             for (var candidate : root.candidates()) {
@@ -325,7 +331,7 @@ final class StopControl {
                     && !activity.converged()
                     && activity.status() != ThreadRuntimeStatus.EXIT_PENDING
                     && revoked.test(identity)) {
-                  var command = new StopCommand(thread.id(), tx.nextId(), thread.version());
+                  var command = new StopCommand(thread.id(), UUID.randomUUID(), thread.version());
                   var subtree = StopTreeCollector.collect(tx, command);
                   var members = requireUnusedStopIdentities(tx, subtree, locked);
                   for (var member : members) {
@@ -341,14 +347,14 @@ final class StopControl {
               markRevokedExecutions(tx, thread, revoked, revokedExecution);
             }
           }
-          Map<UUID, List<ThreadStopContext>> byTarget = new HashMap<>();
+          Map<Long, List<ThreadStopContext>> byTarget = new HashMap<>();
           for (ThreadStopContext ctx : lockStopRows(tx, candidates)) {
             byTarget
                 .computeIfAbsent(subtreeByThread.get(ctx.thread().id()), id -> new ArrayList<>())
                 .add(ctx);
           }
           for (var subtree : subtrees) {
-            UUID target = subtree.command().threadId();
+            Long target = subtree.command().threadId();
             Commit commit =
                 converge(
                     tx,
@@ -391,7 +397,7 @@ final class StopControl {
   }
 
   private Commit stop(
-      StopCommand command, UUID actorId, UUID controlId, Consumer<Commit> afterCommit) {
+      StopCommand command, Long actorId, Long controlId, Consumer<Commit> afterCommit) {
     Objects.requireNonNull(command, "command");
     Objects.requireNonNull(afterCommit, "afterCommit");
     return store.transaction(
@@ -404,7 +410,7 @@ final class StopControl {
   }
 
   private Commit stop(
-      HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID controlId) {
+      HarnessStore.Transaction tx, StopCommand command, Long actorId, Long controlId) {
     // 树锁必须在任何业务行锁之前获取
     ThreadTreeLocks.lockForThread(tx, command.threadId());
     StopTreeCollector.Tree tree = StopTreeCollector.collect(tx, command);
@@ -414,10 +420,10 @@ final class StopControl {
   private Commit stopLocked(
       HarnessStore.Transaction tx,
       StopCommand command,
-      UUID actorId,
-      UUID controlId,
+      Long actorId,
+      Long controlId,
       StopTreeCollector.Tree tree,
-      Map<UUID, ThreadState> lockedThreads) {
+      Map<Long, ThreadState> lockedThreads) {
     ThreadState lockedTarget = lockedThreads.get(command.threadId());
     Optional<Commit> replayed = replayStoredStop(tx, command, lockedTarget);
     if (replayed.isPresent()) {
@@ -444,7 +450,7 @@ final class StopControl {
   }
 
   private TurnIdentity stopIdentity(
-      HarnessStore.Transaction tx, ThreadState thread, UUID controlId, UUID actorId) {
+      HarnessStore.Transaction tx, ThreadState thread, Long controlId, Long actorId) {
     // STOPPED 隐藏活动身份；仍等待退出的本地运行允许携原 controlId 重放停止。
     TurnIdentity closed =
         thread.executionControl().isStopped() ? closedLocalAwaitingExit(tx, thread) : null;
@@ -471,7 +477,7 @@ final class StopControl {
   }
 
   private static void requireStopReplayTurn(
-      HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID controlId) {
+      HarnessStore.Transaction tx, StopCommand command, Long actorId, Long controlId) {
     StoppedThreadReceipt rootReceipt =
         tx.stops().findReceipt(command.threadId(), command.stopRequestId()).orElseThrow();
     // 只比较首次持久化的 root 目标对，绝不扫历史 TurnStart 或混配取消命令；系统停止的目标对为空，不可被 actor 冒充。
@@ -485,20 +491,20 @@ final class StopControl {
         "stop request does not belong to this actor and turn");
   }
 
-  private static boolean matchesIdentity(TurnIdentity identity, UUID actorId, UUID controlId) {
+  private static boolean matchesIdentity(TurnIdentity identity, Long actorId, Long controlId) {
     return identity != null
         && identity.actorId().equals(actorId)
         && identity.controlId().equals(controlId);
   }
 
-  /** 规范锁序：Sessions (KEY SHARE) → Threads (FOR UPDATE, UuidOrder)。 */
-  private static Map<UUID, ThreadState> lockSessionsAndThreads(
+  /** 规范锁序：Sessions (KEY SHARE) → Threads (FOR UPDATE, 数字 ID)。 */
+  private static Map<Long, ThreadState> lockSessionsAndThreads(
       HarnessStore.Transaction tx, StopTreeCollector.Tree tree) {
-    for (UUID sessionId : tree.sessionIds()) {
+    for (Long sessionId : tree.sessionIds()) {
       tx.sessions().lockForKeyShare(sessionId).orElseThrow();
     }
-    Map<UUID, ThreadState> lockedThreads = new HashMap<>();
-    for (UUID threadId : tree.threadIds()) {
+    Map<Long, ThreadState> lockedThreads = new HashMap<>();
+    for (Long threadId : tree.threadIds()) {
       ThreadState locked =
           tx.threads()
               .lock(threadId)
@@ -551,7 +557,7 @@ final class StopControl {
   private static List<StopTreeCollector.Candidate> requireUnusedStopIdentities(
       HarnessStore.Transaction tx,
       StopTreeCollector.Tree tree,
-      Map<UUID, ThreadState> lockedThreads) {
+      Map<Long, ThreadState> lockedThreads) {
     List<StopTreeCollector.Candidate> toStop = new ArrayList<>(tree.candidates().size());
     for (StopTreeCollector.Candidate candidate : tree.candidates()) {
       ThreadState locked = lockedThreads.get(candidate.thread().id());
@@ -577,9 +583,9 @@ final class StopControl {
    */
   private List<ThreadStopContext> lockStopRows(
       HarnessStore.Transaction tx, List<StopTreeCollector.Candidate> toStop) {
-    Map<UUID, List<ThreadCommand>> queuedByThread = new HashMap<>();
-    Map<UUID, EntryPath> pathsByThread = new HashMap<>();
-    Map<UUID, EntryCurrentState> statesByThread = new HashMap<>();
+    Map<Long, List<ThreadCommand>> queuedByThread = new HashMap<>();
+    Map<Long, EntryPath> pathsByThread = new HashMap<>();
+    Map<Long, EntryCurrentState> statesByThread = new HashMap<>();
     for (StopTreeCollector.Candidate candidate : toStop) {
       EntryPath path = tx.entries().loadPath(candidate.thread().headEntryId());
       pathsByThread.put(candidate.thread().id(), path);
@@ -588,7 +594,7 @@ final class StopControl {
           candidate.thread().id(), tx.commands().loadQueued(candidate.thread().id()));
     }
 
-    Map<UUID, LockedDriverState> driverStatesByThread = new HashMap<>();
+    Map<Long, LockedDriverState> driverStatesByThread = new HashMap<>();
     for (StopTreeCollector.Candidate candidate : toStop) {
       EntryCurrentState state = statesByThread.get(candidate.thread().id());
       LockedDriverState lockedState =
@@ -613,7 +619,7 @@ final class StopControl {
 
     contexts.stream()
         .flatMap(ctx -> tx.shellJobs().loadUnfinished(ctx.thread().id()).stream())
-        .sorted(Comparator.comparing(ShellJob::id, UuidOrder.COMPARATOR))
+        .sorted(Comparator.comparing(ShellJob::id))
         .forEach(job -> tx.shellJobs().lockForUpdate(job.id()).orElseThrow());
     lockAndDeleteWork(tx, contexts);
     return contexts;
@@ -662,10 +668,10 @@ final class StopControl {
       List<ThreadStopContext> contexts,
       TurnEndReason reason,
       JobCancelReason targetCancelReason,
-      UUID targetActorId,
-      UUID targetControlId) {
-    Set<UUID> driverExecutionIds = new LinkedHashSet<>();
-    Set<UUID> toolExecutionIds = new LinkedHashSet<>();
+      Long targetActorId,
+      Long targetControlId) {
+    Set<Long> driverExecutionIds = new LinkedHashSet<>();
+    Set<Long> toolExecutionIds = new LinkedHashSet<>();
     List<StoppedThreadReceipt> receipts = new ArrayList<>();
     List<ThreadState> stoppedStates = new ArrayList<>();
     List<StopNodeConverger.Materialized> committedTerminals = new ArrayList<>();
@@ -691,7 +697,7 @@ final class StopControl {
               isTarget ? targetControlId : null);
       for (var job :
           tx.shellJobs().loadUnfinished(node.thread().id()).stream()
-              .sorted(Comparator.comparing(ShellJob::id, UuidOrder.COMPARATOR))
+              .sorted(Comparator.comparing(ShellJob::id))
               .toList()) {
         ShellJobs.requestCancel(
             tx,
@@ -735,7 +741,7 @@ final class StopControl {
           driverRegistry);
     }
     for (ThreadState stopped : stoppedStates) {
-      UUID boundary = stoppedBoundary(receipts, stopped);
+      Long boundary = stoppedBoundary(receipts, stopped);
       if (boundary == null) {
         // 没有自有停止边界时不能冻结 Join 结果。
         continue;
@@ -745,7 +751,7 @@ final class StopControl {
     }
   }
 
-  private static UUID stoppedBoundary(List<StoppedThreadReceipt> receipts, ThreadState stopped) {
+  private static Long stoppedBoundary(List<StoppedThreadReceipt> receipts, ThreadState stopped) {
     for (StoppedThreadReceipt receipt : receipts) {
       if (receipt.threadId().equals(stopped.id())) {
         return receipt.stopBoundaryEntryId();
@@ -759,7 +765,7 @@ final class StopControl {
   }
 
   /** Durable Stop 结果，加上 transaction 提交后需取消的全部 process-local execution。 */
-  record Commit(StopResult result, List<UUID> driverExecutionIds, List<UUID> toolExecutionIds) {
+  record Commit(StopResult result, List<Long> driverExecutionIds, List<Long> toolExecutionIds) {
 
     Commit {
       result = Objects.requireNonNull(result, "result");
