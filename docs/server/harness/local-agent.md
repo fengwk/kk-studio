@@ -30,7 +30,7 @@ flowchart TD
 
 本地平台提示包含 `kk-cli` 用法、不信任其他分支内容及任务回执的规则，以及已知的操作系统、架构和工作目录。提示不列 Session、Thread、空间或环境身份，也不枚举 MCP 或插件。需要实时信息时用 `kk-cli` 查询，Platform 按原生运行锚定的活跃执行和发起人授权，提示本身不授予权限。
 
-Local 保留原生运行时自己的技能发现，不向系统提示追加项目技能或环境技能包清单。[回合准备](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/TurnPreparation.java)直接在 `platformPrompt` 中加入短提示：通过 `kk-cli --help` 查看命令、`kk-cli skill list` 查技能、`$KK_CLI_SKILL` 查内置指南。它不依赖 Builtin 工具声明。Kimi 必须支持 KAP，Antigravity 由原生握手决定。断线重连不能重新投递输入。
+Local 保留原生运行时自己的技能发现，不向系统提示追加项目技能或环境技能包清单。[回合准备](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/TurnPreparation.java)对已绑定环境的 Local 执行按当前身份和 Agent 权限组装 `platformPrompt`，不依赖 Builtin 工具声明。至少一条公开命令可用才提示通过 `kk-cli --help` 查看命令、`$KK_CLI_SKILL` 查内置指南。有读取权限才提示 `kk-cli skill list`；没有可用命令仍保留环境和安全提醒。Kimi 必须支持 KAP，Antigravity 由原生握手决定。断线重连不能重新投递输入。
 
 选择模型时，`GET /api/harness/threads/{threadId}/local-models?agentId=…` 在授权后向当前工作目录所在的 READY Daemon 查询；返回 `OK`、`UNAUTHENTICATED` 或 `UNSUPPORTED`。列表给出原生模型选择值和运行时提供的推理档位，可带禁用原因。宿主未就绪时不能查询；原生程序未登录时应在该宿主授权，不从云端模型目录替换。
 

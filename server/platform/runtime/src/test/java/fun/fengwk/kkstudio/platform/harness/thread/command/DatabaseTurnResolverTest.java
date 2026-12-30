@@ -2121,13 +2121,11 @@ class DatabaseTurnResolverTest {
       when(environment.getName()).thenReturn("Work environment");
       when(environments.getById(any())).thenReturn(environment);
       var catalog = catalog();
+      var shares = mock(AgentShareService.class);
+      when(shares.effectiveCliPermissions(ACTOR_ID, AGENT_ID, true)).thenReturn(List.of("READ"));
       contextResolver =
           new DatabaseAgentTurnContextResolver(
-              catalog,
-              new AgentPromptComposer(),
-              environments,
-              noPlugins(catalog),
-              mock(AgentShareService.class));
+              catalog, new AgentPromptComposer(), environments, noPlugins(catalog), shares);
       resolver =
           new DatabaseTurnResolver(
               spaceAccess,

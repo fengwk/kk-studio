@@ -147,7 +147,7 @@ flowchart TD
 
 待办通过 `GET /api/harness/interactions` 读取，按创建时间及数字 ID 升序分页；`limit` 为 1–100（默认 50），后续请求用返回的 `nextCursor` 作为 `cursor`。可用 `rootThreadId` 限定执行根及后代。列表包含审批、问卷和环境等待，不是所有项都能提交。Builtin 审批使用所属线程的 `PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval`，提交 `controlId`、UUID `decisionId`、`decision`（`ALLOW` 或 `DENY`），可带 `reason`。Builtin 问卷在相同调用路径下 `POST .../input`，提交 `controlId`、UUID `submissionId` 和 `type`；`ANSWER` 另需与路径相同的 `questionId` 和按题目顺序排列的 `answers`，`DECLINE` 不带答案。Local 使用原生运行下的交互入口。
 
-活跃宿主执行持有 `READ` 时可经 `kk-cli thread interactions` 查可办理事项，持有 `COLLABORATE` 时可用 `thread approve`、`deny`、`answer`、`decline` 提交。Platform 使用来源执行的发起人复核来源资格及目标执行授权，再调用各自的审批或问卷机制。提交时指定目标根分支与 `--interaction <interactionId>`；重试同一操作时用 `--key` 保留原 UUID 和内容。回执不是原生交付完成的保证，重放不重新打开请求。Web 账号认证、CLI 来源校验和产品授权都在 Platform，不由内核按凭据或提示词推断。
+活跃宿主执行持有 `READ` 时可经 `kk-cli thread interaction list` 查可办理事项，持有 `COLLABORATE` 时可用 `kk-cli thread interaction` 下的 `approve`、`deny`、`answer`、`decline` 提交。Platform 使用来源执行的发起人复核来源资格及目标执行授权，再调用各自的审批或问卷机制。提交时指定目标根分支与 `--interaction <interactionId>`；重试同一操作时用 `--key` 保留原 UUID 和内容。回执不是原生交付完成的保证，重放不重新打开请求。Web 账号认证、CLI 来源校验和产品授权都在 Platform，不由内核按凭据或提示词推断。
 
 ## 后台任务与委派
 

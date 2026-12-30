@@ -29,7 +29,7 @@ flowchart TD
 
 ### 哪些设置会随调用保存
 
-- **一次回合**：Platform 准备宿主规则和工作目录 `.agents/skills` 下的项目技能，按当前 Agent 指令、最终工具声明、可用子代理及委派状态组装提示。[提示组装器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/AgentPromptComposer.java)仅在最终声明 `shell` 时加入 `kk-cli --help`、`kk-cli skill list` 和 `$KK_CLI_SKILL` 的短提示。非空项目技能独立写入 `4-skills`，不依赖 `shell`，不拼入环境技能包清单；环境段只含已知的操作系统、架构与工作目录，不注入空间、Session、Thread、环境 ID 或 MCP、插件清单。没有新宿主准备结果的续写或通知输入从可见历史沿用环境、技能和宿主规则，其余段落按当前配置组装。
+- **一次回合**：Platform 准备宿主规则和工作目录 `.agents/skills` 下的项目技能，按当前 Agent 指令、最终工具声明、可用子代理及委派状态组装提示。[提示组装器](../../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/AgentPromptComposer.java)仅在最终声明中有绑定环境的内置 `shell`，且执行人对当前 Agent 至少有一条可用的公开命令时，提示 `kk-cli --help` 和 `$KK_CLI_SKILL`。有读取权限才提示 `kk-cli skill list`。非空项目技能独立写入 `4-skills`，不依赖 `shell`，不拼入环境技能包清单；环境段只含已知的操作系统、架构与工作目录，不注入空间、Session、Thread、环境 ID 或 MCP、插件清单。没有新宿主准备结果的续写或通知输入从可见历史沿用环境、技能和宿主规则，其余段落按当前配置组装。
 - **一次模型调用**：按当前 Agent 和分支设置确定模型与变体、最大输出 token、系统段落、工具与子 Agent 绑定、图片输入档位和可选的模型组策略，保存为 `ModelRequestSpec`。有环境要求的工具必须指向同一执行环境（Environment）；工作目录来自回合身份，不进入 `SYSTEM` 工具定义。
 - **共享 Agent**：模型按 Agent 所有者解析，发起人仍是实际运行者。执行身份只记录 Agent 引用，不把所有者的空间或 CLI 权限交给运行者。
 - **同一调用内重试**：沿用已保存的规格。修改 Agent 影响下一次调用的规划，工具派发前仍要复核当前权限。系统指令由 `systemSections` 按键的自然顺序拼接。Builtin 从可见历史决定写 `SYSTEM` 基线、段落与工具增量，或无需写入；上次回复为 `CONTINUE` 时只记录段落变化，不改变工具集合。模型组请求不原样带入私有 `SYSTEM` 历史，当前宿主规则和技能仍按同一执行读取。
