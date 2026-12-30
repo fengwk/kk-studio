@@ -2935,64 +2935,78 @@ export interface ApiRoutes {
   'DELETE /api/chat-spaces/{spaceId}/agents/{id}': {
     path: { id: string; spaceId: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/chat-spaces/{spaceId}/environments/{id}': {
     path: { id: string; spaceId: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/chat-spaces/{spaceId}/groups/{groupId}': {
     path: { groupId: string; spaceId: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/chat-spaces/{spaceId}/members/{userId}': {
     path: { spaceId: string; userId: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/chat-spaces/{spaceId}/membership': {
     path: { spaceId: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/chat-spaces/{spaceId}/schedules/{id}': {
     path: { id: string; spaceId: string }
     query: { expectedVersion: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/chat-spaces/{spaceId}/sessions/{id}': {
     path: { id: string; spaceId: string }
     query: { expectedGroupId: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/chat-spaces/{spaceId}/trash/{id}': {
     path: { id: string; spaceId: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/me/plugins/{pluginId}/auth': {
     path: { pluginId: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/platform/agents/{id}': {
     path: { id: string }
     query: { expectedVersion: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/platform/environments/{environmentId}': {
     path: { environmentId: string }
     query: { expectedVersion: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/platform/models/{*name}': {
     path: { name: string }
     query: { expectedVersion: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/platform/providers/{name}': {
     path: { name: string }
     query: { expectedVersion: string }
     response: void
+    responseType: 'void'
   }
   'DELETE /api/platform/storage/uploads/{uploadId}': {
     path: { uploadId: string }
     response: void
+    responseType: 'void'
   }
   'GET /api/auth/deployment': {
     response: StudioDeploymentControllerStudioDeploymentDTO
@@ -3206,6 +3220,7 @@ export interface ApiRoutes {
     path: { groupId: string; spaceId: string }
     body: ChatSpaceGroupPatchDTO
     response: void
+    responseType: 'void'
   }
   'PATCH /api/chat-spaces/{spaceId}/schedules/{id}': {
     path: { id: string; spaceId: string }
@@ -3216,6 +3231,7 @@ export interface ApiRoutes {
     path: { id: string; spaceId: string }
     body: ChatSpaceSessionPatchDTO
     response: void
+    responseType: 'void'
   }
   'PATCH /api/users/{id}': {
     path: { id: string }
@@ -3228,6 +3244,7 @@ export interface ApiRoutes {
   }
   'POST /api/auth/logout': {
     response: void
+    responseType: 'void'
   }
   'POST /api/chat-spaces': {
     body: ChatSpaceCreateDTO
@@ -3293,6 +3310,7 @@ export interface ApiRoutes {
     path: { id: string; spaceId: string }
     body: ChatSpaceControllerTrashRestoreDTO
     response: void
+    responseType: 'void'
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
@@ -3301,6 +3319,7 @@ export interface ApiRoutes {
     path: { threadId: string }
     body: HarnessThreadStreamCatchupDTO
     response: void
+    responseType: 'void'
   }
   'POST /api/harness/files/download-url': {
     query: { fileToken: string }
@@ -3324,6 +3343,7 @@ export interface ApiRoutes {
     path: { threadId: string }
     body: HarnessJobCancelDTO
     response: void
+    responseType: 'void'
   }
   'POST /api/harness/threads/{threadId}/local-turns/{runId}/question': {
     path: { runId: string; threadId: string }
@@ -3349,11 +3369,13 @@ export interface ApiRoutes {
     path: { environmentId: string; viewId: string }
     body: EnvironmentIdeViewBindingDTO
     response: void
+    responseType: 'void'
   }
   'POST /api/ide/environments/{environmentId}/views/{viewId}/close': {
     path: { environmentId: string; viewId: string }
     body: EnvironmentIdeCloseViewDTO
     response: void
+    responseType: 'void'
   }
   'POST /api/me/config-sync/check-import': {
     body: ConfigSyncImportCheckRequestDTO
@@ -3458,10 +3480,12 @@ export interface ApiRoutes {
   'PUT /api/auth/password': {
     body: StudioPasswordRequestDTO
     response: void
+    responseType: 'void'
   }
   'PUT /api/chat-spaces/{spaceId}/agents/{id}': {
     path: { id: string; spaceId: string }
     response: void
+    responseType: 'void'
   }
   'PUT /api/chat-spaces/{spaceId}/archive': {
     path: { spaceId: string }
@@ -3471,26 +3495,31 @@ export interface ApiRoutes {
   'PUT /api/chat-spaces/{spaceId}/environments/{id}': {
     path: { id: string; spaceId: string }
     response: void
+    responseType: 'void'
   }
   'PUT /api/chat-spaces/{spaceId}/groups/{groupId}/position': {
     path: { groupId: string; spaceId: string }
     body: ChatSpaceGroupPositionDTO
     response: void
+    responseType: 'void'
   }
   'PUT /api/chat-spaces/{spaceId}/members/{userId}': {
     path: { spaceId: string; userId: string }
     body: ChatSpaceMemberRequestDTO
     response: void
+    responseType: 'void'
   }
   'PUT /api/chat-spaces/{spaceId}/sessions/{id}/position': {
     path: { id: string; spaceId: string }
     body: ChatSpaceSessionPositionDTO
     response: void
+    responseType: 'void'
   }
   'PUT /api/harness/threads/{threadId}/local-turns/{runId}/approvals/{approvalId}': {
     path: { approvalId: string; runId: string; threadId: string }
     body: LocalInteractionControllerDecisionRequest
     response: void
+    responseType: 'void'
   }
   'PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval': {
     path: { threadId: string; toolInvocationId: string }
@@ -3543,9 +3572,38 @@ export interface ApiRoutes {
   }
 }
 
-export const API_RESPONSE_TYPES: Partial<Record<keyof ApiRoutes, 'text' | 'blob'>> = {
+export const API_RESPONSE_TYPES: Partial<Record<keyof ApiRoutes, 'text' | 'blob' | 'void'>> = {
+  'DELETE /api/chat-spaces/{spaceId}/agents/{id}': 'void',
+  'DELETE /api/chat-spaces/{spaceId}/environments/{id}': 'void',
+  'DELETE /api/chat-spaces/{spaceId}/groups/{groupId}': 'void',
+  'DELETE /api/chat-spaces/{spaceId}/members/{userId}': 'void',
+  'DELETE /api/chat-spaces/{spaceId}/membership': 'void',
+  'DELETE /api/chat-spaces/{spaceId}/schedules/{id}': 'void',
+  'DELETE /api/chat-spaces/{spaceId}/sessions/{id}': 'void',
+  'DELETE /api/chat-spaces/{spaceId}/trash/{id}': 'void',
+  'DELETE /api/me/plugins/{pluginId}/auth': 'void',
+  'DELETE /api/platform/agents/{id}': 'void',
+  'DELETE /api/platform/environments/{environmentId}': 'void',
+  'DELETE /api/platform/models/{*name}': 'void',
+  'DELETE /api/platform/providers/{name}': 'void',
+  'DELETE /api/platform/storage/uploads/{uploadId}': 'void',
   'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download': 'blob',
   'GET /api/harness/files': 'blob',
   'GET /api/platform/environments/{environmentId}/install-script': 'text',
   'GET /api/platform/environments/{environmentId}/uninstall-script': 'text',
+  'PATCH /api/chat-spaces/{spaceId}/groups/{groupId}': 'void',
+  'PATCH /api/chat-spaces/{spaceId}/sessions/{id}': 'void',
+  'POST /api/auth/logout': 'void',
+  'POST /api/chat-spaces/{spaceId}/trash/{id}/restore': 'void',
+  'POST /api/harness/builtin/threads/{threadId}/stream-catchup': 'void',
+  'POST /api/harness/threads/{threadId}/jobs/cancel': 'void',
+  'POST /api/ide/environments/{environmentId}/views/{viewId}/apply-mobile-layout': 'void',
+  'POST /api/ide/environments/{environmentId}/views/{viewId}/close': 'void',
+  'PUT /api/auth/password': 'void',
+  'PUT /api/chat-spaces/{spaceId}/agents/{id}': 'void',
+  'PUT /api/chat-spaces/{spaceId}/environments/{id}': 'void',
+  'PUT /api/chat-spaces/{spaceId}/groups/{groupId}/position': 'void',
+  'PUT /api/chat-spaces/{spaceId}/members/{userId}': 'void',
+  'PUT /api/chat-spaces/{spaceId}/sessions/{id}/position': 'void',
+  'PUT /api/harness/threads/{threadId}/local-turns/{runId}/approvals/{approvalId}': 'void',
 }

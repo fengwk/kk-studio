@@ -377,7 +377,8 @@ type QueryArgs<T> = T extends { query: infer Q }
   : Record<never, never>
 type RouteArgs<R extends keyof ApiRoutes> =
   Pick<ApiRoutes[R], Extract<keyof ApiRoutes[R], 'path' | 'body'>> & QueryArgs<ApiRoutes[R]>
-type RouteResponse<R extends keyof ApiRoutes> = ApiRoutes[R]['response']
+const skillSave = 'POST /api/platform/skill-repositories'
+type RouteResponse<R extends keyof ApiRoutes> = ApiRoutes[R]['response'] | (R extends typeof skillSave ? undefined : never)
 
 /**
  * 构造类型化路由的完整相对 URL（包含路径参数替换与查询参数拼接）。
@@ -398,6 +399,8 @@ export function request<R extends keyof ApiRoutes>(
 ): Promise<RouteResponse<R>> {
   const { method } = parseRoute(route)
   const params = args as { body?: unknown }
+  const removingSkillRepository = route === skillSave
+    && (params.body as ApiRoutes[typeof skillSave]['body']).selectedPaths.length === 0
   return executeFetch<RouteResponse<R>>(url(route, args), {
     method,
     body: params.body,
@@ -405,6 +408,13 @@ export function request<R extends keyof ApiRoutes>(
     timeoutMs: options?.timeoutMs,
     trashConfirmation: options?.trashConfirmation,
     idempotencyKey: options?.idempotencyKey,
-    responseType: API_RESPONSE_TYPES[route] ?? 'json',
+    readResponse: async response => {
+      const type = API_RESPONSE_TYPES[route] ?? 'json'
+      const value = await readSuccess(response, type === 'void' ? 'json' : type)
+      if (value == null && type !== 'void' && !(removingSkillRepository && response.status === 204)) {
+        throw new ApiError('Expected a response body', response.status, 'empty_response')
+      }
+      return value
+    },
   })
 }

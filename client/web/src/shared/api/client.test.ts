@@ -47,6 +47,8 @@ describe('HTTP client', () => {
     // 类型断言由 tsc 检查，不执行无效请求。
     // eslint-disable-next-line no-constant-condition
     if (false) {
+      // @ts-expect-error 卸载脚本必须指定操作系统。
+      request('GET /api/platform/environments/{environmentId}/uninstall-script', { path: { environmentId: '1' }, query: {} })
       // @ts-expect-error 未知路由不能调用。
       request('GET /api/not-a-route', {})
       // @ts-expect-error 必填查询参数不能省略。
@@ -191,30 +193,48 @@ describe('HTTP client', () => {
       .mockResolvedValueOnce(new Response('script', { headers: { 'Content-Type': 'application/octet-stream' } }))
       .mockResolvedValueOnce(new Response('bytes', { headers: { 'Content-Type': 'text/plain' } })))
     expect(await request('GET /api/chat-spaces', {})).toEqual({ n: 1 })
-    expect(await request('GET /api/platform/environments/{environmentId}/uninstall-script' as never, {
-      path: { environmentId: 'env-1' }, query: { os: 'linux' },
-    } as never)).toBe('script')
+    const script: string = await request('GET /api/platform/environments/{environmentId}/uninstall-script', {
+      path: { environmentId: '1' }, query: { os: 'linux' },
+    })
+    expect(script).toBe('script')
     const blob = await request('GET /api/harness/files', {
       query: { fileToken: '12345678-1234-1234-1234-123456789abc', download: true },
     })
     expect(await blob.text()).toBe('bytes')
   })
 
-  // 空体和非法 problem 响应均有确定回退，不读取旧信封。
+  it.each([
+    [204, null], [205, null], [200, null], [200, ''], [200, '  '], [200, 'null'],
+  ] as const)('rejects missing list data (%i, %j)', async (status, body) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, {
+      status, headers: body === null ? {} : { 'Content-Type': 'application/json' },
+    })))
+    const result = request('GET /api/chat-spaces', {})
+    await expect(result).rejects.toBeInstanceOf(ApiError)
+    await expect(result).rejects.toMatchObject({ status, code: 'empty_response' })
+  })
+
+  it('allows 204 only for an empty skill selection on the save route', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
+    const route = 'POST /api/platform/skill-repositories'
+    const repositoryId = '1'
+    await expect(request(route, { body: { repositoryId, selectedPaths: [] } })).resolves.toBeUndefined()
+    await expect(request(route, { body: { repositoryId, selectedPaths: ['skill'] } }))
+      .rejects.toMatchObject({ status: 204, code: 'empty_response' })
+  })
+
   it('handles empty and malformed HTTP bodies', async () => {
     const transport = vi.fn()
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json([]))
       .mockResolvedValueOnce(new Response(null, { status: 200 }))
-      .mockResolvedValueOnce(new Response('', { headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response('{', {
         status: 404, headers: { 'Content-Type': 'application/problem+json; charset=utf-8' },
       }))
     vi.stubGlobal('fetch', transport)
-    await expect(request('GET /api/chat-spaces', {})).resolves.toBeUndefined()
+    await expect(request('GET /api/chat-spaces', {})).resolves.toEqual([])
     await expect(request('DELETE /api/platform/models/{*name}', {
       path: { name: 'a' }, query: { expectedVersion: '1' },
     })).resolves.toBeUndefined()
-    await expect(request('GET /api/chat-spaces', {})).resolves.toBeUndefined()
     await expect(request('GET /api/chat-spaces', {}))
       .rejects.toMatchObject({ status: 404, code: 'not_found' })
   })
@@ -235,7 +255,9 @@ describe('HTTP client', () => {
     })
     expect(blob).toBeInstanceOf(Blob)
     expect(blob.size).toBe(0)
-    const text = await executeFetch<string>('/api/script', { responseType: 'text' })
+    const text = await request('GET /api/platform/environments/{environmentId}/uninstall-script', {
+      path: { environmentId: '1' }, query: { os: 'linux' },
+    })
     expect(text).toBe('')
     await expect(executeFetch('/api/blob', { responseType: 'blob' })).resolves.toBeUndefined()
     await expect(executeFetch('/api/blob', { responseType: 'blob' })).resolves.toBeUndefined()

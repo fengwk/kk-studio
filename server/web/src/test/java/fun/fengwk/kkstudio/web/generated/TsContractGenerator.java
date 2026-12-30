@@ -269,7 +269,7 @@ final class TsContractGenerator {
     }
     builder.append("}\n\n");
     builder.append(
-        "export const API_RESPONSE_TYPES: Partial<Record<keyof ApiRoutes, 'text' | 'blob'>> = {\n");
+        "export const API_RESPONSE_TYPES: Partial<Record<keyof ApiRoutes, 'text' | 'blob' | 'void'>> = {\n");
     for (Map.Entry<String, RouteSpec> entry : routes.entrySet()) {
       if (entry.getValue().hasResponseType()) {
         builder
@@ -1174,6 +1174,7 @@ final class TsContractGenerator {
     String responseTypeKind = null;
     if (unwrapped == void.class || unwrapped == Void.class) {
       responseTsType = "void";
+      responseTypeKind = "void";
     } else if (unwrapped == byte[].class
         || unwrapped == InputStream.class
         || unwrapped == StreamingResponseBody.class

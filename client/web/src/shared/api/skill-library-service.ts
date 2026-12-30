@@ -18,7 +18,7 @@ export const skillLibraryService = {
   preview: (body: SkillRepositoryPreviewRequestDTO, signal?: AbortSignal): Promise<SkillRepositoryPreviewDTO> =>
     request('POST /api/platform/skill-repositories/preview', { body }, { signal, timeoutMs: UPSTREAM_TIMEOUT_MS }),
 
-  save: (body: SkillRepositorySaveRequestDTO): Promise<SkillRepositoryDTO> =>
+  save: (body: SkillRepositorySaveRequestDTO): Promise<SkillRepositoryDTO | undefined> =>
     request('POST /api/platform/skill-repositories', { body }, { timeoutMs: UPSTREAM_TIMEOUT_MS }),
 
   /** 空选择即删除整个仓库；未确认时由 409 返回受影响的技能与 Agent。 */
