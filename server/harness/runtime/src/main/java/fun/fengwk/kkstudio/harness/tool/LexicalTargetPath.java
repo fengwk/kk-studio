@@ -23,10 +23,7 @@ public final class LexicalTargetPath {
     if (value == null || value.isBlank() || value.indexOf('\0') >= 0) {
       throw new IllegalArgumentException("path must not be blank or contain NUL");
     }
-    if (value.matches("[A-Za-z][A-Za-z0-9+.-]*://.*")
-        && !(value.length() >= 3
-            && Character.isLetter(value.charAt(0))
-            && value.charAt(1) == ':')) {
+    if (!hasDrivePrefix(value) && value.matches("[A-Za-z][A-Za-z0-9+.-]*://.*")) {
       return value;
     }
     if (isDriveRelative(value) || (value.startsWith("\\") && !value.startsWith("\\\\"))) {
@@ -50,10 +47,16 @@ public final class LexicalTargetPath {
         baseRoot.prefix() + fold(baseRoot.rest() + "/" + relative), value, windows);
   }
 
+  private static boolean hasDrivePrefix(String value) {
+    if (value.length() < 2 || value.charAt(1) != ':') {
+      return false;
+    }
+    char drive = value.charAt(0);
+    return (drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z');
+  }
+
   private static boolean isDriveRelative(String value) {
-    return value.length() >= 2
-        && Character.isLetter(value.charAt(0))
-        && value.charAt(1) == ':'
+    return hasDrivePrefix(value)
         && (value.length() == 2 || (value.charAt(2) != '/' && value.charAt(2) != '\\'));
   }
 
@@ -159,9 +162,7 @@ public final class LexicalTargetPath {
         }
         return new Root(prefix, rest.toString());
       }
-      if (unified.length() >= 2
-          && Character.isLetter(unified.charAt(0))
-          && unified.charAt(1) == ':') {
+      if (hasDrivePrefix(unified)) {
         if (unified.length() == 2 || unified.charAt(2) != '/') {
           return null;
         }

@@ -58,7 +58,7 @@ block-beta
 ## 路径与执行参数
 
 - 文件工具接受可选 `workdir`，缺省为工具绑定中持久化的本次执行目录；相对 `workdir` 以该目录解析，相对 `path` 再以解析后的 `workdir` 为基准。`grep` / `find` 省略 `path` 时使用该目录。`shell` 只解析 `workdir`，不修改命令正文。
-- Server 在声明校验、权限、审批、同文件串行判断及重试中共用同一个参数归一化入口。路径先纯词法折叠 `.` / `..`，再匹配权限；越过根目录停在根。支持 Unix、Windows 盘符与 UNC；相对路径的分隔符语义取决于基准目录。`C:foo`、单反斜杠起始路径、空路径与 NUL 返回 `INVALID_TOOL_ARGUMENTS`，提示使用明确的绝对路径或环境内相对路径。
+- Server 在声明校验、权限、审批、同文件串行判断及重试中共用同一个参数归一化入口。路径先纯词法折叠 `.` / `..`，再匹配权限；越过根目录停在根。支持 Unix、Windows 盘符（仅 ASCII 字母）与 UNC；相对路径的分隔符语义取决于基准目录。`C:foo`、单反斜杠起始路径、空路径与 NUL 返回 `INVALID_TOOL_ARGUMENTS`，提示使用明确的绝对路径或环境内相对路径。
 - `shell` 与 `task` 的字符串参数在归一化后含 U+0000 时按 `INVALID_TOOL_ARGUMENTS` 拒绝，错误文本为 `argumentsJson does not match inputSchema: $.field must not contain NUL`；该调用不执行，回合继续并把该错误交回模型。其他工具参数不改写，也不额外拒绝 NUL。
 - URI 保持原文。
 - 模型 Schema 与 Daemon Schema 分离：Server 删除文件工具参数中的 `workdir`，只下发解析后的绝对文件路径；`shell.workdir` 保留为绝对目录。Daemon Schema 不接受相对文件路径，也不新增 `workdir`。

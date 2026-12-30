@@ -46,6 +46,14 @@ class LexicalTargetPathTest {
     assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("C:/repo", path));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"中:/src", "é:\\src", "K:/src", "ｃ:/src"})
+  void onlyAsciiLettersIdentifyWindowsDrives(String path) {
+    assertFalse(LexicalTargetPath.isAbsolute(path));
+    assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.permissionTarget(path));
+    assertEquals("/repo/" + path, LexicalTargetPath.resolve("/repo", path));
+  }
+
   @Test
   void rejectsInvalidBasesAndNul() {
     assertThrows(IllegalArgumentException.class, () -> LexicalTargetPath.resolve("repo", "a"));
