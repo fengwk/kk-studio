@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -15,8 +17,6 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -66,6 +66,7 @@ class WebApplicationStartupSubprocessTest {
           Entry second = start(postgres, minio, username, approvedPassword)) {
         first.awaitReady();
         second.awaitReady();
+        assertNotEquals(first.port, second.port);
         assertEquals(401, first.get("/api/platform/models").statusCode());
         var anonymousAccount = first.get("/api/auth/me");
         assertEquals(401, anonymousAccount.statusCode());
@@ -102,6 +103,7 @@ class WebApplicationStartupSubprocessTest {
       PostgreSQLContainer postgres, StartupMinioFixture minio, String password) throws Exception {
     try (Entry entry = start(postgres, minio, null, password)) {
       String output = entry.awaitRejection(PASSWORD_ENV);
+      assertThrows(AssertionError.class, entry::awaitReady);
       assertFalse(
           output.contains(postgres.getPassword()),
           "startup output must not expose database credentials");
@@ -139,16 +141,12 @@ class WebApplicationStartupSubprocessTest {
       String password)
       throws Exception {
     Path work = Files.createDirectory(temp.resolve(UUID.randomUUID().toString()));
-    int port;
-    try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-      port = socket.getLocalPort();
-    }
     ProcessBuilder builder =
         new ProcessBuilder(
             command(
                 "--spring.profiles.active=" + profiles,
                 "--server.address=127.0.0.1",
-                "--server.port=" + port,
+                "--server.port=0",
                 "--kk-studio.harness.runtime.workers-enabled=false",
                 "--kk-studio.storage.maintenance.poll-delay=1h",
                 "--kk-studio.plugins.refresh.poll-delay=1h"));
@@ -177,7 +175,7 @@ class WebApplicationStartupSubprocessTest {
             .redirectOutput(log.toFile())
             .start();
     try {
-      return new Entry(process, port, log);
+      return new Entry(process, log);
     } catch (RuntimeException | Error failure) {
       stop(process);
       throw failure;
@@ -241,13 +239,13 @@ class WebApplicationStartupSubprocessTest {
 
   private static final class Entry implements AutoCloseable {
     final Process process;
-    final int port;
+    private static final Pattern BOUND = Pattern.compile("Jetty started on port (\\d+) ");
+    int port;
     final Path log;
     final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
-    Entry(Process process, int port, Path log) {
+    Entry(Process process, Path log) {
       this.process = process;
-      this.port = port;
       this.log = log;
     }
 
@@ -255,15 +253,25 @@ class WebApplicationStartupSubprocessTest {
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(120);
       while (System.nanoTime() < deadline) {
         assertTrue(process.isAlive(), "production entry exited before readiness");
+        if (port == 0) {
+          var bound = BOUND.matcher(startupOutput());
+          if (!bound.find()) {
+            process.waitFor(500, TimeUnit.MILLISECONDS);
+            continue;
+          }
+          port = Integer.parseInt(bound.group(1));
+          assertTrue(port > 0);
+        }
         try {
           var response = get("/actuator/health");
           if (response.statusCode() == 200 && response.body().contains("\"status\":\"UP\"")) {
+            assertTrue(process.isAlive(), "production entry exited during readiness");
             return;
           }
         } catch (IOException notReady) {
           // Connection refusal before the server binds is expected.
         }
-        Thread.sleep(500);
+        process.waitFor(500, TimeUnit.MILLISECONDS);
       }
       throw new AssertionError("production entry readiness timed out");
     }

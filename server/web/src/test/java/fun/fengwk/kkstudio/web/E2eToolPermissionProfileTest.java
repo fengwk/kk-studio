@@ -2,7 +2,12 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -13,10 +18,29 @@ import fun.fengwk.kkstudio.platform.settings.permission.PermissionAction;
 import fun.fengwk.kkstudio.platform.settings.permission.PermissionRule;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 class E2eToolPermissionProfileTest {
+  private static String readSql(InputStream stream) throws IOException {
+    try (stream) {
+      return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+    }
+  }
+
+  @Test
+  void closesSqlStreamsEvenOnReadFailure() throws IOException {
+    InputStream valid = mock(InputStream.class);
+    when(valid.readAllBytes()).thenReturn("sql".getBytes(StandardCharsets.UTF_8));
+    assertEquals("sql", readSql(valid));
+    verify(valid).close();
+    InputStream broken = mock(InputStream.class);
+    IOException failure = new IOException();
+    when(broken.readAllBytes()).thenThrow(failure);
+    assertSame(failure, assertThrows(IOException.class, () -> readSql(broken)));
+    verify(broken).close();
+  }
 
   /** 生产默认 permission 规则：write/edit/shell 各 {@code * -> ask}（read 保持不限制）。 */
   private static final List<PermissionRule> ASK_ALL =
@@ -47,10 +71,7 @@ class E2eToolPermissionProfileTest {
    */
   @Test
   void e2eDbSeedGrantsReadApproval() throws IOException {
-    String seed =
-        new String(
-            new ClassPathResource("db/seed/e2e/R__e2e_seed.sql").getInputStream().readAllBytes(),
-            StandardCharsets.UTF_8);
+    String seed = readSql(new ClassPathResource("db/seed/e2e/R__e2e_seed.sql").getInputStream());
     assertTrue(
         seed.contains("system_setting") && seed.contains(E2E_READ_RULE),
         "e2e seed must override the system_setting row and grant read -> ask");
@@ -60,9 +81,7 @@ class E2eToolPermissionProfileTest {
   @Test
   void v1BaselineKeepsReadUnrestricted() throws IOException {
     String baseline =
-        new String(
-            new ClassPathResource("db/migration/V1__schema.sql").getInputStream().readAllBytes(),
-            StandardCharsets.UTF_8);
+        readSql(new ClassPathResource("db/migration/V1__schema.sql").getInputStream());
     assertTrue(
         baseline.contains(DB_DEFAULT_RULES),
         "V1 default row must keep write/edit/shell ask with model-visible keys");

@@ -22,6 +22,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
@@ -198,6 +199,11 @@ public abstract class WebPostgresTestSupport {
     assertTrue(effect.getAsBoolean(), description);
   }
 
+  static boolean executionTreeIdle(Long rootThreadId, List<ThreadStatus> statuses) {
+    return statuses.stream().anyMatch(status -> rootThreadId.equals(status.thread().id()))
+        && statuses.stream().allMatch(status -> status.runtimeStatus() == ThreadRuntimeStatus.IDLE);
+  }
+
   /** TURN_END 先于执行退出确认提交；在整棵执行树确认退出前，新回合会以 TURN_BUSY 被拒绝。 */
   protected final void awaitExecutionTreeIdle(Long rootThreadId) throws InterruptedException {
     awaitPostCommitEffect(
@@ -206,8 +212,7 @@ public abstract class WebPostgresTestSupport {
               harnessStore.readSnapshot(
                   tx ->
                       tx.threads().listByRoot(rootThreadId).stream().map(ThreadState::id).toList());
-          return harnessRuntime.getThreadStatuses(threadIds).stream()
-              .allMatch(status -> status.runtimeStatus() == ThreadRuntimeStatus.IDLE);
+          return executionTreeIdle(rootThreadId, harnessRuntime.getThreadStatuses(threadIds));
         },
         "execution tree " + rootThreadId + " did not become idle");
   }

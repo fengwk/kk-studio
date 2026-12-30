@@ -11,10 +11,13 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
@@ -26,6 +29,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import fun.fengwk.kkstudio.harness.api.thread.ThreadRuntimeStatus;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadStatus;
+import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.StorageMaintenance;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
@@ -51,6 +58,23 @@ class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport 
   @MockitoSpyBean private StorageMaintenance storageMaintenance;
 
   @Autowired private JdbcClient jdbcClient;
+  @MockitoSpyBean private PostCommitDispatcher dispatcher;
+
+  @Test
+  void idleTreeRequiresRootAndIdleChildren() {
+    ThreadState root = mock(ThreadState.class);
+    ThreadState child = mock(ThreadState.class);
+    when(root.id()).thenReturn(1L);
+    when(child.id()).thenReturn(2L);
+    var idleRoot = new ThreadStatus(root, ThreadRuntimeStatus.IDLE, null);
+    var idleChild = new ThreadStatus(child, ThreadRuntimeStatus.IDLE, null);
+    assertFalse(executionTreeIdle(1L, List.of()));
+    assertFalse(executionTreeIdle(1L, List.of(idleChild)));
+    assertFalse(
+        executionTreeIdle(
+            1L, List.of(idleRoot, new ThreadStatus(child, ThreadRuntimeStatus.RUNNING, null))));
+    assertTrue(executionTreeIdle(1L, List.of(idleRoot, idleChild)));
+  }
 
   @BeforeEach
   void allDatabaseLifecyclesRunAfterAutomaticReset() {
@@ -92,10 +116,12 @@ class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport 
             .single());
   }
 
-  @Test
-  void manualResetDoesNotStartALifecycleThatWasAlreadyStopped() throws Exception {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void manualResetDoesNotStartALifecycleThatWasAlreadyStopped(boolean stopDispatcher)
+      throws Exception {
     // 只暂停一个 bean：reset 不得启动它；仅在 Schema 已恢复时清理现场，不重启半迁移库。
-    PluginCredentialRefreshDispatcher stopped = pluginCredentialRefreshDispatcher;
+    SmartLifecycle stopped = stopDispatcher ? dispatcher : pluginCredentialRefreshDispatcher;
     stopped.stop();
     assertFalse(stopped.isRunning());
     clearInvocations(databaseLifecycles().toArray());
@@ -109,8 +135,7 @@ class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport 
       verify(stopped, never()).start();
       assertFalse(stopped.isRunning());
 
-      InOrder inOrder =
-          inOrder(notificationBus, pluginCredentialRefreshDispatcher, storageMaintenance);
+      InOrder inOrder = inOrder(databaseLifecycles().toArray());
       for (SmartLifecycle lifecycle : runningExcept(stopped)) {
         inOrder.verify(lifecycle).stop();
       }
@@ -145,7 +170,8 @@ class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport 
   }
 
   private List<SmartLifecycle> databaseLifecycles() {
-    return List.of(notificationBus, pluginCredentialRefreshDispatcher, storageMaintenance);
+    return List.of(
+        dispatcher, notificationBus, pluginCredentialRefreshDispatcher, storageMaintenance);
   }
 
   private List<SmartLifecycle> runningExcept(SmartLifecycle stopped) {

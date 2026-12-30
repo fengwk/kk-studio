@@ -36,7 +36,8 @@ public class SpaFallbackConfig implements WebMvcConfigurer {
     registry
         .addResourceHandler("/**")
         .addResourceLocations("classpath:/static/")
-        .resourceChain(true)
+        // 解析缓存键不区分请求方法，不能让 HEAD 命中 GET 专属的回退结果。
+        .resourceChain(false)
         .addResolver(new SpaFallbackResourceResolver());
   }
 }
