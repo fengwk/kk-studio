@@ -126,6 +126,11 @@ export interface ChatSpaceBranchCreateDTO {
   useCurrentFiles: boolean
 }
 
+/** Java：fun.fengwk.kkstudio.chatspace.http.ChatSpaceController.TrashRestoreDTO */
+export interface ChatSpaceControllerTrashRestoreDTO {
+  parentId?: string | null
+}
+
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO */
 export interface ChatSpaceCreateDTO {
   title: string
@@ -194,8 +199,8 @@ export interface ChatSpaceGroupPatchDTO {
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPositionDTO */
 export interface ChatSpaceGroupPositionDTO {
-  parentId: string | null
-  expectedParentId: string | null
+  parentId?: string | null
+  expectedParentId?: string | null
   beforeId?: string | null
   afterId?: string | null
 }
@@ -385,10 +390,24 @@ export interface ChatSpaceSessionPatchDTO {
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPositionDTO */
 export interface ChatSpaceSessionPositionDTO {
-  groupId: string | null
-  expectedGroupId: string | null
+  groupId?: string | null
+  expectedGroupId?: string | null
   beforeId?: string | null
   afterId?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceSessions.DeletePreview */
+export interface ChatSpaceSessionsDeletePreview {
+  confirmation: string
+  sessions: HarnessPlacementQuerySessionTitle[]
+  threads: HarnessRuntimeDeletionThread[]
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceSessions.TrashItem */
+export interface ChatSpaceSessionsTrashItem {
+  sessionId: string
+  title: string
+  position: number
 }
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceThreadWorkspaceDTO */
@@ -447,7 +466,18 @@ export interface ChatSpaceWorkspaceCheckpointDTO {
 
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildDTO */
 export interface ChatSpaceWorkspaceRebuildDTO {
-  confirm?: boolean | null
+  confirmation?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceWorkspaceRebuildPreviewDTO */
+export interface ChatSpaceWorkspaceRebuildPreviewDTO {
+  confirmation: string
+  threadId: string
+  sessionId: string
+  environmentId: string
+  cwd: string
+  reason: string
+  threads: string[]
 }
 
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO */
@@ -648,6 +678,7 @@ export interface EnvironmentBindResponseDTO {
   environmentName: string
   daemonToken: string
   studioPublicKey: string
+  deploymentId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCapabilityDTO */
@@ -740,14 +771,6 @@ export interface EnvironmentIdeCloseViewDTO {
   bindingEpoch: string
   expectedDaemonInstanceId: string
   discard: boolean
-}
-
-/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO */
-export interface EnvironmentIdeManagedWindowDTO {
-  viewId: string
-  directoryName: string | null
-  state: EnvironmentIdeViewState
-  releaseDeferred: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Create */
@@ -1092,11 +1115,13 @@ export const HARNESS_IMAGE_INPUT_TIER_VALUES: readonly HarnessImageInputTier[] =
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobCancelDTO */
 export interface HarnessJobCancelDTO {
   controlId: string
+  source: JobSource
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessJobDTO */
 export interface HarnessJobDTO {
   jobId: string
+  source: JobSource
   kind: JobKind
   status: JobStatus
   title: string
@@ -1188,6 +1213,12 @@ export type HarnessModelOverrideDTO =
   | HarnessModelOverrideBuiltinDTO
   | HarnessModelOverrideLocalDTO
 
+/** Java：fun.fengwk.kkstudio.platform.harness.access.HarnessPlacementQuery.SessionTitle */
+export interface HarnessPlacementQuerySessionTitle {
+  id: string
+  title: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO */
 export interface HarnessProviderRequestPreviewDTO {
   recordedAt: number
@@ -1205,6 +1236,14 @@ export interface HarnessRequestSummaryDTO {
 export interface HarnessRequestSummaryMessageDTO {
   role: AgentMessageRole
   contentCount: number
+}
+
+/** Java：fun.fengwk.kkstudio.harness.runtime.HarnessRuntime.DeletionThread */
+export interface HarnessRuntimeDeletionThread {
+  id: string
+  sessionId: string
+  rootId: string
+  headId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryDTO */
@@ -1445,7 +1484,7 @@ export interface HarnessUserMessageContentTempAttachmentDTO {
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.ResourceDTO */
 export interface HarnessUserMessageContentResourceDTO {
   type: 'RESOURCE'
-  blobId: string
+  fileToken: string
   name: string
   preview?: string | null
   imageTier?: HarnessImageInputTier | null
@@ -1614,6 +1653,16 @@ export const JOB_KIND_VALUES: readonly JobKind[] = [
   'SUBAGENT',
   'SHELL',
   'OTHER',
+]
+
+/** Java：fun.fengwk.kkstudio.harness.api.job.JobSource */
+export type JobSource =
+  | 'KK'
+  | 'NATIVE'
+
+export const JOB_SOURCE_VALUES: readonly JobSource[] = [
+  'KK',
+  'NATIVE',
 ]
 
 /** Java：fun.fengwk.kkstudio.harness.api.job.JobStatus */
@@ -2521,6 +2570,11 @@ export interface StudioAccountDTO {
   role: StudioRole
 }
 
+/** Java：fun.fengwk.kkstudio.web.StudioDeploymentController.StudioDeploymentDTO */
+export interface StudioDeploymentControllerStudioDeploymentDTO {
+  deploymentId: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.account.dto.StudioLoginRequestDTO */
 export interface StudioLoginRequestDTO {
   username?: string | null
@@ -2578,7 +2632,7 @@ export interface SystemSettingsAiRuntimeDTO {
   subagentMaxDepth: number
   subagentMaxConcurrency: number
   subagentMaxTotalConcurrency: number
-  subagentMaxTurns: number
+  jobWaitReminderMinutes: number
   modelHttpRetryStatusCodes: number[]
 }
 
@@ -2713,7 +2767,7 @@ export interface SystemSettingsUpdateDTO {
 
 /** Java：fun.fengwk.kkstudio.web.daemon.TempAttachmentArchiveController.ArchiveStatus */
 export interface TempAttachmentArchiveControllerArchiveStatus {
-  blobId?: string | null
+  archived: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.harness.api.command.ThreadCommandState */
@@ -2907,6 +2961,10 @@ export interface ApiRoutes {
     query: { expectedGroupId: string }
     response: void
   }
+  'DELETE /api/chat-spaces/{spaceId}/trash/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
   'DELETE /api/me/plugins/{pluginId}/auth': {
     path: { pluginId: string }
     response: void
@@ -2934,6 +2992,9 @@ export interface ApiRoutes {
   'DELETE /api/platform/storage/uploads/{uploadId}': {
     path: { uploadId: string }
     response: void
+  }
+  'GET /api/auth/deployment': {
+    response: StudioDeploymentControllerStudioDeploymentDTO
   }
   'GET /api/auth/me': {
     response: StudioAccountDTO
@@ -2966,14 +3027,14 @@ export interface ApiRoutes {
     query: { before?: string }
     response: ChatSpaceScheduleRunPageDTO
   }
-  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download': {
-    path: { blobId: string; sessionId: string; spaceId: string }
-    response: Blob
-    responseType: 'blob'
-  }
   'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive': {
     path: { receiptId: string; sessionId: string; spaceId: string }
     response: TempAttachmentArchiveControllerArchiveStatus
+  }
+  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download': {
+    path: { receiptId: string; sessionId: string; spaceId: string }
+    response: Blob
+    responseType: 'blob'
   }
   'GET /api/chat-spaces/{spaceId}/threads/{threadId}/workspace': {
     path: { spaceId: string; threadId: string }
@@ -2990,20 +3051,7 @@ export interface ApiRoutes {
   'GET /api/chat-spaces/{spaceId}/trash': {
     path: { spaceId: string }
     query: { from?: string; limit?: number }
-    response: { sessionId: string; title: string; position: number }[]
-  }
-  'POST /api/chat-spaces/{spaceId}/trash/{id}/restore': {
-    path: { spaceId: string; id: string }
-    body: { parentId: string | null }
-    response: void
-  }
-  'POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation': {
-    path: { spaceId: string; id: string }
-    response: { confirmation: string; sessions: { id: string; title: string }[]; threads: { id: string; sessionId: string; rootId: string; headId: string }[] }
-  }
-  'DELETE /api/chat-spaces/{spaceId}/trash/{id}': {
-    path: { spaceId: string; id: string }
-    response: void
+    response: ChatSpaceSessionsTrashItem[]
   }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
@@ -3024,6 +3072,11 @@ export interface ApiRoutes {
     path: { threadId: string }
     response: HarnessRequestSummaryDTO
   }
+  'GET /api/harness/files': {
+    query: { download?: boolean; fileToken: string }
+    response: Blob
+    responseType: 'blob'
+  }
   'GET /api/harness/interactions': {
     query: { cursor?: string; limit?: number; rootThreadId?: string }
     response: InteractionPageDTO
@@ -3031,12 +3084,6 @@ export interface ApiRoutes {
   'GET /api/harness/sessions/{sessionId}/entries/{entryId}/system/{section}': {
     path: { entryId: string; section: string; sessionId: string }
     response: HarnessSystemSectionDTO
-  }
-  'GET /api/harness/sessions/{sessionId}/resources/{resourceId}': {
-    path: { resourceId: string; sessionId: string }
-    query: { download?: boolean }
-    response: Blob
-    responseType: 'blob'
   }
   'GET /api/harness/threads/{threadId}': {
     path: { threadId: string }
@@ -3064,10 +3111,6 @@ export interface ApiRoutes {
   'GET /api/harness/threads/{threadId}/tree': {
     path: { threadId: string }
     response: HarnessThreadTreeNodeDTO[]
-  }
-  'GET /api/ide/environments/{environmentId}/views': {
-    path: { environmentId: string }
-    response: EnvironmentIdeManagedWindowDTO[]
   }
   'GET /api/me/config-sync': {
     response: ConfigSyncInventoryDTO
@@ -3237,6 +3280,19 @@ export interface ApiRoutes {
     body?: ChatSpaceWorkspaceRebuildDTO
     response: ChatSpaceThreadWorkspaceDTO
   }
+  'POST /api/chat-spaces/{spaceId}/threads/{threadId}/workspace/rebuild-confirmation': {
+    path: { spaceId: string; threadId: string }
+    response: ChatSpaceWorkspaceRebuildPreviewDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/trash/{id}/delete-confirmation': {
+    path: { id: string; spaceId: string }
+    response: ChatSpaceSessionsDeletePreview
+  }
+  'POST /api/chat-spaces/{spaceId}/trash/{id}/restore': {
+    path: { id: string; spaceId: string }
+    body: ChatSpaceControllerTrashRestoreDTO
+    response: void
+  }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
   }
@@ -3245,12 +3301,12 @@ export interface ApiRoutes {
     body: HarnessThreadStreamCatchupDTO
     response: void
   }
-  'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/download-url': {
-    path: { blobId: string; sessionId: string }
+  'POST /api/harness/files/download-url': {
+    query: { fileToken: string }
     response: StoragePresignedUrlDTO
   }
-  'POST /api/harness/sessions/{sessionId}/blobs/{blobId}/preview-url': {
-    path: { blobId: string; sessionId: string }
+  'POST /api/harness/files/preview-url': {
+    query: { fileToken: string }
     response: StoragePresignedUrlDTO
   }
   'POST /api/harness/threads/{threadId}/compact': {
@@ -3487,8 +3543,8 @@ export interface ApiRoutes {
 }
 
 export const API_RESPONSE_TYPES: Partial<Record<keyof ApiRoutes, 'text' | 'blob'>> = {
-  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download': 'blob',
-  'GET /api/harness/sessions/{sessionId}/resources/{resourceId}': 'blob',
+  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive/download': 'blob',
+  'GET /api/harness/files': 'blob',
   'GET /api/platform/environments/{environmentId}/install-script': 'text',
   'GET /api/platform/environments/{environmentId}/uninstall-script': 'text',
 }
