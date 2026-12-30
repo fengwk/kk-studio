@@ -28,6 +28,8 @@ func (b *Bridge) handle(writer http.ResponseWriter, request *http.Request) {
 	switch {
 	case request.Method == http.MethodGet && request.URL.Path == "/bridge/stream":
 		b.handleStream(writer, request)
+	case request.Method == http.MethodGet && request.URL.Path == "/bridge/documents":
+		b.handleDocuments(writer, request)
 	case request.Method == http.MethodPost && request.URL.Path == "/bridge/result":
 		b.handleResult(writer, request)
 	default:

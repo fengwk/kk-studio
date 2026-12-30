@@ -160,6 +160,7 @@ func (s *Service) enterClosing(view *viewRecord, editorsSettled bool) error {
 	_, err := s.commitRevisionLocked()
 	if err == nil {
 		view.state = viewClosing
+		fenceDocumentStreamsLocked(view)
 		view.closeAuthorized = editorsSettled
 		view.releaseDeferred = false
 		s.clearExpiryLocked(view)

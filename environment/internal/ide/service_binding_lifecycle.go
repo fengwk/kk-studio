@@ -54,6 +54,7 @@ func (s *Service) releaseConnection(command *protocol.IdeCommand) (*protocol.Ide
 			return nil, err
 		}
 		view.bindingReleased = true
+		fenceDocumentStreamsLocked(view)
 		target := releaseTarget{viewID: viewID, epoch: view.bindingEpoch, cancel: view.nativeCloseCancel}
 		view.nativeCloseCancel = nil
 		for stream := range view.streams {
