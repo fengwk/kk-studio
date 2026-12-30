@@ -82,6 +82,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** history Entry payload codec：标准形态、严格边界拒绝与老字段拒绝。 */
@@ -336,6 +337,22 @@ class HistoryEntryPayloadJsonCodecTest {
         (MessagePayload) CODEC.decode(EntryType.MESSAGE, CODEC.encode(payload));
 
     assertEquals(metadata, decoded.assistantMetadata());
+  }
+
+  @Test
+  void rejectsAliasedCacheWriteTtl() {
+    for (var buckets : List.of(Map.of(300L, 3L, 3600L, 2L), Map.of(300L, 5L))) {
+      var usage = new ModelUsage(1, 1, 0, 5, buckets, 0L, 7L);
+      var metadata = new AssistantMessageMetadata(GenerationStopReason.COMPLETE, usage);
+      var payload = new MessagePayload(assistant("answer"), metadata, null);
+      ObjectNode node = CODEC.encodeNode(payload);
+      assertEquals(payload, CODEC.decode(EntryType.MESSAGE, node.toString()));
+      // 覆盖后总数仍守恒，不能依赖 ModelUsage 的求和检查。
+      ((ObjectNode) node.at("/assistantMetadata/usage/cacheWriteByTtl"))
+          .put("0300", buckets.get(300L));
+      assertThrows(
+          IllegalArgumentException.class, () -> CODEC.decode(EntryType.MESSAGE, node.toString()));
+    }
   }
 
   @Test
@@ -666,6 +683,15 @@ class HistoryEntryPayloadJsonCodecTest {
                 OWNER_THREAD_ID,
                 NativeTerminalStatus.SUCCEEDED,
                 new AssistantError("E", "m")));
+    var notification =
+        NativeLaunchPayload.execution(identity, settings(), OWNER_THREAD_ID, List.of());
+    ObjectNode node = CODEC.encodeNode(notification);
+    assertEquals(notification, CODEC.decodeNode(EntryType.NATIVE_LAUNCH, node, resolver));
+    ((ObjectNode) node.get("settings")).put("agentId", ID_2);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decodeNode(EntryType.NATIVE_LAUNCH, node, resolver));
+
     var sharedLaunch =
         new NativeLaunchPayload(null, launch.settings(), OWNER_THREAD_ID, List.of(user));
     String sharedLaunchJson = CODEC.encode(sharedLaunch);
@@ -893,6 +919,15 @@ class HistoryEntryPayloadJsonCodecTest {
         CODEC.decode(EntryType.ROOT, CODEC.encode(new RootPayload(settings()))));
   }
 
+  private static void assertInvalidTurnStart(Consumer<ObjectNode> change) {
+    var start = new TurnStartPayload(TurnStartReason.INPUT, settings(), OWNER_THREAD_ID);
+    ObjectNode node = CODEC.encodeNode(start);
+    assertEquals(start, CODEC.decode(EntryType.TURN_START, node.toString()));
+    change.accept(node);
+    assertThrows(
+        IllegalArgumentException.class, () -> CODEC.decode(EntryType.TURN_START, node.toString()));
+  }
+
   @Test
   void rejectsUnknownMissingAndWrongTypedFields() {
     assertThrows(
@@ -910,55 +945,12 @@ class HistoryEntryPayloadJsonCodecTest {
     assertThrows(IllegalArgumentException.class, () -> CODEC.decode(EntryType.ROOT, "[]"));
     assertThrows(
         IllegalArgumentException.class, () -> CODEC.decode(EntryType.ROOT, "{\"settings\":\"x\"}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_START,
-                "{\"reason\":5,\"settings\":{\"agentId\":\""
-                    + CODING_AGENT_ID_JSON
-                    + "\",\"execution\":null},\"ownerThreadId\":\""
-                    + OWNER_THREAD_ID
-                    + "\",\"compaction\":null}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":\""
-                    + CODING_AGENT_ID_JSON
-                    + "\",\"execution\":[]},\"ownerThreadId\":\""
-                    + OWNER_THREAD_ID
-                    + "\",\"compaction\":null}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":5,\"execution\":null},"
-                    + "\"ownerThreadId\":\""
-                    + OWNER_THREAD_ID
-                    + "\",\"compaction\":null}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":\""
-                    + CODING_AGENT_ID_JSON
-                    + "\",\"execution\":null,\"unknownField\":\"../outside\"},"
-                    + "\"ownerThreadId\":\""
-                    + OWNER_THREAD_ID
-                    + "\",\"compaction\":null}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                EntryType.TURN_START,
-                "{\"reason\":\"INPUT\",\"settings\":{\"agentId\":\" \",\"execution\":null},"
-                    + "\"ownerThreadId\":\""
-                    + OWNER_THREAD_ID
-                    + "\",\"compaction\":null}"));
+    assertInvalidTurnStart(node -> node.put("reason", 5));
+    assertInvalidTurnStart(node -> ((ObjectNode) node.get("settings")).putArray("execution"));
+    assertInvalidTurnStart(node -> ((ObjectNode) node.get("settings")).put("agentId", 5));
+    assertInvalidTurnStart(
+        node -> ((ObjectNode) node.get("settings")).put("unknownField", "../outside"));
+    assertInvalidTurnStart(node -> ((ObjectNode) node.get("settings")).put("agentId", " "));
     assertThrows(
         IllegalArgumentException.class,
         () ->

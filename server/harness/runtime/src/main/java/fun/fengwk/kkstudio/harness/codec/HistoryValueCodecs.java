@@ -251,7 +251,7 @@ final class HistoryValueCodecs {
       } catch (NumberFormatException error) {
         throw new IllegalArgumentException(context + " keys must be positive integer seconds");
       }
-      if (ttl <= 0) {
+      if (ttl <= 0 || !Long.toString(ttl).equals(key)) {
         throw new IllegalArgumentException(context + " keys must be positive integer seconds");
       }
       JsonNode value = node.get(key);

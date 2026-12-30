@@ -11,6 +11,8 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.harness.api.tool.ToolEditReview;
 import fun.fengwk.kkstudio.harness.environment.capability.ExpectedFile;
 
+import java.util.function.Consumer;
+
 /** {@link ToolEditReviewJsonCodec} 与 {@link ToolEditReview} / {@link ExpectedFile} 的严格编解码和约束测试。 */
 class ToolEditReviewJsonCodecTest {
 
@@ -123,44 +125,28 @@ class ToolEditReviewJsonCodecTest {
 
   @Test
   void rejectsMissingOrUnknownFields() {
-    // 缺失字段
-    assertInvalid("{\"diff\":\"" + VALID_DIFF + "\",\"sha256\":\"" + VALID_SHA256 + "\"}");
-    assertInvalid("{\"path\":\"" + VALID_PATH + "\",\"sha256\":\"" + VALID_SHA256 + "\"}");
-    assertInvalid("{\"path\":\"" + VALID_PATH + "\",\"diff\":\"" + VALID_DIFF + "\"}");
-
-    // 含有未知字段
-    assertInvalid(
-        "{\"path\":\""
-            + VALID_PATH
-            + "\",\"diff\":\""
-            + VALID_DIFF
-            + "\",\"sha256\":\""
-            + VALID_SHA256
-            + "\",\"extra\":1}");
+    assertInvalidReview(node -> node.remove("path"));
+    assertInvalidReview(node -> node.remove("diff"));
+    assertInvalidReview(node -> node.remove("sha256"));
+    assertInvalidReview(node -> node.put("extra", 1));
   }
 
   @Test
   void rejectsInvalidFieldValues() {
-    // null 字段
-    assertInvalid(
-        "{\"path\":null,\"diff\":\"" + VALID_DIFF + "\",\"sha256\":\"" + VALID_SHA256 + "\"}");
-    assertInvalid(
-        "{\"path\":\"" + VALID_PATH + "\",\"diff\":null,\"sha256\":\"" + VALID_SHA256 + "\"}");
-    // 非字符串字段
-    assertInvalid(
-        "{\"path\":123,\"diff\":\"" + VALID_DIFF + "\",\"sha256\":\"" + VALID_SHA256 + "\"}");
-    assertInvalid(
-        "{\"path\":\"" + VALID_PATH + "\",\"diff\":true,\"sha256\":\"" + VALID_SHA256 + "\"}");
-    assertInvalid(
-        "{\"path\":\"" + VALID_PATH + "\",\"diff\":\"" + VALID_DIFF + "\",\"sha256\":{}}");
+    assertInvalidReview(node -> node.putNull("path"));
+    assertInvalidReview(node -> node.putNull("diff"));
+    assertInvalidReview(node -> node.put("path", 123));
+    assertInvalidReview(node -> node.put("diff", true));
+    assertInvalidReview(node -> node.putObject("sha256"));
+    assertInvalidReview(node -> node.put("diff", ""));
+    assertInvalidReview(node -> node.put("sha256", "bad-sha"));
+    assertInvalidReview(node -> node.put("path", "   "));
+  }
 
-    // 空 diff 或非法 sha256 语法
-    assertInvalid(
-        "{\"path\":\"" + VALID_PATH + "\",\"diff\":\"\",\"sha256\":\"" + VALID_SHA256 + "\"}");
-    assertInvalid(
-        "{\"path\":\"" + VALID_PATH + "\",\"diff\":\"" + VALID_DIFF + "\",\"sha256\":\"bad-sha\"}");
-    assertInvalid(
-        "{\"path\":\"   \",\"diff\":\"" + VALID_DIFF + "\",\"sha256\":\"" + VALID_SHA256 + "\"}");
+  private void assertInvalidReview(Consumer<ObjectNode> change) {
+    ObjectNode node = codec.encodeNode(codec.decode(VALID_JSON));
+    change.accept(node);
+    assertInvalid(node.toString());
   }
 
   @Test

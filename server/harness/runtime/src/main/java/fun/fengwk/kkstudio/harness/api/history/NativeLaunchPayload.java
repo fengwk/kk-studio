@@ -38,6 +38,9 @@ public record NativeLaunchPayload(
       throw new IllegalArgumentException("ownerThreadId must be positive");
     }
     Objects.requireNonNull(settings, "settings");
+    if (identity != null && !settings.agentId().equals(identity.agent().agentId())) {
+      throw new IllegalArgumentException("settings agent must match the turn identity agent");
+    }
     Objects.requireNonNull(ownerThreadId, "ownerThreadId");
     Objects.requireNonNull(input, "input");
     input = List.copyOf(input);

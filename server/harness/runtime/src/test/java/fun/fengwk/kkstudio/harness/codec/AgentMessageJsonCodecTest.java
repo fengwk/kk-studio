@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.codec;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -18,6 +20,8 @@ import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
 import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TempFileMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
@@ -30,6 +34,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -350,6 +355,49 @@ class AgentMessageJsonCodecTest {
             + ",\"originalWidth\":null,\"originalHeight\":null,"
             + "\"displayWidth\":null,\"displayHeight\":null"
             + "}]}");
+  }
+
+  @Test
+  void tempReceiptIsRequestOnlyButPublishedFileIsDurable() {
+    Long id = TestIds.id(9007199254740993L);
+    var request =
+        new AgentMessage(AgentMessageRole.USER, List.of(new TempReceiptMessageContent(id)));
+    JsonNode item = codec.encodeRequestNode(request).at("/contents/0");
+    assertEquals("temp_attachment", item.get("type").asString());
+    assertEquals(id.toString(), item.get("receiptId").stringValue());
+    assertThrows(IllegalArgumentException.class, () -> codec.encodeNode(request));
+    var published =
+        new AgentMessage(
+            AgentMessageRole.USER,
+            List.of(new TempFileMessageContent(id, "a.txt", ".kk-studio/temp/a.txt")));
+    assertEquals(published, decode(encode(published)));
+  }
+
+  @Test
+  void rejectsOverflowingResourceNumbers() {
+    UUID token = UUID.fromString("0fb32eb4-2635-46ed-8e2e-4a4c3f5e1d01");
+    var text =
+        new AgentMessage(
+            AgentMessageRole.USER,
+            List.of(new ResourceMessageContent(token, "a.txt", Long.MAX_VALUE, 1L, null, null)));
+    var image =
+        new AgentMessage(
+            AgentMessageRole.USER,
+            List.of(
+                ResourceMessageContent.media(
+                    token, "a.png", null, ImageInputTier.P720, Integer.MAX_VALUE, 1, 1, 1)));
+    BigInteger wrapsToOne = BigInteger.ONE.shiftLeft(64).add(BigInteger.ONE);
+    assertEquals(text, decode(encode(text)));
+    assertEquals(image, decode(encode(image)));
+    var textNode = codec.encodeNode(text);
+    var imageNode = codec.encodeNode(image);
+    ((ObjectNode) imageNode.at("/contents/0")).put("originalWidth", Integer.MAX_VALUE + 1L);
+    assertThrows(IllegalArgumentException.class, () -> decode(imageNode.toString()));
+    ((ObjectNode) textNode.at("/contents/0")).put("totalBytes", wrapsToOne);
+    ((ObjectNode) imageNode.at("/contents/0")).put("originalWidth", wrapsToOne);
+    assertAll(
+        () -> assertThrows(IllegalArgumentException.class, () -> decode(textNode.toString())),
+        () -> assertThrows(IllegalArgumentException.class, () -> decode(imageNode.toString())));
   }
 
   @Test
