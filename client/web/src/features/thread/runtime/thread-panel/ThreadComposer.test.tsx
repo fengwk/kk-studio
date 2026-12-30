@@ -161,9 +161,10 @@ describe('ThreadComposer and commands', () => {
     const onSubmit = vi.fn()
     const onCommand = vi.fn()
     const onPartsChange = vi.fn()
+    const parts = [createTextPart('  /tmp/a '), createTextPart(' world\n')]
     const { rerender } = render(
       <ThreadComposer
-        parts={[createTextPart('  hello '), createTextPart(' world\n')]}
+        parts={parts}
         pending={false}
         disabled={false}
         onPartsChange={onPartsChange}
@@ -172,8 +173,8 @@ describe('ThreadComposer and commands', () => {
       />,
     )
     await user.click(screen.getByRole('button', { name: '发送消息' }))
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.any(Array), [
-      expect.objectContaining({ type: 'text', text: 'hello  world' }),
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(parts, [
+      expect.objectContaining({ type: 'text', text: '/tmp/a  world' }),
     ])
 
     rerender(

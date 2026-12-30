@@ -546,6 +546,31 @@ describe('useAgentThreadController', () => {
     expect(draftText(result.current.draft)).toBe('stale message')
   })
 
+  it('checks slash mode before trimming a submitted path', async () => {
+    const thread = threadFixture()
+    const base = branchDraftFromThread(thread)
+    const { result } = renderHook(
+      () => useTestController(thread.threadId, [], buildBatchFor(thread, base, base)),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    const localPart = createTextPart('/tmp/a')
+    const submit = async (text: string) => {
+      const parts = [{ ...localPart, text }]
+      act(() => result.current.setDraft(parts))
+      await act(() => result.current.submitMessage(parts, [localPart]))
+    }
+    await submit('/tmp/a  ')
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+    await submit('  /tmp/a  ')
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledExactlyOnceWith(
+      THREAD_ID,
+      expect.objectContaining({ contents: [{ type: 'TEXT', text: '/tmp/a' }] }),
+      expect.any(String),
+    )
+  })
+
   it('sends a pure USER_MESSAGE without cursor and never auto-retries a stale response', async () => {
     const currentThread = threadFixture()
     vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(

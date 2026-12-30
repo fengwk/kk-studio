@@ -730,7 +730,11 @@ describe('insertPillsAtCaret with a live selection', () => {
       root.append(text)
       document.getSelection()!.setBaseAndExtent(text, 1, text, 3)
       insertPillsAtCaret(root, [createAttachmentPart('1', 'a.txt')])
-      expect(document.getSelection()?.isCollapsed).toBe(true)
+      const selection = document.getSelection()!
+      expect(selection.rangeCount).toBe(1)
+      const caret = selection.getRangeAt(0)
+      expect(caret.collapsed).toBe(true)
+      expect(root.contains(caret.startContainer)).toBe(true)
       insertTextAtCaret(root, '!')
       expect(extractPartsFromEditor(root)).toMatchObject([
         { type: 'text', text: 'abcd' },
@@ -1134,6 +1138,27 @@ describe('caret slot boundaries', () => {
       selection?.removeAllRanges()
       selection?.addRange(range)
       expect(serializeSelectionText(root)).toBe('ab[a.txt]')
+      expect(selectionTouchesCaretSlot(root)).toBe(true)
+    } finally {
+      unmountRoot(root)
+    }
+  })
+
+  it.each(['slot', 'editor'])('preserves user zero-width text up to the %s boundary', (boundary) => {
+    const root = mountRoot(document.createElement('div'))
+    try {
+      renderPartsToEditor(root, [createAttachmentPart('1', 'a.txt')])
+      const slot = root.lastChild!
+      const text = slot.firstChild! as Text
+      expect(text.data).toBe('\u200B')
+      text.appendData('a\u200Bb')
+      const end = boundary === 'slot' ? slot : root
+      const selection = document.getSelection()!
+      selection.setBaseAndExtent(text, 1, end, end.childNodes.length)
+      expect(serializeSelectionText(root)).toBe('a\u200Bb')
+      expect(selectionTouchesCaretSlot(root)).toBe(false)
+      selection.setBaseAndExtent(text, 0, end, end.childNodes.length)
+      expect(serializeSelectionText(root)).toBe('a\u200Bb')
       expect(selectionTouchesCaretSlot(root)).toBe(true)
     } finally {
       unmountRoot(root)
