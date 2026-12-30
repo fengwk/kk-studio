@@ -21,12 +21,7 @@ func newSession(discovery *Discovery, processes native.Supervisor, options PoolO
 
 // Support reports whether the path matches a configured server and whether it is installed.
 func (s *session) Support(path string) Support { return s.Discovery.Support(path) }
-func (s *session) FileChanged(path string) {
-	if client := s.Pool.Client(path); client != nil {
-		client.Refresh(path)
-	}
-}
-func (s *session) Close() error { return s.Pool.Close() }
+func (s *session) Close() error                { return s.Pool.Close() }
 
 func (s *session) GotoDefinition(ctx context.Context, path string, line, character int) (string, error) {
 	lease, err := s.Pool.Lease(ctx, path)

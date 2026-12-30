@@ -210,6 +210,10 @@ func (p *Pool) awaitBoot(ctx context.Context, key string, b *boot) (*Lease, bool
 	case <-b.done:
 		p.mu.Lock()
 		b.waiters--
+		if ctx.Err() != nil {
+			p.mu.Unlock()
+			return nil, false, contextFailure(ctx)
+		}
 		if b.err != nil {
 			p.mu.Unlock()
 			return nil, false, b.err
@@ -278,7 +282,14 @@ func (p *Pool) start(ctx context.Context, key string, server ServerConfig, root,
 	if err == nil && !p.closing {
 		entry := &poolEntry{key: key, client: client}
 		p.entries[key] = entry
-		go p.retireOnExit(entry)
+		if b.waiters == 0 {
+			r := p.beginRetirement(entry)
+			go p.finishRetirement(entry, r)
+		} else {
+			// Publication does not guarantee any waiter will claim the new client.
+			p.armIdleTimerLocked(entry)
+			go p.retireOnExit(entry)
+		}
 		b.client = client
 		if p.boots[key] == b {
 			delete(p.boots, key)
@@ -301,12 +312,7 @@ func (l *Lease) Release() {
 			e.inFlight--
 		}
 		if e.inFlight == 0 && !p.closing && p.entries[e.key] == e {
-			if e.timer != nil {
-				e.timer.Stop()
-			}
-			e.idleGeneration++
-			generation := e.idleGeneration
-			e.timer = time.AfterFunc(p.options.IdleTimeout, func() { p.retire(e, generation) })
+			p.armIdleTimerLocked(e)
 		}
 		p.mu.Unlock()
 		if l.unlockQuery != nil {
@@ -314,6 +320,15 @@ func (l *Lease) Release() {
 		}
 	})
 }
+func (p *Pool) armIdleTimerLocked(e *poolEntry) {
+	if e.timer != nil {
+		e.timer.Stop()
+	}
+	e.idleGeneration++
+	generation := e.idleGeneration
+	e.timer = time.AfterFunc(p.options.IdleTimeout, func() { p.retire(e, generation) })
+}
+
 func (p *Pool) retire(e *poolEntry, generation uint64) {
 	p.mu.Lock()
 	if p.entries[e.key] != e || e.inFlight != 0 || p.closing || e.idleGeneration != generation {
@@ -356,36 +371,6 @@ func (p *Pool) finishRetirement(e *poolEntry, r *retirement) {
 	}
 	close(r.done)
 	p.mu.Unlock()
-}
-func (p *Pool) Client(path string) *Client {
-	server, ok := p.discovery.Server(path)
-	if !ok {
-		return nil
-	}
-	if c := p.discovery.local; c != nil {
-		e := c.entries[server.ID]
-		if !e.query.TryRLock() {
-			return nil
-		}
-		defer e.query.RUnlock()
-		var err error
-		server, _, err = p.resolveServer(context.Background(), server)
-		if err != nil {
-			return nil
-		}
-	}
-	root, err := p.discovery.WorkspaceRoot(server, path)
-	if err != nil {
-		return nil
-	}
-	key := poolKey(root, server)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	e := p.entries[key]
-	if e == nil || !e.client.IsAlive() {
-		return nil
-	}
-	return e.client
 }
 
 // stopServer is called with the server's exclusive query lock held.

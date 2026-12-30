@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
 )
 
 // Cover matching, roots and executable lookup.
@@ -16,6 +15,10 @@ func TestDiscovery_MatchesAndResolves(t *testing.T) {
 	}
 	root := filepath.Join(dir, "repo")
 	if err := os.MkdirAll(filepath.Join(root, "src"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Keep workspace discovery inside the fixture even when TMPDIR is in a checkout.
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "pom.xml"), nil, 0600); err != nil {

@@ -6,10 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
 )
 
-// Verifies service-level client accounting and file refresh routing.
+// Verifies service-level client accounting.
 func TestService_ActiveClientCount(t *testing.T) {
 	root := t.TempDir()
 	executable := filepath.Join(root, "fake-lsp")
@@ -40,7 +39,6 @@ func TestService_ActiveClientCount(t *testing.T) {
 	if service.Pool.ActiveClientCount() != 1 || supervisor.starts != 1 {
 		t.Fatalf("clients=%d starts=%d", service.Pool.ActiveClientCount(), supervisor.starts)
 	}
-	service.FileChanged(file)
 	if err := service.Close(); err != nil {
 		t.Fatal(err)
 	}

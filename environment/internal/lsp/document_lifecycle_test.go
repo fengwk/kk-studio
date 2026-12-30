@@ -8,6 +8,22 @@ import (
 	"time"
 )
 
+// Sync exercises only document notification behavior; production queries use
+// syncDocumentLocked as part of their own context-bound send transaction.
+func (c *Client) Sync(path string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := c.acquireSend(ctx); err != nil {
+		return err
+	}
+	defer c.releaseSend()
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	return c.syncDocumentLocked(ctx, abs, false)
+}
+
 // Verifies content-based document versions and language identifiers.
 func TestDocumentSyncVersionsAndLanguageID(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sample.unknown")
@@ -59,11 +75,9 @@ func TestDocumentSyncVersionsAndLanguageID(t *testing.T) {
 			t.Errorf("languageID(%q) = %q, want %q", tc.ext, got, tc.want)
 		}
 	}
-	client.Refresh(filepath.Join(filepath.Dir(path), "not-opened.unknown"))
 	if err = client.Stop(time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
-	client.Refresh(path)
 }
 
 // Verifies an unchanged document does not emit didChange or didSave.

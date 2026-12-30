@@ -286,7 +286,7 @@ func (c *Client) Initialize(ctx context.Context, timeout time.Duration) error {
 		c.positionEncoding = encoding
 	}
 	c.mu.Unlock()
-	return c.Notify(context.Background(), "initialized", InitializedParams{})
+	return c.Notify(ctx, "initialized", InitializedParams{})
 }
 
 // Call sends one request and redacts server-provided error details.
@@ -536,8 +536,19 @@ func (c *Client) Notify(ctx context.Context, method string, params any) error {
 	if err := c.acquireSend(ctx); err != nil {
 		return err
 	}
-	defer c.releaseSend()
-	return c.notifyLocked(ctx, method, params)
+	// The JSON-RPC write itself can block on stdin. Keep the send gate with
+	// the writer, but let bootstrap cancel and terminate the managed process.
+	done := make(chan error, 1)
+	go func() {
+		defer c.releaseSend()
+		done <- c.notifyLocked(ctx, method, params)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return contextFailure(ctx)
+	}
 }
 
 func (c *Client) notifyLocked(ctx context.Context, method string, params any) error {

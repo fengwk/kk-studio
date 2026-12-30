@@ -28,12 +28,13 @@ func TestLSPTransport_OversizedResponseTerminatesAndRebuilds(t *testing.T) {
 	if _, err := owner.Query(t.Context(), executionipc.LSPWorkspaceSymbols, []string{source, "main"}); err != nil {
 		t.Fatal(err)
 	}
-	// Query resolves the source path before the pool selects a workspace root.
-	resolved, err := filepath.EvalSymlinks(source)
-	if err != nil {
-		t.Fatal(err)
+	pool := owner.current.service.Pool
+	pool.mu.Lock()
+	var firstClient *Client
+	for _, entry := range pool.entries {
+		firstClient = entry.client
 	}
-	firstClient := owner.current.service.Pool.Client(resolved)
+	pool.mu.Unlock()
 	if firstClient == nil {
 		t.Fatal("query did not start a language server")
 	}

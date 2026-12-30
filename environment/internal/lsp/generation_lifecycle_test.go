@@ -32,7 +32,6 @@ func TestService_GenerationSwap(t *testing.T) {
 	if got := owner.Support("/tmp/a.go"); got.Supported || got.Available || got.Language != nil {
 		t.Fatalf("disabled support = %#v", got)
 	}
-	owner.FileChanged("/tmp/a.go")
 	if owner.current.service != nil {
 		t.Fatal("disabled owner retained a service generation")
 	}
@@ -143,6 +142,62 @@ func TestQuery_CancelDuringGenerationRetirement(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("retirement did not complete")
+	}
+}
+
+func TestService_CloseCancelsBlockedQueryInRetiredGeneration(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(source, []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	supervisor := &fakeSupervisor{}
+	owner := testService(supervisor, PoolOptions{ShutdownGrace: time.Millisecond})
+	if err := publishServers(t, owner, []ServerConfig{{ID: "go", Command: []string{executable}, Extensions: []string{".go"}}}); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{source, "1"}
+	if _, err := owner.Query(t.Context(), executionipc.LSPGotoDefinition, args); err != nil {
+		t.Fatal(err)
+	}
+	process := supervisor.process
+	process.blockStdinWrite.Store(true)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := owner.Query(ctx, executionipc.LSPGotoDefinition, args)
+		result <- err
+	}()
+	select {
+	case <-process.stdinWriteEntered:
+	case <-ctx.Done():
+		t.Fatal("query did not reach the blocked LSP writer")
+	}
+	if err := publishServers(t, owner, nil); err != nil {
+		t.Fatal(err)
+	}
+	if process.terminates.Load() != 0 {
+		t.Fatal("configuration swap stopped an active generation")
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- owner.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("close did not cancel the query and stop the retired generation")
+	}
+	if err := <-result; err == nil || err.Error() != "Operation cancelled" || ctx.Err() != nil {
+		t.Fatalf("query error=%v, caller context=%v", err, ctx.Err())
+	}
+	if got := process.terminates.Load(); got != 1 {
+		t.Fatalf("retired process terminations=%d, want 1", got)
 	}
 }
 

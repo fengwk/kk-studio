@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/config"
 	"github.com/fengwk/kk-studio/environment/internal/hostmcp"
@@ -19,34 +20,49 @@ import (
 )
 
 type networkRuntimeGeneration struct {
-	runtime   *transport.NetworkRuntime
-	leases    int
-	retired   bool
-	drained   chan struct{}
-	drainOnce sync.Once
+	runtime *transport.NetworkRuntime
+	leases  int
+	retired bool
+	drained chan struct{}
 }
 
 func (g *networkRuntimeGeneration) release() {
 	g.leases--
 	if g.retired && g.leases == 0 {
-		g.drainOnce.Do(func() { close(g.drained) })
+		close(g.drained)
+	}
+}
+
+const networkShutdownTimeout = 10 * time.Second
+
+// retire and release both run under the store lock.
+func (g *networkRuntimeGeneration) retire() {
+	g.retired = true
+	if g.leases == 0 {
+		close(g.drained)
 	}
 }
 
 type networkRuntimeStore struct {
-	mu      sync.Mutex
-	current *networkRuntimeGeneration
-	closed  bool
+	mu       sync.Mutex
+	current  *networkRuntimeGeneration
+	stopping chan struct{}
+	done     chan struct{}
+	closeErr error
 }
 
 func newNetworkRuntimeStore(initial *transport.NetworkRuntime) *networkRuntimeStore {
-	return &networkRuntimeStore{current: &networkRuntimeGeneration{runtime: initial, drained: make(chan struct{})}}
+	return &networkRuntimeStore{
+		current:  &networkRuntimeGeneration{runtime: initial, drained: make(chan struct{})},
+		stopping: make(chan struct{}),
+		done:     make(chan struct{}),
+	}
 }
 
 func (s *networkRuntimeStore) acquire() (*transport.NetworkRuntime, func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.current == nil {
+	if s.current == nil {
 		return nil, nil, errors.New("outbound network is closed")
 	}
 	generation := s.current
@@ -87,7 +103,10 @@ func (s *networkRuntimeStore) RoundTrip(req *http.Request) (*http.Response, erro
 				}),
 			}
 			ready <- &out
-			<-closed
+			select {
+			case <-closed:
+			case <-s.stopping:
+			}
 			return nil
 		})
 		release()
@@ -109,18 +128,19 @@ func (b *leasedResponseBody) Close() error { return b.close() }
 func (s *networkRuntimeStore) publish(next *transport.NetworkRuntime) (func() error, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.current == nil {
+	if s.current == nil {
 		return nil, errors.New("outbound network is closed")
 	}
 	previous := s.current
 	s.current = &networkRuntimeGeneration{runtime: next, drained: make(chan struct{})}
-	previous.retired = true
-	if previous.leases == 0 {
-		previous.drainOnce.Do(func() { close(previous.drained) })
-	}
+	previous.retire()
 	return func() error {
-		<-previous.drained
-		return previous.runtime.RetireWhenIdle(context.Background())
+		select {
+		case <-previous.drained:
+			return previous.runtime.RetireWhenIdle(context.Background())
+		case <-s.stopping:
+			return stopNetworkGeneration(previous)
+		}
 	}, nil
 }
 
@@ -131,26 +151,42 @@ func (s *networkRuntimeStore) retireCandidate(candidate *transport.NetworkRuntim
 	return candidate.Close(context.Background())
 }
 
-func (s *networkRuntimeStore) close() error {
+// stop starts shutdown before any consumer waits on the current or a retired runtime.
+func (s *networkRuntimeStore) stop() {
 	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return nil
+	defer s.mu.Unlock()
+	current := s.current
+	if current == nil {
+		return
 	}
-	s.closed = true
-	previous := s.current
 	s.current = nil
-	if previous == nil {
-		s.mu.Unlock()
+	current.retire()
+	close(s.stopping)
+	go func() {
+		s.closeErr = stopNetworkGeneration(current)
+		close(s.done)
+	}()
+}
+
+func stopNetworkGeneration(g *networkRuntimeGeneration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), networkShutdownTimeout)
+	defer cancel()
+	// Cancel transport I/O first: an exchange may need that cancellation to return its lease.
+	if err := g.runtime.Close(ctx); err != nil {
+		return err
+	}
+	select {
+	case <-g.drained:
 		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	previous.retired = true
-	if previous.leases == 0 {
-		previous.drainOnce.Do(func() { close(previous.drained) })
-	}
-	s.mu.Unlock()
-	<-previous.drained
-	return previous.runtime.Close(context.Background())
+}
+
+func (s *networkRuntimeStore) close() error {
+	s.stop()
+	<-s.done
+	return s.closeErr
 }
 
 type loginEnvironmentLoader func(context.Context, string) ([]string, error)

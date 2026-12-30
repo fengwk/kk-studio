@@ -201,6 +201,8 @@ func (e *localEntry) managedCommand(ctx context.Context, dir string, verify bool
 // Install selects the daemon-pinned asset for id. The caller authorizes use of
 // the environment; no owner privilege is required for installation.
 func (s *Service) Install(ctx context.Context, id string) (info ServerInfo, changed bool, err error) {
+	ctx, finish := s.operationContext(ctx)
+	defer finish()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.current.service == nil {
@@ -330,6 +332,8 @@ func (c *localCatalog) download(ctx context.Context, a asset, archive string) er
 // Uninstall is an owner-only operation. The IPC layer must verify Owner using
 // trusted authorization before calling this method. It never removes system tools.
 func (s *Service) Uninstall(ctx context.Context, id string) (info ServerInfo, changed bool, err error) {
+	ctx, finish := s.operationContext(ctx)
+	defer finish()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, old := range s.retired {

@@ -55,7 +55,8 @@ func TestLocalLoginPublishProtectsRetiringQueries(t *testing.T) {
 
 // Synthetic servers exercise protocol and lifecycle paths without installing packages.
 func testService(processes native.Supervisor, options PoolOptions) *Service {
-	return &Service{current: newGeneration(nil), processes: processes, options: options}
+	lifetime, stop := context.WithCancel(context.Background())
+	return &Service{current: newGeneration(nil), processes: processes, options: options, lifetime: lifetime, stop: stop}
 }
 func prepareTestServers(owner *Service, servers []ServerConfig, environment []string) (*PreparedGeneration, error) {
 	d, err := NewDiscovery(servers, ResolverOptionsForEnvironment(environment))
@@ -162,9 +163,6 @@ func TestQuery_SharedClient(t *testing.T) {
 		{executionipc.LSPJavaDecompile, []string{source, pathURI(classFile)}, "class contents"},
 	}
 	for _, item := range calls {
-		if item.op == executionipc.LSPWorkspaceSymbols {
-			owner.FileChanged(source)
-		}
 		output, err := owner.Query(t.Context(), item.op, item.args)
 		if err != nil || output != item.want {
 			t.Errorf("%s output=%q error=%v, want %q", item.op, output, err, item.want)

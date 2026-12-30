@@ -286,6 +286,10 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	root := t.TempDir()
+	// Model independent repositories without inheriting the checkout's Maven root.
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	writeFixture(t, filepath.Join(root, "pom.xml"), nil)
 	path := filepath.Join(root, "src", "Example.java")
 	writeFixture(t, path, []byte("class Example {}\n"))
@@ -322,7 +326,11 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	if err != nil || !strings.HasSuffix(defined, "target.go:3:5") {
 		t.Fatalf("definition = %q %v", defined, err)
 	}
-	other := filepath.Join(t.TempDir(), "Other.java")
+	otherRoot := t.TempDir()
+	if err := os.Mkdir(filepath.Join(otherRoot, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(otherRoot, "Other.java")
 	writeFixture(t, other, []byte("class Other {}\n"))
 	another, err := s.current.service.Pool.Lease(ctx, other)
 	if err != nil {
@@ -330,7 +338,8 @@ func TestLocalQueryUninstallInterlock(t *testing.T) {
 	}
 	defer another.Release()
 	if another.Client == result.lease.Client || processes.lastSpec.Directory != filepath.Dir(other) || result.lease.Client.root != root || processes.starts != 2 {
-		t.Fatal("wrong project isolation or process reuse")
+		t.Fatalf("project roots: first=%q want %q, second=%q want %q, reused=%t, starts=%d",
+			result.lease.Client.root, root, processes.lastSpec.Directory, otherRoot, another.Client == result.lease.Client, processes.starts)
 	}
 	params := json.RawMessage(`{"type":"Error","message":"Failed to import projects: untrusted detail"}`)
 	result.lease.Client.handleRequest(ctx, nil, &jsonrpc2.Request{Method: "language/status", Notif: true, Params: &params})
