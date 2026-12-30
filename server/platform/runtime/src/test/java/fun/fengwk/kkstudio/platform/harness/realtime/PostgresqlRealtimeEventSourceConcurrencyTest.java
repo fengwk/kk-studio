@@ -187,6 +187,64 @@ class PostgresqlRealtimeEventSourceConcurrencyTest {
     }
   }
 
+  /** 两条连接背压解绑时，各自释放对方 Thread 的最后一个订阅。 */
+  @Test
+  void backpressureCallbacksCanCloseEachOthersLastSubscription() throws Exception {
+    PostgresqlRealtimeEventSource source = new PostgresqlRealtimeEventSource();
+    AutoCloseable[] handles = new AutoCloseable[2];
+    CountDownLatch entered = new CountDownLatch(2);
+    CountDownLatch detached = new CountDownLatch(2);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicInteger callbacks = new AtomicInteger();
+    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    try {
+      for (int i = 0; i < handles.length; i++) {
+        int peer = 1 - i;
+        handles[i] =
+            source.subscribe(
+                id(i + 1L),
+                ignored -> {
+                  callbacks.incrementAndGet();
+                  entered.countDown();
+                  await(entered);
+                  closeUnchecked(handles[peer]);
+                  detached.countDown();
+                  await(release);
+                },
+                callbacks::incrementAndGet);
+      }
+      Future<?> first = executor.submit(() -> source.onEvent(modelDelta(1L, "one")));
+      Future<?> second = executor.submit(() -> source.onEvent(modelDelta(2L, "two")));
+      assertTrue(entered.await(5, TimeUnit.SECONDS));
+      assertTrue(
+          detached.await(5, TimeUnit.SECONDS), "cross-close must not wait for peer callback");
+
+      CountDownLatch closing = new CountDownLatch(1);
+      Future<?> external =
+          executor.submit(
+              () -> {
+                closing.countDown();
+                closeUnchecked(handles[0]);
+              });
+      assertTrue(closing.await(5, TimeUnit.SECONDS));
+      assertStillWaiting(external);
+      AtomicInteger replacements = new AtomicInteger();
+      source.subscribe(id(1L), ignored -> replacements.incrementAndGet(), () -> {});
+      source.onResync();
+      release.countDown();
+      first.get(5, TimeUnit.SECONDS);
+      second.get(5, TimeUnit.SECONDS);
+      external.get(5, TimeUnit.SECONDS);
+      source.onEvent(modelDelta(1L, "replacement"));
+      assertEquals(2, callbacks.get());
+      assertEquals(1, replacements.get());
+      executor.submit(source::close).get(5, TimeUnit.SECONDS);
+    } finally {
+      release.countDown();
+      executor.shutdownNow();
+    }
+  }
+
   /** onEvent 可以重入 source.close；close 不自锁，回调返回后 source 保持完整关闭边界。 */
   @Test
   void callbackCanReenterSourceClose() throws Exception {
