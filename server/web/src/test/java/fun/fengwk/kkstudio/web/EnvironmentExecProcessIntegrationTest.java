@@ -28,6 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
@@ -116,6 +117,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTypes.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.harness.access.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.harness.store.EnvOperationExitQueries;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvOperationLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations;
@@ -178,6 +180,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceDirectory directory;
+  @Autowired private ChatSpaceSessions chatSessions;
   @Autowired private StudioAccountService accounts;
   @Autowired private JsonMapper mapper;
   @Autowired private StudioNoiseKeys studioIdentity;
@@ -1274,6 +1277,30 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         directory
             .createGroup(actor, space, new ChatSpaceDirectory.CreateGroup(null, "Intake folder"))
             .id();
+    Long agent = createWorkflowAgent(actor);
+    try (var cli =
+        openRealCli(temp, owner, space, agent, "workflow-host", "workflow space", null)) {
+      new CliBusinessWorkflow(cli, owner, space).verify(agent, folder, otherSpace, foreignGroup);
+    }
+  }
+
+  @Test
+  void realCliOrdinarySpaceMemberCannotManageTrashEvenWithOwnerConfirmation(@TempDir Path temp)
+      throws Exception {
+    String username = "cli-workflow-member";
+    accounts.create(username, PASSWORD, StudioRole.USER);
+    var member = accounts.login(username, PASSWORD);
+    assertEquals(StudioRole.USER, member.user().role());
+    Long actor = member.user().id();
+    Long space = chatSpaces.create(ADMIN_ID, "Member CLI space").id();
+    chatSpaces.putMember(ADMIN_ID, space, actor, Role.MEMBER);
+    Long agent = createWorkflowAgent(actor);
+    try (var cli = openRealCli(temp, member, space, agent, "member-host", "workspace", null)) {
+      new CliBusinessWorkflow(cli, member, space).verifyMemberTrash(agent, chatSessions, ADMIN_ID);
+    }
+  }
+
+  private Long createWorkflowAgent(Long actor) {
     Long agent = nextId();
     assertEquals(
         1,
@@ -1298,10 +1325,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
             nextId(),
             defaultAgentId(),
             agent));
-    try (var cli =
-        openRealCli(temp, owner, space, agent, "workflow-host", "workflow space", null)) {
-      new CliBusinessWorkflow(cli, owner, space).verify(agent, folder, otherSpace, foreignGroup);
-    }
+    return agent;
   }
 
   RealExecutionCli openRealCli(

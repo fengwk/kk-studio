@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService.Login;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -28,13 +29,13 @@ import java.util.UUID;
 final class CliBusinessWorkflow {
   private final HttpClient http = HttpClient.newHttpClient();
   private final RealExecutionCli cli;
-  private final Login owner;
+  private final Login actor;
   private final String spacePath;
   private final Long space;
 
-  CliBusinessWorkflow(RealExecutionCli cli, Login owner, Long space) {
+  CliBusinessWorkflow(RealExecutionCli cli, Login actor, Long space) {
     this.cli = cli;
-    this.owner = owner;
+    this.actor = actor;
     this.space = space;
     this.spacePath = "/api/chat-spaces/" + space;
   }
@@ -46,6 +47,31 @@ final class CliBusinessWorkflow {
         () -> assertForeignFolderIsNotVisible(otherSpace, foreignGroup),
         () -> sessionFlow(agent, folder.toString()),
         () -> readWebFixtures(agent, folder.toString()));
+  }
+
+  void verifyMemberTrash(Long agent, ChatSpaceSessions sessions, Long ownerId) throws Exception {
+    assertEquals(actor.user().id().toString(), cli.ok("user", "info").at("/user/id").asString());
+    String session =
+        createSession(
+                "Member draft",
+                "root",
+                agent,
+                cli.environment(),
+                cli.workdir(),
+                UUID.randomUUID().toString())
+            .required("sessionId")
+            .asString();
+    assertEquals(session, cli.ok("session", "remove", session).required("sessionId").asString());
+    Long sessionId = Long.valueOf(session);
+    var trash = sessions.trash(ownerId, space, null, 20);
+    assertEquals(
+        List.of(sessionId), trash.stream().map(ChatSpaceSessions.TrashItem::sessionId).toList());
+    var confirmation = sessions.prepareDelete(ownerId, space, sessionId).confirmation();
+    rejects("FORBIDDEN", "trash", "list");
+    rejects("FORBIDDEN", "trash", "restore", session, "--to", "root");
+    rejects("FORBIDDEN", "trash", "delete", session);
+    rejects("FORBIDDEN", "trash", "delete", session, "--confirmation", confirmation.toString());
+    assertEquals(trash, sessions.trash(ownerId, space, null, 20));
   }
 
   private void sessionFlow(Long agent, String group) throws Exception {
@@ -65,7 +91,7 @@ final class CliBusinessWorkflow {
     JsonNode row = item(sessions, "id", session);
     assertEquals("Draft session", row.required("title").asString());
     assertEquals(group, row.required("groupId").asString());
-    assertEquals(owner.user().id().toString(), row.required("createdByUserId").asString());
+    assertEquals(actor.user().id().toString(), row.required("createdByUserId").asString());
     assertEquals(environment.toString(), row.required("environmentId").asString());
     assertEquals(List.of(thread), ids(row.required("threads"), "id"));
     assertAll(
@@ -179,8 +205,8 @@ final class CliBusinessWorkflow {
     assertEquals(
         List.of(agent.toString()), ids(cli.ok("space", "list", "agents").required("items"), "id"));
     JsonNode user = cli.ok("user", "info").required("user");
-    assertEquals(owner.user().id().toString(), user.required("id").asString());
-    assertEquals(owner.user().username(), user.required("username").asString());
+    assertEquals(actor.user().id().toString(), user.required("id").asString());
+    assertEquals(actor.user().username(), user.required("username").asString());
     assertEquals(
         List.of(environment.toString()),
         ids(cli.ok("user", "list", "environments").required("items"), "id"));
@@ -275,7 +301,7 @@ final class CliBusinessWorkflow {
     JsonNode status = cli.ok("thread", "status");
     assertEquals(source, status.required("threadId").asString());
     assertEquals(control, status.required("activeControlId").asString());
-    assertEquals(owner.user().id().toString(), sourceWeb.required("currentActorId").asString());
+    assertEquals(actor.user().id().toString(), sourceWeb.required("currentActorId").asString());
     assertEquals(sourceWeb.at("/thread/headEntryId"), status.required("headEntryId"));
     assertEquals(sourceWeb.at("/thread/status"), status.required("status"));
     JsonNode history = cli.ok("thread", "history", "--detail").required("items");
@@ -337,7 +363,7 @@ final class CliBusinessWorkflow {
             thread);
     String id = created.required("id").asString();
     assertEquals(space.toString(), created.required("chatSpaceId").asString());
-    assertEquals(owner.user().id().toString(), created.required("ownerUserId").asString());
+    assertEquals(actor.user().id().toString(), created.required("ownerUserId").asString());
     assertEquals(thread, created.at("/target/threadId").asString());
     assertFalse(created.required("enabled").asBoolean());
     assertEquals(List.of(id), ids(cli.ok("schedule", "list").required("items"), "id"));
@@ -411,6 +437,7 @@ final class CliBusinessWorkflow {
             .asString());
     assertEquals(List.of(), ids(get(spacePath + "/trash"), "sessionId"));
     request("/api/harness/threads/" + thread, false, 404);
+    rejects("FORBIDDEN", "trash", "delete", session, "--confirmation", token);
   }
 
   private void previewTrashDelete(String session, String thread) throws Exception {
@@ -455,7 +482,7 @@ final class CliBusinessWorkflow {
     return HttpRequest.newBuilder(cli.studio().resolve(path))
         .timeout(Duration.ofSeconds(15))
         .header("Origin", cli.studio().toString())
-        .header("Cookie", StudioBrowserSession.COOKIE + "=" + owner.token());
+        .header("Cookie", StudioBrowserSession.COOKIE + "=" + actor.token());
   }
 
   private JsonNode send(HttpRequest.Builder request, int status) throws Exception {
