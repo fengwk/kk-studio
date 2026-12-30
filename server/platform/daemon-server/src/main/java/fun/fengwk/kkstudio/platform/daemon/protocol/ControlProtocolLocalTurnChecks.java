@@ -158,17 +158,18 @@ final class ControlProtocolLocalTurnChecks {
   private static void validateLocalTurnApprove(LocalTurnApprove approve) {
     requirePositiveId(true, approve.getExecutionId(), "localTurnControl.approve.executionId");
     String approvalId = approve.getApprovalId();
-    if (approvalId.isEmpty() || approvalId.getBytes(StandardCharsets.UTF_8).length > 256) {
+    if (approvalId.isEmpty()) {
       throw new ControlProtocolException(
           "localTurnControl.approve.approvalId must be 1..256 bytes");
     }
+    ControlProtocolFields.requireUtf8Text(
+        true, approvalId, "localTurnControl.approve.approvalId", 256, false);
     if (approve.getDecision() != LocalTurnApprove.Decision.ALLOW
         && approve.getDecision() != LocalTurnApprove.Decision.DENY) {
       throw new ControlProtocolException("localTurnControl.approve.decision must be ALLOW or DENY");
     }
-    if (approve.getReason().getBytes(StandardCharsets.UTF_8).length > 4096) {
-      throw new ControlProtocolException("localTurnControl.approve.reason exceeds 4096 bytes");
-    }
+    ControlProtocolFields.requireUtf8Text(
+        true, approve.getReason(), "localTurnControl.approve.reason", 4096, false);
   }
 
   private static void validateLocalLaunchAuthorization(

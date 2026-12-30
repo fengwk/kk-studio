@@ -1202,6 +1202,42 @@ class ControlProtocolCodecTest {
         () -> ControlProtocolCodec.decodeBinary(new byte[ControlFraming.MAX_MESSAGE_BYTES + 1]));
   }
 
+  @Test
+  void requiresDetailsBeforeMappingCompletedResult() {
+    var frame = ControlProtocolFixtures.completedEnvelope().toBuilder();
+    assertEquals(frame.build(), ControlProtocolCodec.decodeBinary(frame.build().toByteArray()));
+    frame.getCompletedBuilder().getResultBuilder().clearDetailsJson();
+    var error =
+        assertThrows(
+            ControlProtocolException.class,
+            () -> ControlProtocolCodec.decodeBinary(frame.build().toByteArray()));
+    assertEquals("completed.result.detailsJson is required", error.getMessage());
+  }
+
+  @Test
+  void acceptsBoundedNonUuidUpdateResultId() {
+    var frame =
+        Envelope.newBuilder().setMessageType(MessageType.UPDATE_RESULT).setEnvironmentId(9102L);
+    var result =
+        frame
+            .getUpdateResultBuilder()
+            .setPhase(UpdatePhase.UPDATE_ACCEPTED)
+            .setOperationId("x".repeat(256));
+    assertEquals(
+        frame.build(),
+        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(frame.build())));
+    result.clearOperationId();
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.decodeBinary(frame.build().toByteArray()));
+    for (String invalid : List.of(" ", "x".repeat(257))) {
+      result.setOperationId(invalid);
+      assertThrows(
+          ControlProtocolException.class,
+          () -> ControlProtocolCodec.decodeBinary(frame.build().toByteArray()));
+    }
+  }
+
   /** 结构缺字段、空 oneof body 和非法 capability/expectedFile 都必须拒绝。 */
   @Test
   void rejectsMissingStructureAndInvalidInvokeMetadata() {
@@ -1564,6 +1600,23 @@ class ControlProtocolCodecTest {
                                     .setDetailsJson("{}")
                                     .addContents(ControlProtocolFixtures.json("{"))))
                     .build()));
+  }
+
+  @Test
+  void requiresPositiveWireExpiry() {
+    var frame = uploadTicket(Map.of()).toBuilder();
+    assertEquals(
+        frame.build(),
+        ControlProtocolCodec.decodeBinary(ControlProtocolCodec.encodeBinary(frame.build())));
+    var put = frame.getResourceUploadTicketBuilder().getPresignedPutBuilder();
+    put.clearExpiresAtEpochMs();
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.decodeBinary(frame.build().toByteArray()));
+    put.setExpiresAtEpochMs(0);
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.decodeBinary(frame.build().toByteArray()));
   }
 
   /** 预签名 PUT 头部的上限按 UTF-8 字节计：Java 不放行 Daemon(Go) 会拒绝的非 ASCII 头部。 */

@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonConfigurationError;
 import fun.fengwk.kkstudio.platform.daemon.DaemonConfigurationStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServerTestSupport.FakeControlChannel;
@@ -62,6 +63,23 @@ class DaemonConnectionSessionConfigLifecycleTest {
     fixture.receive(channel, heartbeatEnvelope());
     assertEquals(2, channel.countOf(MessageType.ENVIRONMENT_CONFIG));
     assertEquals(4L, channel.lastEnvelope().getEnvironmentConfig().getVersion());
+  }
+
+  @Test
+  void readyLookupLogsOnlyStageAndExceptionType() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.openSession("ready-lookup-log");
+    fixture.configLookupFailure = new ControlProtocolException(ConfigLog.SECRET);
+    try (ConfigLog log = new ConfigLog()) {
+      fixture.receiveReady(channel);
+      assertEquals(
+          List.of(
+              "environment daemon ready environment config lookup for "
+                  + ENVIRONMENT_ID
+                  + " failed: ControlProtocolException"),
+          log.messages());
+      log.assertSafe();
+    }
   }
 
   @Test

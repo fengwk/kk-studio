@@ -158,6 +158,7 @@ class DaemonProtoMappingTest {
 
     EnvironmentCapabilityResult result = DaemonProtoMapping.toDomainResult(proto);
     assertEquals("call-1", result.callId());
+    assertEquals("{\"k\":1}", result.detailsJson());
     assertEquals(true, result.error());
     assertEquals(3, result.contents().size(), "empty content body is dropped");
     assertInstanceOf(TextResultContent.class, result.contents().get(0));

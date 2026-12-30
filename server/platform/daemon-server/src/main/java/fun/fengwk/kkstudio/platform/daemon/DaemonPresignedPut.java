@@ -48,19 +48,14 @@ public record DaemonPresignedPut(
                 "header name and value must not exceed " + MAX_HEADER_UTF8_BYTES + " UTF-8 bytes");
           }
         });
-    requireEpochMillis(expiresAtEpochMs, "expiresAtEpochMs");
+    if (expiresAtEpochMs <= 0) {
+      throw new IllegalArgumentException("expiresAtEpochMs must be positive");
+    }
   }
 
   private static String requireNonBlank(String value, String name) {
     if (value == null || value.isBlank()) {
       throw new IllegalArgumentException(name + " must not be blank");
-    }
-    return value;
-  }
-
-  private static long requireEpochMillis(long value, String name) {
-    if (value < 0) {
-      throw new IllegalArgumentException(name + " must not be negative");
     }
     return value;
   }
