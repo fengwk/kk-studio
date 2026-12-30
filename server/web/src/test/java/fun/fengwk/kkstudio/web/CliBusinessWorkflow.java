@@ -126,7 +126,7 @@ final class CliBusinessWorkflow {
             cli.workdir(),
             UUID.randomUUID().toString());
     verifyDeletePreview(
-        created.required("sessionId").asString(), created.required("threadId").asString());
+        created.required("sessionId").asString(), created.required("threadId").asString(), false);
   }
 
   private void sessionFlow(Long agent, String group) throws Exception {
@@ -156,7 +156,7 @@ final class CliBusinessWorkflow {
             readThreads(
                 cli.threadId().toString(), cli.controlId().toString(), thread, agent, workdir),
         () -> schedule(thread, agent),
-        () -> verifyDeletePreview(session, thread));
+        () -> verifyDeletePreview(session, thread, true));
   }
 
   private void renameAndMoveSession(String session, String group) throws Exception {
@@ -246,7 +246,7 @@ final class CliBusinessWorkflow {
           assertEquals(saved, item(cli.ok("schedule", "list").required("items"), "id", id));
           assertEquals(saved, cli.ok("schedule", "info", id));
         },
-        () -> verifyDeletePreview(session, thread));
+        () -> verifyDeletePreview(session, thread, true));
   }
 
   private void discover(EnvironmentId environment, Long agent) throws Exception {
@@ -457,12 +457,21 @@ final class CliBusinessWorkflow {
     assertEquals(List.of(), ids(get("/api/schedules"), "id"));
   }
 
-  private void verifyDeletePreview(String session, String thread) throws Exception {
+  private void verifyDeletePreview(String session, String thread, boolean owner) throws Exception {
     Path file = Files.writeString(cli.workdir().resolve("keep.txt"), "Keep host files");
     JsonNode before = treeItem("sessions", session);
-    JsonNode preview = cli.ok("thread", "branch", "delete", thread);
-    assertTrue(preview.required("confirmationRequired").asBoolean());
-    assertFalse(preview.has("confirmation"));
+    if (owner) {
+      JsonNode preview = cli.ok("thread", "branch", "delete", thread);
+      assertTrue(preview.required("confirmationRequired").asBoolean());
+      assertFalse(preview.has("confirmation"));
+      assertEquals(3, preview.size());
+      UUID request = UUID.fromString(preview.required("requestId").asString());
+      assertEquals("/confirm-cli/" + request, preview.required("confirmationPath").asString());
+      rejects(
+          "FORBIDDEN", "thread", "branch", "delete", thread, "--confirmation", request.toString());
+    } else {
+      rejects("FORBIDDEN", "thread", "branch", "delete", thread);
+    }
     var rejected =
         cli.run(
             "thread", "branch", "delete", thread, "--confirmation", UUID.randomUUID().toString());
