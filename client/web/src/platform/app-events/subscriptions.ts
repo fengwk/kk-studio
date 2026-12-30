@@ -1,3 +1,4 @@
+import { createUuid } from '@/shared/lib/uuid'
 import type {
   ApplicationEventClientMessage,
   ApplicationEventName,
@@ -6,11 +7,9 @@ import type {
   SnapshotRefMessage,
 } from '@/platform/app-events/protocol'
 import {
-  chatSpaceResumeVersion,
   createTreeRecoveryState,
   reduceTreeMessage,
   resetTreeRecoveryOnConnect,
-  startTreeRestart,
   type TreeRecoveryState,
 } from '@/platform/app-events/tree-recovery'
 
@@ -19,10 +18,11 @@ import { isCanonicalPositiveSigned64 } from '@/shared/lib/decimal'
 export interface ApplicationEventListener {
   /** Thread subscribe/reconnect 用当前缓存的真实 Entry head 续接。 */
   getAfterEntryId?: () => string | undefined
-  /** ChatSpace tree subscribe/reconnect 用当前已应用的 tree_version 续接。 */
-  getAfterTreeVersion?: () => string | undefined
+  /** Invalidates in-flight directory work on restart or disconnect. */
+  onSubscriptionReset?: () => void
   /** wire 订阅建立（首次与每次重连后都会触发）；cursor 是资源当前游标。 */
   onSubscribed?: (cursor: string) => void
+  onDirectorySubscribed?: () => void
   /** 资源事件：thread 为 snapshot/realtime，其他通知资源为 changed。 */
   onEvent?: (name: ApplicationEventName, data: unknown, cursor: string | undefined) => void
   /** 服务端要求整体替换为全量快照。 */
@@ -33,7 +33,7 @@ export interface ApplicationEventListener {
   onError?: (code: string, message: string) => void
 }
 
-type TreeResource = Extract<ApplicationEventResource, { kind: 'thread-tree' | 'chat-space-tree' }>
+type TreeResource = Extract<ApplicationEventResource, { kind: 'thread-tree' }>
 
 interface SubscriptionEntry {
   resource: ApplicationEventResource
@@ -43,6 +43,8 @@ interface SubscriptionEntry {
   /** listener -> refcount：同一 listener 重复 subscribe 也计真实引用。 */
   refs: Map<ApplicationEventListener, number>
   tree: TreeRecoveryState
+  directoryId?: string
+  directoryAcknowledged?: boolean
 }
 
 function resourceKey(resource: ApplicationEventResource): string {
@@ -50,7 +52,7 @@ function resourceKey(resource: ApplicationEventResource): string {
 }
 
 function isTreeResource(resource: ApplicationEventResource): resource is TreeResource {
-  return resource.kind === 'thread-tree' || resource.kind === 'chat-space-tree'
+  return resource.kind === 'thread-tree'
 }
 
 /**
@@ -81,6 +83,8 @@ export class SubscriptionRegistry {
     if (previous === 0 && entry.refs.size === 1) {
       // 首 ref：listener 已登记，此时才发首 subscribe（wire 响应可同步到达）。
       this.sendSubscribe(entry)
+    } else if (previous === 0 && entry.directoryAcknowledged) {
+      this.notifyListener(listener, (target) => target.onDirectorySubscribed?.())
     } else if (previous === 0 && !entry.suspended && entry.subscribedCursor !== null) {
       const cursor = entry.subscribedCursor
       this.notifyListener(listener, (target) => target.onSubscribed?.(cursor))
@@ -174,11 +178,12 @@ export class SubscriptionRegistry {
 
   restartResource(resource: Extract<ApplicationEventResource, { kind: 'chat-space-tree' }>): void {
     const entry = this.entries.get(resourceKey(resource))
-    if (entry == null || !startTreeRestart(entry.tree)) {
+    if (entry == null || !this.isReady()) {
       return
     }
+    this.resetDirectory(entry)
     if (!this.send({ type: 'unsubscribe', resource }) || !this.sendSubscribe(entry)) {
-      entry.tree.recovering = false
+      this.notifyListeners(entry, listener => listener.onError?.('TREE_SNAPSHOT_FAILED', 'Directory subscribe failed'))
     }
   }
 
@@ -186,6 +191,7 @@ export class SubscriptionRegistry {
   resetConnection(resubscribe: boolean): void {
     for (const entry of this.entries.values()) {
       entry.subscribedCursor = null
+      if (entry.resource.kind === 'chat-space-tree') this.resetDirectory(entry)
       resetTreeRecoveryOnConnect(entry.tree)
       if (resubscribe && !entry.suspended) {
         this.sendSubscribe(entry)
@@ -201,6 +207,27 @@ export class SubscriptionRegistry {
     }
     const entry = this.entries.get(resourceKey(message.resource))
     if (entry == null || entry.suspended) {
+      return
+    }
+
+    if ('subscriptionId' in message) {
+      if (message.subscriptionId !== entry.directoryId) return
+      if (message.type === 'subscribed') {
+        entry.directoryAcknowledged = true
+        this.notifyListeners(entry, listener => listener.onDirectorySubscribed?.())
+      } else if (message.type === 'resync') {
+        this.resetDirectory(entry)
+        this.notifyListeners(entry, listener => listener.onResync?.())
+      } else if (message.type === 'error') {
+        this.resetDirectory(entry)
+        this.notifyListeners(entry, listener => listener.onError?.(message.code, message.message))
+      } else if (entry.directoryAcknowledged) {
+        if (message.type === 'event') {
+          this.notifyListeners(entry, listener => listener.onEvent?.(message.name, message.data, undefined))
+        } else {
+          this.notifyListeners(entry, listener => listener.onSnapshotRef?.(message))
+        }
+      }
       return
     }
 
@@ -263,22 +290,32 @@ export class SubscriptionRegistry {
 
   private sendSubscribe(entry: SubscriptionEntry): boolean {
     entry.subscribedCursor = null
+    if (entry.resource.kind === 'chat-space-tree') {
+      this.resetDirectory(entry)
+      entry.directoryId = createUuid()
+      if (this.send({ type: 'subscribe', resource: entry.resource, subscriptionId: entry.directoryId })) return true
+      this.resetDirectory(entry)
+      return false
+    }
     const candidates = [...entry.refs.keys()]
     const afterEntryId = entry.resource.kind === 'thread'
       ? candidates.map((listener) => listener.getAfterEntryId?.()).find(isCanonicalPositiveSigned64)
-      : undefined
-    const afterTreeVersion = entry.resource.kind === 'chat-space-tree'
-      ? chatSpaceResumeVersion(entry.tree, candidates.map((listener) => listener.getAfterTreeVersion?.()).find(Boolean))
       : undefined
     return this.send({
       type: 'subscribe',
       resource: entry.resource,
       ...(afterEntryId == null ? {} : { afterEntryId }),
-      ...(afterTreeVersion == null ? {} : { afterTreeVersion }),
       ...(entry.resource.kind !== 'thread-tree' || entry.tree.projection == null
         ? {}
         : { afterTreeCursor: entry.tree.projection.cursor }),
     })
+  }
+
+  private resetDirectory(entry: SubscriptionEntry): void {
+    if (entry.directoryId == null) return
+    entry.directoryId = undefined
+    entry.directoryAcknowledged = false
+    this.notifyListeners(entry, listener => listener.onSubscriptionReset?.())
   }
 
   private notifyListeners(

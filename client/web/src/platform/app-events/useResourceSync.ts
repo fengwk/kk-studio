@@ -21,8 +21,8 @@ export interface ResourceSyncOptions {
   onSubscribed?: () => void
   /** Explicit recovery when a tree cursor cannot be resumed. */
   onResync?: () => void
-  /** Last applied ChatSpace tree cursor, used for bounded replay after reconnect. */
-  getAfterTreeVersion?: () => string | undefined
+  /** Invalidate in-flight directory recovery when its subscription ends. */
+  onSubscriptionReset?: () => void
   /**
    * 该资源的快照超出单帧预算：完整消息原样转发（Thread 带真实 version）。
    *
@@ -61,15 +61,15 @@ export function useResourceSync(
     }
     const target = (id == null ? { kind } : { kind, id }) as ApplicationEventResource
     const runSync = () => runResourceSync(optionsRef.current)
+    const onSubscribed = () => {
+      const current = optionsRef.current
+      if (current.syncOnSubscribed !== false) runResourceSync(current)
+      current.onSubscribed?.()
+    }
     return applicationEvents.subscribe(target, {
-      getAfterTreeVersion: () => optionsRef.current.getAfterTreeVersion?.(),
-      onSubscribed: () => {
-        const current = optionsRef.current
-        if (current.syncOnSubscribed !== false) {
-          runResourceSync(current)
-        }
-        current.onSubscribed?.()
-      },
+      onSubscriptionReset: () => optionsRef.current.onSubscriptionReset?.(),
+      onDirectorySubscribed: onSubscribed,
+      onSubscribed,
       onEvent: (name, data, cursor) => {
         const current = optionsRef.current
         if (current.syncOn?.(name, data)) {

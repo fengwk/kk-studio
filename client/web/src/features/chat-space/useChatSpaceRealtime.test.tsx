@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { ChatSpaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceTreeSnapshot } from '@/platform/app-events/chat-space-protocol'
 import { ApplicationEventProvider } from '@/platform/app-events'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { chatSpaceKeys } from './queries'
-import { useChatSpaceRealtime } from './useChatSpaceRealtime'
+import { useChatSpaceRealtime, useChatSpaceTrashRealtime } from './useChatSpaceRealtime'
 import { chatSpaceTreeQuery } from './chat-space-tree-query'
 
 const id = String
@@ -14,40 +14,31 @@ const spaceId = id(1)
 const treeResource = { kind: 'chat-space-tree', id: spaceId } as const
 const chatSpaceResource = { kind: 'chat-space', id: spaceId } as const
 const treeKey = chatSpaceKeys.tree(spaceId)
-const baseline: ChatSpaceTreeDTO = {
-  treeVersion: '10',
+const baseline: ChatSpaceTreeSnapshot = {
   groups: [{ id: id(2), parentId: null, name: 'Root', position: 0 }],
   sessions: [],
 }
+const named = (name: string) => ({ ...baseline, groups: [{ ...baseline.groups[0]!, name }] })
 const response = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 
-function setup(onAccessLost = vi.fn()) {
+type Channel = ReturnType<FakeApplicationEventChannelHarness['openLatest']>
+
+function setup(onAccessLost = vi.fn(), trashOpen = false) {
+  let sequence = 0
+  vi.spyOn(crypto, 'randomUUID').mockImplementation(() => clientId(++sequence) as ReturnType<Crypto['randomUUID']>)
   const channels = new FakeApplicationEventChannelHarness()
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const fetchMock = vi.fn(async () => response(baseline))
   vi.stubGlobal('fetch', fetchMock)
   function ChatSpace({ activeSpaceId }: { activeSpaceId: string }) {
     const realtime = useChatSpaceRealtime(activeSpaceId, onAccessLost)
+    useChatSpaceTrashRealtime(activeSpaceId, trashOpen, onAccessLost)
     const tree = useQuery(chatSpaceTreeQuery(activeSpaceId))
     return <><div>{tree.data?.groups[0]?.name}</div>{realtime.snapshotRecoveryFailed && <button type="button" aria-busy={realtime.snapshotRecoveryLoading || undefined} onClick={realtime.retrySnapshotRecovery}>Retry snapshot</button>}</>
   }
   const view = (activeSpaceId: string) => <QueryClientProvider client={query}><ApplicationEventProvider channelFactory={channels.factory}><ChatSpace activeSpaceId={activeSpaceId} /></ApplicationEventProvider></QueryClientProvider>
   const { rerender } = render(view(spaceId))
   return { channels, fetchMock, onAccessLost, query, switchSpace: (nextSpaceId: string) => rerender(view(nextSpaceId)) }
-}
-
-function connect(channels: FakeApplicationEventChannelHarness) {
-  const socket = channels.latest!
-  act(() => {
-    socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
-    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: chatSpaceResource })
-    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource })
-    socket.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
-    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '10' })
-    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '10', data: baseline })
-  })
-  return socket
 }
 
 function open(channels: FakeApplicationEventChannelHarness) {
@@ -60,271 +51,168 @@ function open(channels: FakeApplicationEventChannelHarness) {
   return socket
 }
 
-const fail = { type: 'error', resource: treeResource, code: 'TREE_SNAPSHOT_FAILED', message: 'authoritative tree snapshot failed' } as const
+const subscription = (socket: Channel) => socket.sentMessages()
+  .filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree').at(-1)
+const scope = (subscriptionId: string) => ({ resource: treeResource, subscriptionId: clientId(Number(subscriptionId)) })
+const ack = (socket: Channel, subscriptionId: string) => socket.emitServer({ type: 'subscribed', ...scope(subscriptionId) })
+const snapshot = (socket: Channel, subscriptionId: string, data = baseline) =>
+  socket.emitServer({ type: 'event', ...scope(subscriptionId), name: 'snapshot', data })
+const ref = (socket: Channel, subscriptionId: string) => socket.emitServer({ type: 'snapshot-ref', ...scope(subscriptionId) })
+const delta = (socket: Channel, subscriptionId: string, name: string) => socket.emitServer({
+  type: 'event', ...scope(subscriptionId), name: 'delta', data: { ...named(name), removedGroupIds: [], removedSessionIds: [] },
+})
 
-function emitDelta(socket: ReturnType<FakeApplicationEventChannelHarness['openLatest']>, cursor: string, fromCursor: string, name: string) {
-  socket.emitRawServer(JSON.stringify({
-    type: 'event', resource: treeResource, name: 'delta', cursor,
-    data: { fromCursor, groups: [{ ...baseline.groups[0]!, name }], sessions: [], removedGroupIds: [], removedSessionIds: [] },
-  }))
+function connect(channels: FakeApplicationEventChannelHarness) {
+  const socket = open(channels)
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('2') })
+  act(() => { ack(socket, '2'); snapshot(socket, '2') })
+  return socket
 }
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
-it('keeps a one-minute idle directory on its baseline and applies deltas without tree GETs', async () => {
+it('only invalidates open trash on its own hints and removes cached trash on demotion', () => {
+  const { channels, query, onAccessLost } = setup(vi.fn(), true)
+  const socket = connect(channels)
+  const resource = { kind: 'chat-space-trash', id: spaceId } as const
+  const key = [...chatSpaceKeys.space(spaceId), 'trash']
+  expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource })
+  query.setQueryData(key, ['sensitive'])
+  act(() => socket.emitServer({ type: 'event', resource: chatSpaceResource, name: 'changed', data: {} }))
+  expect(query.getQueryState(key)?.isInvalidated).toBe(false)
+  act(() => socket.emitServer({ type: 'event', resource, name: 'changed', data: {} }))
+  expect(query.getQueryState(key)?.isInvalidated).toBe(true)
+  act(() => socket.emitServer({ type: 'error', resource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }))
+  expect(query.getQueryData(key)).toBeUndefined()
+  expect(query.getQueryData(treeKey)).toEqual(baseline)
+  expect(onAccessLost).toHaveBeenCalledOnce()
+})
+
+it('keeps an idle baseline and applies active ID deltas without HTTP', async () => {
   vi.useFakeTimers()
   const { channels, fetchMock, query } = setup()
   const socket = connect(channels)
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(baseline)
-  expect(fetchMock).not.toHaveBeenCalled()
-
+  expect(query.getQueryData(treeKey)).toEqual(baseline)
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
-  expect(fetchMock).not.toHaveBeenCalled()
-
-  act(() => emitDelta(socket, '11', '10', 'Renamed'))
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual({
-    ...baseline, treeVersion: '11', groups: [{ ...baseline.groups[0]!, name: 'Renamed' }],
-  })
+  act(() => delta(socket, '2', 'Renamed'))
+  expect(query.getQueryData(treeKey)).toEqual(named('Renamed'))
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
-it('restarts from a cursorless subscription when a delta does not continue the local cursor', () => {
-  const { channels, fetchMock } = setup()
-  const socket = connect(channels)
-  act(() => emitDelta(socket, '12', '8', 'Must not apply'))
-  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
-  const subscriptions = socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree')
-  expect(subscriptions).toHaveLength(2)
-  expect(subscriptions.at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
-  expect(fetchMock).not.toHaveBeenCalled()
-})
-
-// Keep the first GET open so both versionless hints arrive before it settles.
-it('coalesces two in-flight snapshot refs into one follow-up GET', async () => {
+it('resubscribes when the local baseline is lost, and rejects stale ack, snapshot and delta frames', () => {
   const { channels, fetchMock, query } = setup()
   const socket = connect(channels)
-  const first = { ...baseline, treeVersion: '11' }
-  const newest = { ...baseline, treeVersion: '12' }
-  let resolveRead!: (response: Response) => void
-  fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveRead = resolve }))
-    .mockResolvedValueOnce(response(newest))
-
   act(() => {
-    socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
-    socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
-    socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
+    query.removeQueries({ queryKey: treeKey })
+    delta(socket, '2', 'No baseline')
   })
-  expect(fetchMock).toHaveBeenCalledTimes(1)
-  await act(async () => { resolveRead(response(first)) })
-
-  expect(fetchMock).toHaveBeenCalledTimes(2)
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(newest)
+  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('3') })
+  act(() => { ack(socket, '2'); snapshot(socket, '2', named('Old')) })
+  expect(query.getQueryData(treeKey)).toBeUndefined()
+  act(() => {
+    ack(socket, '3')
+    snapshot(socket, '3', named('Fresh'))
+    delta(socket, '2', 'Old delta')
+  })
+  expect(query.getQueryData(treeKey)).toEqual(named('Fresh'))
+  expect(fetchMock).not.toHaveBeenCalled()
 })
 
-// Let the mock resolve after cancellation to exercise the guard against stale writes and queued reads.
-it('discards an in-flight snapshot and queued hint when switching spaces', async () => {
+it('coalesces snapshot refs into one follow-up GET and does not apply deltas in HTTP mode', async () => {
+  const { channels, fetchMock, query } = setup()
+  const socket = connect(channels)
+  let resolveRead!: (response: Response) => void
+  fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveRead = resolve }))
+    .mockResolvedValueOnce(response(named('Newest')))
+  act(() => { ref(socket, '2'); ref(socket, '2'); ref(socket, '2'); delta(socket, '2', 'Must ignore') })
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(query.getQueryData(treeKey)).toEqual(baseline)
+  await act(async () => { resolveRead(response(named('Stale'))) })
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  expect(query.getQueryData(treeKey)).toEqual(named('Newest'))
+})
+
+it('aborts and ignores a late HTTP read across same-connection resubscribe', async () => {
+  const { channels, fetchMock, query } = setup()
+  const socket = connect(channels)
+  let resolveRead!: (response: Response) => void
+  fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveRead = resolve }))
+  act(() => {
+    ref(socket, '2')
+    ref(socket, '2')
+    socket.emitServer({ type: 'resync', ...scope('2') })
+    ack(socket, '3')
+    snapshot(socket, '3', named('Fresh'))
+  })
+  await act(async () => { resolveRead(response(named('Late HTTP'))) })
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(query.getQueryData(treeKey)).toEqual(named('Fresh'))
+})
+
+it('rejects a late HTTP read immediately on disconnect, then takes the full snapshot on reconnect', async () => {
+  vi.useFakeTimers()
+  const { channels, fetchMock, query } = setup()
+  const socket = connect(channels)
+  let resolveRead!: (response: Response) => void
+  fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveRead = resolve }))
+  act(() => { ref(socket, '2'); socket.fail() })
+  await act(async () => { resolveRead(response(named('Late HTTP'))) })
+  expect(query.getQueryData(treeKey)).toEqual(baseline)
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+  const next = open(channels)
+  expect(next).not.toBe(socket)
+  expect(subscription(next)).toEqual({ type: 'subscribe', ...scope('3') })
+  act(() => { ack(next, '3'); snapshot(next, '3', named('Reconnected')) })
+  expect(query.getQueryData(treeKey)).toEqual(named('Reconnected'))
+})
+
+it('discards in-flight and queued reads on space switch', async () => {
   const { channels, fetchMock, query, switchSpace } = setup()
   const socket = connect(channels)
   let resolveRead!: (response: Response) => void
   fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveRead = resolve }))
-
-  act(() => {
-    socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
-    socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
-  })
+  act(() => { ref(socket, '2'); ref(socket, '2') })
+  switchSpace(id(3))
+  await act(async () => { resolveRead(response(named('Late HTTP'))) })
   expect(fetchMock).toHaveBeenCalledTimes(1)
-  const nextSpaceId = id(3)
-  switchSpace(nextSpaceId)
-  await act(async () => { resolveRead(response({ ...baseline, treeVersion: '11' })) })
-
-  expect(fetchMock).toHaveBeenCalledTimes(1)
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(baseline)
-  expect(query.getQueryData(chatSpaceKeys.tree(nextSpaceId))).toBeUndefined()
+  expect(query.getQueryData(treeKey)).toEqual(baseline)
+  expect(query.getQueryData(chatSpaceKeys.tree(id(3)))).toBeUndefined()
 })
 
-// A WebSocket snapshot arriving during the retry read cancels it and stays authoritative.
-it('surfaces snapshot-ref HTTP failures, retries by resubscribing, and never replaces a newer snapshot', async () => {
+it.each(['projection', 'HTTP'] as const)('recovers from %s snapshot failure by resubscribing', async failure => {
   const { channels, fetchMock, query } = setup()
-  const socket = connect(channels)
-  fetchMock.mockRejectedValueOnce(new Error('HTTP recovery failed'))
-  act(() => socket.emitServer({ type: 'snapshot-ref', resource: treeResource }))
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Retry snapshot' })).toBeInTheDocument())
-  expect(fetchMock).toHaveBeenCalledTimes(1)
+  const socket = failure === 'projection' ? open(channels) : connect(channels)
+  if (failure === 'projection') {
+    act(() => socket.emitServer({ type: 'error', ...scope('2'), code: 'TREE_SNAPSHOT_FAILED', message: 'Failed' }))
+  } else {
+    fetchMock.mockRejectedValueOnce(new Error('HTTP recovery failed'))
+    act(() => ref(socket, '2'))
+  }
+  const retry = await screen.findByRole('button', { name: 'Retry snapshot' })
+  expect(query.getQueryData(treeKey)).toBeUndefined()
+  fireEvent.click(retry)
+  expect(retry).toHaveAttribute('aria-busy', 'true')
+  expect(subscription(socket)).toEqual({ type: 'subscribe', ...scope('3') })
+  act(() => { ack(socket, '3'); snapshot(socket, '3') })
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull())
+  expect(query.getQueryData(treeKey)).toEqual(baseline)
+})
 
-  let resolveRead: ((response: Response) => void) | undefined
+it.each(['directory', 'metadata'] as const)('clears the directory and discards late reads on %s access loss', async kind => {
+  const { channels, fetchMock, query, onAccessLost } = setup()
+  const socket = connect(channels)
+  let resolveRead!: (response: Response) => void
   fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveRead = resolve }))
-  fireEvent.click(screen.getByRole('button', { name: 'Retry snapshot' }))
-  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
-  expect(socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree').at(-1))
-    .toEqual({ type: 'subscribe', resource: treeResource })
-  const newest: ChatSpaceTreeDTO = { ...baseline, treeVersion: '12', groups: [{ ...baseline.groups[0]!, name: 'Newest' }] }
   act(() => {
-    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '12' })
-    socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
+    ref(socket, '2')
+    socket.emitServer({
+      type: 'error', ...(kind === 'directory' ? scope('2') : { resource: chatSpaceResource }),
+      code: 'RESOURCE_NOT_FOUND', message: 'Not found',
+    })
   })
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-  act(() => {
-    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '12', data: newest })
-  })
-  await act(async () => { resolveRead?.(response(baseline)) })
-
-  await waitFor(() => expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(newest))
-  expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull()
-  expect(fetchMock).toHaveBeenCalledTimes(2)
-})
-
-it('recovers from a failed initial tree subscription by resubscribing without a stale cursor', async () => {
-  const { channels, query } = setup()
-  const socket = open(channels)
-  act(() => socket.emitServer(fail))
-  const retry = await screen.findByRole('button', { name: 'Retry snapshot' })
-  fireEvent.click(retry)
-  expect(retry).toHaveAttribute('aria-busy', 'true')
-  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
-  const subscriptions = socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree')
-  expect(subscriptions).toHaveLength(2)
-  expect(subscriptions.at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
-  act(() => {
-    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '10' })
-    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '10', data: baseline })
-  })
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull())
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(baseline)
-  expect(screen.getByText('Root')).toBeInTheDocument()
-})
-
-it('recovers from a failed gap restart by resubscribing without a stale cursor', async () => {
-  const { channels, query } = setup()
-  const socket = connect(channels)
-  act(() => emitDelta(socket, '12', '8', 'gap'))
-  const subscriptions = () => socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree')
-  expect(subscriptions()).toHaveLength(2)
-  act(() => socket.emitServer(fail))
-  const retry = await screen.findByRole('button', { name: 'Retry snapshot' })
-  fireEvent.click(retry)
-  expect(retry).toHaveAttribute('aria-busy', 'true')
-  expect(subscriptions()).toHaveLength(3)
-  expect(subscriptions().at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
-  const next: ChatSpaceTreeDTO = { ...baseline, treeVersion: '14', groups: [{ ...baseline.groups[0]!, name: 'Recovered' }] }
-  act(() => {
-    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '14' })
-    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '14', data: next })
-  })
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull())
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(next)
-})
-
-it('retries a failed oversized-snapshot HTTP read by resubscribing', async () => {
-  const { channels, fetchMock, query } = setup()
-  const socket = connect(channels)
-  fetchMock.mockRejectedValueOnce(new Error('HTTP recovery failed'))
-  act(() => socket.emitServer({ type: 'snapshot-ref', resource: treeResource }))
-  const retry = await screen.findByRole('button', { name: 'Retry snapshot' })
-  expect(fetchMock).toHaveBeenCalledTimes(1)
-  const updated: ChatSpaceTreeDTO = { ...baseline, treeVersion: '12', groups: [{ ...baseline.groups[0]!, name: 'Refetched' }] }
-  fetchMock.mockResolvedValueOnce(response(updated))
-  fireEvent.click(retry)
-  expect(retry).toHaveAttribute('aria-busy', 'true')
-  expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: treeResource })
-  expect(socket.sentMessages().filter(message => message.type === 'subscribe' && message.resource.kind === 'chat-space-tree').at(-1))
-    .toEqual({ type: 'subscribe', resource: treeResource })
-  act(() => {
-    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '12' })
-    socket.emitServer({ type: 'snapshot-ref', resource: treeResource })
-  })
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
-  await waitFor(() => expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(updated))
-  expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull()
-  expect(screen.getByText('Refetched')).toBeInTheDocument()
-})
-
-it('clears a directory snapshot failure when reconnect subscription is acknowledged', async () => {
-  const { channels, query } = setup()
-  const socket = connect(channels)
-  act(() => socket.emitServer(fail))
-  await screen.findByRole('button', { name: 'Retry snapshot' })
-  act(() => socket.fail())
-  await waitFor(() => expect(channels.channels.length).toBe(2), { timeout: 2000 })
-  const next = channels.latest!
-  act(() => {
-    next.open()
-    next.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
-    next.emitServer({ type: 'subscribed', resource: chatSpaceResource, cursor: '0' })
-  })
-  expect(next.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource, afterTreeVersion: '10' })
-  act(() => next.emitServer({ type: 'subscribed', resource: treeResource, cursor: '10' }))
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry snapshot' })).toBeNull())
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(baseline)
-})
-
-it('reports lost membership on a per-space resource error', () => {
-  const { channels, onAccessLost } = setup()
-  const socket = channels.latest!
-  act(() => {
-    socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(9), heartbeatIntervalMillis: '60000' })
-    socket.emitServer({ type: 'error', resource: chatSpaceResource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' })
-  })
+  expect(query.getQueryData(treeKey)).toBeUndefined()
+  await act(async () => { resolveRead(response(named('Late HTTP'))) })
   expect(onAccessLost).toHaveBeenCalledOnce()
-})
-
-it('keeps QueryCache authoritative when a confirmed write advances treeVersion ahead of an in-flight HTTP recovery', async () => {
-  const { channels, fetchMock, query } = setup()
-  const socket = connect(channels)
-  let resolveStaleHttp!: (res: Response) => void
-  fetchMock.mockImplementationOnce(() => new Promise<Response>(resolve => { resolveStaleHttp = resolve }))
-
-  act(() => socket.emitServer({ type: 'snapshot-ref', resource: treeResource }))
-  expect(fetchMock).toHaveBeenCalledTimes(1)
-
-  // Confirmed rename advances QueryCache to version 11 before the in-flight v10 HTTP snapshot settles.
-  const renamed: ChatSpaceTreeDTO = {
-    ...baseline,
-    treeVersion: '11',
-    groups: [{ ...baseline.groups[0]!, name: 'Renamed' }],
-  }
-  act(() => { query.setQueryData(treeKey, renamed) })
-  await act(async () => { resolveStaleHttp(response(baseline)) })
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(renamed)
-
-  // The matching 10->11 delta is idempotently ignored, and 11->12 applies seamlessly without restarting the stream.
-  act(() => emitDelta(socket, '11', '10', 'Renamed'))
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(renamed)
-  act(() => emitDelta(socket, '12', '11', 'Renamed Again'))
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual({
-    ...baseline,
-    treeVersion: '12',
-    groups: [{ ...baseline.groups[0]!, name: 'Renamed Again' }],
-  })
-  expect(socket.sentMessages().filter(m => m.type === 'unsubscribe')).toHaveLength(0)
-
-  // Reconnect resumes from the authoritative QueryCache version ('12').
-  act(() => socket.fail())
-  await waitFor(() => expect(channels.channels.length).toBe(2), { timeout: 2000 })
-  const reconnected = channels.latest!
-  act(() => {
-    reconnected.open()
-    reconnected.emitServer({ type: 'connected', eventNodeId: clientId(8), connectionId: clientId(10), heartbeatIntervalMillis: '60000' })
-  })
-  expect(reconnected.sentMessages()).toContainEqual({ type: 'subscribe', resource: treeResource, afterTreeVersion: '12' })
-})
-
-it('accepts an older baseline snapshot only after an explicit gap restart when cache has not advanced', () => {
-  const { channels, query } = setup()
-  const socket = connect(channels)
-  act(() => emitDelta(socket, '13', '8', 'gap'))
-  const subscriptions = socket.sentMessages().filter(m => m.type === 'subscribe' && m.resource.kind === 'chat-space-tree')
-  expect(subscriptions).toHaveLength(2)
-  expect(subscriptions.at(-1)).toEqual({ type: 'subscribe', resource: treeResource })
-
-  const rebuilt: ChatSpaceTreeDTO = {
-    ...baseline,
-    treeVersion: '4',
-    groups: [{ ...baseline.groups[0]!, name: 'Rebuilt' }],
-  }
-  act(() => {
-    socket.emitServer({ type: 'subscribed', resource: treeResource, cursor: '4' })
-    socket.emitServer({ type: 'event', resource: treeResource, name: 'snapshot', cursor: '4', data: rebuilt })
-  })
-  expect(query.getQueryData<ChatSpaceTreeDTO>(treeKey)).toEqual(rebuilt)
+  expect(query.getQueryData(treeKey)).toBeUndefined()
 })

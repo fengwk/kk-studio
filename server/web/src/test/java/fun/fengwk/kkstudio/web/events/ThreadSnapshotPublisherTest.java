@@ -24,7 +24,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -34,14 +33,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 class ThreadSnapshotPublisherTest {
 
-  private static final UUID THREAD = UUID.fromString("00000000-0000-0000-0000-000000000001");
-  private static final UUID BASE = UUID.fromString("00000000-0000-0000-0000-000000000002");
-  private static final UUID HEAD = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final Long THREAD = 1L;
+  private static final Long BASE = 2L;
+  private static final Long HEAD = 3L;
 
   @Test
   void activatedSubscribersWithSameCursorShareOneProjectionAndReceiveSameVersionUpdates() {
     Queue<Runnable> tasks = new ArrayDeque<>();
-    List<List<UUID>> requestedCursors = new ArrayList<>();
+    List<List<Long>> requestedCursors = new ArrayList<>();
     AtomicInteger deliveries = new AtomicInteger();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
@@ -73,7 +72,7 @@ class ThreadSnapshotPublisherTest {
   void fullRefreshDuringProjectionFencesOldBatchAndReadsLatestHead() throws InterruptedException {
     CountDownLatch firstProjectionStarted = new CountDownLatch(1);
     CountDownLatch continueFirstProjection = new CountDownLatch(1);
-    List<List<UUID>> requestedCursors = new ArrayList<>();
+    List<List<Long>> requestedCursors = new ArrayList<>();
     List<String> deliveredHeads = new ArrayList<>();
     CountDownLatch delivered = new CountDownLatch(1);
     var executor = Executors.newSingleThreadExecutor();
@@ -241,7 +240,7 @@ class ThreadSnapshotPublisherTest {
   @Test
   void rejectedDeliveryKeepsTheSubscriberCursorAtItsPreviousEntry() {
     Queue<Runnable> tasks = new ArrayDeque<>();
-    List<List<UUID>> requestedCursors = new ArrayList<>();
+    List<List<Long>> requestedCursors = new ArrayList<>();
     AtomicInteger deliveries = new AtomicInteger();
     ThreadSnapshotPublisher publisher =
         new ThreadSnapshotPublisher(
@@ -367,7 +366,7 @@ class ThreadSnapshotPublisherTest {
     scheduler.shutdownNow();
   }
 
-  private static HarnessThreadSnapshotDTO snapshot(UUID headEntryId) {
+  private static HarnessThreadSnapshotDTO snapshot(Long headEntryId) {
     HarnessThreadDTO thread = new HarnessThreadDTO();
     thread.setThreadId(THREAD.toString());
     thread.setHeadEntryId(headEntryId == null ? null : headEntryId.toString());

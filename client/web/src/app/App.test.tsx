@@ -75,13 +75,12 @@ function connect(socket: FakeApplicationEventChannel, connectionId = clientId(2)
     const resource = message.resource
     if (resource.kind === 'chat-spaces') {
       socket.emitServer({ type: 'subscribed', resource, cursor: '0' })
-    } else if (resource.kind === 'chat-space-tree') {
-      const snapshot = resource.id === chatSpaceTreeResource.id ? tree : emptyTree
-      socket.emitServer({ type: 'subscribed', resource, cursor: snapshot.treeVersion })
-      if (message.afterTreeVersion == null) {
-        socket.emitServer({ type: 'event', resource, name: 'snapshot', cursor: snapshot.treeVersion, data: snapshot })
-        baselines.add(resource.id)
-      }
+    } else if (resource.kind === 'chat-space-tree' && message.subscriptionId != null) {
+      const { groups, sessions } = resource.id === chatSpaceTreeResource.id ? tree : emptyTree
+      const subscription = { resource, subscriptionId: message.subscriptionId }
+      socket.emitServer({ type: 'subscribed', ...subscription })
+      socket.emitServer({ type: 'event', ...subscription, name: 'snapshot', data: { groups, sessions } })
+      baselines.add(resource.id)
     }
   }
   const previousOnSend = socket.onSend

@@ -6,6 +6,7 @@ const decode = (frame: unknown) => decodeServerMessage(JSON.stringify(frame))
 
 describe('ChatSpace event frames', () => {
   it.each([
+    [{ kind: 'chat-space-trash', id: spaceId } as const satisfies ApplicationEventChatSpaceResource],
     [{ kind: 'chat-space', id: spaceId } as const satisfies ApplicationEventChatSpaceResource],
     [{ kind: 'chat-spaces' } as const satisfies ApplicationEventChatSpaceResource],
   ])('accepts changed with empty data and no cursor', (resource) => {

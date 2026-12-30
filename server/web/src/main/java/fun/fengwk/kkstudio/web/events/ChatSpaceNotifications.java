@@ -15,6 +15,7 @@ import java.util.function.Consumer;
 final class ChatSpaceNotifications implements SmartInitializingSingleton {
   static final String CHANNEL = "chat_space_changed";
 
+  private final NotificationInvalidationHub trash = new NotificationInvalidationHub();
   private final NotificationInvalidationHub spaces = new NotificationInvalidationHub();
   private final NotificationInvalidationHub lists = new NotificationInvalidationHub();
   private NotificationBus notificationBus;
@@ -26,7 +27,13 @@ final class ChatSpaceNotifications implements SmartInitializingSingleton {
 
   @Override
   public void afterSingletonsInstantiated() {
+    notificationBus.subscribe(
+        "chat_space_trash_changed", trash::onNotification, trash::broadcastResync);
     notificationBus.subscribe(CHANNEL, this::onNotification, this::onResync);
+  }
+
+  Runnable subscribeTrash(Long spaceId, Consumer<NotificationInvalidationSource.Event> consumer) {
+    return trash.subscribe(spaceId, consumer);
   }
 
   Runnable subscribeSpace(Long spaceId, Consumer<NotificationInvalidationSource.Event> consumer) {

@@ -12,6 +12,7 @@ const interactionsResource = { kind: 'interactions' } as const
 const environmentsResource = { kind: 'environments' } as const
 const chatSpaceResource = { kind: 'chat-space', id: THREAD_ID } as const
 const chatSpaceTreeResource = { kind: 'chat-space-tree', id: THREAD_ID } as const
+const directory = { resource: chatSpaceTreeResource, subscriptionId: '00000000-0000-4000-8000-000000000007' }
 const chatSpacesResource = { kind: 'chat-spaces' } as const
 const EVENT_NODE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const CONNECTION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -348,33 +349,33 @@ describe('decodeServerMessage', () => {
 
   it('decodes versioned ChatSpace tree snapshots and rejects cursor mismatches', () => {
     // The production NON_NULL mapper omits the root group's parent and a root session’s group.
-    const data = { treeVersion: '7', groups: [{ id: THREAD_ID, name: 'Root', position: 0 }],
+    const data = { groups: [{ id: THREAD_ID, name: 'Root', position: 0 }],
       sessions: [{ workspaceMode: 'EXISTING', id: SESSION_ID, position: 0, title: 'Session', threads: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }] }
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7',
-    }))).toEqual({ type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '7' })
+      type: 'event', ...directory, name: 'snapshot', data,
+    }))).toEqual({ type: 'event', ...directory, name: 'snapshot', data })
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data, cursor: '6',
-    }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+      type: 'event', ...directory, name: 'snapshot', data, cursor: '6',
+    }))).toBeNull()
     for (const sessions of [
       [{ ...data.sessions[0], workspaceMode: 'MANAGED', cwd: '/unexpected' }],
       [{ ...data.sessions[0], workspaceMode: 'EXISTING', cwd: null }],
       [{ id: SESSION_ID, position: 0, title: 'Session', threads: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }],
     ]) {
       expect(decodeServerMessage(JSON.stringify({
-        type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { ...data, sessions }, cursor: '7',
-      }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+        type: 'event', ...directory, name: 'snapshot', data: { ...data, sessions },
+      }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     }
     const frame = (sessions: unknown[]) => JSON.stringify({
-      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', cursor: '7',
+      type: 'event', ...directory, name: 'snapshot',
       data: { ...data, sessions },
     })
     expect(decodeServerMessage(frame([{ ...data.sessions[0], workspaceMode: 'UNKNOWN' }])))
-      .toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+      .toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     expect(decodeServerMessage(frame([{
       ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null,
       threads: [{ id: THREAD_ID, title: 'Main' }],
-    }]))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+    }]))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
     expect(decodeServerMessage(frame([{
       ...data.sessions[0], workspaceMode: 'MANAGED', cwd: null,
       threads: [{ id: THREAD_ID, title: 'Main', cwd: '/managed/worktree' }],
@@ -384,8 +385,8 @@ describe('decodeServerMessage', () => {
       sessions: [{ id: SESSION_ID, position: 0, title: 'Session', branches: [], cwd: '/work', environmentId: ENVIRONMENT_ID, createdByUserId: THREAD_ID }],
     }
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: legacyBranches, cursor: '7',
-    }))).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
+      type: 'event', ...directory, name: 'snapshot', data: legacyBranches,
+    }))).toEqual({ ...invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'), subscriptionId: '00000000-0000-4000-8000-000000000007' })
   })
 
   it('decodes execution-tree baselines and deltas with opaque cursors', () => {
@@ -455,8 +456,8 @@ describe('decodeServerMessage', () => {
 
   it('decodes resync frames', () => {
     expect(
-      decodeServerMessage(JSON.stringify({  type: 'resync', resource: chatSpaceTreeResource })),
-    ).toEqual({ type: 'resync', resource: chatSpaceTreeResource })
+      decodeServerMessage(JSON.stringify({  type: 'resync', ...directory })),
+    ).toEqual({ type: 'resync', ...directory })
     expect(
       decodeServerMessage(JSON.stringify({  type: 'resync', resource: treeResource })),
     ).toEqual({ type: 'resync', resource: treeResource })
@@ -519,17 +520,10 @@ describe('decodeServerMessage', () => {
     })
     // 载荷值（错误值 987654321 与其它业务字段）不会进入报文。
     expect(JSON.stringify(message)).not.toContain('987654321')
-    // cursor 值不合法、data 形状不合法同样属于资源级错误。
     expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '3' }, cursor: '4',
+      type: 'event', ...directory, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '3' },
     }))).toEqual({
-      type: 'error', resource: chatSpaceTreeResource, code: INVALID_EVENT_PAYLOAD,
-      message: 'received an invalid chat-space-tree snapshot payload for this resource',
-    })
-    expect(decodeServerMessage(JSON.stringify({
-      type: 'event', resource: chatSpaceTreeResource, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '03' }, cursor: '03',
-    }))).toEqual({
-      type: 'error', resource: chatSpaceTreeResource, code: INVALID_EVENT_PAYLOAD,
+      type: 'error', ...directory, code: INVALID_EVENT_PAYLOAD,
       message: 'received an invalid chat-space-tree snapshot payload for this resource',
     })
   })
@@ -617,24 +611,7 @@ describe('decodeServerMessage', () => {
       name: 'realtime',
       data: { type: 'MODEL_DELTA', threadId: THREAD_ID, sequence: 1 },
     })
-    expect(
-      decodeServerMessage(
-        JSON.stringify({
-          
-          type: 'event',
-          resource: chatSpaceTreeResource,
-          name: 'snapshot',
-          data: { groups: [], sessions: [], treeVersion: '3' },
-          cursor: '3',
-        }),
-      ),
-    ).toEqual({
-      type: 'event',
-      resource: chatSpaceTreeResource,
-      name: 'snapshot',
-      data: { groups: [], sessions: [], treeVersion: '3' },
-      cursor: '3',
-    })
+
   })
 
   it('decodes only the public unconfirmed execution summary', () => {
@@ -795,13 +772,6 @@ describe('decodeServerMessage', () => {
         JSON.stringify({ ...threadBase, name: 'unknown_event', data: { version: '3' }, cursor: '3' }),
       ),
     ).toBeNull()
-    // 目录版本必须为规范十进制。
-    const directoryBase = {  type: 'event', resource: chatSpaceTreeResource }
-    expect(
-      decodeServerMessage(
-        JSON.stringify({ ...directoryBase, name: 'snapshot', data: { groups: [], sessions: [], treeVersion: '01' }, cursor: '01' }),
-      ),
-    ).toEqual(invalidPayload(chatSpaceTreeResource, 'chat-space-tree', 'snapshot'))
     // realtime data 必须是 JSON 对象（字符串/数组/数字拒绝）。
     expect(
       decodeServerMessage(
@@ -890,7 +860,7 @@ describe('decodeServerMessage', () => {
         JSON.stringify({
           
           type: 'event',
-          resource: chatSpaceTreeResource,
+          ...directory,
           name: 'realtime',
           data: { type: 'MODEL_DELTA' },
         }),
@@ -1086,10 +1056,10 @@ describe('backend wire samples', () => {
 
   it('decodes the backend resync frame', () => {
     const raw =
-      `{"type":"resync","resource":{"kind":"chat-space-tree","id":"${THREAD_ID}"}}`
+      `{"type":"resync","resource":{"kind":"chat-space-tree","id":"${THREAD_ID}"},"subscriptionId":"00000000-0000-4000-8000-000000000007"}`
     expect(decodeServerMessage(raw)).toEqual({
       type: 'resync',
-      resource: { kind: 'chat-space-tree', id: THREAD_ID },
+      ...directory,
     })
   })
 

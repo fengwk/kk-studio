@@ -47,6 +47,7 @@ final class ApplicationEventHub implements AutoCloseable {
     THREAD_TREE,
     CHAT_SPACE,
     CHAT_SPACE_TREE,
+    CHAT_SPACE_TRASH,
     CHAT_SPACES,
     ACTOR_THREADS,
     INTERACTIONS,
@@ -68,6 +69,7 @@ final class ApplicationEventHub implements AutoCloseable {
       return kind == ResourceKind.THREAD
           || kind == ResourceKind.THREAD_TREE
           || kind == ResourceKind.CHAT_SPACE
+          || kind == ResourceKind.CHAT_SPACE_TRASH
           || kind == ResourceKind.CHAT_SPACE_TREE;
     }
   }
@@ -87,7 +89,6 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.EnvironmentChanged,
           Signal.ChatSpaceChanged,
           Signal.ChatSpaceTreeSnapshot,
-          Signal.ChatSpaceTreeSnapshotFailed,
           Signal.ChatSpaceTreeDelta,
           Signal.ChatSpaceTreeChanged,
           Signal.ChatSpacesChanged,
@@ -135,8 +136,6 @@ final class ApplicationEventHub implements AutoCloseable {
     record ChatSpaceChanged() implements Signal {}
 
     record ChatSpaceTreeSnapshot(ChatSpaceTreeDTO snapshot) implements Signal {}
-
-    record ChatSpaceTreeSnapshotFailed() implements Signal {}
 
     record ChatSpaceTreeDelta(ChatSpaceTreeEventPublisher.Delta delta) implements Signal {}
 
@@ -419,6 +418,9 @@ final class ApplicationEventHub implements AutoCloseable {
       }
       case CHAT_SPACE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(
+              state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
+      case CHAT_SPACE_TRASH -> state.invalidationRelease =
+          chatSpaceNotifications.subscribeTrash(
               state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
       case CHAT_SPACE_TREE -> state.invalidationRelease =
           chatSpaceNotifications.subscribeSpace(

@@ -6,10 +6,8 @@ import {
   PendingRequestLifecycle,
 } from '@/platform/app-events/request-lifecycle'
 import {
-  chatSpaceResumeVersion,
   createTreeRecoveryState,
   reduceTreeMessage,
-  startTreeRestart,
 } from '@/platform/app-events/tree-recovery'
 import type { ApplicationEventServerMessage } from '@/platform/app-events/protocol'
 import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
@@ -142,32 +140,18 @@ describe('tree-recovery state transitions', () => {
   it('can restart the same tree after a failed subscribe or server resync', () => {
     const send = vi.fn().mockReturnValue(true)
     const registry = new SubscriptionRegistry(send, () => true)
-    registry.subscribe(CHAT_SPACE_TREE_A, { getAfterTreeVersion: () => '12' })
+    registry.subscribe(CHAT_SPACE_TREE_A, {})
     send.mockClear().mockReturnValueOnce(true).mockReturnValueOnce(false)
     registry.restartResource(CHAT_SPACE_TREE_A)
     registry.restartResource(CHAT_SPACE_TREE_A)
     expect(send.mock.calls.map(([message]) => message.type)).toEqual(['unsubscribe', 'subscribe', 'unsubscribe', 'subscribe'])
-    registry.handleMessage({ type: 'resync', resource: CHAT_SPACE_TREE_A })
+    registry.handleMessage({ type: 'resync', resource: CHAT_SPACE_TREE_A, subscriptionId: send.mock.calls[3]?.[0].subscriptionId })
     registry.restartResource(CHAT_SPACE_TREE_A)
     expect(send).toHaveBeenCalledTimes(6)
     expect(send.mock.calls[5]?.[0]).toMatchObject({ type: 'subscribe', resource: CHAT_SPACE_TREE_A })
-    expect(send.mock.calls[5]?.[0].afterTreeVersion).toBeUndefined()
+    expect(send.mock.calls[5]?.[0].subscriptionId).not.toEqual(send.mock.calls[3]?.[0].subscriptionId)
   })
 
-  it('deduplicates chat-space restarts and drops stale or non-canonical resume versions while recovering', () => {
-    const state = createTreeRecoveryState()
-    expect(startTreeRestart(state)).toBe(true)
-    expect(startTreeRestart(state)).toBe(false)
-    expect(chatSpaceResumeVersion(state, '12')).toBeUndefined()
-    expect(chatSpaceResumeVersion(state, '01')).toBeUndefined()
-    reduceTreeMessage(state, {
-      type: 'event', resource: CHAT_SPACE_TREE_A, name: 'snapshot',
-      cursor: '13', data: { groups: [], sessions: [], treeVersion: '13' },
-    }, () => true)
-    expect(state.recovering).toBe(false)
-    expect(chatSpaceResumeVersion(state, '13')).toBe('13')
-    expect(chatSpaceResumeVersion(state, '13.0')).toBeUndefined()
-  })
 })
 
 describe('PendingRequestLifecycle', () => {
