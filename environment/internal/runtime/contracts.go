@@ -25,8 +25,6 @@ type CapabilityCall struct {
 	Execution      ExecutionIdentity
 }
 
-// ImageInputTier is the image scaling tier carried by each INVOKE; it selects the box that
-// local images are scaled into before they leave the daemon.
 type ExecutionIdentity struct {
 	ExecutionID      int64
 	ControlID        int64
@@ -34,6 +32,8 @@ type ExecutionIdentity struct {
 	CWD              string
 }
 
+// ImageInputTier is the image scaling tier carried by each INVOKE; it selects the box that
+// local images are scaled into before they leave the daemon.
 type ImageInputTier string
 
 const (
@@ -117,7 +117,6 @@ type CapabilityExecutor func(context.Context, CapabilityCall, CapabilityContext)
 type IDEService interface {
 	HandleCommand(context.Context, *protocol.IdeCommand) *protocol.IdeResult
 	ApplyLease(string, uint64)
-	HasActiveViews() bool
 }
 
 // IDEUpdateAdmission exposes the IDE service's state that can block managed updates.

@@ -20,7 +20,6 @@ const (
 	peerReconnectMaxDelay = 10 * time.Second
 	peerP2PMinDelay       = 30 * time.Second
 	peerP2PMaxDelay       = 5 * time.Minute
-	peerCheckInterval     = 25 * time.Millisecond
 )
 
 type peerDialState struct {
@@ -273,7 +272,7 @@ func (c *ControlConnection) runPeerDial(ctx context.Context, entry *peerDialEntr
 		default:
 			target := entry.target
 			state.mu.Unlock()
-			candidate, err := c.dialRelayOrAdopt(ctx, target, entry.key)
+			candidate, err := c.dialRelayOrAdopt(ctx, target, entry)
 			state.mu.Lock()
 			if ctx.Err() != nil {
 				state.mu.Unlock()
@@ -311,7 +310,7 @@ func (c *ControlConnection) runPeerDial(ctx context.Context, entry *peerDialEntr
 }
 
 // A nil result without error means an inbound session arrived while dialing.
-func (c *ControlConnection) dialRelayOrAdopt(ctx context.Context, target PeerTarget, key []byte) (*mux.Session, error) {
+func (c *ControlConnection) dialRelayOrAdopt(ctx context.Context, target PeerTarget, entry *peerDialEntry) (*mux.Session, error) {
 	type result struct {
 		session *mux.Session
 		err     error
@@ -320,7 +319,7 @@ func (c *ControlConnection) dialRelayOrAdopt(ctx context.Context, target PeerTar
 	defer cancel()
 	results := make(chan result)
 	go func() {
-		session, err := c.dialRelay(dialCtx, target, key)
+		session, err := c.dialRelay(dialCtx, target, entry.key)
 		select {
 		case results <- result{session, err}:
 		case <-dialCtx.Done():
@@ -329,16 +328,19 @@ func (c *ControlConnection) dialRelayOrAdopt(ctx context.Context, target PeerTar
 			}
 		}
 	}()
-	ticker := time.NewTicker(peerCheckInterval)
-	defer ticker.Stop()
+	state := &c.peerDialState
 	for {
+		state.mu.Lock()
+		session, _ := c.currentPeer(entry.key)
+		changed := entry.changed
+		state.mu.Unlock()
+		if session != nil {
+			return nil, nil
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-ticker.C:
-			if session, _ := c.currentPeer(key); session != nil {
-				return nil, nil
-			}
+		case <-changed:
 		case result := <-results:
 			return result.session, result.err
 		}
