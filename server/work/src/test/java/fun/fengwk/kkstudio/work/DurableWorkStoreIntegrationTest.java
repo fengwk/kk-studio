@@ -174,7 +174,6 @@ class DurableWorkStoreIntegrationTest {
     assertEquals(wake.availableAt(), issues.find(woken).orElseThrow().availableAt());
   }
 
-  /** A reclaimed lease fences rescheduling and rolls back earlier writes. */
   @Test
   void rejectsSubMillisecondAbsoluteTimesWithoutChangingWork() {
     Long id = 1008L;
@@ -194,6 +193,7 @@ class DurableWorkStoreIntegrationTest {
     assertEquals(following, issues.find(id).orElseThrow().availableAt());
   }
 
+  /** A reclaimed lease fences rescheduling and rolls back earlier writes. */
   @Test
   void rescheduleFencesAndRollsBackTheOldOwner() {
     Long id = 1008L;

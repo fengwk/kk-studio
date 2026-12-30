@@ -6,7 +6,7 @@ const FRESHNESS_RECHECK_SLACK_MS = 250
 
 const coordinators = new WeakMap<QueryClient, Map<string, ReturnType<typeof createCoordinator>>>()
 
-/** 每个缓存只有一个计时器；订阅释放不删除已消费记录，后来挂载的视图也不会重复回读。 */
+/** 同一查询前缀共享一个计时器。只要缓存或视图还引用已消费的截止点，重新挂载就不重复回读。 */
 function createCoordinator(queryClient: QueryClient, queryKey: QueryKey) {
   const subscriptions = new Map<symbol, number>()
   const consumed = new Set<number>()
