@@ -51,7 +51,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -f server/pom.xml -B -ntp -pl apps/chat-space 
 - **IDE / 执行控制 / Local Turn 生产链**：`daemon-ci / production-interop` 运行 [`production-interop.sh`](../../scripts/dev/verify/production-interop.sh)，构建 Go transport peer、CLI peer、CLI 和锁定的 LocalAgent bridge；显式设置 `IDE_MUX_TEST_PEER`、`KK_EXECUTION_TEST_PEER`、`KK_EXECUTION_TEST_CLI`、`LOCAL_TURN_TEST_PEER`、`KK_LOCALAGENT_TEST_NODE`、`LOCAL_TURN_TEST_BRIDGE_DIR` 和 `KK_LOCALAGENT_PRODUCTION_TEST=1`，执行跨语言调用、真实本地回合、后台任务停止、启动拒绝和账号撤销重连测试。该脚本还启用 Go 的 `KK_STUDIO_TEST_TS_LSP=1` 和 Node bridge 集成测试。code-server 按 [`runtime-manifest.json`](../../environment/runtime-manifest.json) 下载并核对 SHA256、应用发行时相同的受管主题并准备核心静态资源后执行真实 IDE、跨节点 owner handoff、连接终止、租约过期和 Studio UI 验收。缺少工具或归档时直接失败。本地复现：`env JAVA_HOME="$JAVA_HOME_21" bash scripts/dev/verify/production-interop.sh`。
 Local Turn 的跨环境 COPY 撤权验收保持 relay 数据暂停，并在释放数据前等待目标 Daemon 的真实 `FAILED` 回执将退出事实确认为 `REMOTE_ACKNOWLEDGED`。访问撤销标记与退出证据独立，不能用数据暂停推断退出状态仍为 `UNCONFIRMED`。测试继续核对撤权标记保留、暂存文件清除、目标文件未发布，以及原 Local 回合仍具备执行资格。
 
-[`IdeSharedDocumentsProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeSharedDocumentsProductionChainAcceptanceTest.java) 由环境所有者和通过协作空间获授权的普通成员分别登录，在两个独立 Chromium 工作台中编辑同一文件。验证共享草稿先于通知落盘，两人分别撤销与重做时保留对方的修改，保存前宿主文件不变，成员显式保存保留 BOM。再次编辑并关闭两个工作台后，用原卡片重启 Daemon，在第三个工作台从未保存入口取回草稿并保存。测试还从 IDE 独立源读取差异模块，与发行包逐字节核对。
+[`IdeSharedDocumentsProductionChainAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeSharedDocumentsProductionChainAcceptanceTest.java) 使用共享数据库的两个 Jetty 节点。环境所有者在 A 和通过协作空间获授权的普通成员在 B 分别登录、建立事件连接。两个工作台的开窗 HTTP 和 IDE 动态流都经过 A；A 经集群 TLS 向 B 认领成员的开窗意图。测试核对事件连接、视图绑定、Daemon 重启前后的归属节点，再比对两个独立 Chromium 工作台对同一文件的编辑结果。验证共享草稿先于通知落盘，两人分别撤销与重做时保留对方的修改，保存前宿主文件不变，成员显式保存保留 BOM。再次编辑并关闭两个工作台后，用原卡片重启 Daemon，在第三个工作台从未保存入口取回草稿并保存。测试还从 IDE 独立源读取差异模块，与发行包逐字节核对。
 
 [`ChatSpaceCollaborationAcceptanceTest`](../../server/web/src/test/java/fun/fengwk/kkstudio/web/events/ChatSpaceCollaborationAcceptanceTest.java) 使用打包 SPA、共享数据库的两个 Jetty 节点、两个账号和三个独立 Chromium 上下文。它核对事件节点身份、跨节点增量、编辑冲突、同一账号多端在线、断网换节点和撤权。另由 `ChatSpaceDeploymentIsolationAcceptanceTest` 在同源浏览器中切换两套独立数据库，检查同号用户与空间的本地状态互不覆盖。
 
@@ -102,6 +102,8 @@ bash scripts/daemon/smoke-archive.sh <archive>
 KK_LOCALAGENT_TEST_BINARY=/tmp/localagent.test \
   bash scripts/daemon/smoke-candidate.sh <old-candidate.tar.gz> <new-candidate.tar.gz>
 ```
+
+[Go 测试报告校验](../../scripts/daemon/go-test-json.mjs)分别统计通过和跳过的用例（含子测试）。Windows 要求安装目录权限与程序快照、PowerShell 7 恢复入口、进程句柄等待顺序以及两项环境变量过滤测试各通过一次，缺项、跳过或重复均失败。失败诊断只列包名和顶层测试名，不输出测试正文。
 
 五个平台分别烟测同一提交的正式暂存包。macOS arm64 还使用镜像预装的 `gtar` 作为 `tar`，独立交叉打包 Linux arm64，检查摘要及 CLI、Node 的 ELF 架构，不执行目标程序，不将交叉测试包用于发布。Windows 以实包在临时目录测试新装和从合成旧程序升级，核对版本、文件权限、旧快照与事务记录，同时验证 PowerShell 7 能定位 Windows PowerShell 5.1。该沙箱不绑定环境或注册系统任务。
 

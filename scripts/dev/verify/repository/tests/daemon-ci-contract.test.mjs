@@ -28,6 +28,11 @@ test('daemon CI builds all six static targets and is reusable by Docker publishi
   assert.match(daemonCi, /POSTGRES_VERSION: '17'/)
   assert.match(daemonCi, /go test -count=1 -json \.\/\.\.\./)
   assert.match(daemonCi, /go test -count=1 -race \.\/\.\.\./)
+  const daemonTestJob = daemonCi.split('\n  test:\n')[1]?.split(/\n {2}[\w-]+:\n/)[0]
+  const testStep = daemonTestJob.split('      - name: Test\n')[1]?.split('      - name: ')[0]
+  assert.ok(testStep.includes('working-directory: environment'))
+  assert.ok(testStep.includes('node ../scripts/daemon/go-test-json.mjs "$test_json"'))
+  assert.doesNotMatch(testStep, /cat "\$test_json"/)
   assert.doesNotMatch(daemonCi, /go test -p\s+1/)
   assert.match(daemonCi, /Install ripgrep for search parity tests[\s\S]*?if: runner\.os == 'Linux'[\s\S]*?sudo apt-get install -y ripgrep/)
   assert.match(daemonCi, /CGO_ENABLED=0 go build/)

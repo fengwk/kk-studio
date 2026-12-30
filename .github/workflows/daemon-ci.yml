@@ -329,21 +329,10 @@ jobs:
         run: |
           test_json="$RUNNER_TEMP/go-test.json"
           # 恢复的缓存可能带着旧提交的测试结果；-count=1 让每次 CI 都真实执行全部测试。
-          if ! go test -count=1 -json ./... > "$test_json"; then
-            cat "$test_json"
-            exit 1
-          fi
-          awk '
-            /"Action":"(pass|skip)"/ && /"Test":/ {
-              total++
-              if ($0 ~ /"Package":"[^"]*\/internal\/native"/) {
-                native++
-              }
-            }
-            END {
-              printf "test events (pass/skip, including subtests): total=%d, internal/native=%d\n", total, native
-            }
-          ' "$test_json"
+          test_status=0
+          go test -count=1 -json ./... > "$test_json" || test_status=$?
+          node ../scripts/daemon/go-test-json.mjs "$test_json"
+          exit "$test_status"
       - name: Native coverage
         working-directory: environment
         shell: bash
