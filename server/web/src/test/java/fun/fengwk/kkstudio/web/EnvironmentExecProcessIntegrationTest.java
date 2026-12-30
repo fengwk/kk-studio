@@ -129,6 +129,7 @@ import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 import fun.fengwk.kkstudio.web.environment.LspInteropFixture;
+import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import java.io.File;
 import java.io.IOException;
@@ -159,7 +160,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** Exercises scoped env commands through the real CLI, native process.exec, Studio, and Daemons. */
-@Import(EnvironmentExecProcessIntegrationTest.HookConfiguration.class)
+@Import({
+  EnvironmentExecProcessIntegrationTest.HookConfiguration.class,
+  RealResourceDownloadScenario.class,
+  WebStorageS3TestConfiguration.class
+})
 class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   private static final Long ADMIN_ID = 1L;
@@ -1256,6 +1261,12 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
   private RealManagedWorkspaceScenario managedWorkspaceScenario() {
     return new RealManagedWorkspaceScenario(
         this, accounts, chatSpaces, jdbc, store, defaultAgentId());
+  }
+
+  @Test
+  void realCliResourceDownloadPublishesScopedTempAndRejectsInvalidGrants(
+      @TempDir Path temp, @Autowired RealResourceDownloadScenario scenario) throws Exception {
+    scenario.run(temp, this, this::createWorkflowAgent);
   }
 
   @Test
