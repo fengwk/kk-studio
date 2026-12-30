@@ -1,12 +1,7 @@
 # 离线工作区隔离测试栈
 
-[compose.yaml](compose.yaml) 与 [scripts/dev/verify/smoke/offline-workspace.sh](../../scripts/dev/verify/smoke/offline-workspace.sh) 提供不依赖真实模型服务的容器测试环境：PostgreSQL、
-MinIO 与 bucket 初始化、一个可配置 HTTP mock，以及可选的当前 App 镜像。它用于验证 Blob 存储和离线会话。
-
-这个文件同时也是可靠性栈唯一的 Compose 定义，`offline-test` / `app` profile 服务于本页的离线
-smoke，`reliability` profile 由
-[scripts/dev/verify/reliability/stack.sh](../../scripts/dev/verify/reliability/stack.sh) 启动。
-需要本地可用界面时用 [deploy/local](../local/README.md)；可靠性栈、分布式双节点和生产部署见
+要验证对象存储或应用接口，用[一键验证](#一键验证)：真实 PostgreSQL 和 MinIO 配合可控 HTTP 模拟服务，不调用付费模型。要检查绑定和工具运行环境，用[可靠性栈](#可靠性栈预检)：它会启动真实 Daemon，付费评测另行启用。两条路径共用 [compose.yaml](compose.yaml)，但必须分开管理数据。
+需要本地可用界面时用 [deploy/local](../local/README.md)；其他部署方式见
 [部署与运行](../../docs/operations/deployment.md)。
 
 ## 前置条件
@@ -23,8 +18,7 @@ MinIO 镜像的平台限制与源码许可见
 
 ## Profiles 与 project
 
-`compose.yaml` 用三个 profile 划分服务；文件顶部的 `name: kk-studio-offline-test` 只是默认
-project 名：
+profile 决定启用哪些服务，project 决定容器、网络和卷归哪个项目。只换 profile 并不会改掉默认项目名 `kk-studio-offline-test`。
 
 | profile | 服务 | 用途 |
 | --- | --- | --- |
@@ -32,24 +26,9 @@ project 名：
 | `app` | 上述基础设施 + `app` | 基础栈加当前 App 镜像 |
 | `reliability` | `reliability-postgres`、`reliability-minio`、`reliability-minio-init`、`reliability-app`、`daemon-ingress`、`workspace-init`、`daemon` | 与离线 smoke 完全隔离的可靠性栈 |
 
-基础设施和 app 服务都带 profile，默认配置不会启用它们：手动命令必须显式写
-`--profile offline-test`（只启动基础设施）或 `--profile app`（基础设施加 app）。
+基础设施和 app 服务都带 profile，手动启动时显式设置 `COMPOSE_PROFILES=offline-test` 或 `COMPOSE_PROFILES=app`。
 
-本页所有手动命令都显式指定 `kk-studio-offline-test` project。可靠性栈使用
-`reliability-*` 服务名和独立的 `reliability` 网络，只通过 `stack.sh` 在
-`kk-studio-reliability` project 中启动；因为这个 Compose 文件是共用的、默认 project 是
-`kk-studio-offline-test`，手工执行可靠性 Compose 命令时必须始终同时给出
-`-p kk-studio-reliability` 与 `COMPOSE_PROFILES=reliability`，覆盖可能继承的其他 profile；
-否则会落进离线 smoke 的 project 或混入不属于可靠性栈的服务，
-并可能被 `down --volumes` 连同 smoke 数据一起删除。可靠性栈的卷名前缀是
-`kk-studio-reliability_*`，与本页的 `kk-studio-offline-test_*` 互不影响，两套清理命令不要混用。
-启动前确认同一项目内没有其他容器占用数据库或存储卷。下方 `down --volumes` 会删除可靠性项目的数据，确认可丢弃后再执行。
-
-```bash
-./scripts/dev/verify/reliability/stack.sh up
-./scripts/dev/verify/reliability/stack.sh status
-./scripts/dev/verify/reliability/stack.sh down --volumes
-```
+手动离线命令显式指定 `-p kk-studio-offline-test`。可靠性栈用 `stack.sh` 管理独立网络，默认指定 `-p kk-studio-reliability` 和 `COMPOSE_PROFILES=reliability`。手动检查 Compose 时也要同时指定项目与 profile，覆盖继承的配置。**不要混用清理命令**：`down --volumes` 会删除指定项目的卷，先核对前缀是 `kk-studio-reliability_` 还是 `kk-studio-offline-test_`。
 
 ## 一键验证
 
@@ -62,11 +41,11 @@ project 名：
 
 [scripts/dev/verify/smoke/offline-workspace.sh](../../scripts/dev/verify/smoke/offline-workspace.sh) 依次执行：
 
-1. 以 `offline-test` 和 `app` profile 分别校验 Compose 配置；
-2. 确认没有同名项目资源，从空数据启动；
+1. 检查 Docker 及项目是否为空，启用应用时还检查 Node；
+2. 校验基础配置和启用 `app` 的 Compose 配置；
 3. 用显式 `docker build` 构建当前应用 Dockerfile（不委托 Compose 构建），更新本机同名镜像 tag；
-4. 启动依赖并等待 healthcheck（基础设施按服务名显式启动，app 走 `--profile app`）；
-5. 在应用 runtime image 中确认非 root `kkstudio` 用户以及 媒体处理使用的 `ffmpeg` / `ffprobe` / `kk-studio-heif-probe`；
+4. 再次检查项目为空，注册退出清理，启动依赖并等待 healthcheck（基础设施按服务名显式启动，app 走 `--profile app`）；
+5. 在应用 runtime image 中确认非 root `kkstudio` 用户以及媒体处理使用的 `ffmpeg` / `ffprobe` / `kk-studio-heif-probe`；
 6. 执行 PostgreSQL `SELECT 1`，检查 MinIO bucket 与 HTTP mock（health、确定性 OpenAI SSE）；
 7. 无论成功或失败，都执行 `down --volumes --remove-orphans`，失败时先输出 compose 诊断。
 
@@ -82,7 +61,27 @@ project 名：
 - `--with-session` 的离线 Chat smoke 通过 `POST /api/chat-spaces/{spaceId}/sessions` 创建会话并提交首条消息，再轮询对应 Thread 至 quiescent；断言持久化的 assistant MESSAGE、`TURN_END` 为 `COMPLETED`，且没有 `ASSISTANT_ERROR`。
 
 这条 smoke 使用容器内 mock，不需要浏览器登录或真实 Provider 凭据，也不提交付费请求。
-检查失败即非零退出并输出诊断。
+检查失败即非零退出并输出诊断；成功时看到 `All isolated container checks passed`。
+
+## 可靠性栈预检
+
+从仓库根目录运行 [stack.sh](../../scripts/dev/verify/reliability/stack.sh)。需要本机 Docker Unix socket、空项目、curl、Node、OpenSSL 和 JDK 21 的 `keytool`。默认应用、MinIO 和 TLS 入口端口分别为 `18091`、`19002`、`18443`。保持同一用户、`TMPDIR` 和项目名，确保后续命令能找到本轮 TLS 文件。
+
+```bash
+export JAVA_HOME="$JAVA_HOME_21"
+./scripts/dev/verify/reliability/stack.sh up
+./scripts/dev/verify/reliability/stack.sh status
+./scripts/dev/verify/reliability/stack.sh inspect
+```
+
+`up` 默认构建镜像，经临时 TLS 入口绑定并等待 `docker-reliability` 就绪，不同步模型凭据。`status` 只展示状态；`inspect` 还检查非 root 用户、工作区命名卷和只读证书挂载、可写 `/workspace`、发行包自带的 Node、npm、Git、Bash、CLI 与 code-server 入口，要求找不到 `rg`、`fd` 和 Java。卡片检查及认证后的环境查询都通过才显示 `isolation inspection passed`。
+
+**仅在获准调用付费模型时**：在启动前安全注入 `TEST_MINIMAX_BASE_URL` 和 `TEST_MINIMAX_API_KEY`，用 `up --sync-minimax` **代替**上面的 `up`。两项都空不会同步，只给一项会失败。完成预检后：
+
+1. 让 `PI_ANCHOR`、`PI_BASE_ANCHOR` 分别指向获准使用且干净的 pi、pi-base Git 工作树。运行 `./scripts/dev/verify/reliability/stack.sh snapshot`，把去掉远端的快照复制进工作区卷。
+2. 按[付费评测条件](../../docs/dev/testing-and-ci.md#先分清可靠性回归和付费评测)检查预算和用例，再运行 `node scripts/dev/verify/reliability/run-agent-matrix.mjs --only <case-id> --max-cost-usd <金额>`。每例从快照重建可写副本；修复用例还会在可联网的临时容器中执行 `npm ci`。
+
+两条路径结束时都要清理。`down` 保留卷，下一次 `up` 要求空项目；确认本轮数据可丢弃后用 `./scripts/dev/verify/reliability/stack.sh down --volumes` 删除。
 
 ## 手动使用
 
