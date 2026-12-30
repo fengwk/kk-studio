@@ -18,9 +18,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.FilterType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -72,9 +70,13 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfig;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntime;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRuntimeReader;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentShareService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareRepository;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentShareService;
 import fun.fengwk.kkstudio.platform.environment.preparation.EnvironmentHostQueries;
 import fun.fengwk.kkstudio.platform.environment.preparation.HostWorkspace;
 import fun.fengwk.kkstudio.platform.events.PostCommitDispatcher;
@@ -176,9 +178,28 @@ class ChatSpaceOperationAdmissionPostgresTest {
     context = new AnnotationConfigApplicationContext();
     context.register(
         TestConfiguration.class,
+        ChatSpaceJdbcRelations.class,
+        ChatSpaceService.class,
+        ChatSpaceRevocations.class,
+        ChatSpaceDirectory.class,
+        ChatSpaceSessions.class,
+        ChatSpaceThreadWorkspaces.class,
+        ChatSpaceThreadOperations.class,
+        ChatSpaceCreations.class,
+        SessionCwdProbe.class,
+        ChatSpaceSessionCreation.class,
+        ChatSpaceForks.class,
+        ChatSpaceSchedules.class,
+        ChatSpaceScheduleRepository.class,
+        ChatSpaceScheduleTargets.class,
+        ChatSpaceScheduleDispatcher.class,
         PostCommitDispatcher.class,
         StudioUserLock.class,
         AgentAccessQuery.class,
+        AgentShareRepository.class,
+        AgentShareService.class,
+        EnvironmentShareRepository.class,
+        EnvironmentShareService.class,
         EnvironmentAccessQuery.class,
         SpaceDirectoryInputs.class,
         SpaceAccess.class,
@@ -1026,12 +1047,5 @@ class ChatSpaceOperationAdmissionPostgresTest {
 
   @Configuration(proxyBeanMethods = false)
   @EnableTransactionManagement(proxyTargetClass = true)
-  @ComponentScan(
-      basePackages = "fun.fengwk.kkstudio.studio",
-      useDefaultFilters = true,
-      excludeFilters =
-          @ComponentScan.Filter(
-              type = FilterType.ASSIGNABLE_TYPE,
-              classes = TestConfiguration.class))
   static class TestConfiguration {}
 }
