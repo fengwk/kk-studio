@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import java.util.Collection;
 import java.util.List;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /**
  * After authorization, serialize admission with operation applicants in the same transaction. Keep
@@ -72,6 +73,11 @@ public class ThreadOperationAdmission {
         .single();
     roots.forEach(this::lockAndCheck);
     return List.copyOf(roots);
+  }
+
+  /** After product locks, orders both public trees before entering a kernel control operation. */
+  void lockExecutionTrees(Long sourceRoot, Long targetRoot) {
+    Stream.of(sourceRoot, targetRoot).distinct().sorted().forEach(this::lockTree);
   }
 
   /**

@@ -6,6 +6,7 @@ import org.springframework.stereotype.Repository;
 
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 
+import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -50,9 +51,22 @@ public class ModelRepository {
   }
 
   public List<Model> listAll(Long ownerUserId) {
+    return byOwner(ownerUserId, null);
+  }
+
+  public List<Model> listAll(Long ownerUserId, int limit) {
+    return byOwner(ownerUserId, limit);
+  }
+
+  private List<Model> byOwner(Long ownerUserId, Integer limit) {
     return jdbcClient
-        .sql("select " + COLUMNS + FROM + " where m.owner_user_id = :owner order by m.name")
+        .sql(
+            "select "
+                + COLUMNS
+                + FROM
+                + " where m.owner_user_id = :owner order by m.name limit :limit")
         .param("owner", ownerUserId)
+        .param("limit", limit, Types.INTEGER)
         .query(ROW_MAPPER)
         .list();
   }

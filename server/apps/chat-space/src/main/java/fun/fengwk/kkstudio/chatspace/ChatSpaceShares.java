@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations;
 import fun.fengwk.kkstudio.platform.harness.access.SpaceRelations.AssetKind;
 
 import java.util.List;
@@ -17,6 +18,7 @@ import java.util.List;
 public class ChatSpaceShares {
   private final JdbcClient jdbc;
   private final ChatSpaceService spaces;
+  private final SpaceRelations relations;
   private final EnvironmentAccessQuery environments;
   private final AgentAccessQuery agents;
   private final ChatSpaceRevocations revocations;
@@ -28,9 +30,11 @@ public class ChatSpaceShares {
       EnvironmentAccessQuery environments,
       AgentAccessQuery agents,
       ChatSpaceRevocations revocations,
-      NotificationBus notifications) {
+      NotificationBus notifications,
+      SpaceRelations relations) {
     this.jdbc = jdbc;
     this.spaces = spaces;
+    this.relations = relations;
     this.environments = environments;
     this.agents = agents;
     this.revocations = revocations;
@@ -40,21 +44,17 @@ public class ChatSpaceShares {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<Long> sharedEnvironments(Long actor, Long space) {
     spaces.requireMember(actor, space);
-    return sharedIds("chat_space_environment", "environment_id", space);
+    return jdbc.sql(
+            "select environment_id from chat_space_environment where space_id = :space order by environment_id")
+        .param("space", space)
+        .query(Long.class)
+        .list();
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<Long> sharedAgents(Long actor, Long space) {
     spaces.requireMember(actor, space);
-    return sharedIds("chat_space_agent", "agent_id", space);
-  }
-
-  private List<Long> sharedIds(String table, String column, Long space) {
-    return jdbc.sql(
-            "select " + column + " from " + table + " where space_id = :space order by " + column)
-        .param("space", space)
-        .query(Long.class)
-        .list();
+    return relations.sharedAgentIdsInSpace(space);
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)

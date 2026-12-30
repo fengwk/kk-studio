@@ -232,6 +232,55 @@ class HarnessRuntimeSetYoloTest {
     assertEquals(OWNER_ID, enabled.yoloEnabledBy());
   }
 
+  @Test
+  void versionedIdleDisableRejectsStaleVersionEvenWhenItWouldBeANoOp() {
+    var baseline = seedBaseline(store);
+    Long threadId = baseline.threadId();
+    var enabled = runtime.setThreadYolo(threadId, OWNER_ID, true);
+    var disabled = runtime.setThreadYolo(threadId, OWNER_ID, false, enabled.version());
+    assertFalse(disabled.yoloEnabled());
+    assertEquals(enabled.version() + 1, disabled.version());
+    assertEquals(
+        "STALE_VERSION",
+        assertThrows(
+                DomainException.class,
+                () -> runtime.setThreadYolo(threadId, OWNER_ID, false, enabled.version()))
+            .reason());
+    assertEquals(disabled, runtime.findThreadState(threadId).orElseThrow());
+    assertNoCommandsEntriesOrWork(threadId);
+  }
+
+  @Test
+  void versionedActiveDisableChecksBothControlAndVersion() {
+    var baseline = seedBaseline(store);
+    Long threadId = baseline.threadId();
+    runtime.setThreadYolo(threadId, OWNER_ID, true);
+    var receipt = runtime.submitTurn(turnCommand(baseline, OWNER_ID), AcceptancePreflight.IDENTITY);
+    var current = runtime.findThreadState(threadId).orElseThrow();
+    assertTrue(current.yoloEnabled());
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.setTurnYolo(
+                        threadId, TestIds.id(99999), OWNER_ID, false, current.version()))
+            .reason());
+    assertEquals(
+        "STALE_VERSION",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.setTurnYolo(
+                        threadId, receipt.controlId(), OWNER_ID, false, current.version() - 1))
+            .reason());
+    assertEquals(current, runtime.findThreadState(threadId).orElseThrow());
+    var disabled =
+        runtime.setTurnYolo(threadId, receipt.controlId(), OWNER_ID, false, current.version());
+    assertFalse(disabled.yoloEnabled());
+    assertEquals(current.version() + 1, disabled.version());
+  }
+
   private TurnCommand.Start turnCommand(HarnessRuntimeTestSupport.Baseline baseline, Long actorId) {
     Long agentId = TestIds.id(703);
     var agent = new TurnIdentity.AgentRef(agentId, actorId, "fake");

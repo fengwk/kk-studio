@@ -96,6 +96,12 @@ public class HarnessTurnAuthorization {
     lockStartPlacement(actorId, threadId, null, null, List.of(), false, false);
   }
 
+  /** Like thread-scoped start, but the target must still be in the caller's execution space. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockStartInSpace(Long actorId, Long threadId, Long expectedSpace) {
+    lockStartPlacement(actorId, threadId, null, expectedSpace, List.of(), false, false);
+  }
+
   private Grant lockStart(
       Long actorId,
       Long threadId,

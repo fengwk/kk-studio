@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.harness.access;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.harness.api.ActiveExecution;
@@ -37,6 +38,15 @@ public class HarnessExecutionLookup implements ExecutionLookup, ExecutionOwnersh
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<Execution> find(Long executionId) {
     return runtimes.getObject().findActiveExecution(executionId).flatMap(this::authorize);
+  }
+
+  /** The caller holds the source tree lock in a read-committed admission transaction. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public Optional<Execution> findInAdmission(Long executionId) {
+    return runtimes
+        .getObject()
+        .findActiveExecutionInAdmission(executionId)
+        .flatMap(this::authorize);
   }
 
   @Override
