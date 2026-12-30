@@ -66,20 +66,17 @@ type configRequest struct {
 
 // EnvironmentConfigRuntime serializes foundation configuration updates and publishes accepted candidates.
 type EnvironmentConfigRuntime struct {
-	options        EnvironmentConfigOptions
-	mu             sync.Mutex
-	current        config.DaemonConfig
-	accepted       *protocol.DaemonConfiguration
-	initialized    bool
-	closed         bool
-	processing     bool
-	active         *configRequest
-	pending        *configRequest
-	workerDone     chan struct{}
-	settledVersion int64
-	hasSettled     bool
-	settledChanged chan struct{}
-	cleanupWG      sync.WaitGroup
+	options     EnvironmentConfigOptions
+	mu          sync.Mutex
+	current     config.DaemonConfig
+	accepted    *protocol.DaemonConfiguration
+	initialized bool
+	closed      bool
+	processing  bool
+	active      *configRequest
+	pending     *configRequest
+	workerDone  chan struct{}
+	cleanupWG   sync.WaitGroup
 }
 
 func NewEnvironmentConfigRuntime(options EnvironmentConfigOptions) (*EnvironmentConfigRuntime, error) {
@@ -98,7 +95,6 @@ func NewEnvironmentConfigRuntime(options EnvironmentConfigOptions) (*Environment
 	initial := options.Initial.ProtocolConfiguration()
 	return &EnvironmentConfigRuntime{
 		options: options, current: options.Initial, accepted: initial,
-		settledChanged: make(chan struct{}),
 	}, nil
 }
 
@@ -106,30 +102,6 @@ func (r *EnvironmentConfigRuntime) Current() config.DaemonConfig {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return cloneDaemonConfig(r.current)
-}
-
-// AwaitSettled waits until version has either been accepted or reached a terminal foundation
-// result, then returns the last accepted configuration. A failed candidate never replaces it.
-func (r *EnvironmentConfigRuntime) AwaitSettled(ctx context.Context, version int64) (config.DaemonConfig, error) {
-	for {
-		r.mu.Lock()
-		if (r.initialized && r.current.ConfigVersion >= version) || (r.hasSettled && r.settledVersion >= version) {
-			current := cloneDaemonConfig(r.current)
-			r.mu.Unlock()
-			return current, nil
-		}
-		if r.closed {
-			r.mu.Unlock()
-			return config.DaemonConfig{}, errors.New("configuration runtime is closed")
-		}
-		changed := r.settledChanged
-		r.mu.Unlock()
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return config.DaemonConfig{}, ctx.Err()
-		}
-	}
 }
 
 func (r *EnvironmentConfigRuntime) StatusTracker() *StatusTracker { return r.options.Status }
@@ -167,9 +139,6 @@ func (r *EnvironmentConfigRuntime) AddSessionHooks(onCandidate, onAborted, onApp
 
 func (r *EnvironmentConfigRuntime) Submit(ctx context.Context, version int64, wire *protocol.DaemonConfiguration) (ConfigApplyResult, error) {
 	if wire == nil {
-		r.mu.Lock()
-		r.markSettledLocked(version)
-		r.mu.Unlock()
 		return ConfigApplyResult{Kind: ConfigFailed, Version: version, Code: "VALIDATION_FAILED", Field: "config"}, nil
 	}
 	wire = config.CanonicalConfiguration(wire)
@@ -305,19 +274,6 @@ func (r *EnvironmentConfigRuntime) settleLocked(request *configRequest, result C
 		waiter <- result
 	}
 	request.waiters = nil
-	r.markSettledLocked(request.version)
-}
-
-func (r *EnvironmentConfigRuntime) markSettledLocked(version int64) {
-	if r.hasSettled && version <= r.settledVersion {
-		return
-	}
-	r.settledVersion = version
-	r.hasSettled = true
-	if !r.closed {
-		close(r.settledChanged)
-		r.settledChanged = make(chan struct{})
-	}
 }
 
 func (r *EnvironmentConfigRuntime) apply(request *configRequest) ConfigApplyResult {
@@ -494,7 +450,6 @@ func (r *EnvironmentConfigRuntime) Close() {
 	}
 	if !r.closed {
 		r.closed = true
-		close(r.settledChanged)
 	}
 	done := r.workerDone
 	r.mu.Unlock()

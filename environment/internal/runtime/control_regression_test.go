@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/protocol"
@@ -107,39 +108,68 @@ func TestRuntimeSettingsInvokeReconnectRecover(t *testing.T) {
 
 // Business frames remain queued until both READY and transport negotiation open dispatch.
 func TestRuntimeBusinessFramesWaitForReadiness(t *testing.T) {
-	connection := newTestConnection()
-	connection.negotiated = make(chan struct{})
-	runtime, err := NewRuntime(RuntimeOptions{
-		EnvironmentID: testEnvironmentID, Connections: fixedConnectionFactory{connection: connection},
-		EnvironmentConfig: managedRuntimeEnvironmentConfigForTest(t, testEnvironmentID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	active := runtime.attachConnection(connection)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		runtime.serveBusiness(ctx, ctx, active)
-		close(done)
-	}()
-	connection.push(invocationEnvelope())
-	connection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr("missing"), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
-	time.Sleep(25 * time.Millisecond)
-	if _, exists := runtime.journal.Get(testInvocationID); exists {
-		t.Fatal("pre-READY INVOKE reached business dispatch")
-	}
-	if connection.sent(protocol.MessageType_STARTED) || connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) || connection.sent(protocol.MessageType_FAILED) {
-		t.Fatal("pre-READY business frame produced a business response")
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("business loop did not stop")
-	}
-	if err := runtime.dropConnection(active); err != nil {
-		t.Fatal(err)
+	for _, first := range []string{"ready", "negotiated"} {
+		t.Run(first, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				connection := newTestConnection()
+				connection.negotiated = make(chan struct{})
+				var executions []string
+				runtime := newInvocationRuntime(t, connection, func(_ context.Context, call CapabilityCall, _ CapabilityContext) (CapabilityResult, error) {
+					executions = append(executions, call.InvocationID)
+					return CapabilityResult{CallID: call.InvocationID}, nil
+				})
+				active := runtime.attachConnection(connection)
+				ctx, cancel := context.WithCancel(context.Background())
+				done := make(chan struct{})
+				defer func() {
+					cancel()
+					select {
+					case <-done:
+					case <-time.After(time.Second):
+						t.Error("business loop did not stop")
+					}
+					if err := runtime.dropConnection(active); err != nil {
+						t.Error(err)
+					}
+				}()
+				const missing = "123e4567-e89b-42d3-a456-426614174001"
+				connection.push(invocationEnvelope())
+				connection.push(&protocol.Envelope{MessageType: protocol.MessageType_RECOVER, EnvironmentId: int64Ptr(testEnvironmentID), InvocationId: stringPtr(missing), Payload: &protocol.Envelope_Recover{Recover: &protocol.Recover{}}})
+				go func() { defer close(done); runtime.serveBusiness(ctx, ctx, active) }()
+				ready := func() {
+					if err := runtime.handleSettings(settingsEnvelope()); err != nil {
+						t.Fatal(err)
+					}
+					if err := runtime.handleEnvironmentConfig(ctx, configEnvelope(1)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				negotiate := func() { close(connection.negotiated) }
+				openFirst, openSecond := ready, negotiate
+				if first == "negotiated" {
+					openFirst, openSecond = negotiate, ready
+				}
+				synctest.Wait()
+				openFirst()
+				synctest.Wait()
+				if len(connection.business) != 2 || len(executions) != 0 {
+					t.Fatal("business read before both gates opened")
+				}
+				if _, exists := runtime.journal.Get(testInvocationID); exists || connection.sent(protocol.MessageType_STARTED) || connection.sent(protocol.MessageType_RECOVER_NOT_FOUND) || connection.sent(protocol.MessageType_FAILED) {
+					t.Fatal("business dispatch before both gates opened")
+				}
+				openSecond()
+				synctest.Wait()
+				frames := connection.frames()
+				if len(executions) != 1 || executions[0] != testInvocationID || countFrames(frames, protocol.MessageType_COMPLETED) != 1 || countFrames(frames, protocol.MessageType_RECOVER_NOT_FOUND) != 1 {
+					t.Fatalf("executions=%v frames=%v", executions, frames)
+				}
+				for _, frame := range frames {
+					if frame.MessageType == protocol.MessageType_RECOVER_NOT_FOUND && frame.GetInvocationId() != missing {
+						t.Fatalf("wrong recovery ID: %s", frame.GetInvocationId())
+					}
+				}
+			})
+		})
 	}
 }

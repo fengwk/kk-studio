@@ -22,6 +22,15 @@ func TestRuntimeEncodeResultEnforcesBudgetOnTextAndJSON(t *testing.T) {
 		}
 	})
 
+	t.Run("fractional-MiB", func(t *testing.T) {
+		const limit = 3 * bytesPerMiB / 2
+		res := CapabilityResult{CallID: testInvocationID, Contents: []ResultContent{{Type: "text", Text: strings.Repeat("x", int(limit)+1)}}}
+		_, err := r.encodeResult(context.Background(), testInvocationID, res, limit, false)
+		if err == nil || !strings.HasPrefix(err.Error(), "Tool output is 1.500001 MiB, which exceeds the tool output size limit of 1.5 MiB.") {
+			t.Fatalf("one byte over fractional limit: %v", err)
+		}
+	})
+
 	t.Run("json-exceeds-budget", func(t *testing.T) {
 		payload := json.RawMessage(`"` + strings.Repeat("y", 2048) + `"`)
 		res := CapabilityResult{
