@@ -11,8 +11,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
+import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Grant;
 import fun.fengwk.kkstudio.platform.daemon.protocol.GrantKey;
+import fun.fengwk.kkstudio.platform.daemon.protocol.GrantUpdate;
+import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 
 import java.util.List;
 import java.util.UUID;
@@ -25,7 +28,6 @@ class DaemonGrantAggregatorTest {
           2L, new UUID(0, 3), UUID.fromString("00000000-0000-0000-0000-000000000004"));
   private static final byte[] SUBJECT = new byte[32];
   private static final int FIXED = DaemonGrantAggregator.aggregateFixedSize(ENVIRONMENT);
-  private static final long INITIAL_NESTED = 1 + DaemonGrantAggregator.varintSize(Long.MAX_VALUE);
 
   @Test
   void emptyEntriesProduceNoBatches() {
@@ -181,11 +183,21 @@ class DaemonGrantAggregatorTest {
   }
 
   private static int exactLimit(List<DaemonGrantRegistry.Entry> entries, boolean grants) {
-    long nested = INITIAL_NESTED;
-    for (DaemonGrantRegistry.Entry entry : entries) {
-      nested += DaemonGrantAggregator.encodedFieldSize(entry, grants);
+    var update = GrantUpdate.newBuilder().setSequence(Long.MAX_VALUE);
+    for (var entry : entries) {
+      if (grants) {
+        update.addGrants(entry.grant());
+      } else {
+        update.addRevoked(entry.grant().getKey());
+      }
     }
-    return Math.toIntExact(FIXED + DaemonGrantAggregator.varintSize(nested) + nested);
+    return Envelope.newBuilder()
+        .setMessageType(MessageType.GRANT_UPDATE)
+        .setEnvironmentId(ENVIRONMENT.value())
+        .setGrantUpdate(update)
+        .build()
+        .toByteArray()
+        .length;
   }
 
   private static DaemonGrantRegistry.Entry entry(

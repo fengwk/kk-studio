@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.daemon.localturn.AgentTurnSubscription;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnAck;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnOpen;
+import fun.fengwk.kkstudio.platform.daemon.server.LocalAgentOnlyRoute;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -48,6 +49,27 @@ class MuxAgentTurnStreamTest {
   @AfterEach
   void stopTimers() {
     timers.shutdownNow();
+  }
+
+  @Test
+  void subscribesThroughReadySessionWithoutIde() throws Exception {
+    try (var pair = MuxTestPair.open();
+        var route = new LocalAgentOnlyRoute()) {
+      var streams = new DaemonMuxIdeStreams(route.identity(), pair.client(), timers);
+      streams.bind(route.connect(streams));
+      var client = route.client();
+      var request = openAt(5);
+      var opening = new FutureTask<>(() -> client.subscribe(request));
+      Thread.startVirtualThread(opening);
+      var peer = pair.peer().accept();
+      assertEquals("agent-turn", peer.name());
+      assertEquals(request, AgentTurnOpen.parseFrom(peer.parameters()));
+      peer.acknowledge(new byte[0]);
+      try (var subscription = opening.get(2, TimeUnit.SECONDS)) {
+        writeMessage(peer, event(6));
+        assertEquals(event(6), subscription.readEvent());
+      }
+    }
   }
 
   // OPEN is the only handshake step; the helper future lets this thread drive both Mux endpoints.
