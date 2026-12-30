@@ -1742,6 +1742,65 @@ class ChatSpacePostgresIntegrationTest {
   @Test
   void archiveAndAccountDisableRevokeDependenciesInOneTransactionAndPreserveAccountShares()
       throws Exception {
+    checkAssetRevocations(true);
+  }
+
+  @Test
+  void reconcilesDeletedAssetsAfterLostCallbacks() throws Exception {
+    checkAssetRevocations(false);
+  }
+
+  @Test
+  void reconcilesUnsharedSessionEnvironmentOnce() {
+    Long owner = user("session-owner", false);
+    Long space = spaces.create(owner, "Session dependency").id();
+    Long env = environment(owner, "session-env");
+    Long agent = agent(owner, "session-agent");
+    Long session = nextId();
+    Long thread = nextId();
+    seedHarnessRoot(session, nextId(), thread, branchSettings(agent));
+    insertSessionPlacement(space, owner, env, session, 0);
+    Long schedule = nextId();
+    jdbc.sql(
+            """
+        insert into chat_space_schedule (id,space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+          target_kind,agent_id,session_id,thread_id)
+        values (:id,:space,'schedule','message',true,'{}','UTC',:owner,'CONTINUE',:agent,:session,:thread)
+        """)
+        .param("id", schedule)
+        .param("space", space)
+        .param("owner", owner)
+        .param("agent", agent)
+        .param("session", session)
+        .param("thread", thread)
+        .update();
+    jdbc.sql("update environment set deleted_at=current_timestamp where id=:id")
+        .param("id", env)
+        .update();
+    var reconciliation = context.getBean(ChatSpaceAssetReconciliation.class);
+    reconciliation.sweep();
+    assertFalse(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", schedule)
+            .query(Boolean.class)
+            .single());
+    reconciliation.sweep();
+    // A stale page from another node must also be harmless.
+    context
+        .getBean(ChatSpaceRevocations.class)
+        .reconcileAsset(
+            new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.ENVIRONMENT, env, owner));
+    verify(context.getBean(NotificationBus.class))
+        .publish("chat_space_access", "delete:environment:" + env);
+    assertEquals(
+        2L,
+        jdbc.sql("select version from chat_space_schedule where id=:id")
+            .param("id", schedule)
+            .query(Long.class)
+            .single());
+  }
+
+  private void checkAssetRevocations(boolean deliver) throws Exception {
     Long assetOwner = user("revoke-owner", false);
     Long actor = user("revoke-actor", false);
     Long space = spaces.create(assetOwner, "Transactional revocation").id();
@@ -1787,11 +1846,17 @@ class ChatSpacePostgresIntegrationTest {
           jdbc.sql("update environment set deleted_at=current_timestamp where id=:id")
               .param("id", env)
               .update();
-          context.publishEvent(
-              new PlatformAccessRevokedEvent.AssetUnavailable(
-                  AssetType.ENVIRONMENT, env, assetOwner));
+          if (deliver) {
+            context.publishEvent(
+                new PlatformAccessRevokedEvent.AssetUnavailable(
+                    AssetType.ENVIRONMENT, env, assetOwner));
+          }
         });
     awaitPostCommit();
+    var reconciliation = context.getBean(ChatSpaceAssetReconciliation.class);
+    if (!deliver) {
+      reconciliation.sweep();
+    }
 
     assertEquals(
         0L,
@@ -1832,6 +1897,7 @@ class ChatSpacePostgresIntegrationTest {
           context.publishEvent(new PlatformAccessRevokedEvent.UserDisabled(assetOwner));
         });
     awaitPostCommit();
+    reconciliation.sweep();
     assertTrue(
         jdbc.sql("select enabled from chat_space_schedule where id=:id")
             .param("id", disabledSchedule)
@@ -1910,10 +1976,16 @@ class ChatSpacePostgresIntegrationTest {
           jdbc.sql("update agent set deleted_at=current_timestamp where id=:id")
               .param("id", agent)
               .update();
-          context.publishEvent(
-              new PlatformAccessRevokedEvent.AssetUnavailable(AssetType.AGENT, agent, assetOwner));
+          if (deliver) {
+            context.publishEvent(
+                new PlatformAccessRevokedEvent.AssetUnavailable(
+                    AssetType.AGENT, agent, assetOwner));
+          }
         });
     awaitPostCommit();
+    if (!deliver) {
+      reconciliation.sweep();
+    }
     assertEquals(
         0L,
         jdbc.sql("select count(*) from chat_space_agent where agent_id=:id")

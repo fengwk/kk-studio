@@ -55,14 +55,25 @@ public class ChatSpaceRevocations {
   @Order(20)
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onAssetUnavailable(PlatformAccessRevokedEvent.AssetUnavailable event) {
-    submit("ChatSpace.onAssetUnavailable", () -> revokeAsset(event));
+    submit("ChatSpace.onAssetUnavailable", () -> revokeAsset(event, false));
   }
 
-  private void revokeAsset(PlatformAccessRevokedEvent.AssetUnavailable event) {
+  @Transactional
+  public void reconcileAsset(PlatformAccessRevokedEvent.AssetUnavailable event) {
+    revokeAsset(event, true);
+  }
+
+  private void revokeAsset(
+      PlatformAccessRevokedEvent.AssetUnavailable event, boolean reconciliation) {
     boolean environment = event.type() == AssetType.ENVIRONMENT;
     List<Long> spaces = discoverAssetSpaces(event.ownerId(), environment, event.assetId());
-    deleteShare(environment, event.assetId());
-    suspend(lockAssetSchedules(environment, event.assetId()));
+    int deleted = deleteShare(environment, event.assetId());
+    List<Long> schedules = lockAssetSchedules(environment, event.assetId());
+    // Another node or the post-commit listener may already have removed every dependency.
+    if (reconciliation && deleted == 0 && schedules.isEmpty()) {
+      return;
+    }
+    suspend(schedules);
     notifications.publish(
         ACCESS_TOPIC, "delete:" + (environment ? "environment" : "agent") + ":" + event.assetId());
     publishChanged(spaces);
@@ -226,10 +237,10 @@ public class ChatSpaceRevocations {
     return query.query(Long.class).list();
   }
 
-  private void deleteShare(boolean environment, Long assetId) {
+  private int deleteShare(boolean environment, Long assetId) {
     String table = environment ? "chat_space_environment" : "chat_space_agent";
     String column = environment ? "environment_id" : "agent_id";
-    jdbc.sql("delete from " + table + " where " + column + "=:asset")
+    return jdbc.sql("delete from " + table + " where " + column + "=:asset")
         .param("asset", assetId)
         .update();
   }
