@@ -414,6 +414,13 @@ func Materialize(result json.RawMessage, write func(content []byte, suffix strin
 	if json.Unmarshal(contentsRaw, &contents) != nil {
 		return nil, errors.New("invalid tool result contents")
 	}
+	// Validate the entire batch before reserving any Temp space.
+	type pendingWrite struct {
+		index  int
+		data   []byte
+		suffix string
+	}
+	var pending []pendingWrite
 	for i, raw := range contents {
 		var item materializedContent
 		if json.Unmarshal(raw, &item) != nil {
@@ -438,7 +445,10 @@ func Materialize(result json.RawMessage, write func(content []byte, suffix strin
 		default:
 			return nil, errors.New("unsupported tool result content")
 		}
-		path, err := write(data, suffix)
+		pending = append(pending, pendingWrite{i, data, suffix})
+	}
+	for _, file := range pending {
+		path, err := write(file.data, file.suffix)
 		if err != nil || path == "" {
 			return nil, errors.New("could not materialize tool result content")
 		}
@@ -446,7 +456,7 @@ func Materialize(result json.RawMessage, write func(content []byte, suffix strin
 		if err != nil {
 			return nil, errors.New("could not render materialized tool content")
 		}
-		contents[i] = pathContent
+		contents[file.index] = pathContent
 	}
 	updated, err := json.Marshal(contents)
 	if err != nil {

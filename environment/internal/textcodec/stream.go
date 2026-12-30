@@ -17,22 +17,24 @@ type Reader struct {
 // declared legacy encoding is decoded as a whole file before any text is served.
 func NewReader(path string, source io.Reader) (*Reader, error) {
 	buffered := bufio.NewReaderSize(source, binaryProbeBytes+192)
-	prefix, _ := buffered.Peek(binaryProbeBytes)
+	prefix, _ := buffered.Peek(len(bomUTF32LE))
 	if enc, ok := bomEncoding(prefix); ok {
 		if _, err := buffered.Discard(len(bomPrefix(enc))); err != nil {
 			return nil, err
 		}
+		body, _ := buffered.Peek(binaryProbeBytes)
 		if enc.Name == "UTF-8" {
-			if checkBinaryWindow(prefix, len(bomUTF8)) {
+			if checkBinaryWindow(body, 0) {
 				return nil, ErrBinary
 			}
 			return &Reader{enc: enc, source: newUTF8Source(buffered, false)}, nil
 		}
-		if binaryUnits(prefix[len(bomPrefix(enc)):], wideWidth(enc.Name)) {
+		if binaryUnits(body, wideWidth(enc.Name)) {
 			return nil, ErrBinary
 		}
 		return &Reader{enc: enc, source: newWideSource(buffered, enc)}, nil
 	}
+	prefix, _ = buffered.Peek(binaryProbeBytes)
 	if checkBinaryWindow(prefix, 0) {
 		return nil, ErrBinary
 	}

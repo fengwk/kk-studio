@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"path/filepath"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -103,27 +104,36 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 				return json.RawMessage(`{"issue":"the tool finished, but its result could not be saved; the call was not retried"}`), nil
 			}
 		}
-		return toolcli.Materialize(result, func(data []byte, suffix string) (string, error) {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			return writeToolTemp(storage, identity.CWD, data, suffix)
-		})
+		return materializeToolResult(ctx, storage, identity.CWD, result)
 	}
 }
 
-func writeToolTemp(storage *temp.Manager, dir string, data []byte, suffix string) (path string, err error) {
-	writer, err := storage.Reserve(dir, "tool-result"+suffix, int64(len(data)))
-	if err != nil {
-		return "", err
+func materializeToolResult(ctx context.Context, storage *temp.Manager, dir string, result json.RawMessage) (json.RawMessage, error) {
+	var pending []func(bool) error
+	out, err := toolcli.Materialize(result, func(data []byte, suffix string) (path string, err error) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		writer, err := storage.Reserve(dir, "tool-result"+suffix, int64(len(data)))
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, writer.Close()) }()
+		if _, err := writer.Write(data); err != nil {
+			return "", err
+		}
+		receipt, finish, err := writer.PublishPending(int64(len(data)), sha256.Sum256(data))
+		if err != nil {
+			return "", err
+		}
+		pending = append(pending, finish)
+		return filepath.Join(dir, receipt.RelativePath), nil
+	})
+	delivered := err == nil
+	for _, finish := range pending {
+		if cleanupErr := finish(delivered); cleanupErr != nil {
+			slog.Warn("Undelivered tool result cleanup failed", "error", cleanupErr)
+		}
 	}
-	defer func() { err = errors.Join(err, writer.Close()) }()
-	if _, err := writer.Write(data); err != nil {
-		return "", err
-	}
-	receipt, err := writer.Publish(int64(len(data)), sha256.Sum256(data))
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, receipt.RelativePath), nil
+	return out, err
 }

@@ -85,9 +85,35 @@ func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 		t.Fatalf("first-created ignore file = %q, %v", got, err)
 	}
 
+	orphan := filepath.Join(m.manifest, ".record-4294967295.part")
+	if err := os.WriteFile(orphan, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	keep := []string{".record-note.part", ".record-01.part", ".record-4294967296.part", ".record-1.part.bak", "other-1.part"}
+	for i, name := range keep {
+		keep[i] = filepath.Join(m.manifest, name)
+		if err := os.WriteFile(keep[i], content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(m.manifest, ".record-2.part")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	restarted, err := Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Lstat(orphan); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("manifest staging file survived: %v", err)
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		t.Errorf("directory changed: %v", err)
+	}
+	for _, name := range append(keep, filepath.Join(cwd, wantPath)) {
+		if got, err := os.ReadFile(name); err != nil || string(got) != string(content) {
+			t.Errorf("%s changed: %q, %v", name, got, err)
+		}
 	}
 	restarted.now = m.now
 	if got, ok := openReadReceipt(t, restarted, receipt.EntryID); !ok || got != receipt {

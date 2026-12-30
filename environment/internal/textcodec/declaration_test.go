@@ -21,6 +21,8 @@ func encodeAs(t *testing.T, name, text string) []byte {
 
 // Every standard declaration position names the encoding of its file.
 func TestDecodeReadsStandardDeclarations(t *testing.T) {
+	const html = `<meta http-equiv="Content-Type" content="text/html; x=K; ChArSeT=UTF-8">`
+	const jsp = `<%@ page contentType="text/html; x=K; ChArSeT=UTF-8" %>`
 	for _, test := range []struct {
 		name        string
 		path        string
@@ -29,6 +31,8 @@ func TestDecodeReadsStandardDeclarations(t *testing.T) {
 		wantName    string
 		declaration string
 	}{
+		{"html-unicode-prefix", "page.html", []byte(html), html, "UTF-8", declarationHTML},
+		{"jsp-unicode-prefix", "page.jsp", []byte(jsp), jsp, "UTF-8", declarationJSP},
 		{
 			name:        "xml",
 			path:        "/repo/doc.xml",

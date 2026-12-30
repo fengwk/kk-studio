@@ -139,6 +139,15 @@ func TestMaterializeWritesBinaryAndLongTextForFailedResults(t *testing.T) {
 	}
 }
 
+func TestMaterializeValidatesBeforeWriting(t *testing.T) {
+	input := json.RawMessage(`{"contents":[{"type":"binary","data":"AA==","mimeType":"image/png"},{"type":"binary","data":"%%%","mimeType":"image/png"}],"error":false}`)
+	writes := 0
+	result, err := Materialize(input, func([]byte, string) (string, error) { writes++; return "path", nil })
+	if err == nil || result != nil || writes != 0 {
+		t.Fatalf("result=%s err=%v writes=%d", result, err, writes)
+	}
+}
+
 func TestMaterializePreservesIssueAndRejectsInvalidContent(t *testing.T) {
 	issue := json.RawMessage(`{"issue":"Plugin tool not found"}`)
 	preserved, err := Materialize(issue, nil)

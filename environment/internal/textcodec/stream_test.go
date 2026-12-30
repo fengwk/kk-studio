@@ -78,6 +78,32 @@ func TestReaderRejectsBinaryBeforeReading(t *testing.T) {
 	}
 }
 
+func TestBinaryWindowStartsAfterBOM(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+		bom   bool
+	}{
+		{"UTF-8", 1, false}, {"UTF-8", 1, true}, {"UTF-16LE", 2, true}, {"UTF-16BE", 2, true}, {"UTF-32LE", 4, true}, {"UTF-32BE", 4, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, offset := range []int{8000 - tc.width, 8000} {
+				text := strings.Repeat("a", offset/tc.width) + "\x00"
+				data := encodeFixture(t, text, Encoding{Name: tc.name, BOM: tc.bom})
+				decoded, _, _, decodeErr := Decode("doc.txt", data)
+				r, readErr := NewReader("doc.txt", &oneByteReader{data: data})
+				if offset < 8000 {
+					if !errors.Is(decodeErr, ErrBinary) || !errors.Is(readErr, ErrBinary) {
+						t.Errorf("BOM=%v last unit: Decode=%v NewReader=%v", tc.bom, decodeErr, readErr)
+					}
+				} else if decodeErr != nil || readErr != nil || string(decoded) != text || readAllRunes(t, r) != text {
+					t.Errorf("BOM=%v outside window: Decode=%v NewReader=%v or changed text", tc.bom, decodeErr, readErr)
+				}
+			}
+		})
+	}
+}
+
 // oneByteReader hands out a single byte per Read, so every sequence is split at its boundary.
 type oneByteReader struct {
 	data   []byte
