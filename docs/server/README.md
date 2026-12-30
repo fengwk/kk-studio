@@ -13,9 +13,9 @@ block-beta
 
   L5["L5 · Web 接入与装配（web）"]:::info
 
-  block:l4["L4 · 产品应用与插件"]
+  block:l4["L4 · 业务模块与插件"]
     columns 3
-    CS["chat-space"]
+    CS["studio"]
     IDE["ide"]
     Plugins["plugins"]
   end
@@ -83,9 +83,9 @@ flowchart TD
 
 发行包包含预先构建的前端与 IDE 静态资源，普通 Maven 构建不启动 Node。停机时先停止接收新任务，再等待已有执行结束或移交。
 
-## L4 · 产品应用与插件
+## L4 · 业务模块与插件
 
-- **ChatSpace**（[`server/studio`](../../server/studio/pom.xml) · [成员、共享与目录](chat-space/README.md)）：管理成员角色、资产共享和会话目录，按定时任务发起回合。成员离开时撤销其共享，并停用依赖该成员资格或共享的定时任务。
+- **Studio**（[`server/studio`](../../server/studio/pom.xml) · [协作空间与工作台](chat-space/README.md)）：管理协作空间、会话放置、工作台布局和个人定时任务。空间决定历史可见范围，不拥有个人资产。
 - **IDE**（[`server/ide`](../../server/ide/pom.xml) · [编辑器视图与隔离](ide/README.md)）：把浏览器视图绑定到宿主机上的编辑器，管理访问权限、跨节点转发和回收。
 - **Plugins**（[`server/plugins`](../../server/plugins/pom.xml) · [内置插件](plugins.md)）：向 Agent 提供可调用的工具。发行包包含哪些插件由 Web 模块的运行时依赖决定。
 
@@ -97,7 +97,7 @@ flowchart TD
 - **Daemon Server**（[`server/platform/daemon-server`](../../server/platform/daemon-server/pom.xml)）：处理 Daemon 注册、能力版本协商和控制消息收发。是否签发授权由 Platform Runtime 决定。
 - **Plugin API**（[`server/platform/plugin-api`](../../server/platform/plugin-api/pom.xml) · [插件接口](platform-plugin-api.md)）：定义插件如何注册、取得用户配置、访问凭据和处理资源。
 
-Platform 需要知道用户是否仍是空间成员，但不能反向依赖 ChatSpace。为此，Platform 定义查询空间关系的接口（SPI），ChatSpace 提供实现，Web 把两者装配起来。这样成员关系只由 ChatSpace 维护。
+Platform 需要知道用户是否仍是空间成员，但不能反向依赖 Studio。为此，Platform 定义查询空间关系的接口（SPI），Studio 提供实现，Web 把两者装配起来。这样成员关系只由 Studio 维护。
 
 ## L2 · Harness 执行内核
 

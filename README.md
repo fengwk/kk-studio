@@ -1,10 +1,10 @@
 # kk-studio
 
-KK Studio 是一个面向个人和团队的 Agent 工作台。你可以用协作空间（Chat Space）按项目或主题组织工作，通过对话让 Agent 在指定的执行环境里完成任务。
+KK Studio 是一个面向个人和团队的 Agent 工作台。你可以用协作空间（Space）按项目或主题组织工作，通过对话让 Agent 在指定的执行环境里完成任务。
 
 例如，你可以让 Agent 在自己的机器上修复失败的测试，在托管 IDE 里核对改动。需要协作时，可以把可信的同事加入同一空间，一起查看执行过程，按需共享 Agent 和执行环境。
 
-第一次使用，先读[产品概览](docs/product/README.md)，了解怎样在 [Chat Space](docs/product/concepts/chat-space.md) 里组织个人工作、与同事协作。想直接试用，按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。
+第一次使用，先读[产品概览](docs/product/README.md)，了解怎样在 [Space](docs/product/concepts/chat-space.md) 里组织个人工作、与同事协作。想直接试用，按[快速开始](#快速开始)启动服务，再[完成第一次对话](#完成第一次对话)。
 
 > Studio 使用内置用户登录与资源授权。默认本地栈只监听 `127.0.0.1`；部署到局域网或公网前，必须配置 TLS 和访问控制。
 
@@ -12,9 +12,9 @@ KK Studio 是一个面向个人和团队的 Agent 工作台。你可以用协作
 
 | 能力 | 用途 |
 | --- | --- |
-| 协作空间（Chat Space） | 用目录整理会话，从历史对话另开分支，设置定时任务。空间可以独自使用，也可以与团队共用 |
+| 协作空间（Space） | 用目录整理会话，从历史对话另开分支，设置定时任务。空间可以独自使用，也可以与团队共用 |
 | 模型目录 | 设置模型服务商（Provider）、模型 ID、上下文限制、能力、变体和价格。模型组可在请求失败时按规则切换模型 |
-| Agent | 内置 Agent 由 Server 调用模型，可配置提示词、工具、技能和子代理；本地 Agent 使用执行环境上的原生程序 |
+| Agent | 内置 Agent 由 Server 调用模型，可配置提示词、工具、CLI 权限和子代理；本地 Agent 使用执行环境上的原生程序 |
 | 执行环境（Environment） | 通过守护进程（Daemon）在指定机器上读写和搜索文件、执行命令和托管 IDE；内置与本地 Agent 在活跃执行中通过 `kk-cli lsp` 使用该机器的语言服务 |
 
 当前内置模型协议包括 OpenAI Chat Completions、OpenAI Responses、Anthropic
@@ -44,7 +44,7 @@ flowchart TD
   F --> G[发送消息]
 ```
 
-空间里已有可用的共享资源时，只需补齐缺少的那一项。即使只发文字，也需要就绪的执行环境。
+别人已为你授权可用资源时，只需补齐缺少的那一项。即使只发文字，也需要就绪的执行环境。
 
 ## 快速开始
 
@@ -66,7 +66,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 界面默认英文。以下步骤使用中文名称，可先到 [Settings → Preferences](http://127.0.0.1:8080/settings/preferences) 切换语言。
 
-登录后进入默认空间，或选择团队邀请你加入的空间。Studio 管理员身份不代替空间成员资格。已有可用的共享 Agent 和就绪环境，可以直接跳到[创建会话](#创建会话)。以下以在本机配置内置 Agent 为例。
+登录后选择账号创建时获得的空间，或选择团队邀请你加入的空间。Studio 管理员身份不代替空间成员资格。已有可用的共享 Agent 和就绪环境，可以直接跳到[创建会话](#创建会话)。以下以在本机配置内置 Agent 为例。
 
 ### 准备 Agent
 
@@ -83,13 +83,13 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
      “目录默认参数”可为常见模型一键填入这些值。
 3. 打开 [Agent](http://127.0.0.1:8080/settings/agents)，新建 Agent。
    - 为内置 Agent 命名，选择刚保存的 Model，填写系统提示词并保存。
-   - 第一次对话可以先不配置 Tools、Agent Skills 或 Subagents。
+   - 第一次对话可以先不配置 Tools 或 Subagents。
 
 如果使用本地 Agent（Local），先[接入执行环境](#接入执行环境)，在 Agent 设置里绑定该环境并选择宿主机上的原生运行时，如 Codex。创建会话时要选择同一环境。模型由原生程序调用，无需先在 Studio 创建 Provider 和 Model。
 
 ### 接入执行环境
 
-先确认服务账号的权限。**Daemon 以启动账号的权限访问主机，不提供文件系统沙箱。** 工作目录不限制访问范围，只向可信成员共享环境。同机试用可用本机地址。连接另一台电脑时，请通过目标机可访问的 HTTPS 地址打开 Studio。
+先确认服务账号的权限。**Daemon 以启动账号的权限访问主机，不提供文件系统沙箱。** 工作目录不限制访问范围，只向可信用户共享环境。同机试用可用本机地址。连接另一台电脑时，请通过目标机可访问的 HTTPS 地址打开 Studio。
 
 同机试用时，在运行 Docker 的电脑上安装 Daemon，**不要在 `app` 容器中安装**。先核对[安装条件](docs/operations/environment-daemon.md)：需要能访问 Studio 和 GitHub，具备 Bash 和系统服务管理能力（Linux 用户级 systemd、macOS 图形登录会话或 Windows 计划任务）。
 
@@ -110,7 +110,7 @@ docker compose -f deploy/local/compose.yaml up -d --build --wait
 
 如果调用失败，先看分支保留的错误。内置 Agent 遇到认证错误时核对提供商凭据，提示找不到模型时核对协议、Base URL 和 Model ID。调试视图可查看请求预览、活动调用的请求和执行事件。
 
-如果找不到环境，先确认卡片已就绪、环境所有者账号已启用。借用他人的 Agent 或环境时，还要确认所有者已将它共享给当前空间。浏览器所在电脑的目录不一定存在于执行环境中。
+如果找不到环境，先确认卡片已就绪、环境所有者账号已启用。借用他人的 Agent 或环境时，还要确认所有者已将它直接共享给你的账号。浏览器所在电脑的目录不一定存在于执行环境中。
 
 ## 停止与清理
 
