@@ -41,7 +41,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 
 	mode := os.Getenv("DAEMON_REGISTRATION_TEST_MODE")
 	if mode == "preauth-open" {
-		rejectOpenBeforeAuth(t)
+		rejectOpenBeforeAuth(t, environmentID)
 		return
 	}
 
@@ -73,7 +73,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		}()
 	}
 	if mode == "temp" {
-		manager, err = temp.Open(t.TempDir(), deploymentID)
+		manager, err = temp.Open(t.TempDir(), deploymentID, environmentID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 						protocol.MessageType_EXECUTION_CALL, protocol.MessageType_LOCAL_TURN_CONTROL,
 						protocol.MessageType_LOCAL_TURN_RESULT, protocol.MessageType_IDE_COMMAND, protocol.MessageType_IDE_RESULT,
 					},
-					Operations: []string{"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export"},
+					Operations: []string{"plugin.list", "plugin.call", "space.show", "thread.history", "session.export"},
 					StudioStreams: map[string]capability.StudioStream{
 						"agent-turn": {Priority: 1, Serve: AgentTurnHandler(localTurns)},
 					},
@@ -361,13 +361,13 @@ func appendInteropEvent(t *testing.T, event string) {
 	}
 }
 
-func rejectOpenBeforeAuth(t *testing.T) {
+func rejectOpenBeforeAuth(t *testing.T, environmentID int64) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	wsURL, err := daemonWebSocketURL(
 		os.Getenv("DAEMON_REGISTRATION_STUDIO_URL"),
-		os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"),
+		environmentID,
 	)
 	if err != nil {
 		t.Fatal(err)

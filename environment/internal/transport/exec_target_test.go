@@ -278,8 +278,8 @@ func TestExecRejectsOpenSelfReportedScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	params = protowire.AppendTag(params, 4, protowire.BytesType)
-	params = protowire.AppendString(params, grant.executionID)
+	params = protowire.AppendTag(params, 4, protowire.VarintType)
+	params = protowire.AppendVarint(params, uint64(grant.executionID))
 	params, err = proto.Marshal(&protocol.EndToEndOpen{Reference: decimalReference(grant.operationID), Params: params})
 	if err != nil {
 		t.Fatal(err)

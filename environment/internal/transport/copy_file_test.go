@@ -27,7 +27,7 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 	client, daemon := relayTestOuter(t, ctx, left, right)
 	defer client.Close()
 	defer daemon.Close()
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 				return
 			}
 			var envelope protocol.EndToEndOpen
-			if err := proto.Unmarshal(incoming.Params(), &envelope); err != nil || envelope.GetReference() != operation {
+			if err := proto.Unmarshal(incoming.Params(), &envelope); err != nil || envelope.GetReference() != decimalReference(operation) {
 				_ = incoming.Reset(mux.Unauthorized)
 				continue
 			}
@@ -97,7 +97,7 @@ func TestFileCopyUsesEndToEndOpenAndGrantAuthority(t *testing.T) {
 }
 
 func TestPublishLocalCopyUsesScopedReceipt(t *testing.T) {
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestFileGrantRejectsMissingScope(t *testing.T) {
 	client, daemon := relayTestOuter(t, ctx, left, right)
 	defer client.Close()
 	defer daemon.Close()
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestCopySkipsCanceledOpenAndNeverReplaysRefusedUpload(t *testing.T) {
 }
 
 func TestPublishLocalCopyCleansUpBeforePublication(t *testing.T) {
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func TestCopyAdmissionReclaimsSlotsOnEarlyRejectCancelAndReadMode(t *testing.T) 
 	defer client.Close()
 	defer server.Close()
 
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}

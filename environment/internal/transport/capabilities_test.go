@@ -290,10 +290,10 @@ func (replayPreparedConfiguration) Retire() error                        { retur
 
 func TestExecutionCallCapabilityMapping(t *testing.T) {
 	operations := map[string][]string{
-		"exec":         {"env.list", "env.exec"},
+		"exec":         {"env.exec"},
 		"file":         {"env.cp"},
-		"local-agent":  {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
-		"process.exec": {"plugin.list", "plugin.call", "space.inspect", "session.history", "session.export", "agent.list", "agent.inspect", "thread.status"},
+		"local-agent":  {"plugin.list", "plugin.call", "space.show", "thread.history", "session.export", "user.list", "user.inspect", "thread.status"},
+		"process.exec": {"plugin.list", "plugin.call", "space.show", "thread.history", "session.export", "user.list", "user.inspect", "thread.status"},
 	}
 	for _, test := range []struct {
 		operation  string
@@ -301,26 +301,27 @@ func TestExecutionCallCapabilityMapping(t *testing.T) {
 		args       []string
 		want       bool
 	}{
-		{operation: "env.list", capability: "exec", want: true},
-		{operation: "env.exec", capability: "exec", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}, want: true},
-		{operation: "env.cp", capability: "file", args: []string{"status", "11111111-1111-4111-8111-111111111111"}, want: true},
-		{operation: "space.inspect", capability: "local-agent", want: true},
-		{operation: "session.history", capability: "local-agent", want: true},
+		{operation: "env.exec", capability: "exec", args: []string{"status", "9007199254740993"}, want: true},
+		{operation: "env.exec", capability: "exec", args: []string{"start", "11111111-1111-4111-8111-111111111111", "9007199254740994", "/tmp"}, want: true},
+		{operation: "env.cp", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "9007199254740994", "9007199254740995", "/src", "/dst"}, want: true},
+		{operation: "env.cp", capability: "file", args: []string{"status", "9007199254740993"}, want: true},
+		{operation: "space.show", capability: "local-agent", want: true},
+		{operation: "thread.history", capability: "local-agent", want: true},
 		{operation: "plugin.list", capability: "process.exec", want: true},
 		{operation: "plugin.call", capability: "process.exec", want: true},
-		{operation: "space.inspect", capability: "process.exec", want: true},
-		{operation: "session.history", capability: "process.exec", want: true},
+		{operation: "space.show", capability: "process.exec", want: true},
+		{operation: "thread.history", capability: "process.exec", want: true},
 		{operation: "session.export", capability: "process.exec", want: true},
-		{operation: "agent.list", capability: "local-agent", want: true},
-		{operation: "agent.inspect", capability: "local-agent", want: true},
+		{operation: "user.list", capability: "local-agent", want: true},
+		{operation: "user.inspect", args: []string{"9007199254740993"}, capability: "local-agent", want: true},
 		{operation: "thread.status", capability: "local-agent", want: true},
-		{operation: "agent.list", capability: "process.exec", want: true},
-		{operation: "agent.inspect", capability: "process.exec", want: true},
+		{operation: "user.list", capability: "process.exec", want: true},
+		{operation: "user.inspect", args: []string{"9007199254740993"}, capability: "process.exec", want: true},
 		{operation: "thread.status", capability: "process.exec", want: true},
-		{operation: "agent.list", capability: "exec", want: false},
+		{operation: "user.list", capability: "exec", want: false},
 		{operation: "thread.status", capability: "exec", want: false},
-		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "/tmp"}},
-		{operation: "env.cp", capability: "exec", args: []string{"status", "11111111-1111-4111-8111-111111111111"}},
+		{operation: "env.exec", capability: "file", args: []string{"start", "11111111-1111-4111-8111-111111111111", "9007199254740994", "/tmp"}},
+		{operation: "env.cp", capability: "exec", args: []string{"status", "9007199254740993"}},
 		{operation: "session.export", capability: "custom-tool"},
 		{operation: "plugin.list", capability: "exec"},
 	} {
@@ -456,19 +457,19 @@ func TestRegistrationRoutesStreamsMessagesAndOperationsAcrossOwners(t *testing.T
 			}},
 		}
 	}
-	accepted := executionCall("env.exec", "44444444-4444-4444-8444-444444444444", []string{"start", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666", "/tmp"})
+	accepted := executionCall("env.exec", "44444444-4444-4444-8444-444444444444", []string{"start", "55555555-5555-4555-8555-555555555555", "9007199254740994", "/tmp"})
 	writeTestEnvelope(t, capabilities, accepted)
 	if got, err := connection.ReceiveBusiness(ctx); err != nil || !proto.Equal(got, accepted) {
 		t.Fatalf("operation shared with a disabled capability received %v, %v", got, err)
 	}
 
 	const disabledInvocation = "77777777-7777-4777-8777-777777777777"
-	writeTestEnvelope(t, capabilities, executionCall("env.cp", disabledInvocation, []string{"status", "88888888-8888-4888-8888-888888888888"}))
+	writeTestEnvelope(t, capabilities, executionCall("env.cp", disabledInvocation, []string{"status", "9007199254740993"}))
 	rejected := readTestEnvelope(t, control)
 	if rejected.GetMessageType() != p.MessageType_ERROR || rejected.GetInvocationId() != disabledInvocation {
 		t.Fatalf("disabled operation rejection = %v, want correlated ERROR", rejected)
 	}
-	continued := executionCall("env.exec", "99999999-9999-4999-8999-999999999999", []string{"start", "55555555-5555-4555-8555-555555555555", "66666666-6666-4666-8666-666666666666", "/tmp"})
+	continued := executionCall("env.exec", "99999999-9999-4999-8999-999999999999", []string{"start", "55555555-5555-4555-8555-555555555555", "9007199254740994", "/tmp"})
 	writeTestEnvelope(t, capabilities, continued)
 	if got, err := connection.ReceiveBusiness(ctx); err != nil || !proto.Equal(got, continued) {
 		t.Fatalf("capability lane did not continue after correlated rejection: %v, %v", got, err)

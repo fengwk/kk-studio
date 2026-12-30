@@ -133,7 +133,7 @@ func TestCopyReceiptObserveAndSettleAdmission(t *testing.T) {
 	for _, settle := range []bool{false, true} {
 		for _, remote := range []bool{false, true} {
 			t.Run(map[bool]string{false: "observe", true: "settle"}[settle]+"/"+map[bool]string{false: "local", true: "remote"}[remote], func(t *testing.T) {
-				manager, err := temp.Open(t.TempDir(), uuid.New())
+				manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -168,7 +168,7 @@ func TestCopyReceiptPreservesKnownStates(t *testing.T) {
 	for _, settle := range []bool{false, true} {
 		t.Run(map[bool]string{false: "observe", true: "settle"}[settle], func(t *testing.T) {
 			for _, state := range []string{temp.CopyPending, temp.CopyUnknown, temp.CopyComplete, temp.CopyNotStarted} {
-				manager, err := temp.Open(t.TempDir(), uuid.New())
+				manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -198,7 +198,7 @@ func TestCopyReceiptPreservesKnownStates(t *testing.T) {
 func TestCopyReceiptBeforeHandler(t *testing.T) {
 	for _, settle := range []bool{false, true} {
 		t.Run(map[bool]string{false: "observe", true: "settle"}[settle], func(t *testing.T) {
-			manager, err := temp.Open(t.TempDir(), uuid.New())
+			manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -236,7 +236,7 @@ func TestSettledAbsenceWithInstalledGrant(t *testing.T) {
 	connectionGrantUpdate(t, connection, 2, []*protocol.Grant{{Key: copyKey}, {Key: execGrantKey, Params: scope}}, nil)
 
 	exec := NewExecTarget(nil)
-	manager, err := temp.Open(t.TempDir(), uuid.New())
+	manager, err := temp.Open(t.TempDir(), uuid.New(), productionEnvironmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestSettledAbsenceWithInstalledGrant(t *testing.T) {
 	if _, err := grantTestOpen(t, peer, "file", decimalReference(copyOperation), 0, nil); err != nil {
 		t.Fatalf("installed file grant refused OPEN: %v", err)
 	}
-	assertPeerStreamEvent(t, events, "file", copyOperation)
+	assertPeerStreamEvent(t, events, "file", decimalReference(copyOperation))
 	if !manager.MarkCopyAdmitted(execution, turn, copyOperation) {
 		t.Fatal("active file grant admission was refused")
 	}
@@ -261,7 +261,7 @@ func TestSettledAbsenceWithInstalledGrant(t *testing.T) {
 	if _, err := grantTestOpen(t, peer, "exec", decimalReference(execOperation), 0, nil); err != nil {
 		t.Fatalf("installed exec grant refused OPEN: %v", err)
 	}
-	assertPeerStreamEvent(t, events, "exec", execOperation)
+	assertPeerStreamEvent(t, events, "exec", decimalReference(execOperation))
 	if !exec.RecordPeerAdmission(decimalReference(execOperation), scope) {
 		t.Fatal("active exec grant admission was refused")
 	}

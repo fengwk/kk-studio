@@ -35,7 +35,7 @@ func TestPeerRelayCopiesFilesAndExecutesBetweenDaemons(t *testing.T) {
 	defer targetSession.Close()
 	defer targetStudio.Close()
 
-	manager, err := temp.Open(t.TempDir(), testDeploymentID)
+	manager, err := temp.Open(t.TempDir(), testDeploymentID, environmentID)
 	if err != nil {
 		t.Fatal(err)
 	}

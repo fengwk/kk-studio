@@ -46,6 +46,7 @@ func TestIDEMuxResponseRejectsNonFinalHTTPStatus(t *testing.T) {
 	}
 }
 
+const muxInteropEnvironmentID int64 = 9501
 const muxInteropView = "7e0f462d-09a2-4d04-a173-c3c77ede83e0"
 
 type viewResolverFunc func(context.Context, ViewRequest) (ViewUpstream, error)
@@ -244,7 +245,7 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 	}
 	peerEvents := make(chan struct{}, 2)
 	connection := &ControlConnection{
-		session: session, environmentID: productionEnvironmentID, localKey: relayKey, ctx: ctx,
+		session: session, environmentID: muxInteropEnvironmentID, localKey: relayKey, ctx: ctx,
 		ready: make(chan struct{}), done: make(chan struct{}),
 	}
 	connection.host, err = capability.NewHost([]capability.Registration{{
@@ -301,7 +302,7 @@ func assertMuxGrantLifecycle(t *testing.T, ctx context.Context, session *mux.Ses
 			t.Fatal(err)
 		}
 		envelope, err := protocol.UnmarshalEnvelope(binary)
-		if err != nil || envelope.GetMessageType() != protocol.MessageType_GRANT_UPDATE || envelope.GetEnvironmentId() != muxInteropView {
+		if err != nil || envelope.GetMessageType() != protocol.MessageType_GRANT_UPDATE || envelope.GetEnvironmentId() != muxInteropEnvironmentID {
 			t.Fatalf("grant update envelope = %v, error %v", envelope, err)
 		}
 		update := envelope.GetGrantUpdate()
@@ -391,7 +392,7 @@ func assertMuxControlRoundTrip(t *testing.T, ctx context.Context, session *mux.S
 	}
 	envelope := &protocol.Envelope{
 		MessageType:   protocol.MessageType_HEARTBEAT,
-		EnvironmentId: proto.Int64(productionEnvironmentID),
+		EnvironmentId: proto.Int64(muxInteropEnvironmentID),
 		Payload: &protocol.Envelope_Heartbeat{Heartbeat: &protocol.Heartbeat{
 			RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{DaemonVersion: proto.String("1.3.6")}},
 		}},
