@@ -85,9 +85,35 @@ func TestPublishReceiptLookupAndPersistedRecovery(t *testing.T) {
 		t.Fatalf("first-created ignore file = %q, %v", got, err)
 	}
 
+	orphan := filepath.Join(m.manifest, ".record-4294967295.part")
+	if err := os.WriteFile(orphan, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	keep := []string{".record-note.part", ".record-01.part", ".record-4294967296.part", ".record-1.part.bak", "other-1.part"}
+	for i, name := range keep {
+		keep[i] = filepath.Join(m.manifest, name)
+		if err := os.WriteFile(keep[i], content, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(m.manifest, ".record-2.part")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	restarted, err := Open(dataDir, testDeployment, testEnvironment)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Lstat(orphan); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("manifest staging file survived: %v", err)
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		t.Errorf("directory changed: %v", err)
+	}
+	for _, name := range append(keep, filepath.Join(cwd, wantPath)) {
+		if got, err := os.ReadFile(name); err != nil || string(got) != string(content) {
+			t.Errorf("%s changed: %q, %v", name, got, err)
+		}
 	}
 	restarted.now = m.now
 	if got, ok := openReadReceipt(t, restarted, receipt.EntryID); !ok || got != receipt {
@@ -449,14 +475,41 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 	}
 
 	m, dataDir, cwd = newTestManager(t)
+	writer := prepareLinkedWriter(t, m, cwd)
+	receipt := writer.entry.Receipt
+	staged := m.path(writer.entry) + ".part"
+	recovered, err := Open(dataDir, testDeployment, testEnvironment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recovered.now = m.now
+	got, ok := openReadReceipt(t, recovered, writer.ID())
+	if !ok || got != *receipt {
+		t.Fatalf("prepared link recovery = (%+v, %v)", got, ok)
+	}
+	if _, err := os.Lstat(staged); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staged link remained after recovery: %v", err)
+	}
+}
+
+func prepareLinkedWriter(t *testing.T, m *Manager, cwd string) *Writer {
+	t.Helper()
 	content := []byte("prepared bytes")
 	writer, err := m.Reserve(cwd, "recovered", int64(len(content)))
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if writer.file != nil {
+			if err := writer.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	if _, err := writer.Write(content); err != nil {
 		t.Fatal(err)
 	}
+	writer.sealed = true
 	if err := writer.file.Sync(); err != nil {
 		t.Fatal(err)
 	}
@@ -475,16 +528,54 @@ func TestRecoveryOfInterruptedPartAndPreparedLink(t *testing.T) {
 	if err := m.save(writer.entry); err != nil {
 		t.Fatal(err)
 	}
-	recovered, err := Open(dataDir, testDeployment, testEnvironment)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recovered.now = m.now
-	got, ok := openReadReceipt(t, recovered, writer.ID())
-	if !ok || got != *receipt {
-		t.Fatalf("prepared link recovery = (%+v, %v)", got, ok)
-	}
-	if _, err := os.Lstat(staged); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("staged link remained after recovery: %v", err)
+	return writer
+}
+
+func TestCloseAfterLinkedConfirmationFailure(t *testing.T) {
+	for _, pending := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pending=%v", pending), func(t *testing.T) {
+			m, _, cwd := newTestManager(t)
+			w := prepareLinkedWriter(t, m, cwd)
+			root, err := m.openEntry(w.entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			staged, err := root.Lstat(w.entry.Name + ".part")
+			if err != nil {
+				root.Close()
+				t.Fatal(err)
+			}
+			manifest := m.manifest
+			w.mu.Lock()
+			m.mu.Lock()
+			m.manifest = filepath.Join(manifest, "missing")
+			_, err = w.confirmLinked(root, staged, pending)
+			m.manifest = manifest
+			m.mu.Unlock()
+			w.mu.Unlock()
+			if closeErr := root.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if !errors.Is(err, os.ErrNotExist) || w.entry.Published {
+				t.Fatalf("confirmation err=%v published=%t", err, w.entry.Published)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if !pending {
+				if got, ok := openReadReceipt(t, m, w.ID()); !ok || got != *w.entry.Receipt || m.used != got.Size {
+					t.Fatalf("ordinary result=%+v ok=%v used=%d", got, ok, m.used)
+				}
+				return
+			}
+			if m.used != 0 || m.entries[w.ID()] != nil {
+				t.Errorf("pending result retained: used=%d", m.used)
+			}
+			for _, path := range []string{m.recordPath(w.ID()), m.path(w.entry), m.path(w.entry) + ".part"} {
+				if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("%s remained: %v", path, err)
+				}
+			}
+		})
 	}
 }

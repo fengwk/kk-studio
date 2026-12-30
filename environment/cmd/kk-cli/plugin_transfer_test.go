@@ -242,7 +242,15 @@ func TestPluginDownloadRejectsCorruptBytesWithoutPublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	expected := sha256.Sum256([]byte("right"))
-	path, err := downloadPluginFile(context.Background(), networks, manager, dir, server.URL, nil,
+	var pending toolDeliveries
+	defer func() {
+		for _, finish := range pending {
+			if err := finish(false); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
+	path, err := pending.downloadPluginFile(context.Background(), networks, manager, dir, server.URL, nil,
 		5, hex.EncodeToString(expected[:]), "text/plain")
 	if err == nil || path != "" {
 		t.Fatalf("invalid bytes were published: path=%q err=%v", path, err)

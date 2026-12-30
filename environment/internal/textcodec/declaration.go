@@ -174,16 +174,18 @@ func metaCharsetAttribute(attributes []html.Attribute) (string, bool) {
 	return "", false
 }
 
+// Match on the original bytes: Unicode case conversion can shift later offsets.
+var charsetKeyword = regexp.MustCompile(`[Cc][Hh][Aa][Rr][Ss][Ee][Tt]`)
+
 // charsetOfContentType extracts the encoding from a Content-Type value, following the
 // WHATWG "extract an encoding from a meta element" algorithm.
 func charsetOfContentType(value string) (string, bool) {
-	lower := strings.ToLower(value)
 	for offset := 0; ; {
-		index := strings.Index(lower[offset:], "charset")
-		if index < 0 {
+		match := charsetKeyword.FindStringIndex(value[offset:])
+		if match == nil {
 			return "", false
 		}
-		position := offset + index + len("charset")
+		position := offset + match[1]
 		offset = position
 		for position < len(value) && isASCIISpace(value[position]) {
 			position++

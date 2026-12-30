@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"path/filepath"
 
 	"github.com/fengwk/kk-studio/environment/internal/executionipc"
@@ -97,33 +98,48 @@ func executionTools(forward executionipc.Handler, transfer pluginCallForward, ne
 		if err != nil || request.Operation != executionipc.MCPCall {
 			return result, err
 		}
-		if personalMCP(request.Args[0]) {
-			result, err = downloadPluginResult(ctx, networks, storage, identity.CWD, result)
-			if err != nil {
-				return json.RawMessage(`{"issue":"the tool finished, but its result could not be saved; the call was not retried"}`), nil
-			}
-		}
-		return toolcli.Materialize(result, func(data []byte, suffix string) (string, error) {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			return writeToolTemp(storage, identity.CWD, data, suffix)
-		})
+		return materializeToolResult(ctx, storage, identity.CWD, result, personalMCP(request.Args[0]), networks)
 	}
 }
 
-func writeToolTemp(storage *temp.Manager, dir string, data []byte, suffix string) (path string, err error) {
-	writer, err := storage.Reserve(dir, "tool-result"+suffix, int64(len(data)))
-	if err != nil {
-		return "", err
+type toolDeliveries []func(bool) error
+
+func materializeToolResult(ctx context.Context, storage *temp.Manager, dir string, result json.RawMessage, personal bool, networks *networkRuntimeStore) (json.RawMessage, error) {
+	var pending toolDeliveries
+	delivered := false
+	defer func() {
+		for _, finish := range pending {
+			if cleanupErr := finish(delivered); cleanupErr != nil {
+				slog.Warn("Undelivered tool result cleanup failed", "error", cleanupErr)
+			}
+		}
+	}()
+	if personal {
+		var err error
+		result, err = pending.downloadPluginResult(ctx, networks, storage, dir, result)
+		if err != nil {
+			return json.RawMessage(`{"issue":"the tool finished, but its result could not be saved; the call was not retried"}`), nil
+		}
 	}
-	defer func() { err = errors.Join(err, writer.Close()) }()
-	if _, err := writer.Write(data); err != nil {
-		return "", err
-	}
-	receipt, err := writer.Publish(int64(len(data)), sha256.Sum256(data))
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, receipt.RelativePath), nil
+	out, err := toolcli.Materialize(result, func(data []byte, suffix string) (path string, err error) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		writer, err := storage.Reserve(dir, "tool-result"+suffix, int64(len(data)))
+		if err != nil {
+			return "", err
+		}
+		defer func() { err = errors.Join(err, writer.Close()) }()
+		if _, err := writer.Write(data); err != nil {
+			return "", err
+		}
+		receipt, finish, err := writer.PublishPending(int64(len(data)), sha256.Sum256(data))
+		if err != nil {
+			return "", err
+		}
+		pending = append(pending, finish)
+		return filepath.Join(dir, receipt.RelativePath), nil
+	})
+	delivered = err == nil
+	return out, err
 }

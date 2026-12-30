@@ -491,13 +491,15 @@ func definitePluginFailure(err error) bool {
 		errors.Is(err, executionipc.ErrInvalidArguments) || errors.Is(err, executionipc.ErrExecutionRequired)
 }
 
-func downloadPluginResult(ctx context.Context, networks *networkRuntimeStore, storage *temp.Manager, dir string, result json.RawMessage) (json.RawMessage, error) {
+func (pending *toolDeliveries) downloadPluginResult(ctx context.Context, networks *networkRuntimeStore, storage *temp.Manager, dir string, result json.RawMessage) (json.RawMessage, error) {
 	var envelope map[string]json.RawMessage
 	if json.Unmarshal(result, &envelope) != nil || envelope == nil {
 		return nil, errors.New("invalid plugin result")
 	}
+	// Leave issues and invalid envelopes to Materialize without downloading anything.
 	contentsRaw, exists := envelope["contents"]
-	if !exists {
+	var failed *bool
+	if !exists || envelope["issue"] != nil || json.Unmarshal(envelope["error"], &failed) != nil || failed == nil {
 		return result, nil
 	}
 	var contents []json.RawMessage
@@ -534,7 +536,7 @@ func downloadPluginResult(ctx context.Context, networks *networkRuntimeStore, st
 		if err != nil || mediaType == "" {
 			return nil, errors.New("invalid plugin download media type")
 		}
-		path, err := downloadPluginFile(ctx, networks, storage, dir, download.URL, download.Headers, *download.Size, download.SHA256, mediaType)
+		path, err := pending.downloadPluginFile(ctx, networks, storage, dir, download.URL, download.Headers, *download.Size, download.SHA256, mediaType)
 		if err != nil {
 			return nil, err
 		}
@@ -547,7 +549,7 @@ func downloadPluginResult(ctx context.Context, networks *networkRuntimeStore, st
 	return json.Marshal(envelope)
 }
 
-func downloadPluginFile(ctx context.Context, networks *networkRuntimeStore, storage *temp.Manager, dir, rawURL string, headers map[string]string, size int64, expectedDigest, mediaType string) (string, error) {
+func (pending *toolDeliveries) downloadPluginFile(ctx context.Context, networks *networkRuntimeStore, storage *temp.Manager, dir, rawURL string, headers map[string]string, size int64, expectedDigest, mediaType string) (path string, err error) {
 	network, release, err := networks.acquire()
 	if err != nil {
 		return "", err
@@ -564,12 +566,7 @@ func downloadPluginFile(ctx context.Context, networks *networkRuntimeStore, stor
 	if err != nil {
 		return "", err
 	}
-	published := false
-	defer func() {
-		if !published {
-			_ = writer.Close()
-		}
-	}()
+	defer func() { err = errors.Join(err, writer.Close()) }()
 	digest := sha256.New()
 	err = network.WithResponse(ctx, request, func(response *http.Response) error {
 		if response.StatusCode != http.StatusOK {
@@ -589,11 +586,11 @@ func downloadPluginFile(ctx context.Context, networks *networkRuntimeStore, stor
 	}
 	var sum [sha256.Size]byte
 	copy(sum[:], digest.Sum(nil))
-	receipt, err := writer.Publish(size, sum)
+	receipt, finish, err := writer.PublishPending(size, sum)
 	if err != nil {
 		return "", errors.New("plugin download could not be published")
 	}
-	published = true
+	*pending = append(*pending, finish)
 	return filepath.Join(dir, receipt.RelativePath), nil
 }
 

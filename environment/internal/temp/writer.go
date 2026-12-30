@@ -12,12 +12,13 @@ import (
 // Writer owns one live reservation. Writes may not exceed the reserved size.
 // The entry remains protected until Close or successful publication.
 type Writer struct {
-	mu      sync.Mutex
-	manager *Manager
-	entry   *entry
-	file    *os.File
-	size    int64
-	sealed  bool
+	mu              sync.Mutex
+	manager         *Manager
+	entry           *entry
+	file            *os.File
+	size            int64
+	sealed          bool
+	pendingDelivery bool
 }
 
 // ID can be retained before publication to look up a lost receipt.
@@ -61,6 +62,40 @@ func (w *Writer) Write(p []byte) (int, error) {
 // Publish verifies the actual staged bytes, then installs the final name without
 // replacing an existing file. The receipt is committed before .part is removed.
 func (w *Writer) Publish(size int64, digest [sha256.Size]byte) (Receipt, error) {
+	return w.publish(size, digest, false)
+}
+
+// PublishPending holds a non-upload result against eviction until the caller
+// finishes the batch. Call finish(false) if no paths will be delivered.
+func (w *Writer) PublishPending(size int64, digest [sha256.Size]byte) (Receipt, func(bool) error, error) {
+	m, e := w.manager, w.entry
+	if e.Upload != nil {
+		return Receipt{}, nil, errors.New("temp: uploads cannot be published pending delivery")
+	}
+	r, err := w.publish(size, digest, true)
+	if err != nil {
+		return Receipt{}, nil, err
+	}
+	var once sync.Once
+	var finishErr error
+	return r, func(delivered bool) error {
+		once.Do(func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			e.holds--
+			if !delivered {
+				if e.holds != 0 {
+					finishErr = errors.New("temp: undelivered result is in use")
+					return
+				}
+				finishErr = m.remove(e)
+			}
+		})
+		return finishErr
+	}, nil
+}
+
+func (w *Writer) publish(size int64, digest [sha256.Size]byte, pending bool) (Receipt, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.sealed || w.file == nil {
@@ -120,6 +155,13 @@ func (w *Writer) Publish(size int64, digest [sha256.Size]byte) (Receipt, error) 
 		e.Receipt = nil
 		return Receipt{}, errors.Join(err, m.save(e))
 	}
+	return w.confirmLinked(root, staged, pending)
+}
+
+// confirmLinked runs with both writer and manager locked after the final link is installed.
+func (w *Writer) confirmLinked(root *os.Root, staged os.FileInfo, pending bool) (Receipt, error) {
+	m, e := w.manager, w.entry
+	w.pendingDelivery = pending
 	final, err := regular(root, e.Name)
 	if err != nil {
 		return Receipt{}, err
@@ -132,14 +174,18 @@ func (w *Writer) Publish(size int64, digest [sha256.Size]byte) (Receipt, error) 
 		return Receipt{}, err
 	}
 	e.writing = false
-	if err := removeFile(root, part); err != nil {
+	if pending {
+		e.holds++
+	}
+	if err := removeFile(root, e.Name+".part"); err != nil {
 		slog.Warn("Published Temp staging name could not be removed", "entryId", e.ID, "error", err)
 	}
-	return receipt, nil
+	return *e.Receipt, nil
 }
 
 // Close aborts an unpublished write. If the final link was installed before
-// an error committing the receipt, it reconciles rather than deleting it.
+// an error committing the receipt, reconcile first. Only ordinary publications
+// can be delivered by recovering their receipt without a batch callback.
 func (w *Writer) Close() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -158,7 +204,7 @@ func (w *Writer) Close() error {
 	if recoveryErr := m.reconcile(e); recoveryErr != nil {
 		return errors.Join(err, recoveryErr)
 	}
-	if !e.Published {
+	if !e.Published || w.pendingDelivery {
 		return errors.Join(err, m.remove(e))
 	}
 	return err

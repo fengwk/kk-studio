@@ -9,11 +9,23 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fengwk/kk-studio/environment/internal/uuid"
 )
+
+// Go's CreateTemp substitutes a decimal uint32 for the star in .record-*.part.
+func stagedRecord(name string) bool {
+	number, ok := strings.CutPrefix(name, ".record-")
+	if !ok {
+		return false
+	}
+	number, ok = strings.CutSuffix(number, ".part")
+	n, err := strconv.ParseUint(number, 10, 32)
+	return ok && err == nil && strconv.FormatUint(n, 10) == number
+}
 
 func (m *Manager) load() error {
 	if err := os.Mkdir(m.manifest, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -31,6 +43,12 @@ func (m *Manager) load() error {
 		return err
 	}
 	for _, f := range files {
+		if f.Type().IsRegular() && stagedRecord(f.Name()) {
+			if err := os.Remove(filepath.Join(m.manifest, f.Name())); err != nil {
+				return err
+			}
+			continue
+		}
 		id, ok := strings.CutSuffix(f.Name(), ".json")
 		if !ok || !uuid.Canonical(id) {
 			continue
