@@ -137,10 +137,14 @@ public final class VisibleHistory {
     int sharedThrough = 0;
     boolean incompatible = false;
     for (int i = 1; i < entries.size(); i++) {
-      if (entries.get(i).payload() instanceof TurnStartPayload start) {
+      EntryPayload payload = entries.get(i).payload();
+      if (payload instanceof TurnStartPayload start) {
         incompatible = !sameExecution(current, start.identity());
+      } else if (payload instanceof NativeLaunchPayload) {
+        // Native execution can end without producing a TURN_START, but still breaks replay.
+        incompatible = true;
       }
-      if (incompatible && !(entries.get(i).payload() instanceof SystemPayload)) {
+      if (incompatible && !(payload instanceof SystemPayload)) {
         sharedThrough = i;
       }
     }
