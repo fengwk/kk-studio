@@ -18,7 +18,6 @@ import { SessionCreationDialog } from './SessionCreationDialog'
 import { TreeCreationDialog } from './TreeCreationDialog'
 import type { ChatSpaceSessionCreateDTO } from '@/shared/api/generated/contracts'
 import type { OpenTarget, PaneRenderers } from './pane-target'
-import { PaneLayout } from './panes'
 import { cachedActiveMergeThreadIds, isThreadMergeQueryKey } from './queries'
 import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
 import { adaptChatSpaceTree } from './chat-space-tree'
@@ -408,9 +407,9 @@ function ChatSpaceBody({ edit, setEdit, userId, space, spaces, tree, realtime, s
       }}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
     <main className="chat-space-main" inert={drawer || undefined}>
-      {wrapPanes(<PaneLayout {...panes.layoutProps} activeHeaderLeading={!fullscreen && <div className="chat-space-mobile-bar">
+      {wrapPanes(panes.render(<div className="chat-space-mobile-bar">
         <IconButton ref={narrowTrigger} className="chat-space-touch" label={t('chatSpace.expandSidebar')} onClick={() => setDrawer(true)}><PanelLeftOpen /></IconButton>
-      </div>} />, panes.removeView)}
+      </div>), panes.removeView)}
     </main>
     {members && refreshSpaces && <SpaceMembersDialog space={space} userId={userId} refreshSpaces={refreshSpaces}
       onLeft={() => onAccessLost?.()} close={() => setMembers(false)} />}

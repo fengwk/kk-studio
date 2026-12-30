@@ -1,12 +1,17 @@
 import { PanelsTopLeft } from 'lucide-react'
-import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import type { TreeRow } from './resource-tree'
 import { bindBeside, bindPane, canOpenDirectly, newEmpty, reconcileBindings, sameTarget } from './pane-bindings'
-import { isPaneTarget, type OpenTarget, type PaneFocusIntent, type PaneOpenTarget, type PaneRendererProps, type PaneRenderers, type PaneTarget } from './pane-target'
-import { closePane, paneIds, usePaneState, type PaneState, type Rect } from './panes'
+import { useResourceSync } from '@/platform/app-events/useResourceSync'
+import { tabApi } from './workbench/api'
+import { Workbench, single } from './workbench/store'
+import type { Tab } from './workbench/model'
+import { TabBar } from './workbench/TabBar'
+import { type OpenTarget, type PaneFocusIntent, type PaneOpenTarget, type PaneRendererProps, type PaneRenderers, type PaneTarget } from './pane-target'
+import { closePane, paneIds, PaneLayout, type PaneState, type Rect } from './panes'
 
 type Bindings = PaneState<PaneTarget>
 
@@ -45,15 +50,24 @@ export function useChatSpacePanes({
   initialIdePane?: { target: Extract<PaneTarget, { kind: 'vscode' }>; consume: () => void }
 }) {
   const { t } = useI18n()
-  const [stored, store] = usePaneState(userId, space.id, isPaneTarget, initialIdePane)
-  const createImplicitEmpty = useCallback(() => newEmpty(), [])
-  const createImplicitEmptyRef = useRef(createImplicitEmpty)
-  useLayoutEffect(() => {
-    createImplicitEmptyRef.current = createImplicitEmpty
-  }, [createImplicitEmpty])
-
-  const state = reconcileBindings(stored, createImplicitEmpty)
-  if (state !== stored) store(state)
+  const failure = () => report(t('shared.requestFailed'))
+  const workbench = useMemo(() => new Workbench(tabApi, userId), [userId])
+  const { tabs, selected, loaded, busy } = useSyncExternalStore(workbench.subscribe, workbench.snapshot)
+  useResourceSync({ kind: 'workbench-tabs' }, { sync: workbench.sync, syncOn: name => name === 'changed' })
+  useEffect(() => { void workbench.sync() }, [workbench])
+  const consumed = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!loaded || busy || !initialIdePane || consumed.current === initialIdePane.target.viewId) return
+    consumed.current = initialIdePane.target.viewId
+    void workbench.create(initialIdePane.target)
+    initialIdePane.consume()
+  }, [initialIdePane, workbench, loaded, busy])
+  const active = tabs.find(tab => tab.id === selected)
+  const [empty] = useState(() => single())
+  const state = active?.state ?? empty
+  const store = useCallback<Dispatch<SetStateAction<Bindings>>>(action => {
+    if (active) workbench.update(active, action)
+  }, [active, workbench])
   const [fullscreen, setFullscreen] = useState(false)
   const exitFullscreen = useCallback(() => setFullscreen(false), [])
   const locking = useRef(false)
@@ -76,17 +90,41 @@ export function useChatSpacePanes({
     if (!locking.current) {
       store(previous => reconcileBindings(
         typeof action === 'function' ? action(previous) : action,
-        () => createImplicitEmptyRef.current(),
+        newEmpty,
       ))
     }
   }, [store])
-  const hasUnsent = useCallback((id: string) => {
-    const current = state.bindings[id]
-    return current !== undefined && unsent[id] === targetKey(current)
-  }, [state.bindings, unsent])
+  useLayoutEffect(() => {
+    setFullscreen(false)
+    setPick(undefined)
+    setFocusIntent(null)
+  }, [selected])
+  function dirty(tab: Tab, id: string) {
+    const current = tab.state.bindings[id]
+    return current !== undefined && unsent[`${tab.id}:${id}`] === targetKey(current)
+  }
+  useLayoutEffect(() => { workbench.configure(failure, dirty) })
+  const hasUnsent = (id: string) => !!active && dirty(active, id)
+
+  function guard(affected: Tab[], run: () => void, onlyPane?: string) {
+    if (locking.current || busy) return
+    const entries = affected.flatMap(tab => (onlyPane ? [onlyPane] : paneIds(tab.state.layout)).map(id => ({ tab, id })))
+    const proceed = async () => {
+      locking.current = true
+      try {
+        for (const { tab, id } of entries) {
+          const target = tab.state.bindings[id]
+          if (workbench.visited.has(tab.id) && target?.kind === 'vscode' && !await closeView(target.viewId)) return
+        }
+        run()
+      } catch { failure() } finally { locking.current = false }
+    }
+    if (entries.some(({ tab, id }) => dirty(tab, id))) setConfirm({ run: proceed })
+    else void proceed()
+  }
 
   function transition(id: string, update: (previous: Bindings) => Bindings, next?: PaneOpenTarget, replacementAlreadyAuthorized = false) {
-    if (locking.current) return
+    if (locking.current || active?.blocked || busy) return
     const current = state.bindings[id]
     if (next && sameTarget(current, next)) {
       setState(previous => (previous.focusedPaneId === id ? previous : { ...previous, focusedPaneId: id }))
@@ -107,7 +145,7 @@ export function useChatSpacePanes({
       void closeView(current.viewId).then(ok => {
         if (ok) {
           store(previous => sameTarget(previous.bindings[id], current)
-            ? reconcileBindings(update(previous), () => createImplicitEmptyRef.current()) : previous)
+            ? reconcileBindings(update(previous), newEmpty) : previous)
           if (next?.kind === 'thread' && !replacementAlreadyAuthorized) {
             armFocusIntent(id)
           }
@@ -126,13 +164,18 @@ export function useChatSpacePanes({
 
   function openBeside(id: string, target: PaneOpenTarget) {
     if (locking.current) return
-    const placed = bindBeside(state, id, target, hasUnsent, bounds.current, fullscreen, () => createImplicitEmptyRef.current())
+    const placed = bindBeside(state, id, target, hasUnsent, bounds.current, fullscreen, newEmpty)
     if (placed) setState(placed)
     else report(t('pane.closeBeforeOpening'))
   }
 
   const open: OpenTarget = (target, anchor, placement) => {
     if (locking.current) return
+    if (!active) {
+      if (loaded && !busy) void workbench.create(target)
+      else failure()
+      return
+    }
     const existing = target.kind === 'vscode' && idePane(target.environmentId, target.viewId)
     if (existing) {
       setState(previous => ({ ...previous, focusedPaneId: existing }))
@@ -142,7 +185,7 @@ export function useChatSpacePanes({
       openBeside(state.focusedPaneId, target)
     } else if (canOpenDirectly(state, state.focusedPaneId, hasUnsent)) {
       const paneId = state.focusedPaneId
-      setState(previous => bindPane(previous, paneId, target, () => createImplicitEmptyRef.current()))
+      setState(previous => bindPane(previous, paneId, target, newEmpty))
       if (target.kind === 'thread') {
         armFocusIntent(paneId)
       }
@@ -156,37 +199,38 @@ export function useChatSpacePanes({
     } else setPick({ target, anchor })
   }
 
-  function describePane(id: string, target: PaneTarget | undefined) {
+  function describePane(tab: Tab, id: string, target: PaneTarget | undefined) {
+    const localId = `${tab.id}:${id}`
     if (!target) return { title: '', content: null }
     const key = targetKey(target)
     const props: Omit<PaneRendererProps<PaneTarget>, 'target'> = {
       space,
-      active: id === state.focusedPaneId,
+      active: tab === active && id === state.focusedPaneId,
       // Resource replacement is authorized before this callback is invoked.
-      replace: next => transition(id, previous => bindPane(previous, id, next, () => createImplicitEmptyRef.current()), next, true),
+      replace: next => tab === active && transition(id, previous => bindPane(previous, id, next, newEmpty), next, true),
       open,
-      openBeside: next => openBeside(id, next),
+      openBeside: next => tab === active && openBeside(id, next),
       focusTree,
-      focusIntent: focusIntent?.paneId === id ? { token: focusIntent.token } : undefined,
+      focusIntent: tab === active && focusIntent?.paneId === id ? { token: focusIntent.token } : undefined,
       onConsumeFocusIntent: consumeFocusIntent,
       onUnsentChange: value => {
         setUnsent(previous => {
           const next = value
-            ? (previous[id] === key ? previous : { ...previous, [id]: key })
-            : (previous[id] !== key ? previous : (() => { const copy = { ...previous }; delete copy[id]; return copy })())
+            ? (previous[localId] === key ? previous : { ...previous, [localId]: key })
+            : (previous[localId] !== key ? previous : (() => { const copy = { ...previous }; delete copy[localId]; return copy })())
           return next
         })
       },
       onTitleChange: title => setTitles(previous => {
-        const existing = previous[id]
+        const existing = previous[localId]
         if (title == null) {
           if (existing?.key !== key) return previous
           const next = { ...previous }
-          delete next[id]
+          delete next[localId]
           return next
         }
         if (existing?.key === key && existing.title === title) return previous
-        return { ...previous, [id]: { key, title } }
+        return { ...previous, [localId]: { key, title } }
       }),
     }
     switch (target.kind) {
@@ -198,7 +242,7 @@ export function useChatSpacePanes({
         }
       }
       case 'vscode': return {
-        title: titles[id]?.key === key ? titles[id].title : 'VS Code',
+        title: titles[localId]?.key === key ? titles[localId].title : 'VS Code',
         connectionEnvironmentId: target.environmentId,
         content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} />,
       }
@@ -208,22 +252,9 @@ export function useChatSpacePanes({
     }
   }
 
-  return {
-    open,
-    exitFullscreen,
-    focusedBinding: state.bindings[state.focusedPaneId],
-    hasUnsentContent: paneIds(state.layout).some(hasUnsent),
-    removeView: (viewId: string) => store(previous => {
-      const id = paneIds(previous.layout).find(id => {
-        const target = previous.bindings[id]
-        return target?.kind === 'vscode' && target.viewId === viewId
-      })
-      if (!id) return previous
-      return closeBinding(previous, id)
-    }),
-    layoutProps: {
-      state, setState, createSplitBinding: () => createImplicitEmptyRef.current(),
-      fullscreen, onFullscreenChange: setFullscreen, onSizeChange, describePane,
+  const layoutProps = {
+      state, setState, createSplitBinding: newEmpty,
+      fullscreen, onFullscreenChange: setFullscreen, onSizeChange,
       suppressContentFocusPaneId: focusIntent?.paneId,
       onClosePane: (id: string) => transition(id, previous => closeBinding(previous, id)),
       picker: pick && {
@@ -231,10 +262,36 @@ export function useChatSpacePanes({
         onCancel: () => setPick(undefined),
         onSelect: (id: string) => {
           setPick(undefined)
-          transition(id, previous => bindPane(previous, id, pick.target, () => createImplicitEmptyRef.current()), pick.target)
+          transition(id, previous => bindPane(previous, id, pick.target, newEmpty), pick.target)
         },
       },
+  }
+  return {
+    open, exitFullscreen, layoutProps,
+    focusedBinding: active?.state.bindings[state.focusedPaneId],
+    hasUnsentContent: tabs.some(tab => paneIds(tab.state.layout).some(id => dirty(tab, id))),
+    removeView: (viewId: string) => {
+      for (const tab of tabs) {
+        const id = paneIds(tab.state.layout).find(id => {
+          const target = tab.state.bindings[id]
+          return target?.kind === 'vscode' && target.viewId === viewId
+        })
+        if (id) workbench.update(tab, previous => closeBinding(previous, id))
+      }
     },
+    render: (leading: React.ReactNode) => <div className="ws-workbench">
+      {!fullscreen && <div className="ws-tab-bar">{leading}<TabBar store={workbench}
+        close={items => guard(items, () => items[0]?.blocked ? workbench.release(items[0]) : workbench.remove(items))}
+        move={destination => active && guard([active], () => workbench.move(active, state.focusedPaneId, destination), state.focusedPaneId)} />
+      </div>}
+      {tabs.filter(tab => workbench.visited.has(tab.id)).sort((a, b) => a.id.localeCompare(b.id)).map(tab =>
+        <div className="ws-tab-body" key={tab.id} hidden={tab !== active}>
+          <PaneLayout {...layoutProps} state={tab.state} fullscreen={tab === active && fullscreen}
+            picker={tab === active ? layoutProps.picker : undefined} onSizeChange={tab === active ? onSizeChange : undefined}
+            setState={tab === active ? setState : () => undefined}
+            describePane={(id, target) => describePane(tab, id, target)} />
+        </div>)}
+    </div>,
     confirmation: <ConfirmActionModal pending={false} onClose={() => setConfirm(undefined)} modal={confirm ? {
       title: t('pane.discardUnsent'), description: t('pane.discardUnsentPrompt'), tone: 'danger',
       onConfirm: () => { setConfirm(undefined); confirm.run() },

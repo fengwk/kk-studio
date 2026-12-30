@@ -5,6 +5,73 @@ const active = (page: Page) => page.locator('[data-pane-active]')
 const header = (pane: Locator) => pane.locator('[data-pane-header]')
 const shot = (page: Page, name: string) => page.screenshot({ path: `../../reports/r130-panes/${name}.png`, animations: 'disabled' })
 
+test('workbench starts empty and moves the focused pane between tabs on a narrow screen', async ({ page }) => {
+  const tabs: { id: string; title: string | null; layout: unknown; position: number; version: string }[] = []
+  await page.route('**/api/workbench/tabs**', route => {
+    const request = route.request()
+    if (request.method() === 'GET') return route.fulfill({ json: tabs })
+    if (request.method() === 'DELETE') {
+      const url = new URL(request.url())
+      const index = tabs.findIndex(tab => url.pathname.endsWith(`/${tab.id}`))
+      expect(url.searchParams.get('expectedVersion')).toBe(tabs[index]!.version)
+      tabs.splice(index, 1)
+      return route.fulfill({ status: 204 })
+    }
+    const body = request.postDataJSON()
+    if (request.method() === 'POST') {
+      const tab = { id: String(tabs.length + 1), title: null, layout: body.layout, position: tabs.length, version: '1' }
+      tabs.push(tab)
+      return route.fulfill({ json: tab })
+    }
+    const tab = tabs.find(item => request.url().endsWith(`/${item.id}`))!
+    expect(body.expectedVersion).toBe(tab.version)
+    if ('position' in body) {
+      tabs.splice(tabs.indexOf(tab), 1)
+      tabs.splice(body.position, 0, tab)
+      tabs.forEach((item, index) => { item.position = index })
+    }
+    if ('title' in body) tab.title = body.title
+    if ('layout' in body) tab.layout = body.layout
+    tab.version = String(Number(tab.version) + 1)
+    return route.fulfill({ json: tab })
+  })
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto(`${url}?tabs`)
+  const create = page.getByRole('button', { name: 'New tab' })
+  await expect(create).toBeVisible()
+  await expect(active(page)).toHaveCount(0)
+  await create.click()
+  const first = page.getByRole('tab', { name: 'Tab 1' })
+  await first.press('F2')
+  const input = page.getByRole('textbox', { name: 'Rename tab' })
+  await input.fill('Review')
+  await input.press('Enter')
+  await expect(page.getByRole('tab', { name: 'Review' })).toBeVisible()
+  await page.getByRole('button', { name: 'Split pane' }).click()
+  await page.getByRole('menuitem', { name: 'Split right' }).click()
+  await expect(page.locator('[data-pane-id]')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Tab actions' }).click()
+  await page.getByRole('menuitem', { name: /New tab/ }).click()
+  await expect(page.getByRole('tab', { selected: true })).toHaveText('Tab 2')
+  await page.getByRole('tab', { selected: true }).press('ArrowLeft')
+  await expect(page.getByRole('tab', { selected: true })).toHaveText('Review')
+  await expect(page.locator('[data-pane-id]:visible')).toHaveCount(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  const review = page.getByRole('tab', { name: 'Review' })
+  await review.dragTo(page.getByRole('tab', { name: 'Tab 2' }))
+  await expect(page.getByRole('tab').last()).toHaveText('Review')
+  await review.press('Shift+ArrowLeft')
+  await expect(page.getByRole('tab').first()).toHaveText('Review')
+  await page.getByRole('button', { name: 'Tab actions' }).click()
+  await page.getByRole('menuitem', { name: 'Close other tabs' }).click()
+  await expect(page.getByRole('tab')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Close tab' }).click()
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  await expect(active(page)).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
 async function stableHost(pane: Locator) {
   const host = await pane.elementHandle()
   await expect.poll(() => host.evaluate(el => el.querySelector('iframe')?.contentDocument?.title)).toBe('Persistent fixture')

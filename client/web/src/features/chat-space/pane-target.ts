@@ -5,7 +5,7 @@ import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 
 /**
- * What one ChatSpace pane shows. The ChatSpace stores it per pane ID in the browser.
+ * What one ChatSpace pane shows. IDE view IDs are local to the mounted workbench.
  *
  * - `empty`: a pane with no resource open.
  * - `thread`: a public Thread.
@@ -14,7 +14,7 @@ import { hasExactKeys, isRecord } from '@/shared/lib/value'
 export type PaneTarget =
   | { kind: 'empty' }
   | { kind: 'thread'; threadId: string }
-  | { kind: 'vscode'; environmentId: string; viewId: string }
+  | { kind: 'vscode'; environmentId: string; viewId: string; directory?: string }
 
 export type PaneOpenTarget = Exclude<PaneTarget, { kind: 'empty' }>
 export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null, placement?: 'beside') => void
@@ -29,7 +29,8 @@ export function isPaneTarget(value: unknown): value is PaneTarget {
     case 'thread':
       return hasExactKeys(value, ['kind', 'threadId']) && isCanonicalPositiveSigned64(value.threadId)
     case 'vscode':
-      return hasExactKeys(value, ['kind', 'environmentId', 'viewId'])
+      return (hasExactKeys(value, ['kind', 'environmentId', 'viewId'])
+        || (hasExactKeys(value, ['kind', 'environmentId', 'viewId', 'directory']) && typeof value.directory === 'string' && !!value.directory.trim()))
         && isCanonicalPositiveSigned64(value.environmentId) && isCanonicalUuid(value.viewId)
     default:
       return false
