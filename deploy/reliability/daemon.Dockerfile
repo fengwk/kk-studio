@@ -68,6 +68,12 @@ RUN set -eux; \
     test -x /distribution/kk-cli; \
     test -x /distribution/runtime/code-server/lib/node
 
+# CI 可用同提交的发行归档替代 builder；npm 载荷始终从固定 Node 镜像独立生成。
+FROM ${NODE_IMAGE} AS npm-cli
+
+ENV NPM_CONFIG_FUND=false \
+    NPM_CONFIG_AUDIT=false
+
 # npm CLI 取自官方 Node 镜像，运行期由冻结 Node 执行，因此不在镜像里引入第二个 Node；
 # 放在约定的全局 npm 路径，便于工具按标准布局解析 npm 自带依赖。
 #
@@ -126,7 +132,7 @@ RUN set -eux; \
     chown -R kkdaemon:kkdaemon /opt/kk-studio /workspace /home/kkdaemon
 
 COPY --from=builder --chown=kkdaemon:kkdaemon /distribution /opt/kk-studio/daemon
-COPY --from=builder --chown=root:root /npm-payload /usr/local/lib/node_modules/npm
+COPY --from=npm-cli --chown=root:root /npm-payload /usr/local/lib/node_modules/npm
 COPY deploy/reliability/daemon-entrypoint.sh /usr/local/bin/kk-cli-entrypoint
 RUN set -eux; \
     chmod 0755 /usr/local/bin/kk-cli-entrypoint; \

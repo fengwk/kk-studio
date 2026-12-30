@@ -328,7 +328,7 @@ test('test intent: the distributed node:test file lives where CI Node discovery 
     readdirSync(PACKAGE_TESTS)
       .filter((name) => /^distributed.*\.test\.mjs$/.test(name))
       .sort(),
-    ['distributed.test.mjs'],
+    ['distributed-artifacts.test.mjs', 'distributed.test.mjs'],
   )
 })
 
