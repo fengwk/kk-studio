@@ -16,77 +16,46 @@ flowchart TD
   S <-->|"注册、授权与调用"| D
 ```
 
+连接由 Daemon 发起，调用由 Server 下发。要追踪一条命令，先确定服务进程使用哪张卡片，再区分环境是否在线、能力是否启用、当前执行是否获准。
+
 ## 环境接入与会话创建
 
 1. **接入主机**。在 Studio 创建卡片，把一次性安装命令复制到目标主机执行。安装器按部署和环境编号定位卡片，绑定后启动服务。目标主机无需为 Daemon 预装 Go、JDK 或 Node。
 2. **确认就绪**。Daemon 向 Server 注册、接收基础配置并报告 `READY`。随后双方逐项协商能力；`READY` 不保证每项工具或 IDE 都可用。断线后如何重新注册、哪些操作需要核对结果，见[运行时与宿主能力设计](runtime-and-capabilities.md)。
-3. **选择工作目录**。在协作空间新建会话时，选一个可用的 Agent 和已就绪的环境。使用现有目录时，填写该主机上已有目录的绝对路径（cwd）；使用托管工作区时，由 Daemon 为公开 Thread 准备目录。Agent 和环境都可以来自空间共享。
+3. **选择工作目录**。在协作空间新建会话时，选一个可用的 Agent 和已就绪的环境。使用现有目录时，填写该主机上已有目录的绝对路径（cwd）；使用托管工作区时，由 Daemon 为公开对话分支（Thread）准备独立目录。Agent 和环境都可以来自空间共享。
 
 **共享前先核对服务账号**。工作目录只是操作起点，Daemon 不提供文件系统沙箱。共享环境意味着获准执行命令的人可以访问该账号能访问的其他目录。需要隔离时应使用不同的系统账号或容器。
 
 ## Daemon 模块分层
 
-图中箭头表示代码依赖方向。`kk-cli` 负责启动和装配，各层通过下层模块访问宿主机能力。
+从 `kk-cli daemon start CARD` 追到宿主文件或进程，箭头表示允许的向下依赖，不要求逐层调用。包名均相对于 [`environment/internal/`](../../environment/internal/)，命令入口除外。
 
 ```mermaid
 ---
 title: 四层架构
 ---
-block-beta
-  columns 1
-
-  L4["L4 · cmd/kk-cli 入口与装配层<br>守护进程 · 绑定 · 运维 · 执行期命令"]:::info
-
-  block:l3["L3 · 传输路由与宿主能力层"]
-    columns 5
-    C1["ide"]
-    C2["transport"]
-    C3["coding"]
-    C4["hostmcp"]
-    C5["lsp"]
-  end
-
-  block:l2["L2 · 能力框架与运行时核心"]
-    columns 4
-    H1["capability"]
-    H2["runtime"]
-    H3["localagent"]
-    H4["temp"]
-    H5["update"]
-    H6["card"]
-    H7["config"]
-    H8["protocol"]
-    H9["skillstore"]
-    H10["workspace"]
-  end
-
-  block:l1["L1 · 零内部依赖基础库"]
-    columns 3
-    B1["mux"]:::ok
-    B2["native"]:::ok
-    B3["executionipc"]:::ok
-    B4["toolcli"]:::ok
-    B5["textcodec"]:::ok
-    B6["uuid"]:::ok
-    B7["skillset"]:::ok
-    B8["id"]:::ok
-  end
-
-  L4 --> l3
-  l3 --> l2
-  l2 --> l1
+flowchart TD
+  A["L4 · 命令入口与服务装配"] --> B["L3 · 传输路由与宿主能力"]
+  B --> C["L2 · 能力协商与运行状态"]
+  C --> D["L1 · 通信、进程与基础库"]
 ```
 
 ### L4 · `kk-cli` 入口与装配层
 
-[`environment/`](../../environment/README.md) 的 Go 入口 `cmd/kk-cli` 生成同一个跨平台程序 `kk-cli`。服务启动时由它组装宿主能力和传输会话。管理员用它绑定和维护卡片。Builtin 与 Local Agent 子进程用它调用执行期工具；语言服务器的查询和受管包操作由当前 Daemon 在本机处理。参数与退出码见 [kk-cli 命令参考](kk-cli.md)。
+同一个跨平台程序承担三种角色。[命令入口](../../environment/cmd/kk-cli/main.go)按参数分派，参数与退出码见 [kk-cli 命令参考](kk-cli.md)。
+
+| 调用方 | 代码入口 | 职责 |
+| --- | --- | --- |
+| 管理员或安装器 | `daemon bind` / `daemon check` | 绑定卡片或离线检查；检查成功不代表已连接 |
+| 服务管理器 | [`daemon start` → `runCard`](../../environment/cmd/kk-cli/daemon.go) | 独占打开卡片，启动本机进程间通信（IPC），再[装配运行时](../../environment/cmd/kk-cli/production.go) |
+| 内置 Agent（Builtin）或本地 Agent（Local）的子进程 | [执行期命令](../../environment/cmd/kk-cli/execution_tools.go) | 通过当前 Daemon 调用本机能力或转发给 Server，不另启守护进程 |
 
 ### L3 · 传输路由与宿主能力层
 
-请求到达 Daemon 后，先按流类型分发，再交给本机对应的服务：
+[能力注册入口](../../environment/cmd/kk-cli/production_registration.go)把单次请求的原子工具和具有专用协议的能力分别登记。请求到达后按流类型分发，再交给本机对应的服务：
 
 - **连接与编辑器**：`transport` 处理 Noise IK 握手、控制与能力消息、中继与 WebRTC 对等传输，以及对象存储直传。`ide` 管理受管 code-server 的网关和编辑器视图。
-- **工作区与代码引擎**：`coding`（文件读写、检索与命令执行，含 `image` / `keylock` / `search` 子包）、`lsp`（语言服务器共享池）与 `hostmcp`（宿主 MCP 运行时）。
+- **工作区与代码引擎**：`coding`（文件读写、检索与命令执行，含 `image` / `keylock` / `search` 子包）、`lsp`（语言服务器协议与共享池）与 `hostmcp`（宿主模型上下文协议服务）。
 
 ### L2 · 能力框架与运行时核心
 
@@ -100,7 +69,7 @@ block-beta
 
 `mux` 提供双向多路复用与 Noise IK 加密，`native` 监管进程树和系统资源，`executionipc` 处理 `127.0.0.1` 上的本机调用。`toolcli` 解析命令行参数和输出，`textcodec` 检测并解码文本，`skillset` 负责受限目录扫描与技能元数据解析，`id` 校验业务编号的正十进制表示，`uuid` 生成和校验部署、连接代次及其他非业务标识。
 
-发行基线、目录权限、各能力体积与超时限额、配额参数及跨语言验证命令见 [Daemon 规格契约](spec.md)。
+改动能力时，先核对[协议与发行基线](spec.md#发行基线与卡片布局)，再按[开发与跨语言验证](spec.md#开发与跨语言验证)检查生成代码和两端互通。
 
 ## 关键架构约束
 

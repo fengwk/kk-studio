@@ -1,11 +1,14 @@
 # Daemon 规格契约
 
-本篇定义 Environment Daemon 的发行基线、卡片目录权限、Execution IPC 与能力引擎硬限额、配额回收参数、LocalAgent 账本预算，以及本地开发与跨语言互通验证命令。
+排查 `kk-cli daemon start CARD` 时，先确认卡片选择器、运行锁和发行目录。已连接但调用失败时，按请求类型核对限额和授权；断线后要区分原子调用、跨环境操作和本地 Agent 回合，它们各有自己的回执。
 
 ## 发行基线与卡片布局
 
 - **工具链与运行时**：源码位于 [`environment/`](../../environment/)（Go `1.27.4`）；目标主机无需安装 Go、JDK 或 Node，发行包复用受管 code-server `4.151.0-kk.1` 内嵌的 Node `24.22.3`（详见 [`environment/runtime-manifest.json`](../../environment/runtime-manifest.json)）。
-- **协议唯一源**：Protobuf 协议源位于 [`server/platform/daemon-server/src/main/protocol`](../../server/platform/daemon-server/src/main/protocol)，Go 生成代码位于 [`environment/internal/protocol`](../../environment/internal/protocol/)。
+- **协议唯一源**：Protobuf 协议源位于 [`server/platform/daemon-server/src/main/protocol`](../../server/platform/daemon-server/src/main/protocol)，能力版本及对应协议、参数约束文件以[共享版本表](../../server/platform/daemon-server/src/main/protocol/capability-versions.json)为准。`environment/internal/protocol/` 中的 `.pb.go` 是生成物。
+
+### 绑定、启动与卸载
+
 - **选择器**：`<selector>` 为 `<deploymentId>.<environmentId>`。`deploymentId` 为 Studio 部署的规范小写 UUID，不是凭据；`environmentId` 为 `1..9223372036854775807` 的规范十进制，无符号、空白和前导零。官方安装脚本的 `--env` / `-Env` 及 `kk-cli daemon bind --env` 必须使用完整选择器。`daemon start` / `daemon check` 也接受唯一的数字编号或精确卡片名称：找不到时先绑定；多张卡片匹配时拒绝，改用完整选择器。
 - **卡片目录与权限**：单卡目录为 `<card-root>/<selector>/`（下文简称 `<card>`），`--card-root` 默认 `~/.kk-studio/environments/`，POSIX 目录权限 `0700`、`daemon.json` 与 `daemon.token` 权限 `0600`（Windows 使用当前用户专用 ACL）。`daemon.json` 存储 `studioOrigin`、字符串 `environmentId`、`deploymentId`、`environmentName` 与 32 字节 X25519 `studioPublicKey`。注册确认的部署 UUID 必须与卡片一致。
 - **双重锁与发行目录**：外层操作锁为 `<card-root>/install.lock`（官方安装器已持锁时传内部标志 `--install-lock-held` 复用），单卡运行锁为 `<card>/daemon.lock`。受管程序固定在 `<card>/lib/kk-cli(.exe)`，同级包含 `runtime/code-server/`、`ide-extension/` 与 `runtime/localagent/`，不按发行版本建目录。卡片数据不随 `lib/` 的更新替换。
@@ -50,7 +53,7 @@
 | **LocalAgent 桥接任务缓存** | 任务 ID 非空且 ≤ **256** UTF-8 字节；前台晋升元数据缓存与近期终态缓存各最多 **1024** 项；存活、前台缓存、终态缓存与淘汰标记四类身份合计最多 **65536** 个；模型名 ≤ **8 KiB**、报告与错误 ≤ **16 KiB**（均按字节首尾裁剪），标题与活动 ≤ **200** 码点 |
 | **LocalAgent 账本** | 按本地运行 ID 持久化 `local-turns/<runId>.json`：最多 **128** 条记录、未 ACK 正文预算 **1 MiB**、单份元数据硬上限 **4 MiB**、非活跃保留 **24 小时**；单条工具输出入库裁剪 ≤ **16 KiB** 文本且不存图片 base64；`ATTACH(seal_if_unstarted)` 区分 `DEFINITIVE_REJECTION` / `SEALED` / `PRE_PROCESS_FAILURE` |
 
-**Windows 进程等待与终止**：
+### Windows 进程等待与终止
 
 - Windows Job Object 没有温和停止信号，`Terminate(ctx, grace)` 忽略 `grace`：立即调用 `TerminateJobObject`（无 Job 句柄时强杀辅助进程）。
 - 首次调用 `Terminate` 时若 `ctx` 已取消或超时，直接返回 `ctx.Err()` 且不启动清理；否则通过单次门闩启动唯一的共享后台清理，使用独立于调用方 `ctx` 的 **4 秒**总时限（2 秒 Job 排空 + 2×1 秒辅助进程等待）。
@@ -58,7 +61,7 @@
 - `Wait(ctx)` 在辅助进程退出前、等待结算门闩时或按调用方 `ctx` 排空 Job 时，均可因 `ctx` 取消或超时返回 `ctx.Err()`；此类取消不写入收敛失败缓存，之后仍可重试 `Wait` 或执行 `Terminate`。非取消导致的 Job 排空失败记为 `ProcessScopeNotConvergedError`。
 - `Wait` 与强制终止共用结算门闩串行修改状态与句柄；只有确认辅助进程退出且后台句柄监视协程退出后才关闭辅助进程句柄。未证明收敛时返回 `ProcessScopeNotConvergedError` 并保留状态目录。
 
-**LocalAgent 桥接任务身份与终态去重**：
+### LocalAgent 桥接任务身份与终态去重
 
 - 任务 ID 非空且不超过 **256** 个 UTF-8 字节，不合法的 ID 忽略对应任务事件。OAR `task_*` 事件中 `background` 非 `true` 或 `ambient` 为 `true` 且尚未跟踪的任务先进入晋升缓存：只存类型、标题、调用 ID、模型名与 `background`/`ambient` 标记，不存正文。晋升缓存满 **1024** 项时按最近写入顺序淘汰最旧项（刷新旧项移到最新），记入前台类淘汰标记；晋升后台时复用该元数据并移出晋升缓存。
 - 终态任务移入终态缓存（每项只留 `kind`、`title`、`callId`、`model`、`status`，不含报告、错误、活动、计数与 `startedAt`），满 **1024** 项同样淘汰最旧项并记为终态类淘汰标记。已知终态和已淘汰终态的非重开更新、pi 结果与活动快照一律忽略，不补发 `job` 帧或回执。
@@ -75,7 +78,25 @@
 - Execution IPC 只接受 `POST /v1/call` 和 `POST /v1/exec`，其他路径或方法返回 404。句柄无效返回 401。请求体只能有一个符合结构的 JSON 值，未知字段或超限返回 400。`/v1/call` 参数错误返回 400，禁止操作 403，不支持 501，MCP 授权不可用 503，可展示诊断（含响应超限）422，其他内部错误 500。
 - `/v1/exec` 要求非空 `target`、`workdir` 和首项非空的 `argv`。HTTP 200 仅表示开始返回 NDJSON，`stdout` 和 `stderr` 分块使用无填充标准 Base64，最后用 `done` 报告结果。单帧写入限时 10 秒，撤权后不再交付已取得的退出证据。
 - 转发的 `EXECUTION_CALL` 使用 `group.command`；通用 CLI 参数为可选主体（如有，必在首位），其后是 `--name` 和值成对出现。`--json` 只影响本地输出；内部传输、跨环境控制和 MCP 有各自参数校验。Server 按活跃执行查找并复核来源环境、控制 ID、cwd，再用执行主体的业务权限处理；内部 `env.cp` / `env.exec` 的 `not-started` 回执按来源执行和原操作对账，不重新发起操作。
-- 原子调用按调用 ID 在 `runtime-invocations.json` 记录状态。恢复查询对当前运行中的调用重发 `STARTED`；有可重放终态时重发终态和已有退出证据。重启后记录仍为运行中或缺少终态正文时返回 `RECOVER_NOT_FOUND`，若已有未确认的退出证据仍补发 `EXECUTION_EXITED`。缺少结果不证明操作未执行。
+
+### 原子调用回放
+
+`runtime-invocations.json` 按调用 ID 记录状态。[回放逻辑](../../environment/internal/runtime/runtime_invoke.go)按下表从上到下判断已登记的调用，终态正文和进程退出是两份证据。
+
+| 日志与进程状态 | 恢复查询或同 ID 重发的结果 |
+| --- | --- |
+| 本进程写入终态失败，或重启后仍为运行中、缺少终态正文 | `RECOVER_NOT_FOUND`；有未确认退出证据时再补发 `EXECUTION_EXITED` |
+| 当前进程仍在执行 | `STARTED`，标记为回放 |
+| 有可重放终态 | 先重发终态，有退出证据再发 `EXECUTION_EXITED` |
+
+终态写入失败时，即使原始日志仍显示运行中，也不能再报告 `STARTED` 或重新执行。无需重启即可在重连后观察到这一差别，见[终态写入失败回归](../../environment/internal/runtime/invocation_test.go)。
+
+### 跨环境操作回执
+
+[回执处理器](../../environment/internal/transport/env_operation_receipt.go)要求环境匹配且连接已 `READY`，按来源执行 ID、控制 ID 和操作 ID 在 `EXEC` 或 `COPY` 对应的存储中查询，回复发送默认限时 **2 秒**。[请求校验](../../environment/internal/protocol/env_operation_receipt.go)要求 `request_id` 为 UUID，每批 1–32 项，三个业务编号均为正数，操作 ID 不重复；`settle_operation_ids` 只能是不含重复项的本批操作 ID 子集。
+
+- 默认只读。无证据返回 `UNKNOWN`，不阻止后续启动。
+- [Server 操作账本](../../server/platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/store/PostgresqlEnvOperationLedger.java)仅在来源执行已失效或登记后达到启动期限（`EXEC` **45 秒**，`COPY` **30 分 50 秒**）时列入结算名单。名单内仍优先返回已有证据；确认从未接纳时以 `NOT_STARTED` 阻止迟到启动。不能确认时不把未知改判为未启动。见[查询与结算测试](../../environment/internal/transport/env_operation_receipt_test.go)。
 
 ## 本机语言服务
 
@@ -86,6 +107,14 @@
 受管 TypeScript 服务固定使用发行包内的 SDK，设置 `tsserver.useSyntaxServer="never"`。首次跨文件定位由完整语义进程处理，无需先打开被引用文件；大项目首次查询可能需要等待项目加载，仍受查询时限约束。
 
 定位前按磁盘内容刷新当前客户端已打开的文档，不以大小和修改时间相同判定内容未变。受管 `clangd` 检测到其他已打开文档变更或删除后，下一次定位前仅重开需要刷新的查询目标；工作区符号查询不会清除该标记。若刷新失败或在途定位结果已过期，返回错误，不用新文本解释旧坐标。
+
+### 查询取消与进程退出
+
+[语言服务器客户端](../../environment/internal/lsp/client.go)区分三种结束原因：
+
+- 在途请求取消或超时时，`$/cancelRequest` 使用原请求 ID，不取消其他并发查询。
+- 显式 `Stop` 先发出停止信号；随后观察到的进程退出只推进清理，不把等待者收到的 `LSP client stopped` 改成退出码。
+- 先观察到外部退出时，保存一次 `Wait` 的结果，再关闭 `exitSignal` 通知所有等待者和共享池。并发请求及稍后处理该退出的请求读到相同的退出码。池要等旧实例清理完成再启动替代进程，见[退出并发测试](../../environment/internal/lsp/client_stop_barrier_test.go)。
 
 ## 宿主路径与目录浏览
 
@@ -109,9 +138,34 @@ Server 按目标 Daemon 在 `READY` 中报告的操作系统校验 `workdir`，�
 | `MERGE_BASE` | 仅显式 `commit: null` 表示无共同祖先；字段缺失不是有效答复 |
 | `DIFF`、`READ` | 差异最多 20,000 项，单次读取至多 512 KiB；空文件返回空 Base64 字符串，材料缺失与提交失效分别报告 |
 
-快照需要更新索引时，Daemon 在更新分支和操作映射的同一个 Git 引用事务中创建 `refs/kk-studio/index-pending/<threadId>`，指向本次提交。索引同步后，核实分支和操作映射仍指向本次提交才清除标记。索引发布失败时只尝试撤销仍属于本次操作的引用。若标记仍在，`INSPECT` 报 `REPOSITORY_UNAVAILABLE`，不得准备、重建或把已写入的操作映射当作快照成功。恢复前先停写并备份仓库、索引和工作目录，核实原有暂存与后续编辑；不能确认归属时保留现场，不重置索引或强删标记。
-
 除探测外，查询超时 15 秒，写操作超时 25 秒。Daemon 参数上限 64 KiB，结果详情上限 768 KiB（还受请求的 `max_output_bytes` 限制）。读取只接受不超过 4096 UTF-8 字节的相对路径，拒绝空段、`.`、`..`、反斜杠、控制字符、Git 元数据与敏感文件。宿主错误采用稳定原因码，不返回 Git 标准错误或未授权路径。
+
+`FORK` 创建工作目录失败时，仅在目标目录、分支和残留 Git 管理目录均不存在，且归属标记的内容和文件身份仍与本次创建一致时删除标记。部分创建的文件不接管也不删除。
+
+### 快照发布与重放
+
+[快照扫描](../../environment/internal/workspace/snapshot.go)跳过嵌套仓库、根下 `.workspace`、`.kk-studio/temp` 和指定构建、缓存目录。遇到敏感路径、不安全的链接或其他特殊文件则拒绝快照，不是跳过后继续。普通文件默认单个至多 **8 MiB**，合计至多 **256 MiB**；符号链接必须是能安全判定目标在工作区内的相对链接。
+
+为什么已经有提交 ID 还不能确认成功？需要同步 Git 索引时，分支引用与索引文件分两步发布：
+
+```mermaid
+---
+title: 索引发布
+---
+flowchart TD
+  A["锁定索引并准备副本"] --> B["同一事务更新分支、操作映射<br>并创建待完成标记"]
+  B --> C{"替换索引成功？"}
+  C -->|否| D["核对引用后尝试回滚"]
+  C -->|是| E["核对分支与映射后删除标记"]
+```
+
+标记 `refs/kk-studio/index-pending/<threadId>` 指向本次提交。回滚只撤销仍属于本次操作的引用；清除标记也要求分支和操作映射仍指向本次提交。无需同步索引时不创建标记，引用事务仍检查标记不存在。
+
+**重放只读**：先读操作映射，再确认没有待完成标记，命中时重读映射并解析提交。不申请 Git 引用写锁，也不删除其他进程的锁。映射在两次读取间因回滚消失或改变时拒绝重放。若标记仍在，`INSPECT` 报 `REPOSITORY_UNAVAILABLE`，不得准备、重建或把操作映射当作成功回执。
+
+**重建更新分支失败**：[重建逻辑](../../environment/internal/workspace/lifecycle.go)在独立于原请求取消的 **5 秒**窗口内重读分支。仍是旧值则返回原错误；已是本次新值则尝试按值回滚，仍返回失败；读失败或出现第三个值则报告结果不确定。见[发布中断、回滚与重放测试](../../environment/internal/workspace/publication_test.go)。
+
+恢复前先停写并备份仓库、索引和工作目录，核实原有暂存与后续编辑；不能确认归属时保留现场，不重置索引或强删标记。
 
 ## 技能同步与发现
 
@@ -129,6 +183,15 @@ Server 按目标 Daemon 在 `READY` 中报告的操作系统校验 `workdir`，�
 - **上传引用**：Daemon 工具上传使用 [`host.proto`](../../server/platform/daemon-server/src/main/protocol/host.proto) 中的 `ResourceUploadRequest` / `ResourceUploadTicket` / `ResourceUploadCommit`。`transfer_id` 是传输关联键；上传单 `upload_id` 是正 `int64`，工具结果 `ResourceContent` 引用它。`blob-upload:<正十进制上传单号>` 是从工具结果到持久化历史之间使用的临时引用，不是下载链接。
 - **正式文件链接**：`resource://files/<fileToken>` 中的 `fileToken` 为规范小写 UUID，是读取凭据，不是数字 Blob ID。平台解析凭据后使用内部数字 Blob ID；对会话资源的普通访问仍按各入口验证权限。执行中的 `kk-cli resource download` 要求完整链接和有效执行，Server 核对文件凭据和 Blob 状态，将不超过 2 GiB 且符合卡片配额的原文件流式发布到冻结工作目录内的受管 Temp，不把对象存储地址返回给调用方。成功返回路径、媒体类型、字节数；不可用时先核查链接和执行状态。
 - **临时文件回执**：`FileReadGrant.managed_entry_id` 与 `TempPublication.managed_entry_id` 是卡片内条目 UUID；`TempPublicationResult.receipt_id` 与 Temp 上传或状态查询成功时的 `FileReply.receipt_id` 是 Studio 发布回执（`temp_upload.id`，正 `int64`）。二者不可互换；缺回执不表示宿主尚未写入。只有持有相应读取 Grant 才能通过文件流读取条目。
+
+## 视图发布与恢复
+
+[新建视图](../../environment/internal/ide/view_open.go)先写 `<viewId>.code-workspace`；未指定目录时文件夹列表为空，不替换成宿主主目录。注册回执必须是打开状态，绑定代次和工作区文件路径均匹配。发布前在锁内再次检查崩溃计数和当前 code-server 进程代次，即使退出回调尚未到达也不能发布已失效的会话。
+
+- **注册失败**：发现换代返回 `BUSY`；同代无注册错误但回执不符返回 `CLEANUP_FAILED`。仅在原进程仍有效时尝试丢弃式关闭。若清理返回时崩溃计数已变，以崩溃恢复结果为准：恢复完成且清理已确认时保留工作区描述文件供草稿恢复，不因迟到的失败重建关闭记录；恢复仍在进行或未确认清理时保留关闭中记录并发出 `cleanup-failed`。
+- **恢复应答丢失**：查原生登记表，要求进程未换代、视图 ID 相同、状态打开且路径相符。新绑定代次可按当前视图状态提交，旧代次则取消待切换状态并返回注册错误。无法确认时标为关闭中且清理失败，发出 `cleanup-failed`。见[注册和重绑竞态测试](../../environment/internal/ide/service_test.go)。
+
+[文件树刷新](../../environment/internal/ide/service_refresh.go)只处理已连接且打开的视图根目录内的绝对路径；无根目录的视图不匹配。按视图 ID、绑定代次、已确认目录去重，最多待处理 256 项，队满跳过。首项出队后收集 **100 毫秒**，逐项复核视图状态、代次与目录，单次请求限时 **2 秒**。刷新不保证送达，不能作为写入回执。
 
 ## 受管 IDE 的共享文档宿主接口
 
@@ -169,6 +232,12 @@ Java 与 Go 跨语言 Noise Mux 及 IDE 互通测试（需 JDK 21）：
 )
 ```
 
+### 发行归档与发布门禁
+
+1. 修改 Daemon 或影响其行为的共享模块、依赖、打包配置时升级项目版本。[Daemon CI](../../.github/workflows/daemon-ci.yml) 从根 POM 取版本，按平台[准备归档](../../scripts/daemon/prepare-release.sh)、验摘要并在对应主机做烟测。暂存产物按提交 SHA 命名，保留 30 天。
+2. 合入 `main` 后，确认同一提交的 `docker-publish` 推送工作流与镜像构建推送任务成功。正式推送匹配版本的 `v<version>` 标签才触发发布，手动触发只核对。[发布工作流](../../.github/workflows/daemon-release.yml)核实标签指向 `main` 历史中的提交，复用该提交的归档，不重新构建。
+3. 每个平台的暂存目录必须恰有 `kk-cli-<tag>-<os>-<arch>` 对应的 `.tar.gz`、`.tar.gz.sha256`、`.json` 和 `LICENSE`、`THIRD_PARTY_NOTICES`。元数据中的标签、提交、归档名和摘要须匹配。发布后核对 GitHub Release 的各平台归档和校验文件，不覆盖既有版本资产。
+
 ## 后台 shell 登记限额
 
 Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 16 个、每 Environment 最多 32 个。两个值统一定义在 `ShellJobLimits`。32 为 Daemon 默认 64 个并发调用名额的一半，为前台调用留出余量；后台与前台仍共享 Daemon 的实际准入。
@@ -181,7 +250,7 @@ Server 在登记后台 shell 时，计入 READY 和 RUNNING：每 Thread 最多 
 
 ## 文件检索参数与完整性
 
-`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径样本，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时（`TIMED_OUT`）或触发遍历与忽略文件预算（`BUDGET_EXCEEDED`）保留已收集结果并标记不完整，超大检索输出直接流式落盘至受管 Temp。
+`fs.grep` 的内容模式为 `pattern`，文件过滤为 `include`；`fs.find-files` 的文件模式为 `pattern`。文件模式按 doublestar 匹配，不含 `/` 的模式匹配任意深度的文件名，去掉前导 `./`，前导 `!` 表示排除。目录搜索未检查的文件与无法读取的目录在结果末尾 `Not searched` 按原因计数，各列最多 10 个路径样本，二进制仅给数量。`grep` 达到 `limit` 提示可能仍有匹配；`find` 确认结果数超过 `limit` 时提示截断，可缩小范围或提高上限；超时（`TIMED_OUT`）或触发遍历与忽略文件预算（`BUDGET_EXCEEDED`）保留已收集结果并标记不完整，超大检索输出直接流式落盘至受管 Temp。单行正则扫描超时造成的读取中断不算行尾，不将未读完的行作为完整匹配返回。
 
 - **特殊文件与打开方式**：搜索根经符号链接解析后必须是目录或普通文件，否则返回 `INVALID_ARGUMENT`（错误消息 `path is not a regular file`，工具未执行）。遍历中非普通文件（FIFO、套接字、设备等）不打开、不进入结果，计入 `Not searched` 的 `unreadable` 计数与样本。文件与目录打开均不阻塞、不跟随符号链接（目录还要求目录类型），打开后按句柄复核为普通文件才读取；非普通句柄立即关闭并返回非普通文件错误，既不会阻塞等待 FIFO 写端，也不会跟随打开前被调包的符号链接。
 - **忽略与仓库元数据文件的符号链接**：`.gitignore` 与 git 一致不跟随符号链接，只直接读取普通文件本身（链接或非普通文件不读取）；`info/exclude`、`.git` 指针与 `commondir` 与 git 一致跟随符号链接，先解析链接目标再按普通文件、非阻塞打开复核与各自大小上限读取。
