@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"strings"
 	"sync"
 
 	"github.com/fengwk/kk-studio/environment/internal/card"
@@ -99,11 +98,4 @@ func runInternalCommand(args []string) (int, bool) {
 	default:
 		return 0, false
 	}
-}
-
-func safeError(err error) string {
-	if errors.Is(err, context.Canceled) {
-		return "operation cancelled"
-	}
-	return strings.NewReplacer("\r", " ", "\n", " ", "\x00", " ").Replace(err.Error())
 }
