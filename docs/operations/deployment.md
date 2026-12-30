@@ -91,7 +91,7 @@ JAVA_HOME="$JAVA_HOME_21" ./scripts/dev/package-distribution.sh --clean
 
 管理员在 **系统设置 → 网络**（`backendNetwork`）中维护服务端出站策略，保存时用 `expectedVersion` 检查并发修改。该策略**不继承宿主机代理环境变量，也不被 Config Sync 覆盖**：
 
-- `allowedPrivateDestinations`：精确主机名或 CIDR 白名单；默认拒绝私网、loopback 与 link-local，并将连接固定到同一次 DNS 解析的获准 IP（防止 DNS rebinding）。
+- `allowedPrivateDestinations`：精确主机名、IP 地址或 CIDR 白名单。IPv6 字面量按地址匹配，压缩与完整写法等价，不接受作用域 ID。默认拒绝私网、loopback 与 link-local，并将连接固定到同一次 DNS 解析的获准 IP（防止 DNS rebinding）。
 - `proxyUrl` / `noProxyHosts`：仅支持无认证 `http://host:port`（留空即直连）；Provider、OpenCLI Hub 与 Mavis API 须直连固定 IP（命中代理时需加入 `noProxyHosts`）。
 - **OpenCLI Hub**：在插件配置中指定 `baseUrl`，通过秘密补丁设置静态密钥 `apiKey`。修改 `baseUrl` 时须确认重置已有凭据。启用后可执行只读连接检查，验证 Hub 连通性与认证。
 - 目标确实在内网时，只放行必要的主机名或 CIDR；若报不允许走代理，另核对 `noProxyHosts`，它不能替代私网白名单。Environment Daemon 的[卡片代理](environment-daemon.md#网络代理)独立配置，不覆盖宿主机工具链环境变量。
