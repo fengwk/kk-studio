@@ -66,7 +66,7 @@ class LocalTurnWorkerTest {
       UUID.fromString("d14aa232-4a95-4a2a-bf6d-4570cb5f258e");
   private static final Authorization AUTHORIZATION =
       new Authorization(
-          EXECUTION_ID, id(2201), ORIGINAL_INSTANCE, ORIGINAL_GENERATION, 1_700_000_000_000L);
+          EXECUTION_ID, id(2201), ORIGINAL_INSTANCE, ORIGINAL_GENERATION, 1_700_000_000_000L, true);
   private static final PreparedPlan PLAN =
       new PreparedPlan(
           new LocalTurnPlan(
@@ -276,6 +276,7 @@ class LocalTurnWorkerTest {
         List.of("prepare", "observe", "ack:1", "commit:2", "ack:2", "yield:true:false"),
         journal.order);
     assertEquals(1, replacement.openCursor);
+    assertEquals(0, replacement.count(Start.class));
     assertEquals(AUTHORIZATION, ((Attach) replacement.controls.get(0).control()).authorization());
   }
 
